@@ -1,8 +1,7 @@
-//! Composition laws for submission envelopes, secret references, trajectories, credential fences and boundary roots.
+//! Composition laws for submission envelopes, secret references, trajectories and credential fences.
 
 use crate::{
-    boundary_step as boundary, cell_step as cell, envelope_step as envelope, float, secret_step as secret,
-    trajectory_step as trajectory,
+    cell_step as cell, envelope_step as envelope, float, secret_step as secret, trajectory_step as trajectory,
 };
 use vstd::prelude::*;
 
@@ -95,20 +94,6 @@ proof fn a_fence_never_outlives_its_certificate(seconds: u64, nanos: u32)
     ensures
         cell::micros(seconds, nanos) * 1_000 <= seconds * 1_000_000_000 + nanos,
         seconds * 1_000_000_000 + nanos < cell::micros(seconds, nanos) * 1_000 + 1_000,
-{
-}
-
-/// A checkpoint that is the boundary of one sealed end is that of no other.
-proof fn a_checkpoint_is_the_boundary_of_one_end(through: u64, one: u64, other: u64)
-    requires boundary::is_boundary(true, through, one), boundary::is_boundary(true, through, other),
-    ensures one == other,
-{
-}
-
-/// A sealed end has one successor position, so two segments that continue it start at one place.
-proof fn a_sealed_end_is_continued_at_one_place(end: u64, one: u64, other: u64)
-    requires boundary::continues(end, one), boundary::continues(end, other),
-    ensures one == other,
 {
 }
 

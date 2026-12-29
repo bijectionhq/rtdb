@@ -1,7 +1,7 @@
 //! Composition across observations, transitions and the values disclosed by callers.
 
 use crate::{
-    admission_step as admission, continuation_step::{self as page, Event},
+    continuation_step::{self as page, Event},
     held_units_step as units, parking_step as park, verified_step as cut,
 };
 use vstd::prelude::*;
@@ -30,19 +30,6 @@ proof fn a_replacement_or_missing_seat_cannot_be_parked(held: Option<bool>)
 proof fn releasing_a_failed_park_requires_a_fresh_unserved_seat(failed: bool, unserved: bool)
     ensures park::relinquish(if failed { Some(unserved) } else { None })
         <==> (failed && !park::served(unserved)),
-{
-}
-
-proof fn quarantine_stops_both_admission_and_park(database: u128, quarantined: bool)
-    ensures park::may_read(quarantined) <==> (admission::blocked(quarantined, database) is None),
-{
-}
-
-proof fn fresh_admission_can_read_the_standing(database: u128)
-    ensures
-        admission::blocked(admission::fresh().1, database) is None,
-        park::may_read(admission::fresh().1),
-        admission::fresh().0 == 0,
 {
 }
 

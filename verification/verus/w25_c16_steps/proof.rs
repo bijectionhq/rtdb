@@ -10,8 +10,6 @@ mod verified_step;
 mod cell_step;
 #[path = "../../../rust/crates/file-rewrite/src/held_units_step.rs"]
 mod held_units_step;
-#[path = "../../../rust/crates/writer/src/pipeline/admission_step.rs"]
-mod admission_step;
 #[path = "../../../rust/crates/wire/src/pool_relay_step.rs"]
 mod pool_relay_step;
 

@@ -1,7 +1,6 @@
 {
-  "summary": "Pure decisions for stored votes, order plans, given-up heads, replaced roots, versions in effect and the receipts of session writes.",
+  "summary": "Pure decisions for order plans, versions in effect and the receipts of session writes.",
   "caller_sources": [
-    "rust/crates/writer/src/pipeline/cut_evidence.rs",
     "rust/crates/cell/src/lifecycle/desk/admission.rs",
     "rust/crates/domain/src/table_versions.rs",
     "rust/crates/session/src/session_write/write_retry.rs"
@@ -14,61 +13,20 @@
     "silent"
   ],
   "required_functions": {
-    "proof::cut_evidence_w41_step::votes_reach": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w41_step.rs",
-    "proof::cut_evidence_w41_step::votes_fit": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w41_step.rs",
     "proof::admission_w41_step::standing_plan": "rust/crates/cell/src/lifecycle/desk/admission/admission_w41_step.rs",
     "proof::table_versions_w41_step::version_in_effect": "rust/crates/domain/src/table_versions/table_versions_w41_step.rs",
     "proof::table_versions_w41_step::observed_erasure": "rust/crates/domain/src/table_versions/table_versions_w41_step.rs",
     "proof::write_retry_w41_step::in_doubt_unasked": "rust/crates/session/src/session_write/write_retry/write_retry_w41_step.rs",
     "proof::write_retry_w41_step::after_receipt": "rust/crates/session/src/session_write/write_retry/write_retry_w41_step.rs",
     "proof::write_retry_w41_step::probe": "rust/crates/session/src/session_write/write_retry/write_retry_w41_step.rs",
-    "proof::laws::votes_reach_every_earlier_batch": "verification/verus/w41_c04_steps/laws.rs",
     "proof::laws::a_receipt_without_a_plan_blocks_a_new_choice": "verification/verus/w41_c04_steps/laws.rs",
     "proof::laws::a_repeated_order_keeps_its_first_plan": "verification/verus/w41_c04_steps/laws.rs",
     "proof::laws::a_first_write_moves_the_version": "verification/verus/w41_c04_steps/laws.rs",
     "proof::laws::an_observed_erasure_version_is_in_effect": "verification/verus/w41_c04_steps/laws.rs",
     "proof::laws::a_key_is_doubted_unasked_once": "verification/verus/w41_c04_steps/laws.rs",
-    "proof::laws::only_an_unread_conflict_is_resolved_again": "verification/verus/w41_c04_steps/laws.rs",
-    "proof::cut_evidence_w41_step::joins_vote_path": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w41_step.rs",
-    "proof::cut_evidence_w41_step::fits_path": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w41_step.rs",
-    "proof::cut_evidence_w41_step::page_limit": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w41_step.rs",
-    "proof::cut_evidence_w41_step::link_room": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w41_step.rs"
+    "proof::laws::only_an_unread_conflict_is_resolved_again": "verification/verus/w41_c04_steps/laws.rs"
   },
   "controls": {
-    "w41-c04-cut-evidence-votes-reach": {
-      "defect": "Takes votes for an earlier batch as votes for the sealed one.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w41_step.rs",
-          "find": "    voted >= sealed\n",
-          "replace": "    true\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w41_step.rs",
-          "function": "votes_reach",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w41-c04-cut-evidence-votes-fit": {
-      "defect": "Puts votes of any size in a proof.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w41_step.rs",
-          "find": "{\n    bytes <= most\n",
-          "replace": "{\n    true\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w41_step.rs",
-          "function": "votes_fit",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w41-c04-admission-standing-plan": {
       "defect": "Follows the plan of the repeated order in place of the one on its receipt.",
       "mutate": [
@@ -167,74 +125,6 @@
         {
           "file": "rust/crates/session/src/session_write/write_retry/write_retry_w41_step.rs",
           "function": "probe",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "allow_disconnected_vote": {
-      "defect": "Admits a disconnected vote within the cut.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w41_step.rs",
-          "find": "joins && last <= through\n}",
-          "replace": "last <= through\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w41_step.rs",
-          "function": "joins_vote_path",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "admit_overlong_path": {
-      "defect": "Accepts a path whose count exceeds the limit.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w41_step.rs",
-          "find": "count <= limit\n}",
-          "replace": "count >= limit\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w41_step.rs",
-          "function": "fits_path",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "reverse_page_distance": {
-      "defect": "Measures the distance back from the cut and gives an advancing page no room.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w41_step.rs",
-          "find": "through.saturating_sub(after)",
-          "replace": "after.saturating_sub(through)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w41_step.rs",
-          "function": "page_limit",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "extend_finished_path": {
-      "defect": "Offers link room past the end of the vote path.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w41_step.rs",
-          "find": "if last < through && count < limit { Some(limit - count) } else { None }",
-          "replace": "if count < limit { Some(limit - count) } else { None }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w41_step.rs",
-          "function": "link_room",
           "category": "postcondition not satisfied"
         }
       ]

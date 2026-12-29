@@ -1,7 +1,6 @@
-//! Composition laws for the decisions of the binary float array and of the writer's recovery.
+//! Composition laws for the decisions of the binary float array.
 
 use crate::float_array_step::{self, Header, bounds_hold, header, is_null};
-use crate::recovery_w36_step::{AfterSettlement, LogRefusal, after_settlement, ends_writer};
 use vstd::prelude::*;
 
 verus! {
@@ -41,23 +40,6 @@ fn no_present_element_reads_as_null(length: i32)
 fn an_empty_dimension_starts_anywhere(lower: i32) {
     let holds = bounds_hold(0, lower);
     assert(holds);
-}
-
-/// A refusal that ends the writer withdraws it whether or not it recovers already.
-fn a_writer_that_is_ended_never_goes_on(refusal: LogRefusal, recovering: bool)
-    requires !(refusal is Other),
-{
-    let stops = ends_writer(refusal);
-    let after = after_settlement(stops, recovering);
-    assert(after is Withdraw);
-}
-
-/// Begun once, a recovery is not begun again by a refusal that lets the writer go on.
-fn a_recovery_is_begun_once() {
-    let first = after_settlement(false, false);
-    assert(first is Recover);
-    let second = after_settlement(false, true);
-    assert(second is GoOn);
 }
 
 }

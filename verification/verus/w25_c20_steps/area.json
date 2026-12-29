@@ -1,10 +1,9 @@
 {
-  "summary": "Cut view bounds, catalog keys, probe evidence, retained history, quarantine reports and leave commands.",
+  "summary": "Cut view bounds, catalog keys, probe evidence, retained history and leave commands.",
   "caller_sources": [
     "rust/crates/cell/src/cut_views.rs",
     "rust/crates/cell/src/databases.rs",
     "rust/crates/cell-registers/src/probe.rs",
-    "rust/crates/writer/src/pipeline/quarantine.rs",
     "rust/crates/writer/src/pipeline/writer/leave.rs"
   ],
   "flags": [
@@ -35,14 +34,6 @@
     "proof::probe_step::repeat": "rust/crates/cell-registers/src/probe/probe_step.rs",
     "proof::probe_step::started": "rust/crates/cell-registers/src/probe/probe_step.rs",
     "proof::probe_step::confirmed": "rust/crates/cell-registers/src/probe/probe_step.rs",
-    "proof::quarantine_step::local_result": "rust/crates/writer/src/pipeline/quarantine_step.rs",
-    "proof::quarantine_step::reportable": "rust/crates/writer/src/pipeline/quarantine_step.rs",
-    "proof::quarantine_step::first_report": "rust/crates/writer/src/pipeline/quarantine_step.rs",
-    "proof::quarantine_step::new_incident": "rust/crates/writer/src/pipeline/quarantine_step.rs",
-    "proof::quarantine_step::recording": "rust/crates/writer/src/pipeline/quarantine_step.rs",
-    "proof::quarantine_step::seal_digit": "rust/crates/writer/src/pipeline/quarantine_step.rs",
-    "proof::quarantine_step::seal_nibbles": "rust/crates/writer/src/pipeline/quarantine_step.rs",
-    "proof::quarantine_step::seal_pair": "rust/crates/writer/src/pipeline/quarantine_step.rs",
     "proof::leave_step::initial": "rust/crates/writer/src/pipeline/writer/leave_step.rs",
     "proof::leave_step::pending": "rust/crates/writer/src/pipeline/writer/leave_step.rs",
     "proof::leave_step::remaining": "rust/crates/writer/src/pipeline/writer/leave_step.rs",
@@ -52,9 +43,7 @@
     "proof::leave_step::begin": "rust/crates/writer/src/pipeline/writer/leave_step.rs",
     "proof::leave_step::finish": "rust/crates/writer/src/pipeline/writer/leave_step.rs",
     "proof::laws::configured_limits_are_stable": "verification/verus/w25_c20_steps/laws.rs",
-    "proof::laws::catalog_and_evidence_agree": "verification/verus/w25_c20_steps/laws.rs",
     "proof::laws::clamping_age_preserves_expiry": "verification/verus/w25_c20_steps/laws.rs",
-    "proof::laws::checking_a_seal_twice_can_only_remove_evidence": "verification/verus/w25_c20_steps/laws.rs",
     "proof::laws::dropping_one_guard_restores_the_count": "verification/verus/w25_c20_steps/laws.rs",
     "proof::cut_views_step::basis_time": "rust/crates/cell/src/cut_views_step.rs"
   },
@@ -395,142 +384,6 @@
         {
           "file": "rust/crates/cell-registers/src/probe/probe_step.rs",
           "function": "confirmed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c20_quarantine_local_result": {
-      "defect": "Ignores a regressed writer.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/quarantine_step.rs",
-          "find": "    match regression { Some(error) => Err(error), None => Ok(()) }\n}",
-          "replace": "    match regression { Some(error) => Ok(()), None => Ok(()) }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/quarantine_step.rs",
-          "function": "local_result",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c20_quarantine_reportable": {
-      "defect": "Offers a seal past the acknowledgement bound.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/quarantine_step.rs",
-          "find": "    if bounded { seal } else { None }\n}",
-          "replace": "    if !bounded { seal } else { None }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/quarantine_step.rs",
-          "function": "reportable",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c20_quarantine_first_report": {
-      "defect": "Overwrites the report on repeated quarantine.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/quarantine_step.rs",
-          "find": "    !quarantined\n}",
-          "replace": "    quarantined\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/quarantine_step.rs",
-          "function": "first_report",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c20_quarantine_new_incident": {
-      "defect": "Claims a new incident is already durable.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/quarantine_step.rs",
-          "find": "    (true, false)\n}",
-          "replace": "    (true, true)\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/quarantine_step.rs",
-          "function": "new_incident",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c20_quarantine_recording": {
-      "defect": "Skips the pending report when the recorder exists.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/quarantine_step.rs",
-          "find": "    match (report, sink) {\n        (Some(r), Some(s)) => Some((r, s)),\n        _ => None,\n    }\n}",
-          "replace": "    match (report, sink) {\n        (Some(r), Some(s)) => None,\n        _ => None,\n    }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/quarantine_step.rs",
-          "function": "recording",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c20_quarantine_seal_digit": {
-      "defect": "Uppercases incident evidence.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/quarantine_step.rs",
-          "find": "    if n < 10 { n + 48 } else { n + 87 }\n}",
-          "replace": "    if n < 10 { n + 48 } else { n + 55 }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/quarantine_step.rs",
-          "function": "seal_digit",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c20_quarantine_seal_nibbles": {
-      "defect": "Drops the upper four bits of the seal.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/quarantine_step.rs",
-          "find": "    (byte / 16, byte % 16)\n}",
-          "replace": "    (byte % 16, byte % 16)\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/quarantine_step.rs",
-          "function": "seal_nibbles",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c20_quarantine_seal_pair": {
-      "defect": "Prints the high digit twice.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/quarantine_step.rs",
-          "find": "    let (high, low) = seal_nibbles(byte);\n    (seal_digit(high), seal_digit(low))\n}",
-          "replace": "    let (high, low) = seal_nibbles(byte);\n    (seal_digit(high), seal_digit(high))\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/quarantine_step.rs",
-          "function": "seal_pair",
           "category": "postcondition not satisfied"
         }
       ]

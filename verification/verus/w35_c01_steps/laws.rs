@@ -1,6 +1,6 @@
-//! Composition laws for zone spellings, the log of a record, the units of a receipt and the record of an equivocation.
+//! Composition laws for zone spellings and the units of a receipt.
 
-use crate::{grant_w35_step, receipts_w35_step, zone_w35_step};
+use crate::{receipts_w35_step, zone_w35_step};
 use vstd::prelude::*;
 
 verus! {
@@ -30,12 +30,6 @@ proof fn a_receipt_holds_the_open_units_of_its_rows(of_receipts: bool, closed: b
     ensures
         receipts_w35_step::attached(of_receipts, closed) ==> !of_receipts && !closed,
         receipts_w35_step::attached(false, closed) == !closed,
-{
-}
-
-/// Once an incident is recorded, nothing owes its record.
-proof fn a_recorded_incident_is_settled()
-    ensures grant_w35_step::owed(false), !grant_w35_step::owed(true),
 {
 }
 

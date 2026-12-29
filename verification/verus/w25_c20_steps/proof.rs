@@ -6,8 +6,6 @@ mod cut_views_step;
 mod databases_step;
 #[path = "../../../rust/crates/cell-registers/src/probe/probe_step.rs"]
 mod probe_step;
-#[path = "../../../rust/crates/writer/src/pipeline/quarantine_step.rs"]
-mod quarantine_step;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/leave_step.rs"]
 mod leave_step;
 

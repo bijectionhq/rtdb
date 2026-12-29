@@ -13612,3 +13612,15 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Eleven lemmas of `cbor.rs`, `der_step.rs` and `keyed_message.rs` in `rtdb-crypto` had no control. Each planted error adds one false promise to the true ones, so only its own lemma should fail.
   Nothing was proved.
   - [ ] Run the controls of the Verus areas `cbor_items`, `der_form` and `keyed_message`.
+- `fix(verification): bind ten Verus areas to the writer that survives its log port` (unverified, 2026-12-29):
+  The port of the writer to the scoped log contract deleted 31 sources, and ten areas mounted one of them beside sources that stand, so none of their proofs could build.
+  `w24_c12_steps` now requires the seven rules of `kept_packets_step.rs`, and `w29_c07_steps` the two of `birth_place.rs`, each with a control.
+  `w22_c06_steps`, `w25_c16_steps`, `w25_c20_steps`, `w35_c01_steps`, `w36_c06_steps`, `w41_c04_steps`, `w41_c05_steps` and `w42_a04_steps` lose the mounts, laws, required functions and controls of the deleted code.
+  Decisions that still stand and lost their contract: `ends_writer` in `home_log.rs`, and the choice in `writer/recovery.rs` between withdrawing the writer and recovering it.
+  These areas still name deleted writer sources: `birth_debt`, `birth_run`, `erase_mark`, `evidence_run`, `keep_run`, `link_step`, `pack_walk`, `prefix_run`, `quarantine_bound`, `receipt_evidence`, `retained_watch_ack`, `roll_step`, `sealed_boundary`, `seat_recovery`, `seat_serving`, `seat_tenure`, `segment_boundary`, `show_run`, `shown_run` and `w30_c10_steps`.
+  So do the entry of the writer in `in_place.json`, `census.tsv`, and several shells and Link areas.
+  Other areas name functions that left a file which stands, among them `restore_spans`, `w14_c04_steps`, `w14_c06_steps`, `w15_c09_steps` and `writer_upkeep`.
+  Nothing was compiled, proved or audited.
+  - [ ] Run the ten areas with their controls, first `w24_c12_steps` and `w29_c07_steps`.
+  - [ ] Run `python3 verification/rtdb/check_verus_bindings.py`.
+  - [ ] Run `python3 verification/rtdb/census.py`.

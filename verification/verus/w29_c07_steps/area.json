@@ -36,9 +36,8 @@
     "proof::encounters_w29_step::misses": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
     "proof::encounters_w29_step::reserved_bytes": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
     "proof::encounters_w29_step::sorted_count": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
-    "proof::cut_evidence_w29_step::birth_at": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w29_step.rs",
-    "proof::cut_evidence_w29_step::page_answers": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w29_step.rs",
-    "proof::cut_evidence_w29_step::is_unread": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w29_step.rs",
+    "proof::birth_place::birth_at": "rust/crates/writer/src/pipeline/cut_evidence/birth_place.rs",
+    "proof::birth_place::is_own_birth": "rust/crates/writer/src/pipeline/cut_evidence/birth_place.rs",
     "proof::disposal_evidence_w29_step::same_admission": "rust/crates/gc/src/disposal_evidence_w29_step.rs",
     "proof::disposal_evidence_w29_step::retirement_agrees": "rust/crates/gc/src/disposal_evidence_w29_step.rs",
     "proof::disposal_evidence_w29_step::is_placed": "rust/crates/gc/src/disposal_evidence_w29_step.rs",
@@ -409,53 +408,36 @@
         }
       ]
     },
-    "w29_c07_evidence_birth_at": {
+    "w29_c07_birth_place_birth_at": {
       "defect": "Looks for a birth record where a database began its own history.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w29_step.rs",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/birth_place.rs",
           "find": "    } else if succeeds_loss {\n",
           "replace": "    } else if !succeeds_loss {\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w29_step.rs",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/birth_place.rs",
           "function": "birth_at",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w29_c07_evidence_page_answers": {
-      "defect": "Takes a page of another segment into a pack.",
+    "w29_c07_birth_place_is_own_birth": {
+      "defect": "Takes the birth of an ancestor for the one of this database.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w29_step.rs",
-          "find": "    records > 0 && same_segment && same_start\n",
-          "replace": "    records > 0 && same_start\n"
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/birth_place.rs",
+          "find": "    asked == own\n}",
+          "replace": "    asked != own\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w29_step.rs",
-          "function": "page_answers",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c07_evidence_is_unread": {
-      "defect": "Takes missing history for an answer.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w29_step.rs",
-          "find": "    unreachable || busy || incomplete\n",
-          "replace": "    unreachable || busy\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w29_step.rs",
-          "function": "is_unread",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/birth_place.rs",
+          "function": "is_own_birth",
           "category": "postcondition not satisfied"
         }
       ]

@@ -1,7 +1,6 @@
 {
-  "summary": "Source and Move checks for scoped heads, writer suffix replay, evidence of hidden drops, archive refusals and pruning of signed row addresses.",
+  "summary": "Source and Move checks for scoped heads, evidence of hidden drops, archive refusals and pruning of signed row addresses.",
   "caller_sources": [
-    "rust/crates/writer/src/pipeline/seat.rs",
     "rust/crates/cell-registers/src/records/ended.rs",
     "rust/crates/fold-persisted/src/history/address_history.rs"
   ],
@@ -17,9 +16,7 @@
     "proof::ended_w42_step::hidden_birth": "rust/crates/cell-registers/src/records/ended/ended_w42_step.rs",
     "proof::address_history_w42_step::prune": "rust/crates/fold-persisted/src/history/address_history/address_history_w42_step.rs",
     "proof::laws::hidden_drop_identifies_the_reservation": "verification/verus/w42_a04_steps/laws.rs",
-    "proof::laws::siblings_survive_pruning": "verification/verus/w42_a04_steps/laws.rs",
-    "proof::seat_w42_step::settle_suffix": "rust/crates/writer/src/pipeline/seat/seat_w42_step.rs",
-    "proof::laws::only_fences_defer_replay": "verification/verus/w42_a04_steps/laws.rs"
+    "proof::laws::siblings_survive_pruning": "verification/verus/w42_a04_steps/laws.rs"
   },
   "controls": {
     "w42-a04-ended-dropped-child": {
@@ -69,23 +66,6 @@
         {
           "file": "rust/crates/fold-persisted/src/history/address_history/address_history_w42_step.rs",
           "function": "prune",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w42-a04-seat-settle-suffix": {
-      "defect": "Lets the seal proceed after a suffix failure other than fencing.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/seat/seat_w42_step.rs",
-          "find": "Err((false, error)) => Err(error),",
-          "replace": "Err((false, error)) => Ok(()),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/seat/seat_w42_step.rs",
-          "function": "settle_suffix",
           "category": "postcondition not satisfied"
         }
       ]

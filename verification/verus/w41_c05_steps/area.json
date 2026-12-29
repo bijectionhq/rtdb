@@ -1,7 +1,6 @@
 {
-  "summary": "Pure decisions for the heads that a hold settles and reads, carried restore markers, hashed label lengths, scans of member advertisements, key home counters, index routers and named versions.",
+  "summary": "Pure decisions for hashed label lengths, scans of member advertisements, key home counters, index routers and named versions.",
   "caller_sources": [
-    "rust/crates/writer/src/pipeline/erasure/hold.rs",
     "rust/crates/storage-encoding/src/zone_label.rs",
     "rust/crates/cell-registers/src/records.rs",
     "rust/crates/host/src/meters/key_home.rs",
@@ -15,8 +14,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::hold_w41_step::settles_alone": "rust/crates/writer/src/pipeline/erasure/hold/hold_w41_step.rs",
-    "proof::hold_w41_step::is_read": "rust/crates/writer/src/pipeline/erasure/hold/hold_w41_step.rs",
     "proof::zone_label_w41_step::hashed_length": "rust/crates/storage-encoding/src/zone_label/zone_label_w41_step.rs",
     "proof::records_w41_step::overfills": "rust/crates/cell-registers/src/records/records_w41_step.rs",
     "proof::records_w41_step::known_is_next": "rust/crates/cell-registers/src/records/records_w41_step.rs",
@@ -24,7 +21,6 @@
     "proof::index_derive_w41_step::clear_local": "rust/crates/tx/src/index_derive/index_derive_w41_step.rs",
     "proof::index_derive_w41_step::serves": "rust/crates/tx/src/index_derive/index_derive_w41_step.rs",
     "proof::index_derive_w41_step::is_named": "rust/crates/tx/src/index_derive/index_derive_w41_step.rs",
-    "proof::laws::a_head_is_settled_alone_or_read": "verification/verus/w41_c05_steps/laws.rs",
     "proof::laws::the_listed_members_keep_half_of_the_reads": "verification/verus/w41_c05_steps/laws.rs",
     "proof::laws::an_erase_leaves_the_next_version": "verification/verus/w41_c05_steps/laws.rs"
   },
@@ -42,40 +38,6 @@
         {
           "file": "rust/crates/tx/src/index_derive/index_derive_w41_step.rs",
           "function": "clear_local",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w41-c05-hold-settles-alone": {
-      "defect": "Settles a stream at its parked head before the lease and the keeper cut are compared.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_w41_step.rs",
-          "find": "        HeadState::Ended => true,\n        HeadState::Open | HeadState::Sealed => false,",
-          "replace": "        HeadState::Ended | HeadState::Sealed => true,\n        HeadState::Open => false,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_w41_step.rs",
-          "function": "settles_alone",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w41-c05-hold-is-read": {
-      "defect": "Leaves a parked member out of the capture.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_w41_step.rs",
-          "find": "        HeadState::Open | HeadState::Sealed => true,\n        HeadState::Ended => false,",
-          "replace": "        HeadState::Open => true,\n        HeadState::Ended | HeadState::Sealed => false,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_w41_step.rs",
-          "function": "is_read",
           "category": "postcondition not satisfied"
         }
       ]
@@ -187,23 +149,6 @@
         {
           "file": "rust/crates/tx/src/index_derive/index_derive_w41_step.rs",
           "function": "is_named",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w41-c05-laws-a-head-is-settled-alone-or-read": {
-      "defect": "Reads a head that settled its stream alone.",
-      "mutate": [
-        {
-          "file": "verification/verus/w41_c05_steps/laws.rs",
-          "find": "hold_w41_step::is_read(head))",
-          "replace": "hold_w41_step::settles_alone(head))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/w41_c05_steps/laws.rs",
-          "function": "a_head_is_settled_alone_or_read",
           "category": "postcondition not satisfied"
         }
       ]

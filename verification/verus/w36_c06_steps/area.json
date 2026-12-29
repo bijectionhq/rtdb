@@ -1,8 +1,7 @@
 {
-  "summary": "Pure decisions for the header, bounds and elements of a binary float array, the log refusals that end a writer and the outcome of a refused settlement.",
+  "summary": "Pure decisions for the header, bounds and elements of a binary float array.",
   "caller_sources": [
-    "rust/crates/pg-codec/src/float_array.rs",
-    "rust/crates/writer/src/pipeline/writer/recovery.rs"
+    "rust/crates/pg-codec/src/float_array.rs"
   ],
   "flags": [
     "--edition",
@@ -15,9 +14,7 @@
     "proof::float_array_step::header": "rust/crates/pg-codec/src/float_array_step.rs",
     "proof::float_array_step::bounds_hold": "rust/crates/pg-codec/src/float_array_step.rs",
     "proof::float_array_step::is_null": "rust/crates/pg-codec/src/float_array_step.rs",
-    "proof::float_array_step::has_trailing": "rust/crates/pg-codec/src/float_array_step.rs",
-    "proof::recovery_w36_step::ends_writer": "rust/crates/writer/src/pipeline/writer/recovery/recovery_w36_step.rs",
-    "proof::recovery_w36_step::after_settlement": "rust/crates/writer/src/pipeline/writer/recovery/recovery_w36_step.rs"
+    "proof::float_array_step::has_trailing": "rust/crates/pg-codec/src/float_array_step.rs"
   },
   "controls": {
     "w36_c06_float_array_header": {
@@ -84,40 +81,6 @@
         {
           "file": "rust/crates/pg-codec/src/float_array_step.rs",
           "function": "has_trailing",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w36_c06_recovery_ends_writer": {
-      "defect": "The writer of an ended database goes on.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/recovery_w36_step.rs",
-          "find": "        LogRefusal::Superseded | LogRefusal::Unauthorized | LogRefusal::Ended => true,\n        LogRefusal::Other => false,\n",
-          "replace": "        LogRefusal::Superseded | LogRefusal::Unauthorized => true,\n        LogRefusal::Ended | LogRefusal::Other => false,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/recovery_w36_step.rs",
-          "function": "ends_writer",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w36_c06_recovery_after_settlement": {
-      "defect": "A recovering writer keeps its seat over an append that nothing can settle.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/recovery_w36_step.rs",
-          "find": "    if stops {\n",
-          "replace": "    if stops && !recovering {\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/recovery_w36_step.rs",
-          "function": "after_settlement",
           "category": "postcondition not satisfied"
         }
       ]

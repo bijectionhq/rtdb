@@ -1,6 +1,6 @@
 //! Composition of the production steps at storage, visibility and acknowledgement boundaries.
 
-use crate::{key_home_step as home, pool_domain_step as pool, recent_frames_step as frames, transaction_reads_step as reads};
+use crate::{kept_packets_step as packets, key_home_step as home, pool_domain_step as pool, transaction_reads_step as reads};
 use vstd::prelude::*;
 
 verus! {
@@ -22,14 +22,14 @@ proof fn checking_both_buckets_cannot_make_one_name_sufficient(name: Seq<char>, 
 }
 
 proof fn eviction_is_exactly_the_excess(limit: usize, held: usize, incoming: usize, room: usize)
-    requires frames::room(limit, incoming) == Some(room),
-    ensures frames::over(held, room) <==> held + incoming > limit,
+    requires packets::room(limit, incoming) == Some(room),
+    ensures room < held <==> held + incoming > limit,
 {
 }
 
-proof fn a_group_covers_every_position_of_a_contained_batch(base: u64, len: usize, first: u64, last: u64, at: u64)
-    requires frames::covers(base, len, first), frames::covers(base, len, last), first <= at <= last,
-    ensures frames::covers(base, len, at),
+proof fn a_pack_holds_every_position_of_a_covered_packet(start: u64, end: u64, first: u64, last: u64, at: u64)
+    requires packets::holds(start, end, first), packets::holds(start, end, last), packets::holds(first, last, at),
+    ensures packets::holds(start, end, at),
 {
 }
 

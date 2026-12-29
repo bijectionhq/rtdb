@@ -1,5 +1,5 @@
 {
-  "summary": "Pure steps for submission envelopes, process defaults, local paths, secret references, trajectories, credential fences and boundary roots, and the moved rows of a bound.",
+  "summary": "Pure steps for submission envelopes, process defaults, local paths, secret references, trajectories and credential fences, and the moved rows of a bound.",
   "caller_sources": [
     "rust/crates/submit/src/submit/envelope.rs",
     "rust/crates/deploy-config/src/lib.rs",
@@ -7,7 +7,6 @@
     "rust/crates/geometry/src/trajectory.rs",
     "rust/crates/geometry/src/trajectory/simplify.rs",
     "rust/crates/identity/src/network_caps/cell.rs",
-    "rust/crates/writer/src/pipeline/fork/boundary.rs",
     "rust/crates/query/src/judge/bounds.rs"
   ],
   "flags": [
@@ -56,10 +55,6 @@
     "proof::laws::cutoff_bounds_the_prefix": "verification/verus/w22_c06_steps/laws.rs",
     "proof::laws::first_excess_score_fits": "verification/verus/w22_c06_steps/laws.rs",
     "proof::cell_step::fence_micros": "rust/crates/identity/src/network_caps/cell_step.rs",
-    "proof::boundary_step::is_seated": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
-    "proof::boundary_step::reader_floor": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
-    "proof::boundary_step::checkpoint_agrees": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
-    "proof::boundary_step::cut_covers": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
     "proof::moved::Moved::read": "rust/crates/query/src/judge/bounds/moved.rs",
     "proof::moved::Moved::parent": "rust/crates/query/src/judge/bounds/moved.rs",
     "proof::moved::Moved::blocks": "rust/crates/query/src/judge/bounds/moved.rs",
@@ -80,8 +75,6 @@
     "proof::laws::the_ends_of_a_step_lie_on_it": "verification/verus/w22_c06_steps/laws.rs",
     "proof::laws::a_fraction_is_a_number": "verification/verus/w22_c06_steps/laws.rs",
     "proof::laws::a_fence_never_outlives_its_certificate": "verification/verus/w22_c06_steps/laws.rs",
-    "proof::laws::a_checkpoint_is_the_boundary_of_one_end": "verification/verus/w22_c06_steps/laws.rs",
-    "proof::laws::a_sealed_end_is_continued_at_one_place": "verification/verus/w22_c06_steps/laws.rs",
     "proof::process_step::local_compaction": "rust/crates/deploy-config/src/process_step.rs",
     "proof::process_step::first_relative": "rust/crates/deploy-config/src/process_step.rs",
     "proof::secret_step::reference": "rust/crates/deploy-config/src/secret_step.rs",
@@ -467,74 +460,6 @@
         {
           "file": "rust/crates/identity/src/network_caps/cell_step.rs",
           "function": "fence_micros",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c06_boundary_is_seated": {
-      "defect": "Takes a segment that leaves a gap after the sealed end.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
-          "find": "same_segment && end < base && base - end == 1",
-          "replace": "same_segment && end < base"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
-          "function": "is_seated",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c06_boundary_reader_floor": {
-      "defect": "Raises the floor above that of the newest root.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
-          "find": "if floor < held { floor } else { held }",
-          "replace": "held"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
-          "function": "reader_floor",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c06_boundary_checkpoint_agrees": {
-      "defect": "Takes a checkpoint whose evidence does not verify.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
-          "find": "same_log && through == end && evident",
-          "replace": "same_log && through == end"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
-          "function": "checkpoint_agrees",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c06_boundary_cut_covers": {
-      "defect": "Covers a cut with a decision above it.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
-          "find": "    cut == version && decided <= version\n",
-          "replace": "    cut == version\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
-          "function": "cut_covers",
           "category": "postcondition not satisfied"
         }
       ]

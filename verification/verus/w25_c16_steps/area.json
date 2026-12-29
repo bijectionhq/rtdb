@@ -1,11 +1,10 @@
 {
-  "summary": "Pure decisions for page refusals, parking, recovery certificates, missed units, writer admission and relay path separation.",
+  "summary": "Pure decisions for page refusals, parking, recovery certificates, missed units and relay path separation.",
   "caller_sources": [
     "rust/crates/adapter-services/src/protocol/continuation.rs",
     "rust/crates/cell/src/lifecycle/acts/parking.rs",
     "rust/crates/recovery-proof/src/verified.rs",
     "rust/crates/file-rewrite/src/held_units.rs",
-    "rust/crates/writer/src/pipeline/admission.rs",
     "rust/crates/wire/src/pool_relay.rs"
   ],
   "flags": [
@@ -51,21 +50,11 @@
     "proof::held_units_step::finish_row": "rust/crates/file-rewrite/src/held_units_step.rs",
     "proof::held_units_step::readable_units": "rust/crates/file-rewrite/src/held_units_step.rs",
     "proof::held_units_step::has_misses": "rust/crates/file-rewrite/src/held_units_step.rs",
-    "proof::admission_step::initial_retirement": "rust/crates/writer/src/pipeline/admission_step.rs",
-    "proof::admission_step::initial_quarantine": "rust/crates/writer/src/pipeline/admission_step.rs",
-    "proof::admission_step::initial_state": "rust/crates/writer/src/pipeline/admission_step.rs",
-    "proof::admission_step::clear": "rust/crates/writer/src/pipeline/admission_step.rs",
-    "proof::admission_step::refused_database": "rust/crates/writer/src/pipeline/admission_step.rs",
-    "proof::admission_step::database_label": "rust/crates/writer/src/pipeline/admission_step.rs",
-    "proof::admission_step::quarantine_reason": "rust/crates/writer/src/pipeline/admission_step.rs",
-    "proof::admission_step::quarantine_message": "rust/crates/writer/src/pipeline/admission_step.rs",
     "proof::pool_relay_step::same_path": "rust/crates/wire/src/pool_relay_step.rs",
     "proof::laws::busy_erase_has_the_same_cause_as_overtaking": "verification/verus/w25_c16_steps/laws.rs",
     "proof::laws::only_erasure_maps_to_the_erase_cause": "verification/verus/w25_c16_steps/laws.rs",
     "proof::laws::a_replacement_or_missing_seat_cannot_be_parked": "verification/verus/w25_c16_steps/laws.rs",
     "proof::laws::releasing_a_failed_park_requires_a_fresh_unserved_seat": "verification/verus/w25_c16_steps/laws.rs",
-    "proof::laws::quarantine_stops_both_admission_and_park": "verification/verus/w25_c16_steps/laws.rs",
-    "proof::laws::fresh_admission_can_read_the_standing": "verification/verus/w25_c16_steps/laws.rs",
     "proof::laws::every_issued_position_is_contiguous": "verification/verus/w25_c16_steps/laws.rs",
     "proof::laws::an_insertion_point_never_pairs_with_a_live_bucket": "verification/verus/w25_c16_steps/laws.rs",
     "proof::laws::two_misses_charge_one_row_even_when_the_sample_is_full": "verification/verus/w25_c16_steps/laws.rs",
@@ -651,142 +640,6 @@
         {
           "file": "rust/crates/file-rewrite/src/held_units_step.rs",
           "function": "has_misses",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c16_admission_initial_retirement": {
-      "defect": "Retires the first epoch before any resume.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/admission_step.rs",
-          "find": "fn initial_retirement() -> u64 {\n    0\n",
-          "replace": "fn initial_retirement() -> u64 {\n    1\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/admission_step.rs",
-          "function": "initial_retirement",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c16_admission_initial_quarantine": {
-      "defect": "Quarantines a new admission before any incident.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/admission_step.rs",
-          "find": "    false\n",
-          "replace": "    true\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/admission_step.rs",
-          "function": "initial_quarantine",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c16_admission_initial_state": {
-      "defect": "Inverts the initial quarantine flag.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/admission_step.rs",
-          "find": "    (initial_retirement(), initial_quarantine())\n",
-          "replace": "    (initial_retirement(), !initial_quarantine())\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/admission_step.rs",
-          "function": "initial_state",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c16_admission_clear": {
-      "defect": "Admits only quarantined databases.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/admission_step.rs",
-          "find": "    !quarantined\n",
-          "replace": "    quarantined\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/admission_step.rs",
-          "function": "clear",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c16_admission_refused_database": {
-      "defect": "Attaches the database to an allowed request.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/admission_step.rs",
-          "find": "    if clear(quarantined) { None } else { Some(database) }\n",
-          "replace": "    if !clear(quarantined) { None } else { Some(database) }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/admission_step.rs",
-          "function": "refused_database",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c16_admission_database_label": {
-      "defect": "Omits the quarantined database identifier.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/admission_step.rs",
-          "find": "    label.push_str(database);\n",
-          "replace": "    label.push_str(\"unknown\");\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/admission_step.rs",
-          "function": "database_label",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c16_admission_quarantine_reason": {
-      "defect": "Misstates the reason for quarantine.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/admission_step.rs",
-          "find": "    \" is quarantined after a writer equivocation\"\n",
-          "replace": "    \" is quarantined after a writer suspension\"\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/admission_step.rs",
-          "function": "quarantine_reason",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c16_admission_quarantine_message": {
-      "defect": "Describes a quarantined database as serving.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/admission_step.rs",
-          "find": "    label.push_str(quarantine_reason());\n",
-          "replace": "    label.push_str(\" is serving\");\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/admission_step.rs",
-          "function": "quarantine_message",
           "category": "postcondition not satisfied"
         }
       ]

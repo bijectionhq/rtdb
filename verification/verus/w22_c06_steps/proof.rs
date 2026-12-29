@@ -33,8 +33,6 @@ mod float;
 mod trajectory_step;
 #[path = "../../../rust/crates/identity/src/network_caps/cell_step.rs"]
 mod cell_step;
-#[path = "../../../rust/crates/writer/src/pipeline/fork/boundary_step.rs"]
-mod boundary_step;
 
 mod laws;
 

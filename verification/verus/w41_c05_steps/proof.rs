@@ -1,7 +1,5 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/writer/src/pipeline/erasure/hold/hold_w41_step.rs"]
-mod hold_w41_step;
 #[path = "../../../rust/crates/storage-encoding/src/zone_label/zone_label_w41_step.rs"]
 mod zone_label_w41_step;
 #[path = "../../../rust/crates/cell-registers/src/records/records_w41_step.rs"]

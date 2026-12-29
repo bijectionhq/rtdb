@@ -1,7 +1,7 @@
-//! Consequences of combining the source, control, custody and posting decisions.
+//! Consequences of combining the control, custody and posting decisions.
 
 use crate::{
-    ArchiveError, archive::Refusal, ended_w42_step, seat_w42_step, address_history_w42_step::{pruning, Prune},
+    ArchiveError, archive::Refusal, ended_w42_step, address_history_w42_step::{pruning, Prune},
 };
 use vstd::prelude::*;
 
@@ -29,14 +29,6 @@ proof fn siblings_survive_pruning(places: usize)
         pruning(true, places) == Prune::Place,
         pruning(false, places) == Prune::Nothing,
         pruning(true, 1) == Prune::Table,
-{
-}
-
-/// Only a fence can postpone an unsuccessful suffix replay until the seal.
-proof fn only_fences_defer_replay<E>(fenced: bool, error: E)
-    ensures
-        seat_w42_step::suffix_result(Err((fenced, error))) is Ok <==> fenced,
-        !fenced ==> seat_w42_step::suffix_result(Err((fenced, error))) == Err(error),
 {
 }
 

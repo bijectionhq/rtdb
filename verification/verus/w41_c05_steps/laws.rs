@@ -1,6 +1,6 @@
-//! Composition laws for the settlement of a hold, carried restore markers, key home counters and erased versions.
+//! Composition laws for member reads, key home counters and erased versions.
 
-use crate::{hold_w41_step, index_derive_w41_step, key_home_w41_step, records_w41_step};
+use crate::{index_derive_w41_step, key_home_w41_step, records_w41_step};
 use vstd::prelude::*;
 
 verus! {
@@ -11,13 +11,6 @@ proof fn the_order_of_the_homes_does_not_matter(total: u64, one: u64, other: u64
         key_home_w41_step::capped(key_home_w41_step::capped(total as int, one as int), other as int)
             == key_home_w41_step::capped(key_home_w41_step::capped(total as int, other as int), one as int),
 {
-}
-
-/// A head that settles its stream alone is never read afterwards, and every other head is.
-fn a_head_is_settled_alone_or_read(head: hold_w41_step::HeadState) -> (out: (bool, bool))
-    ensures out.0 != out.1,
-{
-    (hold_w41_step::settles_alone(head), hold_w41_step::is_read(head))
 }
 
 /// While the known members may take the next read, at least half of the reads are left for the listed ones.

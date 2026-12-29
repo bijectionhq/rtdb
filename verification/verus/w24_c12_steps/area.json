@@ -1,8 +1,8 @@
 {
-  "summary": "Pure decisions for pool bindings, recent frames, key homes, deadline reads, transaction scans and grant edits.",
+  "summary": "Pure decisions for pool bindings, kept packets, key homes, deadline reads, transaction scans and grant edits.",
   "caller_sources": [
     "rust/crates/identity-records/src/issuer_records/pool_domain.rs",
-    "rust/crates/writer/src/pipeline/recent_frames.rs",
+    "rust/crates/writer/src/pipeline/kept_packets.rs",
     "rust/crates/deploy/src/providers/key_home.rs",
     "rust/crates/resolve/src/resolver/transaction_reads.rs"
   ],
@@ -24,14 +24,13 @@
     "proof::pool_domain_step::memory_keys": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
     "proof::pool_domain_step::memory_log_registers": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
     "proof::pool_domain_step::memory_log_keys": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
-    "proof::recent_frames_step::offset": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
-    "proof::recent_frames_step::inclusive_count": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
-    "proof::recent_frames_step::slice_end": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
-    "proof::recent_frames_step::contains": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
-    "proof::recent_frames_step::remaining": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
-    "proof::recent_frames_step::evict": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
-    "proof::recent_frames_step::released": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
-    "proof::recent_frames_step::rebuild": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
+    "proof::kept_packets_step::contains": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+    "proof::kept_packets_step::remaining": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+    "proof::kept_packets_step::evict": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+    "proof::kept_packets_step::forgettable": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+    "proof::kept_packets_step::continues": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+    "proof::kept_packets_step::full": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+    "proof::kept_packets_step::covered": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
     "proof::key_home_step::primary_directory": "rust/crates/deploy/src/providers/key_home_step.rs",
     "proof::key_home_step::replica_directory": "rust/crates/deploy/src/providers/key_home_step.rs",
     "proof::key_home_step::log_directory": "rust/crates/deploy/src/providers/key_home_step.rs",
@@ -53,7 +52,7 @@
     "proof::laws::recovery_uses_the_replica_region": "verification/verus/w24_c12_steps/laws.rs",
     "proof::laws::checking_both_buckets_cannot_make_one_name_sufficient": "verification/verus/w24_c12_steps/laws.rs",
     "proof::laws::eviction_is_exactly_the_excess": "verification/verus/w24_c12_steps/laws.rs",
-    "proof::laws::a_group_covers_every_position_of_a_contained_batch": "verification/verus/w24_c12_steps/laws.rs",
+    "proof::laws::a_pack_holds_every_position_of_a_covered_packet": "verification/verus/w24_c12_steps/laws.rs",
     "proof::laws::a_point_scan_reports_its_cursor": "verification/verus/w24_c12_steps/laws.rs"
   },
   "controls": {
@@ -227,138 +226,121 @@
         }
       ]
     },
-    "w24_c12_recent_frames_offset": {
-      "defect": "Loses the first row of the group.",
+    "w24_c12_kept_packets_contains": {
+      "defect": "Reports the last position of a packet as missing.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
-          "find": "    if at < base || at - base > usize::MAX as u64 { None } else { Some((at - base) as usize) }\n}\n",
-          "replace": "    if at <= base || at - base > usize::MAX as u64 { None } else { Some((at - base) as usize) }\n}\n"
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "find": "first <= at && at <= last",
+          "replace": "first <= at && at < last"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
-          "function": "offset",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c12_recent_frames_inclusive_count": {
-      "defect": "Omits the final record.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
-          "find": "    if last < first || last - first >= usize::MAX as u64 {\n        None\n    } else {\n        Some((last - first) as usize + 1)\n    }\n}\n",
-          "replace": "    if last < first || last - first >= usize::MAX as u64 {\n        None\n    } else {\n        Some((last - first) as usize)\n    }\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
-          "function": "inclusive_count",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c12_recent_frames_slice_end": {
-      "defect": "Misses a batch ending at the last available row.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
-          "find": "    if start > len || count > len - start { None } else { Some(start + count) }\n}\n",
-          "replace": "    if start > len || count >= len - start { None } else { Some(start + count) }\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
-          "function": "slice_end",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c12_recent_frames_contains": {
-      "defect": "Reports the position after the group as present.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
-          "find": "    at >= base && at - base < len as u64\n}\n",
-          "replace": "    at >= base && at - base <= len as u64\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
           "function": "contains",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w24_c12_recent_frames_remaining": {
-      "defect": "Drops a group exactly the size of the cache.",
+    "w24_c12_kept_packets_remaining": {
+      "defect": "Refuses a packet that is exactly as large as the memory.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
-          "find": "    if incoming > limit { None } else { Some(limit - incoming) }\n}\n",
-          "replace": "    if incoming >= limit { None } else { Some(limit - incoming) }\n}\n"
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "find": "if incoming > limit { None }",
+          "replace": "if incoming >= limit { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
           "function": "remaining",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w24_c12_recent_frames_evict": {
+    "w24_c12_kept_packets_evict": {
       "defect": "Evicts on an exact fit.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
-          "find": "    held > available\n}\n",
-          "replace": "    held >= available\n}\n"
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "find": "{ held > available }",
+          "replace": "{ held >= available }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
           "function": "evict",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w24_c12_recent_frames_released": {
-      "defect": "Counts a removed group as held.",
+    "w24_c12_kept_packets_forgettable": {
+      "defect": "Forgets a packet while nothing is archived.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
-          "find": "    held - oldest\n}\n",
-          "replace": "    held\n}\n"
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "find": "{ last <= archived }",
+          "replace": "{ archived == 0 || last <= archived }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
-          "function": "released",
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "function": "forgettable",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w24_c12_recent_frames_rebuild": {
-      "defect": "Tries to reuse a missing proof.",
+    "w24_c12_kept_packets_continues": {
+      "defect": "Lets a packet behind a gap join the pack.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
-          "find": "    match matches_seal {\n        Some(same) => !same,\n        None => true,\n    }\n}\n",
-          "replace": "    match matches_seal {\n        Some(same) => !same,\n        None => false,\n    }\n}\n"
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "find": "{ last < first && first - last == 1 }",
+          "replace": "{ last < first }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
-          "function": "rebuild",
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "function": "continues",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_kept_packets_full": {
+      "defect": "Lets a pack grow past its bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "find": "{ records >= PACK_RECORDS || bytes >= PACK_BYTES }",
+          "replace": "{ records >= PACK_RECORDS }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "function": "full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_kept_packets_covered": {
+      "defect": "Takes a packet that only begins in the pack for one that the pack holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "find": "contains(start, end, first) && contains(start, end, last)",
+          "replace": "contains(start, end, first)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "function": "covered",
           "category": "postcondition not satisfied"
         }
       ]
