@@ -55183,6 +55183,244 @@
         "rtdb_fold_persisted::unread_cell::unread_cell_step::on_page_number": "rust/crates/fold-persisted/src/unread_cell_step.rs"
       },
       "controls": {
+        "read_set_live_runs_drop_wait_charge": {
+          "function": "rtdb_fold_persisted::persisted::read_set::live_runs::Charged::of",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/live_runs.rs",
+          "find": "Self { waits }",
+          "replace": "Self { waits: None }",
+          "defect": "Discard the byte charge for a key that must wait."
+        },
+        "read_set_live_runs_reverse_runs": {
+          "function": "rtdb_fold_persisted::persisted::read_set::live_runs::LiveRuns::new",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/live_runs.rs",
+          "find": "Self { reverse, runs, heads }",
+          "replace": "Self { reverse: !reverse, runs, heads }",
+          "defect": "Record the opposite traversal direction for the live runs."
+        },
+        "read_set_live_runs_wrong_run": {
+          "function": "rtdb_fold_persisted::persisted::read_set::live_runs::LiveRuns::next",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/live_runs.rs",
+          "find": "Some(head) => Some((run, head.0, head.1))",
+          "replace": "Some(head) => Some((0, head.0, head.1))",
+          "defect": "Attribute every winning key to the first run."
+        },
+        "read_set_live_runs_lose_successor": {
+          "function": "rtdb_fold_persisted::persisted::read_set::live_runs::LiveRuns::advance",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/live_runs.rs",
+          "find": "self.heads[run] = next;",
+          "replace": "self.heads[run] = None;",
+          "defect": "Discard the successor when advancing a nonterminal run."
+        },
+        "read_set_slot_half_key_charge": {
+          "function": "rtdb_fold_persisted::persisted::read_set::slot::retained_bytes",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/slot.rs",
+          "find": "().saturating_add(key.len())",
+          "replace": "().saturating_add(key.len() / 2)",
+          "defect": "Charge only half of the retained key bytes."
+        },
+        "read_set_slot_double_key": {
+          "function": "rtdb_fold_persisted::persisted::read_set::slot::address",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/slot.rs",
+          "find": "bytes.extend_from_slice(key);",
+          "replace": "bytes.extend_from_slice(key); bytes.extend_from_slice(key);",
+          "defect": "Append the key twice when constructing a cache address."
+        },
+        "read_set_slot_global_insert": {
+          "function": "rtdb_fold_persisted::persisted::read_set::slot::store",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/slot.rs",
+          "find": "rows.insert(address(anchor, namespace, key), value);",
+          "replace": "rows.insert(address(anchor, None, key), value);",
+          "defect": "Store a namespaced value in the global slot."
+        },
+        "read_set_slot_global_lookup": {
+          "function": "rtdb_fold_persisted::persisted::read_set::slot::probe",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/slot.rs",
+          "find": "let slot = address(anchor, namespace, key);",
+          "replace": "let slot = address(anchor, None, key);",
+          "defect": "Probe the global slot even for a namespaced lookup."
+        },
+        "read_set_waiting_reverse_ties": {
+          "function": "rtdb_fold_persisted::persisted::read_set::waiting::is_ahead",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+          "find": "precedes(reverse, left.1.as_slice(), right.1.as_slice())",
+          "replace": "precedes(reverse, right.1.as_slice(), left.1.as_slice())",
+          "defect": "Break equal-key ties in the opposite identity order."
+        },
+        "read_set_waiting_past_end": {
+          "function": "rtdb_fold_persisted::persisted::read_set::waiting::may_give",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+          "find": "Some(end) => precedes(reverse, handle, end)",
+          "replace": "Some(end) => precedes(reverse, end, handle)",
+          "defect": "Release handles beyond the first discarded key."
+        },
+        "read_set_waiting_last_head": {
+          "function": "rtdb_fold_persisted::persisted::read_set::waiting::first_head",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+          "find": "precedes(reverse, head.0, least.0)",
+          "replace": "precedes(reverse, least.0, head.0)",
+          "defect": "Select the last live head in traversal order."
+        },
+        "read_set_waiting_forward_only": {
+          "function": "rtdb_fold_persisted::persisted::read_set::waiting::Waiting::new",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+          "find": "Self { reverse, items: Vec::new() }",
+          "replace": "Self { reverse: false, items: Vec::new() }",
+          "defect": "Initialize reverse walks with a forward queue."
+        },
+        "read_set_waiting_count_pairs": {
+          "function": "rtdb_fold_persisted::persisted::read_set::waiting::Waiting::len",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+          "find": "pub fn len(&self) -> usize { self.items.len() }",
+          "replace": "pub fn len(&self) -> usize { self.items.len() / 2 }",
+          "defect": "Count pairs of waiting keys instead of individual keys."
+        },
+        "read_set_waiting_ignore_incoming": {
+          "function": "rtdb_fold_persisted::persisted::read_set::waiting::Waiting::join",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+          "find": "let more = near_list::arrange(incoming, test);",
+          "replace": "let more = near_list::arrange(Vec::<Named>::new(), test);",
+          "defect": "Merge an empty list in place of incoming keys."
+        },
+        "read_set_waiting_skip_singleton": {
+          "function": "rtdb_fold_persisted::persisted::read_set::waiting::Waiting::settled",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+          "find": "while count < room && count < self.items.len() {",
+          "replace": "while count < room && count < self.items.len() && self.items.len() > 1 {",
+          "defect": "Leave a single settled key waiting even when room is available."
+        },
+        "read_set_waiting_drain_all": {
+          "function": "rtdb_fold_persisted::persisted::read_set::waiting::Waiting::take",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+          "find": "near_list::take(&mut self.items, count)",
+          "replace": "near_list::take(&mut self.items, usize::MAX)",
+          "defect": "Drain all waiting keys regardless of the requested count."
+        },
+        "read_set_waiting_discard_all": {
+          "function": "rtdb_fold_persisted::persisted::read_set::waiting::Waiting::give_up",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+          "find": "near_list::cut_to(&mut self.items, keep)",
+          "replace": "near_list::cut_to(&mut self.items, 0)",
+          "defect": "Discard the prefix the caller requested to keep."
+        },
+        "read_set_walk_swap_bounds": {
+          "function": "rtdb_fold_persisted::persisted::read_set::walk::following",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "Some(Some((ends.0.as_slice(), ends.1.as_slice())))",
+          "replace": "Some(Some((ends.1.as_slice(), ends.0.as_slice())))",
+          "defect": "Swap the lower and upper bounds of the next unread page."
+        },
+        "read_set_walk_forget_end": {
+          "function": "rtdb_fold_persisted::persisted::read_set::walk::end_of",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "Some(end) => Some(end.as_slice())",
+          "replace": "Some(_) => None",
+          "defect": "Erase a present stopping boundary."
+        },
+        "read_set_walk_less_is_equal": {
+          "function": "rtdb_fold_persisted::persisted::read_set::walk::is_same",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "matches!(order, Ordering::Equal)",
+          "replace": "matches!(order, Ordering::Less)",
+          "defect": "Treat a smaller row identity as a match."
+        },
+        "read_set_walk_queue_resolved": {
+          "function": "rtdb_fold_persisted::persisted::read_set::walk::set_aside",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "if waits { taken.push(key); }",
+          "replace": "if !waits { taken.push(key); }",
+          "defect": "Queue resolved keys and drop keys that still need to wait."
+        },
+        "read_set_walk_skip_first": {
+          "function": "rtdb_fold_persisted::persisted::read_set::walk::add_names",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "names.insert(listed[at].1);",
+          "replace": "if at > 0 { names.insert(listed[at].1); }",
+          "defect": "Skip the first row when registering names."
+        },
+        "read_set_walk_emit_duplicates": {
+          "function": "rtdb_fold_persisted::persisted::read_set::walk::new_ones",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "if given.insert(named.1) {",
+          "replace": "if !given.insert(named.1) {",
+          "defect": "Emit only previously resolved rows."
+        },
+        "read_set_walk_omit_first": {
+          "function": "rtdb_fold_persisted::persisted::read_set::walk::nominated",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "if let Some(named) = answer { found.push(named); }",
+          "replace": "if let Some(named) = answer { if row > 0 { found.push(named); } }",
+          "defect": "Drop the nomination for row zero."
+        },
+        "read_set_walk_hide_pages": {
+          "function": "rtdb_fold_persisted::persisted::read_set::walk::RangeWalk::pages",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "pub fn pages(&self) -> &[NominationPage] { self.pages.as_slice() }",
+          "replace": "pub fn pages(&self) -> &[NominationPage] { &self.pages.as_slice()[0..0] }",
+          "defect": "Return an empty page list for a populated walk."
+        },
+        "read_set_walk_report_limit": {
+          "function": "rtdb_fold_persisted::persisted::read_set::walk::RangeWalk::at",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "pub fn at(&self) -> usize { self.read }",
+          "replace": "pub fn at(&self) -> usize { self.pages.len() }",
+          "defect": "Report the page count as the first unread position."
+        },
+        "read_set_walk_one_is_untouched": {
+          "function": "rtdb_fold_persisted::persisted::read_set::walk::RangeWalk::untouched",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "pub fn untouched(&self) -> bool { self.read == 0 }",
+          "replace": "pub fn untouched(&self) -> bool { self.read <= 1 }",
+          "defect": "Report an untouched walk after reading one page."
+        },
+        "read_set_walk_unknown_named": {
+          "function": "rtdb_fold_persisted::persisted::read_set::walk::RangeWalk::is_named",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "Some(row) => self.named.contains(row)",
+          "replace": "Some(row) => !self.named.contains(row)",
+          "defect": "Treat an unseen singleton row as already named."
+        },
+        "read_set_walk_skip_unseen": {
+          "function": "rtdb_fold_persisted::persisted::read_set::walk::RangeWalk::pass",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "if !again { return; }",
+          "replace": "if again { return; }",
+          "defect": "Pass pages that may still name unseen rows."
+        },
+        "read_set_walk_ignore_live": {
+          "function": "rtdb_fold_persisted::persisted::read_set::walk::RangeWalk::may_give",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "may_give(self.reverse, key, following, live, end)",
+          "replace": "may_give(self.reverse, key, following, None, end)",
+          "defect": "Ignore the next live key when deciding whether to release a key."
+        },
+        "read_set_walk_ignore_page": {
+          "function": "rtdb_fold_persisted::persisted::read_set::walk::RangeWalk::settled",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "self.waiting.settled(room, following, live, end)",
+          "replace": "self.waiting.settled(room, None, live, end)",
+          "defect": "Count settled keys without consulting the unread page."
+        },
+        "read_set_walk_short_batch": {
+          "function": "rtdb_fold_persisted::persisted::read_set::walk::RangeWalk::give",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "let taken = self.waiting.take(count);",
+          "replace": "let taken = self.waiting.take(count / 2);",
+          "defect": "Take half the promised number of settled keys."
+        },
+        "read_set_walk_unbounded_batch": {
+          "function": "rtdb_fold_persisted::persisted::read_set::walk::RangeWalk::ready",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "let count = self.settled(room);",
+          "replace": "let count = self.settled(usize::MAX);",
+          "defect": "Release more settled keys than the caller can accept."
+        },
+        "read_set_walk_last_pending": {
+          "function": "rtdb_fold_persisted::persisted::read_set::walk::RangeWalk::exhausted",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "self.waiting.len() > 0 || self.live.next().is_some()",
+          "replace": "self.waiting.len() > 1 || self.live.next().is_some()",
+          "defect": "Declare exhaustion with one key still waiting."
+        },
         "cut_requires_named_rows": {
           "function": "rtdb_fold_persisted::persisted::page_choice::Looks::at",
           "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
