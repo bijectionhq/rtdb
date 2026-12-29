@@ -1054,13 +1054,20 @@ impl<'a> ErasePlan<'a> {
                 let (_, root) = root.recheck_published(store).await?.image(store).await?;
                 Ok(Some(ColdRoot::Root(root)))
             }
-            (_, Some((at, digest))) => {
+            (published, Some((at, digest))) => {
                 match rtdb_fold_persisted::durable_roots::object_at(
                     store, database, rtdb_storage_encoding::coord::Lsn(at),
                     rtdb_fold_persisted::durable_roots::RootNamed::Catalog(digest),
                 ).await {
                     Ok(image) => Ok(Some(image.decode()?)),
-                    Err(error) if error.code == rtdb_blob::error::MISSING_OBJECT => Ok(None),
+                    Err(error) if error.code == rtdb_blob::error::MISSING_OBJECT => {
+                        if let Some(root) = published {
+                            let (_, root) = root.recheck_published(store).await?.image(store).await?;
+                            Ok(Some(ColdRoot::Root(root)))
+                        } else {
+                            Ok(None)
+                        }
+                    }
                     Err(error) => Err(error),
                 }
             }

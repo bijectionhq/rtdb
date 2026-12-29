@@ -197,15 +197,24 @@ mod values {
         fn initialize<'a, T: 'a, U: ?Sized>(
             &'a self,
             count: usize,
-            init: impl FnOnce(&'a mut [MaybeUninit<T>]) -> Result<&'a U>,
+            init: impl FnOnce(NonNull<MaybeUninit<T>>, &mut [MaybeUninit<T>]) -> Result<NonNull<U>>,
         ) -> Result<&'a U> {
             let layout = Layout::array::<T>(count).map_err(|_| arena_overflow())?;
             let ptr = self.alloc_layout(layout)?.cast::<MaybeUninit<T>>();
             // SAFETY: alloc_layout reserves this entire aligned range in one chunk,
             // disjoint from all earlier and later bumps until exclusive reset.
             // Empty layouts still supply a non-null aligned address. MaybeUninit
-            // accepts unwritten storage and has T's size and alignment.
-            init(unsafe { std::slice::from_raw_parts_mut(ptr.as_ptr(), count) })
+            // accepts unwritten storage and has T's size and alignment. Deriving
+            // the returned shared reference from the raw chunk pointer after any
+            // drop entry is recorded keeps that drop entry's provenance valid
+            // until exclusive reset.
+            unsafe {
+                let initialized = {
+                    let slots = std::slice::from_raw_parts_mut(ptr.as_ptr(), count);
+                    init(ptr, slots)?
+                };
+                Ok(initialized.as_ref())
+            }
         }
 
         /// Allocates `value` in the arena and returns a reference valid for the arena's lifetime.
@@ -221,24 +230,28 @@ mod values {
         /// ```
         #[forbid(unsafe_code)]
         pub fn alloc<T: 'static>(&self, value: T) -> Result<&T> {
-            self.initialize::<T, T>(1, |slots| {
+            self.initialize::<T, T>(1, |ptr, slots| {
                 let slot = slots.first_mut().ok_or_else(arena_overflow)?;
                 if !needs_drop::<T>() {
-                    return Ok(slot.write(value));
+                    slot.write(value);
+                    return Ok(ptr.cast::<T>());
                 }
                 let mut state = self.state.borrow_mut();
                 state.drops.try_reserve(1).map_err(|error| map_reserve_error(error, self.credit.budget()))?;
-                let stored = slot.write(value);
-                let entry = DropEntry(NonNull::from(&mut *stored));
-                state.drops.push(entry);
-                Ok(stored)
+                slot.write(value);
+                let raw = ptr.cast::<T>();
+                state.drops.push(DropEntry(raw));
+                Ok(raw)
             })
         }
 
         /// Copies a `Copy` slice into the arena.
         #[forbid(unsafe_code)]
         pub fn alloc_slice_copy<T: Copy>(&self, slice: &[T]) -> Result<&[T]> {
-            self.initialize::<T, [T]>(slice.len(), |slots| Ok(slots.write_copy_of_slice(slice)))
+            self.initialize::<T, [T]>(slice.len(), |ptr, slots| {
+                slots.write_copy_of_slice(slice);
+                Ok(NonNull::slice_from_raw_parts(ptr.cast::<T>(), slice.len()))
+            })
         }
 
         /// Drops all arena-allocated values in reverse order and releases all chunks back to [`crate::credit::Credit`].
