@@ -792,7 +792,7 @@ class ReclamationShellTests(ShellCase):
         )
 
     def test_retained_custody_and_republication(self):
-        custody = "the retained cut alone admits a catalog transfer before claim release"
+        custody = "writer claims transfer only with root, retirement chain or archive evidence"
         rooted = "a claimed object is rooted by the published roots alone"
         revision = "republication preserves captured seals and invalidates stale completion"
         for law, original, mutant in (
@@ -845,6 +845,16 @@ class ReclamationShellTests(ShellCase):
             (rooted, "for &(at, digest) in family.root_set.published.iter().rev() {", "for &(_, at, digest) in family.root_set.live.iter().rev() {"),
             (rooted, "if candidates.remove(&key) { rooted.push(Rooted(key)); }", "rooted.push(Rooted(key));"),
             (custody, "if collection_w50_step::writer_transfer_work(rooted.len()) {", "if false {"),
+            (custody, "self.rooted_writers(family, db, records, &claims).await?", "self.rooted_writers(family, db, &[], &claims).await?"),
+            (custody, "self.rooted_writers(family, db, &records, &claims).await?", "self.rooted_writers(family, db, &[], &claims).await?"),
+            (custody, "let mut landed: BTreeSet<RegisteredRoot> = family.root_set.published.clone();",
+             "let mut landed: BTreeSet<RegisteredRoot> = BTreeSet::new();"),
+            (custody, "landed_retired.extend(final_record.retired_keys());", ""),
+            (custody, "if by_root || by_page {", "if true {"),
+            (custody, "landed_retired.contains(page)", "landed_added.contains(page)"),
+            (custody, "if !changed { break; }", "break;"),
+            (custody, "if landed.contains(&(at, digest)) || retired_top {", "if true {"),
+            (custody, "if landed_added.contains(key) || landed_retired.contains(key) {", "if true {"),
             (custody, "self.append_indexed_packs(db, archive_candidates, &mut rooted).await?;", ""),
             (custody, "let transferred = !rooted.is_empty();", "let transferred = false;"),
             (custody, "let claims = if transferred { collection.claims(db).await? } else { claims };", ""),

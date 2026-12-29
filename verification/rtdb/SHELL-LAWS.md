@@ -661,7 +661,10 @@ The collector accounts for missing dependencies before shipping the root and ann
 
 `staging-disposal`, `lost-roots` and `restorable-floor` require the collector to capture retirement records and transfer rooted writer claims before retiring superseded root objects.
 `shared-reach` follows the transfer through a fresh reachability check and requires a fresh claim listing after a nonempty transfer in record settlement.
-Receipt packs qualify through membership in the database's archive manifest, while catalog objects still require a published root.
+Both transfers use the captured retirement records.
+The collector walks back from published roots and the pages retired by final retirement, admitting a record only when its root has landed or the chain has retired its root page.
+The walk continues until no more records qualify.
+It accounts for superseded roots and the objects those records added or retired, while receipt packs still require membership in the database's archive manifest.
 
 The `lost-roots` shell follows the collector's database observation into the archive floor and checks that the archive uses the lower bound sampled before listing claims.
 For a writing database, the collector takes no tenure fence from the log.
