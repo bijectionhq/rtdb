@@ -91,9 +91,8 @@ impl Image {
             census.advance_moment_time(head.meta.census_fold().moment_time());
             head = head.with_census(census);
         }
-        let mut masks = LineageErasures::default();
-        for (&at, erased) in &self.erased { erased.mask(&mut masks, db.id().0, at); }
-        db.state = TransactState::new(head.with_lineage_erasures(Arc::new(masks)), memory);
+        let masks = restore_masks(&self.erased, db.id().0);
+        db.state = TransactState::new(head.with_lineage_erasures(masks), memory);
         db.erased = self.erased;
         db.commits = self.commits;
         db.erases = self.erases;
@@ -104,6 +103,12 @@ impl Image {
         }
         db.build_sections().await
     }
+}
+
+fn restore_masks(erases: &imbl::OrdMap<u64, Erased>, issuer: [u8; 16]) -> Arc<LineageErasures> {
+    let mut masks = LineageErasures::default();
+    for (&at, erased) in erases { erased.mask(&mut masks, issuer, at); }
+    Arc::new(masks)
 }
 
 impl Table {

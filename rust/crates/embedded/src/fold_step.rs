@@ -121,6 +121,11 @@ pub(crate) fn successor(position: u64) -> Option<u64> {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: feed_delivery = RTDB.Read.FeedPage.Assembly.pageSelection
+pub(crate) open spec fn page_selection_spec<T>(requested: T, literal: Option<T>) -> T {
+    match literal { Some(reduced) => reduced, None => requested }
+}
+
 // lean-link: feed_delivery = RTDB.Read.FeedPage.Assembly.sameGroup
 pub(crate) open spec fn same_group(previous: Option<u64>, incoming: u64) -> bool {
     previous == Some(incoming)
@@ -131,6 +136,11 @@ pub(crate) open spec fn resume_skip(commit: u64, after: u64, ordinal: u64) -> u6
     if commit == after { ordinal } else { 0 }
 }
 
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == page_selection_spec(requested, literal)))]
+pub(crate) fn page_selection<T>(requested: T, literal: Option<T>) -> T {
+    match literal { Some(places) => places, None => requested }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> same_group(prior, at)))]

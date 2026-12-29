@@ -46,6 +46,10 @@ theorem link_notice_admitted (sameDatabase timed : Bool) (since observed : Nat)
 
 #print axioms FeedPage.Assembly.range_coverage
 
+theorem link_page_selection_spec {α : Type} [Nonempty α] (requested : α) (literal : Option α) :
+    page_selection_spec requested literal = FeedPage.Assembly.pageSelection requested literal := by
+  cases literal <;> rfl
+
 theorem link_resume_skip (commit after ordinal : Nat) :
     resume_skip commit after ordinal = FeedPage.Assembly.resumeSkip commit after ordinal := by
   simp [resume_skip, FeedPage.Assembly.resumeSkip]
@@ -54,6 +58,8 @@ theorem link_same_group (previous : Option Nat) (incoming : Nat) :
     same_group previous incoming ↔ FeedPage.Assembly.sameGroup previous incoming := by
   simp [same_group, FeedPage.Assembly.sameGroup]
 
+#print axioms link_page_selection_spec
+#print axioms FeedPage.Assembly.page_selection_exact
 #print axioms link_resume_skip
 #print axioms link_same_group
 #print axioms FeedPage.Assembly.keyed_first

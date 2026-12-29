@@ -14,6 +14,13 @@
     "theorem": "link_covered_commit"
   },
   {
+    "name": "embedded_ignores_literal_places",
+    "file": "rust/crates/embedded/src/fold_step.rs",
+    "find": "Some(reduced) => reduced, None => requested",
+    "replace": "Some(reduced) => requested, None => requested",
+    "theorem": "link_page_selection_spec"
+  },
+  {
     "name": "resume_skips_later_commits",
     "file": "rust/crates/embedded/src/fold_step.rs",
     "find": "if commit == after { ordinal } else { 0 }",

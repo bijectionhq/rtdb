@@ -75,7 +75,7 @@ impl Engine {
     ) -> Result<Changes> {
         // A union of literal keys selects those places. Any other indexed IN needs its registry, which no change page reads.
         let literal = selection.literal_union();
-        let selection = literal.as_ref().unwrap_or(selection);
+        let selection = fold_step::page_selection(selection, literal.as_ref());
         let head = self.capture(self.cut())?;
         let files = DatabaseFiles::from(self.buffers().clone());
         let inside = cursor.ordinal().is_some();

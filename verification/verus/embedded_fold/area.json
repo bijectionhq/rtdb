@@ -52,7 +52,8 @@
     "proof::fold_step::fewer_rows": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::starts_over": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::at_head": "rust/crates/embedded/src/fold_step.rs",
-    "proof::fold_step::erase_image": "rust/crates/embedded/src/fold_step.rs"
+    "proof::fold_step::erase_image": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::page_selection": "rust/crates/embedded/src/fold_step.rs"
   },
   "controls": {
     "embedded_retained": {
@@ -714,6 +715,23 @@
         {
           "file": "rust/crates/embedded/src/fold_step.rs",
           "function": "erase_image",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_page_selection": {
+      "defect": "Sends the unreduced predicate to the change reader even when its literal places are available.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "Some(places) => places, None => requested",
+          "replace": "Some(_) => requested, None => requested"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "page_selection",
           "category": "postcondition not satisfied"
         }
       ]

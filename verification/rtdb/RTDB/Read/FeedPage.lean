@@ -135,6 +135,17 @@ def wouldTruncate (kept limit : Nat) : Prop := limit ≤ kept
 
 namespace Assembly
 
+def pageSelection {α : Type} (requested : α) (literal : Option α) : α :=
+  literal.getD requested
+
+/-- Reducing a union to literal places preserves the selected rows whenever the reduction is exact. -/
+theorem page_selection_exact {α β : Type} (requested : α) (literal : Option α) (rows : α → β)
+    (exactRows : ∀ reduced, literal = some reduced → rows reduced = rows requested) :
+    rows (pageSelection requested literal) = rows requested := by
+  cases literal with
+  | none => rfl
+  | some reduced => exact exactRows reduced rfl
+
 def schemaFirst (schema schemaIndex key keyIndex : Nat) : Prop :=
   schema < key ∨ (schema = key ∧ schemaIndex < keyIndex)
 
