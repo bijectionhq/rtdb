@@ -347,7 +347,7 @@ rust/crates/adapter-api/src/status/anomaly.rs	conflict	shell	builds the wire con
 rust/crates/adapter-api/src/status/anomaly.rs	conflict_reason	shell	may_repeat decides; builds the refusal
 rust/crates/adapter-api/src/status/anomaly.rs	conflict_refusal	shell	Uses conflict_leaf to distinguish specific request conflicts from the category fallback.
 rust/crates/adapter-api/src/status/anomaly.rs	cut_undone	shell	restore_told decides both cuts; builds the refusal
-rust/crates/adapter-api/src/status/anomaly.rs	early_refusal	shell	early decides; builds the refusal
+rust/crates/adapter-api/src/status/anomaly.rs	early_refusal	shell	Renders the early_step verdict with its original pool and route generation.
 rust/crates/adapter-api/src/status/anomaly.rs	forbidden_refusal	shell	Renders forbidden_leaf and includes grant roots only for Unauthorized.
 rust/crates/adapter-api/src/status/anomaly.rs	from_anomaly	shell	Copies the diagnostic code and uses specific_step for the optional message.
 rust/crates/adapter-api/src/status/anomaly.rs	from_status	shell	opens a predicate refusal, or names the general one

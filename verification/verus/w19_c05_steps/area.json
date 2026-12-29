@@ -83,7 +83,7 @@
     "proof::handle_step::statement": "rust/crates/host/src/handle/handle_step.rs",
     "proof::anomaly_step::pin_fields_step": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
     "proof::anomaly_step::table_name_step": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
-    "proof::anomaly_step::early": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+    "proof::anomaly_step::early_step": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
     "proof::anomaly_step::may_repeat": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
     "proof::anomaly_step::same_text": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
     "proof::anomaly_step::names_cause": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
@@ -116,6 +116,23 @@
     "proof::status_admission::unread_detail": "rust/crates/adapter-api/src/status/admission/step.rs"
   },
   "controls": {
+    "moved_route_lost_generation": {
+      "defect": "Replace the generation of a moved route with the initial generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "find": "        Early::Moved(pool, generation)\n",
+          "replace": "        Early::Moved(pool, 0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "function": "early_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "anomaly_discards_pin_account": {
       "defect": "Discard the pin account even when the class is absent.",
       "mutate": [
@@ -1039,14 +1056,14 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
-          "find": "    if signs.moved {\n",
-          "replace": "    if signs.moved && !signs.gone {\n"
+          "find": "    if let Some((pool, generation)) = signs.moved {\n",
+          "replace": "    if let Some((pool, generation)) = signs.moved {\n        if signs.gone { return Early::Gone; }\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
-          "function": "early",
+          "function": "early_step",
           "category": "postcondition not satisfied"
         }
       ]

@@ -225,7 +225,7 @@
         "rtdb_adapter_api::status::anomaly::anomaly_step::table_name_step": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::class_number": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::cut_told": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
-        "rtdb_adapter_api::status::anomaly::anomaly_step::early": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+        "rtdb_adapter_api::status::anomaly::anomaly_step::early_step": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::limit_told": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::may_repeat": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::names_cause": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
@@ -473,6 +473,13 @@
         "rtdb_adapter_api::v1::tables::causes_w50_step::fallback": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs"
       },
       "controls": {
+        "moved_route_lost_generation": {
+          "function": "rtdb_adapter_api::status::anomaly::anomaly_step::early_step",
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "find": "        Early::Moved(pool, generation)\n",
+          "replace": "        Early::Moved(pool, 0)\n",
+          "defect": "Replace the generation of a moved route with the initial generation."
+        },
         "adapter_section_on_unpaged_shape": {
           "function": "rtdb_adapter_api::typed_step::cursor_source",
           "file": "rust/crates/adapter-api/src/typed_step.rs",
@@ -2894,10 +2901,10 @@
           "defect": "Leaves the position of a cut out."
         },
         "w19_c05_anomaly_early": {
-          "function": "rtdb_adapter_api::status::anomaly::anomaly_step::early",
+          "function": "rtdb_adapter_api::status::anomaly::anomaly_step::early_step",
           "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
-          "find": "    if signs.moved {\n",
-          "replace": "    if signs.moved && !signs.gone {\n",
+          "find": "    if let Some((pool, generation)) = signs.moved {\n",
+          "replace": "    if let Some((pool, generation)) = signs.moved {\n        if signs.gone { return Early::Gone; }\n",
           "defect": "Lets a gone route go before a moved one."
         },
         "w19_c05_anomaly_limit_told": {

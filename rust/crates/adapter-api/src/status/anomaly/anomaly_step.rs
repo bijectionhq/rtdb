@@ -9,8 +9,8 @@ use vstd::prelude::*;
 /// What an anomaly says of itself beside the leaf of its kind.
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) struct Signs {
-    pub(super) moved: bool,
+pub(super) struct Signs<'a> {
+    pub(super) moved: Option<(&'a str, u64)>,
     pub(super) gone: bool,
     pub(super) not_seat: bool,
     pub(super) no_writer: bool,
@@ -21,8 +21,8 @@ pub(super) struct Signs {
 /// The refusal that the signs of an anomaly name.
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Early {
-    Moved,
+pub(super) enum Early<'a> {
+    Moved(&'a str, u64),
     Gone,
     NotSeat,
     NoWriter,
@@ -36,8 +36,8 @@ pub(super) enum Early {
 verus! {
 
 /// The anomaly is about the route of its database.
-pub(super) open spec fn is_routed(signs: Signs) -> bool {
-    signs.moved || signs.gone || signs.not_seat || signs.no_writer
+pub(super) open spec fn is_routed(signs: Signs<'_>) -> bool {
+    signs.moved is Some || signs.gone || signs.not_seat || signs.no_writer
 }
 
 /// A cut as the wire tells it: its position is always there, also that of the empty database.
@@ -49,16 +49,17 @@ pub open spec fn told(position: u64, time: Option<i64>) -> (Option<u64>, Option<
 /// the unsupported features that it is one of.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Moved <==> signs.moved,
-        out is Gone <==> (signs.gone && !signs.moved),
-        out is NotSeat <==> (signs.not_seat && !signs.moved && !signs.gone),
-        out is NoWriter <==> (signs.no_writer && !signs.moved && !signs.gone && !signs.not_seat),
+        out is Moved <==> signs.moved is Some,
+        out matches Early::Moved(pool, generation) ==> signs.moved == Some((pool, generation)),
+        out is Gone <==> (signs.gone && signs.moved is None),
+        out is NotSeat <==> (signs.not_seat && signs.moved is None && !signs.gone),
+        out is NoWriter <==> (signs.no_writer && signs.moved is None && !signs.gone && !signs.not_seat),
         out is ReservationDisabled <==> (signs.reservation_disabled && !is_routed(signs)),
         out is Unsupported <==> (signs.unsupported && !signs.reservation_disabled && !is_routed(signs)),
 ))]
-pub(super) fn early(signs: Signs) -> Early {
-    if signs.moved {
-        Early::Moved
+pub(super) fn early_step<'a>(signs: Signs<'a>) -> Early<'a> {
+    if let Some((pool, generation)) = signs.moved {
+        Early::Moved(pool, generation)
     } else if signs.gone {
         Early::Gone
     } else if signs.not_seat {

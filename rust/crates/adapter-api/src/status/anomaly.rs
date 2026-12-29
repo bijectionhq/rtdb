@@ -248,8 +248,8 @@ fn service_refusal(error: &Anomaly) -> Option<Reason> {
 
 /// The refusal that an anomaly names by its route or by a feature, whatever the leaf of its kind is.
 fn early_refusal(error: &Anomaly) -> Option<Reason> {
-    match anomaly_step::early(signs(error)) {
-        Early::Moved => error.moved_to().map(|(pool, route_generation)| Reason::Moved(Moved { pool: pool.to_owned(), route_generation })),
+    match anomaly_step::early_step(signs(error)) {
+        Early::Moved(pool, route_generation) => Some(Reason::Moved(Moved { pool: pool.to_owned(), route_generation })),
         Early::Gone => Some(gone(error)),
         Early::NotSeat => Some(Reason::NotSeat(Empty {})),
         Early::NoWriter => Some(Reason::NotWriter(Empty {})),
@@ -259,9 +259,9 @@ fn early_refusal(error: &Anomaly) -> Option<Reason> {
     }
 }
 
-fn signs(error: &Anomaly) -> Signs {
+fn signs(error: &Anomaly) -> Signs<'_> {
     Signs {
-        moved: error.moved_to().is_some(),
+        moved: error.moved_to(),
         gone: error.is_gone(),
         not_seat: error.is(&Kind::Route(RouteRefusal::NotSeat)),
         no_writer: error.is(&Kind::Route(RouteRefusal::NoWriter)),
@@ -498,6 +498,16 @@ mod tests {
         let expected = |name: &str| Reason::Unsupported(Unsupported { feature: name.to_owned() });
         assert_eq!(reason_for_anomaly(&error), expected(ERASE_FAMILY.name));
         assert_eq!(reason_for_anomaly(&error.with_context("feature", "".into())), expected(""));
+    }
+
+    #[test]
+    fn moved_route_precedes_absence_and_preserves_its_destination() {
+        let signs = Signs {
+            moved: Some(("pool-a", u64::MAX)), gone: true, not_seat: true, no_writer: true,
+            reservation_disabled: true, unsupported: true,
+        };
+        assert!(matches!(anomaly_step::early_step(signs), Early::Moved("pool-a", u64::MAX)));
+        assert!(matches!(anomaly_step::early_step(Signs { moved: None, ..signs }), Early::Gone));
     }
 
     #[test]
