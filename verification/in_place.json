@@ -71122,6 +71122,13 @@
           "replace": "    if seal.commit.0 >= at.0 { CommitEvidence::KeeperQuorum } else { CommitEvidence::SignedOnly }\n}",
           "defect": "The seal of the writer alone is told as votes of a quorum."
         },
+        "frame_evidence_distinct_streams_share_an_ordinal": {
+          "function": "rtdb_frame_evidence::frame_header::coordinates::streams_have_their_numbers",
+          "file": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
+          "find": "ensures numbers_apart(one, number(one), other, number(other)),",
+          "replace": "ensures numbers_apart(one, number(one), other, number(one)),",
+          "defect": "Assigns the first stream's ordinal to the second even when they are Home and Control."
+        },
         "frame_evidence_counted_rest_need_not_agree": {
           "function": "rtdb_frame_evidence::frame_header::idle::stored::counted_exact",
           "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
@@ -71142,6 +71149,13 @@
           "find": "ensures variant == other, segment == on, digest@ == held@,",
           "replace": "ensures variant == other, segment != on, digest@ == held@,",
           "defect": "Reads two segments from the front of one frame."
+        },
+        "frame_evidence_sheet_without_a_front": {
+          "function": "rtdb_frame_evidence::frame_header::layout::without_a_front",
+          "file": "rust/crates/frame-evidence/src/frame_header/layout.rs",
+          "find": "ensures unwritten(bytes),",
+          "replace": "ensures !unwritten(bytes),",
+          "defect": "Claims that an admitted sheet can encode bytes with no frame header prefix."
         },
         "frame_evidence_one_image_has_two_sheets": {
           "function": "rtdb_frame_evidence::frame_header::layout::one_sheet",
