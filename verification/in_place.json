@@ -18546,6 +18546,76 @@
         "rtdb_cell::peer::relay_admission::RelayAdmission::relay_permit": "rust/crates/cell/src/peer/relay_admission.rs"
       },
       "controls": {
+        "carry_adopts_before_fence": {
+          "function": "rtdb_cell::lifecycle::desk::move_order::carry",
+          "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+          "find": "Next::Ask(CarryAct::Fence, CarryRun { judge, stage: CarryStage::Fencing })",
+          "replace": "Next::Ask(CarryAct::Adopt, CarryRun { judge, stage: CarryStage::Fencing })",
+          "defect": "Ask the destination to adopt before the source has fenced the head."
+        },
+        "carry_accepts_later_cut": {
+          "function": "rtdb_cell::lifecycle::desk::move_order::CarryRun::on",
+          "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+          "find": "if at == cut => Next::Done(Ok(Carried::Moved(cut)))",
+          "replace": "if at >= cut => Next::Done(Ok(Carried::Moved(cut)))",
+          "defect": "Count an adoption beyond the prepared cut as a completed move."
+        },
+        "carry_fences_instead_of_refusing": {
+          "function": "rtdb_cell::lifecycle::desk::move_order::CarryRun::refuse",
+          "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+          "find": "Next::Ask(CarryAct::Refuse, CarryRun { judge, stage: CarryStage::Refusing(why) })",
+          "replace": "Next::Ask(CarryAct::Fence, CarryRun { judge, stage: CarryStage::Refusing(why) })",
+          "defect": "Repeat the fence when the source must decide a permanent refusal."
+        },
+        "carry_skips_mandatory_judgment": {
+          "function": "rtdb_cell::lifecycle::desk::move_order::CarryRun::judged",
+          "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+          "find": "Judge::Always => Self::refuse(judge, why),",
+          "replace": "Judge::Always => Next::Done(Err(why)),",
+          "defect": "End an ordinary failure without consulting the source under the Always policy."
+        },
+        "route_keeps_refused_order": {
+          "function": "rtdb_cell::lifecycle::desk::move_order::settle",
+          "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+          "find": "Settled::Refused => Some(Next::Ask(RouteAct::Abort, RouteRun { stage: RouteStage::Aborting })),",
+          "replace": "Settled::Refused => None,",
+          "defect": "Skip the route abort after a recorded refusal."
+        },
+        "route_finishes_before_release": {
+          "function": "rtdb_cell::lifecycle::desk::move_order::RouteRun::on",
+          "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+          "find": "(RouteStage::Marking, RouteTold::Marked) => Next::Ask(RouteAct::Release, RouteRun { stage: RouteStage::Releasing }),",
+          "replace": "(RouteStage::Marking, RouteTold::Marked) => Next::Done(Ok(())),",
+          "defect": "Report success as soon as the source is marked while the route is still held."
+        },
+        "leave_rejects_local_heads": {
+          "function": "rtdb_cell::lifecycle::seats::leave_run::not_here",
+          "file": "rust/crates/cell/src/lifecycle/seats/leave_run.rs",
+          "find": "Place::Hot | Place::Parked => None,",
+          "replace": "Place::Hot | Place::Parked => Some(Why::Elsewhere),",
+          "defect": "Treat local heads as belonging to another pool."
+        },
+        "leave_mislabels_resume": {
+          "function": "rtdb_cell::lifecycle::seats::leave_run::refusal",
+          "file": "rust/crates/cell/src/lifecycle/seats/leave_run.rs",
+          "find": "    } else if stance.resuming {\n        Some(Why::Resuming)",
+          "replace": "    } else if stance.resuming {\n        Some(Why::Retired)",
+          "defect": "Report a pending resume as a permanent refusal of this move."
+        },
+        "leave_starts_in_parking": {
+          "function": "rtdb_cell::lifecycle::seats::leave_run::begin",
+          "file": "rust/crates/cell/src/lifecycle/seats/leave_run.rs",
+          "find": "Next::Ask(Act::Read, LeaveRun { stage: Stage::Reading })",
+          "replace": "Next::Ask(Act::Read, LeaveRun { stage: Stage::Parking })",
+          "defect": "Wait for a parking confirmation in response to the initial read."
+        },
+        "leave_skips_hot_park": {
+          "function": "rtdb_cell::lifecycle::seats::leave_run::LeaveRun::on",
+          "file": "rust/crates/cell/src/lifecycle/seats/leave_run.rs",
+          "find": "None if hot => Next::Ask(Act::Park(head), LeaveRun { stage: Stage::Parking }),",
+          "replace": "None if hot => Next::Ask(Act::Fence(head), LeaveRun { stage: Stage::Fencing }),",
+          "defect": "Fence a hot head before parking its log."
+        },
         "cell_rotation_skips_generation": {
           "function": "rtdb_cell::control::kek_rotation::ending",
           "file": "rust/crates/cell/src/control/kek_rotation.rs",
@@ -38091,6 +38161,69 @@
         "rtdb_cow_tree::split_step::top": "rust/crates/cow-tree/src/split_step.rs"
       },
       "controls": {
+        "page_empty_disordered": {
+          "function": "rtdb_cow_tree::cow_page::page_range::in_order",
+          "file": "rust/crates/cow-tree/src/cow_page/page_range.rs",
+          "find": "if count == 0 { return true; }",
+          "replace": "if count == 0 { return false; }",
+          "defect": "Reject an empty page as out of order."
+        },
+        "page_below_wraps_end": {
+          "function": "rtdb_cow_tree::cow_page::page_range::below",
+          "file": "rust/crates/cow-tree/src/cow_page/page_range.rs",
+          "find": "\n    at\n}",
+          "replace": "\n    if at == count { 0 } else { at }\n}",
+          "defect": "Return the first row when every key precedes the search key."
+        },
+        "page_range_swaps_cuts": {
+          "function": "rtdb_cow_tree::cow_page::page_range::rows_in",
+          "file": "rust/crates/cow-tree/src/cow_page/page_range.rs",
+          "find": "    (first, past)\n}",
+          "replace": "    (past, first)\n}",
+          "defect": "Exchange the inclusive start and exclusive end of the row range."
+        },
+        "page_reaches_on_one_fence": {
+          "function": "rtdb_cow_tree::cow_page::page_range::reaches",
+          "file": "rust/crates/cow-tree/src/cow_page/page_range.rs",
+          "find": "!less(last, start) && less(first, end)",
+          "replace": "!less(last, start) || less(first, end)",
+          "defect": "Admit a disjoint child when only one fence passes."
+        },
+        "page_rejects_max_height": {
+          "function": "rtdb_cow_tree::cow_page::reference::in_bounds",
+          "file": "rust/crates/cow-tree/src/cow_page/reference.rs",
+          "find": "height <= 64 && length != 0 && length <= MAX_PAGE_BYTES",
+          "replace": "height < 64 && length != 0 && length <= MAX_PAGE_BYTES",
+          "defect": "Reject a page at the maximum permitted height."
+        },
+        "page_allows_uuid_version_five": {
+          "function": "rtdb_cow_tree::cow_page::reference::valid_database",
+          "file": "rust/crates/cow-tree/src/cow_page/reference.rs",
+          "find": "id[6] >= 64 && id[6] < 80 && id[8] >= 128 && id[8] < 192",
+          "replace": "id[6] >= 64 && id[6] < 96 && id[8] >= 128 && id[8] < 192",
+          "defect": "Admit version 5 database identifiers alongside version 4."
+        },
+        "allocation_rejects_nil": {
+          "function": "rtdb_cow_tree::cow_page::reference::open_allocation",
+          "file": "rust/crates/cow-tree/src/cow_page/reference.rs",
+          "find": "\n    Ok(read)\n}",
+          "replace": "\n    if read.database[6] == 0 { return Err(Invalid::Database); }\n    Ok(read)\n}",
+          "defect": "Reject the permitted nil database sentinel after decoding an allocation."
+        },
+        "page_reference_doubles_summary": {
+          "function": "rtdb_cow_tree::cow_page::reference::Reference::encode",
+          "file": "rust/crates/cow-tree/src/cow_page/reference.rs",
+          "find": "bytes.extend_from_slice(self.summary);",
+          "replace": "bytes.extend_from_slice(self.summary);\n        bytes.extend_from_slice(self.summary);",
+          "defect": "Append the page summary twice to its reference."
+        },
+        "page_reference_requires_summary": {
+          "function": "rtdb_cow_tree::cow_page::reference::decode",
+          "file": "rust/crates/cow-tree/src/cow_page/reference.rs",
+          "find": "Ok(Reference { header, summary })",
+          "replace": "if summary.is_empty() { return Err(Invalid::Truncated); }\n    Ok(Reference { header, summary })",
+          "defect": "Treat a complete header with an empty summary as truncated."
+        },
         "ceil_div_always_0": {
           "function": "rtdb_cow_tree::split_step::ceil_div",
           "file": "rust/crates/cow-tree/src/split_step.rs",
@@ -89103,6 +89236,48 @@
         "rust/crates/history/src/section_family.rs"
       ],
       "controls": {
+        "history_section_uses_payload_tag": {
+          "function": "rtdb_history::entry::wire::append",
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "find": "submessage::append(out, SECTION, &section);",
+          "replace": "submessage::append(out, PAYLOAD, &section);",
+          "defect": "Write the outer section under the payload tag."
+        },
+        "history_rejects_empty_entry": {
+          "function": "rtdb_history::entry::wire::sections",
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "find": "\n    Some(parts)\n}",
+          "replace": "\n    if parts.is_empty() { None } else { Some(parts) }\n}",
+          "defect": "Refuse a well-formed entry with zero sections."
+        },
+        "history_schema_loses_first_byte": {
+          "function": "rtdb_history::entry::wire::descriptor",
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "find": "    Some(SchemaId(id))",
+          "replace": "    id[0] = 0;\n    Some(SchemaId(id))",
+          "defect": "Zero the leading byte of a decoded schema identifier."
+        },
+        "history_swaps_family_and_payload": {
+          "function": "rtdb_history::entry::wire::read",
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "find": "\n    Some((name, id, payload))\n}",
+          "replace": "\n    Some((payload, id, name))\n}",
+          "defect": "Return the section payload as its family name and the name as its payload."
+        },
+        "history_frame_copies_family": {
+          "function": "rtdb_history::entry::wire::restore",
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "find": "bytes.extend_from_slice(payload);",
+          "replace": "bytes.extend_from_slice(family.as_bytes());",
+          "defect": "Store the family name in the owned frame in place of its payload."
+        },
+        "history_misclassifies_envelope": {
+          "function": "rtdb_history::entry::wire::decode",
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "find": "let Some(raw) = sections(input) else { return Err(Refusal::Envelope); };",
+          "replace": "let Some(raw) = sections(input) else { return Err(Refusal::Section); };",
+          "defect": "Blame an individual section when the outer envelope cannot be parsed."
+        },
         "history_name_order_loses_content": {
           "function": "rtdb_history::entry::validation::names_compare",
           "file": "rust/crates/history/src/entry/validation.rs",
