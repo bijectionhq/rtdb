@@ -65,6 +65,81 @@
     "proof::park_step::packet_at_end": "rust/crates/writer/src/pipeline/park_step.rs"
   },
   "controls": {
+    "opening_error_becomes_absence": {
+      "defect": "Treat an opening error as a successful check with no candidate.",
+      "mutate": [{"file": "verification/verus/w21_c01_steps/laws.rs", "find": "assert(checked == Err(error));", "replace": "assert(checked == Ok(None));"}],
+      "expect": [{"file": "verification/verus/w21_c01_steps/laws.rs", "function": "an_unclassified_error_survives_both_decisions", "category": "assertion failed"}]
+    },
+    "open_rejected_candidate": {
+      "defect": "Expose the candidate when header verification fails.",
+      "mutate": [{"file": "verification/verus/w21_c01_steps/laws.rs", "find": "opened == Ok(Some(candidate)) <==> check == Ok(true)", "replace": "opened == Ok(Some(candidate)) <==> check == Ok(false)"}],
+      "expect": [{"file": "verification/verus/w21_c01_steps/laws.rs", "function": "only_the_exact_verified_opening_is_available", "category": "assertion failed"}]
+    },
+    "seal_against_own_encoding": {
+      "defect": "Compare the encoded header with itself instead of the supplied digest.",
+      "mutate": [{"file": "verification/verus/w21_c01_steps/laws.rs", "find": "sealed_header((header, restored), encoded, digest)", "replace": "sealed_header((header, restored), encoded, encoded)"}],
+      "expect": [{"file": "verification/verus/w21_c01_steps/laws.rs", "function": "sealing_preserves_both_parts_or_neither", "category": "assertion failed"}]
+    },
+    "marker_chooses_second_position": {
+      "defect": "Let the second marker supply its own expected position.",
+      "mutate": [{"file": "verification/verus/w21_c01_steps/laws.rs", "find": "marker_fits(position, version, b, t, y)", "replace": "marker_fits(b, version, b, t, y)"}],
+      "expect": [{"file": "verification/verus/w21_c01_steps/laws.rs", "function": "one_marker_has_one_location", "category": "assertion failed"}]
+    },
+    "unknown_claim_grants_exemption": {
+      "defect": "Treat an unresolved claim as a successful exemption from puncture.",
+      "mutate": [{"file": "verification/verus/w21_c01_steps/laws.rs", "find": "assert(result == Err(error));", "replace": "assert(result == Ok(false));"}],
+      "expect": [{"file": "verification/verus/w21_c01_steps/laws.rs", "function": "an_unresolved_claim_stays_open", "category": "assertion failed"}]
+    },
+    "release_restored_key": {
+      "defect": "Include restored records among those eligible for key release.",
+      "mutate": [{"file": "verification/verus/w21_c01_steps/laws.rs", "find": "evidence is Other || evidence is Disagrees", "replace": "evidence is Other || evidence is Disagrees || evidence is Restored"}],
+      "expect": [{"file": "verification/verus/w21_c01_steps/laws.rs", "function": "a_released_key_has_no_marker", "category": "assertion failed"}]
+    },
+    "lose_date_tag": {
+      "defect": "Decode a stored date tag as an unknown type.",
+      "mutate": [{"file": "verification/verus/w21_c01_steps/laws.rs", "find": "columns_step::date_at(tag) == Some(value)", "replace": "columns_step::date_at(tag) is None"}],
+      "expect": [{"file": "verification/verus/w21_c01_steps/laws.rs", "function": "a_numbered_type_reads_back", "category": "postcondition not satisfied"}]
+    },
+    "lose_unit_tag": {
+      "defect": "Reject the encoded time unit on readback.",
+      "mutate": [{"file": "verification/verus/w21_c01_steps/laws.rs", "find": "columns_step::unit_at(columns_step::unit_number(unit)) == Some(unit)", "replace": "columns_step::unit_at(columns_step::unit_number(unit)) is None"}],
+      "expect": [{"file": "verification/verus/w21_c01_steps/laws.rs", "function": "a_unit_reads_back", "category": "postcondition not satisfied"}]
+    },
+    "reuse_retired_tag": {
+      "defect": "Assign a simple type to retired tag 12.",
+      "mutate": [{"file": "verification/verus/w21_c01_steps/laws.rs", "find": "columns_step::simple_at(12) is None", "replace": "columns_step::simple_at(12) is Some"}],
+      "expect": [{"file": "verification/verus/w21_c01_steps/laws.rs", "function": "a_retired_number_names_nothing", "category": "postcondition not satisfied"}]
+    },
+    "skip_sql_only_routers": {
+      "defect": "Skip stored routers for SQL vector writes without a typed table.",
+      "mutate": [{"file": "verification/verus/w21_c01_steps/laws.rs", "find": "stored && (typed || sql)", "replace": "stored && typed"}],
+      "expect": [{"file": "verification/verus/w21_c01_steps/laws.rs", "function": "routers_are_read_where_they_are_needed", "category": "postcondition not satisfied"}]
+    },
+    "equal_rows_cost_less": {
+      "defect": "Demand a smaller record even when the row count is unchanged.",
+      "mutate": [{"file": "verification/verus/w21_c01_steps/laws.rs", "find": "record_bytes(fewer, counts, beside) <= index_settlement_step::record_bytes(rows, counts, beside)", "replace": "record_bytes(fewer, counts, beside) < index_settlement_step::record_bytes(rows, counts, beside)"}],
+      "expect": [{"file": "verification/verus/w21_c01_steps/laws.rs", "function": "fewer_rows_need_no_more_room", "category": "postcondition not satisfied"}]
+    },
+    "exclude_mask_at_end": {
+      "defect": "Exclude a masking record exactly at the parked end.",
+      "mutate": [{"file": "verification/verus/w21_c01_steps/laws.rs", "find": "park_step::lower(masking, end) <= end", "replace": "park_step::lower(masking, end) < end"}],
+      "expect": [{"file": "verification/verus/w21_c01_steps/laws.rs", "function": "a_root_masks_nothing_above_its_end", "category": "postcondition not satisfied"}]
+    },
+    "retain_writer_on_unknown": {
+      "defect": "Keep the writer after an unknown park outcome.",
+      "mutate": [{"file": "verification/verus/w21_c01_steps/laws.rs", "find": "assert(unknown is Leaves);", "replace": "assert(unknown is Stays);"}],
+      "expect": [{"file": "verification/verus/w21_c01_steps/laws.rs", "function": "only_a_refusal_preserving_authority_keeps_the_writer", "category": "assertion failed"}]
+    },
+    "exclude_winning_epoch": {
+      "defect": "Exclude the epoch that starts the tenure.",
+      "mutate": [{"file": "verification/verus/w21_c01_steps/laws.rs", "find": "assert(first);", "replace": "assert(!first);"}],
+      "expect": [{"file": "verification/verus/w21_c01_steps/laws.rs", "function": "a_tenure_includes_its_first_epoch_and_every_roll", "category": "assertion failed"}]
+    },
+    "second_header_self_certifies": {
+      "defect": "Check the second header against its own digest instead of the shared payload digest.",
+      "mutate": [{"file": "verification/verus/w21_c01_steps/laws.rs", "find": "sealed_header((), b, digest)", "replace": "sealed_header((), b, b)"}],
+      "expect": [{"file": "verification/verus/w21_c01_steps/laws.rs", "function": "two_accepted_headers_for_one_payload_agree_on_its_digest", "category": "assertion failed"}]
+    },
     "writer_opening_fault_releases": {
       "defect": "Allows a key to be punctured after an inconclusive read.",
       "mutate": [

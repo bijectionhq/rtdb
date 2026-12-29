@@ -86,6 +86,71 @@
     "proof::laws::one_more_row_costs_one_cell": "verification/verus/w21_c16_steps/laws.rs"
   },
   "controls": {
+    "ignore_duplicate_account": {
+      "defect": "Ignore a second account header when admitting a flush.",
+      "mutate": [{"file": "verification/verus/w21_c16_steps/laws.rs", "find": "flush_account(false, account, another)", "replace": "flush_account(false, account, false)"}],
+      "expect": [{"file": "verification/verus/w21_c16_steps/laws.rs", "function": "flush_requires_one_header", "category": "assertion failed"}]
+    },
+    "drop_retirement_epoch": {
+      "defect": "Discard a supplied writer epoch before checking retirement.",
+      "mutate": [{"file": "verification/verus/w21_c16_steps/laws.rs", "find": "retirement(Some(epoch), mode, 1i32, 2i32)", "replace": "retirement(None, mode, 1i32, 2i32)"}],
+      "expect": [{"file": "verification/verus/w21_c16_steps/laws.rs", "function": "retirement_is_independent_of_writers", "category": "assertion failed"}]
+    },
+    "omit_wire_owner": {
+      "defect": "Charge the retained wire bytes without their owner.",
+      "mutate": [{"file": "verification/verus/w21_c16_steps/laws.rs", "find": "total == native + wire + 128", "replace": "total == native + wire"}],
+      "expect": [{"file": "verification/verus/w21_c16_steps/laws.rs", "function": "retained_wire_has_its_own_charge", "category": "assertion failed"}]
+    },
+    "skip_context_key": {
+      "defect": "Account for a context key as if its capacity were zero.",
+      "mutate": [{"file": "verification/verus/w21_c16_steps/laws.rs", "find": "crate::charges::with_key(fields, key)", "replace": "crate::charges::with_key(fields, 0)"}],
+      "expect": [{"file": "verification/verus/w21_c16_steps/laws.rs", "function": "one_context_entry", "category": "assertion failed"}]
+    },
+    "undercount_read_scratch": {
+      "defect": "Understate the extra reading cost by one byte per input byte.",
+      "mutate": [{"file": "verification/verus/w21_c16_steps/laws.rs", "find": "read == write + 56 * bytes", "replace": "read == write + 55 * bytes"}],
+      "expect": [{"file": "verification/verus/w21_c16_steps/laws.rs", "function": "reading_covers_writing_at_the_same_size", "category": "assertion failed"}]
+    },
+    "extend_diagnostic_depth": {
+      "defect": "Allow another child below depth 129.",
+      "mutate": [{"file": "verification/verus/w21_c16_steps/laws.rs", "find": "diagnostics_step::child(129) is None", "replace": "diagnostics_step::child(129) is Some"}],
+      "expect": [{"file": "verification/verus/w21_c16_steps/laws.rs", "function": "the_last_allowed_node_has_no_serializable_child", "category": "postcondition not satisfied"}]
+    },
+    "invert_second_transit_tag": {
+      "defect": "Invert the second value's tag before comparing arities.",
+      "mutate": [{"file": "verification/verus/w21_c16_steps/laws.rs", "find": "diagnostics_step::arity(a) == diagnostics_step::arity(b)", "replace": "diagnostics_step::arity(a) == diagnostics_step::arity(!b)"}],
+      "expect": [{"file": "verification/verus/w21_c16_steps/laws.rs", "function": "transit_arity_distinguishes_tagged_values", "category": "postcondition not satisfied"}]
+    },
+    "admit_zero_node": {
+      "defect": "Use the canonical spelling flag alone to admit a node identifier.",
+      "mutate": [{"file": "verification/verus/w21_c16_steps/laws.rs", "find": "requires operator_step::canonical_node(id, canonical)", "replace": "requires canonical"}],
+      "expect": [{"file": "verification/verus/w21_c16_steps/laws.rs", "function": "a_node_can_also_name_a_database", "category": "postcondition not satisfied"}]
+    },
+    "refusal_echoes_revision": {
+      "defect": "Attribute the successful edit revision to a refusal with no current record.",
+      "mutate": [{"file": "verification/verus/w21_c16_steps/laws.rs", "find": "operator_step::edited::<u64>(Err(None)).1) != revision", "replace": "operator_step::edited::<u64>(Err(None)).1) == revision"}],
+      "expect": [{"file": "verification/verus/w21_c16_steps/laws.rs", "function": "recording_keeps_the_reply_revision", "category": "postcondition not satisfied"}]
+    },
+    "renumber_known_member": {
+      "defect": "Give an interned member the later allocation number.",
+      "mutate": [{"file": "verification/verus/w21_c16_steps/laws.rs", "find": "later) == first as u64", "replace": "later) == later as u64"}],
+      "expect": [{"file": "verification/verus/w21_c16_steps/laws.rs", "function": "interning_twice_keeps_the_first_number", "category": "postcondition not satisfied"}]
+    },
+    "exclude_live_reader": {
+      "defect": "Exclude a member from the live reader set.",
+      "mutate": [{"file": "verification/verus/w21_c16_steps/laws.rs", "find": "!reach_step::excluded(reach_step::Readers::Live, member)", "replace": "reach_step::excluded(reach_step::Readers::Live, member)"}],
+      "expect": [{"file": "verification/verus/w21_c16_steps/laws.rs", "function": "only_the_named_member_is_excluded", "category": "postcondition not satisfied"}]
+    },
+    "pad_variable_row": {
+      "defect": "Advance one cell for a missing variable-width row.",
+      "mutate": [{"file": "verification/verus/w21_c16_steps/laws.rs", "find": "floats_step::advance(width) == 0", "replace": "floats_step::advance(width) == 1"}],
+      "expect": [{"file": "verification/verus/w21_c16_steps/laws.rs", "function": "a_variable_list_never_pads_a_missing_row", "category": "postcondition not satisfied"}]
+    },
+    "extra_cell_per_row": {
+      "defect": "Charge two cells for one added row.",
+      "mutate": [{"file": "verification/verus/w21_c16_steps/laws.rs", "find": "floats_step::allocation(rows, size) + size", "replace": "floats_step::allocation(rows, size) + 2 * size"}],
+      "expect": [{"file": "verification/verus/w21_c16_steps/laws.rs", "function": "one_more_row_costs_one_cell", "category": "postcondition not satisfied"}]
+    },
     "operator_unknown_rpc": {
       "defect": "Route an unknown operator method to the first handler.",
       "mutate": [
