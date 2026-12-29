@@ -179991,6 +179991,223 @@
         "rtdb_writer::pipeline::writer::stages::publish_order::HeldNow::from_position": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs"
       },
       "controls": {
+        "writer_ack_accepts_unmatched_waiters": {
+          "function": "rtdb_writer::acknowledged::Acknowledged::for_waiters",
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "find": "if frames.len() != waiters.len() { return false; }",
+          "replace": "if frames.len() != waiters.len() { return frames.len() < waiters.len(); }",
+          "defect": "Accept extra waiters without matching frames."
+        },
+        "writer_ack_first_batch_only": {
+          "function": "rtdb_writer::acknowledged::Acknowledged::before",
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "find": "Lsn(self.cut.through.0 - self.frames.len() as u64)",
+          "replace": "Lsn(0)",
+          "defect": "Anchor every acknowledged interval at the start of the log."
+        },
+        "writer_ack_settles_at_lower_bound": {
+          "function": "rtdb_writer::acknowledged::Acknowledged::settled",
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "find": "before: self.before(), through: self.cut.through,",
+          "replace": "before: self.before(), through: self.before(),",
+          "defect": "Collapse the settled interval to its open lower endpoint."
+        },
+        "writer_ack_confirms_partial_count": {
+          "function": "rtdb_writer::acknowledged::Acknowledged::confirms",
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "find": "self.cut.through.0 == through.0 && self.frames.len() == count",
+          "replace": "self.cut.through.0 == through.0 && self.frames.len() >= count",
+          "defect": "Confirm a smaller frame count at the same endpoint."
+        },
+        "writer_ack_unpack_drops_frames": {
+          "function": "rtdb_writer::acknowledged::Acknowledged::into_parts",
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "find": "(self.cut, self.frames, self.tail)",
+          "replace": "(self.cut, Vec::new(), self.tail)",
+          "defect": "Return the cut and tail without the acknowledged frames."
+        },
+        "writer_settled_same_allows_shorter_interval": {
+          "function": "rtdb_writer::acknowledged::Settled::same",
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "find": "self.before.0 == other.before.0 && self.through.0 == other.through.0",
+          "replace": "self.before.0 <= other.before.0 && self.through.0 == other.through.0",
+          "defect": "Treat a proper suffix as the same settled group."
+        },
+        "writer_stored_accepts_extra_records": {
+          "function": "rtdb_writer::acknowledged::stored",
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "find": "if frames.len() != records.len() { return false; }",
+          "replace": "if frames.len() != records.len() { return frames.len() < records.len(); }",
+          "defect": "Accept a longer record list without comparing the entries."
+        },
+        "writer_entry_accepts_older_epoch": {
+          "function": "rtdb_writer::acknowledged::admits_entry",
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "find": "Some(at.0) && writer.0 == entry.0",
+          "replace": "Some(at.0) && writer.0 >= entry.0",
+          "defect": "Admit an entry written under an earlier writer epoch."
+        },
+        "writer_settled_allows_lagging_ack": {
+          "function": "rtdb_writer::acknowledged::settled",
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "find": "acknowledged.0 == head.0 && head.0.checked_add(1)",
+          "replace": "acknowledged.0 <= head.0 && head.0.checked_add(1)",
+          "defect": "Declare settlement while acknowledgments trail the head."
+        },
+        "writer_group_always_requires_settlement": {
+          "function": "rtdb_writer::acknowledged::takes_group",
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "find": "    !resolution_owed || settled\n}",
+          "replace": "    settled\n}",
+          "defect": "Block a new group while unsettled even when no resolution is owed."
+        },
+        "writer_bind_rejects_initial_interval": {
+          "function": "rtdb_writer::acknowledged::bind",
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "find": "frames.len() as u64 > cut.through.0",
+          "replace": "frames.len() as u64 >= cut.through.0",
+          "defect": "Reject a contiguous group whose first position is one."
+        },
+        "writer_cut_accepts_successor_epoch": {
+          "function": "rtdb_writer::acknowledged::belongs_to",
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "find": "cut.database.same(database) && cut.epoch.0 == epoch.0",
+          "replace": "cut.database.same(database) && cut.epoch.0 <= epoch.0",
+          "defect": "Attribute an earlier cut to a successor on the same database."
+        },
+        "writer_seat_hides_epoch_zero": {
+          "function": "rtdb_writer::pipeline::seat::occupancy::SeatOccupancy::epoch",
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "find": "Self::Occupied(held) => Some(held.0),",
+          "replace": "Self::Occupied(held) => if held.0 == 0 { None } else { Some(held.0) },",
+          "defect": "Report an occupied seat at epoch zero as empty."
+        },
+        "writer_seat_holds_future_epoch": {
+          "function": "rtdb_writer::pipeline::seat::occupancy::SeatOccupancy::holds",
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "find": "Self::Occupied(held) => held.0 == epoch,",
+          "replace": "Self::Occupied(held) => held.0 <= epoch,",
+          "defect": "Let the current writer claim a later epoch."
+        },
+        "writer_seat_releases_only_older_residents": {
+          "function": "rtdb_writer::pipeline::seat::occupancy::SeatOccupancy::releases",
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "find": "Self::Occupied(held) => held.0 != epoch,",
+          "replace": "Self::Occupied(held) => held.0 > epoch,",
+          "defect": "Keep a residency whose epoch exceeds the occupied epoch."
+        },
+        "writer_fresh_seat_exhausts_epochs": {
+          "function": "rtdb_writer::pipeline::seat::occupancy::SeatEpochs::fresh",
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "find": "Self { served: None }",
+          "replace": "Self { served: Some(u64::MAX) }",
+          "defect": "Start a fresh seat with every epoch already spent."
+        },
+        "writer_occupy_forgets_high_water_mark": {
+          "function": "rtdb_writer::pipeline::seat::occupancy::SeatEpochs::occupy",
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "find": "self.served = Some(epoch);",
+          "replace": "self.served = None;",
+          "defect": "Clear the served epoch after a successful occupation."
+        },
+        "writer_seat_issues_refused_credential": {
+          "function": "rtdb_writer::pipeline::seat::occupancy::SeatEpochs::seat",
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "find": "if self.occupy(epoch) { Some(Seated { epoch }) } else { None }",
+          "replace": "if self.occupy(epoch) || epoch == 0 { Some(Seated { epoch }) } else { None }",
+          "defect": "Issue a credential for epoch zero even after the seat refuses it."
+        },
+        "writer_cut_upload_reports_checkpoint": {
+          "function": "rtdb_writer::pipeline::writer::cut_slot::CutTask::phase",
+          "file": "rust/crates/writer/src/pipeline/writer/cut_slot.rs",
+          "find": "Self::Files { .. } => CutPhase::Files,",
+          "replace": "Self::Files { .. } => CutPhase::Checkpoint,",
+          "defect": "Report a file upload as a checkpoint."
+        },
+        "writer_cut_upload_blocks_early": {
+          "function": "rtdb_writer::pipeline::writer::cut_slot::CutTask::blocks_intake",
+          "file": "rust/crates/writer/src/pipeline/writer/cut_slot.rs",
+          "find": "Self::Files { .. } => closes_intake(CutIntake::Concurrent, done),",
+          "replace": "Self::Files { .. } => closes_intake(CutIntake::FinalRetention, done),",
+          "defect": "Block intake before the file upload finishes."
+        },
+        "writer_cut_empty_slot_uploads": {
+          "function": "rtdb_writer::pipeline::writer::cut_slot::cut_phase",
+          "file": "rust/crates/writer/src/pipeline/writer/cut_slot.rs",
+          "find": "None => CutPhase::Idle,\n        Some(task) => task.phase(),",
+          "replace": "None => CutPhase::Files,\n        Some(task) => task.phase(),",
+          "defect": "Report an upload in an empty cut slot."
+        },
+        "writer_cut_advance_reports_retirement": {
+          "function": "rtdb_writer::pipeline::writer::cut_slot::CutStep::event",
+          "file": "rust/crates/writer/src/pipeline/writer/cut_slot.rs",
+          "find": "Self::Advance(_) => CutEvent::Advance,",
+          "replace": "Self::Advance(_) => CutEvent::Retire,",
+          "defect": "Emit a retirement event for a continuing checkpoint."
+        },
+        "writer_cut_advance_hands_off": {
+          "function": "rtdb_writer::pipeline::writer::cut_slot::CutStep::advance",
+          "file": "rust/crates/writer/src/pipeline/writer/cut_slot.rs",
+          "find": "match task {\n            Some(task) => Self::Advance(task),",
+          "replace": "match task {\n            Some(task) => Self::Handoff(task),",
+          "defect": "Treat the next checkpoint task as a successor upload."
+        },
+        "writer_cut_refusal_keeps_event": {
+          "function": "rtdb_writer::pipeline::writer::cut_slot::CutStep::taken",
+          "file": "rust/crates/writer/src/pipeline/writer/cut_slot.rs",
+          "find": "if admitted { (self.task(), event) } else { (None, CutEvent::Retire) }",
+          "replace": "if admitted { (self.task(), event) } else { (None, event) }",
+          "defect": "Report the requested transition even when the machine refused it."
+        },
+        "writer_horizon_consumes_tail": {
+          "function": "rtdb_writer::pipeline::writer::publication_turn::purpose_of",
+          "file": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+          "find": "None => if horizon && !tail && inputs == 1 && outputs == 0",
+          "replace": "None => if horizon && inputs == 1 && outputs == 0",
+          "defect": "Classify a rewrite involving the tail as a horizon removal."
+        },
+        "writer_restore_turn_uses_deadline": {
+          "function": "rtdb_writer::pipeline::writer::publication_turn::turn_key",
+          "file": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+          "find": "Purpose::RestoreIndexes => (1, 0, arrival),",
+          "replace": "Purpose::RestoreIndexes => (1, deadline, arrival),",
+          "defect": "Give index restoration a deadline that can override arrival order."
+        },
+        "writer_publication_deadline_reversed": {
+          "function": "rtdb_writer::pipeline::writer::publication_turn::goes_before",
+          "file": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+          "find": "fn goes_before(a: TurnKey, b: TurnKey) -> bool {\n    a.0 < b.0 || (a.0 == b.0 && (a.1 < b.1",
+          "replace": "fn goes_before(a: TurnKey, b: TurnKey) -> bool {\n    a.0 < b.0 || (a.0 == b.0 && (a.1 > b.1",
+          "defect": "Put later deadlines first within a priority class."
+        },
+        "writer_erasure_requires_deadline": {
+          "function": "rtdb_writer::pipeline::writer::publication_turn::erases",
+          "file": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+          "find": "fn erases(key: TurnKey) -> bool { key.0 == 0 }",
+          "replace": "fn erases(key: TurnKey) -> bool { key.0 == 0 && key.1 != 0 }",
+          "defect": "Exclude an erasure whose deadline is zero."
+        },
+        "writer_publication_offer_discards_deadline": {
+          "function": "rtdb_writer::pipeline::writer::publication_turn::TurnLine::offer",
+          "file": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+          "find": "let key = turn_key(purpose, deadline, arrival);",
+          "replace": "let key = turn_key(purpose, 0, arrival);",
+          "defect": "Insert an erasure with a zero deadline regardless of its due time."
+        },
+        "writer_publication_counts_entire_queue": {
+          "function": "rtdb_writer::pipeline::writer::publication_turn::TurnLine::erasures",
+          "file": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+          "find": "        at\n    }\n\n    /// Takes every publication, in order.",
+          "replace": "        self.entries.len()\n    }\n\n    /// Takes every publication, in order.",
+          "defect": "Include non-erasure publications in the leading erasure count."
+        },
+        "writer_restoration_blocks_writes": {
+          "function": "rtdb_writer::pipeline::writer::publication_turn::lets_writes_in",
+          "file": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+          "find": "Purpose::Erasure => false,",
+          "replace": "Purpose::Erasure | Purpose::RestoreIndexes => false,",
+          "defect": "Block foreground writes before an index restoration."
+        },
         "writer_settlement_preempts_flush": {
           "function": "rtdb_writer::pipeline::log_budget::LogAppend::owed",
           "file": "rust/crates/writer/src/pipeline/log_budget.rs",
