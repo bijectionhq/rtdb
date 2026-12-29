@@ -304,6 +304,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn rejecting_a_conflicting_pin_preserves_the_installed_seal() {
+        let seal = [7; 32];
+        let mut other = seal;
+        other[31] ^= 1;
+        let held = Selection::Object(seal);
+        assert!(held.meet(Selection::Object(other)).is_none());
+        assert!(matches!(held.meet(Selection::Catalog), Some(Selection::Object(d)) if d == seal));
+        assert!(matches!(held.meet(Selection::Object(seal)), Some(Selection::Object(d)) if d == seal));
+    }
+
+    #[test]
     fn fork_floor_covers_the_root_and_the_parent_at_birth() {
         for (root, parent) in [(25, 30), (30, 25)] {
             assert_eq!(check_fork_floor(Version(29), Version(root), Version(parent)).unwrap_err().code, crate::errors::CUT_RETIRED);

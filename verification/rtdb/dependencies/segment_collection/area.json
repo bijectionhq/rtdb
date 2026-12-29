@@ -64,6 +64,7 @@
     "proof::selection::recheck": "rust/crates/fold-persisted/src/durable_roots/retained/selection.rs",
     "proof::selection::Selection::registered": "rust/crates/fold-persisted/src/durable_roots/retained/selection.rs",
     "proof::selection::Selection::meet": "rust/crates/fold-persisted/src/durable_roots/retained/selection.rs",
+    "proof::independent_pins": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::publication::remains_ordered": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
     "proof::publication::shifted": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
     "proof::publication::least": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
@@ -1447,6 +1448,23 @@
           "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
           "function": "scan_publication",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "selection_reuse_first_pin": {
+      "defect": "Check the first pin twice instead of checking the second image against the retained publication.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "let right = held.meet(selection::Selection::Object(second));",
+          "replace": "let right = held.meet(selection::Selection::Object(first));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "independent_pins",
+          "category": "assertion failed"
         }
       ]
     },

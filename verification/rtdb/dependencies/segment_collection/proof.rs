@@ -169,6 +169,19 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Independent pins of one retained publication must each respect its original seal.
+fn independent_pins(entry: register::PublishedRoot<'_>, first: [u8; 32], second: [u8; 32]) {
+    let (_, held) = selection::Selection::registered(entry);
+    let left = held.meet(selection::Selection::Object(first));
+    let right = held.meet(selection::Selection::Object(second));
+    assert(left == if register::allows(Some(entry.constraint()), first) {
+        Some(selection::Selection::Object(first))
+    } else { None });
+    assert(right == if register::allows(Some(entry.constraint()), second) {
+        Some(selection::Selection::Object(second))
+    } else { None });
+}
+
 /// Trim an advanced writer, build an older checkpoint and restart it.
 /// The first coverage check uses precisely the publication visible in the
 /// original history at that opening, including when a later one is resident.
