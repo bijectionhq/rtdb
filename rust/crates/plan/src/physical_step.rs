@@ -349,9 +349,8 @@ fn only_carried_extension_keys_bypass_projection_lookup() {
 }
 
 /// Planned numeric column specification for a top-k `ROW_NUMBER()` window.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WindowNumericOrderColumn {
     pub position: usize,
     pub float: bool,
@@ -379,9 +378,8 @@ pub(crate) fn numeric_kind(
     Some(WindowNumericOrderColumn { position, float, descending, nulls_first })
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WindowNumericOrder {
     Single([WindowNumericOrderColumn; 1]),
     Pair([WindowNumericOrderColumn; 2]),
@@ -405,9 +403,8 @@ pub(crate) fn numeric_order(
 }
 
 /// Physical planner decision to answer `Filter(Window(ROW_NUMBER()), rn <= k)` with bounded top-k selection.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WindowRowNumberLimit {
     pub count: usize,
     pub order: WindowNumericOrder,

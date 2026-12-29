@@ -7,9 +7,8 @@
 use vstd::prelude::*;
 
 /// When an aggregate whose operands never fail has a value for every group.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Totality {
     Always,
     /// Where its argument holds only what the aggregate can keep. `held` says so.

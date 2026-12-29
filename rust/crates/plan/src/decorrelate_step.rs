@@ -17,9 +17,8 @@ pub(crate) const MAX_SMALL_LITERAL_ROWS: usize = 256;
 pub(crate) const MAX_SINGLETON_PRODUCT: usize = 4096;
 
 /// Rewrite mode for a filtered left unnest (`filtered_left_unnest`).
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LeftUnnestMode {
     /// Inline the outer-only predicate via `CASE` and unnest directly.
     InlineCase,
@@ -28,9 +27,8 @@ pub(crate) enum LeftUnnestMode {
 }
 
 /// How an expression's type is widened to match an output column type.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WidenAction {
     /// Expression already has the target type.
     Keep,
@@ -41,9 +39,8 @@ pub(crate) enum WidenAction {
 }
 
 /// Polarity of the `CASE` guard around a computed column in `outer_column_table`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ComputedGuardPolarity {
     /// Fallible expression: evaluate only when `present` is true, else `NULL`.
     GuardWhenPresent,
@@ -110,9 +107,8 @@ pub(crate) fn singleton_outer_inputs<R, C>(kind: JoinKind, left: R, right: R, co
 }
 
 /// What a projected collector returns when the dependent key has no group.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum EmptyCollection { Null, EmptyList }
 
 /// Only an ungrouped collector copied into the projection can take the keyed rewrite.

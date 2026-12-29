@@ -16,18 +16,16 @@ pub(crate) const DEPTH_BASE_BYTES: usize = 4096;
 pub(crate) const COPY_ROW_OVERHEAD: usize = 512;
 
 /// Lifecycle phase of an `ExplainWork` region.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WorkPhase {
     Building,
     Published,
 }
 
 /// Transition outcome when admitting `delta` buffer bytes into an `ExplainWork` region.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum AdmitStep {
     Admit { next_cumulative: usize, cover_bytes: usize },
     RegionClosed,
@@ -35,9 +33,8 @@ pub(crate) enum AdmitStep {
 }
 
 /// Transition outcome when publishing accumulated `WorkRows` into an `ExplainPlan`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PublishStep {
     Publish { settle_target: usize },
     RegionClosed,
@@ -46,9 +43,8 @@ pub(crate) enum PublishStep {
 }
 
 /// Capacity growth decision for `ExplainWork::push_output`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum GrowthStep {
     Keep,
     Grow(usize),
@@ -56,9 +52,8 @@ pub(crate) enum GrowthStep {
 }
 
 /// Capacity growth decision for `TextSink::append`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SinkGrowth {
     Keep { required: usize },
     Grow { required: usize, next_cap: usize },
@@ -66,9 +61,8 @@ pub(crate) enum SinkGrowth {
 }
 
 /// Classification of one UTF-8 byte during JSON string escaping.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum JsonEscape {
     Quote,
     Backslash,
@@ -82,18 +76,16 @@ pub(crate) enum JsonEscape {
 }
 
 /// Iteration step for a `RenderFrame::ListView` frame.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ListViewStep {
     Emit { next_index: usize, emit_space: bool },
     Close,
 }
 
 /// Canonical EDN operator tag for `Expr::Between`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BetweenOpTag {
     Shared,
     SharedSymmetric,

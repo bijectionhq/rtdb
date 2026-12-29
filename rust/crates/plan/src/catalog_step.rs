@@ -16,9 +16,8 @@ pub(crate) const LOOKUP_COLUMN_OVERHEAD: usize = 256;
 pub(crate) const LOOKUP_DB_ENTRY_OVERHEAD: usize = 128;
 
 /// Arity of a SQL table reference (`table`, `prefix.table`, `database.schema.table`).
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TableNameArity {
     One,
     Two,
@@ -27,9 +26,8 @@ pub(crate) enum TableNameArity {
 }
 
 /// Admission verdict for a three-part `database.schema.table` reference.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ThreePartVerdict {
     CrossDbInTransaction,
     UnknownDatabase,
@@ -37,9 +35,8 @@ pub(crate) enum ThreePartVerdict {
 }
 
 /// Resolution verdict from candidate match count (`0` missing, `1` unique, `>= 2` ambiguous).
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum MatchVerdict {
     NotFound,
     Unique,
@@ -47,9 +44,8 @@ pub(crate) enum MatchVerdict {
 }
 
 /// Resolution verdict for `Schema::lookup` from first/second iterator probe.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LookupVerdict {
     Missing,
     Unique,
@@ -57,9 +53,8 @@ pub(crate) enum LookupVerdict {
 }
 
 /// State-machine action when replaying one `Lookup::Table` into `reached_tables`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ReachedAction {
     /// Unbound lookup that missed: record as absent and queue in `passed`.
     RecordMissingAndPass,

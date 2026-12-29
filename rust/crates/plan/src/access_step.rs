@@ -30,9 +30,8 @@ pub(crate) fn system_demand(prior: Option<PlaceDemand>, next: PlaceDemand) -> Pl
 }
 
 /// A side-index claim determines the path even when point restrictions remain on the scan.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScanPath {
     Full,
     Points,
@@ -242,9 +241,8 @@ pub(crate) fn locality_product<I, P>(ids: Option<(usize, I)>, places: Option<(us
 }
 
 /// A large row set can retain its place restriction even after it loses point precision.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Coverage<T> { Unbounded, Places, Rows(T) }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -341,14 +339,12 @@ pub fn plain_run(utf8: bool, outer_metadata: usize, child_metadata: usize) -> bo
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum IdentityTag { Plain, Uuid, Keyword, Other }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IdentityRead { Uuid, Text, Keyword, TryInteger }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UuidCell { Bytes, Parse, NoUuid }
 
 /// Plain text is a UUID candidate only under a cast to UUID.
