@@ -39327,7 +39327,11 @@
         "rtdb_domain::scope::authority::DecisionScope::clear": "rust/crates/domain/src/scope/authority.rs",
         "rtdb_domain::scope::authority::DecisionScope::is_unrestricted": "rust/crates/domain/src/scope/authority.rs",
         "rtdb_domain::lapse::clock_bounds::a_wire_spells_one_policy": "rust/crates/domain/src/lapse/clock_bounds.rs",
+        "rtdb_domain::retry_identity::identity_result": "rust/crates/domain/src/retry_identity.rs",
         "rtdb_domain::retry_identity::invalid": "rust/crates/domain/src/retry_identity.rs",
+        "rtdb_domain::retry_identity::lifecycle_key": "rust/crates/domain/src/retry_identity.rs",
+        "rtdb_domain::retry_identity::lifecycle_nonce": "rust/crates/domain/src/retry_identity.rs",
+        "rtdb_domain::retry_identity::lifecycle_parts": "rust/crates/domain/src/retry_identity.rs",
         "rtdb_domain::retry_identity::ledger::BoundedIdentity::checked_nonce": "rust/crates/domain/src/retry_identity.rs",
         "rtdb_domain::retry_identity::ledger::BoundedIdentity::minted": "rust/crates/domain/src/retry_identity.rs",
         "rtdb_domain::retry_identity::ledger::PerpetualIdentity::checked_payload": "rust/crates/domain/src/retry_identity.rs",
@@ -41885,17 +41889,41 @@
           "find": "Self::Bounded(_) => RetryLifetime::Bounded,",
           "replace": "Self::Bounded(_) => RetryLifetime::Perpetual,"
         },
+        "retry_result_rejects_a_valid_identity": {
+          "function": "rtdb_domain::retry_identity::identity_result",
+          "file": "rust/crates/domain/src/retry_identity.rs",
+          "find": "match result {\n        Ok(key) => Ok(key),",
+          "replace": "match result {\n        Ok(_) => Err(invalid(ledger::Invalid::Empty)),"
+        },
+        "lifecycle_stamp_reset_to_epoch": {
+          "function": "rtdb_domain::retry_identity::lifecycle_key",
+          "file": "rust/crates/domain/src/retry_identity.rs",
+          "find": "rtdb_value::big_endian::encode(issued_at_millis)",
+          "replace": "rtdb_value::big_endian::encode(0)"
+        },
+        "lifecycle_nonce_uses_digest_suffix": {
+          "function": "rtdb_domain::retry_identity::lifecycle_nonce",
+          "file": "rust/crates/domain/src/retry_identity.rs",
+          "find": "let (prefix, _) = identity.split_at(24);",
+          "replace": "let (_, prefix) = identity.split_at(8);"
+        },
+        "lifecycle_decoder_discards_nonce": {
+          "function": "rtdb_domain::retry_identity::lifecycle_parts",
+          "file": "rust/crates/domain/src/retry_identity.rs",
+          "find": "nonce.copy_from_slice(tail);",
+          "replace": "nonce.copy_from_slice(&[0u8; 24]);"
+        },
         "retry_decoder_discards_input": {
           "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::decode_ledger_bytes",
           "file": "rust/crates/domain/src/retry_identity.rs",
-          "find": "match ledger::decode(bytes) {",
-          "replace": "match ledger::decode(&[]) {"
+          "find": "identity_result(ledger::decode(bytes))",
+          "replace": "identity_result(ledger::decode(&[]))"
         },
         "retry_derivation_replaces_the_digest": {
           "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::derived",
           "file": "rust/crates/domain/src/retry_identity.rs",
-          "find": "match self.derive_key(&digest) {",
-          "replace": "match self.derive_key(&[1u8; 32]) {"
+          "find": "identity_result(self.derive_key(&digest))",
+          "replace": "identity_result(self.derive_key(&[1u8; 32]))"
         },
         "retry_inspection_drops_the_deadline": {
           "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::horizon_of_ledger_bytes",

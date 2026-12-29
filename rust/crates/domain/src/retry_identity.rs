@@ -19,6 +19,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use rtdb_value::{error::{Anomaly, Code, IncorrectKind, Kind, Result}, timestamp::Timestamp};
 
 /// The part of an order digest carried beside its lifecycle issue stamp.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == identity@.take(24)))]
 pub fn lifecycle_nonce(identity: &[u8; 32]) -> [u8; 24] {
     let (prefix, _) = identity.split_at(24);
     let mut nonce = [0; 24];
@@ -28,6 +29,9 @@ pub fn lifecycle_nonce(identity: &[u8; 32]) -> [u8; 24] {
 
 /// Fixed-width administrative key shared by Fork, Attach, DiscardFork and other lifecycle orders.
 /// The cell separately admits the unsigned issue stamp against its register clock.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out@ == rtdb_value::big_endian::bytes(issued_at_millis) + nonce@,
+))]
 pub fn lifecycle_key(issued_at_millis: u64, nonce: [u8; 24]) -> [u8; 32] {
     let mut bytes = [0; 32];
     let (stamp, tail) = bytes.split_at_mut(8);
@@ -37,9 +41,17 @@ pub fn lifecycle_key(issued_at_millis: u64, nonce: [u8; 24]) -> [u8; 32] {
 }
 
 /// Decode the exact wire shape before applying clock policy.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> bytes@.len() == 32,
+    out matches Some((stamp, nonce)) ==> stamp == rtdb_value::big_endian::value(bytes@)
+        && nonce@ == bytes@.skip(8) && bytes@ == rtdb_value::big_endian::bytes(stamp) + nonce@,
+))]
 pub fn lifecycle_parts(bytes: &[u8]) -> Option<(u64, [u8; 24])> {
     let (stamp, tail) = rtdb_value::big_endian::split(bytes)?;
-    Some((stamp, tail.try_into().ok()?))
+    if tail.len() != 24 { return None; }
+    let mut nonce = [0; 24];
+    nonce.copy_from_slice(tail);
+    Some((stamp, nonce))
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec)]
@@ -77,6 +89,18 @@ pub use ledger::{Deadlines, column, reached};
     out.raised_by(INVALID_RETRY_IDENTITY), out.message is Some,
 ))]
 fn invalid(error: ledger::Invalid) -> Anomaly { Anomaly::from_code(INVALID_RETRY_IDENTITY, error.said()) }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ok <==> result is Ok,
+    result matches Ok(key) ==> out == Ok(key),
+    out matches Err(error) ==> error.raised_by(INVALID_RETRY_IDENTITY) && error.message is Some,
+))]
+fn identity_result(result: std::result::Result<RetryIdentity, ledger::Invalid>) -> Result<RetryIdentity> {
+    match result {
+        Ok(key) => Ok(key),
+        Err(reason) => Err(invalid(reason)),
+    }
+}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ReceiptKey<'_> {
@@ -198,7 +222,7 @@ impl From<BoundedIdentity> for RetryIdentity {
 impl RetryIdentity {
     /// The key of the receipt that `principal`'s request under this key leaves, in the class and under the horizon of this one.
     pub fn receipt(&self, domain: &[u8], principal: &rtdb_storage_encoding::hash::Digest) -> Result<Self> {
-        receipt::derived(self, domain, principal).map_err(invalid)
+        identity_result(receipt::derived(self, domain, principal))
     }
 
     /// Constructs a perpetual retry identity from 16..=63 payload bytes with at least one nonzero byte.
@@ -239,10 +263,7 @@ impl RetryIdentity {
             out matches Err(error) ==> error.raised_by(INVALID_RETRY_IDENTITY),
     ))]
     pub fn decode_ledger_bytes(bytes: &[u8]) -> Result<Self> {
-        match ledger::decode(bytes) {
-            Ok(value) => Ok(value),
-            Err(reason) => Err(invalid(reason)),
-        }
+        identity_result(ledger::decode(bytes))
     }
 
     /// The lifetime class of this identity.
@@ -270,10 +291,7 @@ impl RetryIdentity {
             out matches Err(error) ==> error.raised_by(INVALID_RETRY_IDENTITY),
     ))]
     pub fn derived(&self, digest: [u8; 32]) -> Result<Self> {
-        match self.derive_key(&digest) {
-            Ok(value) => Ok(value),
-            Err(reason) => Err(invalid(reason)),
-        }
+        identity_result(self.derive_key(&digest))
     }
 
     /// Decodes canonical ledger bytes and returns their horizon (`None` for perpetual, `Some(h)` for bounded).
@@ -377,11 +395,11 @@ mod tests {
     #[test]
     fn lifecycle_keys_require_the_entire_stamp_and_nonce() {
         let issued = 0x0102_0304_0506_0708;
-        let mut identity = [9; 32];
-        identity[24..].fill(10);
+        let identity = std::array::from_fn(|i| i as u8);
         let key = lifecycle_key(issued, lifecycle_nonce(&identity));
         assert_eq!(&key[..8], &[1, 2, 3, 4, 5, 6, 7, 8]);
-        assert_eq!(lifecycle_parts(&key), Some((issued, [9; 24])));
+        assert_eq!(&key[8..], &identity[..24]);
+        assert_eq!(lifecycle_parts(&key), Some((issued, std::array::from_fn(|i| i as u8))));
         assert_eq!(lifecycle_parts(&key[..31]), None);
         assert_eq!(lifecycle_parts(&[0; 33]), None);
     }
