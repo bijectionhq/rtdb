@@ -42,7 +42,7 @@
         "rust/crates/cell/src/lifecycle/seats/terminal.rs"
       ],
       "require": {
-        "terminal certification checks the exact Sealed head and refuses any outside history": "if !terminal_step::parked_revision\\(matches!\\(&head\\.value, Head::Sealed \\{ \\.\\. \\}\\), head\\.version\\.0, version\\) \\{\\s*return Err\\(head_moved\\(db, [^\\n]+\\)\\);\\s*\\}\\s*let reader = self\\.databases\\.opener\\(\\)\\.recorded_reader_at_head\\(log, head\\)\\.await\\?;\\s*let folded = reader\\.applied_frontier\\(\\)\\.await\\?;\\s*if !folded\\.holds_full_history \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_adapter_feeds::errors::BASIS_UNRETAINED,"
+        "terminal certification checks the exact parked revision and refuses any outside history": "async fn require_parked_home_history\\(&self, db: Db, version: u64\\) -> Result<\\(\\)> \\{\\s*let observed = self\\.observe\\(db\\)\\.await\\?\\.ok_or_else\\(no_head\\)\\?;\\s*if !terminal_step::parked_revision\\(observed\\.is_parked\\(\\), observed\\.version\\(\\), version\\) \\{\\s*return Err\\(head_moved\\(db, \"the terminal seal's parked head changed\"\\)\\);\\s*\\}\\s*if !self\\.reader_of\\(&observed\\)\\.await\\?\\.applied_frontier\\(\\)\\.await\\?\\.holds_full_history \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_adapter_feeds::errors::BASIS_UNRETAINED,\\s*\"[^\"\\n]+\"\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}"
       }
     },
     {

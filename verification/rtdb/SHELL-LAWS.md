@@ -485,6 +485,8 @@ Each operation must propagate its error before `disable` can report success.
 
 ## Sealed reads from database standing
 
+Before End, the seats check the requested revision against the parked observation and require full Home history from its reader.
+The `database-runtime` shell follows that reader to the recorded database for a parked live log.
 The `sealed-changes` shell checks that the database still belongs to the pool and that its standing records a seal with a retained root.
 The successor order supplies the hold deadline, which the reader checks against keeper time before checking disposal again.
 The reader combines the recorded floor with the admitted view's floor and masks the applied head.
