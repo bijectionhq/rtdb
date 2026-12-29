@@ -1,5 +1,5 @@
 {
-  "summary": "Which acknowledged packet a fold stands on next: one whose records are all applied and that ends no earlier than the packet it stands on (turn), and only where it continues the chain the fold stands on (admits).",
+  "summary": "For a cursor of the same database, admission agrees with packet selection. The packet must end at or below the applied head and no earlier than the previous cursor. The image-chain shell checks the caller's database and position comparisons.",
   "caller_sources": [
     "rust/crates/tx/src/replay.rs"
   ],
@@ -10,9 +10,38 @@
     "proof::packet::turn": "rust/crates/tx/src/replay/packet.rs",
     "proof::packet::admits": "rust/crates/tx/src/replay/packet.rs",
     "proof::laws::a_due_packet_moves_the_fold_forward": "verification/verus/packet_turn/laws.rs",
-    "proof::laws::another_chain_is_never_admitted": "verification/verus/packet_turn/laws.rs"
+    "proof::laws::a_retreat_is_never_admitted": "verification/verus/packet_turn/laws.rs",
+    "proof::laws::admission_agrees_with_turn": "verification/verus/packet_turn/laws.rs"
   },
   "controls": {
+    "retreat_accepted": {
+      "defect": "An applied packet may move the cursor backwards.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/packet.rs", "find": "Some(nonretreating) => nonretreating,", "replace": "Some(_) => true,"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/packet.rs", "function": "admits", "category": "postcondition not satisfied"}]
+    },
+    "first_packet_skipped": {
+      "defect": "The first applied packet is classified as behind.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/packet.rs", "find": "None => Turn::Due,", "replace": "None => Turn::Behind,"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/packet.rs", "function": "turn", "category": "postcondition not satisfied"}]
+    },
+    "unapplied_packet_skipped": {
+      "defect": "The fold continues scanning instead of stopping at an unapplied packet.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/packet.rs", "find": "if last > head { return Turn::Later; }", "replace": "if last > head { return Turn::Behind; }"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/packet.rs", "function": "turn", "category": "postcondition not satisfied"}]
+    },
+    "equal_cursor_refused_by_caller": {
+      "defect": "The caller requires strict advancement even though a packet at the current position is due.",
+      "mutate": [{"file": "verification/verus/packet_turn/laws.rs", "find": "Some(last >= prior)", "replace": "Some(last > prior)"}],
+      "expect": [{"file": "verification/verus/packet_turn/laws.rs", "function": "admission_agrees_with_turn", "category": "assertion failed"}]
+    },
+    "selection_and_contract_defer_the_head": {
+      "defect": "Both the selector and its contract postpone a packet ending exactly at the applied head.",
+      "mutate": [
+        {"file": "rust/crates/tx/src/replay/packet.rs", "find": "if last > head {\n        Turn::Later", "replace": "if last >= head {\n        Turn::Later"},
+        {"file": "rust/crates/tx/src/replay/packet.rs", "find": "if last > head { return Turn::Later; }", "replace": "if last >= head { return Turn::Later; }"}
+      ],
+      "expect": [{"file": "verification/verus/packet_turn/laws.rs", "function": "admission_agrees_with_turn", "category": "assertion failed"}]
+    },
     "a_fold_stands_on_a_packet_past_its_head": {
       "defect": "A fold stands on a packet whose last record it has not applied.",
       "mutate": [

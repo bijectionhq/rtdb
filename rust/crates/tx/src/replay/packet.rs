@@ -1,6 +1,7 @@
 //! Which packet a fold stands on next: a packet moves it only once every record of the packet is applied.
 //!
-//! `verification/verus/packet_turn` mounts this file. `rtdb_log`'s `image_end::continues` compares the chains.
+//! `verification/verus/packet_turn` mounts this file.
+//! `Committed::stand_on` checks the database and compares the cursor positions.
 
 #![allow(unexpected_cfgs)]
 
@@ -53,7 +54,7 @@ pub(super) fn turn(last: u64, head: u64, stood: Option<u64>) -> Turn {
 pub(super) fn admits(last: u64, head: u64, continues: Option<bool>) -> bool {
     if last > head { return false; }
     match continues {
-        Some(same_chain) => same_chain,
+        Some(nonretreating) => nonretreating,
         None => true,
     }
 }
