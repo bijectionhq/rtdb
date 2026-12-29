@@ -24,6 +24,8 @@ mod desk_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod duty_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod entry_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod inquiry;
 mod leave;
 mod maintenance_authority;
@@ -3645,9 +3647,10 @@ impl Writes<'_> {
         let meta = self.database.head_under_next_witness()?;
         if let Some(enrollment) = pin.original_at {
             let held = meta.pin(&pin.name)
-                .filter(|held| held.at == Some(enrollment.0)
-                    && held.cursor_started == pin.cursor_started.map(Timestamp)
-                    && held.expires == Timestamp(pin.expires))
+                .filter(|held| desk_step::same_pin(
+                    held.at, held.cursor_started.map(|time| time.0), held.expires.0,
+                    enrollment.0, pin.cursor_started, pin.expires,
+                ))
                 .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The cursor pin has lapsed"))?;
             if pin.after.is_some_and(|requested| held.covers_acknowledgement(requested)) {
                 return Ok(enrollment);
@@ -3927,14 +3930,7 @@ impl Append {
             decision: None,
             _admission: None,
             armed_expiry_micros: None,
-            entry: rtdb_tx::record_codec::Entry {
-                epoch,
-                record,
-                fork: None,
-                sections: Default::default(),
-                witnessed: Vec::new(),
-                coordinates: Default::default(),
-            },
+            entry: entry_step::fresh(epoch, record, Default::default(), Default::default()),
         }
     }
 }

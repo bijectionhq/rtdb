@@ -37689,7 +37689,7 @@ rust/crates/writer/src/pipeline/writer.rs	offer_waiting	shell	passes the call on
 rust/crates/writer/src/pipeline/writer.rs	on_local_progress	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	order	shell	thin shell; delegates decision to verified asked
 rust/crates/writer/src/pipeline/writer.rs	order_adapter	shell	Submits each ordered attempt with fresh claims and forwards progress only when finish_attempt returns an answer.
-rust/crates/writer/src/pipeline/writer.rs	order_cursor_pin	shell	selects among cases and passes refusals on; nothing here is proved
+rust/crates/writer/src/pipeline/writer.rs	order_cursor_pin	shell	Checks the held enrollment with desk_step::same_pin, returns a covered acknowledgement or folds and appends the pin.
 rust/crates/writer/src/pipeline/writer.rs	order_router	shell	forwards one request or control to the writer actor
 rust/crates/writer/src/pipeline/writer.rs	original_receipt	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	outcome_unknown	shell	thin delegation and state projection shell
@@ -37790,6 +37790,7 @@ rust/crates/writer/src/pipeline/writer.rs	transaction	shell	thin variant project
 rust/crates/writer/src/pipeline/writer.rs	turn_page	shell	runs one page of upkeep; duty_step::swept decides what follows
 rust/crates/writer/src/pipeline/writer.rs	tx_status	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	tx_status_in	shell	Refreshes receipt evidence, opens the recorded status against it and sends the receipt through tell.
+rust/crates/writer/src/pipeline/writer.rs	undecided	shell	Initializes an append without a decision or deadlines and delegates the empty log entry to entry_step::fresh.
 rust/crates/writer/src/pipeline/writer.rs	unflushed_bytes	shell	passes the call on with its own arguments; open callees: unpublished (writer/src/speculation.rs)
 rust/crates/writer/src/pipeline/writer.rs	unless_erasing	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	unsent	shell	thin shell; delegates decision to verified asked
@@ -38150,6 +38151,7 @@ rust/crates/writer/src/pipeline/writer/publication.rs	stage_stored_part	shell	St
 rust/crates/writer/src/pipeline/writer/publication.rs	stage_within_room	shell	Validates the part under its lease, checks write access through check_stage_rights and installs the directory edit before retiring replaced payload keys.
 rust/crates/writer/src/pipeline/writer/record_sections.rs	claimed	shell	Maps the database and epoch checked by PublishableNow::append_by to the claimed value and optional Timestamp, or ROOT_OVERTAKEN
 rust/crates/writer/src/pipeline/writer/record_sections.rs	files	shell	Forwards each file entry with the deadline returned by claimed
+rust/crates/writer/src/pipeline/writer/record_sections.rs	into_beacon	shell	Passes the epoch, Beacon and admitted sections to entry_step::fresh before frame placement.
 rust/crates/writer/src/pipeline/writer/record_sections.rs	plain	shell	Projects Entry::any_in over SectionFamily::names_stored_objects into RECORD_NAMES_UNSTORED or the unchanged entry
 rust/crates/writer/src/pipeline/writer/record_sections.rs	root	shell	Binds AdmittedRoot::record_at to the exact claimed object by equality, serializes it and forwards the claim deadline
 rust/crates/writer/src/pipeline/writer/recovery.rs	advice	shell	recovery_step::advised decides; one text for each answer

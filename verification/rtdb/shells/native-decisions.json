@@ -244,7 +244,7 @@
         "rust/crates/writer/src/pipeline/writer/record_sections.rs"
       ],
       "require": {
-        "a record that names stored objects cannot be sealed without a writer": "pub\\(in crate::pipeline\\) fn plain\\(sections: Entry\\) -> Result<Self> \\{[\\s\\S]*?pub\\(in crate::pipeline\\) fn into_beacon\\(self, epoch: WriterEpoch\\)[\\s\\S]*?\\n    pub\\(super\\) fn files\\([\\s\\S]*?\\n    pub\\(super\\) fn root\\("
+        "a record that names stored objects cannot be sealed without a writer": "pub\\(in crate::pipeline\\) fn plain\\(sections: Entry\\) -> Result<Self> \\{[\\s\\S]*?pub\\(in crate::pipeline\\) fn into_beacon\\(self, epoch: WriterEpoch\\) -> LogEntry<Record> \\{\\s*super::entry_step::fresh\\(epoch, Record::Beacon, self\\.sections, Default::default\\(\\)\\)\\s*\\}[\\s\\S]*?\\n    pub\\(super\\) fn files\\([\\s\\S]*?\\n    pub\\(super\\) fn root\\("
       }
     }
   ]

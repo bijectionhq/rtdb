@@ -195555,6 +195555,8 @@
         "rtdb_writer::pipeline::turns::turns_step::report_lapses": "rust/crates/writer/src/pipeline/turns/turns_step.rs",
         "rtdb_writer::pipeline::writer::desk_step::flush_for_erase": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
         "rtdb_writer::pipeline::writer::desk_step::home_key_lookup": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+        "rtdb_writer::pipeline::writer::entry_step::fresh": "rust/crates/writer/src/pipeline/writer/entry_step.rs",
+        "rtdb_writer::pipeline::writer::desk_step::same_pin": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
         "rtdb_writer::pipeline::writer::desk_step::pin_enrollment": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
         "rtdb_writer::pipeline::writer::desk_step::snapshot_matches": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
         "rtdb_writer::pipeline::writer::desk_step::snapshot_safe": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
@@ -201895,6 +201897,20 @@
           "find": "    if capacity == 0 { 1 } else { capacity }",
           "replace": "    if capacity == 0 { 2 } else { capacity }",
           "defect": "Exceeds the single-record fallback."
+        },
+        "writer_fresh_entry": {
+          "function": "rtdb_writer::pipeline::writer::entry_step::fresh",
+          "file": "rust/crates/writer/src/pipeline/writer/entry_step.rs",
+          "find": "Entry { epoch, record, sections, coordinates, fork: None, witnessed: Vec::new() }",
+          "replace": "Entry { epoch: WriterEpoch(0), record, sections, coordinates, fork: None, witnessed: Vec::new() }",
+          "defect": "Stamp a fresh entry with epoch zero regardless of the writer."
+        },
+        "writer_same_pin": {
+          "function": "rtdb_writer::pipeline::writer::desk_step::same_pin",
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "find": "Some(at) => at == enrollment && same_start && held_expiry == expiry,",
+          "replace": "Some(at) => at == enrollment && same_start && held_expiry <= expiry,",
+          "defect": "Accept a renewal that extends the expiry of the held cursor pin."
         },
         "writer_pin_enrollment": {
           "function": "rtdb_writer::pipeline::writer::desk_step::pin_enrollment",

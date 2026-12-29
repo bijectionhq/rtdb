@@ -30,9 +30,7 @@ impl RecordSections {
     /// The record of a restore or of a birth that seals its frame with no writer seated, in the writer epoch `epoch`.
     /// A restore reaches no other maker than [`Self::plain`], so the record names no stored object.
     pub(in crate::pipeline) fn into_beacon(self, epoch: WriterEpoch) -> LogEntry<Record> {
-        LogEntry {
-            epoch, record: Record::Beacon, sections: self.sections, witnessed: Vec::new(), fork: None, coordinates: Default::default(),
-        }
+        super::entry_step::fresh(epoch, Record::Beacon, self.sections, Default::default())
     }
 
     /// The file records of `ready`, one record each, for an append by the writer `epoch` of `database`.

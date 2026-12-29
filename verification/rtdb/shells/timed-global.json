@@ -15,7 +15,7 @@
         "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
-        "a decided transaction's frame holds its transaction's entry alone": "fn undecided\\((?:(?!\\n    \\}\\n)[\\s\\S])*?record,\\s*fork:\\s*None,\\s*sections:\\s*Default::default\\(\\),[\\s\\S]*?let decision = writer\\.pipeline\\.stage_decided\\(candidate\\)\\?;\\s*writer\\.take_grant\\(grant, next\\);\\s*Ok\\(Planned::Append\\(Append \\{\\s*family_mask_read,\\s*decision:\\s*Some\\(decision\\),\\s*armed_expiry_micros,\\s*\\.\\.Append::undecided\\(version, at, writer_epoch\\.epoch, Record::Beacon\\)\\s*\\}\\)\\)"
+        "a decided transaction's frame holds its transaction's entry alone": "fn undecided\\((?:(?!\\n    \\}\\n)[\\s\\S])*?entry: entry_step::fresh\\(epoch, record, Default::default\\(\\), Default::default\\(\\)\\),[\\s\\S]*?let decision = writer\\.pipeline\\.stage_decided\\(candidate\\)\\?;\\s*writer\\.take_grant\\(grant, next\\);\\s*Ok\\(Planned::Append\\(Append \\{\\s*family_mask_read,\\s*decision:\\s*Some\\(decision\\),\\s*armed_expiry_micros,\\s*\\.\\.Append::undecided\\(version, at, writer_epoch\\.epoch, Record::Beacon\\)\\s*\\}\\)\\)"
       }
     },
     {

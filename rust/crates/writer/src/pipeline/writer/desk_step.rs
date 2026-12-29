@@ -125,6 +125,25 @@ pub(super) fn pin_enrollment(original: Option<u64>, current: u64) -> u64 {
     match original { Some(at) => at, None => current }
 }
 
+/// A renewal must name the same enrollment, cursor start and expiry as the live pin.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> held_at == Some(enrollment) && held_start == start && held_expiry == expiry,
+))]
+pub(super) fn same_pin(
+    held_at: Option<u64>, held_start: Option<i64>, held_expiry: i64,
+    enrollment: u64, start: Option<i64>, expiry: i64,
+) -> bool {
+    let same_start = match (held_start, start) {
+        (Some(a), Some(b)) => a == b,
+        (None, None) => true,
+        (Some(_), None) | (None, Some(_)) => false,
+    };
+    match held_at {
+        Some(at) => at == enrollment && same_start && held_expiry == expiry,
+        None => false,
+    }
+}
+
 #[cfg(test)]
 mod admission_tests {
     use super::*;
@@ -149,6 +168,17 @@ mod admission_tests {
         assert!(flush_for_erase(true, true));
         assert!(!flush_for_erase(true, false));
         assert!(!flush_for_erase(false, true));
+    }
+
+    #[test]
+    fn renewal_rejects_a_replaced_or_changed_pin() {
+        assert!(same_pin(Some(4), Some(1), 9, 4, Some(1), 9));
+        assert!(same_pin(Some(4), None, 9, 4, None, 9));
+        assert!(!same_pin(None, None, 9, 4, None, 9));
+        assert!(!same_pin(Some(5), Some(1), 9, 4, Some(1), 9));
+        assert!(!same_pin(Some(4), None, 9, 4, Some(1), 9));
+        assert!(!same_pin(Some(4), Some(2), 9, 4, Some(1), 9));
+        assert!(!same_pin(Some(4), Some(1), 8, 4, Some(1), 9));
     }
 
     #[test]
