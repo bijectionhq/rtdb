@@ -12,6 +12,7 @@
   "required_functions": {
     "proof::open::Entry::through": "rust/crates/fold-persisted/src/history/erasure/open.rs",
     "proof::open::Entry::stays": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+    "proof::open::OpenErases::default": "rust/crates/fold-persisted/src/history/erasure/open.rs",
     "proof::open::OpenErases::restored": "rust/crates/fold-persisted/src/history/erasure/open.rs",
     "proof::open::OpenErases::entries": "rust/crates/fold-persisted/src/history/erasure/open.rs",
     "proof::open::OpenErases::closed": "rust/crates/fold-persisted/src/history/erasure/open.rs",
@@ -33,6 +34,23 @@
     "proof::open::last_erase": "rust/crates/fold-persisted/src/history/erasure/open.rs"
   },
   "controls": {
+    "fresh_history_closes_the_first_erase": {
+      "defect": "A fresh history treats the first erase as already closed.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "find": "Self { entries: Vec::new(), closed: None }",
+          "replace": "Self { entries: Vec::new(), closed: Some(1) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_retired_erase_has_no_last_effect": {
       "defect": "no instant is told for the last effect of a retired erase",
       "mutate": [

@@ -53892,6 +53892,7 @@
         "rtdb_fold_persisted::history::erasure::open::OpenErases::after": "rust/crates/fold-persisted/src/history/erasure/open.rs",
         "rtdb_fold_persisted::history::erasure::open::OpenErases::closed": "rust/crates/fold-persisted/src/history/erasure/open.rs",
         "rtdb_fold_persisted::history::erasure::open::OpenErases::deadline_at": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+        "rtdb_fold_persisted::history::erasure::open::OpenErases::default": "rust/crates/fold-persisted/src/history/erasure/open.rs",
         "rtdb_fold_persisted::history::erasure::open::OpenErases::earliest_below": "rust/crates/fold-persisted/src/history/erasure/open.rs",
         "rtdb_fold_persisted::history::erasure::open::OpenErases::entries": "rust/crates/fold-persisted/src/history/erasure/open.rs",
         "rtdb_fold_persisted::history::erasure::open::OpenErases::named": "rust/crates/fold-persisted/src/history/erasure/open.rs",
@@ -57279,6 +57280,13 @@
           "find": "None => now.micros_until(Timestamp(lapse)),",
           "replace": "None => 0,",
           "defect": "Charge nothing for remaining time when the grant is unspecified."
+        },
+        "fresh_history_closes_the_first_erase": {
+          "function": "rtdb_fold_persisted::history::erasure::open::OpenErases::default",
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "find": "Self { entries: Vec::new(), closed: None }",
+          "replace": "Self { entries: Vec::new(), closed: Some(1) }",
+          "defect": "A fresh history treats the first erase as already closed."
         },
         "fold_open_erases_with_name": {
           "function": "rtdb_fold_persisted::history::erasure::open::with_name",

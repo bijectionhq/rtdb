@@ -8,7 +8,7 @@ use vstd::prelude::*;
 
 /// The caps of the restores first and those of the births after them. A birth cap can have exactly the coordinates of a restore
 /// cap, so the count of the first tells them apart.
-#[cfg_attr(not(all(verus_keep_ghost, fold_area)), derive(Clone, Debug, Default, PartialEq, Eq))]
+#[cfg_attr(not(all(verus_keep_ghost, fold_area)), derive(Clone, Debug, PartialEq, Eq))]
 pub(crate) struct Caps {
     all: Vec<ForkCap>,
     restores: usize,
@@ -34,6 +34,17 @@ proof fn one_more(caps: Seq<ForkCap>, at: u64, i: int)
     reveal(Seq::filter);
     assert(caps.take(i + 1).drop_last() =~= caps.take(i));
 }
+}
+
+#[allow(clippy::derivable_impls, reason = "Verus needs the initial split between restore and birth caps.")]
+#[cfg_attr(all(verus_keep_ghost, fold_area), verus_verify)]
+impl Default for Caps {
+    #[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(out => ensures
+        out.is_split(), out.restored().len() == 0, out.born().len() == 0,
+    ))]
+    fn default() -> Self {
+        Self { all: Vec::new(), restores: 0 }
+    }
 }
 
 #[cfg_attr(all(verus_keep_ghost, fold_area), verus_verify)]
@@ -166,6 +177,9 @@ mod tests {
     fn a_rewritten_file_drops_its_caps_and_restores_stay_before_births() {
         let cap = |at| ForkCap { at, position: at, system_time: Timestamp(0), valid_time: None };
         let mut caps = Caps::default();
+        assert!(caps.all().is_empty());
+        assert_eq!(caps.restore_count(), 0);
+        assert!(caps.births().is_empty());
         for at in [3, 9] { caps.add_birth(cap(at)); }
         for at in [5, 9] { caps.add_restore(cap(at)); }
         assert_eq!((caps.all(), caps.births()), (&[cap(5), cap(9), cap(3), cap(9)][..], &[cap(3), cap(9)][..]));

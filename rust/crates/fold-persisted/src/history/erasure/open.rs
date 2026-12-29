@@ -34,7 +34,7 @@ pub(crate) struct Entry {
 }
 
 /// The open entries in the order of the log, above a closed prefix.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct OpenErases {
     entries: Vec<Entry>,
@@ -172,6 +172,17 @@ impl Entry {
             Observation::Admitted(at) => match at.checked_add(inflight) { Some(until) => now <= until, None => true },
             Observation::CompactedThrough(_) => false,
         }
+    }
+}
+
+#[allow(clippy::derivable_impls, reason = "Verus needs the initial erase history invariant.")]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for OpenErases {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.wf(), out.line().len() == 0, out.closed_at() is None, out.newest_erase() == 0,
+    ))]
+    fn default() -> Self {
+        Self { entries: Vec::new(), closed: None }
     }
 }
 
@@ -616,6 +627,17 @@ mod tests {
     use super::*;
 
     const HOUR: i64 = 60;
+
+    #[test]
+    fn fresh_history_has_no_closed_prefix_and_accepts_the_first_erase() {
+        let open = OpenErases::default();
+        assert!(open.entries().is_empty());
+        assert_eq!(open.closed(), None);
+        assert_eq!(open.newest(), 0);
+        let first = open.after(1, 100, 120, HOUR).unwrap();
+        assert_eq!(first.newest(), 1);
+        assert_eq!(first.closed(), None);
+    }
 
     fn recorded(erases: &[(u64, i64, i64)]) -> OpenErases {
         erases.iter().fold(OpenErases::default(), |open, &(at, now, deadline)| open.after(at, now, deadline, HOUR).unwrap())

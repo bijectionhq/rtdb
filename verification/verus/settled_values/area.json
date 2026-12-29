@@ -35,6 +35,7 @@
     "proof::shown::ShownRows::admits": "rust/crates/fold-persisted/src/snapshot/drops/shown.rs",
     "proof::shown::ShownRows::all_since": "rust/crates/fold-persisted/src/snapshot/drops/shown.rs",
     "proof::caps::one_more": "rust/crates/fold-persisted/src/history/lineage/caps.rs",
+    "proof::caps::Caps::default": "rust/crates/fold-persisted/src/history/lineage/caps.rs",
     "proof::caps::Caps::split": "rust/crates/fold-persisted/src/history/lineage/caps.rs",
     "proof::caps::Caps::all": "rust/crates/fold-persisted/src/history/lineage/caps.rs",
     "proof::caps::Caps::restore_count": "rust/crates/fold-persisted/src/history/lineage/caps.rs",
@@ -44,6 +45,23 @@
     "proof::caps::Caps::clear": "rust/crates/fold-persisted/src/history/lineage/caps.rs"
   },
   "controls": {
+    "empty_lineage_counts_a_restore": {
+      "defect": "A new lineage counts a restore cap beyond the end of its empty list.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/lineage/caps.rs",
+          "find": "Self { all: Vec::new(), restores: 0 }",
+          "replace": "Self { all: Vec::new(), restores: 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/lineage/caps.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_definition_change_restarts_the_generation": {
       "defect": "A definition change without a drop hides rows of the existing generation.",
       "mutate": [
