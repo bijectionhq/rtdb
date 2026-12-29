@@ -46,6 +46,71 @@
     "proof::set::RightSet::empty": "rust/crates/trust/src/rights/set.rs"
   },
   "controls": {
+    "ignore_write_reads": {
+      "defect": "Discard stored-row reads when calculating the rights of a write.",
+      "mutate": [{"file": "verification/verus/write_rights/laws.rs", "find": "let needed = RightSet::of_write(path, used);\n    assert(held.covers(needed) ==> {", "replace": "let needed = RightSet::of_write(path, WriteUse { erases: used.erases, writes: used.writes, reads: false });\n    assert(held.covers(needed) ==> {"}],
+      "expect": [{"file": "verification/verus/write_rights/laws.rs", "function": "a_write_needs_the_right_of_all_that_it_does", "category": "assertion failed"}]
+    },
+    "lose_native_read_floor": {
+      "defect": "Apply the typed path to an empty native request and lose its minimum read right.",
+      "mutate": [{"file": "verification/verus/write_rights/laws.rs", "find": "let needed = RightSet::of_write(path, used);\n    assert(!empty.covers(needed));", "replace": "let needed = RightSet::of_write(WritePath::Typed, used);\n    assert(!empty.covers(needed));"}],
+      "expect": [{"file": "verification/verus/write_rights/laws.rs", "function": "no_effect_goes_without_a_right", "category": "assertion failed"}]
+    },
+    "drop_erases_on_second_path": {
+      "defect": "Count only ordinary writes and reads on the second path of a mixed write.",
+      "mutate": [{"file": "verification/verus/write_rights/laws.rs", "find": "let b = RightSet::of_write(other, used);", "replace": "let b = RightSet::of_write(other, WriteUse { erases: false, writes: used.writes, reads: used.reads });"}],
+      "expect": [{"file": "verification/verus/write_rights/laws.rs", "function": "the_paths_agree_on_an_ordinary_write", "category": "assertion failed"}]
+    },
+    "charge_write_for_pure_erase": {
+      "defect": "Classify an erase alone as a mixed write on every path.",
+      "mutate": [{"file": "verification/verus/write_rights/laws.rs", "find": "WriteUse { erases: true, writes: false, reads }", "replace": "WriteUse { erases: true, writes: true, reads }"}],
+      "expect": [{"file": "verification/verus/write_rights/laws.rs", "function": "only_a_session_asks_write_of_an_erase_alone", "category": "assertion failed"}]
+    },
+    "always_require_erase": {
+      "defect": "Add Erase to the requested rights even when the write erases nothing.",
+      "mutate": [{"file": "verification/verus/write_rights/laws.rs", "find": "let needed = RightSet::of_write(path, used);\n    assert(held.covers(needed) <==> !used.erases);", "replace": "let needed = RightSet::of_write(path, used).with(Right::Erase);\n    assert(held.covers(needed) <==> !used.erases);"}],
+      "expect": [{"file": "verification/verus/write_rights/laws.rs", "function": "erase_is_asked_only_of_an_erase", "category": "assertion failed"}]
+    },
+    "admit_against_request_itself": {
+      "defect": "Use the requested rights as the grant when establishing coverage.",
+      "mutate": [{"file": "verification/verus/write_rights/laws.rs", "find": "let answer = held.grant(needed);\n    proof {\n        if answer is Whole", "replace": "let answer = needed.grant(needed);\n    proof {\n        if answer is Whole"}],
+      "expect": [{"file": "verification/verus/write_rights/laws.rs", "function": "an_admitted_request_holds_each_right", "category": "precondition not satisfied"}]
+    },
+    "default_empty_request_to_read": {
+      "defect": "Turn a request for no rights into a read request before admission.",
+      "mutate": [{"file": "verification/verus/write_rights/laws.rs", "find": "held.grant(RightSet::empty())", "replace": "held.grant(RightSet::only(Right::Read))"}],
+      "expect": [{"file": "verification/verus/write_rights/laws.rs", "function": "a_request_without_a_right_is_refused", "category": "assertion failed"}]
+    },
+    "report_read_only_for_nonwriter": {
+      "defect": "Insert Write before classifying a refusal as read-only.",
+      "mutate": [{"file": "verification/verus/write_rights/laws.rs", "find": "let answer = held.grant(needed);\n    proof {\n        if answer is ReadOnly", "replace": "let answer = held.grant(needed.with(Right::Write));\n    proof {\n        if answer is ReadOnly"}],
+      "expect": [{"file": "verification/verus/write_rights/laws.rs", "function": "a_grant_is_told_as_read_only_to_a_writer_alone", "category": "assertion failed"}]
+    },
+    "charge_wider_grant_extra": {
+      "defect": "Require an additional erase right when retrying under a wider grant.",
+      "mutate": [{"file": "verification/verus/write_rights/laws.rs", "find": "let second = wider.grant(needed);", "replace": "let second = wider.grant(needed.with(Right::Erase));"}],
+      "expect": [{"file": "verification/verus/write_rights/laws.rs", "function": "a_wider_grant_admits_no_less", "category": "assertion failed"}]
+    },
+    "open_without_reads": {
+      "defect": "Open a session for unknown statements with only the write right.",
+      "mutate": [{"file": "verification/verus/write_rights/laws.rs", "find": "let open = RightSet::of_write(WritePath::Session, WriteUse::unknown());", "replace": "let open = RightSet::only(Right::Write);"}],
+      "expect": [{"file": "verification/verus/write_rights/laws.rs", "function": "an_open_write_covers_all_but_an_erase", "category": "assertion failed"}]
+    },
+    "bundle_write_with_single_right": {
+      "defect": "Give every holder of a single right an additional write right.",
+      "mutate": [{"file": "verification/verus/write_rights/laws.rs", "find": "RightSet::only(right).grant(", "replace": "RightSet::only(right).with(Right::Write).grant("}],
+      "expect": [{"file": "verification/verus/write_rights/laws.rs", "function": "a_right_alone_admits_its_own_work", "category": "assertion failed"}]
+    },
+    "replace_grant_on_extension": {
+      "defect": "Lose existing rights when adding a named right.",
+      "mutate": [{"file": "verification/verus/write_rights/laws.rs", "find": "let after = held.with(right).contains(other);", "replace": "let after = RightSet::only(right).contains(other);"}],
+      "expect": [{"file": "verification/verus/write_rights/laws.rs", "function": "a_grant_grows_by_what_is_named", "category": "assertion failed"}]
+    },
+    "skip_first_effect": {
+      "defect": "Drop the first counted effect when combining branches.",
+      "mutate": [{"file": "verification/verus/write_rights/laws.rs", "find": "before.with(does).with(later).and(other)", "replace": "before.with(later).and(other)"}],
+      "expect": [{"file": "verification/verus/write_rights/laws.rs", "function": "a_counted_effect_is_asked", "category": "assertion failed"}]
+    },
     "default_grants_write": {
       "defect": "A default grant permits writes.",
       "mutate": [{"file": "rust/crates/trust/src/rights/set.rs", "find": "fn default() -> Self { Self::empty() }", "replace": "fn default() -> Self { Self::only(Right::Write) }"}],
