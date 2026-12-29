@@ -154188,6 +154188,26 @@
         "rtdb_storage_encoding::keyed::oracle::threshold_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::fork_counts": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::singleton_merge": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::map_reverse_position": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::set_reverse_position": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::page_split_size": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::page_resume_size": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::scan_frontier": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::scan_exact_tail": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::endpoint_write_rank": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::interval_outside": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::map_edit_rank": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::time_reverse_rank": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::split_payload_rank": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::alias_endpoints": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::set_suffix_frame": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::tag_partition_size": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::fork_symmetric_difference": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::removed_item_boundary": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::union_rank": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::pop_interval": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::scan_above_target": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::page_clip_size": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::overshoot": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::maximum_split": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::compare_displaced": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -163011,6 +163031,146 @@
           "find": "pub(super) fn singleton_merge(\n    left: usize, right: usize, size: usize, equal: bool, members: (bool, bool), edges: (Option<u32>, Option<u32>),\n) -> bool {\n    union_snapshot(left, right, size, equal) && singleton_union(equal, size, members.0, members.1)\n        && union_edges(equal, edges.0, edges.1)\n}",
           "replace": "pub(super) fn singleton_merge(\n    left: usize, right: usize, size: usize, equal: bool, members: (bool, bool), edges: (Option<u32>, Option<u32>),\n) -> bool {\n    union_snapshot(left, right, size, equal) && singleton_union(equal, size, members.0, members.1)\n        && union_edges(equal, edges.1, edges.0)\n}",
           "defect": "Accepts reversed extrema for distinct singletons."
+        },
+        "keyed_oracle_map_reverse_position": {
+          "function": "rtdb_storage_encoding::keyed::oracle::map_reverse_position",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn map_reverse_position(rows: &[(u32, u32)], offset: usize, hit: Option<(u32, u32)>) -> bool {\n    if offset >= rows.len() { hit.is_none() } else { page_at(rows, rows.len() - offset - 1, hit) }\n}",
+          "replace": "pub(super) fn map_reverse_position(rows: &[(u32, u32)], offset: usize, hit: Option<(u32, u32)>) -> bool {\n    if offset >= rows.len() { hit.is_none() } else { page_at(rows, offset, hit) }\n}",
+          "defect": "Reads the reverse rank from the front."
+        },
+        "keyed_oracle_set_reverse_position": {
+          "function": "rtdb_storage_encoding::keyed::oracle::set_reverse_position",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn set_reverse_position(items: &[u32], offset: usize, hit: Option<u32>) -> bool {\n    if offset >= items.len() { hit.is_none() } else { hit == Some(items[items.len() - offset - 1]) }\n}",
+          "replace": "pub(super) fn set_reverse_position(items: &[u32], offset: usize, hit: Option<u32>) -> bool {\n    if offset >= items.len() { hit.is_none() } else { hit == Some(items[offset]) }\n}",
+          "defect": "Reverses the selected member twice."
+        },
+        "keyed_oracle_page_split_size": {
+          "function": "rtdb_storage_encoding::keyed::oracle::page_split_size",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn page_split_size(total: usize, left: usize, right: usize, first: bool, second: bool) -> bool {\n    left <= total && total - left == right && first == (left != 0) && second == (right != 0)\n}",
+          "replace": "pub(super) fn page_split_size(total: usize, left: usize, right: usize, first: bool, second: bool) -> bool {\n    left <= total && total == right && first == (left != 0) && second == (right != 0)\n}",
+          "defect": "Forgets to subtract the left partition."
+        },
+        "keyed_oracle_page_resume_size": {
+          "function": "rtdb_storage_encoding::keyed::oracle::page_resume_size",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn page_resume_size(total: usize, resumed: usize, found: bool) -> bool {\n    if total == 0 { !found && resumed == 0 } else { found && resumed == total - 1 }\n}",
+          "replace": "pub(super) fn page_resume_size(total: usize, resumed: usize, found: bool) -> bool {\n    if total == 0 { !found && resumed == 0 } else { found && resumed == total }\n}",
+          "defect": "Includes the previous hit in the resumed page."
+        },
+        "keyed_oracle_scan_frontier": {
+          "function": "rtdb_storage_encoding::keyed::oracle::scan_frontier",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn scan_frontier(first: Option<i32>, threshold: Option<i32>, target: i32) -> bool {\n    match first {\n        None => threshold.is_none(),\n        Some(k) if k >= target => threshold == first,\n        Some(k) => match threshold { Some(t) => t > k, None => true },\n    }\n}",
+          "replace": "pub(super) fn scan_frontier(first: Option<i32>, threshold: Option<i32>, target: i32) -> bool {\n    match first {\n        None => threshold.is_none(),\n        Some(k) if k > target => threshold == first,\n        Some(k) => match threshold { Some(t) => t > k, None => true },\n    }\n}",
+          "defect": "Skips a qualifying first key at equality."
+        },
+        "keyed_oracle_scan_exact_tail": {
+          "function": "rtdb_storage_encoding::keyed::oracle::scan_exact_tail",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn scan_exact_tail(total: usize, below: usize, hit: bool, later: usize) -> bool {\n    if below > total { return false; }\n    let rest = total - below;\n    if hit { rest > 0 && later == rest - 1 } else { later == rest }\n}",
+          "replace": "pub(super) fn scan_exact_tail(total: usize, below: usize, hit: bool, later: usize) -> bool {\n    if below > total { return false; }\n    let rest = total - below;\n    if hit { rest > 0 && later == rest } else { later == rest }\n}",
+          "defect": "Includes the exact hit in the strict suffix."
+        },
+        "keyed_oracle_endpoint_write_rank": {
+          "function": "rtdb_storage_encoding::keyed::oracle::endpoint_write_rank",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn endpoint_write_rank(\n    old: usize, new: usize, through: usize, displaced: bool, old_through: usize,\n) -> bool {\n    old == new && through > 0 && through - 1 == new\n        && old_through == if displaced { through } else { old }\n}",
+          "replace": "pub(super) fn endpoint_write_rank(\n    old: usize, new: usize, through: usize, displaced: bool, old_through: usize,\n) -> bool {\n    old == new && through > 0 && through - 1 == new\n        && old_through == if !displaced { through } else { old }\n}",
+          "defect": "Swaps insertion and replacement ranks."
+        },
+        "keyed_oracle_interval_outside": {
+          "function": "rtdb_storage_encoding::keyed::oracle::interval_outside",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn interval_outside(size: usize, before: usize, inside: usize, after: usize) -> bool {\n    before <= size && inside <= size - before && size - before - inside == after\n}",
+          "replace": "pub(super) fn interval_outside(size: usize, before: usize, inside: usize, after: usize) -> bool {\n    before <= size && inside <= size - before && size - before == after\n}",
+          "defect": "Counts the interval as part of the upper suffix."
+        },
+        "keyed_oracle_map_edit_rank": {
+          "function": "rtdb_storage_encoding::keyed::oracle::map_edit_rank",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn map_edit_rank(below: usize, current: usize, through: usize, written: Option<u32>) -> bool {\n    below == current && if written.is_some() { through > 0 && through - 1 == below } else { through == below }\n}",
+          "replace": "pub(super) fn map_edit_rank(below: usize, current: usize, through: usize, written: Option<u32>) -> bool {\n    below == current && if written.is_none() { through > 0 && through - 1 == below } else { through == below }\n}",
+          "defect": "Treats deletion as insertion at the edited rank."
+        },
+        "keyed_oracle_time_reverse_rank": {
+          "function": "rtdb_storage_encoding::keyed::oracle::time_reverse_rank",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn time_reverse_rank(\n    total: usize, through: usize, hits: usize, candidate: Option<i64>, last: Option<i64>,\n) -> bool {\n    hits <= through && through <= total && if hits == 0 { last.is_none() } else { last.is_some() && last == candidate }\n}",
+          "replace": "pub(super) fn time_reverse_rank(\n    total: usize, through: usize, hits: usize, candidate: Option<i64>, last: Option<i64>,\n) -> bool {\n    hits <= through && through <= total && if hits == 0 { last.is_none() } else { last.is_some() && last != candidate }\n}",
+          "defect": "Rejects the actual reverse endpoint."
+        },
+        "keyed_oracle_split_payload_rank": {
+          "function": "rtdb_storage_encoding::keyed::oracle::split_payload_rank",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn split_payload_rank(\n    rank: usize, left: usize, right: usize, first: Option<u32>, selected: Option<u32>,\n) -> bool {\n    rank == left && first.is_some() == (right != 0) && first == selected\n}",
+          "replace": "pub(super) fn split_payload_rank(\n    rank: usize, left: usize, right: usize, first: Option<u32>, selected: Option<u32>,\n) -> bool {\n    rank == left && first.is_some() == (left != 0) && first == selected\n}",
+          "defect": "Uses the lower half to decide whether the upper payload exists."
+        },
+        "keyed_oracle_alias_endpoints": {
+          "function": "rtdb_storage_encoding::keyed::oracle::alias_endpoints",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn alias_endpoints(\n    size: usize, first: Option<u32>, last: Option<u32>, alias: Option<u32>, sibling: Option<u32>,\n) -> bool {\n    size == 2 && first == Some(2) && last == Some(3) && alias == first && sibling == last\n}",
+          "replace": "pub(super) fn alias_endpoints(\n    size: usize, first: Option<u32>, last: Option<u32>, alias: Option<u32>, sibling: Option<u32>,\n) -> bool {\n    size == 2 && first == Some(2) && last == Some(3) && alias == last && sibling == last\n}",
+          "defect": "Reads the sibling payload through the borrowed alias."
+        },
+        "keyed_oracle_set_suffix_frame": {
+          "function": "rtdb_storage_encoding::keyed::oracle::set_suffix_frame",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn set_suffix_frame(size: usize, through: usize, new_size: usize, new_through: usize) -> bool {\n    through <= size && new_through <= new_size && size - through == new_size - new_through\n}",
+          "replace": "pub(super) fn set_suffix_frame(size: usize, through: usize, new_size: usize, new_through: usize) -> bool {\n    through <= size && new_through <= new_size && size == new_size\n}",
+          "defect": "Requires constant size even when the edited item is added."
+        },
+        "keyed_oracle_tag_partition_size": {
+          "function": "rtdb_storage_encoding::keyed::oracle::tag_partition_size",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn tag_partition_size(size: usize, first: bool, second: bool, sibling: bool, missing: bool) -> bool {\n    !missing && size == (if first { 1usize } else { 0 }) + (if second { 1usize } else { 0 }) + (if sibling { 1usize } else { 0 })\n}",
+          "replace": "pub(super) fn tag_partition_size(size: usize, first: bool, second: bool, sibling: bool, missing: bool) -> bool {\n    !missing && size == (if first { 1usize } else { 0 }) + (if first { 1usize } else { 0 }) + (if sibling { 1usize } else { 0 })\n}",
+          "defect": "Counts the first tag twice."
+        },
+        "keyed_oracle_fork_symmetric_difference": {
+          "function": "rtdb_storage_encoding::keyed::oracle::fork_symmetric_difference",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn fork_symmetric_difference(live: usize, saved: usize, common: usize, distinct: usize) -> bool {\n    common <= live && common <= saved && live - common <= distinct\n        && distinct - (live - common) == saved - common\n}",
+          "replace": "pub(super) fn fork_symmetric_difference(live: usize, saved: usize, common: usize, distinct: usize) -> bool {\n    common <= live && common <= saved && live - common <= distinct\n        && distinct - (live - common) == saved\n}",
+          "defect": "Counts the shared members as saved-only."
+        },
+        "keyed_oracle_removed_item_boundary": {
+          "function": "rtdb_storage_encoding::keyed::oracle::removed_item_boundary",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn removed_item_boundary(item: u32, rank: usize, size: usize, next: Option<u32>) -> bool {\n    match next { Some(k) => rank < size && k > item, None => rank == size }\n}",
+          "replace": "pub(super) fn removed_item_boundary(item: u32, rank: usize, size: usize, next: Option<u32>) -> bool {\n    match next { Some(k) => rank < size && k >= item, None => rank == size }\n}",
+          "defect": "Allows the removed item to remain at its rank."
+        },
+        "keyed_oracle_union_rank": {
+          "function": "rtdb_storage_encoding::keyed::oracle::union_rank",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn union_rank(equal: bool, zeros: usize, ones: usize, size: usize) -> bool {\n    zeros == 1 && ones == (if equal { 0 } else { 1 }) && size == 1 + ones\n}",
+          "replace": "pub(super) fn union_rank(equal: bool, zeros: usize, ones: usize, size: usize) -> bool {\n    zeros == 1 && ones == (if equal { 0 } else { 1 }) && size == ones\n}",
+          "defect": "Drops the zero member from the union count."
+        },
+        "keyed_oracle_pop_interval": {
+          "function": "rtdb_storage_encoding::keyed::oracle::pop_interval",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn pop_interval(low: Option<u32>, high: Option<u32>, middle: Option<u32>, inside: usize) -> bool {\n    inside == 1 && low == Some(0) && middle == Some(11) && high == Some(u32::MAX)\n}",
+          "replace": "pub(super) fn pop_interval(low: Option<u32>, high: Option<u32>, middle: Option<u32>, inside: usize) -> bool {\n    inside == 0 && low == Some(0) && middle == Some(11) && high == Some(u32::MAX)\n}",
+          "defect": "Loses the middle member after popping both ends."
+        },
+        "keyed_oracle_scan_above_target": {
+          "function": "rtdb_storage_encoding::keyed::oracle::scan_above_target",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn scan_above_target(lo: i32, hi: i32, key: i32, target: i32) -> bool {\n    key > lo && key <= hi && key > target\n}",
+          "replace": "pub(super) fn scan_above_target(lo: i32, hi: i32, key: i32, target: i32) -> bool {\n    key > lo && key <= hi && key >= target\n}",
+          "defect": "Includes the exact target in the strict suffix."
+        },
+        "keyed_oracle_page_clip_size": {
+          "function": "rtdb_storage_encoding::keyed::oracle::page_clip_size",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn page_clip_size(found: bool, clipped: usize, tail: usize) -> bool {\n    tail == 0 && clipped == if found { 1 } else { 0 }\n}",
+          "replace": "pub(super) fn page_clip_size(found: bool, clipped: usize, tail: usize) -> bool {\n    tail == clipped && clipped == if found { 1 } else { 0 }\n}",
+          "defect": "Replays the clipped hit after resumption."
         },
         "keyed_oracle_overshoot": {
           "function": "rtdb_storage_encoding::keyed::oracle::overshoot",

@@ -6623,3 +6623,162 @@ pub(super) fn singleton_merge(
     union_snapshot(left, right, size, equal) && singleton_union(equal, size, members.0, members.1)
         && union_edges(equal, edges.0, edges.1)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (hit == (if offset < rows@.len() { Some(rows@[rows@.len() - offset - 1]) } else { None })),
+))]
+pub(super) fn map_reverse_position(rows: &[(u32, u32)], offset: usize, hit: Option<(u32, u32)>) -> bool {
+    if offset >= rows.len() { hit.is_none() } else { page_at(rows, rows.len() - offset - 1, hit) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (hit == (if offset < items@.len() { Some(items@[items@.len() - offset - 1]) } else { None })),
+))]
+pub(super) fn set_reverse_position(items: &[u32], offset: usize, hit: Option<u32>) -> bool {
+    if offset >= items.len() { hit.is_none() } else { hit == Some(items[items.len() - offset - 1]) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (total == left + right && first == (left > 0) && second == (right > 0)),
+))]
+pub(super) fn page_split_size(total: usize, left: usize, right: usize, first: bool, second: bool) -> bool {
+    left <= total && total - left == right && first == (left != 0) && second == (right != 0)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (found == (total > 0) && resumed == (if total > 0 { total - 1 } else { 0int })),
+))]
+pub(super) fn page_resume_size(total: usize, resumed: usize, found: bool) -> bool {
+    if total == 0 { !found && resumed == 0 } else { found && resumed == total - 1 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match first { None => threshold is None, Some(k) => if k >= target { threshold == first }
+        else { threshold is Some ==> threshold->Some_0 > k } }),
+))]
+pub(super) fn scan_frontier(first: Option<i32>, threshold: Option<i32>, target: i32) -> bool {
+    match first {
+        None => threshold.is_none(),
+        Some(k) if k >= target => threshold == first,
+        Some(k) => match threshold { Some(t) => t > k, None => true },
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (total == below + (if hit { 1int } else { 0int }) + later),
+))]
+pub(super) fn scan_exact_tail(total: usize, below: usize, hit: bool, later: usize) -> bool {
+    if below > total { return false; }
+    let rest = total - below;
+    if hit { rest > 0 && later == rest - 1 } else { later == rest }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (old == new && through == new + 1 && old_through == old + (if displaced { 1int } else { 0int })),
+))]
+pub(super) fn endpoint_write_rank(
+    old: usize, new: usize, through: usize, displaced: bool, old_through: usize,
+) -> bool {
+    old == new && through > 0 && through - 1 == new
+        && old_through == if displaced { through } else { old }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (size == before + inside + after),
+))]
+pub(super) fn interval_outside(size: usize, before: usize, inside: usize, after: usize) -> bool {
+    before <= size && inside <= size - before && size - before - inside == after
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (below == current && through == below + (if written is Some { 1int } else { 0int })),
+))]
+pub(super) fn map_edit_rank(below: usize, current: usize, through: usize, written: Option<u32>) -> bool {
+    below == current && if written.is_some() { through > 0 && through - 1 == below } else { through == below }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (hits <= through <= total && last == (if hits == 0 { None } else { candidate })
+        && (last is Some) == (hits > 0)),
+))]
+pub(super) fn time_reverse_rank(
+    total: usize, through: usize, hits: usize, candidate: Option<i64>, last: Option<i64>,
+) -> bool {
+    hits <= through && through <= total && if hits == 0 { last.is_none() } else { last.is_some() && last == candidate }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (rank == left && (first is Some) == (right > 0) && first == selected),
+))]
+pub(super) fn split_payload_rank(
+    rank: usize, left: usize, right: usize, first: Option<u32>, selected: Option<u32>,
+) -> bool {
+    rank == left && first.is_some() == (right != 0) && first == selected
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (size == 2 && first == alias && last == sibling && alias == Some(2u32) && sibling == Some(3u32)),
+))]
+pub(super) fn alias_endpoints(
+    size: usize, first: Option<u32>, last: Option<u32>, alias: Option<u32>, sibling: Option<u32>,
+) -> bool {
+    size == 2 && first == Some(2) && last == Some(3) && alias == first && sibling == last
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (through <= size && new_through <= new_size && size + new_through == new_size + through),
+))]
+pub(super) fn set_suffix_frame(size: usize, through: usize, new_size: usize, new_through: usize) -> bool {
+    through <= size && new_through <= new_size && size - through == new_size - new_through
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!missing && size == (if first { 1int } else { 0int }) + (if second { 1int } else { 0int })
+        + (if sibling { 1int } else { 0int })),
+))]
+pub(super) fn tag_partition_size(size: usize, first: bool, second: bool, sibling: bool, missing: bool) -> bool {
+    !missing && size == (if first { 1usize } else { 0 }) + (if second { 1usize } else { 0 }) + (if sibling { 1usize } else { 0 })
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (common <= live && common <= saved && live + saved == distinct + 2 * common),
+))]
+pub(super) fn fork_symmetric_difference(live: usize, saved: usize, common: usize, distinct: usize) -> bool {
+    common <= live && common <= saved && live - common <= distinct
+        && distinct - (live - common) == saved - common
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (rank <= size && (next is Some) == (rank < size) && (next is Some ==> next->Some_0 > item)),
+))]
+pub(super) fn removed_item_boundary(item: u32, rank: usize, size: usize, next: Option<u32>) -> bool {
+    match next { Some(k) => rank < size && k > item, None => rank == size }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (zeros == 1 && ones == (if equal { 0int } else { 1int }) && size == zeros + ones),
+))]
+pub(super) fn union_rank(equal: bool, zeros: usize, ones: usize, size: usize) -> bool {
+    zeros == 1 && ones == (if equal { 0 } else { 1 }) && size == 1 + ones
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (low == Some(0u32) && high == Some(u32::MAX) && middle == Some(11u32) && inside == 1),
+))]
+pub(super) fn pop_interval(low: Option<u32>, high: Option<u32>, middle: Option<u32>, inside: usize) -> bool {
+    inside == 1 && low == Some(0) && middle == Some(11) && high == Some(u32::MAX)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (lo < key <= hi && target < key),
+))]
+pub(super) fn scan_above_target(lo: i32, hi: i32, key: i32, target: i32) -> bool {
+    key > lo && key <= hi && key > target
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (clipped == (if found { 1int } else { 0int }) && tail == 0),
+))]
+pub(super) fn page_clip_size(found: bool, clipped: usize, tail: usize) -> bool {
+    tail == 0 && clipped == if found { 1 } else { 0 }
+}
