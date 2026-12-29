@@ -11,6 +11,26 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::page_note::page_note_step::has_work": "rust/crates/query/src/sections/page_note_step.rs",
+    "proof::page_note::page_note_step::boundary": "rust/crates/query/src/sections/page_note_step.rs",
+    "proof::page_note::page_note_step::run_end": "rust/crates/query/src/sections/page_note_step.rs",
+    "proof::page_note::page_note_step::single": "rust/crates/query/src/sections/page_note_step.rs",
+    "proof::page_note::page_note_step::fully_covered": "rust/crates/query/src/sections/page_note_step.rs",
+    "proof::page_note::page_note_step::last_leaf": "rust/crates/query/src/sections/page_note_step.rs",
+    "proof::page_note::page_note_step::nonempty": "rust/crates/query/src/sections/page_note_step.rs",
+    "proof::page_note::page_note_step::intersection": "rust/crates/query/src/sections/page_note_step.rs",
+    "proof::page_note::no_key_is_before_the_empty_one": "rust/crates/query/src/sections/page_note.rs",
+    "proof::bound::below_successor": "rust/crates/storage-encoding/src/index_key/bound.rs",
+    "proof::bound::successor": "rust/crates/storage-encoding/src/index_key/bound.rs",
+    "proof::cover::clipped": "rust/crates/index-witness/src/cover.rs",
+    "proof::leaf_range::clip": "rust/crates/index/src/spatial/leaf_range.rs",
+    "proof::observed::copied": "rust/crates/query/src/sections/ordered_merge/observed.rs",
+    "proof::observed::part": "rust/crates/query/src/sections/ordered_merge/observed.rs",
+    "proof::observed::observed": "rust/crates/query/src/sections/ordered_merge/observed.rs",
+    "proof::page::through": "rust/crates/query/src/sections/ordered_merge/page.rs",
+    "proof::cover::contains": "rust/crates/index-witness/src/cover.rs",
+    "proof::written::meets": "rust/crates/index-witness/src/written.rs",
+    "proof::laws::a_page_survives_the_commit_walk": "verification/verus/page_note/laws.rs",
     "proof::page_note::end_page": "rust/crates/query/src/sections/page_note.rs",
     "proof::page_note::commits_beside_the_note_change_no_page": "rust/crates/query/src/sections/page_note.rs",
     "proof::page_note::the_first_left_is_noted": "rust/crates/query/src/sections/page_note.rs",
@@ -19,6 +39,26 @@
     "proof::laws::a_commit_that_the_judge_passes_changes_no_page": "verification/verus/page_note/laws.rs"
   },
   "controls": {
+    "single_leaf_loses_the_boundary": {
+      "defect": "A single leaf at the first unread cell is discarded as an empty intersection.",
+      "mutate": [{"file":"rust/crates/query/src/sections/page_note_step.rs","find":"    lo <= hi\n}","replace":"    lo < hi\n}"}],
+      "expect": [{"file":"rust/crates/query/src/sections/page_note_step.rs","function":"nonempty","category":"postcondition not satisfied"}]
+    },
+    "run_end_loses_place": {
+      "defect": "The ordered read substitutes the suffix for the place at the stopping position.",
+      "mutate": [{"file":"rust/crates/query/src/sections/ordered_merge/observed.rs","find":"through(whole, &prefix, run.place, reverse, last)","replace":"through(whole, &prefix, run.place, reverse, (last.0, last.0))"}],
+      "expect": [{"file":"rust/crates/query/src/sections/ordered_merge/observed.rs","function":"part","category":"postcondition not satisfied"}]
+    },
+    "first_write_escapes_the_judge": {
+      "defect": "The commit walk skips the first write even when it meets the page footprint.",
+      "mutate": [{"file":"rust/crates/index-witness/src/written.rs","find":"if contains(ranges, written[next].key) {","replace":"if next > 0 && contains(ranges, written[next].key) {"}],
+      "expect": [{"file":"rust/crates/index-witness/src/written.rs","function":"meets","category":"invariant not satisfied at end of loop body"}]
+    },
+    "conflict_reported_as_clear": {
+      "defect": "The page guard reports no conflict even when the judge found a written key.",
+      "mutate": [{"file":"verification/verus/page_note/laws.rs","find":"    conflict\n}","replace":"    false\n}"}],
+      "expect": [{"file":"verification/verus/page_note/laws.rs","function":"a_page_survives_the_commit_walk","category":"postcondition not satisfied"}]
+    },
     "note_freezes_unread_cell": {
       "defect": "Requires agreement on cell zero even when it lies outside the recorded footprint.",
       "mutate": [{"file": "rust/crates/query/src/sections/page_note.rs", "find": "ensures page(recorded) == page(now),", "replace": "ensures recorded(Item::Cell(0)) == now(Item::Cell(0)),"}],

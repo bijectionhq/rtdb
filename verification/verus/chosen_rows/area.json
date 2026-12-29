@@ -21,6 +21,10 @@
     "silent"
   ],
   "required_functions": {
+    "proof::algebra_cut::boundary_cuts": "rust/crates/storage-encoding/src/algebra/cut.rs",
+    "proof::algebra_cut::partition_places": "rust/crates/storage-encoding/src/algebra/cut.rs",
+    "proof::laws::a_beginning_gathered_is_a_beginning_kept": "verification/verus/chosen_rows/laws.rs",
+    "proof::laws::numbers_are_keys": "verification/verus/chosen_rows/laws.rs",
     "proof::rows::climbs": "rust/crates/storage-encoding/src/rows.rs",
     "proof::rows::first": "rust/crates/storage-encoding/src/rows.rs",
     "proof::rows::gather": "rust/crates/storage-encoding/src/rows.rs",
@@ -37,6 +41,16 @@
     "proof::laws::bytes_are_keys": "verification/verus/chosen_rows/laws.rs"
   },
   "controls": {
+    "join_search_discards_the_matching_half": {
+      "defect": "The search for a join boundary discards the upper half when the probe passes.",
+      "mutate": [{"file":"rust/crates/storage-encoding/src/algebra/cut.rs","find":"if test(place) { low = place + 1; } else { high = place; }","replace":"if test(place) { high = place; } else { low = place + 1; }"}],
+      "expect": [{"file":"rust/crates/storage-encoding/src/algebra/cut.rs","function":"partition_places","category":"invariant not satisfied at end of loop body"}]
+    },
+    "join_ends_before_equal_rows": {
+      "defect": "The upper bound excludes every row equal to the probe.",
+      "mutate": [{"file":"rust/crates/storage-encoding/src/rows.rs","find":"!matches!(order(at), Ordering::Greater)","replace":"matches!(order(at), Ordering::Less)"}],
+      "expect": [{"file":"rust/crates/storage-encoding/src/rows.rs","function":"matching","category":"postcondition not satisfied"}]
+    },
     "the_first_place_is_passed_over": {
       "defect": "The search goes past a place that the rule holds at.",
       "mutate": [

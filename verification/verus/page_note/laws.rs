@@ -3,9 +3,9 @@
 use vstd::prelude::*;
 
 use crate::{
-    cover::covers,
+    cover::{covers, separated},
     observed::held,
-    written::{Written, met},
+    written::{Written, meets, met},
     page_note::{Item, Reading, answers, commits_beside_the_note_change_no_page, noted},
 };
 
@@ -61,6 +61,33 @@ pub(crate) proof fn a_commit_that_the_judge_passes_changes_no_page<N, P, V, A, R
         assert(commit[i].key@ == key);
     }
     a_commit_that_meets_no_judged_range_changes_no_page(read, first, note, judged, written, page, recorded, now);
+}
+
+/// A negative result from the production judge preserves the recorded page.
+fn a_page_survives_the_commit_walk<N, P, V, A, R: Reading<N, P>>(
+    judged: &[(Vec<u8>, Vec<u8>)], commit: &[Written<'_>],
+    Ghost(read): Ghost<R>, Ghost(first): Ghost<Option<P>>, Ghost(note): Ghost<N>,
+    Ghost(page): Ghost<spec_fn(spec_fn(Item) -> V) -> A>,
+    Ghost(recorded): Ghost<spec_fn(Item) -> V>, Ghost(now): Ghost<spec_fn(Item) -> V>,
+) -> (conflict: bool)
+    requires
+        separated(judged@),
+        noted(read, first, note),
+        answers(read, first, page),
+        forall|item: Item| #[trigger] read.holds(note, item) ==> item is Key && covers(judged@, item->Key_0),
+        forall|key: Seq<u8>| #[trigger] recorded(Item::Key(key)) != now(Item::Key(key))
+            ==> exists|i: int| 0 <= i < commit@.len() && (#[trigger] commit@[i]).key@ == key,
+    ensures
+        conflict == met(judged@, commit@),
+        !conflict ==> page(recorded) == page(now),
+{
+    let conflict = meets(judged, commit);
+    if !conflict {
+        proof {
+            a_commit_that_the_judge_passes_changes_no_page(read, first, note, judged@, commit@, page, recorded, now);
+        }
+    }
+    conflict
 }
 
 }

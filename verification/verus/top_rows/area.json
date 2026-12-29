@@ -7,6 +7,16 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::algebra_heap::comparable": "rust/crates/storage-encoding/src/algebra/heap.rs",
+    "proof::algebra_heap::chained": "rust/crates/storage-encoding/src/algebra/heap.rs",
+    "proof::algebra_heap::swap_keeps_occurrences": "rust/crates/storage-encoding/src/algebra/heap.rs",
+    "proof::algebra_heap::move_hole": "rust/crates/storage-encoding/src/algebra/heap.rs",
+    "proof::algebra_heap::root_is_no_later": "rust/crates/storage-encoding/src/algebra/heap.rs",
+    "proof::algebra_heap::root_is_least": "rust/crates/storage-encoding/src/algebra/heap.rs",
+    "proof::algebra_heap::least_survives": "rust/crates/storage-encoding/src/algebra/heap.rs",
+    "proof::algebra_heap::sift": "rust/crates/storage-encoding/src/algebra/heap.rs",
+    "proof::algebra_heap::arrange": "rust/crates/storage-encoding/src/algebra/heap.rs",
+    "proof::algebra_heap::replace_least": "rust/crates/storage-encoding/src/algebra/heap.rs",
     "proof::top_rows::account_offer": "rust/crates/query-operators/src/sort/top_rows.rs",
     "proof::top_rows::compact_positions": "rust/crates/query-operators/src/sort/top_rows.rs",
     "proof::top_rows::evict": "rust/crates/query-operators/src/sort/top_rows.rs",
@@ -20,6 +30,21 @@
     "proof::top_rows::heap_bytes": "rust/crates/query-operators/src/sort/top_rows.rs"
   },
   "controls": {
+    "last_row_is_not_at_the_root": {
+      "defect": "The heap skips the root when the selection first fills.",
+      "mutate": [{"file":"rust/crates/storage-encoding/src/algebra/heap.rs","find":"while start > 0 {","replace":"while start > 1 {"}],
+      "expect": [{"file":"rust/crates/storage-encoding/src/algebra/heap.rs","function":"arrange","category":"postcondition not satisfied"}]
+    },
+    "earlier_child_wins_eviction": {
+      "defect": "Sifting promotes the earlier child under the reversed sort order.",
+      "mutate": [{"file":"rust/crates/storage-encoding/src/algebra/heap.rs","find":"if precedes(right_key, child_key) {","replace":"if precedes(child_key, right_key) {"}],
+      "expect": [{"file":"rust/crates/storage-encoding/src/algebra/heap.rs","function":"sift","category":"assertion failed"}]
+    },
+    "evicted_row_stays_in_selection": {
+      "defect": "The heap retains the evicted row in place of the incoming row.",
+      "mutate": [{"file":"rust/crates/storage-encoding/src/algebra/heap.rs","find":"heads[0] = follower;","replace":"heads[0] = head;"}],
+      "expect": [{"file":"rust/crates/storage-encoding/src/algebra/heap.rs","function":"replace_least","category":"assertion failed"}]
+    },
     "same_page_counts_twice": {
       "defect": "Replacing a row from the incoming page counts both rows.",
       "mutate": [{"file":"rust/crates/query-operators/src/sort/top_rows.rs","find":"if gone.batch == incoming => return Some((held, None))","replace":"if gone.batch != incoming => return Some((held, None))"}],
