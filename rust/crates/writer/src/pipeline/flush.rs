@@ -138,7 +138,7 @@ pub(super) enum RootCut {
 /// Passive: when to cut and the bounded resources a cut runs in.
 /// It holds no log state; the applied `RootPublish` positions live on `Committed`, where followers fold them too.
 pub(crate) struct FlushCut {
-    policy: FlushPolicy,
+    pub(crate) policy: FlushPolicy,
     l0_limit: u32,
     pub(super) flow: super::flow::Flow,
     memory: Arc<MemoryBudget>,

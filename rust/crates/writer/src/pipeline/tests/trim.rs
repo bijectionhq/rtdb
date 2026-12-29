@@ -88,6 +88,7 @@ impl RootReadBack for Images {
 #[tokio::test]
 async fn a_reopened_writer_cannot_trim_before_registration_readback_and_archive_coverage() {
     let cell = Cell::new();
+    rtdb_unit_store::birth_records::write_birth(cell.store.as_ref(), DATABASE, DATABASE).await.unwrap();
     let database = DatabaseId::from(DATABASE);
     let cluster = TestCluster::builder().build();
     let held = Arc::new(AtomicBool::new(true));

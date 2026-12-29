@@ -110,7 +110,9 @@ async fn each_bounded_write_takes_one_round() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let watched = Watched::new(cell.logs.keepers().log(1));
-    let database = cell.logs.writer_of(cell.storage.over_log(watched.clone()), DATABASE).await.unwrap();
+    let mut database = cell.logs.writer_of(cell.storage.over_log(watched.clone()), DATABASE).await.unwrap();
+    database.options.flush_max_age = std::time::Duration::from_secs(60);
+    database.flush_cut.policy.max_age = std::time::Duration::from_secs(60);
     let writer = WriterHandle::new(database);
     cell.at(2_000_000);
     let rounds = watched.times.load(Relaxed);
