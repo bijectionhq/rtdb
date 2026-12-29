@@ -23,6 +23,21 @@
     "proof::page_rules::leg_kind": "rust/crates/format/src/batch/page_rules.rs"
   },
   "controls": {
+    "missing_payload_keeps_kind": {
+      "defect": "Decode an absent payload as a valid leg of the written kind.",
+      "mutate": [{"file": "verification/verus/event_page_rules/laws.rs", "find": "assert(missing is Other);", "replace": "assert(missing == kind_of(leg));"}],
+      "expect": [{"file": "verification/verus/event_page_rules/laws.rs", "function": "written_field_reads_back", "category": "assertion failed"}]
+    },
+    "reserve_tag_zero": {
+      "defect": "Exclude the first leg by reserving tag zero.",
+      "mutate": [{"file": "verification/verus/event_page_rules/laws.rs", "find": "matches Some(tag) && 0 <= tag < form(put, redacted).len()", "replace": "matches Some(tag) && 0 < tag < form(put, redacted).len()"}],
+      "expect": [{"file": "verification/verus/event_page_rules/laws.rs", "function": "the_legs_have_the_tags_that_are_read", "category": "postcondition not satisfied"}]
+    },
+    "insert_before_successor_slot": {
+      "defect": "Disallow inserting a missing column at the current slot of its immediate successor.",
+      "mutate": [{"file": "verification/verus/event_page_rules/laws.rs", "find": "&&& name < other ==> place <= places[other]->0", "replace": "&&& name < other ==> place < places[other]->0"}],
+      "expect": [{"file": "verification/verus/event_page_rules/laws.rs", "function": "a_column_keeps_the_order_of_a_page", "category": "postcondition not satisfied"}]
+    },
     "an_erase_is_spelled_as_a_delete": {
       "defect": "The writer encodes an erase under the delete field name.",
       "mutate": [{"file": "rust/crates/format/src/batch/page_rules.rs", "find": "Leg::Erase => \"erase\",", "replace": "Leg::Erase => \"delete\","}],

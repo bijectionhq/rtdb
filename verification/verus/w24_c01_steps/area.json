@@ -41,6 +41,36 @@
     "proof::laws::an_archived_page_stays_archived": "verification/verus/w24_c01_steps/laws.rs"
   },
   "controls": {
+    "header_bytes_reversed": {
+      "defect": "Compare the bytes of equal frame lengths in opposite orders.",
+      "mutate": [{"file": "verification/verus/w24_c01_steps/laws.rs", "find": "ensures high == other_high, low == other_low,", "replace": "ensures high == other_low, low == other_high,"}],
+      "expect": [{"file": "verification/verus/w24_c01_steps/laws.rs", "function": "a_length_has_one_header", "category": "postcondition not satisfied"}]
+    },
+    "frame_needs_payload_byte": {
+      "defect": "Require a byte after the protocol name even for an empty body.",
+      "mutate": [{"file": "verification/verus/w24_c01_steps/laws.rs", "find": "2 + protocol <= frame_step::framed(protocol as int, body as int),", "replace": "2 + protocol < frame_step::framed(protocol as int, body as int),"}],
+      "expect": [{"file": "verification/verus/w24_c01_steps/laws.rs", "function": "a_written_frame_is_admitted", "category": "postcondition not satisfied"}]
+    },
+    "tag_value_uncharged": {
+      "defect": "Drop the value bytes when charging the tag first.",
+      "mutate": [{"file": "verification/verus/w24_c01_steps/laws.rs", "find": "== otlp_step::with_row(otlp_step::with_tag(held, key, value), name),", "replace": "== otlp_step::with_row(otlp_step::with_tag(held, key, 0), name),"}],
+      "expect": [{"file": "verification/verus/w24_c01_steps/laws.rs", "function": "a_charge_ignores_the_order_of_rows_and_tags", "category": "postcondition not satisfied"}]
+    },
+    "overflow_bucket_counted_once": {
+      "defect": "Count the overflow bucket as one observation regardless of its contents.",
+      "mutate": [{"file": "verification/verus/w24_c01_steps/laws.rs", "find": "== otlp_step::total(buckets) + last,", "replace": "== otlp_step::total(buckets) + 1,"}],
+      "expect": [{"file": "verification/verus/w24_c01_steps/laws.rs", "function": "a_last_bucket_adds_its_observations", "category": "postcondition not satisfied"}]
+    },
+    "batch_must_deliver_one": {
+      "defect": "Exclude a batch in which every point failed.",
+      "mutate": [{"file": "verification/verus/w24_c01_steps/laws.rs", "find": "ensures otlp_step::refused(count, rejected) <= count,", "replace": "ensures otlp_step::refused(count, rejected) < count,"}],
+      "expect": [{"file": "verification/verus/w24_c01_steps/laws.rs", "function": "a_batch_fails_no_more_than_it_sent", "category": "postcondition not satisfied"}]
+    },
+    "archive_compares_tips": {
+      "defect": "Use the previous tip as the page end and lose archived status at an unchanged tip.",
+      "mutate": [{"file": "verification/verus/w24_c01_steps/laws.rs", "find": "ensures feed_step::archived(last, later),", "replace": "ensures feed_step::archived(tip, later),"}],
+      "expect": [{"file": "verification/verus/w24_c01_steps/laws.rs", "function": "an_archived_page_stays_archived", "category": "postcondition not satisfied"}]
+    },
     "w24_c01_frame_framed_bytes": {
       "defect": "States one byte less than a frame has.",
       "mutate": [

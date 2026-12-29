@@ -86,6 +86,46 @@
     "proof::laws::a_hash_goes_on_from_its_beginning": "verification/verus/w17_c05_steps/laws.rs"
   },
   "controls": {
+    "recorded_effect_stays_uncertain": {
+      "defect": "Report uncertainty even after the effect was recorded.",
+      "mutate": [{"file": "verification/verus/w17_c05_steps/laws.rs", "find": "assert(read == Some(uncertain && !recorded));", "replace": "assert(read == Some(uncertain));"}],
+      "expect": [{"file": "verification/verus/w17_c05_steps/laws.rs", "function": "refusal_effect_crosses", "category": "assertion failed"}]
+    },
+    "snapshot_always_grows": {
+      "defect": "Require strict growth even when the snapshot size has saturated.",
+      "mutate": [{"file": "verification/verus/w17_c05_steps/laws.rs", "find": "reservation_step::snapshot_size(turns, receipts) <= reservation_step::snapshot_size(more_turns, more_receipts),", "replace": "reservation_step::snapshot_size(turns, receipts) < reservation_step::snapshot_size(more_turns, more_receipts),"}],
+      "expect": [{"file": "verification/verus/w17_c05_steps/laws.rs", "function": "a_longer_book_never_measures_less", "category": "postcondition not satisfied"}]
+    },
+    "digit_end_includes_delimiter": {
+      "defect": "Advance one of two matching digit scans past the delimiter.",
+      "mutate": [{"file": "verification/verus/w17_c05_steps/laws.rs", "find": "ensures one == other,", "replace": "ensures one == other + 1,"}],
+      "expect": [{"file": "verification/verus/w17_c05_steps/laws.rs", "function": "a_run_of_digits_has_one_end", "category": "postcondition not satisfied"}]
+    },
+    "comment_needs_trailing_byte": {
+      "defect": "Exclude a block comment closing at the end of the input.",
+      "mutate": [{"file": "verification/verus/w17_c05_steps/laws.rs", "find": "==> at <= end <= bytes.len(),", "replace": "==> at <= end < bytes.len(),"}],
+      "expect": [{"file": "verification/verus/w17_c05_steps/laws.rs", "function": "a_comment_ends_within_the_text", "category": "postcondition not satisfied"}]
+    },
+    "word_start_must_be_letter": {
+      "defect": "Exclude the underscore from valid word starts.",
+      "mutate": [{"file": "verification/verus/w17_c05_steps/laws.rs", "find": "!lexer_step::space(byte), lexer_step::in_word(byte),", "replace": "!lexer_step::space(byte), byte != 95,"}],
+      "expect": [{"file": "verification/verus/w17_c05_steps/laws.rs", "function": "a_word_begins_with_no_digit_and_no_blank", "category": "postcondition not satisfied"}]
+    },
+    "list_recount_drops_first": {
+      "defect": "Omit the first list when counting in reverse order.",
+      "mutate": [{"file": "verification/verus/w17_c05_steps/laws.rs", "find": "== message_step::capped(message_step::capped(entries + other) + one),", "replace": "== message_step::capped(entries + other),"}],
+      "expect": [{"file": "verification/verus/w17_c05_steps/laws.rs", "function": "lists_count_in_any_order", "category": "postcondition not satisfied"}]
+    },
+    "skip_mask_cleared": {
+      "defect": "Clear the mask separating a skipped time from its resolved instant.",
+      "mutate": [{"file": "verification/verus/w17_c05_steps/laws.rs", "find": "ensures placed ^ 0x5a1f_93d7u32 != placed,", "replace": "ensures placed ^ 0u32 != placed,"}],
+      "expect": [{"file": "verification/verus/w17_c05_steps/laws.rs", "function": "a_skipped_time_has_a_hash_of_its_own", "category": "postcondition not satisfied"}]
+    },
+    "hash_reuses_first_byte": {
+      "defect": "Mix the first byte again in place of the last byte.",
+      "mutate": [{"file": "verification/verus/w17_c05_steps/laws.rs", "find": "== equality_step::fnv(equality_step::fnv_of(state, bytes, count - 1), bytes[count - 1]),", "replace": "== equality_step::fnv(equality_step::fnv_of(state, bytes, count - 1), bytes[0]),"}],
+      "expect": [{"file": "verification/verus/w17_c05_steps/laws.rs", "function": "a_hash_goes_on_from_its_beginning", "category": "postcondition not satisfied"}]
+    },
     "fold_empty_book": {
       "defect": "A fenced book with no issued turns is treated as empty.",
       "mutate": [

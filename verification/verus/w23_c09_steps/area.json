@@ -58,6 +58,51 @@
     "proof::laws::counts_ignore_the_order_of_pulls": "verification/verus/w23_c09_steps/laws.rs"
   },
   "controls": {
+    "part_requires_trailing_slash": {
+      "defect": "Require a delimiter even after the final key part.",
+      "mutate": [{"file": "verification/verus/w23_c09_steps/laws.rs", "find": "from <= unit_name_step::first_slash(raw, from) <= raw.len(),", "replace": "from <= unit_name_step::first_slash(raw, from) < raw.len(),"}],
+      "expect": [{"file": "verification/verus/w23_c09_steps/laws.rs", "function": "a_part_lies_in_its_key", "category": "postcondition not satisfied"}]
+    },
+    "database_key_has_data_family": {
+      "defect": "Assign a database root key to a data family despite distinct prefixes.",
+      "mutate": [{"file": "verification/verus/w23_c09_steps/laws.rs", "find": "ensures unit_name_step::family_from(raw, data, family) is None,", "replace": "ensures unit_name_step::family_from(raw, data, family) is Some,"}],
+      "expect": [{"file": "verification/verus/w23_c09_steps/laws.rs", "function": "one_rule_owns_a_key", "category": "postcondition not satisfied"}]
+    },
+    "exclude_exact_body_limit": {
+      "defect": "Reject a stated body that fills the limit exactly.",
+      "mutate": [{"file": "verification/verus/w23_c09_steps/laws.rs", "find": "ensures stated as int <= limit,", "replace": "ensures (stated as int) < limit,"}],
+      "expect": [{"file": "verification/verus/w23_c09_steps/laws.rs", "function": "every_stated_body_is_taken", "category": "postcondition not satisfied"}]
+    },
+    "replay_first_entry": {
+      "defect": "Allow a follower to resume at the entry it just applied.",
+      "mutate": [{"file": "verification/verus/w23_c09_steps/laws.rs", "find": "!exchange_step::goes_on(Some(first), first),", "replace": "exchange_step::goes_on(Some(first), first),"}],
+      "expect": [{"file": "verification/verus/w23_c09_steps/laws.rs", "function": "no_entry_is_applied_twice", "category": "postcondition not satisfied"}]
+    },
+    "require_unpruned_summary": {
+      "defect": "Require a surviving summary even when every summary was pruned.",
+      "mutate": [{"file": "verification/verus/w23_c09_steps/laws.rs", "find": "after.summaries_pruned <= after.summaries_considered", "replace": "after.summaries_pruned < after.summaries_considered"}],
+      "expect": [{"file": "verification/verus/w23_c09_steps/laws.rs", "function": "no_more_summaries_are_pruned_than_considered", "category": "postcondition not satisfied"}]
+    },
+    "repeat_first_manifest_step": {
+      "defect": "Count the first manifest step twice in the reversed tally.",
+      "mutate": [{"file": "verification/verus/w23_c09_steps/laws.rs", "find": "== cold_manifests_step::told(cold_manifests_step::told(held, other), one),", "replace": "== cold_manifests_step::told(cold_manifests_step::told(held, one), one),"}],
+      "expect": [{"file": "verification/verus/w23_c09_steps/laws.rs", "function": "counters_ignore_the_order_of_steps", "category": "postcondition not satisfied"}]
+    },
+    "overwrite_held_offer": {
+      "defect": "Replace an existing offer with the newly appended protocol.",
+      "mutate": [{"file": "verification/verus/w23_c09_steps/laws.rs", "find": "ensures out[at] == held[at], out.last()@ =~= protocol,", "replace": "ensures out[at]@ =~= protocol, out.last()@ =~= protocol,"}],
+      "expect": [{"file": "verification/verus/w23_c09_steps/laws.rs", "function": "an_offered_protocol_stays_offered", "category": "postcondition not satisfied"}]
+    },
+    "record_latest_answer": {
+      "defect": "Use the time of a later answer as the first response time.",
+      "mutate": [{"file": "verification/verus/w23_c09_steps/laws.rs", "find": "== cursor_metrics_step::first_of(held, one, true),", "replace": "== cursor_metrics_step::first_of(held, other, true),"}],
+      "expect": [{"file": "verification/verus/w23_c09_steps/laws.rs", "function": "a_later_pull_keeps_the_first_time", "category": "postcondition not satisfied"}]
+    },
+    "drop_second_pull": {
+      "defect": "Omit the second pull from the cursor totals.",
+      "mutate": [{"file": "verification/verus/w23_c09_steps/laws.rs", "find": "== cursor_metrics_step::after_pull(cursor_metrics_step::after_pull(held, other), one),", "replace": "== cursor_metrics_step::after_pull(held, one),"}],
+      "expect": [{"file": "verification/verus/w23_c09_steps/laws.rs", "function": "counts_ignore_the_order_of_pulls", "category": "postcondition not satisfied"}]
+    },
     "a_manifest_is_already_loaded": {
       "defect": "A fresh archive read reports a manifest load before examining any summaries.",
       "mutate": [
