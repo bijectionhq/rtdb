@@ -86,6 +86,56 @@
     "proof::laws::no_comparison_tests_both_sides": "verification/verus/w17_c04_steps/laws.rs"
   },
   "controls": {
+    "w17_c04_extra_sealing_byte": {
+      "defect": "Allow sealing to exceed the reserved sixteenth by one byte.",
+      "mutate": [{"file": "verification/verus/w17_c04_steps/laws.rs", "find": "overhead <= whole as int / 16,", "replace": "overhead <= whole as int / 16 + 1,"}],
+      "expect": [{"file": "verification/verus/w17_c04_steps/laws.rs", "function": "an_admitted_page_has_room_for_sealing", "category": "postcondition not satisfied"}]
+    },
+    "w17_c04_inflate_position_cost": {
+      "defect": "Require an extra byte of position storage even for empty state.",
+      "mutate": [{"file": "verification/verus/w17_c04_steps/laws.rs", "find": "search_step::charge(state) >= 96", "replace": "search_step::charge(state) >= 97"}],
+      "expect": [{"file": "verification/verus/w17_c04_steps/laws.rs", "function": "the_charge_of_a_version_is_counted", "category": "postcondition not satisfied"}]
+    },
+    "w17_c04_ignore_saturation": {
+      "defect": "Demand strictly increasing charges even after saturation.",
+      "mutate": [{"file": "verification/verus/w17_c04_steps/laws.rs", "find": "search_step::charge(less) <= search_step::charge(more)", "replace": "search_step::charge(less) < search_step::charge(more)"}],
+      "expect": [{"file": "verification/verus/w17_c04_steps/laws.rs", "function": "more_state_is_not_charged_less", "category": "postcondition not satisfied"}]
+    },
+    "w17_c04_release_new_ledger": {
+      "defect": "Deny release even when the ledger changed and the marker qualifies.",
+      "mutate": [{"file": "verification/verus/w17_c04_steps/laws.rs", "find": "same_ledger: true, ..edit", "replace": "same_ledger: false, ..edit"}],
+      "expect": [{"file": "verification/verus/w17_c04_steps/laws.rs", "function": "a_marker_gives_back_only_under_a_new_ledger", "category": "postcondition not satisfied"}]
+    },
+    "w17_c04_truncate_backoff": {
+      "defect": "Cap retry pauses one step before the final doubling.",
+      "mutate": [{"file": "verification/verus/w17_c04_steps/laws.rs", "find": "pause_of(later) <= 6_400", "replace": "pause_of(later) <= 3_200"}],
+      "expect": [{"file": "verification/verus/w17_c04_steps/laws.rs", "function": "a_later_claim_waits_no_less", "category": "postcondition not satisfied"}]
+    },
+    "w17_c04_digit_separator": {
+      "defect": "Use ASCII zero as the separator between name parts.",
+      "mutate": [{"file": "verification/verus/w17_c04_steps/laws.rs", "find": "digit(47u8)", "replace": "digit(48u8)"}],
+      "expect": [{"file": "verification/verus/w17_c04_steps/laws.rs", "function": "a_separator_is_no_digit", "category": "postcondition not satisfied"}]
+    },
+    "w17_c04_reject_unforked": {
+      "defect": "Reject the original certified image as though it had forked.",
+      "mutate": [{"file": "verification/verus/w17_c04_steps/laws.rs", "find": "forked: true, ..image", "replace": "forked: false, ..image"}],
+      "expect": [{"file": "verification/verus/w17_c04_steps/laws.rs", "function": "a_fork_has_no_certificate", "category": "postcondition not satisfied"}]
+    },
+    "w17_c04_reverse_containment": {
+      "defect": "Infer that the innermost bounds contain the outermost bounds.",
+      "mutate": [{"file": "verification/verus/w17_c04_steps/laws.rs", "find": "spans(outer, inner)", "replace": "spans(inner, outer)"}],
+      "expect": [{"file": "verification/verus/w17_c04_steps/laws.rs", "function": "bounds_hold_through_wider_ones", "category": "postcondition not satisfied"}]
+    },
+    "w17_c04_drop_third_time": {
+      "defect": "Count the second event twice and omit the third when widening the upper bound.",
+      "mutate": [{"file": "verification/verus/w17_c04_steps/laws.rs", "find": "greatest(one, page_metadata_step::greatest(other, third))", "replace": "greatest(one, page_metadata_step::greatest(other, other))"}],
+      "expect": [{"file": "verification/verus/w17_c04_steps/laws.rs", "function": "events_widen_a_page_in_any_order", "category": "postcondition not satisfied"}]
+    },
+    "w17_c04_reuse_left_operand": {
+      "defect": "Test the left operand twice when checking whether both sides qualify.",
+      "mutate": [{"file": "verification/verus/w17_c04_steps/laws.rs", "find": "alone(right, left, left_constant)", "replace": "alone(left, right, left_constant)"}],
+      "expect": [{"file": "verification/verus/w17_c04_steps/laws.rs", "function": "no_comparison_tests_both_sides", "category": "postcondition not satisfied"}]
+    },
     "fold_starts_fork_line": {
       "defect": "A fork above the birth position restarts the inherited stream.",
       "mutate": [

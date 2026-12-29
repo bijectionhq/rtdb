@@ -75,6 +75,61 @@
     "proof::bucket_step::opening_evidence": "rust/crates/keys/src/media/bucket_step.rs"
   },
   "controls": {
+    "w17_c09_charge_first_twice": {
+      "defect": "Charge the first column twice in one traversal order.",
+      "mutate": [{"file": "verification/verus/w17_c09_steps/laws.rs", "find": "capped((held + one) as int) + other", "replace": "capped((held + one) as int) + one"}],
+      "expect": [{"file": "verification/verus/w17_c09_steps/laws.rs", "function": "the_order_of_columns_changes_no_charge", "category": "postcondition not satisfied"}]
+    },
+    "w17_c09_forget_overlay": {
+      "defect": "Forget the existing overlay charge when adding a column.",
+      "mutate": [{"file": "verification/verus/w17_c09_steps/laws.rs", "find": "capped((held + more) as int)", "replace": "capped(more as int)"}],
+      "expect": [{"file": "verification/verus/w17_c09_steps/laws.rs", "function": "another_column_never_lowers_a_charge", "category": "postcondition not satisfied"}]
+    },
+    "w17_c09_reset_window": {
+      "defect": "Reset the wider rank window to zero.",
+      "mutate": [{"file": "verification/verus/w17_c09_steps/laws.rs", "find": "ranked_within(rank, same_table, wider)", "replace": "ranked_within(rank, same_table, 0)"}],
+      "expect": [{"file": "verification/verus/w17_c09_steps/laws.rs", "function": "a_wider_window_keeps_every_rank", "category": "postcondition not satisfied"}]
+    },
+    "w17_c09_empty_instant": {
+      "defect": "End a singleton span at its own start.",
+      "mutate": [{"file": "verification/verus/w17_c09_steps/laws.rs", "find": "Some((only + 1) as i64)", "replace": "Some(only)"}],
+      "expect": [{"file": "verification/verus/w17_c09_steps/laws.rs", "function": "an_instant_is_a_span_of_one", "category": "postcondition not satisfied"}]
+    },
+    "w17_c09_overlap_spans": {
+      "defect": "Start the second span at the original lower bound when checking disjointness.",
+      "mutate": [{"file": "verification/verus/w17_c09_steps/laws.rs", "find": "&& instant_step::in_span(cut, to, at)", "replace": "&& instant_step::in_span(from, to, at)"}],
+      "expect": [{"file": "verification/verus/w17_c09_steps/laws.rs", "function": "a_cut_span_loses_no_instant", "category": "postcondition not satisfied"}]
+    },
+    "w17_c09_omit_third_axis": {
+      "defect": "Exclude the third axis from the possible depth axes.",
+      "mutate": [{"file": "verification/verus/w17_c09_steps/laws.rs", "find": "0 <= cells_step::depth_axis(face) < 3", "replace": "0 <= cells_step::depth_axis(face) < 2"}],
+      "expect": [{"file": "verification/verus/w17_c09_steps/laws.rs", "function": "a_face_uses_each_axis_once", "category": "postcondition not satisfied"}]
+    },
+    "w17_c09_drop_sign_correction": {
+      "defect": "Skip the second sign correction on backward faces.",
+      "mutate": [{"file": "verification/verus/w17_c09_steps/laws.rs", "find": "!= cells_step::looks_back(face)) != cells_step::looks_back(face)", "replace": "!= cells_step::looks_back(face)) != false"}],
+      "expect": [{"file": "verification/verus/w17_c09_steps/laws.rs", "function": "a_coordinate_reads_back_with_its_sign", "category": "postcondition not satisfied"}]
+    },
+    "w17_c09_preserve_opposite_u": {
+      "defect": "Keep the same u axis on the opposite face.",
+      "mutate": [{"file": "verification/verus/w17_c09_steps/laws.rs", "find": "u_axis((face + 3) as u8) == cells_step::v_axis(face)", "replace": "u_axis((face + 3) as u8) == cells_step::u_axis(face)"}],
+      "expect": [{"file": "verification/verus/w17_c09_steps/laws.rs", "function": "opposite_faces_exchange_their_sides", "category": "postcondition not satisfied"}]
+    },
+    "w17_c09_reuse_corner": {
+      "defect": "Measure the v coordinate at the starting corner twice.",
+      "mutate": [{"file": "verification/verus/w17_c09_steps/laws.rs", "find": "far_in_v(cells_step::corner_after(corner))", "replace": "far_in_v(corner)"}],
+      "expect": [{"file": "verification/verus/w17_c09_steps/laws.rs", "function": "a_side_changes_one_coordinate", "category": "postcondition not satisfied"}]
+    },
+    "w17_c09_forbid_hyphen": {
+      "defect": "Mistake a legal hyphen for the path separator.",
+      "mutate": [{"file": "verification/verus/w17_c09_steps/laws.rs", "find": "name[at] != 47", "replace": "name[at] != 45"}],
+      "expect": [{"file": "verification/verus/w17_c09_steps/laws.rs", "function": "a_domain_name_is_one_part_of_a_path", "category": "postcondition not satisfied"}]
+    },
+    "w17_c09_empty_prefix": {
+      "defect": "Allow a zero-length prefix to qualify as a domain name.",
+      "mutate": [{"file": "verification/verus/w17_c09_steps/laws.rs", "find": "1 <= length <= name.len()", "replace": "0 <= length <= name.len()"}],
+      "expect": [{"file": "verification/verus/w17_c09_steps/laws.rs", "function": "a_shorter_name_stands_too", "category": "postcondition not satisfied"}]
+    },
     "w17_c09_origin_word_round_trip": {
       "defect": "Drops a committed position before writing the origin column.",
       "mutate": [

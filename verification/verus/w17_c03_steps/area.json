@@ -83,6 +83,56 @@
     "proof::barrier_step::same_bucket_line": "rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs"
   },
   "controls": {
+    "w17_c03_keep_missing_identity": {
+      "defect": "Preserve identity when projecting away the row name.",
+      "mutate": [{"file": "verification/verus/w17_c03_steps/laws.rs", "find": "after_projection(rows, false)", "replace": "after_projection(rows, true)"}],
+      "expect": [{"file": "verification/verus/w17_c03_steps/laws.rs", "function": "a_row_without_a_name_is_not_unique", "category": "postcondition not satisfied"}]
+    },
+    "w17_c03_recover_identity": {
+      "defect": "Let either projection preserve identity for the whole chain.",
+      "mutate": [{"file": "verification/verus/w17_c03_steps/laws.rs", "find": "first && second", "replace": "first || second"}],
+      "expect": [{"file": "verification/verus/w17_c03_steps/laws.rs", "function": "projections_compose", "category": "postcondition not satisfied"}]
+    },
+    "w17_c03_drop_right_counts": {
+      "defect": "Use left-only join semantics when the right input carries counts.",
+      "mutate": [{"file": "verification/verus/w17_c03_steps/laws.rs", "find": "after_join(false, left, right, right_unique) is Counted", "replace": "after_join(true, left, right, right_unique) is Counted"}],
+      "expect": [{"file": "verification/verus/w17_c03_steps/laws.rs", "function": "a_join_keeps_the_counts", "category": "postcondition not satisfied"}]
+    },
+    "w17_c03_assume_unique_key": {
+      "defect": "Assume right-key uniqueness when deciding whether the join is single.",
+      "mutate": [{"file": "verification/verus/w17_c03_steps/laws.rs", "find": "single(algebra_step::after_join(false, left, right, right_unique))", "replace": "single(algebra_step::after_join(false, left, right, true))"}],
+      "expect": [{"file": "verification/verus/w17_c03_steps/laws.rs", "function": "a_joined_row_is_single_only_with_a_unique_right_key", "category": "postcondition not satisfied"}]
+    },
+    "w17_c03_raise_cut": {
+      "defect": "Take the later of the cap and the observed time.",
+      "mutate": [{"file": "verification/verus/w17_c03_steps/laws.rs", "find": "capture_step::earliest(cap, seen)", "replace": "capture_step::latest(cap, seen)"}],
+      "expect": [{"file": "verification/verus/w17_c03_steps/laws.rs", "function": "a_capped_cut_never_passes_what_was_seen", "category": "postcondition not satisfied"}]
+    },
+    "w17_c03_reopen_future_bucket": {
+      "defect": "Treat a bucket that has yet to start as expired.",
+      "mutate": [{"file": "verification/verus/w17_c03_steps/laws.rs", "find": "requires start <= now, now <= later", "replace": "requires now <= start, now <= later"}],
+      "expect": [{"file": "verification/verus/w17_c03_steps/laws.rs", "function": "an_ended_bucket_never_opens_again", "category": "postcondition not satisfied"}]
+    },
+    "w17_c03_extend_absence": {
+      "defect": "Infer absence from the full sequence after checking only a prefix.",
+      "mutate": [{"file": "verification/verus/w17_c03_steps/laws.rs", "find": "fold_step::absent(scopes, scope, scopes.len() as int),\n    ensures fold_step::absent(scopes, scope, part)", "replace": "fold_step::absent(scopes, scope, part),\n    ensures fold_step::absent(scopes, scope, scopes.len() as int)"}],
+      "expect": [{"file": "verification/verus/w17_c03_steps/laws.rs", "function": "a_scope_absent_from_all_is_absent_from_a_part", "category": "postcondition not satisfied"}]
+    },
+    "w17_c03_retain_empty_tail": {
+      "defect": "Leave the removed singleton as tail when reinserting it.",
+      "mutate": [{"file": "verification/verus/w17_c03_steps/laws.rs", "find": "None::<usize>), None::<usize>, slot", "replace": "None::<usize>), Some(slot), slot"}],
+      "expect": [{"file": "verification/verus/w17_c03_steps/laws.rs", "function": "a_single_entry_stays_at_both_ends", "category": "postcondition not satisfied"}]
+    },
+    "w17_c03_retain_oldest": {
+      "defect": "Give the oldest entry a predecessor so removal leaves the head unchanged.",
+      "mutate": [{"file": "verification/verus/w17_c03_steps/laws.rs", "find": "head_without(Some(oldest), None::<usize>, Some(next))", "replace": "head_without(Some(oldest), Some(newest), Some(next))"}],
+      "expect": [{"file": "verification/verus/w17_c03_steps/laws.rs", "function": "the_next_entry_becomes_the_oldest", "category": "postcondition not satisfied"}]
+    },
+    "w17_c03_oversize_entry": {
+      "defect": "Budget a third of the cache for each of four entries.",
+      "mutate": [{"file": "verification/verus/w17_c03_steps/laws.rs", "find": "least(most, limit / 4)", "replace": "least(most, limit / 3)"}],
+      "expect": [{"file": "verification/verus/w17_c03_steps/laws.rs", "function": "four_entries_fit", "category": "postcondition not satisfied"}]
+    },
     "w17_c03_algebra_clock_bound": {
       "defect": "Forgets that rows expire.",
       "mutate": [
