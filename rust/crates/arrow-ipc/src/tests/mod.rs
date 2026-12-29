@@ -104,9 +104,99 @@ fn batch_vector_slots_preserve_absent_buffers_and_borrow_nodes() {
     let bytes = builder.finished_data();
     let batch = flatbuffers::root::<crate::RecordBatch>(bytes).unwrap();
     assert!(batch.buffers().is_none());
+    assert!(batch.variadicBufferCounts().is_none());
     let node = batch.nodes().unwrap().get(0);
     assert_eq!((node.length(), node.null_count()), (12, 3));
     assert!(bytes.as_ptr_range().contains(&node.0.as_ptr()));
+}
+
+#[test]
+fn feature_vector_borrows_wire_words_and_preserves_unknown_codes() {
+    let mut builder = flatbuffers::FlatBufferBuilder::new();
+    let codes = [crate::Feature::COMPRESSED_BODY.0, -0x0102_0304_0506_0708];
+    let features = builder.create_vector(&codes);
+    let schema = crate::Schema::create(&mut builder, &crate::SchemaArgs {
+        features: Some(features),
+        ..Default::default()
+    });
+    builder.finish_size_prefixed(schema, None);
+
+    let bytes = builder.finished_data();
+    let schema = crate::size_prefixed_root_as_schema(bytes).unwrap();
+    let features = schema.features().unwrap();
+    assert!(features.iter().eq(codes.map(crate::Feature)));
+    assert_eq!(features.get(1).variant_name(), None);
+    assert_eq!(&features.bytes()[8..], &codes[1].to_le_bytes());
+    assert!(bytes.as_ptr_range().contains(&features.bytes().as_ptr()));
+    assert!(crate::size_prefixed_root_as_schema(&bytes[..bytes.len() - 1]).is_err());
+}
+
+#[test]
+fn variadic_counts_preserve_empty_and_signed_vectors() {
+    for values in [&[][..], &[0_i64, i64::MAX, i64::MIN][..]] {
+        let mut builder = flatbuffers::FlatBufferBuilder::new();
+        let counts = builder.create_vector(values);
+        let batch = crate::RecordBatch::create(&mut builder, &crate::RecordBatchArgs {
+            variadicBufferCounts: Some(counts),
+            ..Default::default()
+        });
+        builder.finish(batch, None);
+        let batch = flatbuffers::root::<crate::RecordBatch>(builder.finished_data()).unwrap();
+        let counts = batch.variadicBufferCounts().unwrap();
+        assert_eq!(counts.len(), values.len());
+        assert_eq!(counts.is_empty(), values.is_empty());
+        assert!(counts.into_iter().eq(values.iter().copied()));
+    }
+}
+
+#[test]
+fn tensor_strides_borrow_the_declared_words() {
+    let mut builder = flatbuffers::FlatBufferBuilder::new();
+    let dim = crate::TensorDim::create(&mut builder, &crate::TensorDimArgs { size: 2, name: None });
+    let shape = builder.create_vector(&[dim, dim]);
+    let int = crate::Int::create(&mut builder, &crate::IntArgs { bitWidth: 32, is_signed: true });
+    let strides = builder.create_vector(&[8_i64, 4]);
+    let data = crate::Buffer::new(0, 16);
+    let tensor = crate::Tensor::create(&mut builder, &crate::TensorArgs {
+        type_type: crate::Type::Int,
+        type_: Some(int.as_union_value()),
+        shape: Some(shape),
+        strides: Some(strides),
+        data: Some(&data),
+    });
+    builder.finish(tensor, None);
+    let tensor = crate::root_as_tensor(builder.finished_data()).unwrap();
+    assert!(tensor.strides().unwrap().iter().eq([8, 4]));
+}
+
+#[test]
+fn sparse_coordinate_strides_read_the_index_matrix_layout() {
+    let mut builder = flatbuffers::FlatBufferBuilder::new();
+    let dim = crate::TensorDim::create(&mut builder, &crate::TensorDimArgs { size: 2, name: None });
+    let shape = builder.create_vector(&[dim, dim]);
+    let int = crate::Int::create(&mut builder, &crate::IntArgs { bitWidth: 32, is_signed: true });
+    let strides = builder.create_vector(&[4_i64, 12]);
+    let indices = crate::Buffer::new(0, 24);
+    let coo = crate::SparseTensorIndexCOO::create(&mut builder, &crate::SparseTensorIndexCOOArgs {
+        indicesType: Some(int),
+        indicesStrides: Some(strides),
+        indicesBuffer: Some(&indices),
+        isCanonical: false,
+    });
+    let data = crate::Buffer::new(24, 12);
+    let tensor = crate::SparseTensor::create(&mut builder, &crate::SparseTensorArgs {
+        type_type: crate::Type::Int,
+        type_: Some(int.as_union_value()),
+        shape: Some(shape),
+        non_zero_length: 3,
+        sparseIndex_type: crate::SparseTensorIndex::SparseTensorIndexCOO,
+        sparseIndex: Some(coo.as_union_value()),
+        data: Some(&data),
+    });
+    builder.finish(tensor, None);
+    let tensor = crate::root_as_sparse_tensor(builder.finished_data()).unwrap();
+    let coo = tensor.sparseIndex_as_sparse_tensor_index_coo().unwrap();
+    assert!(coo.indicesStrides().unwrap().iter().eq([4, 12]));
 }
 
 #[test]

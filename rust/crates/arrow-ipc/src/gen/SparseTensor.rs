@@ -270,16 +270,8 @@ impl<'a> SparseTensorIndexCOO<'a> {
     /// Non-negative byte offsets to advance one value cell along each dimension
     /// If omitted, default to row-major order (C-like).
     #[inline]
-    #[allow(unsafe_code)]
-    pub fn indicesStrides(&self) -> Option<flatbuffers::Vector<'a, i64>> {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, i64>>>(
-                    SparseTensorIndexCOO::VT_INDICESSTRIDES,
-                    None,
-                )
-        }
+    pub fn indicesStrides(&self) -> Option<super::I64Vector<'a>> {
+        super::I64Vector::from_slot(&self._tab, SparseTensorIndexCOO::VT_INDICESSTRIDES)
     }
     /// The location and size of the indices matrix's data
     #[inline]

@@ -198,55 +198,12 @@ impl core::fmt::Debug for Feature {
         }
     }
 }
-impl<'a> flatbuffers::Follow<'a> for Feature {
-    type Inner = Self;
-    /// # Safety
-    /// The encoded scalar must fit in `buf` at `loc`.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        Self(i64::from_le_bytes(buf[loc..loc + 8].try_into().unwrap()))
+impl From<i64> for Feature {
+    fn from(value: i64) -> Self {
+        Self(value)
     }
 }
 
-impl flatbuffers::Push for Feature {
-    type Output = Feature;
-    /// # Safety
-    /// The builder must provide at least `Self::size()` bytes aligned to `Self::alignment()`.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
-        let bytes = self.0.to_le_bytes();
-        dst[..bytes.len()].copy_from_slice(&bytes);
-    }
-}
-
-impl flatbuffers::EndianScalar for Feature {
-    type Scalar = i64;
-    #[inline]
-    fn to_little_endian(self) -> i64 {
-        self.0.to_le()
-    }
-    #[inline]
-    #[allow(clippy::wrong_self_convention)]
-    fn from_little_endian(v: i64) -> Self {
-        let b = i64::from_le(v);
-        Self(b)
-    }
-}
-
-impl<'a> flatbuffers::Verifiable for Feature {
-    #[inline]
-    fn run_verifier(
-        v: &mut flatbuffers::Verifier,
-        pos: usize,
-    ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
-        use flatbuffers::Verifiable;
-        i64::run_verifier(v, pos)
-    }
-}
-
-impl flatbuffers::SimpleToVerifyInSlice for Feature {}
 #[deprecated(
     since = "2.0.0",
     note = "Use associated constants instead. This will no longer be generated in 2021."
@@ -4410,16 +4367,8 @@ impl<'a> Schema<'a> {
     }
     /// Features used in the stream/file.
     #[inline]
-    #[allow(unsafe_code)]
-    pub fn features(&self) -> Option<flatbuffers::Vector<'a, Feature>> {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, Feature>>>(
-                    Schema::VT_FEATURES,
-                    None,
-                )
-        }
+    pub fn features(&self) -> Option<super::I64Vector<'a, Feature>> {
+        super::I64Vector::from_slot(&self._tab, Schema::VT_FEATURES)
     }
 }
 
@@ -4438,7 +4387,7 @@ impl flatbuffers::Verifiable for Schema<'_> {
             .visit_field::<flatbuffers::ForwardsUOffset<
                 flatbuffers::Vector<'_, flatbuffers::ForwardsUOffset<KeyValue>>,
             >>("custom_metadata", Self::VT_CUSTOM_METADATA, false)?
-            .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, Feature>>>(
+            .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, i64>>>(
                 "features",
                 Self::VT_FEATURES,
                 false,
@@ -4455,7 +4404,7 @@ pub struct SchemaArgs<'a> {
     pub custom_metadata: Option<
         flatbuffers::WIPOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<KeyValue<'a>>>>,
     >,
-    pub features: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, Feature>>>,
+    pub features: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, i64>>>,
 }
 impl<'a> Default for SchemaArgs<'a> {
     #[inline]
@@ -4504,7 +4453,7 @@ impl<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> SchemaBuilder<'a, 'b, A> {
     #[inline]
     pub fn add_features(
         &mut self,
-        features: flatbuffers::WIPOffset<flatbuffers::Vector<'b, Feature>>,
+        features: flatbuffers::WIPOffset<flatbuffers::Vector<'b, i64>>,
     ) {
         self.fbb_
             .push_slot_always::<flatbuffers::WIPOffset<_>>(Schema::VT_FEATURES, features);

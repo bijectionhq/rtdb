@@ -68,6 +68,70 @@ where
     )
 }
 
+/// A borrowed vector of little-endian 64-bit words, decoded on demand.
+/// The forward offset may be only four-byte aligned, so borrow byte arrays
+/// without rebasing the verifier's alignment checks at the slot.
+#[derive(Clone, Copy)]
+pub struct I64Vector<'a, T = i64> {
+    words: &'a [[u8; 8]],
+    element: core::marker::PhantomData<T>,
+}
+
+impl<'a, T: From<i64>> I64Vector<'a, T> {
+    #[inline]
+    fn from_slot(table: &flatbuffers::Table<'a>, slot: flatbuffers::VOffsetT) -> Option<Self> {
+        let bytes = slot_tail(table, slot)?;
+        let offset = u32::from_le_bytes(*bytes.first_chunk().expect("verified vector offset"));
+        let (length, data) = bytes[offset as usize..]
+            .split_first_chunk()
+            .expect("verified vector length");
+        let len = u32::from_le_bytes(*length) as usize;
+        let (words, _) = data.as_chunks::<8>();
+        Some(Self { words: &words[..len], element: core::marker::PhantomData })
+    }
+
+    pub fn len(&self) -> usize {
+        self.words.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.words.is_empty()
+    }
+
+    pub fn bytes(&self) -> &'a [u8] {
+        self.words.as_flattened()
+    }
+
+    #[inline]
+    fn decode(word: &[u8; 8]) -> T {
+        T::from(i64::from_le_bytes(*word))
+    }
+
+    #[inline]
+    pub fn get(&self, index: usize) -> T {
+        Self::decode(&self.words[index])
+    }
+
+    pub fn iter(&self) -> <Self as IntoIterator>::IntoIter {
+        self.words.iter().map(Self::decode as fn(&[u8; 8]) -> T)
+    }
+}
+
+impl<'a, T: From<i64>> IntoIterator for I64Vector<'a, T> {
+    type Item = T;
+    type IntoIter = core::iter::Map<core::slice::Iter<'a, [u8; 8]>, fn(&[u8; 8]) -> T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+impl<T: From<i64> + core::fmt::Debug> core::fmt::Debug for I64Vector<'_, T> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_list().entries(self.iter()).finish()
+    }
+}
+
 /// Only an absent slot uses the schema default.
 /// The verifier has checked the full width of every present scalar.
 #[inline]

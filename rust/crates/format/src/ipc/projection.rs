@@ -132,12 +132,12 @@ impl Preparation {
 }
 
 /// Copies the descriptors of one span. A batch without a vector has none of its descriptors.
-fn append<'a, T: flatbuffers::Follow<'a> + 'a, U>(
-    out: &mut Vec<U>, source: Option<flatbuffers::Vector<'a, T>>, span: Range<usize>, read: impl Fn(T::Inner) -> U,
+fn append<T, U>(
+    out: &mut Vec<U>, source: Option<T>, span: Range<usize>, read: impl Fn(&T, usize) -> U,
 ) -> Result<()> {
     if span.is_empty() { return Ok(()); }
     let source = source.ok_or_else(|| invalid("Arrow batch lacks the descriptors of its layout"))?;
-    out.extend(span.map(|index| read(source.get(index))));
+    out.extend(span.map(|index| read(&source, index)));
     Ok(())
 }
 
@@ -323,9 +323,9 @@ impl<G> Plan<'_, G> {
         let counts = batch.variadicBufferCounts();
         for span in self.inventory.spans.iter() {
             let DescriptorSpan { start, end } = *span;
-            append(&mut descriptors.nodes, nodes, start.node..end.node, |node| *node)?;
-            append(&mut descriptors.buffers, buffers, start.buffer..end.buffer, |buffer| *buffer)?;
-            append(&mut descriptors.counts, counts, start.variadic..end.variadic, |count| count)?;
+            append(&mut descriptors.nodes, nodes, start.node..end.node, |nodes, i| *nodes.get(i))?;
+            append(&mut descriptors.buffers, buffers, start.buffer..end.buffer, |buffers, i| *buffers.get(i))?;
+            append(&mut descriptors.counts, counts, start.variadic..end.variadic, |counts, i| counts.get(i))?;
         }
 
         let mut builder = FlatBufferBuilder::new();

@@ -237,16 +237,8 @@ impl<'a> Tensor<'a> {
     /// Non-negative byte offsets to advance one value cell along each dimension
     /// If omitted, default to row-major order (C-like).
     #[inline]
-    #[allow(unsafe_code)]
-    pub fn strides(&self) -> Option<flatbuffers::Vector<'a, i64>> {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, i64>>>(
-                    Tensor::VT_STRIDES,
-                    None,
-                )
-        }
+    pub fn strides(&self) -> Option<super::I64Vector<'a>> {
+        super::I64Vector::from_slot(&self._tab, Tensor::VT_STRIDES)
     }
     /// The location and size of the tensor's data
     #[inline]

@@ -606,16 +606,8 @@ impl<'a> RecordBatch<'a> {
     /// This field may be omitted if and only if the schema contains no Fields with
     /// a variable number of buffers, such as BinaryView and Utf8View.
     #[inline]
-    #[allow(unsafe_code)]
-    pub fn variadicBufferCounts(&self) -> Option<flatbuffers::Vector<'a, i64>> {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, i64>>>(
-                    RecordBatch::VT_VARIADICBUFFERCOUNTS,
-                    None,
-                )
-        }
+    pub fn variadicBufferCounts(&self) -> Option<super::I64Vector<'a>> {
+        super::I64Vector::from_slot(&self._tab, RecordBatch::VT_VARIADICBUFFERCOUNTS)
     }
 }
 

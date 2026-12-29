@@ -41,11 +41,12 @@ Scalar table accessors read bounded little-endian slices at verified vtable offs
 String accessors follow the slot-relative offset and borrow the length-prefixed bytes through checked UTF-8 conversion.
 Vectors of fixed structs and 32-bit integers use the safe FlatBuffers root reader at the slot's forward offset.
 The reader checks their extent in constant time and borrows the original bytes.
-Vectors requiring eight-byte alignment retain the original buffer origin because the offset slot may be only four-byte aligned.
+The parent verifier checks 64-bit vectors at the original buffer origin because the offset slot may be only four-byte aligned.
+`I64Vector` borrows the declared number of eight-byte chunks and decodes each little-endian word on demand.
 Table builders write enum values and their defaults as the underlying wire integers.
 Union verifiers read a `u8` discriminant and wrap it in the schema tag before selecting the table verifier.
-Only `Feature` needs enum `Follow` and `Push` implementations because it occurs in vectors.
-Fixed structs and `Feature` use safe little-endian byte conversions and bounded slice copies.
+Schema builders and verifiers use wire integers for feature vectors, and readers wrap each decoded value in `Feature`.
+Fixed structs use safe little-endian byte conversions and bounded slice copies.
 Only the fixed struct types implement `Follow` for their layouts, returning references into the verified bytes.
 Inline tensor buffers and vector elements share a checked 16-byte slice conversion to a borrowed `Buffer`.
 The reader checks column counts, types and row counts against the projected schema.
