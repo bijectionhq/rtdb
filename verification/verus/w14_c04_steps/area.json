@@ -68,7 +68,9 @@
     "proof::laws::sixteen_zero_bytes_name_no_event": "verification/verus/w14_c04_steps/laws.rs",
     "proof::generator_step::right_side": "rust/crates/geometry/src/generator/generator_step.rs",
     "proof::laws::only_contention_retries": "verification/verus/w14_c04_steps/laws.rs",
-    "proof::laws::a_writing_log_needs_lease_coverage": "verification/verus/w14_c04_steps/laws.rs"
+    "proof::laws::a_writing_log_needs_lease_coverage": "verification/verus/w14_c04_steps/laws.rs",
+    "proof::predicates_step::polar_point": "rust/crates/geometry/src/predicates/predicates_step.rs",
+    "proof::predicates_step::box_cover": "rust/crates/geometry/src/predicates/predicates_step.rs"
   },
   "controls": {
     "cover_loses_world": {
@@ -933,6 +935,40 @@
         {
           "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
           "function": "stream_settles",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pole_collapses_height": {
+      "defect": "A box reaching a pole collapses even when it has height.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "find": "    flat && at_limit",
+          "replace": "    flat || at_limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "function": "polar_point",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cover_requires_both_degeneracies": {
+      "defect": "A meridian away from a pole loses its exact cover.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "find": "let shape = box_shape(flat, meridian || pole);",
+          "replace": "let shape = box_shape(flat, meridian && pole);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "function": "box_cover",
           "category": "postcondition not satisfied"
         }
       ]

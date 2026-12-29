@@ -41,7 +41,9 @@
     "proof::surface_step::crossing": "rust/crates/geometry/src/surface_step.rs",
     "proof::surface_step::is_place": "rust/crates/geometry/src/surface_step.rs",
     "proof::surface_step::is_widest": "rust/crates/geometry/src/surface_step.rs",
-    "proof::surface_step::neighbours": "rust/crates/geometry/src/surface_step.rs"
+    "proof::surface_step::neighbours": "rust/crates/geometry/src/surface_step.rs",
+    "proof::extent_step::world_candidate": "rust/crates/geometry/src/extent_step.rs",
+    "proof::extent_step::sole_polygon": "rust/crates/geometry/src/extent_step.rs"
   },
   "controls": {
     "cover_accepts_reversed_rings": {
@@ -499,6 +501,40 @@
         {
           "file": "verification/verus/ground_shapes/laws.rs",
           "function": "a_reversed_edge_crosses_the_same_level",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "world_accepts_extra_members": {
+      "defect": "A collection with extra members is tried as the two halves of the world.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/extent_step.rs",
+          "find": "    if members == 2 { Some(poles) }",
+          "replace": "    if members >= 2 { Some(poles) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/extent_step.rs",
+          "function": "world_candidate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "band_ignores_extra_polygons": {
+      "defect": "The first polygon alone supplies a candidate for a multipolygon with other members.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/extent_step.rs",
+          "find": "if polygons.len() == 1 { Some(&polygons[0]) }",
+          "replace": "if polygons.len() >= 1 { Some(&polygons[0]) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/extent_step.rs",
+          "function": "sole_polygon",
           "category": "postcondition not satisfied"
         }
       ]

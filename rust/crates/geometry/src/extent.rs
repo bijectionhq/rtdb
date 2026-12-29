@@ -558,17 +558,13 @@ fn drawn_band(geometry: &Geometry, work: &mut GeometryWork) -> Result<Option<Ban
 /// The bands that a geometry of the shape of `geometry` can be, from where its
 /// rings start.
 fn band_candidates(geometry: &Geometry) -> [Option<Band>; 2] {
-    match &geometry.coords {
-        Coords::Collection(members) if members.len() == 2 => {
-            [Some(Band { drawing: Drawing::Box, south: -90.0, north: 90.0 }), None]
-        }
-        Coords::Polygons(polygons) => {
-            let [rings] = polygons.as_slice() else { return [None; 2]; };
-            [band_of_rings(rings).map(|(south, north)| Band { drawing: Drawing::Box, south, north }), None]
-        }
-        Coords::Lines(rings) if geometry.kind == Kind::Polygon => covers_of_rings(rings),
-        _ => [None; 2],
-    }
+    let bounds = match &geometry.coords {
+        Coords::Collection(members) => extent_step::world_candidate(members.len(), (-90.0, 90.0)),
+        Coords::Polygons(polygons) => extent_step::sole_polygon(polygons).and_then(|rings| band_of_rings(rings)),
+        Coords::Lines(rings) if geometry.kind == Kind::Polygon => return covers_of_rings(rings),
+        _ => None,
+    };
+    [bounds.map(|(south, north)| Band { drawing: Drawing::Box, south, north }), None]
 }
 
 /// The bands whose `BoxRegion::cover` draws rings that start at the latitudes of these.

@@ -163,10 +163,10 @@ impl BoxRegion {
 
     /// What [`cover`](Self::cover) draws for the box.
     fn cover_drawing(self) -> CoverDrawing {
-        let shape = predicates_step::box_shape(self.south == self.north, self.one_meridian() || self.is_pole());
-        let round = predicates_step::goes_round(self.west == -180.0, self.east == 180.0);
-        let span = predicates_step::band(self.south > -90.0, self.north < 90.0);
-        predicates_step::cover_step(shape, self.south == 0.0, round, span)
+        predicates_step::box_cover(
+            self.south == self.north, self.one_meridian(), self.is_pole(), self.south == 0.0,
+            (self.west == -180.0, self.east == 180.0), (self.south > -90.0, self.north < 90.0),
+        )
     }
 
     /// The one position of a box without width or height; a pole is written at longitude 0.
@@ -175,7 +175,7 @@ impl BoxRegion {
     }
 
     fn is_pole(self) -> bool {
-        self.south == self.north && self.south.abs() == 90.0
+        predicates_step::polar_point(self.south == self.north, self.south.abs() == 90.0)
     }
 
     fn one_meridian(self) -> bool {

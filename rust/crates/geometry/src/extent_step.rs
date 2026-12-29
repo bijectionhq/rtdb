@@ -110,6 +110,37 @@ pub(crate) fn drawn_band(rings: usize, west: bool, east: bool, hole_east: bool, 
     }
 }
 
+/// Only the two halves of a world drawing can be a collection candidate.
+/// The caller still compares the complete drawing before accepting it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if members == 2 { Some(poles) } else { None },
+))]
+pub(crate) fn world_candidate<T>(members: usize, poles: (T, T)) -> Option<(T, T)> {
+    if members == 2 { Some(poles) } else { None }
+}
+
+/// A box band occupies the entire multipolygon.
+#[allow(clippy::indexing_slicing, reason = "The sole polygon exists by the length check.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Some) <==> polygons@.len() == 1,
+    out matches Some(rings) ==> *rings == polygons@[0],
+))]
+pub(crate) fn sole_polygon<T>(polygons: &[T]) -> Option<&T> {
+    if polygons.len() == 1 { Some(&polygons[0]) } else { None }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn band_candidates_require_the_entire_drawing() {
+    let poles = (-90, 90);
+    assert_eq!(world_candidate(1, poles), None);
+    assert_eq!(world_candidate(2, poles), Some(poles));
+    assert_eq!(world_candidate(3, poles), None);
+    assert_eq!(sole_polygon::<i32>(&[]), None);
+    assert_eq!(sole_polygon(&[7]), Some(&7));
+    assert_eq!(sole_polygon(&[7, 8]), None);
+}
+
 /// A single cover ring can bound either polar cap, in north-first search order.
 /// Two rings must delimit a nonempty interval from the shell to the hole.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

@@ -72227,6 +72227,8 @@
         "rtdb_geometry::predicates::places::sought_to": "rust/crates/geometry/src/predicates/places.rs",
         "rtdb_geometry::predicates::places::spanned": "rust/crates/geometry/src/predicates/places.rs",
         "rtdb_geometry::predicates::places::way_in_parts": "rust/crates/geometry/src/predicates/places.rs",
+        "rtdb_geometry::predicates::predicates_step::polar_point": "rust/crates/geometry/src/predicates/predicates_step.rs",
+        "rtdb_geometry::predicates::predicates_step::box_cover": "rust/crates/geometry/src/predicates/predicates_step.rs",
         "rtdb_geometry::predicates::predicates_step::cover_step": "rust/crates/geometry/src/predicates/predicates_step.rs",
         "rtdb_geometry::predicates::predicates_step::band": "rust/crates/geometry/src/predicates/predicates_step.rs",
         "rtdb_geometry::predicates::predicates_step::beyond_turns": "rust/crates/geometry/src/predicates/predicates_step.rs",
@@ -72590,6 +72592,8 @@
         "rtdb_geometry::extent_step::widens": "rust/crates/geometry/src/extent_step.rs",
         "rtdb_geometry::extent_step::names_pole": "rust/crates/geometry/src/extent_step.rs",
         "rtdb_geometry::extent_step::still_holds": "rust/crates/geometry/src/extent_step.rs",
+        "rtdb_geometry::extent_step::world_candidate": "rust/crates/geometry/src/extent_step.rs",
+        "rtdb_geometry::extent_step::sole_polygon": "rust/crates/geometry/src/extent_step.rs",
         "rtdb_geometry::extent_step::cover_bands_step": "rust/crates/geometry/src/extent_step.rs",
         "rtdb_geometry::extent_step::drawn_band": "rust/crates/geometry/src/extent_step.rs",
         "rtdb_geometry::extent_step::polar_arc_step": "rust/crates/geometry/src/extent_step.rs",
@@ -73611,6 +73615,20 @@
           "file": "rust/crates/geometry/src/generator/generator_step.rs",
           "find": "    zone != 0 && zone <= 60",
           "replace": "    zone != 0 && zone <= 61"
+        },
+        "pole_collapses_height": {
+          "function": "rtdb_geometry::predicates::predicates_step::polar_point",
+          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "find": "    flat && at_limit",
+          "replace": "    flat || at_limit",
+          "defect": "A box reaching a pole collapses even when it has height."
+        },
+        "cover_requires_both_degeneracies": {
+          "function": "rtdb_geometry::predicates::predicates_step::box_cover",
+          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "find": "let shape = box_shape(flat, meridian || pole);",
+          "replace": "let shape = box_shape(flat, meridian && pole);",
+          "defect": "A meridian away from a pole loses its exact cover."
         },
         "cover_flattens_curved_parallel": {
           "function": "rtdb_geometry::predicates::predicates_step::cover_step",
@@ -76095,6 +76113,20 @@
           "find": "{ held && left }",
           "replace": "{ held || left }",
           "defect": "A pole in a hole counts as inside."
+        },
+        "world_accepts_extra_members": {
+          "function": "rtdb_geometry::extent_step::world_candidate",
+          "file": "rust/crates/geometry/src/extent_step.rs",
+          "find": "    if members == 2 { Some(poles) }",
+          "replace": "    if members >= 2 { Some(poles) }",
+          "defect": "A collection with extra members is tried as the two halves of the world."
+        },
+        "band_ignores_extra_polygons": {
+          "function": "rtdb_geometry::extent_step::sole_polygon",
+          "file": "rust/crates/geometry/src/extent_step.rs",
+          "find": "if polygons.len() == 1 { Some(&polygons[0]) }",
+          "replace": "if polygons.len() >= 1 { Some(&polygons[0]) }",
+          "defect": "The first polygon alone supplies a candidate for a multipolygon with other members."
         },
         "cover_loses_southern_cap": {
           "function": "rtdb_geometry::extent_step::cover_bands_step",

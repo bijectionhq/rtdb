@@ -128,6 +128,40 @@ pub(crate) fn cover_step(shape: BoxShape, equator: bool, round: bool, span: Band
     }
 }
 
+/// Touching a pole does not collapse a box with distinct latitudes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (flat && at_limit)))]
+pub(crate) fn polar_point(flat: bool, at_limit: bool) -> bool {
+    flat && at_limit
+}
+
+/// Decide the drawing directly from the sides, including degenerate full turns.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Exact <==> (meridian || pole),
+    out is Equator <==> (flat && !meridian && !pole && equator),
+    out is PadParallel <==> (flat && !meridian && !pole && !equator),
+    out is Area <==> (!flat && !meridian && !pole && !(seam.0 && seam.1)),
+    out is World <==> (!flat && !meridian && !pole && seam.0 && seam.1 && !sides.0 && !sides.1),
+    out is Band <==> (!flat && !meridian && !pole && seam.0 && seam.1 && (sides.0 || sides.1)),
+))]
+pub(crate) fn box_cover(
+    flat: bool, meridian: bool, pole: bool, equator: bool, seam: (bool, bool), sides: (bool, bool),
+) -> CoverDrawing {
+    let shape = box_shape(flat, meridian || pole);
+    let round = goes_round(seam.0, seam.1);
+    cover_step(shape, equator, round, band(sides.0, sides.1))
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn full_turn_cover_respects_height_and_poles() {
+    let seam = (true, true);
+    let sides = (false, true);
+    assert!(matches!(box_cover(true, false, polar_point(true, true), false, seam, sides), CoverDrawing::Exact));
+    assert!(matches!(box_cover(false, false, polar_point(false, true), false, seam, sides), CoverDrawing::Band));
+    assert!(matches!(box_cover(false, false, false, false, seam, (false, false)), CoverDrawing::World));
+    assert!(matches!(box_cover(true, false, false, true, seam, (true, true)), CoverDrawing::Equator));
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 #[test]
 fn a_full_turn_distinguishes_the_world_from_a_cap_and_a_parallel() {
