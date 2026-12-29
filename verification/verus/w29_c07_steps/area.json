@@ -425,6 +425,23 @@
         }
       ]
     },
+    "a_larger_identifier_claims_the_own_birth": {
+      "defect": "A database with a larger identifier is mistaken for the database whose birth was requested.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/birth_place.rs",
+          "find": "    asked == own\n",
+          "replace": "    asked >= own\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/birth_place.rs",
+          "function": "is_own_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w29_c07_birth_place_is_own_birth": {
       "defect": "Takes the birth of an ancestor for the one of this database.",
       "mutate": [

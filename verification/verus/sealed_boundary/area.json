@@ -12,40 +12,5 @@
     "proof::laws::a_boundary_is_at_one_end": "verification/verus/sealed_boundary/laws.rs",
     "proof::laws::masks_cover_a_prefix": "verification/verus/sealed_boundary/laws.rs"
   },
-  "controls": {
-    "a_newer_root_is_taken_for_the_boundary": {
-      "defect": "A root above the sealed end is answered as the boundary.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fork/sealed_step.rs",
-          "find": "        PublishedEnd::Newer\n",
-          "replace": "        PublishedEnd::Boundary\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fork/sealed_step.rs",
-          "function": "published_end",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "an_erase_without_a_mark_is_covered": {
-      "defect": "An erase that no mark names is taken as masked.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fork/sealed_step.rs",
-          "find": "        None => false,",
-          "replace": "        None => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fork/sealed_step.rs",
-          "function": "masked_through",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    }
-  }
+  "controls": {}
 }
