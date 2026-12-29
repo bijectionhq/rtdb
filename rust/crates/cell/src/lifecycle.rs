@@ -27,8 +27,6 @@ pub(crate) mod placed_step;
 pub mod placement;
 pub mod pool_heads;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod pool_heads_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod receipt_step;
 pub mod region_recovery;
 mod seat_types;
