@@ -34,6 +34,7 @@ impl CanonicalRequest {
     pub fn as_bytes(&self) -> &[u8] { &self.0 }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl RecordedRequest {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]
     pub fn as_bytes(&self) -> &[u8] { &self.0 }
