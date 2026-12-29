@@ -2922,7 +2922,7 @@ pub(super) mod publication_tests {
         assert!(writer.flush_read().renew_job_uploads(&root, &request.ledger).await.unwrap() >= root.upload_expires);
         let past = writer.flush_read().renew_job_uploads(&root.with_upload_expires(1), &request.ledger).await.unwrap_err();
         assert_eq!(past.code, rtdb_maintenance::errors::JOB_LATE);
-        writer.apply_transaction(&crate::pipeline::tests::erase(2, 1)).await.unwrap();
+        cell.erase(&mut writer, &crate::pipeline::tests::erase(2, 1)).await.unwrap();
         writer.erasure_work().finish_owed_erasure().await.unwrap();
         let erased = writer.flush_read().renew_job_uploads(&root, &request.ledger).await.unwrap_err();
         assert!(erased.has_detail(public::LEDGER_OVERTAKEN));
@@ -3010,7 +3010,7 @@ pub(super) mod publication_tests {
         let frontier = first.frontier;
         let pending = writer.state().cut.clone().unwrap();
         let CutTip::Own = pending.tip else { panic!("expected an own cut") };
-        assert_eq!(pending.at, tip.0);
+        assert_eq!(pending.through(), tip.0);
         let mut stalled = Box::pin(first.upload());
         assert!(futures::poll!(&mut stalled).is_pending());
         drop(stalled);

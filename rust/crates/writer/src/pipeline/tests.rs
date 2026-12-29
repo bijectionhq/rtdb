@@ -373,10 +373,10 @@ async fn a_resolved_intent_uses_keeper_time_and_replays_before_parking_refuses_a
     assert_eq!(writer.db_log.tip().await.unwrap(), head);
 }
 
-/// How far a keeper's clock may run ahead, in microseconds: what a witness proves to have passed lies this far behind the reading.
-pub(crate) const CLOCK_BOUND: i64 = 1_500_000;
-/// How far a keeper's clock may run behind: a write is stamped this far ahead of the reading.
-pub(crate) const CLOCK_LAG: i64 = 500_000;
+/// The test fixture sets proven keeper bounds directly without additional clock widening.
+pub(crate) const CLOCK_BOUND: i64 = 0;
+/// The test fixture sets proven keeper bounds directly without additional clock lag.
+pub(crate) const CLOCK_LAG: i64 = 0;
 
 #[tokio::test]
 async fn placed_row_write_waits_for_the_witnessed_not_before_bound() {
@@ -681,7 +681,7 @@ async fn a_row_whose_history_is_above_the_limits_of_the_node_is_erased() {
     let small = rtdb_catalog::Limits { unpublished_bytes: 8 << 20, l0_files_per_table: 0 };
     writer.write_state.unpublished = rtdb_catalog::UnpublishedBudget::new(small).unwrap();
     writer.options.memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
-    let erased = writer.apply_transaction(&request(42, RowEffect::Erase {
+    let erased = cell.erase(&mut writer, &request(42, RowEffect::Erase {
         table: table(), ids: vec![EntityId::Integer(1)],
     })).await.unwrap();
     assert!(erased.erasure.is_some());
@@ -3511,6 +3511,7 @@ async fn a_fork_erases_the_models_that_it_trained_before_it_records_an_erase_in_
     child.flush().await.unwrap();
 
     let erased = cell.erase(&mut parent, &erase(3, 1)).await.unwrap().basis.position();
+    cell.at(child.applied_head().await.unwrap().cut().system_time.0 + 1);
     assert!(child.apply_lineage_masks().await.unwrap());
     let reader = cell.reader(CHILD).await;
     assert_eq!(routed_tables(&reader).await, [BTreeSet::new(), BTreeSet::new()]);

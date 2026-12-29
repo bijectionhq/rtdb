@@ -3025,11 +3025,14 @@ impl WriteView<'_> {
     }
 
     async fn write_witness(&self, request: &GuardedWrite) -> Result<Option<rtdb_domain::time::TimeWindow>> {
-        if self.database.seat.phase.writer().is_none() {
+        let Some(writer) = self.database.seat.phase.writer() else {
             if request.validates_only() { return Ok(None); }
             return Err(no_writer());
-        }
-        self.database.log().time_window().await.map(Some)
+        };
+        let through = writer.acknowledged;
+        let window = self.database.log().time_window().await?;
+        self.database.seat.witnessed.observe(through, window);
+        Ok(Some(window))
     }
 }
 

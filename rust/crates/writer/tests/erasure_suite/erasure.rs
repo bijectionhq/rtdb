@@ -1989,7 +1989,7 @@ async fn a_native_erase_of_every_id_type_leaves_its_rows_absent_and_the_audit_fi
         let mut writer = cell.writer(DATABASE, 1).await;
         writer.transact(put_ids(1, &[matching.clone(), vec![kept.clone()]].concat())).await.unwrap();
         writer.retained_root(None).await.unwrap();
-        writer.transact(request(2, RowEffect::Erase { table: table(), ids: matching.clone() })).await.unwrap();
+        cell.erase(&writer, request(2, RowEffect::Erase { table: table(), ids: matching.clone() })).await.unwrap();
         writer.retained_root(None).await.unwrap();
         assert_eq!(visible_docs(&writer).await, 1, "{kind}: only the row the erase left reads");
 
@@ -2123,7 +2123,7 @@ async fn erase_unit(cell: &Cell, writer: &mut WriterHandle, database: Uuid, unit
 
 /// [`erase_unit`] under a retry key of its own, for a test that erases more than once.
 async fn erase_unit_as(cell: &Cell, writer: &mut WriterHandle, database: Uuid, unit: &[u8], retry: u8) {
-    let epoch = cell.logs.epoch(database).await.unwrap().0;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
     let submit = rtdb_submit::submit::Submit {
         database_id: rtdb_catalog::page_names::database_id(database).0,
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([retry; 16]).unwrap(),
@@ -4044,6 +4044,7 @@ impl LostRangeLog {
         let scratch = TestCluster::builder().build();
         let scratch_log = Adapter::bind(scratch.log(Node(0)));
         let database = DatabaseId::from_uuid(db);
+        scratch_log.birth(database, rtdb_log::root_digest(b"empty")).await.unwrap();
         let writer = scratch_log.open_writer(database).await.unwrap();
         let epoch = writer.generation().epoch();
         let frames: Vec<_> = (1..=end).map(|v| Frame { cut: Cut::new(database.0, v), epoch, body: "lost".into() }).collect();
@@ -4713,17 +4714,23 @@ async fn a_told_hold_of_a_dropped_database_with_a_lost_tail_stays_until_the_ruli
 
 /// An archive manifest that seals the inclusive generation ranges `packs`.
 fn sealing(packs: &[(u64, u64)]) -> bytes::Bytes {
-    let mut bytes = b"RTDB-SEAL-INDEX\x03".to_vec();
-    bytes.extend_from_slice(&0_u64.to_be_bytes());
-    bytes.extend_from_slice(&(packs.len() as u64).to_be_bytes());
-    for (segment, &(first, last)) in packs.iter().enumerate() {
-        bytes.extend_from_slice(&first.to_be_bytes());
-        bytes.extend_from_slice(&last.to_be_bytes());
-        bytes.extend_from_slice(&(segment as u128 + 1).to_be_bytes());
-        bytes.push(0);
-        bytes.extend_from_slice(&1_u64.to_be_bytes());
+    #[derive(rtdb_value::codec::CanonicalCodec)]
+    struct Pack {
+        first: u64,
+        last: u64,
+        birth: bool,
+        bytes: u64,
     }
-    bytes::Bytes::from(bytes)
+    #[derive(rtdb_value::codec::CanonicalCodec)]
+    struct Index {
+        retired_through: u64,
+        packs: Vec<Pack>,
+    }
+    let index = Index {
+        retired_through: 0,
+        packs: packs.iter().map(|&(first, last)| Pack { first, last, birth: false, bytes: 1 }).collect(),
+    };
+    [b"RTDB-SEAL-INDEX".as_slice(), &[4], &rtdb_value::codec::image(&index)].concat().into()
 }
 
 /// A dropped database's root object is damaged: the newest one, or every one. A damaged object certifies nothing, so the
@@ -5093,7 +5100,7 @@ async fn disposal_collects_retired_objects_for_a_dropped_database() {
     let collection = CollectionRecords::new(cell.store.as_ref());
     let object = ObjectKey::new(format!("~objects/{}/disposal-retired", CHILD.simple())).unwrap();
     let writer = cell.writer(CHILD, 1).await;
-    let epoch = cell.logs.epoch(CHILD).await.unwrap();
+    let epoch = WriterEpoch(writer.adapter_writer().await.unwrap().epoch);
     let uploads = rtdb_unit_store::publication::UploadTag::writer(
         cell.store.clone(), CHILD, epoch,
     );
@@ -5780,7 +5787,7 @@ async fn an_unanswered_upload_does_not_keep_a_later_erase_open() {
         cell.create(DATABASE).await;
         let mut writer = cell.writer(DATABASE, 1).await;
         writer.transact(put_many(1, 1..=2)).await.unwrap();
-        writer.transact(erase(3, 1)).await.unwrap();
+        cell.erase(&writer, erase(3, 1)).await.unwrap();
         writer.retained_root(None).await.unwrap();
         let (position, _) = Collector::over(&cell.erasure(), cell.observer_log()).run_erasures(DATABASE).await.unwrap()
             .into_iter().next().unwrap();
@@ -5829,7 +5836,7 @@ async fn an_unanswered_upload_does_not_keep_a_disposal_open() {
         cell.set_keeper_interval(10, 10);
         cell.create(CHILD).await;
         let writer = cell.writer(CHILD, 1).await;
-        let epoch = cell.logs.epoch(CHILD).await.unwrap();
+        let epoch = WriterEpoch(writer.adapter_writer().await.unwrap().epoch);
         let (keys, uploads) = cell.storage.units().clone().confined_to(rtdb_keys::names::LineageId(CHILD.into_bytes()))
             .publication(UploadTag::writer(Arc::clone(&cell.store), CHILD, epoch));
         let lost = unit_named(CHILD, "lost");
@@ -6011,7 +6018,7 @@ async fn an_unanswered_root_does_not_keep_a_disposal_open() {
         cell.create(CHILD).await;
         let mut writer = cell.writer(CHILD, 1).await;
         writer.transact(put_many(1, 1..=2)).await.unwrap();
-        let epoch = cell.logs.epoch(CHILD).await.unwrap();
+        let epoch = WriterEpoch(writer.adapter_writer().await.unwrap().epoch);
         let lost = unanswered_root(&cell, CHILD, epoch.0, cause).await;
         drop(writer);
 

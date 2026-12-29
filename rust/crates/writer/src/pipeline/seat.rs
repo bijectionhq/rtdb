@@ -1064,7 +1064,7 @@ async fn prewarmed_reader_promotes_to_writer_replaying_only_cutover_delta() {
     }
 
     // Phase 1: Target B hydrates cold root and tails the live segment while Writer A serves writes.
-    let mut target_b = cell.logs.opener(2).reader_state(DATABASE).await.unwrap();
+    let mut target_b = cell.logs.opener(2).opened_reader(DATABASE, super::seat::ReadHead::Latest).await.unwrap();
     assert_eq!(target_b.role(), super::Role::Follower);
     let prewarmed_through = target_b.state().head;
     assert!(prewarmed_through.0 >= 5);
@@ -1178,7 +1178,7 @@ async fn prewarmed_reader_rejects_changed_branch_and_rehydrates_from_new_cold_ro
     for id in 1..=6 {
         writer_2.transact(put(id, "branch2")).await.unwrap();
     }
-    let mut target_b = branch_2.logs.opener(2).reader_state(DATABASE).await.unwrap();
+    let mut target_b = branch_2.logs.opener(2).opened_reader(DATABASE, super::seat::ReadHead::Latest).await.unwrap();
     writer_2.withdraw().await.unwrap();
     let won_2 = target_b.db_log.log().open_writer(DATABASE.into()).await.unwrap();
 

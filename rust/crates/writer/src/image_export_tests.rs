@@ -111,7 +111,8 @@ async fn an_export_at_a_cut_is_what_a_reader_at_that_cut_sees() {
     let mut scan = log.read(DATABASE.into(), Lsn(records[0].position), at.position).unwrap();
     for record in &records {
         let (lsn, frame) = scan.next().await.unwrap().unwrap();
-        assert_eq!((lsn.0, frame.body.as_ref()), (record.position, record.batch.as_slice()));
+        let stored = rtdb_frame_evidence::stored_frame::StoredFrame::decode(&frame.body).unwrap();
+        assert_eq!((lsn.0, stored.payload.as_ref()), (record.position, record.batch.as_slice()));
     }
 }
 

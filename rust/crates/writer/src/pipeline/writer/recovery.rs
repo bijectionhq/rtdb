@@ -763,10 +763,11 @@ mod tests {
         let region = Region::new();
         let mut db = cell.logs.regional_writer(DATABASE, 1, &region, None).await.unwrap();
 
-        // First transaction commits at `seed_lsn`, leaving unfolded pending witness W0 (through = seed_lsn).
+        // First transaction commits at `seed_lsn`, then a fresh witness sample leaves unfolded pending witness W0 (through = seed_lsn).
         let seed = db.apply_transaction(&put(1, 1, "seed")).await.unwrap();
         let seed_lsn = db.seat.phase.serving().unwrap().acknowledged;
         let seed_pos = seed.basis.position();
+        db.db_log.seat().unwrap().witnessed.observe(seed_lsn, rtdb_domain::time::TimeWindow::from_bound(20, 0).unwrap());
         assert!(db.db_log.seat().unwrap().witnessed.pending_lower().is_some());
 
         // Second transaction carries W0 onto `seed_lsn + 1`, commits on keepers, but the region withholds the outcome.
@@ -878,6 +879,7 @@ mod tests {
         let seed = db.apply_transaction(&put(1, 1, "seed")).await.unwrap();
         let seed_lsn = db.seat.phase.serving().unwrap().acknowledged;
         let seed_pos = seed.basis.position();
+        db.db_log.seat().unwrap().witnessed.observe(seed_lsn, rtdb_domain::time::TimeWindow::from_bound(20, 0).unwrap());
         assert!(db.db_log.seat().unwrap().witnessed.pending_lower().is_some());
 
         let epoch = db.authority().unwrap();

@@ -460,7 +460,9 @@ impl Cell {
 
     /// Lets the keepers' time pass every write `writer` has decided, so an erase it decides next has its stamp.
     pub fn pass_writes_of(&self, writer: &WriterCore) {
-        self.reach(writer.head().cut().system_time.0.saturating_add(1));
+        let head = writer.head();
+        let latest = head.cut().system_time.0.max(head.meta.census_fold().moment_time().0);
+        self.reach(latest.saturating_add(1));
     }
 
     /// Commits `request`, which erases, as a client does. An erase is stamped at what the keepers have witnessed, so one

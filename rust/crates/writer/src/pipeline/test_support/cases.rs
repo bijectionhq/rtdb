@@ -253,7 +253,8 @@ macro_rules! typed_submission_fixture {
 
         /// A submission of `ops` under `guards`, with the cell clock moved just after the writer's head.
         fn submission(cell: &Cell, writer: &WriterCore, retry: u8, guards: Vec<Guard>, ops: Vec<adapter::Mutation>) -> adapter::Submit {
-            let next = writer.head().cut().system_time.0.max(0) + 1;
+            let head = writer.head();
+            let next = head.cut().system_time.0.max(head.meta.census_fold().moment_time().0).max(0) + 1;
             cell.reach(next);
             submission_with_current_clocks(writer, retry, guards, ops)
         }

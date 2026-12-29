@@ -168,6 +168,7 @@ async fn a_suspended_writer_finds_erasure_past_its_fence_and_names_the_first_rec
     assert_eq!(refused.code.name, SUSPENDED, "a native erase is a write; only an erase-only typed submit is the erasure kind");
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
     let database_id = rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(writer.database_id())).bytes();
+    cell.pass_writes_of(&writer);
     let erased = writer.writes().adapter_submit(epoch, [4; 32], rtdb_submit::submit::Submit {
         blinding: None,
         database_id,
