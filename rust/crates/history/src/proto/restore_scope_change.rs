@@ -5,7 +5,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Default))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct RestoredCutSeal {
     pub frame_digest: Option<Vec<u8>>,
@@ -25,13 +24,13 @@ pub(crate) enum Proof {
 
 /// Only consecutive occurrences of the same message arm of a oneof merge.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match prior {
-    Some(Proof::Exact(seal)) => out == Some(seal),
-    _ => out is None,
+    Some(Proof::Exact(seal)) => out == seal,
+    _ => (out.frame_digest is None) && (out.sealed is None) && (out.frame is None),
 }))]
-pub(super) fn prior_seal(prior: Option<Proof>) -> Option<RestoredCutSeal> {
+pub(super) fn prior_seal(prior: Option<Proof>) -> RestoredCutSeal {
     match prior {
-        Some(Proof::Exact(seal)) => Some(seal),
-        _ => None,
+        Some(Proof::Exact(seal)) => seal,
+        _ => RestoredCutSeal { frame_digest: None, sealed: None, frame: None },
     }
 }
 

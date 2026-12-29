@@ -317,8 +317,59 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/proto/restore_scope_change.rs",
-          "find": "Some(Proof::Exact(seal)) => Some(seal),",
-          "replace": "Some(Proof::Exact(_)) => None,"
+          "find": "Some(Proof::Exact(seal)) => seal,",
+          "replace": "Some(Proof::Exact(_)) => RestoredCutSeal { frame_digest: None, sealed: None, frame: None },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "function": "prior_seal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_fresh_seal_invents_frame_digest": {
+      "defect": "Treats an absent frame_digest field as present with empty bytes in a fresh exact seal.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "find": "_ => RestoredCutSeal { frame_digest: None, sealed: None, frame: None },",
+          "replace": "_ => RestoredCutSeal { frame_digest: Some(Vec::new()), sealed: None, frame: None },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "function": "prior_seal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_fresh_seal_invents_sealed": {
+      "defect": "Treats an absent sealed field as present with empty bytes in a fresh exact seal.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "find": "_ => RestoredCutSeal { frame_digest: None, sealed: None, frame: None },",
+          "replace": "_ => RestoredCutSeal { frame_digest: None, sealed: Some(Vec::new()), frame: None },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "function": "prior_seal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_fresh_seal_invents_frame": {
+      "defect": "Treats an absent frame field as present with empty bytes in a fresh exact seal.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "find": "_ => RestoredCutSeal { frame_digest: None, sealed: None, frame: None },",
+          "replace": "_ => RestoredCutSeal { frame_digest: None, sealed: None, frame: Some(Vec::new()) },"
         }
       ],
       "expect": [

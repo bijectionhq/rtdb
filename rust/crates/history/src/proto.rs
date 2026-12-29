@@ -188,7 +188,7 @@ impl RestoreScopeChange {
             Evidence::DeclaredLoss => { empty_message(bytes)?; Proof::DeclaredLoss(RestoreLoss {}) }
             Evidence::ForkBirth => Proof::ForkBirth(bytes.to_vec()),
             Evidence::Exact => {
-                let mut seal = prior_seal(self.proof.take()).unwrap_or_default();
+                let mut seal = prior_seal(self.proof.take());
                 seal.merge(bytes)?;
                 Proof::Exact(seal)
             }
@@ -241,6 +241,22 @@ impl RestoredCutSeal {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fresh_exact_seal_distinguishes_absent_fields_from_empty_bytes() {
+        let empty = [74, 0];
+        let present = [74, 6, 10, 0, 18, 0, 26, 0];
+        let mut scope = RestoreScopeChange::decode(&empty).unwrap();
+        assert_eq!(scope.encode_to_vec(), empty);
+        for other in [[66, 0], [82, 0], [90, 0]] {
+            scope.merge(&present).unwrap();
+            scope.merge(&empty).unwrap();
+            assert_eq!(scope.encode_to_vec(), present);
+            scope.merge(&other).unwrap();
+            scope.merge(&empty).unwrap();
+            assert_eq!(scope.encode_to_vec(), empty);
+        }
+    }
 
     #[test]
     fn exact_fragments_merge_until_another_proof_arm_replaces_them() {
