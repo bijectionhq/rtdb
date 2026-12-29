@@ -93,29 +93,6 @@ impl core::fmt::Debug for MetadataVersion {
         }
     }
 }
-impl<'a> flatbuffers::Follow<'a> for MetadataVersion {
-    type Inner = Self;
-    /// # Safety
-    /// The encoded scalar must fit in `buf` at `loc`.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        Self(i16::from_le_bytes(buf[loc..loc + 2].try_into().unwrap()))
-    }
-}
-
-impl flatbuffers::Push for MetadataVersion {
-    type Output = MetadataVersion;
-    /// # Safety
-    /// The builder must provide at least `Self::size()` bytes aligned to `Self::alignment()`.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
-        let bytes = self.0.to_le_bytes();
-        dst[..bytes.len()].copy_from_slice(&bytes);
-    }
-}
-
 impl flatbuffers::EndianScalar for MetadataVersion {
     type Scalar = i16;
     #[inline]
@@ -316,29 +293,6 @@ impl core::fmt::Debug for UnionMode {
         }
     }
 }
-impl<'a> flatbuffers::Follow<'a> for UnionMode {
-    type Inner = Self;
-    /// # Safety
-    /// The encoded scalar must fit in `buf` at `loc`.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        Self(i16::from_le_bytes(buf[loc..loc + 2].try_into().unwrap()))
-    }
-}
-
-impl flatbuffers::Push for UnionMode {
-    type Output = UnionMode;
-    /// # Safety
-    /// The builder must provide at least `Self::size()` bytes aligned to `Self::alignment()`.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
-        let bytes = self.0.to_le_bytes();
-        dst[..bytes.len()].copy_from_slice(&bytes);
-    }
-}
-
 impl flatbuffers::EndianScalar for UnionMode {
     type Scalar = i16;
     #[inline]
@@ -414,29 +368,6 @@ impl core::fmt::Debug for Precision {
         }
     }
 }
-impl<'a> flatbuffers::Follow<'a> for Precision {
-    type Inner = Self;
-    /// # Safety
-    /// The encoded scalar must fit in `buf` at `loc`.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        Self(i16::from_le_bytes(buf[loc..loc + 2].try_into().unwrap()))
-    }
-}
-
-impl flatbuffers::Push for Precision {
-    type Output = Precision;
-    /// # Safety
-    /// The builder must provide at least `Self::size()` bytes aligned to `Self::alignment()`.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
-        let bytes = self.0.to_le_bytes();
-        dst[..bytes.len()].copy_from_slice(&bytes);
-    }
-}
-
 impl flatbuffers::EndianScalar for Precision {
     type Scalar = i16;
     #[inline]
@@ -509,29 +440,6 @@ impl core::fmt::Debug for DateUnit {
         }
     }
 }
-impl<'a> flatbuffers::Follow<'a> for DateUnit {
-    type Inner = Self;
-    /// # Safety
-    /// The encoded scalar must fit in `buf` at `loc`.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        Self(i16::from_le_bytes(buf[loc..loc + 2].try_into().unwrap()))
-    }
-}
-
-impl flatbuffers::Push for DateUnit {
-    type Output = DateUnit;
-    /// # Safety
-    /// The builder must provide at least `Self::size()` bytes aligned to `Self::alignment()`.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
-        let bytes = self.0.to_le_bytes();
-        dst[..bytes.len()].copy_from_slice(&bytes);
-    }
-}
-
 impl flatbuffers::EndianScalar for DateUnit {
     type Scalar = i16;
     #[inline]
@@ -618,29 +526,6 @@ impl core::fmt::Debug for TimeUnit {
         }
     }
 }
-impl<'a> flatbuffers::Follow<'a> for TimeUnit {
-    type Inner = Self;
-    /// # Safety
-    /// The encoded scalar must fit in `buf` at `loc`.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        Self(i16::from_le_bytes(buf[loc..loc + 2].try_into().unwrap()))
-    }
-}
-
-impl flatbuffers::Push for TimeUnit {
-    type Output = TimeUnit;
-    /// # Safety
-    /// The builder must provide at least `Self::size()` bytes aligned to `Self::alignment()`.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
-        let bytes = self.0.to_le_bytes();
-        dst[..bytes.len()].copy_from_slice(&bytes);
-    }
-}
-
 impl flatbuffers::EndianScalar for TimeUnit {
     type Scalar = i16;
     #[inline]
@@ -720,29 +605,6 @@ impl core::fmt::Debug for IntervalUnit {
         }
     }
 }
-impl<'a> flatbuffers::Follow<'a> for IntervalUnit {
-    type Inner = Self;
-    /// # Safety
-    /// The encoded scalar must fit in `buf` at `loc`.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        Self(i16::from_le_bytes(buf[loc..loc + 2].try_into().unwrap()))
-    }
-}
-
-impl flatbuffers::Push for IntervalUnit {
-    type Output = IntervalUnit;
-    /// # Safety
-    /// The builder must provide at least `Self::size()` bytes aligned to `Self::alignment()`.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
-        let bytes = self.0.to_le_bytes();
-        dst[..bytes.len()].copy_from_slice(&bytes);
-    }
-}
-
 impl flatbuffers::EndianScalar for IntervalUnit {
     type Scalar = i16;
     #[inline]
@@ -924,29 +786,6 @@ impl core::fmt::Debug for Type {
         }
     }
 }
-impl<'a> flatbuffers::Follow<'a> for Type {
-    type Inner = Self;
-    /// # Safety
-    /// The encoded scalar must fit in `buf` at `loc`.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        Self(u8::from_le_bytes(buf[loc..loc + 1].try_into().unwrap()))
-    }
-}
-
-impl flatbuffers::Push for Type {
-    type Output = Type;
-    /// # Safety
-    /// The builder must provide at least `Self::size()` bytes aligned to `Self::alignment()`.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
-        let bytes = self.0.to_le_bytes();
-        dst[..bytes.len()].copy_from_slice(&bytes);
-    }
-}
-
 impl flatbuffers::EndianScalar for Type {
     type Scalar = u8;
     #[inline]
@@ -1024,29 +863,6 @@ impl core::fmt::Debug for DictionaryKind {
         }
     }
 }
-impl<'a> flatbuffers::Follow<'a> for DictionaryKind {
-    type Inner = Self;
-    /// # Safety
-    /// The encoded scalar must fit in `buf` at `loc`.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        Self(i16::from_le_bytes(buf[loc..loc + 2].try_into().unwrap()))
-    }
-}
-
-impl flatbuffers::Push for DictionaryKind {
-    type Output = DictionaryKind;
-    /// # Safety
-    /// The builder must provide at least `Self::size()` bytes aligned to `Self::alignment()`.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
-        let bytes = self.0.to_le_bytes();
-        dst[..bytes.len()].copy_from_slice(&bytes);
-    }
-}
-
 impl flatbuffers::EndianScalar for DictionaryKind {
     type Scalar = i16;
     #[inline]
@@ -1121,29 +937,6 @@ impl core::fmt::Debug for Endianness {
         }
     }
 }
-impl<'a> flatbuffers::Follow<'a> for Endianness {
-    type Inner = Self;
-    /// # Safety
-    /// The encoded scalar must fit in `buf` at `loc`.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        Self(i16::from_le_bytes(buf[loc..loc + 2].try_into().unwrap()))
-    }
-}
-
-impl flatbuffers::Push for Endianness {
-    type Output = Endianness;
-    /// # Safety
-    /// The builder must provide at least `Self::size()` bytes aligned to `Self::alignment()`.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
-        let bytes = self.0.to_le_bytes();
-        dst[..bytes.len()].copy_from_slice(&bytes);
-    }
-}
-
 impl flatbuffers::EndianScalar for Endianness {
     type Scalar = i16;
     #[inline]
@@ -1932,7 +1725,7 @@ impl<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> UnionBuilder<'a, 'b, A> {
     #[inline]
     pub fn add_mode(&mut self, mode: UnionMode) {
         self.fbb_
-            .push_slot::<UnionMode>(Union::VT_MODE, mode, UnionMode::Sparse);
+            .push_slot::<i16>(Union::VT_MODE, mode.0, UnionMode::Sparse.0);
     }
     #[inline]
     pub fn add_typeIds(&mut self, typeIds: flatbuffers::WIPOffset<flatbuffers::Vector<'b, i32>>) {
@@ -2135,7 +1928,7 @@ impl<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> FloatingPointBuilder<'a, 'b, A>
     #[inline]
     pub fn add_precision(&mut self, precision: Precision) {
         self.fbb_
-            .push_slot::<Precision>(FloatingPoint::VT_PRECISION, precision, Precision::HALF);
+            .push_slot::<i16>(FloatingPoint::VT_PRECISION, precision.0, Precision::HALF.0);
     }
     #[inline]
     pub fn new(
@@ -2975,7 +2768,7 @@ impl<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> DateBuilder<'a, 'b, A> {
     #[inline]
     pub fn add_unit(&mut self, unit: DateUnit) {
         self.fbb_
-            .push_slot::<DateUnit>(Date::VT_UNIT, unit, DateUnit::MILLISECOND);
+            .push_slot::<i16>(Date::VT_UNIT, unit.0, DateUnit::MILLISECOND.0);
     }
     #[inline]
     pub fn new(_fbb: &'b mut flatbuffers::FlatBufferBuilder<'a, A>) -> DateBuilder<'a, 'b, A> {
@@ -3083,7 +2876,7 @@ impl<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> TimeBuilder<'a, 'b, A> {
     #[inline]
     pub fn add_unit(&mut self, unit: TimeUnit) {
         self.fbb_
-            .push_slot::<TimeUnit>(Time::VT_UNIT, unit, TimeUnit::MILLISECOND);
+            .push_slot::<i16>(Time::VT_UNIT, unit.0, TimeUnit::MILLISECOND.0);
     }
     #[inline]
     pub fn add_bitWidth(&mut self, bitWidth: i32) {
@@ -3307,7 +3100,7 @@ impl<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> TimestampBuilder<'a, 'b, A> {
     #[inline]
     pub fn add_unit(&mut self, unit: TimeUnit) {
         self.fbb_
-            .push_slot::<TimeUnit>(Timestamp::VT_UNIT, unit, TimeUnit::SECOND);
+            .push_slot::<i16>(Timestamp::VT_UNIT, unit.0, TimeUnit::SECOND.0);
     }
     #[inline]
     pub fn add_timezone(&mut self, timezone: flatbuffers::WIPOffset<&'b str>) {
@@ -3397,7 +3190,7 @@ impl<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> IntervalBuilder<'a, 'b, A> {
     #[inline]
     pub fn add_unit(&mut self, unit: IntervalUnit) {
         self.fbb_
-            .push_slot::<IntervalUnit>(Interval::VT_UNIT, unit, IntervalUnit::YEAR_MONTH);
+            .push_slot::<i16>(Interval::VT_UNIT, unit.0, IntervalUnit::YEAR_MONTH.0);
     }
     #[inline]
     pub fn new(_fbb: &'b mut flatbuffers::FlatBufferBuilder<'a, A>) -> IntervalBuilder<'a, 'b, A> {
@@ -3481,7 +3274,7 @@ impl<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> DurationBuilder<'a, 'b, A> {
     #[inline]
     pub fn add_unit(&mut self, unit: TimeUnit) {
         self.fbb_
-            .push_slot::<TimeUnit>(Duration::VT_UNIT, unit, TimeUnit::MILLISECOND);
+            .push_slot::<i16>(Duration::VT_UNIT, unit.0, TimeUnit::MILLISECOND.0);
     }
     #[inline]
     pub fn new(_fbb: &'b mut flatbuffers::FlatBufferBuilder<'a, A>) -> DurationBuilder<'a, 'b, A> {
@@ -3775,10 +3568,10 @@ impl<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> DictionaryEncodingBuilder<'a, '
     }
     #[inline]
     pub fn add_dictionaryKind(&mut self, dictionaryKind: DictionaryKind) {
-        self.fbb_.push_slot::<DictionaryKind>(
+        self.fbb_.push_slot::<i16>(
             DictionaryEncoding::VT_DICTIONARYKIND,
-            dictionaryKind,
-            DictionaryKind::DenseArray,
+            dictionaryKind.0,
+            DictionaryKind::DenseArray.0,
         );
     }
     #[inline]
@@ -4006,13 +3799,13 @@ impl flatbuffers::Verifiable for Field<'_> {
         v.visit_table(pos)?
             .visit_field::<flatbuffers::ForwardsUOffset<&str>>("name", Self::VT_NAME, false)?
             .visit_field::<bool>("nullable", Self::VT_NULLABLE, false)?
-            .visit_union::<Type, _>(
+            .visit_union::<u8, _>(
                 "type_type",
                 Self::VT_TYPE_TYPE,
                 "type_",
                 Self::VT_TYPE_,
                 false,
-                |key, v, pos| match key {
+                |key, v, pos| match Type(key) {
                     Type::Null => v.verify_union_variant::<flatbuffers::ForwardsUOffset<Null>>(
                         "Type::Null",
                         pos,
@@ -4202,7 +3995,7 @@ impl<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> FieldBuilder<'a, 'b, A> {
     #[inline]
     pub fn add_type_type(&mut self, type_type: Type) {
         self.fbb_
-            .push_slot::<Type>(Field::VT_TYPE_TYPE, type_type, Type::NONE);
+            .push_slot::<u8>(Field::VT_TYPE_TYPE, type_type.0, Type::NONE.0);
     }
     #[inline]
     pub fn add_type_(&mut self, type_: flatbuffers::WIPOffset<flatbuffers::UnionWIPOffset>) {
@@ -4696,7 +4489,7 @@ impl<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> SchemaBuilder<'a, 'b, A> {
     #[inline]
     pub fn add_endianness(&mut self, endianness: Endianness) {
         self.fbb_
-            .push_slot::<Endianness>(Schema::VT_ENDIANNESS, endianness, Endianness::Little);
+            .push_slot::<i16>(Schema::VT_ENDIANNESS, endianness.0, Endianness::Little.0);
     }
     #[inline]
     pub fn add_fields(

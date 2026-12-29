@@ -75,29 +75,6 @@ impl core::fmt::Debug for SparseMatrixCompressedAxis {
         }
     }
 }
-impl<'a> flatbuffers::Follow<'a> for SparseMatrixCompressedAxis {
-    type Inner = Self;
-    /// # Safety
-    /// The encoded scalar must fit in `buf` at `loc`.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        Self(i16::from_le_bytes(buf[loc..loc + 2].try_into().unwrap()))
-    }
-}
-
-impl flatbuffers::Push for SparseMatrixCompressedAxis {
-    type Output = SparseMatrixCompressedAxis;
-    /// # Safety
-    /// The builder must provide at least `Self::size()` bytes aligned to `Self::alignment()`.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
-        let bytes = self.0.to_le_bytes();
-        dst[..bytes.len()].copy_from_slice(&bytes);
-    }
-}
-
 impl flatbuffers::EndianScalar for SparseMatrixCompressedAxis {
     type Scalar = i16;
     #[inline]
@@ -184,29 +161,6 @@ impl core::fmt::Debug for SparseTensorIndex {
         }
     }
 }
-impl<'a> flatbuffers::Follow<'a> for SparseTensorIndex {
-    type Inner = Self;
-    /// # Safety
-    /// The encoded scalar must fit in `buf` at `loc`.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        Self(u8::from_le_bytes(buf[loc..loc + 1].try_into().unwrap()))
-    }
-}
-
-impl flatbuffers::Push for SparseTensorIndex {
-    type Output = SparseTensorIndex;
-    /// # Safety
-    /// The builder must provide at least `Self::size()` bytes aligned to `Self::alignment()`.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
-        let bytes = self.0.to_le_bytes();
-        dst[..bytes.len()].copy_from_slice(&bytes);
-    }
-}
-
 impl flatbuffers::EndianScalar for SparseTensorIndex {
     type Scalar = u8;
     #[inline]
@@ -633,10 +587,10 @@ pub struct SparseMatrixIndexCSXBuilder<'a: 'b, 'b, A: flatbuffers::Allocator + '
 impl<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> SparseMatrixIndexCSXBuilder<'a, 'b, A> {
     #[inline]
     pub fn add_compressedAxis(&mut self, compressedAxis: SparseMatrixCompressedAxis) {
-        self.fbb_.push_slot::<SparseMatrixCompressedAxis>(
+        self.fbb_.push_slot::<i16>(
             SparseMatrixIndexCSX::VT_COMPRESSEDAXIS,
-            compressedAxis,
-            SparseMatrixCompressedAxis::Row,
+            compressedAxis.0,
+            SparseMatrixCompressedAxis::Row.0,
         );
     }
     #[inline]
@@ -1183,13 +1137,13 @@ impl flatbuffers::Verifiable for SparseTensor<'_> {
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
         v.visit_table(pos)?
-            .visit_union::<Type, _>(
+            .visit_union::<u8, _>(
                 "type_type",
                 Self::VT_TYPE_TYPE,
                 "type_",
                 Self::VT_TYPE_,
                 true,
-                |key, v, pos| match key {
+                |key, v, pos| match Type(key) {
                     Type::Null => v.verify_union_variant::<flatbuffers::ForwardsUOffset<Null>>(
                         "Type::Null",
                         pos,
@@ -1322,13 +1276,13 @@ impl flatbuffers::Verifiable for SparseTensor<'_> {
                 flatbuffers::Vector<'_, flatbuffers::ForwardsUOffset<TensorDim>>,
             >>("shape", Self::VT_SHAPE, true)?
             .visit_field::<i64>("non_zero_length", Self::VT_NON_ZERO_LENGTH, false)?
-            .visit_union::<SparseTensorIndex, _>(
+            .visit_union::<u8, _>(
                 "sparseIndex_type",
                 Self::VT_SPARSEINDEX_TYPE,
                 "sparseIndex",
                 Self::VT_SPARSEINDEX,
                 true,
-                |key, v, pos| match key {
+                |key, v, pos| match SparseTensorIndex(key) {
                     SparseTensorIndex::SparseTensorIndexCOO => v
                         .verify_union_variant::<flatbuffers::ForwardsUOffset<SparseTensorIndexCOO>>(
                             "SparseTensorIndex::SparseTensorIndexCOO",
@@ -1393,7 +1347,7 @@ impl<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> SparseTensorBuilder<'a, 'b, A> 
     #[inline]
     pub fn add_type_type(&mut self, type_type: Type) {
         self.fbb_
-            .push_slot::<Type>(SparseTensor::VT_TYPE_TYPE, type_type, Type::NONE);
+            .push_slot::<u8>(SparseTensor::VT_TYPE_TYPE, type_type.0, Type::NONE.0);
     }
     #[inline]
     pub fn add_type_(&mut self, type_: flatbuffers::WIPOffset<flatbuffers::UnionWIPOffset>) {
@@ -1417,11 +1371,8 @@ impl<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> SparseTensorBuilder<'a, 'b, A> 
     }
     #[inline]
     pub fn add_sparseIndex_type(&mut self, sparseIndex_type: SparseTensorIndex) {
-        self.fbb_.push_slot::<SparseTensorIndex>(
-            SparseTensor::VT_SPARSEINDEX_TYPE,
-            sparseIndex_type,
-            SparseTensorIndex::NONE,
-        );
+        self.fbb_
+            .push_slot::<u8>(SparseTensor::VT_SPARSEINDEX_TYPE, sparseIndex_type.0, SparseTensorIndex::NONE.0);
     }
     #[inline]
     pub fn add_sparseIndex(

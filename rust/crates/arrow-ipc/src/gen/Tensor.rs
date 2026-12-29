@@ -270,13 +270,13 @@ impl flatbuffers::Verifiable for Tensor<'_> {
     ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
         use flatbuffers::Verifiable;
         v.visit_table(pos)?
-            .visit_union::<Type, _>(
+            .visit_union::<u8, _>(
                 "type_type",
                 Self::VT_TYPE_TYPE,
                 "type_",
                 Self::VT_TYPE_,
                 true,
-                |key, v, pos| match key {
+                |key, v, pos| match Type(key) {
                     Type::Null => v.verify_union_variant::<flatbuffers::ForwardsUOffset<Null>>(
                         "Type::Null",
                         pos,
@@ -450,7 +450,7 @@ impl<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> TensorBuilder<'a, 'b, A> {
     #[inline]
     pub fn add_type_type(&mut self, type_type: Type) {
         self.fbb_
-            .push_slot::<Type>(Tensor::VT_TYPE_TYPE, type_type, Type::NONE);
+            .push_slot::<u8>(Tensor::VT_TYPE_TYPE, type_type.0, Type::NONE.0);
     }
     #[inline]
     pub fn add_type_(&mut self, type_: flatbuffers::WIPOffset<flatbuffers::UnionWIPOffset>) {

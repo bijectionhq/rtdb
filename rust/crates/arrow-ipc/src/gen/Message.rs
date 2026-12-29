@@ -74,29 +74,6 @@ impl core::fmt::Debug for CompressionType {
         }
     }
 }
-impl<'a> flatbuffers::Follow<'a> for CompressionType {
-    type Inner = Self;
-    /// # Safety
-    /// The encoded scalar must fit in `buf` at `loc`.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        Self(i8::from_le_bytes(buf[loc..loc + 1].try_into().unwrap()))
-    }
-}
-
-impl flatbuffers::Push for CompressionType {
-    type Output = CompressionType;
-    /// # Safety
-    /// The builder must provide at least `Self::size()` bytes aligned to `Self::alignment()`.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
-        let bytes = self.0.to_le_bytes();
-        dst[..bytes.len()].copy_from_slice(&bytes);
-    }
-}
-
 impl flatbuffers::EndianScalar for CompressionType {
     type Scalar = i8;
     #[inline]
@@ -178,29 +155,6 @@ impl core::fmt::Debug for BodyCompressionMethod {
         }
     }
 }
-impl<'a> flatbuffers::Follow<'a> for BodyCompressionMethod {
-    type Inner = Self;
-    /// # Safety
-    /// The encoded scalar must fit in `buf` at `loc`.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        Self(i8::from_le_bytes(buf[loc..loc + 1].try_into().unwrap()))
-    }
-}
-
-impl flatbuffers::Push for BodyCompressionMethod {
-    type Output = BodyCompressionMethod;
-    /// # Safety
-    /// The builder must provide at least `Self::size()` bytes aligned to `Self::alignment()`.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
-        let bytes = self.0.to_le_bytes();
-        dst[..bytes.len()].copy_from_slice(&bytes);
-    }
-}
-
 impl flatbuffers::EndianScalar for BodyCompressionMethod {
     type Scalar = i8;
     #[inline]
@@ -303,29 +257,6 @@ impl core::fmt::Debug for MessageHeader {
         }
     }
 }
-impl<'a> flatbuffers::Follow<'a> for MessageHeader {
-    type Inner = Self;
-    /// # Safety
-    /// The encoded scalar must fit in `buf` at `loc`.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        Self(u8::from_le_bytes(buf[loc..loc + 1].try_into().unwrap()))
-    }
-}
-
-impl flatbuffers::Push for MessageHeader {
-    type Output = MessageHeader;
-    /// # Safety
-    /// The builder must provide at least `Self::size()` bytes aligned to `Self::alignment()`.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
-        let bytes = self.0.to_le_bytes();
-        dst[..bytes.len()].copy_from_slice(&bytes);
-    }
-}
-
 impl flatbuffers::EndianScalar for MessageHeader {
     type Scalar = u8;
     #[inline]
@@ -539,19 +470,13 @@ pub struct BodyCompressionBuilder<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> {
 impl<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> BodyCompressionBuilder<'a, 'b, A> {
     #[inline]
     pub fn add_codec(&mut self, codec: CompressionType) {
-        self.fbb_.push_slot::<CompressionType>(
-            BodyCompression::VT_CODEC,
-            codec,
-            CompressionType::LZ4_FRAME,
-        );
+        self.fbb_
+            .push_slot::<i8>(BodyCompression::VT_CODEC, codec.0, CompressionType::LZ4_FRAME.0);
     }
     #[inline]
     pub fn add_method(&mut self, method: BodyCompressionMethod) {
-        self.fbb_.push_slot::<BodyCompressionMethod>(
-            BodyCompression::VT_METHOD,
-            method,
-            BodyCompressionMethod::BUFFER,
-        );
+        self.fbb_
+            .push_slot::<i8>(BodyCompression::VT_METHOD, method.0, BodyCompressionMethod::BUFFER.0);
     }
     #[inline]
     pub fn new(
@@ -1092,13 +1017,13 @@ impl flatbuffers::Verifiable for Message<'_> {
         use flatbuffers::Verifiable;
         v.visit_table(pos)?
             .visit_field::<MetadataVersion>("version", Self::VT_VERSION, false)?
-            .visit_union::<MessageHeader, _>(
+            .visit_union::<u8, _>(
                 "header_type",
                 Self::VT_HEADER_TYPE,
                 "header",
                 Self::VT_HEADER,
                 false,
-                |key, v, pos| match key {
+                |key, v, pos| match MessageHeader(key) {
                     MessageHeader::Schema => v
                         .verify_union_variant::<flatbuffers::ForwardsUOffset<Schema>>(
                             "MessageHeader::Schema",
@@ -1170,15 +1095,12 @@ impl<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> MessageBuilder<'a, 'b, A> {
     #[inline]
     pub fn add_version(&mut self, version: MetadataVersion) {
         self.fbb_
-            .push_slot::<MetadataVersion>(Message::VT_VERSION, version, MetadataVersion::V1);
+            .push_slot::<i16>(Message::VT_VERSION, version.0, MetadataVersion::V1.0);
     }
     #[inline]
     pub fn add_header_type(&mut self, header_type: MessageHeader) {
-        self.fbb_.push_slot::<MessageHeader>(
-            Message::VT_HEADER_TYPE,
-            header_type,
-            MessageHeader::NONE,
-        );
+        self.fbb_
+            .push_slot::<u8>(Message::VT_HEADER_TYPE, header_type.0, MessageHeader::NONE.0);
     }
     #[inline]
     pub fn add_header(&mut self, header: flatbuffers::WIPOffset<flatbuffers::UnionWIPOffset>) {

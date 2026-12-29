@@ -284,7 +284,7 @@ impl<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> FooterBuilder<'a, 'b, A> {
     #[inline]
     pub fn add_version(&mut self, version: MetadataVersion) {
         self.fbb_
-            .push_slot::<MetadataVersion>(Footer::VT_VERSION, version, MetadataVersion::V1);
+            .push_slot::<i16>(Footer::VT_VERSION, version.0, MetadataVersion::V1.0);
     }
     #[inline]
     pub fn add_schema(&mut self, schema: flatbuffers::WIPOffset<Schema<'b>>) {

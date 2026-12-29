@@ -97,6 +97,35 @@ fn scalar_slots_preserve_signed_values_and_unknown_enum_codes() {
 }
 
 #[test]
+fn message_enum_slots_preserve_wire_bytes_and_require_a_paired_header() {
+    let mut builder = flatbuffers::FlatBufferBuilder::new();
+    let header = crate::Schema::create(&mut builder, &Default::default());
+    let args = crate::MessageArgs {
+        version: crate::MetadataVersion(0x1234),
+        header_type: crate::MessageHeader(0xfe),
+        header: Some(header.as_union_value()),
+        ..Default::default()
+    };
+    let message = crate::Message::create(&mut builder, &args);
+    builder.finish(message, None);
+    let bytes = builder.finished_data();
+    let decoded = crate::root_as_message(bytes).unwrap();
+    let table = decoded.table();
+    let slot = |field| table.loc() + usize::from(table.vtable().get(field));
+    let version = slot(crate::Message::VT_VERSION);
+    assert_eq!(&bytes[version..version + 2], &[0x34, 0x12]);
+    assert_eq!(bytes[slot(crate::Message::VT_HEADER_TYPE)], 0xfe);
+    assert_eq!(decoded.version(), args.version);
+    assert_eq!(decoded.header_type(), args.header_type);
+
+    let mut builder = flatbuffers::FlatBufferBuilder::new();
+    let args = crate::MessageArgs { header_type: crate::MessageHeader::Schema, ..Default::default() };
+    let message = crate::Message::create(&mut builder, &args);
+    builder.finish(message, None);
+    assert!(crate::root_as_message(builder.finished_data()).is_err());
+}
+
+#[test]
 fn scalar_slots_select_the_union_and_default_only_the_omitted_width() {
     let mut builder = flatbuffers::FlatBufferBuilder::new();
     let decimal = crate::Decimal::create(
