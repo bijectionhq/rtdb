@@ -57,6 +57,13 @@ mod tests {
     }
 
     #[test]
+    fn default_scope_hides_query_rows_and_refuses_decision_reads() {
+        let scope = ScopeFilter::default();
+        assert_eq!(StatementScope::Query(scope).admits_winner(), Ok(false));
+        assert_eq!(scope.for_decision().require_read(), Err(ProtectedRowUnreadable));
+    }
+
+    #[test]
     fn database_roles_apply_independently_of_the_row_contents() {
         let read = StatementScope::Query(ScopeFilter::Database);
         assert_eq!(read.admits_winner(), Ok(true));

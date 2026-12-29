@@ -14224,6 +14224,7 @@
         "rtdb_budget::traffic_lane::lanes::Lanes::reserve_and_rest": "rust/crates/budget/src/traffic_lane/lanes.rs",
         "rtdb_budget::traffic_lane::lanes::Lanes::take": "rust/crates/budget/src/traffic_lane/lanes.rs",
         "rtdb_budget::traffic_lane::lanes::Lanes::used": "rust/crates/budget/src/traffic_lane/lanes.rs",
+        "rtdb_budget::traffic_lane::lanes::TrafficLane::default": "rust/crates/budget/src/traffic_lane/lanes.rs",
         "rtdb_budget::traffic_lane::lanes::fold_byte": "rust/crates/budget/src/traffic_lane/lanes.rs",
         "rtdb_budget::traffic_lane::lanes::least": "rust/crates/budget/src/traffic_lane/lanes.rs",
         "rtdb_budget::traffic_lane::lanes::matches_label": "rust/crates/budget/src/traffic_lane/lanes.rs",
@@ -14428,6 +14429,13 @@
           "file": "rust/crates/budget/src/memory/overdraft.rs",
           "find": "!held && bytes <= usize::MAX - beyond",
           "replace": "!held"
+        },
+        "traffic_default_is_bulk": {
+          "function": "rtdb_budget::traffic_lane::lanes::TrafficLane::default",
+          "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+          "find": "fn default() -> Self { Self::Interactive }",
+          "replace": "fn default() -> Self { Self::Bulk }",
+          "defect": "The default lane charges requests to the bulk budget."
         },
         "an_uppercase_letter_stays_distinct": {
           "function": "rtdb_budget::traffic_lane::lanes::fold_byte",
@@ -38514,6 +38522,7 @@
         "rtdb_database::serving::observations::observations_step::page_is_free": "rust/crates/database/src/serving/observations/observations_step.rs",
         "rtdb_database::serving::observations::observations_step::shows_places": "rust/crates/database/src/serving/observations/observations_step.rs",
         "rtdb_database::serving::observations::observations_step::stamps": "rust/crates/database/src/serving/observations/observations_step.rs",
+        "rtdb_database::serving::role::ServingRole::default": "rust/crates/database/src/serving/role.rs",
         "rtdb_database::serving::role::ServingRole::is_stateless_analytical": "rust/crates/database/src/serving/role.rs",
         "rtdb_database::serving::serving_step::applied_router_scan_needed": "rust/crates/database/src/serving/serving_step.rs",
         "rtdb_database::serving::serving_step::change_floor": "rust/crates/database/src/serving/serving_step.rs",
@@ -38766,6 +38775,13 @@
           "file": "rust/crates/database/src/serving/serving_step.rs",
           "find": "    read_failed && report_enabled\n}",
           "replace": "    read_failed\n}"
+        },
+        "serving_default_is_analytical": {
+          "function": "rtdb_database::serving::role::ServingRole::default",
+          "file": "rust/crates/database/src/serving/role.rs",
+          "find": "fn default() -> Self { Self::ReadWrite }",
+          "replace": "fn default() -> Self { Self::StatelessAnalytical }",
+          "defect": "The default serving role refuses writes as a stateless reader."
         },
         "serving_role_analytical_inverted": {
           "function": "rtdb_database::serving::role::ServingRole::is_stateless_analytical",
@@ -40451,6 +40467,7 @@
         "rtdb_domain::relay::relay_step::deliverable_us": "rust/crates/domain/src/relay_step.rs",
         "rtdb_domain::region_answer::recoverable": "rust/crates/domain/src/region_answer.rs",
         "rtdb_domain::scope::authority::RowAccess::is_allowed": "rust/crates/domain/src/scope/authority.rs",
+        "rtdb_domain::scope::authority::ScopeFilter::default": "rust/crates/domain/src/scope/authority.rs",
         "rtdb_domain::scope::authority::ScopeFilter::for_decision": "rust/crates/domain/src/scope/authority.rs",
         "rtdb_domain::scope::authority::ScopeFilter::access": "rust/crates/domain/src/scope/authority.rs",
         "rtdb_domain::scope::authority::StatementScope::scope": "rust/crates/domain/src/scope/authority.rs",
@@ -42845,6 +42862,13 @@
           "find": "row_writes: RowWrites::Given }",
           "replace": "row_writes: RowWrites::Refused }",
           "defect": "Refuses a decision the writes that nothing took from it."
+        },
+        "scope_default_grants_read": {
+          "function": "rtdb_domain::scope::authority::ScopeFilter::default",
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "find": "fn default() -> Self { Self::Denied }",
+          "replace": "fn default() -> Self { Self::Database }",
+          "defect": "The default scope grants database reads without admission."
         },
         "a_denied_caller_reads_every_row": {
           "function": "rtdb_domain::scope::authority::ScopeFilter::access",

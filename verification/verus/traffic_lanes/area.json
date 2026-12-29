@@ -11,6 +11,7 @@
     "proof::budget::slot_admits": "rust/crates/storage-encoding/src/budget/limits.rs",
     "proof::budget::count_admits_one": "rust/crates/storage-encoding/src/budget/limits.rs",
     "proof::budget::count_admits": "rust/crates/storage-encoding/src/budget/limits.rs",
+    "proof::lanes::TrafficLane::default": "rust/crates/budget/src/traffic_lane/lanes.rs",
     "proof::lanes::fold_byte": "rust/crates/budget/src/traffic_lane/lanes.rs",
     "proof::lanes::matches_label": "rust/crates/budget/src/traffic_lane/lanes.rs",
     "proof::lanes::parse_label": "rust/crates/budget/src/traffic_lane/lanes.rs",
@@ -34,6 +35,11 @@
     "proof::laws::the_kept_place_is_for_the_others": "verification/verus/traffic_lanes/laws.rs"
   },
   "controls": {
+    "traffic_default_is_bulk": {
+      "defect": "The default lane charges requests to the bulk budget.",
+      "mutate": [{"file": "rust/crates/budget/src/traffic_lane/lanes.rs", "find": "fn default() -> Self { Self::Interactive }", "replace": "fn default() -> Self { Self::Bulk }"}],
+      "expect": [{"file": "rust/crates/budget/src/traffic_lane/lanes.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
     "fixed_charge_ignores_held": {
       "defect": "The admission check forgets the charge already held.",
       "mutate": [

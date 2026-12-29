@@ -22,11 +22,17 @@
     "proof::tenant_access::TenantAccess::audience": "rust/crates/history/src/attachment/tenant_access.rs",
     "proof::tenant_access::TenantAccess::stored": "rust/crates/history/src/attachment/tenant_access.rs",
     "proof::tenant_access::TenantAccess::restricted": "rust/crates/history/src/attachment/tenant_access.rs",
+    "proof::role::ServingRole::default": "rust/crates/database/src/serving/role.rs",
     "proof::role::ServingRole::is_stateless_analytical": "rust/crates/database/src/serving/role.rs",
     "proof::laws::an_attachment_keeps_the_audience_of_its_birth": "verification/verus/attachment_access/laws.rs",
     "proof::laws::a_hidden_attachment_admits_nobody": "verification/verus/attachment_access/laws.rs"
   },
   "controls": {
+    "serving_default_is_analytical": {
+      "defect": "The default serving role refuses writes as a stateless reader.",
+      "mutate": [{"file": "rust/crates/database/src/serving/role.rs", "find": "fn default() -> Self { Self::ReadWrite }", "replace": "fn default() -> Self { Self::StatelessAnalytical }"}],
+      "expect": [{"file": "rust/crates/database/src/serving/role.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
     "an_attachment_begins_open": {
       "defect": "an attachment is open to all until its access is known",
       "mutate": [

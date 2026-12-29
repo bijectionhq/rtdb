@@ -11,12 +11,18 @@ use vstd::prelude::*;
 
 /// Database read authority after admission. Table grants are checked before binding a request.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, Serialize, Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum ScopeFilter {
-    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), default)]
     Denied,
     Database,
+}
+
+#[allow(clippy::derivable_impls, reason = "Verus needs the postcondition that the default is Denied.")]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for ScopeFilter {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Denied))]
+    fn default() -> Self { Self::Denied }
 }
 
 /// Whether the answer of a decision may tell its caller about stored rows, which the Read right grants on every table.

@@ -1291,8 +1291,14 @@ mod analytical_role_tests {
     use super::*;
 
     #[test]
-    fn stateless_analytical_serving_role_refuses_writes() {
+    fn default_serving_role_is_read_write() {
         assert_eq!(ServingRole::default(), ServingRole::ReadWrite);
+        assert!(!ServingRole::default().is_stateless_analytical());
+    }
+
+    #[test]
+    fn stateless_analytical_serving_role_refuses_writes() {
+        assert!(ServingRole::StatelessAnalytical.is_stateless_analytical());
         let err = analytical_read_only_refusal();
         assert_eq!(err.code, rtdb_adapter_feeds::errors::FOLLOWER_SOURCE);
     }

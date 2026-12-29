@@ -87,6 +87,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn default_lane_spends_the_interactive_reserve() {
+        let gate = LaneConcurrencyGate::new(LaneConcurrencyLimits::new(1, 1, 0, 0));
+        let permit = gate.try_acquire(TrafficLane::default()).unwrap();
+        assert_eq!(gate.snapshot().active_interactive, 1);
+        drop(permit);
+        assert_eq!(gate.snapshot().active_total(), 0);
+    }
+
+    #[test]
     fn traffic_lane_parsing_is_case_insensitive_and_rejects_unknown_or_padded_labels() {
         assert_eq!(rtdb_domain::traffic_lane::HEADER, "x-rtdb-traffic-lane");
         assert_eq!(TrafficLane::parse("interactive"), Some(TrafficLane::Interactive));

@@ -17,16 +17,22 @@ use vstd::prelude::*;
 
 /// Latency isolation class for incoming requests and scan admission.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum TrafficLane {
     /// Low-latency point reads, mutations, and reactive watch steps.
-    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), default)]
     Interactive,
     /// Large range scans, columnar exports, and bulk replay transfers.
     Bulk,
     /// Maintenance, recovery, and asynchronous background refreshes.
     Background,
+}
+
+#[allow(clippy::derivable_impls, reason = "Verus needs the postcondition that the default is Interactive.")]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for TrafficLane {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Interactive))]
+    fn default() -> Self { Self::Interactive }
 }
 
 #[cfg(verus_keep_ghost)]
