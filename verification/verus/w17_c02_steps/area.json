@@ -53,6 +53,8 @@
     "proof::read_step::follows_no_further": "rust/crates/database/src/read/read_step.rs",
     "proof::client_step::ending": "rust/crates/session/src/txn/client_step.rs",
     "proof::client_step::tells_wait": "rust/crates/session/src/txn/client_step.rs",
+    "proof::client_step::retry_hint": "rust/crates/session/src/txn/client_step.rs",
+    "proof::laws::only_definite_cancellation_drops_the_hint": "verification/verus/w17_c02_steps/laws.rs",
     "proof::client_step::minted_window": "rust/crates/session/src/txn/client_step.rs",
     "proof::client_step::minted_horizon": "rust/crates/session/src/txn/client_step.rs",
     "proof::laws::events_have_one_order": "verification/verus/w17_c02_steps/laws.rs",
@@ -65,6 +67,16 @@
     "proof::section_step::entry_output": "rust/crates/maintenance/src/key_tables/section_step.rs"
   },
   "controls": {
+    "hide_uncertain_cancellation_hint": {
+      "defect": "Discard the previous wait on cancellation even when an earlier send can still apply.",
+      "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "if tells_wait(end) { hint } else { None }", "replace": "if tells_wait(end) && !matches!(end, Ending::CancelledInDoubt) { hint } else { None }"}],
+      "expect": [{"file": "rust/crates/session/src/txn/client_step.rs", "function": "retry_hint", "category": "postcondition not satisfied"}]
+    },
+    "forget_outstanding_send": {
+      "defect": "Classify cancellation as definite despite an outstanding send.",
+      "mutate": [{"file": "verification/verus/w17_c02_steps/laws.rs", "find": "let end = client_step::ending(in_doubt, lapsed);", "replace": "let end = client_step::ending(false, lapsed);"}],
+      "expect": [{"file": "verification/verus/w17_c02_steps/laws.rs", "function": "only_definite_cancellation_drops_the_hint", "category": "assertion failed"}]
+    },
     "geometry_edge_result_bytes": {
       "defect": "Reserves only half the bytes per distinct result edge.",
       "mutate": [

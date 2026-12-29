@@ -77,6 +77,12 @@
     "proof::session_state_step::database_change_gate": "rust/crates/session/src/session/state/session_state_step.rs",
     "proof::session_state_step::executes_as_autocommit": "rust/crates/session/src/session/state/session_state_step.rs",
     "proof::session_state_step::returning_gate": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::retained_bytes": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::floor_bytes": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::buffered_bytes": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::submitted_position": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::commit_before_switch": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::write_key": "rust/crates/session/src/session/state/session_state_step.rs",
     "proof::laws::sealer_precheck_fails_closed": "verification/verus/infra_engine_steps/laws.rs",
     "proof::laws::verify_read_outcome_fails_closed": "verification/verus/infra_engine_steps/laws.rs",
     "proof::laws::family_edges_limit_bounded": "verification/verus/infra_engine_steps/laws.rs",
@@ -85,6 +91,46 @@
     "proof::laws::commit_failed_states_partition": "verification/verus/infra_engine_steps/laws.rs"
   },
   "controls": {
+    "retry_without_confirmation_status": {
+      "defect": "Treat a confirmed write as an optimistic attempt when deciding whether to reopen.",
+      "mutate": [{"file": "verification/verus/infra_engine_steps/laws.rs", "find": "should_retry_linearizable(confirmed_first, apply_failed, work_cancelled, confirm_reopen)", "replace": "should_retry_linearizable(false, apply_failed, work_cancelled, confirm_reopen)"}],
+      "expect": [{"file": "verification/verus/infra_engine_steps/laws.rs", "function": "confirmed_stage_never_retries", "category": "assertion failed"}]
+    },
+    "forget_overtaken_commit": {
+      "defect": "Dispatch an overtaken failed transaction as an ordinary abort.",
+      "mutate": [{"file": "verification/verus/infra_engine_steps/laws.rs", "find": "let action = commit_action(phase, overtaken);", "replace": "let action = commit_action(phase, false);"}],
+      "expect": [{"file": "verification/verus/infra_engine_steps/laws.rs", "function": "commit_failed_states_partition", "category": "assertion failed"}]
+    },
+    "omit_retention_overhead": {
+      "defect": "Reserve only the payload, even when adding the retention overhead would overflow.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "payload.checked_add(128)", "replace": "Some(payload)"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "retained_bytes", "category": "postcondition not satisfied"}]
+    },
+    "omit_existing_floor_entries": {
+      "defect": "Reserve space for additional entries alone when growing a floor.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "let Some(entries) = held.checked_add(additional) else { return None };", "replace": "let entries = additional;"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "floor_bytes", "category": "postcondition not satisfied"}]
+    },
+    "omit_buffered_payload": {
+      "defect": "Charge the two operation slots without their retained payload.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "let Some(bytes) = payload.checked_add(slots) else { return None };", "replace": "let bytes = slots;"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "buffered_bytes", "category": "postcondition not satisfied"}]
+    },
+    "collapse_submitted_positions": {
+      "defect": "Record every accepted submission at the first log position.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "else { Some(id as u64) }", "replace": "else { Some(0) }"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "submitted_position", "category": "postcondition not satisfied"}]
+    },
+    "commit_on_repeated_enable": {
+      "defect": "Commit on an unchanged request to keep autocommit enabled.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "requested && !current", "replace": "requested"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "commit_before_switch", "category": "postcondition not satisfied"}]
+    },
+    "drop_inherited_write_key": {
+      "defect": "Clear the existing retry key when the new settings declare none.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "None => previous,", "replace": "None => None,"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "write_key", "category": "postcondition not satisfied"}]
+    },
     "page_read_ignores_opening_runtime": {
       "defect": "A page read uses the store clock even though the opening runtime supplied a bound executor.",
       "mutate": [

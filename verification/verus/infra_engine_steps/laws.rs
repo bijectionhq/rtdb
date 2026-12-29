@@ -67,7 +67,7 @@ proof fn closed_forks_requires_exact_count(
 }
 
 /// A confirmed-first (e.g. RETURNING) staged write never triggers an optimistic-to-linearizable retry.
-proof fn confirmed_stage_never_retries(
+fn confirmed_stage_never_retries(
     confirmed_first: bool,
     apply_failed: bool,
     work_cancelled: bool,
@@ -75,17 +75,18 @@ proof fn confirmed_stage_never_retries(
 )
     requires
         confirmed_first || work_cancelled,
-    ensures
-        !(!confirmed_first && apply_failed && !work_cancelled && confirm_reopen),
 {
+    let retry = should_retry_linearizable(confirmed_first, apply_failed, work_cancelled, confirm_reopen);
+    assert(!retry);
 }
 
 /// Commit dispatch partitions failed states into overtaken vs aborted without overlap.
-proof fn commit_failed_states_partition(phase: CommitPhase, overtaken: bool)
-    ensures
-        !((phase is Failed && overtaken) && (phase is Failed && !overtaken)),
-        !((phase is Failed) && (phase is Writing)),
+fn commit_failed_states_partition(phase: CommitPhase, overtaken: bool)
 {
+    let action = commit_action(phase, overtaken);
+    assert((action is FailOvertaken || action is FailAborted) <==> phase is Failed);
+    assert(phase is Failed ==> ((action is FailOvertaken) <==> overtaken));
+    assert(phase is Failed ==> !(action is CommitWrite));
 }
 
 }

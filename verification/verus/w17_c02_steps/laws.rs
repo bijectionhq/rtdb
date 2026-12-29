@@ -53,6 +53,12 @@ proof fn a_tree_too_large_is_never_charged_less(nodes: usize, leaves: usize, nod
 {
 }
 
+fn only_definite_cancellation_drops_the_hint(in_doubt: bool, lapsed: bool, hint: Option<u64>) {
+    let end = client_step::ending(in_doubt, lapsed);
+    let told = client_step::retry_hint(end, hint);
+    assert(told == if in_doubt || lapsed { hint } else { None });
+}
+
 /// A timeout of zero gives a minted key the window of a statement without a timeout, and no window passes the cap.
 proof fn a_timeout_of_zero_is_no_timeout(usual: u128, most: u128, timeout: u128)
     ensures
