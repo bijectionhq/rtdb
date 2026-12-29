@@ -43,6 +43,76 @@
     "proof::laws::every_remaining_head_is_at_or_after_the_minimum": "verification/verus/compaction_heap/laws.rs"
   },
   "controls": {
+    "prefer_earlier_system_time": {
+      "defect": "Select the older version of the same entity.",
+      "mutate": [{"file": "verification/verus/compaction_heap/laws.rs", "find": "let chosen = precedes((iid, later, (0, 0), 0, 0, 0), (iid, earlier, (u128::MAX, u64::MAX), 0, 0, 0));", "replace": "let chosen = precedes((iid, earlier, (0, 0), 0, 0, 0), (iid, later, (u128::MAX, u64::MAX), 0, 0, 0));"}],
+      "expect": [{"file": "verification/verus/compaction_heap/laws.rs", "function": "an_equal_iid_prefers_the_later_system_time", "category": "assertion failed"}]
+    },
+    "prefer_earlier_assertion": {
+      "defect": "Select the earlier assertion when commit times tie.",
+      "mutate": [{"file": "verification/verus/compaction_heap/laws.rs", "find": "let chosen = precedes((iid, time, later, 1, 1, 1), (iid, time, earlier, 0, 0, 0));", "replace": "let chosen = precedes((iid, time, earlier, 1, 1, 1), (iid, time, later, 0, 0, 0));"}],
+      "expect": [{"file": "verification/verus/compaction_heap/laws.rs", "function": "equal_commit_times_prefer_the_later_assertion", "category": "assertion failed"}]
+    },
+    "prefer_later_scan": {
+      "defect": "Break an assertion tie in favor of the later scan source.",
+      "mutate": [{"file": "verification/verus/compaction_heap/laws.rs", "find": "let chosen = precedes((iid, time, position, first, usize::MAX, usize::MAX), (iid, time, position, last, 0, 0));", "replace": "let chosen = precedes((iid, time, position, last, usize::MAX, usize::MAX), (iid, time, position, first, 0, 0));"}],
+      "expect": [{"file": "verification/verus/compaction_heap/laws.rs", "function": "equal_assertions_prefer_the_earlier_scan_source", "category": "assertion failed"}]
+    },
+    "swap_version_operands": {
+      "defect": "Compare versions in the opposite order from their stored keys.",
+      "mutate": [{"file": "verification/verus/compaction_heap/laws.rs", "find": "let chosen = precedes(left, right);", "replace": "let chosen = precedes(right, left);"}],
+      "expect": [{"file": "verification/verus/compaction_heap/laws.rs", "function": "two_versions_are_read_in_key_order", "category": "assertion failed"}]
+    },
+    "empty_pages_supply_heads": {
+      "defect": "Count empty pages as contributors to the initial heap.",
+      "mutate": [{"file": "verification/verus/compaction_heap/laws.rs", "find": "assert(initialized(heads@, pages@, count as int) && minimum(heads@, pages@));", "replace": "assert(heads@.len() == count && minimum(heads@, pages@));"}],
+      "expect": [{"file": "verification/verus/compaction_heap/laws.rs", "function": "every_nonempty_page_contributes_exactly_one_head", "category": "assertion failed"}]
+    },
+    "disallow_new_coordinate": {
+      "defect": "Require the newly exposed follower to have already been a head.",
+      "mutate": [{"file": "verification/verus/compaction_heap/laws.rs", "find": "ensures original.contains(remaining) || (", "replace": "ensures original.contains(remaining), original.contains(remaining) || ("}],
+      "expect": [{"file": "verification/verus/compaction_heap/laws.rs", "function": "remaining_coordinate_came_from_a_page", "category": "postcondition not satisfied"}]
+    },
+    "old_head_beats_minimum": {
+      "defect": "Rank every surviving old head at or before the original minimum.",
+      "mutate": [{"file": "verification/verus/compaction_heap/laws.rs", "find": "ensures no_later(rank(pages, original[0]), rank(pages, remaining)),", "replace": "ensures no_later(rank(pages, remaining), rank(pages, original[0])),"}],
+      "expect": [{"file": "verification/verus/compaction_heap/laws.rs", "function": "old_head_is_no_earlier", "category": "postcondition not satisfied"}]
+    },
+    "reverse_neighbors": {
+      "defect": "Order each adjacent pair backwards.",
+      "mutate": [{"file": "verification/verus/compaction_heap/laws.rs", "find": "ensures no_later(page[row], page[row + 1]),", "replace": "ensures no_later(page[row + 1], page[row]),"}],
+      "expect": [{"file": "verification/verus/compaction_heap/laws.rs", "function": "adjacent_rows_are_ordered", "category": "postcondition not satisfied"}]
+    },
+    "charge_stream_at_prefix_end": {
+      "defect": "Subtract a row for the first stream outside the counted prefix.",
+      "mutate": [{"file": "verification/verus/compaction_heap/laws.rs", "find": "ensures left(pages, next.update(stream, next[stream] + 1), n) == left(pages, next, n) - if stream < n { 1int } else { 0 },", "replace": "ensures left(pages, next.update(stream, next[stream] + 1), n) == left(pages, next, n) - if stream <= n { 1int } else { 0 },"}],
+      "expect": [{"file": "verification/verus/compaction_heap/laws.rs", "function": "one_row_fewer_is_left", "category": "postcondition not satisfied"}]
+    },
+    "drained_pages_still_have_rows": {
+      "defect": "Require a positive remaining count even for an exhausted prefix.",
+      "mutate": [{"file": "verification/verus/compaction_heap/laws.rs", "find": "ensures left(pages, next, n) >= 0,", "replace": "ensures left(pages, next, n) > 0,"}],
+      "expect": [{"file": "verification/verus/compaction_heap/laws.rs", "function": "rows_are_left", "category": "postcondition not satisfied"}]
+    },
+    "page_order_is_strict": {
+      "defect": "Forbid equal keys even when both offsets name the same row.",
+      "mutate": [{"file": "verification/verus/compaction_heap/laws.rs", "find": "ensures no_later(page[from], page[to]),", "replace": "ensures no_later(page[from], page[to]), page[from] != page[to],"}],
+      "expect": [{"file": "verification/verus/compaction_heap/laws.rs", "function": "a_page_falls", "category": "postcondition not satisfied"}]
+    },
+    "unread_row_beats_minimum": {
+      "defect": "Place every unread row at or before the heap minimum.",
+      "mutate": [{"file": "verification/verus/compaction_heap/laws.rs", "find": "ensures no_later(rank(pages, heads[0]), rank(pages, row)),", "replace": "ensures no_later(rank(pages, row), rank(pages, heads[0])),"}],
+      "expect": [{"file": "verification/verus/compaction_heap/laws.rs", "function": "the_least_head_is_the_least_row_left", "category": "postcondition not satisfied"}]
+    },
+    "freeze_selected_cursor": {
+      "defect": "Leave the selected page cursor unchanged after advancing the heap.",
+      "mutate": [{"file": "verification/verus/compaction_heap/laws.rs", "find": "heads_stand(after, pages, next.update(heads[0].0 as int, heads[0].1 + 1)),", "replace": "heads_stand(after, pages, next),"}],
+      "expect": [{"file": "verification/verus/compaction_heap/laws.rs", "function": "the_heads_move_on", "category": "postcondition not satisfied"}]
+    },
+    "advance_without_emitting": {
+      "defect": "Advance the selected cursor without appending its row to the run.",
+      "mutate": [{"file": "verification/verus/compaction_heap/laws.rs", "find": "ensures taken_before(run.push(heads[0]), pages, next.update(heads[0].0 as int, heads[0].1 + 1)),", "replace": "ensures taken_before(run, pages, next.update(heads[0].0 as int, heads[0].1 + 1)),"}],
+      "expect": [{"file": "verification/verus/compaction_heap/laws.rs", "function": "the_run_takes_the_least_row", "category": "postcondition not satisfied"}]
+    },
     "reverse_entity_order": {
       "defect": "Merge larger entity ids before smaller ones.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/time/row_rank.rs", "find": "return left.0 < right.0;", "replace": "return left.0 > right.0;"}],

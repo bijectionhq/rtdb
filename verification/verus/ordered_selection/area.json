@@ -155,6 +155,126 @@
     "proof::laws::a_page_without_an_end_depends_on_its_whole_ranges": "verification/verus/ordered_selection/laws.rs"
   },
   "controls": {
+    "range_order_is_symmetric": {
+      "defect": "Give distinct ranges the same precedence in both directions.",
+      "mutate": [{"file": "verification/verus/ordered_selection/laws.rs", "find": "ensures rank_before(reverse, rank(a), rank(b)) != rank_before(reverse, rank(b), rank(a)),", "replace": "ensures rank_before(reverse, rank(a), rank(b)) == rank_before(reverse, rank(b), rank(a)),"}],
+      "expect": [{"file": "verification/verus/ordered_selection/laws.rs", "function": "distinct_ranges_are_strictly_ordered", "category": "postcondition not satisfied"}]
+    },
+    "arrival_fixes_heap_layout": {
+      "defect": "Require two heaps of the same heads to agree even on sibling placement.",
+      "mutate": [{"file": "verification/verus/ordered_selection/laws.rs", "find": "ensures rank(a[0]) == rank(b[0]),", "replace": "ensures rank(a[0]) == rank(b[0]), a == b,"}],
+      "expect": [{"file": "verification/verus/ordered_selection/laws.rs", "function": "arrival_order_changes_no_selection", "category": "postcondition not satisfied"}]
+    },
+    "canonical_run_has_no_repeats": {
+      "defect": "Forbid repeated ranks in a sorted multiset.",
+      "mutate": [{"file": "verification/verus/ordered_selection/laws.rs", "find": "ensures a == b,", "replace": "ensures a == b, a.no_duplicates(),"}],
+      "expect": [{"file": "verification/verus/ordered_selection/laws.rs", "function": "one_input_has_one_order", "category": "postcondition not satisfied"}]
+    },
+    "second_emission_precedes_first": {
+      "defect": "Require the second emitted head to come no later than the first.",
+      "mutate": [{"file": "verification/verus/ordered_selection/laws.rs", "find": "assert(no_later(reverse, first, second));", "replace": "assert(no_later(reverse, second, first));"}],
+      "expect": [{"file": "verification/verus/ordered_selection/laws.rs", "function": "consecutive_emissions_are_ordered", "category": "assertion failed"}]
+    },
+    "resume_drops_right_run": {
+      "defect": "Discard qualifying slices in the right half of a concatenation.",
+      "mutate": [{"file": "verification/verus/ordered_selection/laws.rs", "find": "ensures slices_after(reverse, a + b, cursor) == slices_after(reverse, a, cursor) + slices_after(reverse, b, cursor),", "replace": "ensures slices_after(reverse, a + b, cursor) == slices_after(reverse, a, cursor) + slices_after(reverse, b, cursor), slices_after(reverse, a + b, cursor) == slices_after(reverse, a, cursor),"}],
+      "expect": [{"file": "verification/verus/ordered_selection/laws.rs", "function": "slices_after_joins", "category": "postcondition not satisfied"}]
+    },
+    "resume_keeps_filtered_slices": {
+      "defect": "Keep every slice even when the cursor excludes them all.",
+      "mutate": [{"file": "verification/verus/ordered_selection/laws.rs", "find": "ensures slices_after(reverse, slices, cursor).len() == 0,", "replace": "ensures slices_after(reverse, slices, cursor).len() == 0, slices_after(reverse, slices, cursor).len() == slices.len(),"}],
+      "expect": [{"file": "verification/verus/ordered_selection/laws.rs", "function": "undelivered_slices_vanish", "category": "postcondition not satisfied"}]
+    },
+    "resume_returns_prefix": {
+      "defect": "Return the consumed prefix at a separating cursor.",
+      "mutate": [{"file": "verification/verus/ordered_selection/laws.rs", "find": "ensures slices_after(reverse, slices, cursor) == slices.skip(k),", "replace": "ensures slices_after(reverse, slices, cursor) == slices.skip(k), slices_after(reverse, slices, cursor) == slices.take(k),"}],
+      "expect": [{"file": "verification/verus/ordered_selection/laws.rs", "function": "separation_skips", "category": "postcondition not satisfied"}]
+    },
+    "hydration_reverses_positions": {
+      "defect": "Place each hydrated successor before its predecessor.",
+      "mutate": [{"file": "verification/verus/ordered_selection/laws.rs", "find": "==> position_before(reverse, first, (#[trigger] hydrated(candidates, hydrate)[i]).0),", "replace": "==> position_before(reverse, first, (#[trigger] hydrated(candidates, hydrate)[i]).0),\n        forall|i: int| 0 <= i < hydrated(candidates, hydrate).len()\n        ==> position_before(reverse, (#[trigger] hydrated(candidates, hydrate)[i]).0, first),"}],
+      "expect": [{"file": "verification/verus/ordered_selection/laws.rs", "function": "later_candidates_hydrate_later", "category": "postcondition not satisfied"}]
+    },
+    "one_slice_per_candidate": {
+      "defect": "Require exactly one output slice per candidate.",
+      "mutate": [{"file": "verification/verus/ordered_selection/laws.rs", "find": "strict_slices(reverse, hydrated(candidates, hydrate)),", "replace": "strict_slices(reverse, hydrated(candidates, hydrate)),\n        hydrated(candidates, hydrate).len() == candidates.len(),"}],
+      "expect": [{"file": "verification/verus/ordered_selection/laws.rs", "function": "rows_have_one_order", "category": "postcondition not satisfied"}]
+    },
+    "clipping_replays_whole_read": {
+      "defect": "Return the whole read even when the cursor excludes earlier rows.",
+      "mutate": [{"file": "verification/verus/ordered_selection/laws.rs", "find": "== slices_after(reverse, hydrated(candidates, hydrate), cursor),", "replace": "== slices_after(reverse, hydrated(candidates, hydrate), cursor),\n        slices_after(reverse, hydrated(candidates, hydrate), cursor) == hydrated(candidates, hydrate),"}],
+      "expect": [{"file": "verification/verus/ordered_selection/laws.rs", "function": "clipped_hydration_keeps_every_later_row", "category": "postcondition not satisfied"}]
+    },
+    "row_cursor_repeats_last": {
+      "defect": "Resume at the last delivered row.",
+      "mutate": [{"file": "verification/verus/ordered_selection/laws.rs", "find": "ensures separates(reverse, whole, k, Some(Cursor::Row(whole[k - 1]))),", "replace": "ensures separates(reverse, whole, k - 1, Some(Cursor::Row(whole[k - 1]))),"}],
+      "expect": [{"file": "verification/verus/ordered_selection/laws.rs", "function": "last_row_separates", "category": "postcondition not satisfied"}]
+    },
+    "candidate_count_is_row_count": {
+      "defect": "Count examined candidates as delivered rows even when hydration yields none.",
+      "mutate": [{"file": "verification/verus/ordered_selection/laws.rs", "find": "ensures separates(reverse, hydrated(candidates, hydrate), hydrated(candidates.take(m), hydrate).len() as int,", "replace": "ensures separates(reverse, hydrated(candidates, hydrate), hydrated(candidates.take(m), hydrate).len() as int,\n        Some(Cursor::Candidate(candidates[m - 1]))),\n        separates(reverse, hydrated(candidates, hydrate), m,"}],
+      "expect": [{"file": "verification/verus/ordered_selection/laws.rs", "function": "last_candidate_separates", "category": "postcondition not satisfied"}]
+    },
+    "continuation_precedes_page": {
+      "defect": "Reassemble the read with the continuation before its first page.",
+      "mutate": [{"file": "verification/verus/ordered_selection/laws.rs", "find": "hydrated(candidates, hydrate).take(k) + resumed(reverse, candidates, hydrate, from) == hydrated(candidates, hydrate),", "replace": "resumed(reverse, candidates, hydrate, from) + hydrated(candidates, hydrate).take(k) == hydrated(candidates, hydrate),"}],
+      "expect": [{"file": "verification/verus/ordered_selection/laws.rs", "function": "a_page_and_its_continuation_are_one_read", "category": "postcondition not satisfied"}]
+    },
+    "chain_restarts_at_origin": {
+      "defect": "Replay the initial prefix when chaining pages from a nonzero offset.",
+      "mutate": [{"file": "verification/verus/ordered_selection/laws.rs", "find": "ensures pages(reverse, candidates, hydrate, from, stops) == hydrated(candidates, hydrate).skip(k),", "replace": "ensures pages(reverse, candidates, hydrate, from, stops) == hydrated(candidates, hydrate).skip(k), pages(reverse, candidates, hydrate, from, stops) == hydrated(candidates, hydrate),"}],
+      "expect": [{"file": "verification/verus/ordered_selection/laws.rs", "function": "every_chain_of_pages_is_one_read", "category": "postcondition not satisfied"}]
+    },
+    "reject_equal_head": {
+      "defect": "Reject a successor with the same suffix as the current head.",
+      "mutate": [{"file": "verification/verus/ordered_selection/laws.rs", "find": "assert(emitted.is_some());", "replace": "assert(emitted.is_none());"}],
+      "expect": [{"file": "verification/verus/ordered_selection/laws.rs", "function": "an_equal_successor_is_admitted", "category": "assertion failed"}]
+    },
+    "unbounded_page_omits_in_range_entry": {
+      "defect": "Exclude an in-range entry from the footprint of an unbounded page.",
+      "mutate": [{"file": "verification/verus/ordered_selection/laws.rs", "find": "assert(held(ranges@, entry(fixed(runs@[i]), suffix, tail)));", "replace": "assert(!held(ranges@, entry(fixed(runs@[i]), suffix, tail)));"}],
+      "expect": [{"file": "verification/verus/ordered_selection/laws.rs", "function": "a_page_without_an_end_depends_on_its_whole_ranges", "category": "assertion failed"}]
+    },
+    "instant_consumes_tail": {
+      "defect": "Consume the bytes after the encoded instant.",
+      "mutate": [{"file": "verification/verus/ordered_selection/keys.rs", "find": "ensures read == number, left == rest,", "replace": "ensures read == number, left.len() == 0,"}],
+      "expect": [{"file": "verification/verus/ordered_selection/keys.rs", "function": "a_number_is_read_back", "category": "postcondition not satisfied"}]
+    },
+    "suffix_identity_ignores_id": {
+      "defect": "Treat rows with equal values and different identifiers as the same suffix.",
+      "mutate": [{"file": "verification/verus/ordered_selection/keys.rs", "find": "(row_code(a, id) == row_code(b, other)) == (a == b && id == other),", "replace": "(row_code(a, id) == row_code(b, other)) == (a == b),"}],
+      "expect": [{"file": "verification/verus/ordered_selection/keys.rs", "function": "suffixes_are_one_or_apart", "category": "postcondition not satisfied"}]
+    },
+    "suffix_sorts_backwards": {
+      "defect": "Order encoded suffixes opposite to their rows.",
+      "mutate": [{"file": "verification/verus/ordered_selection/keys.rs", "find": "ensures lex::before(row_code(a, id), row_code(b, other)) == row_before(a, id, b, other),", "replace": "ensures lex::before(row_code(a, id), row_code(b, other)) == row_before(b, other, a, id),"}],
+      "expect": [{"file": "verification/verus/ordered_selection/keys.rs", "function": "suffixes_sort_as_their_rows", "category": "postcondition not satisfied"}]
+    },
+    "sorted_range_forbids_equal_successor": {
+      "defect": "Demand strict progress even for equal suffixes.",
+      "mutate": [{"file": "verification/verus/ordered_selection/keys.rs", "find": "ensures !position_before(reverse, (row_code(next.0, next.1), place), (row_code(head.0, head.1), place)),", "replace": "ensures position_before(reverse, (row_code(head.0, head.1), place), (row_code(next.0, next.1), place)),"}],
+      "expect": [{"file": "verification/verus/ordered_selection/keys.rs", "function": "a_sorted_range_always_continues", "category": "postcondition not satisfied"}]
+    },
+    "reset_decided_comparison": {
+      "defect": "Reset an already decided comparison to a tie.",
+      "mutate": [{"file": "verification/verus/ordered_selection/keys.rs", "find": "ensures folded(settled, reverse, a, b) == settled,", "replace": "ensures folded(settled, reverse, a, b) == Ordering::Equal,"}],
+      "expect": [{"file": "verification/verus/ordered_selection/keys.rs", "function": "a_decided_comparison_stays", "category": "postcondition not satisfied"}]
+    },
+    "ignore_descending_tuple_order": {
+      "defect": "Use ascending tuple order for descending comparisons.",
+      "mutate": [{"file": "verification/verus/ordered_selection/keys.rs", "find": "a != b ==> (folded(Ordering::Equal, reverse, a, b) == Ordering::Greater) == (tuple_before(a, b) == reverse),", "replace": "a != b ==> (folded(Ordering::Equal, reverse, a, b) == Ordering::Greater) == (tuple_before(a, b) == reverse),\n        a != b ==> (folded(Ordering::Equal, reverse, a, b) == Ordering::Greater) == tuple_before(b, a),"}],
+      "expect": [{"file": "verification/verus/ordered_selection/keys.rs", "function": "the_first_difference_decides", "category": "postcondition not satisfied"}]
+    },
+    "cursor_includes_equal_suffix": {
+      "defect": "Admit the cursor itself as a strictly later key.",
+      "mutate": [{"file": "verification/verus/ordered_selection/keys.rs", "find": "&&& (values == Ordering::Greater) == (if reverse { lex::before(a, b) } else { lex::before(b, a) })", "replace": "&&& (values != Ordering::Less) == (if reverse { lex::before(a, b) } else { lex::before(b, a) })"}],
+      "expect": [{"file": "verification/verus/ordered_selection/keys.rs", "function": "keyset_values_follow_the_suffix", "category": "postcondition not satisfied"}]
+    },
+    "nan_sorts_first": {
+      "defect": "Sort NaN before every numeric value.",
+      "mutate": [{"file": "verification/verus/ordered_selection/keys.rs", "find": "assert(!float_bits::nan(a) && float_bits::nan(b) ==> x < y);", "replace": "assert(!float_bits::nan(a) && float_bits::nan(b) ==> x > y);"}],
+      "expect": [{"file": "verification/verus/ordered_selection/keys.rs", "function": "float_words_order_values", "category": "assertion failed"}]
+    },
     "reject_exact_word": {
       "defect": "A final eight-byte instant is rejected when no suffix follows it.",
       "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "if data.len() < 8 { return None; }", "replace": "if data.len() <= 8 { return None; }"}],
