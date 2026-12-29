@@ -8,6 +8,7 @@
   ],
   "required_functions": {
     "proof::sorted_prefix::prefix_width": "rust/crates/plan/src/sorted_prefix.rs",
+    "proof::sorted_prefix::window_columns_step": "rust/crates/plan/src/sorted_prefix.rs",
     "proof::sorted_prefix::sorted_by": "rust/crates/plan/src/sorted_prefix.rs",
     "proof::laws::sorted_by_a_prefix": "verification/verus/sorted_prefix/laws.rs",
     "proof::laws::a_yes_orders_each_partition": "verification/verus/sorted_prefix/laws.rs",
@@ -15,6 +16,40 @@
     "proof::laws::a_computed_key_is_no_proof": "verification/verus/sorted_prefix/laws.rs"
   },
   "controls": {
+    "window_repeats_first_partition_column": {
+      "defect": "Every partition slot receives the first column even when a later column differs.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/sorted_prefix.rs",
+          "find": "let id = partition[keys.len()];",
+          "replace": "let id = partition[0];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/sorted_prefix.rs",
+          "function": "window_columns_step",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "computed_order_key_keeps_partial_prefix": {
+      "defect": "A computed order key accepts the columns collected before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/sorted_prefix.rs",
+          "find": "return None;\n        };\n        keys.push(id);",
+          "replace": "return Some(keys);\n        };\n        keys.push(id);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/sorted_prefix.rs",
+          "function": "window_columns_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_empty_prefix_counts_as_sorted": {
       "defect": "Admits an empty key list as evidence of window order.",
       "mutate": [
