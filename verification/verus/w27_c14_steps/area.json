@@ -35,6 +35,21 @@
     "proof::laws::the_last_version_cannot_wrap": "verification/verus/w27_c14_steps/laws.rs"
   },
   "controls": {
+    "mark_skipped_failure": {
+      "defect": "Mark failures even when the write was skipped.",
+      "mutate": [{"file": "verification/verus/w27_c14_steps/laws.rs", "find": "apply::partition(stands, result)", "replace": "apply::partition(true, result)"}],
+      "expect": [{"file": "verification/verus/w27_c14_steps/laws.rs", "function": "only_a_failure_behind_the_write_needs_marking", "category": "postcondition not satisfied"}]
+    },
+    "restart_live_register": {
+      "defect": "Allocate a live register version as though no version existed.",
+      "mutate": [{"file": "verification/verus/w27_c14_steps/laws.rs", "find": "witness::successor(Some(current)) == Some(next)", "replace": "witness::successor(None) == Some(next)"}],
+      "expect": [{"file": "verification/verus/w27_c14_steps/laws.rs", "function": "a_register_never_reuses_a_version", "category": "postcondition not satisfied"}]
+    },
+    "wrap_exhausted_version": {
+      "defect": "Reuse the first version after exhausting the register.",
+      "mutate": [{"file": "verification/verus/w27_c14_steps/laws.rs", "find": "witness::successor(Some(u64::MAX)) == None", "replace": "witness::successor(Some(u64::MAX)) == Some(1)"}],
+      "expect": [{"file": "verification/verus/w27_c14_steps/laws.rs", "function": "the_last_version_cannot_wrap", "category": "postcondition not satisfied"}]
+    },
     "w27_c14_after_apply_write": {
       "defect": "Reverses the phase of a write.",
       "mutate": [

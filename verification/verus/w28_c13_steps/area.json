@@ -53,6 +53,36 @@
     "proof::floor_step::birth_matches": "rust/crates/cell/src/floor_evidence/floor_step.rs"
   },
   "controls": {
+    "spend_owed_head_budget": {
+      "defect": "Give commits the entire page after a gap.",
+      "mutate": [{"file": "verification/verus/w28_c13_steps/laws.rs", "find": "page_step::commit_budget(budget, true)", "replace": "page_step::commit_budget(budget, false)"}],
+      "expect": [{"file": "verification/verus/w28_c13_steps/laws.rs", "function": "a_page_after_a_gap_reads_an_owed_head", "category": "assertion failed"}]
+    },
+    "finish_ring_after_partial_page": {
+      "defect": "Treat a partial page as reaching the end of the pool.",
+      "mutate": [{"file": "verification/verus/w28_c13_steps/laws.rs", "find": "ring_step::taken(ring, next)", "replace": "ring_step::taken(ring, None)"}],
+      "expect": [{"file": "verification/verus/w28_c13_steps/laws.rs", "function": "a_page_reads_an_owed_database_or_leaves_it_owed", "category": "assertion failed"}]
+    },
+    "overlap_adjoining_parts": {
+      "defect": "Place the second part back at the start of the first.",
+      "mutate": [{"file": "verification/verus/w28_c13_steps/laws.rs", "find": "room(held, start + one, other)", "replace": "room(held, start, other)"}],
+      "expect": [{"file": "verification/verus/w28_c13_steps/laws.rs", "function": "adjoining_parts_have_the_room_of_the_whole", "category": "postcondition not satisfied"}]
+    },
+    "invent_label_history": {
+      "defect": "Resolve unnamed endings against a history that does not exist.",
+      "mutate": [{"file": "verification/verus/w28_c13_steps/laws.rs", "find": "unnamed(ends_unnamed, false)", "replace": "unnamed(ends_unnamed, true)"}],
+      "expect": [{"file": "verification/verus/w28_c13_steps/laws.rs", "function": "only_a_declaration_is_unknown_without_a_history", "category": "postcondition not satisfied"}]
+    },
+    "repeat_first_leg": {
+      "defect": "Inspect the first leg twice and miss a replacement in the second.",
+      "mutate": [{"file": "verification/verus/w28_c13_steps/laws.rs", "find": "union_step::replaced(before, one), other", "replace": "union_step::replaced(before, one), one"}],
+      "expect": [{"file": "verification/verus/w28_c13_steps/laws.rs", "function": "replacement_ignores_the_order_of_legs", "category": "postcondition not satisfied"}]
+    },
+    "reset_stated_cache": {
+      "defect": "Apply the default cache size on the second reading.",
+      "mutate": [{"file": "verification/verus/w28_c13_steps/laws.rs", "find": "worker_step::cached(Some(worker_step::cached(configured)))", "replace": "worker_step::cached(None)"}],
+      "expect": [{"file": "verification/verus/w28_c13_steps/laws.rs", "function": "a_stated_cache_size_is_kept", "category": "postcondition not satisfied"}]
+    },
     "w28_c13_page_page_budget": {
       "defect": "Lets a page examine nothing, so its reader never goes on.",
       "mutate": [

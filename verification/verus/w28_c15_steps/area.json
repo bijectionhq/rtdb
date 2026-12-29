@@ -21,6 +21,21 @@
     "proof::laws::only_an_empty_cleanup_is_silent": "verification/verus/w28_c15_steps/laws.rs"
   },
   "controls": {
+    "exclude_exact_block_fit": {
+      "defect": "Require space after a widened block that fits exactly.",
+      "mutate": [{"file": "verification/verus/w28_c15_steps/laws.rs", "find": "start + places * 16 <= end", "replace": "start + places * 16 < end"}],
+      "expect": [{"file": "verification/verus/w28_c15_steps/laws.rs", "function": "a_wider_block_stays_in_the_range", "category": "postcondition not satisfied"}]
+    },
+    "test_penultimate_width": {
+      "defect": "Check the stopping condition one nibble before the full width.",
+      "mutate": [{"file": "verification/verus/w28_c15_steps/laws.rs", "find": "may_widen(start, end, places, 32)", "replace": "may_widen(start, end, places, 28)"}],
+      "expect": [{"file": "verification/verus/w28_c15_steps/laws.rs", "function": "the_widest_block_stops", "category": "postcondition not satisfied"}]
+    },
+    "silence_one_removal": {
+      "defect": "Treat a cleanup that removed one directory as silent.",
+      "mutate": [{"file": "verification/verus/w28_c15_steps/laws.rs", "find": "swept == Ok::<usize, E>(0)", "replace": "swept == Ok::<usize, E>(1)"}],
+      "expect": [{"file": "verification/verus/w28_c15_steps/laws.rs", "function": "only_an_empty_cleanup_is_silent", "category": "postcondition not satisfied"}]
+    },
     "w28_c15_prefix_widest": {
       "defect": "Goes on inside the block that it just gave.",
       "mutate": [

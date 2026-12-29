@@ -21,6 +21,16 @@
     "proof::laws::only_an_answer_records": "verification/verus/w28_c18_steps/laws.rs"
   },
   "controls": {
+    "reuse_stale_attempt": {
+      "defect": "Read the earlier attempt when reporting an exhausted budget.",
+      "mutate": [{"file": "verification/verus/w28_c18_steps/laws.rs", "find": "judgement(None, Some((error, pause)))", "replace": "judgement(None, before)"}],
+      "expect": [{"file": "verification/verus/w28_c18_steps/laws.rs", "function": "a_spent_budget_tells_the_error_of_the_last_try", "category": "postcondition not satisfied"}]
+    },
+    "record_any_answer": {
+      "defect": "Count a failed register answer as recorded.",
+      "mutate": [{"file": "verification/verus/w28_c18_steps/laws.rs", "find": "(answer is Some && answer->0 is Ok)", "replace": "(answer is Some)"}],
+      "expect": [{"file": "verification/verus/w28_c18_steps/laws.rs", "function": "only_an_answer_records", "category": "postcondition not satisfied"}]
+    },
     "w28_c18_equivocation_last_error": {
       "defect": "Forgets the error of the last try.",
       "mutate": [

@@ -67,6 +67,36 @@
     "proof::laws::no_lookup_after_failed_delivery": "verification/verus/w27_c12_steps/laws.rs"
   },
   "controls": {
+    "exclude_upper_fixed_power": {
+      "defect": "Require one fewer place at the upper end of fixed notation.",
+      "mutate": [{"file": "verification/verus/w27_c12_steps/laws.rs", "find": "dot - leading + power <= 7", "replace": "dot - leading + power < 7"}],
+      "expect": [{"file": "verification/verus/w27_c12_steps/laws.rs", "function": "fixed_places_bound_padding", "category": "postcondition not satisfied"}]
+    },
+    "remove_as_unsupported_format": {
+      "defect": "Give format-specific removal advice for damage that requires restoration.",
+      "mutate": [{"file": "verification/verus/w27_c12_steps/laws.rs", "find": "(read.1, remove.1)", "replace": "(read.1, remove.0)"}],
+      "expect": [{"file": "verification/verus/w27_c12_steps/laws.rs", "function": "other_kinds_require_restoration", "category": "postcondition not satisfied"}]
+    },
+    "compare_root_to_itself": {
+      "defect": "Compare the old root to itself when the digest changes.",
+      "mutate": [{"file": "verification/verus/w27_c12_steps/laws.rs", "find": "replaced(Some(old), next)", "replace": "replaced(Some(old), old)"}],
+      "expect": [{"file": "verification/verus/w27_c12_steps/laws.rs", "function": "changed_digest_retires_root", "category": "postcondition not satisfied"}]
+    },
+    "scope_starts_one_byte_early": {
+      "defect": "Include the last object byte as the first unit byte in the scope.",
+      "mutate": [{"file": "verification/verus/w27_c12_steps/laws.rs", "find": "scope_byte(object, unit, 20 + i)", "replace": "scope_byte(object, unit, 19 + i)"}],
+      "expect": [{"file": "verification/verus/w27_c12_steps/laws.rs", "function": "both_inputs_preserve_unit", "category": "postcondition not satisfied"}]
+    },
+    "assume_query_still_reads": {
+      "defect": "Substitute a positive lookup for the actual result.",
+      "mutate": [{"file": "verification/verus/w27_c12_steps/laws.rs", "find": "held_query_delivery_step::evidence(result)", "replace": "held_query_delivery_step::evidence(Ok::<bool, E>(true))"}],
+      "expect": [{"file": "verification/verus/w27_c12_steps/laws.rs", "function": "confirmed_or_failed_lookup_is_preserved", "category": "postcondition not satisfied"}]
+    },
+    "lost_delivery_as_replacement": {
+      "defect": "Report a failed delivery as a confirmed replacement.",
+      "mutate": [{"file": "verification/verus/w27_c12_steps/laws.rs", "find": "answer(finding) == Err(error)", "replace": "answer(finding) == Ok(false)"}],
+      "expect": [{"file": "verification/verus/w27_c12_steps/laws.rs", "function": "no_lookup_after_failed_delivery", "category": "postcondition not satisfied"}]
+    },
     "w27_c12_float_text_minus": {
       "defect": "Prefixes a negative NaN with a minus sign.",
       "mutate": [

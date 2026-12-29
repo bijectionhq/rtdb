@@ -28,6 +28,21 @@
     "proof::laws::a_tag_needs_an_entry_with_tags": "verification/verus/w28_c20_steps/laws.rs"
   },
   "controls": {
+    "require_scalar_for_null": {
+      "defect": "Reject a null setting that the table accepts.",
+      "mutate": [{"file": "verification/verus/w28_c20_steps/laws.rs", "find": "value is Null || (value is Scalar && rule is Scalar)", "replace": "value is Scalar && rule is Scalar"}],
+      "expect": [{"file": "verification/verus/w28_c20_steps/laws.rs", "function": "an_accepted_setting_is_empty_or_scalar", "category": "postcondition not satisfied"}]
+    },
+    "discard_nested_fields": {
+      "defect": "Describe a nested field check as a scalar rule.",
+      "mutate": [{"file": "verification/verus/w28_c20_steps/laws.rs", "find": "rule == Rule::<F, I, G>::Fields(fields)", "replace": "rule == Rule::<F, I, G>::Scalar"}],
+      "expect": [{"file": "verification/verus/w28_c20_steps/laws.rs", "function": "a_nested_check_keeps_the_values_and_their_entries", "category": "postcondition not satisfied"}]
+    },
+    "allow_tag_under_scalar": {
+      "defect": "Allow tagged values under scalar entries.",
+      "mutate": [{"file": "verification/verus/w28_c20_steps/laws.rs", "find": "is Refuse <==> !(rule is Tags)", "replace": "is Refuse <==> !(rule is Tags || rule is Scalar)"}],
+      "expect": [{"file": "verification/verus/w28_c20_steps/laws.rs", "function": "a_tag_needs_an_entry_with_tags", "category": "postcondition not satisfied"}]
+    },
     "w28_c20_floors_following": {
       "defect": "Ends the walk at a full page of the restore chain.",
       "mutate": [
