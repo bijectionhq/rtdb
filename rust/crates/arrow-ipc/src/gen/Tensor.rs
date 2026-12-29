@@ -175,12 +175,6 @@ impl<'a> Tensor<'a> {
     pub const VT_STRIDES: flatbuffers::VOffsetT = 10;
     pub const VT_DATA: flatbuffers::VOffsetT = 12;
 
-    /// # Safety
-    /// `table` must satisfy the `Tensor` schema, including all reachable fields.
-    #[inline]
-    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
-        Tensor { _tab: table }
-    }
     #[allow(unused_mut)]
     pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: flatbuffers::Allocator + 'bldr>(
         _fbb: &'mut_bldr mut flatbuffers::FlatBufferBuilder<'bldr, A>,
@@ -258,9 +252,8 @@ impl<'a> Tensor<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_null(&self) -> Option<Null<'a>> {
         if self.type_type() == Type::Null {
-            let u = self.type_();
             // SAFETY: the checked union tag selects the verified Null table.
-            Some(unsafe { Null::init_from_table(u) })
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<Null>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -270,9 +263,8 @@ impl<'a> Tensor<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_int(&self) -> Option<Int<'a>> {
         if self.type_type() == Type::Int {
-            let u = self.type_();
             // SAFETY: the checked union tag selects the verified Int table.
-            Some(unsafe { Int::init_from_table(u) })
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<Int>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -282,9 +274,8 @@ impl<'a> Tensor<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_floating_point(&self) -> Option<FloatingPoint<'a>> {
         if self.type_type() == Type::FloatingPoint {
-            let u = self.type_();
             // SAFETY: the checked union tag selects the verified FloatingPoint table.
-            Some(unsafe { FloatingPoint::init_from_table(u) })
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<FloatingPoint>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -294,9 +285,8 @@ impl<'a> Tensor<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_binary(&self) -> Option<Binary<'a>> {
         if self.type_type() == Type::Binary {
-            let u = self.type_();
             // SAFETY: the checked union tag selects the verified Binary table.
-            Some(unsafe { Binary::init_from_table(u) })
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<Binary>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -306,9 +296,8 @@ impl<'a> Tensor<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_utf_8(&self) -> Option<Utf8<'a>> {
         if self.type_type() == Type::Utf8 {
-            let u = self.type_();
             // SAFETY: the checked union tag selects the verified Utf8 table.
-            Some(unsafe { Utf8::init_from_table(u) })
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<Utf8>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -318,9 +307,8 @@ impl<'a> Tensor<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_bool(&self) -> Option<Bool<'a>> {
         if self.type_type() == Type::Bool {
-            let u = self.type_();
             // SAFETY: the checked union tag selects the verified Bool table.
-            Some(unsafe { Bool::init_from_table(u) })
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<Bool>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -330,9 +318,8 @@ impl<'a> Tensor<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_decimal(&self) -> Option<Decimal<'a>> {
         if self.type_type() == Type::Decimal {
-            let u = self.type_();
             // SAFETY: the checked union tag selects the verified Decimal table.
-            Some(unsafe { Decimal::init_from_table(u) })
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<Decimal>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -342,9 +329,8 @@ impl<'a> Tensor<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_date(&self) -> Option<Date<'a>> {
         if self.type_type() == Type::Date {
-            let u = self.type_();
             // SAFETY: the checked union tag selects the verified Date table.
-            Some(unsafe { Date::init_from_table(u) })
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<Date>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -354,9 +340,8 @@ impl<'a> Tensor<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_time(&self) -> Option<Time<'a>> {
         if self.type_type() == Type::Time {
-            let u = self.type_();
             // SAFETY: the checked union tag selects the verified Time table.
-            Some(unsafe { Time::init_from_table(u) })
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<Time>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -366,9 +351,8 @@ impl<'a> Tensor<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_timestamp(&self) -> Option<Timestamp<'a>> {
         if self.type_type() == Type::Timestamp {
-            let u = self.type_();
             // SAFETY: the checked union tag selects the verified Timestamp table.
-            Some(unsafe { Timestamp::init_from_table(u) })
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<Timestamp>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -378,9 +362,8 @@ impl<'a> Tensor<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_interval(&self) -> Option<Interval<'a>> {
         if self.type_type() == Type::Interval {
-            let u = self.type_();
             // SAFETY: the checked union tag selects the verified Interval table.
-            Some(unsafe { Interval::init_from_table(u) })
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<Interval>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -390,9 +373,8 @@ impl<'a> Tensor<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_list(&self) -> Option<List<'a>> {
         if self.type_type() == Type::List {
-            let u = self.type_();
             // SAFETY: the checked union tag selects the verified List table.
-            Some(unsafe { List::init_from_table(u) })
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<List>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -402,9 +384,8 @@ impl<'a> Tensor<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_struct_(&self) -> Option<Struct_<'a>> {
         if self.type_type() == Type::Struct_ {
-            let u = self.type_();
             // SAFETY: the checked union tag selects the verified Struct_ table.
-            Some(unsafe { Struct_::init_from_table(u) })
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<Struct_>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -414,9 +395,8 @@ impl<'a> Tensor<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_union(&self) -> Option<Union<'a>> {
         if self.type_type() == Type::Union {
-            let u = self.type_();
             // SAFETY: the checked union tag selects the verified Union table.
-            Some(unsafe { Union::init_from_table(u) })
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<Union>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -426,9 +406,8 @@ impl<'a> Tensor<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_fixed_size_binary(&self) -> Option<FixedSizeBinary<'a>> {
         if self.type_type() == Type::FixedSizeBinary {
-            let u = self.type_();
             // SAFETY: the checked union tag selects the verified FixedSizeBinary table.
-            Some(unsafe { FixedSizeBinary::init_from_table(u) })
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<FixedSizeBinary>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -438,9 +417,8 @@ impl<'a> Tensor<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_fixed_size_list(&self) -> Option<FixedSizeList<'a>> {
         if self.type_type() == Type::FixedSizeList {
-            let u = self.type_();
             // SAFETY: the checked union tag selects the verified FixedSizeList table.
-            Some(unsafe { FixedSizeList::init_from_table(u) })
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<FixedSizeList>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -450,9 +428,8 @@ impl<'a> Tensor<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_map(&self) -> Option<Map<'a>> {
         if self.type_type() == Type::Map {
-            let u = self.type_();
             // SAFETY: the checked union tag selects the verified Map table.
-            Some(unsafe { Map::init_from_table(u) })
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<Map>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -462,9 +439,8 @@ impl<'a> Tensor<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_duration(&self) -> Option<Duration<'a>> {
         if self.type_type() == Type::Duration {
-            let u = self.type_();
             // SAFETY: the checked union tag selects the verified Duration table.
-            Some(unsafe { Duration::init_from_table(u) })
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<Duration>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -474,9 +450,8 @@ impl<'a> Tensor<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_large_binary(&self) -> Option<LargeBinary<'a>> {
         if self.type_type() == Type::LargeBinary {
-            let u = self.type_();
             // SAFETY: the checked union tag selects the verified LargeBinary table.
-            Some(unsafe { LargeBinary::init_from_table(u) })
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<LargeBinary>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -486,9 +461,8 @@ impl<'a> Tensor<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_large_utf_8(&self) -> Option<LargeUtf8<'a>> {
         if self.type_type() == Type::LargeUtf8 {
-            let u = self.type_();
             // SAFETY: the checked union tag selects the verified LargeUtf8 table.
-            Some(unsafe { LargeUtf8::init_from_table(u) })
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<LargeUtf8>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -498,9 +472,8 @@ impl<'a> Tensor<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_large_list(&self) -> Option<LargeList<'a>> {
         if self.type_type() == Type::LargeList {
-            let u = self.type_();
             // SAFETY: the checked union tag selects the verified LargeList table.
-            Some(unsafe { LargeList::init_from_table(u) })
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<LargeList>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -510,9 +483,8 @@ impl<'a> Tensor<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_run_end_encoded(&self) -> Option<RunEndEncoded<'a>> {
         if self.type_type() == Type::RunEndEncoded {
-            let u = self.type_();
             // SAFETY: the checked union tag selects the verified RunEndEncoded table.
-            Some(unsafe { RunEndEncoded::init_from_table(u) })
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<RunEndEncoded>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -522,9 +494,8 @@ impl<'a> Tensor<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_binary_view(&self) -> Option<BinaryView<'a>> {
         if self.type_type() == Type::BinaryView {
-            let u = self.type_();
             // SAFETY: the checked union tag selects the verified BinaryView table.
-            Some(unsafe { BinaryView::init_from_table(u) })
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<BinaryView>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -534,9 +505,8 @@ impl<'a> Tensor<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_utf_8_view(&self) -> Option<Utf8View<'a>> {
         if self.type_type() == Type::Utf8View {
-            let u = self.type_();
             // SAFETY: the checked union tag selects the verified Utf8View table.
-            Some(unsafe { Utf8View::init_from_table(u) })
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<Utf8View>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -546,9 +516,8 @@ impl<'a> Tensor<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_list_view(&self) -> Option<ListView<'a>> {
         if self.type_type() == Type::ListView {
-            let u = self.type_();
             // SAFETY: the checked union tag selects the verified ListView table.
-            Some(unsafe { ListView::init_from_table(u) })
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<ListView>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -558,9 +527,8 @@ impl<'a> Tensor<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_large_list_view(&self) -> Option<LargeListView<'a>> {
         if self.type_type() == Type::LargeListView {
-            let u = self.type_();
             // SAFETY: the checked union tag selects the verified LargeListView table.
-            Some(unsafe { LargeListView::init_from_table(u) })
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<LargeListView>>(Self::VT_TYPE_, None) }
         } else {
             None
         }

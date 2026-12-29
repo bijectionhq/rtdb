@@ -1272,12 +1272,6 @@ impl<'a> flatbuffers::Follow<'a> for Null<'a> {
 }
 
 impl<'a> Null<'a> {
-    /// # Safety
-    /// `table` must satisfy the `Null` schema, including all reachable fields.
-    #[inline]
-    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
-        Null { _tab: table }
-    }
     #[allow(unused_mut)]
     pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: flatbuffers::Allocator + 'bldr>(
         _fbb: &'mut_bldr mut flatbuffers::FlatBufferBuilder<'bldr, A>,
@@ -1357,12 +1351,6 @@ impl<'a> flatbuffers::Follow<'a> for Struct_<'a> {
 }
 
 impl<'a> Struct_<'a> {
-    /// # Safety
-    /// `table` must satisfy the `Struct_` schema, including all reachable fields.
-    #[inline]
-    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
-        Struct_ { _tab: table }
-    }
     #[allow(unused_mut)]
     pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: flatbuffers::Allocator + 'bldr>(
         _fbb: &'mut_bldr mut flatbuffers::FlatBufferBuilder<'bldr, A>,
@@ -1439,12 +1427,6 @@ impl<'a> flatbuffers::Follow<'a> for List<'a> {
 }
 
 impl<'a> List<'a> {
-    /// # Safety
-    /// `table` must satisfy the `List` schema, including all reachable fields.
-    #[inline]
-    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
-        List { _tab: table }
-    }
     #[allow(unused_mut)]
     pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: flatbuffers::Allocator + 'bldr>(
         _fbb: &'mut_bldr mut flatbuffers::FlatBufferBuilder<'bldr, A>,
@@ -1523,12 +1505,6 @@ impl<'a> flatbuffers::Follow<'a> for LargeList<'a> {
 }
 
 impl<'a> LargeList<'a> {
-    /// # Safety
-    /// `table` must satisfy the `LargeList` schema, including all reachable fields.
-    #[inline]
-    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
-        LargeList { _tab: table }
-    }
     #[allow(unused_mut)]
     pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: flatbuffers::Allocator + 'bldr>(
         _fbb: &'mut_bldr mut flatbuffers::FlatBufferBuilder<'bldr, A>,
@@ -1608,12 +1584,6 @@ impl<'a> flatbuffers::Follow<'a> for ListView<'a> {
 }
 
 impl<'a> ListView<'a> {
-    /// # Safety
-    /// `table` must satisfy the `ListView` schema, including all reachable fields.
-    #[inline]
-    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
-        ListView { _tab: table }
-    }
     #[allow(unused_mut)]
     pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: flatbuffers::Allocator + 'bldr>(
         _fbb: &'mut_bldr mut flatbuffers::FlatBufferBuilder<'bldr, A>,
@@ -1692,12 +1662,6 @@ impl<'a> flatbuffers::Follow<'a> for LargeListView<'a> {
 }
 
 impl<'a> LargeListView<'a> {
-    /// # Safety
-    /// `table` must satisfy the `LargeListView` schema, including all reachable fields.
-    #[inline]
-    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
-        LargeListView { _tab: table }
-    }
     #[allow(unused_mut)]
     pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: flatbuffers::Allocator + 'bldr>(
         _fbb: &'mut_bldr mut flatbuffers::FlatBufferBuilder<'bldr, A>,
@@ -1778,12 +1742,6 @@ impl<'a> flatbuffers::Follow<'a> for FixedSizeList<'a> {
 impl<'a> FixedSizeList<'a> {
     pub const VT_LISTSIZE: flatbuffers::VOffsetT = 4;
 
-    /// # Safety
-    /// `table` must satisfy the `FixedSizeList` schema, including all reachable fields.
-    #[inline]
-    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
-        FixedSizeList { _tab: table }
-    }
     #[allow(unused_mut)]
     pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: flatbuffers::Allocator + 'bldr>(
         _fbb: &'mut_bldr mut flatbuffers::FlatBufferBuilder<'bldr, A>,
@@ -1911,12 +1869,6 @@ impl<'a> flatbuffers::Follow<'a> for Map<'a> {
 impl<'a> Map<'a> {
     pub const VT_KEYSSORTED: flatbuffers::VOffsetT = 4;
 
-    /// # Safety
-    /// `table` must satisfy the `Map` schema, including all reachable fields.
-    #[inline]
-    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
-        Map { _tab: table }
-    }
     #[allow(unused_mut)]
     pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: flatbuffers::Allocator + 'bldr>(
         _fbb: &'mut_bldr mut flatbuffers::FlatBufferBuilder<'bldr, A>,
@@ -2022,12 +1974,6 @@ impl<'a> Union<'a> {
     pub const VT_MODE: flatbuffers::VOffsetT = 4;
     pub const VT_TYPEIDS: flatbuffers::VOffsetT = 6;
 
-    /// # Safety
-    /// `table` must satisfy the `Union` schema, including all reachable fields.
-    #[inline]
-    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
-        Union { _tab: table }
-    }
     #[allow(unused_mut)]
     pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: flatbuffers::Allocator + 'bldr>(
         _fbb: &'mut_bldr mut flatbuffers::FlatBufferBuilder<'bldr, A>,
@@ -2157,12 +2103,6 @@ impl<'a> Int<'a> {
     pub const VT_BITWIDTH: flatbuffers::VOffsetT = 4;
     pub const VT_IS_SIGNED: flatbuffers::VOffsetT = 6;
 
-    /// # Safety
-    /// `table` must satisfy the `Int` schema, including all reachable fields.
-    #[inline]
-    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
-        Int { _tab: table }
-    }
     #[allow(unused_mut)]
     pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: flatbuffers::Allocator + 'bldr>(
         _fbb: &'mut_bldr mut flatbuffers::FlatBufferBuilder<'bldr, A>,
@@ -2278,12 +2218,6 @@ impl<'a> flatbuffers::Follow<'a> for FloatingPoint<'a> {
 impl<'a> FloatingPoint<'a> {
     pub const VT_PRECISION: flatbuffers::VOffsetT = 4;
 
-    /// # Safety
-    /// `table` must satisfy the `FloatingPoint` schema, including all reachable fields.
-    #[inline]
-    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
-        FloatingPoint { _tab: table }
-    }
     #[allow(unused_mut)]
     pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: flatbuffers::Allocator + 'bldr>(
         _fbb: &'mut_bldr mut flatbuffers::FlatBufferBuilder<'bldr, A>,
@@ -2386,12 +2320,6 @@ impl<'a> flatbuffers::Follow<'a> for Utf8<'a> {
 }
 
 impl<'a> Utf8<'a> {
-    /// # Safety
-    /// `table` must satisfy the `Utf8` schema, including all reachable fields.
-    #[inline]
-    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
-        Utf8 { _tab: table }
-    }
     #[allow(unused_mut)]
     pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: flatbuffers::Allocator + 'bldr>(
         _fbb: &'mut_bldr mut flatbuffers::FlatBufferBuilder<'bldr, A>,
@@ -2469,12 +2397,6 @@ impl<'a> flatbuffers::Follow<'a> for Binary<'a> {
 }
 
 impl<'a> Binary<'a> {
-    /// # Safety
-    /// `table` must satisfy the `Binary` schema, including all reachable fields.
-    #[inline]
-    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
-        Binary { _tab: table }
-    }
     #[allow(unused_mut)]
     pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: flatbuffers::Allocator + 'bldr>(
         _fbb: &'mut_bldr mut flatbuffers::FlatBufferBuilder<'bldr, A>,
@@ -2553,12 +2475,6 @@ impl<'a> flatbuffers::Follow<'a> for LargeUtf8<'a> {
 }
 
 impl<'a> LargeUtf8<'a> {
-    /// # Safety
-    /// `table` must satisfy the `LargeUtf8` schema, including all reachable fields.
-    #[inline]
-    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
-        LargeUtf8 { _tab: table }
-    }
     #[allow(unused_mut)]
     pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: flatbuffers::Allocator + 'bldr>(
         _fbb: &'mut_bldr mut flatbuffers::FlatBufferBuilder<'bldr, A>,
@@ -2637,12 +2553,6 @@ impl<'a> flatbuffers::Follow<'a> for LargeBinary<'a> {
 }
 
 impl<'a> LargeBinary<'a> {
-    /// # Safety
-    /// `table` must satisfy the `LargeBinary` schema, including all reachable fields.
-    #[inline]
-    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
-        LargeBinary { _tab: table }
-    }
     #[allow(unused_mut)]
     pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: flatbuffers::Allocator + 'bldr>(
         _fbb: &'mut_bldr mut flatbuffers::FlatBufferBuilder<'bldr, A>,
@@ -2728,12 +2638,6 @@ impl<'a> flatbuffers::Follow<'a> for Utf8View<'a> {
 }
 
 impl<'a> Utf8View<'a> {
-    /// # Safety
-    /// `table` must satisfy the `Utf8View` schema, including all reachable fields.
-    #[inline]
-    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
-        Utf8View { _tab: table }
-    }
     #[allow(unused_mut)]
     pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: flatbuffers::Allocator + 'bldr>(
         _fbb: &'mut_bldr mut flatbuffers::FlatBufferBuilder<'bldr, A>,
@@ -2817,12 +2721,6 @@ impl<'a> flatbuffers::Follow<'a> for BinaryView<'a> {
 }
 
 impl<'a> BinaryView<'a> {
-    /// # Safety
-    /// `table` must satisfy the `BinaryView` schema, including all reachable fields.
-    #[inline]
-    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
-        BinaryView { _tab: table }
-    }
     #[allow(unused_mut)]
     pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: flatbuffers::Allocator + 'bldr>(
         _fbb: &'mut_bldr mut flatbuffers::FlatBufferBuilder<'bldr, A>,
@@ -2903,12 +2801,6 @@ impl<'a> flatbuffers::Follow<'a> for FixedSizeBinary<'a> {
 impl<'a> FixedSizeBinary<'a> {
     pub const VT_BYTEWIDTH: flatbuffers::VOffsetT = 4;
 
-    /// # Safety
-    /// `table` must satisfy the `FixedSizeBinary` schema, including all reachable fields.
-    #[inline]
-    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
-        FixedSizeBinary { _tab: table }
-    }
     #[allow(unused_mut)]
     pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: flatbuffers::Allocator + 'bldr>(
         _fbb: &'mut_bldr mut flatbuffers::FlatBufferBuilder<'bldr, A>,
@@ -3009,12 +2901,6 @@ impl<'a> flatbuffers::Follow<'a> for Bool<'a> {
 }
 
 impl<'a> Bool<'a> {
-    /// # Safety
-    /// `table` must satisfy the `Bool` schema, including all reachable fields.
-    #[inline]
-    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
-        Bool { _tab: table }
-    }
     #[allow(unused_mut)]
     pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: flatbuffers::Allocator + 'bldr>(
         _fbb: &'mut_bldr mut flatbuffers::FlatBufferBuilder<'bldr, A>,
@@ -3096,12 +2982,6 @@ impl<'a> flatbuffers::Follow<'a> for RunEndEncoded<'a> {
 }
 
 impl<'a> RunEndEncoded<'a> {
-    /// # Safety
-    /// `table` must satisfy the `RunEndEncoded` schema, including all reachable fields.
-    #[inline]
-    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
-        RunEndEncoded { _tab: table }
-    }
     #[allow(unused_mut)]
     pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: flatbuffers::Allocator + 'bldr>(
         _fbb: &'mut_bldr mut flatbuffers::FlatBufferBuilder<'bldr, A>,
@@ -3193,12 +3073,6 @@ impl<'a> Decimal<'a> {
     pub const VT_SCALE: flatbuffers::VOffsetT = 6;
     pub const VT_BITWIDTH: flatbuffers::VOffsetT = 8;
 
-    /// # Safety
-    /// `table` must satisfy the `Decimal` schema, including all reachable fields.
-    #[inline]
-    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
-        Decimal { _tab: table }
-    }
     #[allow(unused_mut)]
     pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: flatbuffers::Allocator + 'bldr>(
         _fbb: &'mut_bldr mut flatbuffers::FlatBufferBuilder<'bldr, A>,
@@ -3343,12 +3217,6 @@ impl<'a> flatbuffers::Follow<'a> for Date<'a> {
 impl<'a> Date<'a> {
     pub const VT_UNIT: flatbuffers::VOffsetT = 4;
 
-    /// # Safety
-    /// `table` must satisfy the `Date` schema, including all reachable fields.
-    #[inline]
-    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
-        Date { _tab: table }
-    }
     #[allow(unused_mut)]
     pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: flatbuffers::Allocator + 'bldr>(
         _fbb: &'mut_bldr mut flatbuffers::FlatBufferBuilder<'bldr, A>,
@@ -3465,12 +3333,6 @@ impl<'a> Time<'a> {
     pub const VT_UNIT: flatbuffers::VOffsetT = 4;
     pub const VT_BITWIDTH: flatbuffers::VOffsetT = 6;
 
-    /// # Safety
-    /// `table` must satisfy the `Time` schema, including all reachable fields.
-    #[inline]
-    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
-        Time { _tab: table }
-    }
     #[allow(unused_mut)]
     pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: flatbuffers::Allocator + 'bldr>(
         _fbb: &'mut_bldr mut flatbuffers::FlatBufferBuilder<'bldr, A>,
@@ -3692,12 +3554,6 @@ impl<'a> Timestamp<'a> {
     pub const VT_UNIT: flatbuffers::VOffsetT = 4;
     pub const VT_TIMEZONE: flatbuffers::VOffsetT = 6;
 
-    /// # Safety
-    /// `table` must satisfy the `Timestamp` schema, including all reachable fields.
-    #[inline]
-    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
-        Timestamp { _tab: table }
-    }
     #[allow(unused_mut)]
     pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: flatbuffers::Allocator + 'bldr>(
         _fbb: &'mut_bldr mut flatbuffers::FlatBufferBuilder<'bldr, A>,
@@ -3833,12 +3689,6 @@ impl<'a> flatbuffers::Follow<'a> for Interval<'a> {
 impl<'a> Interval<'a> {
     pub const VT_UNIT: flatbuffers::VOffsetT = 4;
 
-    /// # Safety
-    /// `table` must satisfy the `Interval` schema, including all reachable fields.
-    #[inline]
-    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
-        Interval { _tab: table }
-    }
     #[allow(unused_mut)]
     pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: flatbuffers::Allocator + 'bldr>(
         _fbb: &'mut_bldr mut flatbuffers::FlatBufferBuilder<'bldr, A>,
@@ -3940,12 +3790,6 @@ impl<'a> flatbuffers::Follow<'a> for Duration<'a> {
 impl<'a> Duration<'a> {
     pub const VT_UNIT: flatbuffers::VOffsetT = 4;
 
-    /// # Safety
-    /// `table` must satisfy the `Duration` schema, including all reachable fields.
-    #[inline]
-    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
-        Duration { _tab: table }
-    }
     #[allow(unused_mut)]
     pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: flatbuffers::Allocator + 'bldr>(
         _fbb: &'mut_bldr mut flatbuffers::FlatBufferBuilder<'bldr, A>,
@@ -4470,10 +4314,8 @@ impl<'a> Field<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_null(&self) -> Option<Null<'a>> {
         if self.type_type() == Type::Null {
-            self.type_().map(|t| {
-                // SAFETY: the checked union tag selects the verified Null table.
-                unsafe { Null::init_from_table(t) }
-            })
+            // SAFETY: the checked union tag selects the verified Null table.
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<Null>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -4483,10 +4325,8 @@ impl<'a> Field<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_int(&self) -> Option<Int<'a>> {
         if self.type_type() == Type::Int {
-            self.type_().map(|t| {
-                // SAFETY: the checked union tag selects the verified Int table.
-                unsafe { Int::init_from_table(t) }
-            })
+            // SAFETY: the checked union tag selects the verified Int table.
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<Int>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -4496,10 +4336,8 @@ impl<'a> Field<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_floating_point(&self) -> Option<FloatingPoint<'a>> {
         if self.type_type() == Type::FloatingPoint {
-            self.type_().map(|t| {
-                // SAFETY: the checked union tag selects the verified FloatingPoint table.
-                unsafe { FloatingPoint::init_from_table(t) }
-            })
+            // SAFETY: the checked union tag selects the verified FloatingPoint table.
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<FloatingPoint>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -4509,10 +4347,8 @@ impl<'a> Field<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_binary(&self) -> Option<Binary<'a>> {
         if self.type_type() == Type::Binary {
-            self.type_().map(|t| {
-                // SAFETY: the checked union tag selects the verified Binary table.
-                unsafe { Binary::init_from_table(t) }
-            })
+            // SAFETY: the checked union tag selects the verified Binary table.
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<Binary>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -4522,10 +4358,8 @@ impl<'a> Field<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_utf_8(&self) -> Option<Utf8<'a>> {
         if self.type_type() == Type::Utf8 {
-            self.type_().map(|t| {
-                // SAFETY: the checked union tag selects the verified Utf8 table.
-                unsafe { Utf8::init_from_table(t) }
-            })
+            // SAFETY: the checked union tag selects the verified Utf8 table.
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<Utf8>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -4535,10 +4369,8 @@ impl<'a> Field<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_bool(&self) -> Option<Bool<'a>> {
         if self.type_type() == Type::Bool {
-            self.type_().map(|t| {
-                // SAFETY: the checked union tag selects the verified Bool table.
-                unsafe { Bool::init_from_table(t) }
-            })
+            // SAFETY: the checked union tag selects the verified Bool table.
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<Bool>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -4548,10 +4380,8 @@ impl<'a> Field<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_decimal(&self) -> Option<Decimal<'a>> {
         if self.type_type() == Type::Decimal {
-            self.type_().map(|t| {
-                // SAFETY: the checked union tag selects the verified Decimal table.
-                unsafe { Decimal::init_from_table(t) }
-            })
+            // SAFETY: the checked union tag selects the verified Decimal table.
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<Decimal>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -4561,10 +4391,8 @@ impl<'a> Field<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_date(&self) -> Option<Date<'a>> {
         if self.type_type() == Type::Date {
-            self.type_().map(|t| {
-                // SAFETY: the checked union tag selects the verified Date table.
-                unsafe { Date::init_from_table(t) }
-            })
+            // SAFETY: the checked union tag selects the verified Date table.
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<Date>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -4574,10 +4402,8 @@ impl<'a> Field<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_time(&self) -> Option<Time<'a>> {
         if self.type_type() == Type::Time {
-            self.type_().map(|t| {
-                // SAFETY: the checked union tag selects the verified Time table.
-                unsafe { Time::init_from_table(t) }
-            })
+            // SAFETY: the checked union tag selects the verified Time table.
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<Time>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -4587,10 +4413,8 @@ impl<'a> Field<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_timestamp(&self) -> Option<Timestamp<'a>> {
         if self.type_type() == Type::Timestamp {
-            self.type_().map(|t| {
-                // SAFETY: the checked union tag selects the verified Timestamp table.
-                unsafe { Timestamp::init_from_table(t) }
-            })
+            // SAFETY: the checked union tag selects the verified Timestamp table.
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<Timestamp>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -4600,10 +4424,8 @@ impl<'a> Field<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_interval(&self) -> Option<Interval<'a>> {
         if self.type_type() == Type::Interval {
-            self.type_().map(|t| {
-                // SAFETY: the checked union tag selects the verified Interval table.
-                unsafe { Interval::init_from_table(t) }
-            })
+            // SAFETY: the checked union tag selects the verified Interval table.
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<Interval>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -4613,10 +4435,8 @@ impl<'a> Field<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_list(&self) -> Option<List<'a>> {
         if self.type_type() == Type::List {
-            self.type_().map(|t| {
-                // SAFETY: the checked union tag selects the verified List table.
-                unsafe { List::init_from_table(t) }
-            })
+            // SAFETY: the checked union tag selects the verified List table.
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<List>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -4626,10 +4446,8 @@ impl<'a> Field<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_struct_(&self) -> Option<Struct_<'a>> {
         if self.type_type() == Type::Struct_ {
-            self.type_().map(|t| {
-                // SAFETY: the checked union tag selects the verified Struct_ table.
-                unsafe { Struct_::init_from_table(t) }
-            })
+            // SAFETY: the checked union tag selects the verified Struct_ table.
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<Struct_>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -4639,10 +4457,8 @@ impl<'a> Field<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_union(&self) -> Option<Union<'a>> {
         if self.type_type() == Type::Union {
-            self.type_().map(|t| {
-                // SAFETY: the checked union tag selects the verified Union table.
-                unsafe { Union::init_from_table(t) }
-            })
+            // SAFETY: the checked union tag selects the verified Union table.
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<Union>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -4652,10 +4468,8 @@ impl<'a> Field<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_fixed_size_binary(&self) -> Option<FixedSizeBinary<'a>> {
         if self.type_type() == Type::FixedSizeBinary {
-            self.type_().map(|t| {
-                // SAFETY: the checked union tag selects the verified FixedSizeBinary table.
-                unsafe { FixedSizeBinary::init_from_table(t) }
-            })
+            // SAFETY: the checked union tag selects the verified FixedSizeBinary table.
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<FixedSizeBinary>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -4665,10 +4479,8 @@ impl<'a> Field<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_fixed_size_list(&self) -> Option<FixedSizeList<'a>> {
         if self.type_type() == Type::FixedSizeList {
-            self.type_().map(|t| {
-                // SAFETY: the checked union tag selects the verified FixedSizeList table.
-                unsafe { FixedSizeList::init_from_table(t) }
-            })
+            // SAFETY: the checked union tag selects the verified FixedSizeList table.
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<FixedSizeList>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -4678,10 +4490,8 @@ impl<'a> Field<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_map(&self) -> Option<Map<'a>> {
         if self.type_type() == Type::Map {
-            self.type_().map(|t| {
-                // SAFETY: the checked union tag selects the verified Map table.
-                unsafe { Map::init_from_table(t) }
-            })
+            // SAFETY: the checked union tag selects the verified Map table.
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<Map>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -4691,10 +4501,8 @@ impl<'a> Field<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_duration(&self) -> Option<Duration<'a>> {
         if self.type_type() == Type::Duration {
-            self.type_().map(|t| {
-                // SAFETY: the checked union tag selects the verified Duration table.
-                unsafe { Duration::init_from_table(t) }
-            })
+            // SAFETY: the checked union tag selects the verified Duration table.
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<Duration>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -4704,10 +4512,8 @@ impl<'a> Field<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_large_binary(&self) -> Option<LargeBinary<'a>> {
         if self.type_type() == Type::LargeBinary {
-            self.type_().map(|t| {
-                // SAFETY: the checked union tag selects the verified LargeBinary table.
-                unsafe { LargeBinary::init_from_table(t) }
-            })
+            // SAFETY: the checked union tag selects the verified LargeBinary table.
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<LargeBinary>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -4717,10 +4523,8 @@ impl<'a> Field<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_large_utf_8(&self) -> Option<LargeUtf8<'a>> {
         if self.type_type() == Type::LargeUtf8 {
-            self.type_().map(|t| {
-                // SAFETY: the checked union tag selects the verified LargeUtf8 table.
-                unsafe { LargeUtf8::init_from_table(t) }
-            })
+            // SAFETY: the checked union tag selects the verified LargeUtf8 table.
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<LargeUtf8>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -4730,10 +4534,8 @@ impl<'a> Field<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_large_list(&self) -> Option<LargeList<'a>> {
         if self.type_type() == Type::LargeList {
-            self.type_().map(|t| {
-                // SAFETY: the checked union tag selects the verified LargeList table.
-                unsafe { LargeList::init_from_table(t) }
-            })
+            // SAFETY: the checked union tag selects the verified LargeList table.
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<LargeList>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -4743,10 +4545,8 @@ impl<'a> Field<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_run_end_encoded(&self) -> Option<RunEndEncoded<'a>> {
         if self.type_type() == Type::RunEndEncoded {
-            self.type_().map(|t| {
-                // SAFETY: the checked union tag selects the verified RunEndEncoded table.
-                unsafe { RunEndEncoded::init_from_table(t) }
-            })
+            // SAFETY: the checked union tag selects the verified RunEndEncoded table.
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<RunEndEncoded>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -4756,10 +4556,8 @@ impl<'a> Field<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_binary_view(&self) -> Option<BinaryView<'a>> {
         if self.type_type() == Type::BinaryView {
-            self.type_().map(|t| {
-                // SAFETY: the checked union tag selects the verified BinaryView table.
-                unsafe { BinaryView::init_from_table(t) }
-            })
+            // SAFETY: the checked union tag selects the verified BinaryView table.
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<BinaryView>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -4769,10 +4567,8 @@ impl<'a> Field<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_utf_8_view(&self) -> Option<Utf8View<'a>> {
         if self.type_type() == Type::Utf8View {
-            self.type_().map(|t| {
-                // SAFETY: the checked union tag selects the verified Utf8View table.
-                unsafe { Utf8View::init_from_table(t) }
-            })
+            // SAFETY: the checked union tag selects the verified Utf8View table.
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<Utf8View>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -4782,10 +4578,8 @@ impl<'a> Field<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_list_view(&self) -> Option<ListView<'a>> {
         if self.type_type() == Type::ListView {
-            self.type_().map(|t| {
-                // SAFETY: the checked union tag selects the verified ListView table.
-                unsafe { ListView::init_from_table(t) }
-            })
+            // SAFETY: the checked union tag selects the verified ListView table.
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<ListView>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -4795,10 +4589,8 @@ impl<'a> Field<'a> {
     #[allow(non_snake_case)]
     pub fn type_as_large_list_view(&self) -> Option<LargeListView<'a>> {
         if self.type_type() == Type::LargeListView {
-            self.type_().map(|t| {
-                // SAFETY: the checked union tag selects the verified LargeListView table.
-                unsafe { LargeListView::init_from_table(t) }
-            })
+            // SAFETY: the checked union tag selects the verified LargeListView table.
+            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<LargeListView>>(Self::VT_TYPE_, None) }
         } else {
             None
         }
@@ -5374,12 +5166,6 @@ impl<'a> Schema<'a> {
     pub const VT_CUSTOM_METADATA: flatbuffers::VOffsetT = 8;
     pub const VT_FEATURES: flatbuffers::VOffsetT = 10;
 
-    /// # Safety
-    /// `table` must satisfy the `Schema` schema, including all reachable fields.
-    #[inline]
-    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
-        Schema { _tab: table }
-    }
     #[allow(unused_mut)]
     pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: flatbuffers::Allocator + 'bldr>(
         _fbb: &'mut_bldr mut flatbuffers::FlatBufferBuilder<'bldr, A>,

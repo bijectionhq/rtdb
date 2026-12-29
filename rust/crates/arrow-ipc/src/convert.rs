@@ -1108,6 +1108,47 @@ mod tests {
     use super::*;
 
     #[test]
+    fn sparse_tensor_dispatch_distinguishes_header_value_and_index_tables() {
+        let data = crate::Buffer::new(8, 2);
+        let indices = crate::Buffer::new(0, 8);
+        let mut builder = FlatBufferBuilder::new();
+        let dim = crate::TensorDim::create(&mut builder, &crate::TensorDimArgs { size: 3, name: None });
+        let shape = builder.create_vector(&[dim]);
+        let value = crate::Int::create(&mut builder, &crate::IntArgs { bitWidth: 16, is_signed: true });
+        let index = crate::Int::create(&mut builder, &crate::IntArgs { bitWidth: 64, is_signed: true });
+        let coo = crate::SparseTensorIndexCOO::create(&mut builder, &crate::SparseTensorIndexCOOArgs {
+            indicesType: Some(index),
+            indicesBuffer: Some(&indices),
+            ..Default::default()
+        });
+        let tensor = crate::SparseTensor::create(&mut builder, &crate::SparseTensorArgs {
+            type_type: crate::Type::Int,
+            type_: Some(value.as_union_value()),
+            shape: Some(shape),
+            non_zero_length: 1,
+            sparseIndex_type: crate::SparseTensorIndex::SparseTensorIndexCOO,
+            sparseIndex: Some(coo.as_union_value()),
+            data: Some(&data),
+        });
+        let message = crate::Message::create(&mut builder, &crate::MessageArgs {
+            header_type: crate::MessageHeader::SparseTensor,
+            header: Some(tensor.as_union_value()),
+            bodyLength: 10,
+            ..Default::default()
+        });
+        builder.finish(message, None);
+
+        let message = crate::root_as_message(builder.finished_data()).unwrap();
+        assert!(message.header_as_tensor().is_none());
+        let tensor = message.header_as_sparse_tensor().unwrap();
+        assert!(tensor.type_as_bool().is_none());
+        assert_eq!(tensor.type_as_int().unwrap().bitWidth(), 16);
+        assert!(tensor.sparseIndex_as_sparse_matrix_index_csx().is_none());
+        let coo = tensor.sparseIndex_as_sparse_tensor_index_coo().unwrap();
+        assert_eq!(coo.indicesType().bitWidth(), 64);
+    }
+
+    #[test]
     fn unknown_union_tag_still_requires_a_valid_table() {
         let mut builder = FlatBufferBuilder::new();
         let header = crate::Schema::create(&mut builder, &Default::default());
@@ -1120,6 +1161,7 @@ mod tests {
         let mut bytes = builder.finished_data().to_vec();
         let message = crate::root_as_message(&bytes).unwrap();
         assert!(message.header().is_some());
+        assert!(message.header_as_schema().is_none());
         let retained = MessageBuffer::try_new(Buffer::from(bytes.clone())).unwrap();
         assert_eq!(retained.as_ref().header_type(), message.header_type());
         assert!(retained.as_ref().header().is_some());
