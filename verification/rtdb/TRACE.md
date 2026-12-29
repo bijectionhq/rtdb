@@ -1031,7 +1031,7 @@ The table says what is registered. A run record says what passed.
 | [`entry_step`](../verus/entry_step/area.json) | 3 | 2 | `rust/crates/cell/src/residency/entry_step.rs` |
 | [`epoch_step`](../verus/epoch_step/area.json) | 17 | 14 | `rust/crates/domain/src/cut_selection.rs`, `rust/crates/domain/src/table_versions/advance_step.rs`, `rust/crates/domain/src/table_versions/compare_step.rs` |
 | [`equal_columns`](../verus/equal_columns/area.json) | 6 | 3 | `rust/crates/plan/src/equal_columns.rs`, `rust/crates/plan/src/rules/equalities/equality_step.rs` |
-| [`equal_keys`](../verus/equal_keys/area.json) | 6 | 5 | `rust/crates/query-operators/src/keys/number_word.rs` |
+| [`equal_keys`](../verus/equal_keys/area.json) | 14 | 8 | `rust/crates/query-operators/src/keys/number_word.rs`, `rust/crates/scalar/src/float_bits.rs`, `rust/crates/scalar/src/scalar_order.rs` |
 | [`erase_ancestry`](../verus/erase_ancestry/area.json) | 6 | 4 | `rust/crates/adapter-api/src/evidence/cut/ancestry.rs` |
 | [`erase_audits`](../verus/erase_audits/area.json) | 22 | 14 | `rust/crates/erasure/src/audits.rs`, `rust/crates/storage-encoding/src/algebra/members.rs` |
 | [`erase_deadline`](../verus/erase_deadline/area.json) | 7 | 4 | `rust/crates/erasure/src/passes/erasure/deadline.rs` |

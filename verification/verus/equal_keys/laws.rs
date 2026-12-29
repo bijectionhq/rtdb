@@ -4,6 +4,7 @@
 use crate::{
     float_bits::numeric_of,
     key::OrderKey,
+    number_word::NumberWord,
     scalar_order::{Numeral, int_float_order, is_numeral, key_order, numeral_of_integer, one_numeral},
     settled::settled_order,
     truth::Order,
@@ -43,6 +44,27 @@ pub proof fn equal_numbers_have_one_word(left: Number, right: Number, a: Numeral
         (Number::Double(bits), Number::Integer(n)) => numeral_of_integer(n, bits, a),
         (Number::Double(x), Number::Double(y)) => one_numeral(x, y, a, b),
     }
+}
+
+fn hash_input(number: Number) -> (out: Numeral)
+    ensures read_as(number, out),
+{
+    let word = match number {
+        Number::Integer(n) => NumberWord::integer(n),
+        Number::Double(bits) => NumberWord::double(bits),
+    };
+    word.read()
+}
+
+/// Equal numbers supply the same numeral to the hash through the production constructors and reader.
+pub fn equal_hash_inputs(left: Number, right: Number) -> (out: (Numeral, Numeral))
+    requires equal(left, right),
+    ensures read_as(left, out.0), read_as(right, out.1), out.0 == out.1,
+{
+    let a = hash_input(left);
+    let b = hash_input(right);
+    proof { equal_numbers_have_one_word(left, right, a, b); }
+    (a, b)
 }
 
 // LAW: a flat integer or boolean key decides alone: `=` holds exactly where the cells are the same. A text or a binary

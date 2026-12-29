@@ -11,11 +11,58 @@
     "proof::number_word::NumberWord::integer": "rust/crates/query-operators/src/keys/number_word.rs",
     "proof::number_word::NumberWord::double": "rust/crates/query-operators/src/keys/number_word.rs",
     "proof::number_word::NumberWord::read": "rust/crates/query-operators/src/keys/number_word.rs",
+    "proof::float_bits::numeric": "rust/crates/scalar/src/float_bits.rs",
+    "proof::float_bits::numeric_classes": "rust/crates/scalar/src/float_bits.rs",
+    "proof::scalar_order::integral": "rust/crates/scalar/src/scalar_order.rs",
+    "proof::scalar_order::numeral": "rust/crates/scalar/src/scalar_order.rs",
+    "proof::scalar_order::numeral_of_integer": "rust/crates/scalar/src/scalar_order.rs",
+    "proof::scalar_order::one_numeral": "rust/crates/scalar/src/scalar_order.rs",
+    "proof::laws::hash_input": "verification/verus/equal_keys/laws.rs",
+    "proof::laws::equal_hash_inputs": "verification/verus/equal_keys/laws.rs",
     "proof::laws::equal_numbers_have_one_word": "verification/verus/equal_keys/laws.rs",
     "proof::laws::a_flat_key_decides_alone": "verification/verus/equal_keys/laws.rs",
     "proof::laws::an_instant_decides_alone_in_its_unit": "verification/verus/equal_keys/laws.rs"
   },
   "controls": {
+    "negative_integer_clamped": {
+      "defect": "The caller clamps negative integers to zero before constructing the word.",
+      "mutate": [{
+        "file": "verification/verus/equal_keys/laws.rs",
+        "find": "Number::Integer(n) => NumberWord::integer(n),",
+        "replace": "Number::Integer(n) => NumberWord::integer(if n < 0 { 0 } else { n }),"
+      }],
+      "expect": [{
+        "file": "verification/verus/equal_keys/laws.rs",
+        "function": "hash_input",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "double_loses_its_sign": {
+      "defect": "The caller hashes negative doubles as their magnitudes.",
+      "mutate": [{
+        "file": "verification/verus/equal_keys/laws.rs",
+        "find": "NumberWord::double(bits),",
+        "replace": "NumberWord::double(bits & 0x7fff_ffff_ffff_ffff),"
+      }],
+      "expect": [{
+        "file": "verification/verus/equal_keys/laws.rs",
+        "function": "hash_input",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "nan_payload_enters_hash": {
+      "defect": "A nonintegral value keeps its original bits even when numeric normalization changed its NaN payload.",
+      "mutate": [{
+        "file": "rust/crates/scalar/src/scalar_order.rs",
+        "find": "None => Numeral::Double(value),",
+        "replace": "None => Numeral::Double(bits),"
+      }],
+      "expect": [{
+        "file": "rust/crates/scalar/src/scalar_order.rs",
+        "function": "numeral",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "every_integer_has_one_word": {
       "defect": "Every integer is read as zero.",
       "mutate": [
