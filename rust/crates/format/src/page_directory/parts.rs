@@ -270,9 +270,23 @@ pub(super) fn read_parts<'a>(input: &mut &'a [u8], format: Format, pages: usize)
     Ok(Parts { digests, audit, zone_maps })
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Misread {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == match self {
+        Self::Unknown => "Unknown page directory format"@,
+        Self::Footer => "Run directory is truncated"@,
+        Self::FileLength => "Run file length overflow"@,
+        Self::DigestLength => "Frame digest length overflow"@,
+        Self::DigestCount => "Frame digest count differs from page count"@,
+        Self::Flags => "V3 page directory section flags truncated"@,
+        Self::Section => "Unknown V3 page directory section flags"@,
+        Self::AuditSalt => "Audit page directory is truncated"@,
+        Self::AuditLength => "Audit page directory length overflow"@,
+        Self::AuditCount => "Audit page entry count differs from page count"@,
+        Self::ZoneSalt => "Zone map page directory is truncated"@,
+        Self::ZoneLength => "Zone map page directory length overflow"@,
+        Self::ZoneCount => "Zone map page count differs from page count"@,
+    }))]
     pub(super) fn reason(self) -> &'static str {
         match self {
             Self::Unknown => "Unknown page directory format",

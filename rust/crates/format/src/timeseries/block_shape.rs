@@ -144,9 +144,18 @@ pub(super) fn may_pack(raw: usize, limit: usize) -> bool { LEAST_PACKED <= raw &
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (packed + 4 < raw)))]
 pub(super) fn packing_pays(packed: usize, raw: usize) -> bool { raw >= 4 && packed < raw - 4 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Unfit {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == match self {
+        Self::NoColumns => "TimeSeriesBlock must contain at least one value column"@,
+        Self::Columns => "TimeSeriesBlock column count exceeds u16"@,
+        Self::Rows => "TimeSeriesBlock row count exceeds u32"@,
+        Self::Order => "TimeSeriesBlock timestamps must be sorted non-decreasing"@,
+        Self::Name => "TimeSeriesBlock column name must be 1..=65535 UTF-8 bytes"@,
+        Self::SameName => "Duplicate column name in TimeSeriesBlock"@,
+        Self::Values => "TimeSeriesBlock timestamp and value column lengths differ"@,
+        Self::Timestamps => "Encoded timestamp buffer exceeds u32"@,
+    }))]
     pub(super) fn reason(self) -> &'static str {
         match self {
             Self::NoColumns => "TimeSeriesBlock must contain at least one value column",

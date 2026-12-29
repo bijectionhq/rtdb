@@ -340,9 +340,17 @@ pub(super) fn read_compact(frame: &[u8]) -> Result<Compact<'_>, Misread> {
     Ok(Compact { schema_id, schema, body: frame.len() - rest.len() })
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Misread {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == match self {
+        Self::Header => "A compact fragment frame header is truncated"@,
+        Self::Version => "Unsupported compact fragment frame version"@,
+        Self::Reserved => "Compact fragment frame has nonzero reserved header bytes"@,
+        Self::Kind => "Unknown compact fragment frame kind"@,
+        Self::Definition => "A compact fragment schema definition is truncated"@,
+        Self::DefinitionReserved => "Compact fragment schema definition has nonzero reserved bytes"@,
+        Self::Padding => "Compact fragment schema padding is nonzero"@,
+    }))]
     pub(super) fn reason(self) -> &'static str {
         match self {
             Self::Header => "A compact fragment frame header is truncated",

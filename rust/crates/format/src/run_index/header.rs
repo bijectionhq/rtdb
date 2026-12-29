@@ -135,9 +135,14 @@ pub(super) fn read(prefix: &[u8]) -> Result<Header<'_>, Misread> {
     }
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Misread {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == match self {
+        Self::Truncated => "Run index header is truncated"@,
+        Self::Length => "Run index prefix has an invalid length"@,
+        Self::Header => "Invalid run index prefix header"@,
+        Self::Directory => "Run index directory is truncated"@,
+    }))]
     pub(super) fn reason(self) -> &'static str {
         match self {
             Self::Truncated => "Run index header is truncated",

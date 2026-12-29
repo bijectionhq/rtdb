@@ -82,9 +82,12 @@ pub(super) fn read(bytes: &[u8]) -> Result<&[u8], Misread> {
     Ok(name)
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Misread {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == match self {
+        Self::Shape => "Malformed spatial index specification"@,
+        Self::Length => "Truncated spatial encoding specification"@,
+    }))]
     pub(super) fn reason(self) -> &'static str {
         match self {
             Self::Shape => "Malformed spatial index specification",

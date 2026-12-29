@@ -333,9 +333,15 @@ pub(super) fn read_entry(bytes: &[u8; PAGE_ZONE_MAP_LEN]) -> Result<PageZoneMap,
     }
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Unsound {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == match self {
+        Self::UnknownFlag => "Unknown PageZoneMap flags"@,
+        Self::Flags => "PageZoneMap flags differ from its fields"@,
+        Self::Inverted => "PageZoneMap valid-time bounds are inverted"@,
+        Self::Unstated => "PageZoneMap has bytes in a field that its flags leave out"@,
+        Self::Truncated => "Truncated PageZoneMap"@,
+    }))]
     pub(super) fn reason(self) -> &'static str {
         match self {
             Self::UnknownFlag => "Unknown PageZoneMap flags",

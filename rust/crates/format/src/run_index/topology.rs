@@ -404,9 +404,19 @@ pub(super) fn read(input: &[u8], count: usize, pages: usize, blocked: bool, star
     Ok(Topology { nodes, blocks, end })
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Misread {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == match self {
+        Self::Nodes => "Run index node count exceeds the topology"@,
+        Self::Truncated => "Run index topology is truncated"@,
+        Self::Kind => "Unknown run index node"@,
+        Self::Parent => "Run index child must precede its parent and have one parent"@,
+        Self::Leaf => "Run index leaf must name a page of the file that has no other leaf"@,
+        Self::Edges => "Run index recency count exceeds the topology"@,
+        Self::Order => "Run index recency ceilings must be nondecreasing"@,
+        Self::Extent => "Physical IID extent overflow"@,
+        Self::Cover => "Run index does not cover its topology and pages"@,
+    }))]
     pub(super) fn reason(self) -> &'static str {
         match self {
             Self::Nodes => "Run index node count exceeds the topology",

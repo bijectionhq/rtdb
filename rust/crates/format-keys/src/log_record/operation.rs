@@ -99,9 +99,16 @@ pub(super) fn tag_of(input: &[u8]) -> Result<u32, Misread> {
     Ok(tag as u32)
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Misread {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == match self {
+        Self::Key => "The key of the log record's operation is cut or not canonical"@,
+        Self::Reservation => "The log record carries a retired reservation event"@,
+        Self::Retired => "The log record carries a retired C9 field"@,
+        Self::Unknown => "The log record carries an unknown or invalid operation"@,
+        Self::Length => "The length of the log record's operation is cut or not canonical"@,
+        Self::Size => "The log record must contain exactly one complete operation field"@,
+    }))]
     pub(super) fn reason(self) -> &'static str {
         match self {
             Self::Key => "The key of the log record's operation is cut or not canonical",

@@ -454,9 +454,18 @@ pub(super) fn check(bytes: &[u8], magic: &[u8; 8], owner: &[u8; 32], limit: u64)
     Ok(count)
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Unsound {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == match self {
+        Self::RootLength => "Entity history root has the wrong length"@,
+        Self::RootPlace => "Entity history root lies outside its object"@,
+        Self::Foreign => "Entity history directory belongs to another primary trie"@,
+        Self::Count => "Entity history directory has an invalid entry count"@,
+        Self::Misplaced => "Entity history directory has an invalid page range"@,
+        Self::Rows => "Entity history row offset overflow"@,
+        Self::PastEnd => "Entity history range extends beyond its directory"@,
+        Self::Short => "Entity history directory omits object ranges"@,
+    }))]
     pub(super) fn reason(self) -> &'static str {
         match self {
             Self::RootLength => "Entity history root has the wrong length",
