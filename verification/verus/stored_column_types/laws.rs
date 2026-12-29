@@ -10,6 +10,7 @@ use vstd::prelude::*;
 verus! {
 
 /// Two types that a program cannot tell apart: the same down to the fields within them, each under its name.
+#[verifier::opaque]
 pub open spec fn alike(a: ColumnType, b: ColumnType) -> bool
     decreases a,
 {
@@ -33,6 +34,7 @@ pub(crate) proof fn a_stored_type_means_one(message: TypedColumnType, a: ColumnT
     ensures alike(a, b),
     decreases message,
 {
+    reveal_with_fuel(alike, 1);
     match (message.kind, a, b) {
         (Some(Kind::List(item)), ColumnType::List(x), ColumnType::List(y)) => {
             a_stored_type_means_one(*item, *x, *y);

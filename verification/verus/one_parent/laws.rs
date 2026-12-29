@@ -17,6 +17,7 @@ pub open spec fn has_parent(edges: Seq<(usize, usize)>, n: int, i: int) -> bool 
 }
 
 /// A path of edges leads from the node up to `root`.
+#[verifier::opaque]
 pub open spec fn under(edges: Seq<(usize, usize)>, node: int, root: int, steps: nat) -> bool
     decreases steps,
 {
@@ -77,6 +78,7 @@ pub proof fn every_node_is_under_the_root(edges: Seq<(usize, usize)>, nodes: int
     ensures under(edges, node, nodes - 1, (nodes - 1 - node) as nat),
     decreases nodes - node,
 {
+    reveal_with_fuel(under, 1);
     if node < nodes - 1 {
         assert(has_parent(edges, edges.len() as int, node));
         let k = choose|k: int| 0 <= k < edges.len() && (#[trigger] edges[k]).0 == node;
@@ -92,6 +94,7 @@ proof fn more_steps(edges: Seq<(usize, usize)>, node: int, root: int, steps: nat
     ensures under(edges, node, root, more),
     decreases steps,
 {
+    reveal_with_fuel(under, 1);
     if node != root {
         let k = choose|k: int| 0 <= k < edges.len() && (#[trigger] edges[k]).0 == node
             && under(edges, edges[k].1 as int, root, (steps - 1) as nat);

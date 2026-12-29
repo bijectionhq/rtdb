@@ -25,6 +25,7 @@ pub open spec fn told_at(run: Seq<u64>, at: int, size: PageSize) -> int {
 }
 
 /// Everything that the pages from place `at` on tell, one after another.
+#[verifier::opaque]
 pub open spec fn all_pages(run: Seq<u64>, at: int, size: PageSize) -> Seq<u64>
     decreases run.len() - at,
 {
@@ -41,6 +42,7 @@ proof fn all_pages_are_the_listing(run: Seq<u64>, at: int, size: PageSize)
     ensures all_pages(run, at, size) == run.skip(at),
     decreases run.len() - at,
 {
+    reveal_with_fuel(all_pages, 1);
     if at < run.len() {
         let next = at + told_at(run, at, size);
         all_pages_are_the_listing(run, next, size);
