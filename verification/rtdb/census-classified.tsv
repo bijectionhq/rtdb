@@ -19947,6 +19947,7 @@ rust/crates/identity-issuer/src/main.rs	configure	shell	thin shell delegating is
 rust/crates/identity-issuer/src/main.rs	configure_client_domain	shell	thin shell delegating issuer startup and domain decisions to verified issuer_step
 rust/crates/identity-issuer/src/main.rs	env_optional	shell	thin shell delegating issuer startup and domain decisions to verified issuer_step
 rust/crates/identity-issuer/src/main.rs	env_presence	shell	thin shell delegating issuer startup and domain decisions to verified issuer_step
+rust/crates/identity-issuer/src/main.rs	read	shell	Forwards the relative key and size validator to the S3 register reader and returns its result unchanged.
 rust/crates/identity-issuer/src/main.rs	runtime_client	shell	thin shell delegating issuer startup and domain decisions to verified issuer_step
 rust/crates/identity-issuer/src/main.rs	send	shell	Sends one Lambda runtime request and maps a non-success HTTP status to a runtime error.
 rust/crates/identity-issuer/src/pool_domains.rs	current	shell	one read; decode_domain decides what the bytes hold

@@ -71,7 +71,7 @@ fn runtime_client() -> RuntimeClient {
 
 async fn send(client: &RuntimeClient, request: Request<Full<Bytes>>) -> Result<Response<Incoming>, RuntimeError> {
     let response = client.request(request).await?;
-    if !response.status().is_success() {
+    if !rtdb_identity_issuer::issuer_step::runtime_status_ok(response.status().as_u16()) {
         return Err(format!("Lambda runtime returned {}", response.status()).into());
     }
     Ok(response)
@@ -216,6 +216,14 @@ async fn configure() -> Result<(Issuance<AwsAttestation>, PrivateCa), String> {
 mod runtime_tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[test]
+    fn runtime_status_matches_http_success() {
+        for code in 100..=999 {
+            let status = hyper::StatusCode::from_u16(code).unwrap();
+            assert_eq!(rtdb_identity_issuer::issuer_step::runtime_status_ok(code), status.is_success(), "{code}");
+        }
+    }
 
     #[tokio::test]
     async fn runtime_post_sends_json_and_refuses_a_redirect() {

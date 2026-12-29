@@ -1,4 +1,4 @@
-//! Pure verified configuration decision rules for `rtdb-identity-issuer`.
+//! Pure configuration and Lambda runtime decisions for `rtdb-identity-issuer`.
 //!
 //! `verification/verus/infra_small_crates` mounts this file and Cargo Verus checks it in-place.
 
@@ -48,4 +48,12 @@ pub fn client_domain_choice(presence: EnvPresence) -> ClientDomainChoice {
 ))]
 pub fn cell_name_valid(control_pool_ok: bool) -> bool {
     control_pool_ok
+}
+
+/// Only a 2xx response acknowledges a Lambda Runtime API request.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (200 <= status && status <= 299),
+))]
+pub fn runtime_status_ok(status: u16) -> bool {
+    status >= 200 && status < 300
 }

@@ -44,6 +44,7 @@
     "proof::layout_step::layout_pages_valid": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
     "proof::issuer_step::client_domain_choice": "rust/crates/identity-issuer/src/issuer_step.rs",
     "proof::issuer_step::cell_name_valid": "rust/crates/identity-issuer/src/issuer_step.rs",
+    "proof::issuer_step::runtime_status_ok": "rust/crates/identity-issuer/src/issuer_step.rs",
     "proof::cli_step::option_admitted": "rust/crates/cli/src/cli_step.rs",
     "proof::cli_step::flag_takes_value": "rust/crates/cli/src/cli_step.rs",
     "proof::cli_step::operator_uses_issuer": "rust/crates/cli/src/cli_step.rs",
@@ -235,6 +236,23 @@
         {
           "file": "rust/crates/identity-issuer/src/issuer_step.rs",
           "function": "client_domain_choice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "issuer_runtime_accepts_redirects": {
+      "defect": "The Lambda runtime client accepts redirects as successful acknowledgements.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity-issuer/src/issuer_step.rs",
+          "find": "    status >= 200 && status < 300",
+          "replace": "    status >= 200 && status < 400"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity-issuer/src/issuer_step.rs",
+          "function": "runtime_status_ok",
           "category": "postcondition not satisfied"
         }
       ]

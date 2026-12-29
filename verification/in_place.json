@@ -95850,7 +95850,8 @@
     "rust/crates/identity-issuer": {
       "required": {
         "rtdb_identity_issuer::issuer_step::cell_name_valid": "rust/crates/identity-issuer/src/issuer_step.rs",
-        "rtdb_identity_issuer::issuer_step::client_domain_choice": "rust/crates/identity-issuer/src/issuer_step.rs"
+        "rtdb_identity_issuer::issuer_step::client_domain_choice": "rust/crates/identity-issuer/src/issuer_step.rs",
+        "rtdb_identity_issuer::issuer_step::runtime_status_ok": "rust/crates/identity-issuer/src/issuer_step.rs"
       },
       "controls": {
         "issuer_cell_name_valid_inverted": {
@@ -95864,6 +95865,12 @@
           "file": "rust/crates/identity-issuer/src/issuer_step.rs",
           "find": "        EnvPresence::Invalid => ClientDomainChoice::RejectInvalid,",
           "replace": "        EnvPresence::Invalid => ClientDomainChoice::Absent,"
+        },
+        "issuer_runtime_accepts_redirects": {
+          "function": "rtdb_identity_issuer::issuer_step::runtime_status_ok",
+          "file": "rust/crates/identity-issuer/src/issuer_step.rs",
+          "find": "    status >= 200 && status < 300",
+          "replace": "    status >= 200 && status < 400"
         }
       }
     },
