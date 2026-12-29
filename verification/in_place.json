@@ -153098,6 +153098,18 @@
         "rtdb_storage_encoding::keyed::oracle::group_last_fork": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::removal_size": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::rejoined_extremes": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::endpoint_writes": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::endpoint_intervals": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::endpoint_takes": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::endpoint_entries": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::endpoint_removals": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::endpoint_write_result": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::endpoint_take_result": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::endpoint_entry_result": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::endpoint_removal_result": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::endpoint_snapshot": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::endpoint_interval_count": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::endpoint_survivors": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::maximum_split": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::compare_displaced": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::compare_empty": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -161203,6 +161215,90 @@
           "find": "pub(super) fn rejoined_extremes(low: Option<u32>, high: Option<u32>, size: usize, remainder: usize) -> bool {\n    remainder == 0 && size == 3 && high == Some(u32::MAX) && low == Some(0)\n}",
           "replace": "pub(super) fn rejoined_extremes(low: Option<u32>, high: Option<u32>, size: usize, remainder: usize) -> bool {\n    remainder == 0 && size == 2 && high == Some(u32::MAX) && low == Some(0)\n}",
           "defect": "Loses the middle member when rejoining the upper partition."
+        },
+        "keyed_oracle_endpoint_writes": {
+          "function": "rtdb_storage_encoding::keyed::oracle::endpoint_writes",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn endpoint_writes() -> [(u32, u32, u32); 4] {\n    [(0, 7, 0), (u32::MAX, 9, 0), (1, 8, u32::MAX), (0, 10, 1)]\n}",
+          "replace": "pub(super) fn endpoint_writes() -> [(u32, u32, u32); 4] {\n    [(0, 7, 0), (u32::MAX, 9, 0), (1, 8, u32::MAX), (1, 10, 1)]\n}",
+          "defect": "Overwrites the interior key instead of zero."
+        },
+        "keyed_oracle_endpoint_intervals": {
+          "function": "rtdb_storage_encoding::keyed::oracle::endpoint_intervals",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn endpoint_intervals() -> [(u32, u32); 3] {\n    [(0, 1), (1, u32::MAX), (0, u32::MAX)]\n}",
+          "replace": "pub(super) fn endpoint_intervals() -> [(u32, u32); 3] {\n    [(0, 1), (1, u32::MAX), (1, u32::MAX)]\n}",
+          "defect": "Omits the interval spanning both endpoints."
+        },
+        "keyed_oracle_endpoint_takes": {
+          "function": "rtdb_storage_encoding::keyed::oracle::endpoint_takes",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn endpoint_takes() -> [u32; 4] {\n    [u32::MAX, u32::MAX, 0, 1]\n}",
+          "replace": "pub(super) fn endpoint_takes() -> [u32; 4] {\n    [u32::MAX, u32::MAX, 0, 0]\n}",
+          "defect": "Leaves the interior key in the map."
+        },
+        "keyed_oracle_endpoint_entries": {
+          "function": "rtdb_storage_encoding::keyed::oracle::endpoint_entries",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn endpoint_entries() -> [u32; 5] {\n    [0, u32::MAX, 0, 1, u32::MAX]\n}",
+          "replace": "pub(super) fn endpoint_entries() -> [u32; 5] {\n    [0, u32::MAX, 0, 1, 1]\n}",
+          "defect": "Skips the duplicate maximum insertion."
+        },
+        "keyed_oracle_endpoint_removals": {
+          "function": "rtdb_storage_encoding::keyed::oracle::endpoint_removals",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn endpoint_removals() -> [u32; 5] {\n    [0, 0, u32::MAX, 1, 1]\n}",
+          "replace": "pub(super) fn endpoint_removals() -> [u32; 5] {\n    [0, 0, u32::MAX, 1, 0]\n}",
+          "defect": "Skips the repeated interior removal."
+        },
+        "keyed_oracle_endpoint_write_result": {
+          "function": "rtdb_storage_encoding::keyed::oracle::endpoint_write_result",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn endpoint_write_result(step: usize, prior: Option<u32>, size: usize) -> bool {\n    match step {\n        0 => size == 1 && prior.is_none(),\n        1 => size == 2 && prior.is_none(),\n        2 => size == 3 && prior.is_none(),\n        3 => size == 3 && prior == Some(7),\n        _ => false,\n    }\n}",
+          "replace": "pub(super) fn endpoint_write_result(step: usize, prior: Option<u32>, size: usize) -> bool {\n    match step {\n        0 => size == 1 && prior.is_none(),\n        1 => size == 2 && prior.is_none(),\n        2 => size == 3 && prior.is_none(),\n        3 => size == 3 && prior == Some(10),\n        _ => false,\n    }\n}",
+          "defect": "Reports the replacement as the displaced value."
+        },
+        "keyed_oracle_endpoint_take_result": {
+          "function": "rtdb_storage_encoding::keyed::oracle::endpoint_take_result",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn endpoint_take_result(step: usize, prior: Option<u32>, size: usize) -> bool {\n    match step {\n        0 => size == 2 && prior == Some(9),\n        1 => size == 2 && prior.is_none(),\n        2 => size == 1 && prior == Some(10),\n        3 => size == 0 && prior == Some(8),\n        _ => false,\n    }\n}",
+          "replace": "pub(super) fn endpoint_take_result(step: usize, prior: Option<u32>, size: usize) -> bool {\n    match step {\n        0 => size == 2 && prior == Some(9),\n        1 => size == 2 && prior.is_none(),\n        2 => size == 1 && prior == Some(7),\n        3 => size == 0 && prior == Some(8),\n        _ => false,\n    }\n}",
+          "defect": "Removes the stale value of the overwritten zero key."
+        },
+        "keyed_oracle_endpoint_entry_result": {
+          "function": "rtdb_storage_encoding::keyed::oracle::endpoint_entry_result",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn endpoint_entry_result(step: usize, prior: Option<u32>, size: usize) -> bool {\n    match step {\n        0 => size == 1 && prior.is_none(),\n        1 => size == 2 && prior.is_none(),\n        2 => size == 2 && prior == Some(0),\n        3 => size == 3 && prior.is_none(),\n        4 => size == 3 && prior == Some(u32::MAX),\n        _ => false,\n    }\n}",
+          "replace": "pub(super) fn endpoint_entry_result(step: usize, prior: Option<u32>, size: usize) -> bool {\n    match step {\n        0 => size == 1 && prior.is_none(),\n        1 => size == 2 && prior.is_none(),\n        2 => size == 2 && prior.is_none(),\n        3 => size == 3 && prior.is_none(),\n        4 => size == 3 && prior == Some(u32::MAX),\n        _ => false,\n    }\n}",
+          "defect": "Treats repeated zero insertion as fresh."
+        },
+        "keyed_oracle_endpoint_removal_result": {
+          "function": "rtdb_storage_encoding::keyed::oracle::endpoint_removal_result",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn endpoint_removal_result(step: usize, prior: Option<u32>, size: usize) -> bool {\n    match step {\n        0 => size == 2 && prior == Some(0),\n        1 => size == 2 && prior.is_none(),\n        2 => size == 1 && prior == Some(u32::MAX),\n        3 => size == 0 && prior == Some(1),\n        4 => size == 0 && prior.is_none(),\n        _ => false,\n    }\n}",
+          "replace": "pub(super) fn endpoint_removal_result(step: usize, prior: Option<u32>, size: usize) -> bool {\n    match step {\n        0 => size == 2 && prior == Some(0),\n        1 => size == 2 && prior.is_none(),\n        2 => size == 1 && prior == Some(u32::MAX),\n        3 => size == 0 && prior.is_none(),\n        4 => size == 0 && prior.is_none(),\n        _ => false,\n    }\n}",
+          "defect": "Misses the first removal of the last member."
+        },
+        "keyed_oracle_endpoint_snapshot": {
+          "function": "rtdb_storage_encoding::keyed::oracle::endpoint_snapshot",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn endpoint_snapshot(zero: Option<u32>, middle: Option<u32>, top: Option<u32>, size: usize) -> bool {\n    size == 3 && top == Some(9) && middle == Some(8) && zero == Some(10)\n}",
+          "replace": "pub(super) fn endpoint_snapshot(zero: Option<u32>, middle: Option<u32>, top: Option<u32>, size: usize) -> bool {\n    size == 3 && top == Some(9) && middle == Some(8) && zero == Some(7)\n}",
+          "defect": "Allows the snapshot to revert the overwrite."
+        },
+        "keyed_oracle_endpoint_interval_count": {
+          "function": "rtdb_storage_encoding::keyed::oracle::endpoint_interval_count",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn endpoint_interval_count(step: usize, low: u32, high: u32, count: usize) -> bool {\n    let top: usize = if step > 0 && high == u32::MAX { 1 } else { 0 };\n    let middle: usize = if step > 1 && low == 0 && high > 0 { 1 } else { 0 };\n    step < 4 && low < high && count == top + middle\n}",
+          "replace": "pub(super) fn endpoint_interval_count(step: usize, low: u32, high: u32, count: usize) -> bool {\n    let top: usize = if step > 0 && high == u32::MAX { 1 } else { 0 };\n    let middle: usize = if step > 2 && low == 0 && high > 0 { 1 } else { 0 };\n    step < 4 && low < high && count == top + middle\n}",
+          "defect": "Delays counting the interior key until the overwrite."
+        },
+        "keyed_oracle_endpoint_survivors": {
+          "function": "rtdb_storage_encoding::keyed::oracle::endpoint_survivors",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn endpoint_survivors(step: usize, zero: bool, middle: bool, top: bool) -> bool {\n    !zero && top == (step < 2) && middle == (step < 3) && step < 5\n}",
+          "replace": "pub(super) fn endpoint_survivors(step: usize, zero: bool, middle: bool, top: bool) -> bool {\n    !zero && top == (step < 1) && middle == (step < 3) && step < 5\n}",
+          "defect": "Drops the maximum on the second removal of zero."
         },
         "keyed_oracle_maximum_split": {
           "function": "rtdb_storage_encoding::keyed::oracle::maximum_split",

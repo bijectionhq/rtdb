@@ -1122,13 +1122,20 @@ mod tests {
 
         let mut tree = BTreeMap::<u32, u32>::new();
         let mut shared = imbl::OrdMap::<u32, u32>::new();
-        for (key, value, probe) in [(0, 7, 0), (u32::MAX, 9, 0), (1, 8, u32::MAX), (0, 10, 1)] {
+        assert!(!oracle::endpoint_write_result(3, Some(10), 3));
+        assert!(!oracle::endpoint_take_result(2, Some(7), 1));
+        assert!(!oracle::endpoint_snapshot(Some(7), Some(8), Some(9), 3));
+        assert!(!oracle::endpoint_interval_count(2, 0, u32::MAX, 1));
+        for (step, (key, value, probe)) in oracle::endpoint_writes().into_iter().enumerate() {
             let prior_size = tree.len();
             let displaced = tree.insert(key, value);
+            assert!(oracle::endpoint_write_result(step, displaced, tree.len()));
             assert!(oracle::write_size(prior_size, tree.len(), displaced));
             assert!(oracle::compare_write(&mut shared, key, value, displaced, probe, tree.get(&probe).copied()));
             assert!(oracle::same_lookup(&tree, &shared, key, tree.get(&key).copied()));
-            for (low, high) in [(0, 1), (1, u32::MAX), (0, u32::MAX)] {
+            for (low, high) in oracle::endpoint_intervals() {
+                let count = tree.range((Excluded(low), Included(high))).count();
+                assert!(oracle::endpoint_interval_count(step, low, high, count));
                 let native = tree.range((Excluded(low), Included(high))).find(|(_, v)| **v != 8);
                 let found = tree.first_where(Some(&low), Some(&high), |_, v| oracle::endpoint_filter(*v));
                 assert!(oracle::same_interval(low, high, oracle::copy_hit(found), oracle::copy_hit(native)));
@@ -1139,9 +1146,13 @@ mod tests {
         }
         let saved = shared.clone();
         let original = tree.clone();
-        for key in [u32::MAX, u32::MAX, 0, 1] {
+        for (step, key) in oracle::endpoint_takes().into_iter().enumerate() {
             let removed = tree.remove(&key);
+            assert!(oracle::endpoint_take_result(step, removed, tree.len()));
             assert!(oracle::compare_take(&mut shared, key, removed, 1, tree.get(&1).copied()));
+            assert!(oracle::endpoint_snapshot(
+                saved.get(&0).copied(), saved.get(&1).copied(), saved.get(&u32::MAX).copied(), saved.len(),
+            ));
             assert!(oracle::same_lookup(&tree, &shared, key, None));
             assert!(oracle::same_lookup(&original, &saved, key, original.get(&key).copied()));
         }
@@ -1912,9 +1923,13 @@ mod tests {
         let mut native = imbl::OrdSet::<u32>::new();
         let (mut shared, empty) = oracle::new_group::<u32, imbl::OrdSet<u32>>();
         assert!(oracle::vacant_group(empty, shared.len(), shared.iter().next().copied(), shared.iter().next_back().copied()));
-        for item in [0, u32::MAX, 0, 1, u32::MAX] {
+        assert!(!oracle::endpoint_entry_result(2, None, 2));
+        assert!(!oracle::endpoint_removal_result(3, None, 0));
+        assert!(!oracle::endpoint_survivors(1, false, true, false));
+        for (step, item) in oracle::endpoint_entries().into_iter().enumerate() {
             let prior_size = native.len();
             let displaced = native.insert(item);
+            assert!(oracle::endpoint_entry_result(step, displaced, native.len()));
             assert!(oracle::write_size(prior_size, native.len(), displaced));
             assert!(oracle::compare_enter(&mut tree, item, displaced.is_none()));
             assert!(oracle::compare_displaced(&mut shared, item, displaced));
@@ -1926,13 +1941,17 @@ mod tests {
             ));
             assert_eq!(native, shared);
         }
-        for item in [0, 0, u32::MAX, 1, 1] {
+        for (step, item) in oracle::endpoint_removals().into_iter().enumerate() {
             let saved = shared.clone();
             let size = native.len();
             let removed = native.remove(&item);
+            assert!(oracle::endpoint_removal_result(step, removed, native.len()));
             assert!(oracle::removal_size(size, native.len(), removed, item));
             assert!(oracle::compare_leave(&mut tree, item, removed.is_some()));
             assert!(oracle::compare_removed(&mut shared, item, removed));
+            assert!(oracle::endpoint_survivors(
+                step, shared.contains(&0), shared.contains(&1), shared.contains(&u32::MAX),
+            ));
             assert!(oracle::same_members(&tree, item, 1, shared.contains(&item), shared.contains(&1)));
             assert!(oracle::isolated_member(
                 removed.is_some(), saved.contains(&item), shared.contains(&item), native.contains(&item), size, saved.len(),

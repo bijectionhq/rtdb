@@ -5655,3 +5655,147 @@ pub(super) fn removal_size(before: usize, after: usize, removed: Option<u32>, it
 pub(super) fn rejoined_extremes(low: Option<u32>, high: Option<u32>, size: usize, remainder: usize) -> bool {
     remainder == 0 && size == 3 && high == Some(u32::MAX) && low == Some(0)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@[0] == (0u32, 7u32, 0u32),
+        out@[1] == (u32::MAX, 9u32, 0u32),
+        out@[2] == (1u32, 8u32, u32::MAX),
+        out@[3] == (0u32, 10u32, 1u32),
+))]
+pub(super) fn endpoint_writes() -> [(u32, u32, u32); 4] {
+    [(0, 7, 0), (u32::MAX, 9, 0), (1, 8, u32::MAX), (0, 10, 1)]
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@[0] == (0u32, 1u32),
+        out@[1] == (1u32, u32::MAX),
+        out@[2] == (0u32, u32::MAX),
+))]
+pub(super) fn endpoint_intervals() -> [(u32, u32); 3] {
+    [(0, 1), (1, u32::MAX), (0, u32::MAX)]
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@[0] == u32::MAX,
+        out@[1] == u32::MAX,
+        out@[2] == 0u32,
+        out@[3] == 1u32,
+))]
+pub(super) fn endpoint_takes() -> [u32; 4] {
+    [u32::MAX, u32::MAX, 0, 1]
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@[0] == 0u32,
+        out@[1] == u32::MAX,
+        out@[2] == 0u32,
+        out@[3] == 1u32,
+        out@[4] == u32::MAX,
+))]
+pub(super) fn endpoint_entries() -> [u32; 5] {
+    [0, u32::MAX, 0, 1, u32::MAX]
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@[0] == 0u32,
+        out@[1] == 0u32,
+        out@[2] == u32::MAX,
+        out@[3] == 1u32,
+        out@[4] == 1u32,
+))]
+pub(super) fn endpoint_removals() -> [u32; 5] {
+    [0, 0, u32::MAX, 1, 1]
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((step == 0 && prior == None && size == 1)
+        || (step == 1 && prior == None && size == 2)
+        || (step == 2 && prior == None && size == 3)
+        || (step == 3 && prior == Some(7u32) && size == 3)),
+))]
+pub(super) fn endpoint_write_result(step: usize, prior: Option<u32>, size: usize) -> bool {
+    match step {
+        0 => size == 1 && prior.is_none(),
+        1 => size == 2 && prior.is_none(),
+        2 => size == 3 && prior.is_none(),
+        3 => size == 3 && prior == Some(7),
+        _ => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((step == 0 && prior == Some(9u32) && size == 2)
+        || (step == 1 && prior == None && size == 2)
+        || (step == 2 && prior == Some(10u32) && size == 1)
+        || (step == 3 && prior == Some(8u32) && size == 0)),
+))]
+pub(super) fn endpoint_take_result(step: usize, prior: Option<u32>, size: usize) -> bool {
+    match step {
+        0 => size == 2 && prior == Some(9),
+        1 => size == 2 && prior.is_none(),
+        2 => size == 1 && prior == Some(10),
+        3 => size == 0 && prior == Some(8),
+        _ => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((step == 0 && prior == None && size == 1)
+        || (step == 1 && prior == None && size == 2)
+        || (step == 2 && prior == Some(0u32) && size == 2)
+        || (step == 3 && prior == None && size == 3)
+        || (step == 4 && prior == Some(u32::MAX) && size == 3)),
+))]
+pub(super) fn endpoint_entry_result(step: usize, prior: Option<u32>, size: usize) -> bool {
+    match step {
+        0 => size == 1 && prior.is_none(),
+        1 => size == 2 && prior.is_none(),
+        2 => size == 2 && prior == Some(0),
+        3 => size == 3 && prior.is_none(),
+        4 => size == 3 && prior == Some(u32::MAX),
+        _ => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((step == 0 && prior == Some(0u32) && size == 2)
+        || (step == 1 && prior == None && size == 2)
+        || (step == 2 && prior == Some(u32::MAX) && size == 1)
+        || (step == 3 && prior == Some(1u32) && size == 0)
+        || (step == 4 && prior == None && size == 0)),
+))]
+pub(super) fn endpoint_removal_result(step: usize, prior: Option<u32>, size: usize) -> bool {
+    match step {
+        0 => size == 2 && prior == Some(0),
+        1 => size == 2 && prior.is_none(),
+        2 => size == 1 && prior == Some(u32::MAX),
+        3 => size == 0 && prior == Some(1),
+        4 => size == 0 && prior.is_none(),
+        _ => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (zero == Some(10u32) && middle == Some(8u32) && top == Some(9u32) && size == 3),
+))]
+pub(super) fn endpoint_snapshot(zero: Option<u32>, middle: Option<u32>, top: Option<u32>, size: usize) -> bool {
+    size == 3 && top == Some(9) && middle == Some(8) && zero == Some(10)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (step < 4 && low < high && count ==
+        (if step >= 1 && high == u32::MAX { 1int } else { 0int })
+        + (if step >= 2 && low == 0 && high >= 1 { 1int } else { 0int })),
+))]
+pub(super) fn endpoint_interval_count(step: usize, low: u32, high: u32, count: usize) -> bool {
+    let top: usize = if step > 0 && high == u32::MAX { 1 } else { 0 };
+    let middle: usize = if step > 1 && low == 0 && high > 0 { 1 } else { 0 };
+    step < 4 && low < high && count == top + middle
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (step < 5 && !zero && middle == (step <= 2) && top == (step <= 1)),
+))]
+pub(super) fn endpoint_survivors(step: usize, zero: bool, middle: bool, top: bool) -> bool {
+    !zero && top == (step < 2) && middle == (step < 3) && step < 5
+}
