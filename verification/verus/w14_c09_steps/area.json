@@ -18,6 +18,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::civil_date::CivilDate::epoch_day": "rust/crates/storage-encoding/src/calendar/civil_date.rs",
+    "proof::laws::requested_calendar_storage": "verification/verus/w14_c09_steps/laws.rs",
     "proof::physical::CalendarDate::new": "rust/crates/storage-encoding/src/calendar/physical.rs",
     "proof::physical::CalendarDate::date": "rust/crates/storage-encoding/src/calendar/physical.rs",
     "proof::physical::CalendarDate::unit": "rust/crates/storage-encoding/src/calendar/physical.rs",
@@ -87,6 +89,71 @@
     "proof::subscription_step::holds_records": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs"
   },
   "controls": {
+    "calendar_epoch_is_constant": {
+      "defect": "Report the Unix epoch for every civil date.",
+      "mutate": [{"file":"rust/crates/storage-encoding/src/calendar/civil_date.rs","find":"pub fn epoch_day(self) -> i64 { self.epoch_day }","replace":"pub fn epoch_day(self) -> i64 { 0 }"}],
+      "expect": [{"file":"rust/crates/storage-encoding/src/calendar/civil_date.rs","function":"epoch_day","category":"postcondition not satisfied"}]
+    },
+    "calendar_drops_requested_unit": {
+      "defect": "Encode all calendar values as days even when the caller requests milliseconds.",
+      "mutate": [{"file":"verification/verus/w14_c09_steps/laws.rs","find":"encode(date.date().epoch_day(), date.unit())","replace":"encode(date.date().epoch_day(), DateUnit::Day)"}],
+      "expect": [{"file":"verification/verus/w14_c09_steps/laws.rs","function":"requested_calendar_storage","category":"assertion failed"}]
+    },
+    "calendar_forgets_day": {
+      "defect": "Use the epoch in place of the requested date when choosing a physical representation.",
+      "mutate": [{"file":"verification/verus/w14_c09_steps/laws.rs","find":"encode(date.date().epoch_day(), date.unit())","replace":"encode(0, date.unit())"}],
+      "expect": [{"file":"verification/verus/w14_c09_steps/laws.rs","function":"requested_calendar_storage","category":"assertion failed"}]
+    },
+    "size_counts_extra_byte": {
+      "defect": "Treat sizes computed with different framing charges as interchangeable.",
+      "mutate": [{"file":"verification/verus/w14_c09_steps/laws.rs","find":"value_step::funded(second, total)","replace":"value_step::funded(second, total + 1)"}],
+      "expect": [{"file":"verification/verus/w14_c09_steps/laws.rs","function":"funded_sizes_agree","category":"postcondition not satisfied"}]
+    },
+    "retention_ignores_message": {
+      "defect": "Omit the encoded message charge when accounting for a nonempty message.",
+      "mutate": [{"file":"verification/verus/w14_c09_steps/laws.rs","find":"subscription_step::charge(encoded, capacity, entry) > bytes","replace":"subscription_step::charge(0, capacity, entry) > bytes"}],
+      "expect": [{"file":"verification/verus/w14_c09_steps/laws.rs","function":"retained_events_cover_their_slots","category":"postcondition not satisfied"}]
+    },
+    "nulls_pay_present_width": {
+      "defect": "Budget an all-null sequence at the width of present values.",
+      "mutate": [{"file":"verification/verus/w14_c09_steps/laws.rs","find":"len as int * absent as int","replace":"len as int * present as int"}],
+      "expect": [{"file":"verification/verus/w14_c09_steps/laws.rs","function":"null_components_have_one_size","category":"postcondition not satisfied"}]
+    },
+    "utc_day_ignores_midnight": {
+      "defect": "Assume that the millisecond after a timestamp must belong to the same day.",
+      "mutate": [{"file":"verification/verus/w14_c09_steps/laws.rs","find":"value_step::day_holds(second, millis)","replace":"value_step::day_holds(second, (millis + 1) as i64)"}],
+      "expect": [{"file":"verification/verus/w14_c09_steps/laws.rs","function":"one_day_holds_a_time","category":"postcondition not satisfied"}]
+    },
+    "successor_always_shortens": {
+      "defect": "Assume a successor drops a suffix even when it increments the last byte.",
+      "mutate": [{"file":"verification/verus/w14_c09_steps/laws.rs","find":"end.len() <= start.len()","replace":"end.len() < start.len()"}],
+      "expect": [{"file":"verification/verus/w14_c09_steps/laws.rs","function":"successor_is_another_key","category":"postcondition not satisfied"}]
+    },
+    "widening_loses_sign": {
+      "defect": "Use an unsigned lower bound when widening a signed byte.",
+      "mutate": [{"file":"verification/verus/w14_c09_steps/laws.rs","find":"i16::MIN as int, i16::MAX as int","replace":"0, i16::MAX as int"}],
+      "expect": [{"file":"verification/verus/w14_c09_steps/laws.rs","function":"narrower_numbers_fit_wider_types","category":"postcondition not satisfied"}]
+    },
+    "unstated_null_is_absent": {
+      "defect": "Resolve an unstated null policy as an explicit omission.",
+      "mutate": [{"file":"verification/verus/w14_c09_steps/laws.rs","find":"RecordNulls::Unstated) is None","replace":"RecordNulls::Unstated) == Some(false)"}],
+      "expect": [{"file":"verification/verus/w14_c09_steps/laws.rs","function":"stored_nulls_name_what_absent_ones_leave_out","category":"postcondition not satisfied"}]
+    },
+    "admission_accepts_either_check": {
+      "defect": "Admit a request when just one check succeeds.",
+      "mutate": [{"file":"verification/verus/w14_c09_steps/laws.rs","find":"(checked is Ok && passes)","replace":"(checked is Ok || passes)"}],
+      "expect": [{"file":"verification/verus/w14_c09_steps/laws.rs","function":"admission_needs_both_checks","category":"postcondition not satisfied"}]
+    },
+    "single_record_uses_batch_nulls": {
+      "defect": "Apply the multi-record null policy to a single record.",
+      "mutate": [{"file":"verification/verus/w14_c09_steps/laws.rs","find":"transaction_sql_step::unmarked_nulls(records)","replace":"transaction_sql_step::unmarked_nulls(2)"}],
+      "expect": [{"file":"verification/verus/w14_c09_steps/laws.rs","function":"single_record_names_each_defined_field","category":"assertion failed"}]
+    },
+    "date_reader_swaps_codes": {
+      "defect": "Decode day and millisecond values with their codes reversed.",
+      "mutate": [{"file":"verification/verus/w14_c09_steps/laws.rs","find":"family_step::date_said(code, day, millis)","replace":"family_step::date_said(code, millis, day)"}],
+      "expect": [{"file":"verification/verus/w14_c09_steps/laws.rs","function":"date_round_trip","category":"assertion failed"}]
+    },
     "calendar_forces_days": {
       "defect": "Discard a request for millisecond storage at construction.",
       "mutate": [

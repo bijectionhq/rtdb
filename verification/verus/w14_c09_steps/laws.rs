@@ -1,7 +1,8 @@
 //! Composition across subscription, value, admission, record message, SQL statement and keyed lane decisions.
 
 use crate::{admission_step, family_step, subscription_step, transaction_sql_step, value_step};
-use crate::physical::{DateUnit, PhysicalDate, encode};
+use crate::civil_date::CivilDate;
+use crate::physical::{CalendarDate, DateUnit, PhysicalDate, encode};
 use vstd::prelude::*;
 
 verus! {
@@ -30,6 +31,24 @@ proof fn one_day_holds_a_time(first: i64, second: i64, millis: i64)
     requires value_step::day_holds(first, millis), value_step::day_holds(second, millis),
     ensures first == second,
 {
+}
+
+/// CalendarValue passes the stored day and requested unit to the physical encoder.
+fn requested_calendar_storage(civil: CivilDate, unit: DateUnit) {
+    let date = CalendarDate::new(civil, unit);
+    let stored = encode(date.date().epoch_day(), date.unit());
+    let ghost days = civil.day_spec();
+    match unit {
+        DateUnit::Day => {
+            assert((stored is Some) <==> (i32::MIN <= days <= i32::MAX));
+            assert(stored matches Some(value) ==> value == PhysicalDate::Day(days as i32));
+        },
+        DateUnit::Millisecond => {
+            let ghost millis = days * 86_400_000;
+            assert((stored is Some) <==> (i64::MIN <= millis <= i64::MAX));
+            assert(stored matches Some(value) ==> value == PhysicalDate::Millisecond(millis as i64));
+        },
+    }
 }
 
 /// Date64 covers every Date32 day, and the UTC reader recovers the original day in either epoch.
