@@ -601,7 +601,7 @@ impl<B> Journal<B> {
 /// How many levels stand above a budget under `parent`, or nothing where its chain is full.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out matches Some(depth) ==> depth == parent.depth + 1 && depth < MOST_LEVELS,
-    out is None ==> parent.up is TooDeep || parent.depth + 1 >= MOST_LEVELS,
+    (out is None) == (parent.up is TooDeep || parent.depth + 1 >= MOST_LEVELS),
 ))]
 fn depth_under<C, T, E, L>(parent: &Level<C, T, E, L>) -> Option<usize> {
     match &parent.up {
@@ -612,9 +612,19 @@ fn depth_under<C, T, E, L>(parent: &Level<C, T, E, L>) -> Option<usize> {
 
 /// A budget of `limit` bytes under `up`. A chain that is full gets one that admits nothing.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.state == state,
     out.depth < MOST_LEVELS,
     above(out) matches Some(parent) ==> parent.depth + 1 == out.depth,
-    out.up == up && out.limit == limit || out.up is TooDeep && out.limit == 0,
+    match up {
+        Up::Root | Up::TooDeep => out.up == up && out.limit == limit && out.depth == 0,
+        Up::Under(parent) | Up::Shared(parent, _) | Up::Beyond(parent, _) | Up::Prepaid(parent, _) => {
+            if parent.up is TooDeep || parent.depth + 1 >= MOST_LEVELS {
+                out.up is TooDeep && out.limit == 0 && out.depth == 0
+            } else {
+                out.up == up && out.limit == limit && out.depth == parent.depth + 1
+            }
+        },
+    },
 ))]
 pub(super) fn level<C, T, E, L>(up: Up<C, T, E, L>, limit: usize, state: C) -> Level<C, T, E, L> {
     let depth = match &up {

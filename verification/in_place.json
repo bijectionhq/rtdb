@@ -15091,6 +15091,20 @@
         "rtdb_budget::workspace::workspace_step::try_absorb_checked": "rust/crates/budget/src/workspace/workspace_step.rs"
       },
       "controls": {
+        "overdeep_parent_restarts_chain": {
+          "function": "rtdb_budget::memory::levels::depth_under",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "match &parent.up {\n        Up::TooDeep => None,",
+          "replace": "match &parent.up {\n        Up::TooDeep => if parent.depth == 0 { Some(1) } else { None },",
+          "defect": "Admit a child at the next depth of a rejected parent whose depth was reset to zero."
+        },
+        "ordinary_child_refused_early": {
+          "function": "rtdb_budget::memory::levels::level",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "Up::Under(parent) => depth_under(&**parent),",
+          "replace": "Up::Under(_) => None,",
+          "defect": "Reject ordinary children even when the chain has room."
+        },
         "chain_takes_zero": {
           "function": "rtdb_budget::memory::levels::Chain::take",
           "file": "rust/crates/budget/src/memory/levels.rs",

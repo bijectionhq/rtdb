@@ -70,6 +70,16 @@
     "proof::laws::delayed_root_charge": "verification/verus/budget_level/laws.rs"
   },
   "controls": {
+    "overdeep_parent_restarts_chain": {
+      "defect": "Admit a child at the next depth of a rejected parent whose depth was reset to zero.",
+      "mutate": [{"file": "rust/crates/budget/src/memory/levels.rs", "find": "match &parent.up {\n        Up::TooDeep => None,", "replace": "match &parent.up {\n        Up::TooDeep => if parent.depth == 0 { Some(1) } else { None },"}],
+      "expect": [{"file": "rust/crates/budget/src/memory/levels.rs", "function": "depth_under", "category": "postcondition not satisfied"}]
+    },
+    "ordinary_child_refused_early": {
+      "defect": "Reject ordinary children even when the chain has room.",
+      "mutate": [{"file": "rust/crates/budget/src/memory/levels.rs", "find": "Up::Under(parent) => depth_under(&**parent),", "replace": "Up::Under(_) => None,"}],
+      "expect": [{"file": "rust/crates/budget/src/memory/levels.rs", "function": "level", "category": "postcondition not satisfied"}]
+    },
     "chain_takes_zero": {
       "defect": "Charge zero bytes for a successful reservation.",
       "mutate": [
