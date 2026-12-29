@@ -224,6 +224,196 @@
     "proof::path::ObjectKey::clone": "rust/crates/blob/src/key/path.rs"
   },
   "controls": {
+    "names_reuse_previous_child": {
+      "defect": "Require issuance to reuse the previously checked child.",
+      "mutate": [{"file": "verification/verus/page_reach/names.rs", "find": "assert(old_child ==> past < seq);", "replace": "assert(old_child ==> past == seq);"}],
+      "expect": [{"file": "verification/verus/page_reach/names.rs", "function": "allocation", "category": "assertion failed"}]
+    },
+    "names_last_child_one_slot_early": {
+      "defect": "Check the last child against the full cursor as though it were still unissued.",
+      "mutate": [{"file": "verification/verus/page_reach/names.rs", "find": "let unissued = readback::child(last, true, count - 1);", "replace": "let unissued = readback::child(last, true, count);"}],
+      "expect": [{"file": "verification/verus/page_reach/names.rs", "function": "full", "category": "assertion failed"}]
+    },
+    "names_top_is_child": {
+      "defect": "Classify a top name as a dependency.",
+      "mutate": [{"file": "verification/verus/page_reach/names.rs", "find": "assert(needs_suffix && !child && !fresh);", "replace": "assert(needs_suffix && child && !fresh);"}],
+      "expect": [{"file": "verification/verus/page_reach/names.rs", "function": "distinct", "category": "assertion failed"}]
+    },
+    "names_old_child_is_fresh": {
+      "defect": "Count only previously readable children as fresh.",
+      "mutate": [{"file": "verification/verus/page_reach/names.rs", "find": "assert(fresh == (after && !before));", "replace": "assert(fresh == (after && before));"}],
+      "expect": [{"file": "verification/verus/page_reach/names.rs", "function": "delta", "category": "assertion failed"}]
+    },
+    "names_allow_self_dependency": {
+      "defect": "Permit a local directory to reference itself.",
+      "mutate": [{"file": "verification/verus/page_reach/names.rs", "find": "assert(checked && foreign ==> first == (mid < parent));", "replace": "assert(checked && foreign ==> first == (mid <= parent));"}],
+      "expect": [{"file": "verification/verus/page_reach/names.rs", "function": "descendants", "category": "assertion failed"}]
+    },
+    "names_check_child_after_issue": {
+      "defect": "Use the advanced cursor to admit dependencies of the newly issued directory.",
+      "mutate": [{"file": "verification/verus/page_reach/names.rs", "find": "let ok = readback::nested(parent, true, seq);", "replace": "let ok = readback::child(seq, true, next);"}],
+      "expect": [{"file": "verification/verus/page_reach/names.rs", "function": "directory", "category": "assertion failed"}]
+    },
+    "names_equal_directories_distinct_spaces": {
+      "defect": "Require equal directories to encode distinct spaces.",
+      "mutate": [{"file": "verification/verus/page_reach/names.rs", "find": "ensures left == right,", "replace": "ensures left != right,"}],
+      "expect": [{"file": "verification/verus/page_reach/names.rs", "function": "separates", "category": "postcondition not satisfied"}]
+    },
+    "names_suffix_presence_differs": {
+      "defect": "Require identical keys to disagree on suffix presence.",
+      "mutate": [{"file": "verification/verus/page_reach/names.rs", "find": "assert(a@ == b@ && x == y && m.is_some() == n.is_some());", "replace": "assert(a@ == b@ && x == y && m.is_some() != n.is_some());"}],
+      "expect": [{"file": "verification/verus/page_reach/names.rs", "function": "locations", "category": "assertion failed"}]
+    },
+    "names_short_component_is_valid": {
+      "defect": "Exclude short digit strings from the reasons decoding can fail.",
+      "mutate": [{"file": "verification/verus/page_reach/names.rs", "find": "assert(input.len() != 16", "replace": "assert(input.len() > 16"}],
+      "expect": [{"file": "verification/verus/page_reach/names.rs", "function": "canonical", "category": "assertion failed"}]
+    },
+    "names_second_interval_starts_at_base": {
+      "defect": "Charge the first interval again in the second interval.",
+      "mutate": [{"file": "verification/verus/page_reach/names.rs", "find": "let second = readback::fresh(seq, local, middle, next);", "replace": "let second = readback::fresh(seq, local, base, next);"}],
+      "expect": [{"file": "verification/verus/page_reach/names.rs", "function": "partition", "category": "assertion failed"}]
+    },
+    "names_shift_past_last_slot": {
+      "defect": "Expect a shift one slot beyond capacity to fit exactly.",
+      "mutate": [{"file": "verification/verus/page_reach/names.rs", "find": "let end = readback::shifted(limit - 2, 2);", "replace": "let end = readback::shifted(limit - 2, 3);"}],
+      "expect": [{"file": "verification/verus/page_reach/names.rs", "function": "full_shift", "category": "assertion failed"}]
+    },
+    "names_move_foreign_child": {
+      "defect": "Apply the local relocation to an inherited child.",
+      "mutate": [{"file": "verification/verus/page_reach/names.rs", "find": "let a = readback::relocate(child, local, base, next, amount);", "replace": "let a = readback::relocate(child, true, base, next, amount);"}],
+      "expect": [{"file": "verification/verus/page_reach/names.rs", "function": "shift", "category": "assertion failed"}]
+    },
+    "names_strictly_better_than_minimum": {
+      "defect": "Require the chosen shift to beat even the least admissible trial.",
+      "mutate": [{"file": "verification/verus/page_reach/names.rs", "find": "assert(admissible ==> choice.is_some() && choice.unwrap() <= trial);", "replace": "assert(admissible ==> choice.is_some() && choice.unwrap() < trial);"}],
+      "expect": [{"file": "verification/verus/page_reach/names.rs", "function": "replace", "category": "assertion failed"}]
+    },
+    "names_reserve_last_slot": {
+      "defect": "Expect the final replacement to fit after the namespace is exhausted.",
+      "mutate": [{"file": "verification/verus/page_reach/names.rs", "find": "let last = readback::replacement(7, 8, 8, full - 1);", "replace": "let last = readback::replacement(7, 8, 8, full);"}],
+      "expect": [{"file": "verification/verus/page_reach/names.rs", "function": "last_replacement", "category": "assertion failed"}]
+    },
+    "names_reader_skips_relocation": {
+      "defect": "Read the original child after the writer shifted it.",
+      "mutate": [{"file": "verification/verus/page_reach/names.rs", "find": "let at_read = readback::relocate(child, local, base, next, read);", "replace": "let at_read = readback::relocate(child, local, base, next, 0);"}],
+      "expect": [{"file": "verification/verus/page_reach/names.rs", "function": "adoption", "category": "assertion failed"}]
+    },
+    "names_require_gap_before_replacement": {
+      "defect": "Exclude a replacement beginning exactly at the prior cursor.",
+      "mutate": [{"file": "verification/verus/page_reach/names.rs", "find": "assert(witness == Some(shift) && start >= next);", "replace": "assert(witness == Some(shift) && start > next);"}],
+      "expect": [{"file": "verification/verus/page_reach/names.rs", "function": "possible", "category": "assertion failed"}]
+    },
+    "names_accept_overlapping_publication": {
+      "defect": "Accept an overlapping publication while rejecting the other malformed shifts.",
+      "mutate": [{"file": "verification/verus/page_reach/names.rs", "find": "assert(overlap.is_none() && stale.is_none() && malformed.is_none() && oversized.is_none());", "replace": "assert(overlap.is_some() && stale.is_none() && malformed.is_none() && oversized.is_none());"}],
+      "expect": [{"file": "verification/verus/page_reach/names.rs", "function": "rejected_shift", "category": "assertion failed"}]
+    },
+    "retry_skip_retry_step": {
+      "defect": "Attribute two retry steps to a single restart.",
+      "mutate": [{"file": "verification/verus/page_reach/retry.rs", "find": "finish(base, next, observed, i + 1) ==", "replace": "finish(base, next, observed, i + 2) =="}],
+      "expect": [{"file": "verification/verus/page_reach/retry.rs", "function": "successor", "category": "postcondition not satisfied"}]
+    },
+    "retry_exhaustion_loses_priority": {
+      "defect": "Report a missing inventory row when the namespace is already full.",
+      "mutate": [{"file": "verification/verus/page_reach/retry.rs", "find": "assert(stop is Full);", "replace": "assert(stop == End::Unlisted(rows));"}],
+      "expect": [{"file": "verification/verus/page_reach/retry.rs", "function": "tops", "category": "assertion failed"}]
+    },
+    "schedule_ignore_task_kind": {
+      "defect": "Match a scheduled page regardless of its task kind.",
+      "mutate": [{"file": "verification/verus/page_reach/schedule.rs", "find": "ensures jobs(kind, pages).contains((job, page)) == (kind == job && pages.contains(page)),", "replace": "ensures jobs(kind, pages).contains((job, page)) == pages.contains(page),"}],
+      "expect": [{"file": "verification/verus/page_reach/schedule.rs", "function": "tagged", "category": "postcondition not satisfied"}]
+    },
+    "schedule_reverse_drops_singleton": {
+      "defect": "Lose singleton pages when reversing the schedule.",
+      "mutate": [{"file": "verification/verus/page_reach/schedule.rs", "find": "ensures pages.reverse().contains(page) == pages.contains(page),", "replace": "ensures pages.reverse().contains(page) == (pages.len() > 1 && pages.contains(page)),"}],
+      "expect": [{"file": "verification/verus/page_reach/schedule.rs", "function": "reversed", "category": "postcondition not satisfied"}]
+    },
+    "schedule_any_occupied_slot_matches": {
+      "defect": "Treat an occupied slot as matching every page.",
+      "mutate": [{"file": "verification/verus/page_reach/schedule.rs", "find": "ensures single(slot).contains(p) == (slot == Some(p)),", "replace": "ensures single(slot).contains(p) == slot.is_some(),"}],
+      "expect": [{"file": "verification/verus/page_reach/schedule.rs", "function": "present", "category": "postcondition not satisfied"}]
+    },
+    "schedule_census_ignores_depth": {
+      "defect": "Schedule the census at every remaining key depth.",
+      "mutate": [{"file": "verification/verus/page_reach/schedule.rs", "find": "Task::Census(left) => left == tasks::KEY_BYTES && d.census == Some(p),", "replace": "Task::Census(_) => d.census == Some(p),"}],
+      "expect": [{"file": "verification/verus/page_reach/schedule.rs", "function": "placement", "category": "postcondition not satisfied"}]
+    },
+    "schedule_omit_table_dependencies": {
+      "defect": "Substitute top tasks for table dependencies in the published set.",
+      "mutate": [{"file": "verification/verus/page_reach/schedule.rs", "find": "|| d.pending(sketches).contains((Task::Table, p))", "replace": "|| d.pending(sketches).contains((Task::Top, p))"}],
+      "expect": [{"file": "verification/verus/page_reach/schedule.rs", "function": "published", "category": "postcondition not satisfied"}]
+    },
+    "schedule_invert_sketch_policy": {
+      "defect": "Schedule with the opposite sketch policy from the one requested.",
+      "mutate": [{"file": "verification/verus/page_reach/schedule.rs", "find": "let todo = d.schedule(sketches);", "replace": "let todo = d.schedule(!sketches);"}],
+      "expect": [{"file": "verification/verus/page_reach/schedule.rs", "function": "scheduled", "category": "assertion failed"}]
+    },
+    "schedule_extra_descendant": {
+      "defect": "Count the parent as an extra queued child.",
+      "mutate": [{"file": "verification/verus/page_reach/schedule.rs", "find": "assert(more.len() == rows@.len());", "replace": "assert(more.len() == rows@.len() + 1);"}],
+      "expect": [{"file": "verification/verus/page_reach/schedule.rs", "function": "descendants", "category": "assertion failed"}]
+    },
+    "visits_lose_pending_hit": {
+      "defect": "Discard the pending hit after expanding a node that missed.",
+      "mutate": [{"file": "verification/verus/page_reach/visits.rs", "find": "ensures owed(next, links, hit),", "replace": "ensures !owed(next, links, hit),"}],
+      "expect": [{"file": "verification/verus/page_reach/visits.rs", "function": "transfer", "category": "postcondition not satisfied"}]
+    },
+    "visits_direct_page_always_owed": {
+      "defect": "Claim a reachable hit for every direct page even when no page matches.",
+      "mutate": [{"file": "verification/verus/page_reach/visits.rs", "find": "d.direct().contains(p) && hit(p) ==> owed(d.pending(true), links, hit),", "replace": "d.direct().contains(p) ==> owed(d.pending(true), links, hit),"}],
+      "expect": [{"file": "verification/verus/page_reach/visits.rs", "function": "initial", "category": "postcondition not satisfied"}]
+    },
+    "visits_protect_without_sketches": {
+      "defect": "Use an index-only schedule to account for every protected page.",
+      "mutate": [{"file": "verification/verus/page_reach/visits.rs", "find": "ensures protected(d, links, hit) == owed(d.pending(true), links, hit),", "replace": "ensures protected(d, links, hit) == owed(d.pending(false), links, hit),"}],
+      "expect": [{"file": "verification/verus/page_reach/visits.rs", "function": "projection", "category": "postcondition not satisfied"}]
+    },
+    "visits_discard_expanded_rows": {
+      "defect": "Require the old queue alone to contain all children discovered by expansion.",
+      "mutate": [{"file": "verification/verus/page_reach/visits.rs", "find": "ensures below(next), expands(earlier, node, next, links),", "replace": "ensures below(next), expands(earlier, node, earlier, links),"}],
+      "expect": [{"file": "verification/verus/page_reach/visits.rs", "function": "expanded", "category": "postcondition not satisfied"}]
+    },
+    "visits_unit_cost_for_every_rank": {
+      "defect": "Charge one visit even for a task with descendants.",
+      "mutate": [{"file": "verification/verus/page_reach/visits.rs", "find": "ensures effort(pending.push(node)) == effort(pending) + credits(tasks::rank(node.0) as nat),", "replace": "ensures effort(pending.push(node)) == effort(pending) + 1,"}],
+      "expect": [{"file": "verification/verus/page_reach/visits.rs", "function": "one", "category": "postcondition not satisfied"}]
+    },
+    "visits_charge_empty_batch": {
+      "defect": "Charge an extra task even for an empty batch.",
+      "mutate": [{"file": "verification/verus/page_reach/visits.rs", "find": "ensures effort(earlier + added) == effort(earlier) + added.len() * credits(tasks::rank(role) as nat),", "replace": "ensures effort(earlier + added) == effort(earlier) + (added.len() + 1) * credits(tasks::rank(role) as nat),"}],
+      "expect": [{"file": "verification/verus/page_reach/visits.rs", "function": "charged", "category": "postcondition not satisfied"}]
+    },
+    "visits_expansion_preserves_effort": {
+      "defect": "Leave the work budget unchanged when processing a node.",
+      "mutate": [{"file": "verification/verus/page_reach/visits.rs", "find": "ensures effort(next) < effort(earlier.push(node)),", "replace": "ensures effort(next) == effort(earlier.push(node)),"}],
+      "expect": [{"file": "verification/verus/page_reach/visits.rs", "function": "progress", "category": "postcondition not satisfied"}]
+    },
+    "visits_omit_root_visit": {
+      "defect": "Charge only the dependencies of the next root.",
+      "mutate": [{"file": "verification/verus/page_reach/visits.rs", "find": "budget(roots.take(index), tops) + 1 + effort(tops(roots[index]).pending(true)),", "replace": "budget(roots.take(index), tops) + effort(tops(roots[index]).pending(true)),"}],
+      "expect": [{"file": "verification/verus/page_reach/visits.rs", "function": "next_root", "category": "postcondition not satisfied"}]
+    },
+    "proof_matching_page_untouched": {
+      "defect": "Keep a candidate when the next page names it.",
+      "mutate": [{"file": "verification/verus/page_reach/proof.rs", "find": "(untouched(rows.take(i), q) && (rows[i] matches Ok(k) && !same(q, k))),", "replace": "(untouched(rows.take(i), q) && (rows[i] matches Ok(k) && same(q, k))),"}],
+      "expect": [{"file": "verification/verus/page_reach/proof.rs", "function": "one_more", "category": "postcondition not satisfied"}]
+    },
+    "gathering_partial_listing_complete": {
+      "defect": "Accept a refused or unfinished listing as complete.",
+      "mutate": [{"file": "verification/verus/page_reach/gathering.rs", "find": "ensures !whole(pages),", "replace": "ensures whole(pages),"}],
+      "expect": [{"file": "verification/verus/page_reach/gathering.rs", "function": "partial_is_refused", "category": "postcondition not satisfied"}]
+    },
+    "routing_admit_empty_tail": {
+      "defect": "Allow a directory name with no child component.",
+      "mutate": [{"file": "verification/verus/page_reach/routing.rs", "find": "ensures below(prefix, raw) == (family::head(raw) == prefix && family::tail(raw).len() > 0),", "replace": "ensures below(prefix, raw) == (family::head(raw) == prefix),"}],
+      "expect": [{"file": "verification/verus/page_reach/routing.rs", "function": "directory", "category": "postcondition not satisfied"}]
+    },
+    "pagination_ignore_uncovered_prefix": {
+      "defect": "Use the last reply alone to decide coverage of the entire prefix.",
+      "mutate": [{"file": "verification/verus/page_reach/pagination.rs", "find": "(all(directory, pages, i, bound) && covered(directory, pages[i], bound)),", "replace": "covered(directory, pages[i], bound),"}],
+      "expect": [{"file": "verification/verus/page_reach/pagination.rs", "function": "extend", "category": "postcondition not satisfied"}]
+    },
     "the_latest_is_the_first_operand": {
       "defect": "the later of two observations is the first one",
       "mutate": [
