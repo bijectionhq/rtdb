@@ -1636,7 +1636,7 @@
     "rust/crates/served/src/served.rs::open": {
       "test": "rust/crates/sim/tests/served_journal.rs::openings_at_once_share_one_writer_until_a_later_process_takes_the_journal"
     },
-    "rust/crates/served/src/served.rs::serve": {
+    "rust/crates/served/src/served.rs::keep": {
       "test": "rust/crates/sim/tests/served_journal.rs::a_claim_cut_off_in_its_append_serves_nothing_until_the_journal_was_replayed"
     },
     "rust/crates/served/src/served.rs::settle_owed": {
