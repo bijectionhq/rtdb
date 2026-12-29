@@ -11736,6 +11736,237 @@
         "rtdb_blob::upload::upload_step::settle_staged_upload": "rust/crates/blob/src/upload/upload_step.rs"
       },
       "controls": {
+        "blob_digest_skips_last_byte": {
+          "function": "rtdb_blob::digest_step::digest_is",
+          "file": "rust/crates/blob/src/digest_step.rs",
+          "find": "while at < 32",
+          "replace": "while at < 31",
+          "defect": "Accept a digest differing only in its final byte."
+        },
+        "blob_held_handle_missed": {
+          "function": "rtdb_blob::io_region::shared::is_held",
+          "file": "rust/crates/blob/src/io_region/shared.rs",
+          "find": "if same(&list[read], one) { return true; }",
+          "replace": "if same(&list[read], one) { return false; }",
+          "defect": "Report a matching handle as absent."
+        },
+        "blob_join_repeats_handles": {
+          "function": "rtdb_blob::io_region::shared::joined",
+          "file": "rust/crates/blob/src/io_region/shared.rs",
+          "find": "if !is_held(&out, &more[read], &same)",
+          "replace": "if is_held(&out, &more[read], &same)",
+          "defect": "Append only handles already present in the joined list."
+        },
+        "blob_key_rejects_valid_name": {
+          "function": "rtdb_blob::key::path::ObjectKey::validated",
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "if !is_name(key.as_str())",
+          "replace": "if is_name(key.as_str())",
+          "defect": "Reject canonical object names during validation."
+        },
+        "blob_component_allows_path": {
+          "function": "rtdb_blob::key::path::ObjectKey::valid_component",
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "allowed(component.as_bytes(), false)",
+          "replace": "allowed(component.as_bytes(), true)",
+          "defect": "Accept a multi-component path as one component."
+        },
+        "blob_key_excludes_directory": {
+          "function": "rtdb_blob::key::path::ObjectKey::is_under",
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "same || below(self.as_str(), directory.as_str())",
+          "replace": "!same && below(self.as_str(), directory.as_str())",
+          "defect": "Exclude the directory itself from its own subtree."
+        },
+        "blob_suffix_returns_full_path": {
+          "function": "rtdb_blob::key::path::ObjectKey::suffix",
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "        Some(rest)\n",
+          "replace": "        Some(path)\n",
+          "defect": "Keep the base directory in the relative path."
+        },
+        "blob_strip_keeps_prefix": {
+          "function": "rtdb_blob::key::path::ObjectKey::strip_prefix",
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "Some(Self(rest.to_owned()))",
+          "replace": "Some(self.clone())",
+          "defect": "Return the original key after stripping a valid prefix."
+        },
+        "blob_listing_omits_separator": {
+          "function": "rtdb_blob::key::path::ObjectKey::listing",
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "Some(delimited(self.0))",
+          "replace": "Some(self.0)",
+          "defect": "Omit the trailing slash from the provider directory."
+        },
+        "blob_listing_skips_missing_input": {
+          "function": "rtdb_blob::key::path::ObjectKey::listed",
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "let Some(raw) = input else { return Err(()); };",
+          "replace": "let Some(raw) = input else { return Ok(None); };",
+          "defect": "Silently skip a provider entry with no name."
+        },
+        "blob_missing_counts_as_deletion": {
+          "function": "rtdb_blob::object::delete_outcome::DeleteOutcome::is_deleted",
+          "file": "rust/crates/blob/src/object/delete_outcome.rs",
+          "find": "matches!(self, Self::Deleted)",
+          "replace": "matches!(self, Self::Deleted | Self::Missing)",
+          "defect": "Credit this call with deleting an already absent object."
+        },
+        "blob_refusal_ends_listing": {
+          "function": "rtdb_blob::object::gathering::after_page",
+          "file": "rust/crates/blob/src/object/gathering.rs",
+          "find": "Page::Refused => Progress::Broken",
+          "replace": "Page::Refused => Progress::Ended",
+          "defect": "Treat a refused page as the last successful page."
+        },
+        "blob_unfinished_listing_is_whole": {
+          "function": "rtdb_blob::object::gathering::is_whole",
+          "file": "rust/crates/blob/src/object/gathering.rs",
+          "find": "Progress::Open | Progress::Broken => false",
+          "replace": "Progress::Open | Progress::Broken => true",
+          "defect": "Report incomplete listings as whole."
+        },
+        "blob_earlier_takes_maximum": {
+          "function": "rtdb_blob::object::gathering::earlier",
+          "file": "rust/crates/blob/src/object/gathering.rs",
+          "find": "if one <= other { one } else { other }",
+          "replace": "if one >= other { one } else { other }",
+          "defect": "Use the later place as the start of both readings."
+        },
+        "blob_later_takes_minimum": {
+          "function": "rtdb_blob::object::gathering::later",
+          "file": "rust/crates/blob/src/object/gathering.rs",
+          "find": "if one <= other { other } else { one }",
+          "replace": "if one >= other { other } else { one }",
+          "defect": "Return the earlier of two observations."
+        },
+        "blob_read_accepts_tie": {
+          "function": "rtdb_blob::object::gathering::began_after",
+          "file": "rust/crates/blob/src/object/gathering.rs",
+          "find": "{ read > seen }",
+          "replace": "{ read >= seen }",
+          "defect": "Count a reading at the probe position as strictly later."
+        },
+        "blob_earliest_drops_other": {
+          "function": "rtdb_blob::object::gathering::ReadSince::earliest",
+          "file": "rust/crates/blob/src/object/gathering.rs",
+          "find": "Self(earlier(self.0, other.0))",
+          "replace": "Self(earlier(self.0, self.0))",
+          "defect": "Ignore an earlier start supplied by the other reading."
+        },
+        "blob_reading_precedes_probe": {
+          "function": "rtdb_blob::object::gathering::ReadSince::follows",
+          "file": "rust/crates/blob/src/object/gathering.rs",
+          "find": "began_after(self.0, observed.0)",
+          "replace": "began_after(observed.0, self.0)",
+          "defect": "Reverse the order of the reading and the observation."
+        },
+        "blob_cursor_text_erased": {
+          "function": "rtdb_blob::object::listing::ListContinuation::as_str",
+          "file": "rust/crates/blob/src/object/listing.rs",
+          "find": "self.0.as_str()",
+          "replace": "\"\"",
+          "defect": "Expose an empty cursor for a nonempty continuation."
+        },
+        "blob_cursor_accepts_empty": {
+          "function": "rtdb_blob::object::listing::ListingCursors::accept",
+          "file": "rust/crates/blob/src/object/listing.rs",
+          "find": "if token.is_empty() { return false; }",
+          "replace": "if token.is_empty() { return true; }",
+          "defect": "Accept an empty continuation token."
+        },
+        "blob_walk_starts_ended": {
+          "function": "rtdb_blob::object::listing_walk::ListingWalk::begin",
+          "file": "rust/crates/blob/src/object/listing_walk.rs",
+          "find": "place: Place::Start",
+          "replace": "place: Place::Ended",
+          "defect": "End a new listing before the first request."
+        },
+        "blob_resume_consumes_absent_cursor": {
+          "function": "rtdb_blob::object::listing_walk::ListingWalk::resume",
+          "file": "rust/crates/blob/src/object/listing_walk.rs",
+          "find": "if from.is_some() && walk.take(from).is_err()",
+          "replace": "if walk.take(from).is_err()",
+          "defect": "End the resumed walk when no starting token was supplied."
+        },
+        "blob_walk_restarts_after_token": {
+          "function": "rtdb_blob::object::listing_walk::ListingWalk::asks",
+          "file": "rust/crates/blob/src/object/listing_walk.rs",
+          "find": "Place::After(token) => Some(Some(token))",
+          "replace": "Place::After(_) => Some(None)",
+          "defect": "Request the first page again after receiving a continuation."
+        },
+        "blob_duplicate_clears_missing": {
+          "function": "rtdb_blob::object::provider_text::Unsaid::object",
+          "file": "rust/crates/blob/src/object/provider_text.rs",
+          "find": "Entry::Twice => self.missing = true",
+          "replace": "Entry::Twice => self.missing = false",
+          "defect": "Clear the missing flag on a duplicate object."
+        },
+        "blob_directory_ignores_limit": {
+          "function": "rtdb_blob::object::provider_text::Unsaid::directory",
+          "file": "rust/crates/blob/src/object/provider_text.rs",
+          "find": "self.missing = self.missing || beyond || !told;",
+          "replace": "self.missing = self.missing || !told;",
+          "defect": "Ignore a named directory beyond the page limit."
+        },
+        "blob_walk_discards_gap": {
+          "function": "rtdb_blob::object::walked::Walked::new",
+          "file": "rust/crates/blob/src/object/walked.rs",
+          "find": "Some(gap) => Self::Gapped(seen, gap)",
+          "replace": "Some(_) => Self::Whole(seen)",
+          "defect": "Construct a whole walk despite a recorded gap."
+        },
+        "blob_walk_inverts_gap": {
+          "function": "rtdb_blob::object::walked::Walked::is_gapped",
+          "file": "rust/crates/blob/src/object/walked.rs",
+          "find": "matches!(self, Self::Gapped(..))",
+          "replace": "matches!(self, Self::Whole(..))",
+          "defect": "Report only complete walks as gapped."
+        },
+        "blob_mapping_repairs_gap": {
+          "function": "rtdb_blob::object::walked::Walked::map",
+          "file": "rust/crates/blob/src/object/walked.rs",
+          "find": "Self::Gapped(seen, gap) => Walked::Gapped(derive(seen), gap)",
+          "replace": "Self::Gapped(seen, _) => Walked::Whole(derive(seen))",
+          "defect": "Lose the gap when mapping collected names."
+        },
+        "blob_forgetting_cause_repairs_gap": {
+          "function": "rtdb_blob::object::walked::Walked::without_cause",
+          "file": "rust/crates/blob/src/object/walked.rs",
+          "find": "Self::Gapped(seen, _) => Walked::Gapped(seen, ())",
+          "replace": "Self::Gapped(seen, _) => Walked::Whole(seen)",
+          "defect": "Erase the gap along with its cause."
+        },
+        "blob_gap_proves_absence": {
+          "function": "rtdb_blob::object::walked::Walked::may_hold",
+          "file": "rust/crates/blob/src/object/walked.rs",
+          "find": "self.is_gapped() || *self.seen()",
+          "replace": "*self.seen()",
+          "defect": "Let an incomplete walk rule out an unseen name."
+        },
+        "blob_digest_compares_itself": {
+          "function": "rtdb_blob::read_back::same_digest",
+          "file": "rust/crates/blob/src/read_back.rs",
+          "find": "let equal = *left == *right;",
+          "replace": "let equal = left[0] == right[0];",
+          "defect": "Accept any digest with the same first byte."
+        },
+        "blob_unstated_digest_matches": {
+          "function": "rtdb_blob::read_back::by_head",
+          "file": "rust/crates/blob/src/read_back.rs",
+          "find": "_ => ByHead::Unsaid",
+          "replace": "_ => ByHead::Same",
+          "defect": "Confirm content from a matching size without a stated digest."
+        },
+        "blob_lease_ignores_suspend_clock": {
+          "function": "rtdb_blob::read_lease::join::Ends::covers",
+          "file": "rust/crates/blob/src/read_lease/join.rs",
+          "find": "(None, Some(_)) => false",
+          "replace": "(None, Some(_)) => true",
+          "defect": "Let a ticks-only lease cover one that can expire during suspend."
+        },
         "blob_walked_default": {
           "function": "rtdb_blob::object::walked::Walked::default",
           "file": "rust/crates/blob/src/object/walked.rs",
