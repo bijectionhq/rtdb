@@ -27122,27 +27122,6 @@ rust/crates/served/src/served/ledger.rs	judge	shell	passes the state of the tail
 rust/crates/served/src/served/ledger.rs	open	shell	reads the rows of rows_step::span and keeps those that Row::open gives
 rust/crates/served/src/served/ledger.rs	open_databases	shell	reads the database of each open row and leaves the rest to rows_step::each_once
 rust/crates/served/src/served/ledger.rs	settlement	shell	puts what TailSettled::recorded gives into a record
-rust/crates/served/src/served/ledger/codec.rs	decode	shell	keeps its contract, which names IDs of Logkeeper that no area mounts; codec_step::holds_fields, is_served and shape decide, read_id and read_word read
-rust/crates/served/src/served/ledger/codec.rs	encode	shell	keeps its contract, which names IDs of Logkeeper that no area mounts; codec_step::kind and length decide, put_id and put_word write
-rust/crates/served/src/served/ledger/rows.rs	above_loss	shell	reads the stored loss and returns its frontier when rows_step::above_frontier rejects the position
-rust/crates/served/src/served/ledger/rows.rs	apply	shell	keeps its contract in place: stores the row and the incident that Row::observe gives
-rust/crates/served/src/served/ledger/rows.rs	claim	shell	keeps its contract in place: builds the record of a claim that State::owes_claim asks for
-rust/crates/served/src/served/ledger/rows.rs	claimed	shell	keeps its contract in place: takes a claim that rows_step::owes admits and compares its end with rows_step::keeps
-rust/crates/served/src/served/ledger/rows.rs	db	shell	keeps its contract in place: reads the database of a record
-rust/crates/served/src/served/ledger/rows.rs	is_final	shell	keeps its contract in place: asks rows_step::is_final
-rust/crates/served/src/served/ledger/rows.rs	judge_loss	shell	keeps its contract in place: judges a claim by Logkeeper's claim_survives_loss
-rust/crates/served/src/served/ledger/rows.rs	kept	shell	keeps its contract in place: takes an end that rows_step::keeps compares with the claim
-rust/crates/served/src/served/ledger/rows.rs	lookup	shell	keeps its contract in place: reads the state of a stored row
-rust/crates/served/src/served/ledger/rows.rs	loss	shell	keeps its contract in place: reads the frontier of a state
-rust/crates/served/src/served/ledger/rows.rs	observe	shell	keeps its contract in place: builds the row that rows_step::first_base and rows_step::cell select and its incident
-rust/crates/served/src/served/ledger/rows.rs	open	shell	keeps its contract in place: asks rows_step::is_open
-rust/crates/served/src/served/ledger/rows.rs	owes_claim	shell	keeps its contract in place: passes the standing position to rows_step::owes
-rust/crates/served/src/served/ledger/rows.rs	phase	shell	keeps its contract in place: names the state without its positions
-rust/crates/served/src/served/ledger/rows.rs	position	shell	keeps its contract in place: reads the standing position of a state
-rust/crates/served/src/served/ledger/rows.rs	replay	shell	keeps its contract in place: applies each record in order
-rust/crates/served/src/served/ledger/rows.rs	standing	shell	keeps its contract in place: reads the standing position of a tail
-rust/crates/served/src/served/ledger/rows.rs	state	shell	keeps its contract in place: reads the state of a row
-rust/crates/served/src/served/ledger/rows.rs	step	shell	keeps its contract in place: hands each kind of record to its transition
 rust/crates/session/src/admission.rs	admit_database	shell	authorize_principal decides; then check_still_attached
 rust/crates/session/src/admission.rs	admit_exact_replica	shell	authorizes the named replica and checks that it is attached
 rust/crates/session/src/admission.rs	admitted_write	shell	Checks the attachment and asks authorize_write to admit the unchanged native request.

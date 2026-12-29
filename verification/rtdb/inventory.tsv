@@ -7860,9 +7860,12 @@ rust/crates/served/src/served.rs	w14_c06_steps	verus	keep	r-w1-core	The served l
 rust/crates/served/src/served.rs	w45_a15_steps	verus	keep	r-w1-core	W45-A15: Served incident identity on replay and the four-draw limit for process signing keys. (w45_a15_steps)	inferred	active
 rust/crates/served/src/served/breaks.rs	served_break	verus	keep	r-w1-core	Whether the served log works	design	active
 rust/crates/served/src/served/ledger.rs	w37_c06_steps	verus	keep	r-w1-core	W37-C06: Pure decisions for the rows and databases of the served ledger, the refusals that a client reads and the envelope and erases of an append. (w37_c06_steps)	inferred	active
-rust/crates/served/src/served/ledger/codec.rs	w37_c07_steps	verus	keep	r-w1-core	W37-C07: Pure decisions for the replies of a hosted database, the seat and the record shapes of a served log, and the key of a request. (w37_c07_steps)	inferred	active
+rust/crates/served/src/served/ledger.rs	w37_c07_steps	verus	keep	r-w1-core	Uses the journal rows to discover settlements.	inferred	active
+rust/crates/served/src/served/ledger/codec.rs	w37_c07_steps	verus	keep	r-w1-core	Canonical journal encoding and exact decoding of claims, keeps and revocations.	design	active
 rust/crates/served/src/served/ledger/rows.rs	w37_c06_steps	verus	keep	r-w1-core	W37-C06: Pure decisions for the rows and databases of the served ledger, the refusals that a client reads and the envelope and erases of an append. (w37_c06_steps)	inferred	active
+rust/crates/served/src/served/ledger/rows.rs	w37_c07_steps	verus	keep	r-w1-core	Journal replay preserves one row per database and epoch and orders the incidents.	design	active
 rust/crates/served/src/served/ledger/rows/rows_step.rs	w37_c06_steps	verus	keep	r-w1-core	W37-C06: Pure decisions for the rows and databases of the served ledger, the refusals that a client reads and the envelope and erases of an append. (w37_c06_steps)	design	active
+rust/crates/served/src/served/ledger/rows/rows_step.rs	w37_c07_steps	verus	keep	r-w1-core	Decisions on standing claims, loss frontiers and row selection.	design	active
 rust/crates/served/src/served/served_step.rs	w14_c06_steps	verus	keep	r-w1-core	W14-C06: Pure decisions for recovery walks, the opener of databases, series windows, served claims, the metric registry and text tokens. (w14_c06_steps)	design	active
 rust/crates/session/src/admission.rs	answer_delivery	verus	keep	r-w1-core	Caller of answer_delivery: the four facts are sampled after the last wait before a page leaves	design	active
 rust/crates/session/src/admission.rs	w14_c09_steps	verus	keep	r-w1-core	W14-C09: subscription, value size, admission, record message, SQL statement and keyed lane decisions (w14_c09_steps)	inferred	active
@@ -8219,6 +8222,7 @@ rust/crates/value/src/database/identity.rs	w26_c07_steps	verus	keep	r-w1-core	Da
 rust/crates/value/src/database/identity.rs	w29_c16_steps	verus	keep	r-w1-core	Database identities and version arithmetic used by storage coordinates.	design	active
 rust/crates/value/src/database/identity.rs	w32_c03_steps	verus	keep	r-w1-core	Decision log birth preserves the image version.	design	active
 rust/crates/value/src/database/identity.rs	w35_c04_steps	verus	keep	r-w1-core	Database identities and version arithmetic used by storage coordinates.	design	active
+rust/crates/value/src/database/identity.rs	w37_c07_steps	verus	keep	r-w1-core	Database identities used by served records.	design	active
 rust/crates/value/src/database/identity.rs	w42_a13_steps	verus	keep	r-w1-core	Database identities and version arithmetic used by storage coordinates.	design	active
 rust/crates/value/src/database/identity.rs	witness_line	verus	keep	r-w1-core	Database identities and version arithmetic used by storage coordinates.	design	active
 rust/crates/value/src/record_field.rs	adapter_submit_judge	verus	keep	r-w1-core	Database identifiers require an exact sixteen-byte field.	design	active
@@ -11354,6 +11358,7 @@ rust/crates/value/src/record_field.rs	timeline_tree	verus	keep	r-w1-core	the tre
 rust/crates/value/src/record_field.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
 rust/crates/value/src/record_field.rs	w19_c05_steps	verus	keep	r-w4-query	Backfill version literals hold exactly eight bytes (w19_c05_steps)	design	active
 rust/crates/value/src/record_field.rs	w20_c16_steps	verus	keep	r-w1-core	A SQL UUID key is exactly sixteen bytes (w20_c16_steps)	design	active
+rust/crates/value/src/record_field.rs	w37_c07_steps	verus	keep	r-w1-core	Fixed width fields of database identities.	design	active
 rust/crates/storage-encoding/src/record_reader.rs	record_field	verus	keep	r-w1-core	a stored value has one width and stored entries have one order [spec/rtdb.allium]	inferred	active
 rust/crates/storage-encoding/src/record_reader.rs	w24_c14_steps	verus	keep	r-w1-core	W24-C14: Pure decisions for BM25 terms, record refusals, read footprints, point routes, staged marker reads and partition bases. (w24_c14_steps)	inferred	active
 rust/crates/storage-encoding/src/record_reader.rs	w35_c07_steps	verus	keep	r-w1-core	W35-C07: Pure decisions for claimed appends, closed deadline logs, statement snapshots, receipt retention, range access and ordered record entries. (w35_c07_steps)	inferred	active
@@ -16588,6 +16593,7 @@ rust/crates/log/src/errors/refused.rs	log_refusal	verus	keep	r-w1-core	What a re
 rust/crates/log/src/refusal.rs	log_refusal	verus	keep	r-w1-core	What a refusal of the log backend means and the code that it raises (log_refusal)	design	active
 rust/crates/log/src/refusal_step.rs	log_refusal	verus	keep	r-w1-core	What a refusal of the log backend means and the code that it raises (log_refusal)	design	active
 rust/crates/storage-encoding/src/coord/line.rs	log_refusal	verus	keep	r-w1-core	What a refusal of the log backend means and the code that it raises (log_refusal)	design	active
+rust/crates/storage-encoding/src/coord/line.rs	w37_c07_steps	verus	keep	r-w1-core	Physical positions and writer epochs of served records.	design	active
 rust/crates/value/src/ending.rs	log_refusal	verus	keep	r-w1-core	What a refusal of the log backend means and the code that it raises (log_refusal)	design	active
 rust/crates/value/src/error/anomaly.rs	log_refusal	verus	keep	r-w1-core	What a refusal of the log backend means and the code that it raises (log_refusal)	design	active
 rust/crates/value/src/error/code.rs	log_refusal	verus	keep	r-w1-core	What a refusal of the log backend means and the code that it raises (log_refusal)	design	active

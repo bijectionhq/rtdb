@@ -57,7 +57,7 @@ pub open spec fn reads_as(bytes: Seq<u8>, record: ServedRecord) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(ensures
-    final(out)@ == old(out)@ + spec_u64_to_le_bytes(n)
+    final(out)@ =~= old(out)@ + spec_u64_to_le_bytes(n)
 ))]
 fn put_word(out: &mut Vec<u8>, n: u64) {
     #[cfg(verus_keep_ghost)]
@@ -86,7 +86,7 @@ fn read_word(bytes: &[u8]) -> u64 {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ServedRecord {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == encoded(*self)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ =~= encoded(*self)))]
     pub fn encode(&self) -> Vec<u8> {
         let (kind, length) = match self {
             Self::Claim { .. } => (0, CLAIM_LEN),

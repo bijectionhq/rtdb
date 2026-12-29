@@ -125989,7 +125989,7 @@
           "function": "rtdb_served::served::ledger::rows::ServedLedger::empty",
           "file": "rust/crates/served/src/served/ledger/rows.rs",
           "find": "        Self { tails: BTreeMap::new(), incidents: Vec::new() }",
-          "replace": "        let mut tails = BTreeMap::new();\n        tails.insert((0u128, 0u128), Row::BeforeClaim(Lsn(0)));\n        Self { tails, incidents: Vec::new() }",
+          "replace": "        let mut tails = BTreeMap::new();\n        tails.insert(([0u8; 16], 0u64), Row::BeforeClaim(Lsn(0)));\n        Self { tails, incidents: Vec::new() }",
           "defect": "A new ledger holds a loss."
         },
         "w37_c06_ledger_incidents": {
@@ -126087,8 +126087,8 @@
           "function": "rtdb_served::served::ledger::rows::ServedRecord::db",
           "file": "rust/crates/served/src/served/ledger/rows.rs",
           "find": "ServedRecord::Revoked { db, .. } => *db,",
-          "replace": "ServedRecord::Revoked { db, .. } => DbId(db.0 / 2),",
-          "defect": "A record names no database."
+          "replace": "ServedRecord::Revoked { .. } => DatabaseId([0u8; 16]),",
+          "defect": "A revocation always names the all-zero database."
         },
         "w37_c06_ledger_replay": {
           "function": "rtdb_served::served::ledger::rows::ServedLedger::replay",

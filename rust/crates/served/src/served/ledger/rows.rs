@@ -11,6 +11,7 @@ use vstd::prelude::*;
 use vstd::std_specs::btree::btree_map_inv;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[path = "rows/rows_step.rs"]
 mod rows_step;
 
 use rows_step::{Cell, Phase};
@@ -218,7 +219,7 @@ impl State {
     ))]
     fn judge_loss(claim: Option<Lsn>, frontier: Lsn) -> (Self, Option<(Lsn, Lsn)>) {
         if let Some(position) = claim {
-            if position > frontier {
+            if rows_step::above_frontier(position.0, frontier.0) {
                 return (Self::Revoked(frontier), Some((position, frontier)));
             }
         }
