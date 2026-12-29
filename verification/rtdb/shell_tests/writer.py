@@ -2717,7 +2717,7 @@ class WriterShellTests(ShellCase):
             ("fork images accept only the complete parent or shared catalog and no trailing selection",
              "fork.check_catalog()?;\n                Ok(Self::Fork(fork))", ("Ok(Self::Fork(fork))",)),
             ("the fork basis checks both the parent log and its position",
-             "fork.at, parent.log_ref.log.0, parent.through.0", ("fork.at, parent.log_ref.log.0, fork.at",)),
+             "fork.at, parent.database.as_u128(), parent.through.0", ("fork.at, parent.database.as_u128(), fork.at",)),
         ):
             self.check_rejected_replacements("frame-address", law, original, mutants)
         self.check_forbidden_replacements(

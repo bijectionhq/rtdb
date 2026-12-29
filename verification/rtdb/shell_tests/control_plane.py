@@ -4545,14 +4545,14 @@ class ControlPlaneShellTests(ShellCase):
 
     def test_terminal_and_lineage_use_the_selected_version_of_the_checked_root(self):
         for law, original, mutants in (
-            ("a head birth takes the frontier only from the exact named checkpoint",
+            ("a head birth takes the frontier only from the exact named root cut",
              "    Ok(Version(version))\n",
              ("    Ok(Version(fork.at))\n",)),
-            ("the registered source binds the checkpoint before opening the logical frontier",
-             "!ends_at(self.database.as_u128(), self.through.0, checkpoint.log_ref.log.0, checkpoint.through.0)",
-             ("checkpoint.through != self.through", "checkpoint.log_ref.log.0 != self.database.as_u128()")),
-            ("the registered source binds the checkpoint before opening the logical frontier",
-             "self.at_checkpoint(image.basis.own_checkpoint().ok_or_else(unregistered)?)?;",
+            ("the registered source binds the root cut before opening the logical frontier",
+             "!ends_at(self.database.as_u128(), self.through.0, cut.database.as_u128(), cut.through.0)",
+             ("cut.through != self.through", "cut.database != self.database")),
+            ("the registered source binds the root cut before opening the logical frontier",
+             "self.at_cut(image.basis.own().ok_or_else(unregistered)?)?;",
              ("",)),
             ("only a confirmed fork admits the successor order",
              "forks_at(at, as_of, version.0, evidence.cut_time_micros)",
