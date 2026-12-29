@@ -467,7 +467,8 @@ pub fn take_in<K, T, P: Fn(&K, &K) -> bool>(page: &mut PageHits<K, T>, hit: Hit<
         let ghost was = *page;
         let ghost all = page.kept@;
         let ghost new = hit;
-        let ghost leads = |held: Hit<K, T>| before(held.position, new.position);
+        let ghost new_pos: Ghost<K> = Ghost(new.position);
+        let ghost leads = |held: Hit<K, T>| before(held.position, new_pos@);
     }
     #[cfg(verus_keep_ghost)]
     proof! {
@@ -480,7 +481,7 @@ pub fn take_in<K, T, P: Fn(&K, &K) -> bool>(page: &mut PageHits<K, T>, hit: Hit<
     }
     let at = {
         let test = {
-            #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == before(held.position, new.position)))]
+            #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == before(held.position, new_pos@)))]
             |held: &Hit<K, T>| -> bool { !later(&held.position, &hit.position) }
         };
         #[cfg(verus_keep_ghost)]
