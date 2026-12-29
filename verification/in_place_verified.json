@@ -10654,7 +10654,7 @@
       }
     },
     "rust/crates/net": {
-      "source": "46601b9296729231cc5deeb6414fa3dd9c3fdd94d4b449f74cbd48b9d8141218",
+      "source": "46262ce61ddbac2a7a02f6a845a94c2601c66872510f213ef37d6840a2b98b47",
       "functions": {
         "rust/crates/net/src/listen/listen_step.rs": {
           "87": "rtdb_net::listen::listen_step::defaults",
@@ -13477,7 +13477,7 @@
       }
     },
     "rust/crates/record-payload": {
-      "source": "038d37e017eac663486806a06cb2a269c6fe1f78cc363e21b0040da48ce0752b",
+      "source": "8374a99a952894615758320b79a8298b98c7618392f411d8dd01a18ab6a47a32",
       "functions": {
         "rust/crates/record-payload/src/record_payload_step.rs": {
           "37": "rtdb_record_payload::record_payload_step::compressible",
@@ -13608,7 +13608,7 @@
       }
     },
     "rust/crates/register-schema": {
-      "source": "69a3d14cdacc84084480c54cfd9dd5bf9b86e2a34c81b0c6f36f76e9bdec1f24",
+      "source": "b7f1a79b52190040d030dc9a8420fba770870fc3924daeb4389941e374bec081",
       "functions": {
         "rust/crates/register-schema/src/register/family.rs": {
           "26": "rtdb_register_schema::register::family::Owner::__from_macro_segment",
@@ -13766,18 +13766,21 @@
       }
     },
     "rust/crates/s3": {
-      "source": "93e53ad26db9dea970e1ac1d6992161b8b9cf9d77d7479ef10c0f1b59105817e",
+      "source": "ef1cd9ed2ab51f48572f59736bac64a03b246e31d82ceeef17e7f09009e1f670",
       "functions": {
         "rust/crates/s3/src/open/open_w47_step.rs": {
           "20": "rtdb_s3::open::open_w47_step::check_location",
           "42": "rtdb_s3::open::open_w47_step::lock_policy",
-          "78": "rtdb_s3::open::open_w47_step::valid_endpoint",
-          "87": "rtdb_s3::open::open_w47_step::path_style",
-          "97": "rtdb_s3::open::open_w47_step::is_null_version",
-          "107": "rtdb_s3::open::open_w47_step::abort_days",
-          "119": "rtdb_s3::open::open_w47_step::abort_seconds",
-          "127": "rtdb_s3::open::open_w47_step::tag_byte",
-          "135": "rtdb_s3::open::open_w47_step::strong_etag"
+          "119": "rtdb_s3::open::open_w47_step::valid_endpoint",
+          "128": "rtdb_s3::open::open_w47_step::path_style",
+          "138": "rtdb_s3::open::open_w47_step::is_null_version",
+          "146": "rtdb_s3::open::open_w47_step::prefix_leads",
+          "159": "rtdb_s3::open::open_w47_step::selects_all",
+          "168": "rtdb_s3::open::open_w47_step::rule_covers",
+          "187": "rtdb_s3::open::open_w47_step::abort_days",
+          "199": "rtdb_s3::open::open_w47_step::abort_seconds",
+          "207": "rtdb_s3::open::open_w47_step::tag_byte",
+          "215": "rtdb_s3::open::open_w47_step::strong_etag"
         },
         "rust/crates/s3/src/registers/registers_w44_step.rs": {
           "21": "rtdb_s3::registers::registers_w44_step::read_failure",
@@ -14225,7 +14228,7 @@
       }
     },
     "rust/crates/scratch": {
-      "source": "c9fdd1cfcbc6ee437cc2cbf1b7364e3eff3039109bf83e7c19f1dda0e580bf43",
+      "source": "d5fc2773a52ab6671e5c7f1ebadbd4036b408c9c736fd8954446529b5e342caf",
       "functions": {
         "rust/crates/scratch/src/scratch_step.rs": {
           "39": "rtdb_scratch::scratch_step::sealed_size_for",
@@ -14244,12 +14247,12 @@
       }
     },
     "rust/crates/seal": {
-      "source": "7c9e6279832d621d4bc1a4f153b7c19f5a1031cc0835d350737ea55e80ad893c",
+      "source": "5144d37350226fcea2f88c23c20b7b0909f06f6b9c3c04b59be9c677d782e010",
       "functions": {
         "rust/crates/seal/src/chunk_nonce.rs": {
-          "36": "rtdb_seal::chunk_nonce::chunk_nonce",
-          "47": "rtdb_seal::chunk_nonce::ChunkNonces::new",
-          "59": "rtdb_seal::chunk_nonce::ChunkNonces::draw"
+          "33": "rtdb_seal::chunk_nonce::chunk_nonce",
+          "44": "rtdb_seal::chunk_nonce::ChunkNonces::new",
+          "56": "rtdb_seal::chunk_nonce::ChunkNonces::draw"
         },
         "rust/crates/seal/src/frame_step.rs": {
           "37": "rtdb_seal::frame_step::column_code",
@@ -14267,10 +14270,10 @@
           "200": "rtdb_seal::frame_step::derived_payload_len"
         },
         "rust/crates/seal/src/place.rs": {
-          "47": "rtdb_seal::place::Place::of",
-          "58": "rtdb_seal::place::Place::push",
-          "70": "rtdb_seal::place::Place::as_bytes",
-          "75": "rtdb_seal::place::chunk_place"
+          "48": "rtdb_seal::place::Place::of",
+          "59": "rtdb_seal::place::Place::push",
+          "71": "rtdb_seal::place::Place::as_bytes",
+          "76": "rtdb_seal::place::chunk_place"
         }
       }
     },
@@ -17838,18 +17841,8 @@
       }
     },
     "rust/crates/token-issuer": {
-      "source": "78d05732a457fbfa83183c575c637bb90124a039b1ac4e14a371cf5714a519ff",
+      "source": "0f05f489aba15fdd7c5b48c1e302b6c7838a522b5cead391555cc2d8efbf7902",
       "functions": {
-        "rust/crates/token-issuer/src/token_keys_step.rs": {
-          "44": "rtdb_token_issuer::token_keys::token_keys_step::is_foreign",
-          "55": "rtdb_token_issuer::token_keys::token_keys_step::start",
-          "71": "rtdb_token_issuer::token_keys::token_keys_step::settled",
-          "87": "rtdb_token_issuer::token_keys::token_keys_step::begun",
-          "96": "rtdb_token_issuer::token_keys::token_keys_step::may_follow",
-          "106": "rtdb_token_issuer::token_keys::token_keys_step::next_number",
-          "112": "rtdb_token_issuer::token_keys::token_keys_step::walked",
-          "121": "rtdb_token_issuer::token_keys::token_keys_step::went_on"
-        },
         "rust/crates/token-issuer/src/tokens_step.rs": {
           "23": "rtdb_token_issuer::tokens_step::wrapped_fits",
           "28": "rtdb_token_issuer::tokens_step::payload_fits",
@@ -18841,17 +18834,17 @@
       }
     },
     "rust/crates/value": {
-      "source": "c54b5bbec8ada53cff2a8e956e709edeefd051920bc1c3d3e4634e429324b18f",
+      "source": "25be7b17630849a5923d9193e520c406b46bf460b9ddf12561c0436c494f8776",
       "functions": {
         "rust/crates/value/src/canonical.rs": {
           "20": "rtdb_value::canonical::is_encoding",
           "61": "rtdb_value::canonical::decodes_to"
         },
         "rust/crates/value/src/codec.rs": {
-          "321": "rtdb_value::codec::image",
-          "344": "rtdb_value::codec::read_image",
-          "379": "rtdb_value::codec::tag_commit",
-          "399": "rtdb_value::codec::split_tag"
+          "355": "rtdb_value::codec::image",
+          "378": "rtdb_value::codec::read_image",
+          "413": "rtdb_value::codec::tag_commit",
+          "433": "rtdb_value::codec::split_tag"
         },
         "rust/crates/value/src/codec/codec_step.rs": {
           "24": "rtdb_value::codec::codec_step::holds",
@@ -18868,12 +18861,13 @@
         "rust/crates/value/src/database/identity.rs": {
           "20": "rtdb_value::database::identity::DatabaseId::default",
           "27": "rtdb_value::database::identity::DatabaseId::same",
-          "42": "rtdb_value::database::identity::DatabaseId::from_slice",
-          "60": "rtdb_value::database::identity::Version::default",
-          "69": "rtdb_value::database::identity::Version::next",
-          "78": "rtdb_value::database::identity::Version::previous",
-          "88": "rtdb_value::database::identity::Version::next_or_last",
-          "94": "rtdb_value::database::identity::Version::previous_or_first"
+          "133": "rtdb_value::database::identity::DatabaseId::from_slice",
+          "143": "rtdb_value::database::identity::DatabaseId::from_log_number",
+          "187": "rtdb_value::database::identity::Version::default",
+          "196": "rtdb_value::database::identity::Version::next",
+          "205": "rtdb_value::database::identity::Version::previous",
+          "215": "rtdb_value::database::identity::Version::next_or_last",
+          "221": "rtdb_value::database::identity::Version::previous_or_first"
         },
         "rust/crates/value/src/database/order.rs": {
           "40": "rtdb_value::database::identity::DatabaseId::eq",
@@ -18901,8 +18895,10 @@
         },
         "rust/crates/value/src/error/after_apply.rs": {
           "28": "rtdb_value::error::after_apply::behind_what_stands",
-          "60": "rtdb_value::error::after_apply::MayStand::behind",
-          "63": "rtdb_value::error::after_apply::MayStand::into_anomaly"
+          "71": "rtdb_value::error::after_apply::MayStand::behind",
+          "74": "rtdb_value::error::after_apply::MayStand::into_anomaly",
+          "84": "rtdb_value::error::after_apply::MayStand::from",
+          "90": "rtdb_value::error::anomaly::Anomaly::from"
         },
         "rust/crates/value/src/error/after_apply_step.rs": {
           "43": "rtdb_value::error::after_apply::after_apply_step::write",
@@ -18915,15 +18911,15 @@
           "111": "rtdb_value::error::after_apply::after_apply_step::to_mark"
         },
         "rust/crates/value/src/error/anomaly.rs": {
-          "96": "rtdb_value::error::anomaly::Anomaly::from_code",
-          "113": "rtdb_value::error::anomaly::Anomaly::with_known",
-          "133": "rtdb_value::error::anomaly::Anomaly::with_context",
-          "142": "rtdb_value::error::anomaly::Anomaly::prior_use_unknown",
-          "151": "rtdb_value::error::anomaly::Anomaly::with_prior_use_unknown",
-          "163": "rtdb_value::error::anomaly::Anomaly::with_key",
-          "173": "rtdb_value::error::anomaly::Anomaly::in_place_of",
-          "185": "rtdb_value::error::anomaly::Anomaly::then",
-          "193": "rtdb_value::error::anomaly::Anomaly::effect"
+          "100": "rtdb_value::error::anomaly::Anomaly::from_code",
+          "117": "rtdb_value::error::anomaly::Anomaly::with_known",
+          "137": "rtdb_value::error::anomaly::Anomaly::with_context",
+          "146": "rtdb_value::error::anomaly::Anomaly::prior_use_unknown",
+          "156": "rtdb_value::error::anomaly::Anomaly::with_prior_use_unknown",
+          "168": "rtdb_value::error::anomaly::Anomaly::with_key",
+          "178": "rtdb_value::error::anomaly::Anomaly::in_place_of",
+          "190": "rtdb_value::error::anomaly::Anomaly::then",
+          "198": "rtdb_value::error::anomaly::Anomaly::effect"
         },
         "rust/crates/value/src/error/carriage_step.rs": {
           "24": "rtdb_value::error::carriage_step::carries_doubt",
@@ -18997,10 +18993,10 @@
           "136": "rtdb_value::error::anomaly::Anomaly::is_caller_error"
         },
         "rust/crates/value/src/error/public.rs": {
-          "215": "rtdb_value::error::public::Detail::number",
-          "362": "rtdb_value::error::public::family_kind",
-          "377": "rtdb_value::error::public::detail",
-          "385": "rtdb_value::error::public::lookup"
+          "220": "rtdb_value::error::public::Detail::number",
+          "367": "rtdb_value::error::public::family_kind",
+          "382": "rtdb_value::error::public::detail",
+          "390": "rtdb_value::error::public::lookup"
         },
         "rust/crates/value/src/error/reading.rs": {
           "51": "rtdb_value::error::kind::Kind::overload",
@@ -19060,11 +19056,12 @@
           "32": "rtdb_value::error::storage::storage_step::stated_or"
         },
         "rust/crates/value/src/error/write_end.rs": {
-          "39": "rtdb_value::error::write_end::WriteEnd::before",
-          "46": "rtdb_value::error::write_end::WriteEnd::behind",
-          "52": "rtdb_value::error::write_end::WriteEnd::answered",
-          "56": "rtdb_value::error::write_end::WriteEnd::effect",
-          "59": "rtdb_value::error::write_end::WriteEnd::into_anomaly"
+          "44": "rtdb_value::error::write_end::WriteEnd::before",
+          "51": "rtdb_value::error::write_end::WriteEnd::behind",
+          "57": "rtdb_value::error::write_end::WriteEnd::answered",
+          "61": "rtdb_value::error::write_end::WriteEnd::effect",
+          "64": "rtdb_value::error::write_end::WriteEnd::into_anomaly",
+          "70": "rtdb_value::error::write_end::WriteEnd::from"
         },
         "rust/crates/value/src/error_w43_step.rs": {
           "35": "rtdb_value::error::error_w43_step::overload_code"
@@ -19078,15 +19075,15 @@
           "9": "rtdb_value::errors::errors_step::entropy_message"
         },
         "rust/crates/value/src/framing.rs": {
-          "168": "rtdb_value::framing::apart",
-          "188": "rtdb_value::framing::Framing::new",
-          "198": "rtdb_value::framing::Framing::fixed",
-          "205": "rtdb_value::framing::Framing::tag",
-          "212": "rtdb_value::framing::Framing::word",
-          "217": "rtdb_value::framing::Framing::half",
-          "225": "rtdb_value::framing::Framing::count",
-          "232": "rtdb_value::framing::Framing::bytes",
-          "240": "rtdb_value::framing::Framing::into_bytes"
+          "170": "rtdb_value::framing::apart",
+          "190": "rtdb_value::framing::Framing::new",
+          "200": "rtdb_value::framing::Framing::fixed",
+          "207": "rtdb_value::framing::Framing::tag",
+          "214": "rtdb_value::framing::Framing::word",
+          "219": "rtdb_value::framing::Framing::half",
+          "227": "rtdb_value::framing::Framing::count",
+          "234": "rtdb_value::framing::Framing::bytes",
+          "242": "rtdb_value::framing::Framing::into_bytes"
         },
         "rust/crates/value/src/interval_step.rs": {
           "18": "rtdb_value::interval_step::intersect",

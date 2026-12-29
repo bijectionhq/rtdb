@@ -12,8 +12,6 @@ impl DatabaseId {
 
     pub fn uuid(self) -> uuid::Uuid { uuid::Uuid::from_bytes(self.0) }
 
-    pub fn from_log_number(log_number: u128) -> Self { Self(log_number.to_be_bytes()) }
-
     /// The simple hex form: catalog names and `rank` keys.
     pub fn hex(self) -> String { self.uuid().simple().to_string() }
 }
