@@ -18,6 +18,10 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::high_bytes_decide_before_low_bytes": "verification/verus/w22_c19_steps/laws.rs",
+    "proof::laws::explicit_points_survive_every_live_admission": "verification/verus/w22_c19_steps/laws.rs",
+    "proof::laws::a_reported_zero_settles_only_zero": "verification/verus/w22_c19_steps/laws.rs",
+    "proof::laws::the_selected_leg_conflicts_only_with_another_type": "verification/verus/w22_c19_steps/laws.rs",
     "proof::time_step::read_pair": "rust/crates/storage-encoding/src/time_step.rs",
     "proof::time_step::join_word": "rust/crates/storage-encoding/src/time_step.rs",
     "proof::time_step::read_word": "rust/crates/storage-encoding/src/time_step.rs",
@@ -59,6 +63,26 @@
     "proof::scan_admission_step::id_source": "rust/crates/query/src/scan_admission_step.rs"
   },
   "controls": {
+    "w22_c19_short_low_half": {
+      "defect": "A 32-bit shift lets the low half of an IID override the high half.",
+      "mutate": [{"file": "verification/verus/w22_c19_steps/laws.rs", "find": "joined(a as int, low as int, 18446744073709551616)\n        < time_step::joined(b as int, other as int, 18446744073709551616)", "replace": "joined(a as int, low as int, 4294967296)\n        < time_step::joined(b as int, other as int, 4294967296)"}],
+      "expect": [{"file": "verification/verus/w22_c19_steps/laws.rs", "function": "high_bytes_decide_before_low_bytes", "category": "postcondition not satisfied"}]
+    },
+    "w22_c19_forget_explicit_points": {
+      "defect": "A live scan infers points from a capture despite explicit points.",
+      "mutate": [{"file": "verification/verus/w22_c19_steps/laws.rs", "find": "scan_admission_step::infer(true, captured)", "replace": "scan_admission_step::infer(false, captured)"}],
+      "expect": [{"file": "verification/verus/w22_c19_steps/laws.rs", "function": "explicit_points_survive_every_live_admission", "category": "postcondition not satisfied"}]
+    },
+    "w22_c19_truncate_before_reporting": {
+      "defect": "Narrowing the terminal count before saturation can report zero for outstanding work.",
+      "mutate": [{"file": "verification/verus/w22_c19_steps/laws.rs", "find": "terminal_step::reported(count as int) == 0", "replace": "terminal_step::reported(count as u64 as int) == 0"}],
+      "expect": [{"file": "verification/verus/w22_c19_steps/laws.rs", "function": "a_reported_zero_settles_only_zero", "category": "postcondition not satisfied"}]
+    },
+    "w22_c19_invert_selected_membership": {
+      "defect": "The selected leg treats its own type as a conflict.",
+      "mutate": [{"file": "verification/verus/w22_c19_steps/laws.rs", "find": "client_input_step::conflict(member)", "replace": "client_input_step::conflict(!member)"}],
+      "expect": [{"file": "verification/verus/w22_c19_steps/laws.rs", "function": "the_selected_leg_conflicts_only_with_another_type", "category": "postcondition not satisfied"}]
+    },
     "w22_c19_patch_excludes_last_day": {
       "defect": "The last signed day takes the millisecond representation.",
       "mutate": [{

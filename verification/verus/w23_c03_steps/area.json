@@ -14,6 +14,16 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::four_digits_write_a_code_unit": "verification/verus/w23_c03_steps/laws.rs",
+    "proof::laws::three_octal_digits_fit_a_byte": "verification/verus/w23_c03_steps/laws.rs",
+    "proof::laws::a_comma_opens_no_form": "verification/verus/w23_c03_steps/laws.rs",
+    "proof::laws::a_zero_behind_the_point_keeps_the_power": "verification/verus/w23_c03_steps/laws.rs",
+    "proof::laws::a_clamped_value_stays": "verification/verus/w23_c03_steps/laws.rs",
+    "proof::laws::a_clamped_value_is_finite_and_keeps_its_sign": "verification/verus/w23_c03_steps/laws.rs",
+    "proof::laws::a_recall_is_finite": "verification/verus/w23_c03_steps/laws.rs",
+    "proof::laws::a_row_bound_fits_its_byte": "verification/verus/w23_c03_steps/laws.rs",
+    "proof::laws::observations_come_in_any_order": "verification/verus/w23_c03_steps/laws.rs",
+    "proof::laws::a_count_is_dropped_by_a_late_poll_alone": "verification/verus/w23_c03_steps/laws.rs",
     "proof::edn_step::form_kind": "rust/crates/xtql/src/edn_step.rs",
     "proof::edn_step::dispatch": "rust/crates/xtql/src/edn_step.rs",
     "proof::edn_step::reader_macro": "rust/crates/xtql/src/edn_step.rs",
@@ -54,6 +64,56 @@
     "proof::vector_step::registers": "rust/crates/sql-indexes/src/vector_step.rs"
   },
   "controls": {
+    "w23_c03_hex_extra_digit": {
+      "defect": "The reader admits 16 as the leading hexadecimal digit of a code unit.",
+      "mutate": [{"file": "verification/verus/w23_c03_steps/laws.rs", "find": "0 <= one < 16", "replace": "0 <= one <= 16"}],
+      "expect": [{"file": "verification/verus/w23_c03_steps/laws.rs", "function": "four_digits_write_a_code_unit", "category": "postcondition not satisfied"}]
+    },
+    "w23_c03_octal_uses_hex_shift": {
+      "defect": "The reader shifts by four bits before the last octal digit.",
+      "mutate": [{"file": "verification/verus/w23_c03_steps/laws.rs", "find": "edn::with_digit(one, false, two), false, three", "replace": "edn::with_digit(one, false, two), true, three"}],
+      "expect": [{"file": "verification/verus/w23_c03_steps/laws.rs", "function": "three_octal_digits_fit_a_byte", "category": "postcondition not satisfied"}]
+    },
+    "w23_c03_semicolon_as_comma": {
+      "defect": "The reader skips a comment opener as a comma.",
+      "mutate": [{"file": "verification/verus/w23_c03_steps/laws.rs", "find": "edn::is_separator(',', false)", "replace": "edn::is_separator(';', false)"}],
+      "expect": [{"file": "verification/verus/w23_c03_steps/laws.rs", "function": "a_comma_opens_no_form", "category": "postcondition not satisfied"}]
+    },
+    "w23_c03_decimal_ignores_trailing_zero": {
+      "defect": "The scale grows without crediting the extra zero removed from the fraction.",
+      "mutate": [{"file": "verification/verus/w23_c03_steps/laws.rs", "find": "edn::power_of(scale + 1, zeroes + 1)", "replace": "edn::power_of(scale + 1, zeroes)"}],
+      "expect": [{"file": "verification/verus/w23_c03_steps/laws.rs", "function": "a_zero_behind_the_point_keeps_the_power", "category": "postcondition not satisfied"}]
+    },
+    "w23_c03_reclamp_signed_bits": {
+      "defect": "A second clamp includes the sign bit in the magnitude.",
+      "mutate": [{"file": "verification/verus/w23_c03_steps/laws.rs", "find": "points::brought(points::size_of(once), lowest, highest)", "replace": "points::brought(once, lowest, highest)"}],
+      "expect": [{"file": "verification/verus/w23_c03_steps/laws.rs", "function": "a_clamped_value_stays", "category": "postcondition not satisfied"}]
+    },
+    "w23_c03_infinite_ceiling": {
+      "defect": "The export ceiling permits infinity as a clamped magnitude.",
+      "mutate": [{"file": "verification/verus/w23_c03_steps/laws.rs", "find": "highest < points::INFINITY", "replace": "highest <= points::INFINITY"}],
+      "expect": [{"file": "verification/verus/w23_c03_steps/laws.rs", "function": "a_clamped_value_is_finite_and_keeps_its_sign", "category": "postcondition not satisfied"}]
+    },
+    "w23_c03_recall_sign_bound": {
+      "defect": "Checking only the sign admits infinite recall.",
+      "mutate": [{"file": "verification/verus/w23_c03_steps/laws.rs", "find": "bits <= vector::ONE", "replace": "bits < points::SIGN"}],
+      "expect": [{"file": "verification/verus/w23_c03_steps/laws.rs", "function": "a_recall_is_finite", "category": "postcondition not satisfied"}]
+    },
+    "w23_c03_signed_row_bound": {
+      "defect": "A signed byte turns the maximum admitted row count negative.",
+      "mutate": [{"file": "verification/verus/w23_c03_steps/laws.rs", "find": "(rows as u8) as int", "replace": "(rows as i8) as int"}],
+      "expect": [{"file": "verification/verus/w23_c03_steps/laws.rs", "function": "a_row_bound_fits_its_byte", "category": "postcondition not satisfied"}]
+    },
+    "w23_c03_repeat_last_observation": {
+      "defect": "Reversing the polls repeats the last total and loses the earlier peak.",
+      "mutate": [{"file": "verification/verus/w23_c03_steps/laws.rs", "find": "rollover::larger(rollover::larger(observed, other), one)", "replace": "rollover::larger(rollover::larger(observed, other), other)"}],
+      "expect": [{"file": "verification/verus/w23_c03_steps/laws.rs", "function": "observations_come_in_any_order", "category": "postcondition not satisfied"}]
+    },
+    "w23_c03_skip_discards_retained_count": {
+      "defect": "A late poll discards the count even for a meter that retains skipped steps.",
+      "mutate": [{"file": "verification/verus/w23_c03_steps/laws.rs", "find": "carry::held_after(carries, keeps, counted, empty)", "replace": "carry::held_after(carries, false, counted, empty)"}],
+      "expect": [{"file": "verification/verus/w23_c03_steps/laws.rs", "function": "a_count_is_dropped_by_a_late_poll_alone", "category": "postcondition not satisfied"}]
+    },
     "w23_c03_edn_form_kind": {
       "defect": "Reads a quote as metadata.",
       "mutate": [
