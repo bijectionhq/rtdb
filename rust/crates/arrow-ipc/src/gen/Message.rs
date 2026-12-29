@@ -15,7 +15,6 @@
 // specific language governing permissions and limitations
 // under the License.
 
-#![allow(unsafe_code)]
 #![allow(dead_code)]
 #![allow(unused_imports)]
 
@@ -80,6 +79,7 @@ impl<'a> flatbuffers::Follow<'a> for CompressionType {
     /// # Safety
     /// The encoded scalar must fit in `buf` at `loc`.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self(i8::from_le_bytes(buf[loc..loc + 1].try_into().unwrap()))
     }
@@ -90,6 +90,7 @@ impl flatbuffers::Push for CompressionType {
     /// # Safety
     /// The builder must provide at least `Self::size()` bytes aligned to `Self::alignment()`.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
         let bytes = self.0.to_le_bytes();
         dst[..bytes.len()].copy_from_slice(&bytes);
@@ -182,6 +183,7 @@ impl<'a> flatbuffers::Follow<'a> for BodyCompressionMethod {
     /// # Safety
     /// The encoded scalar must fit in `buf` at `loc`.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self(i8::from_le_bytes(buf[loc..loc + 1].try_into().unwrap()))
     }
@@ -192,6 +194,7 @@ impl flatbuffers::Push for BodyCompressionMethod {
     /// # Safety
     /// The builder must provide at least `Self::size()` bytes aligned to `Self::alignment()`.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
         let bytes = self.0.to_le_bytes();
         dst[..bytes.len()].copy_from_slice(&bytes);
@@ -305,6 +308,7 @@ impl<'a> flatbuffers::Follow<'a> for MessageHeader {
     /// # Safety
     /// The encoded scalar must fit in `buf` at `loc`.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self(u8::from_le_bytes(buf[loc..loc + 1].try_into().unwrap()))
     }
@@ -315,6 +319,7 @@ impl flatbuffers::Push for MessageHeader {
     /// # Safety
     /// The builder must provide at least `Self::size()` bytes aligned to `Self::alignment()`.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
         let bytes = self.0.to_le_bytes();
         dst[..bytes.len()].copy_from_slice(&bytes);
@@ -382,6 +387,7 @@ impl<'a> flatbuffers::Follow<'a> for FieldNode {
     /// # Safety
     /// `buf` must contain a complete `FieldNode` at `loc`.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         // SAFETY: Follow supplies the full extent and the transparent byte array has alignment one.
         unsafe { flatbuffers::follow_cast_ref::<FieldNode>(buf, loc) }
@@ -392,6 +398,7 @@ impl<'b> flatbuffers::Push for FieldNode {
     /// # Safety
     /// The builder must provide at least `Self::size()` bytes aligned to `Self::alignment()`.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
         dst[..self.0.len()].copy_from_slice(&self.0);
     }
@@ -458,6 +465,7 @@ impl<'a> flatbuffers::Follow<'a> for BodyCompression<'a> {
     /// # Safety
     /// `loc` must point to a valid `BodyCompression` table in `buf`, including all reachable fields.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self {
             // SAFETY: Follow requires a valid table and vtable at this location.
@@ -484,6 +492,7 @@ impl<'a> BodyCompression<'a> {
     /// Compressor library.
     /// For LZ4_FRAME, each compressed buffer must consist of a single frame.
     #[inline]
+    #[allow(unsafe_code)]
     pub fn codec(&self) -> CompressionType {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -494,6 +503,7 @@ impl<'a> BodyCompression<'a> {
     }
     /// Indicates the way the record batch body was compressed
     #[inline]
+    #[allow(unsafe_code)]
     pub fn method(&self) -> BodyCompressionMethod {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -596,6 +606,7 @@ impl<'a> flatbuffers::Follow<'a> for RecordBatch<'a> {
     /// # Safety
     /// `loc` must point to a valid `RecordBatch` table in `buf`, including all reachable fields.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self {
             // SAFETY: Follow requires a valid table and vtable at this location.
@@ -636,6 +647,7 @@ impl<'a> RecordBatch<'a> {
     /// number of records / rows. The arrays in the batch should all have this
     /// length
     #[inline]
+    #[allow(unsafe_code)]
     pub fn length(&self) -> i64 {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -646,6 +658,7 @@ impl<'a> RecordBatch<'a> {
     }
     /// Nodes correspond to the pre-ordered flattened logical schema
     #[inline]
+    #[allow(unsafe_code)]
     pub fn nodes(&self) -> Option<flatbuffers::Vector<'a, FieldNode>> {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -663,6 +676,7 @@ impl<'a> RecordBatch<'a> {
     /// bitmap and 1 for the values. For struct arrays, there will only be a
     /// single buffer for the validity (nulls) bitmap
     #[inline]
+    #[allow(unsafe_code)]
     pub fn buffers(&self) -> Option<flatbuffers::Vector<'a, Buffer>> {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -675,6 +689,7 @@ impl<'a> RecordBatch<'a> {
     }
     /// Optional compression of the message body
     #[inline]
+    #[allow(unsafe_code)]
     pub fn compression(&self) -> Option<BodyCompression<'a>> {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -700,6 +715,7 @@ impl<'a> RecordBatch<'a> {
     /// This field may be omitted if and only if the schema contains no Fields with
     /// a variable number of buffers, such as BinaryView and Utf8View.
     #[inline]
+    #[allow(unsafe_code)]
     pub fn variadicBufferCounts(&self) -> Option<flatbuffers::Vector<'a, i64>> {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -852,6 +868,7 @@ impl<'a> flatbuffers::Follow<'a> for DictionaryBatch<'a> {
     /// # Safety
     /// `loc` must point to a valid `DictionaryBatch` table in `buf`, including all reachable fields.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self {
             // SAFETY: Follow requires a valid table and vtable at this location.
@@ -880,6 +897,7 @@ impl<'a> DictionaryBatch<'a> {
     }
 
     #[inline]
+    #[allow(unsafe_code)]
     pub fn id(&self) -> i64 {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -889,6 +907,7 @@ impl<'a> DictionaryBatch<'a> {
         }
     }
     #[inline]
+    #[allow(unsafe_code)]
     pub fn data(&self) -> Option<RecordBatch<'a>> {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -900,6 +919,7 @@ impl<'a> DictionaryBatch<'a> {
     /// dictionary with the indicated id. If isDelta is false this dictionary
     /// should replace the existing dictionary.
     #[inline]
+    #[allow(unsafe_code)]
     pub fn isDelta(&self) -> bool {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -1009,6 +1029,7 @@ impl<'a> flatbuffers::Follow<'a> for Message<'a> {
     /// # Safety
     /// `loc` must point to a valid `Message` table in `buf`, including all reachable fields.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self {
             // SAFETY: Follow requires a valid table and vtable at this location.
@@ -1048,6 +1069,7 @@ impl<'a> Message<'a> {
     }
 
     #[inline]
+    #[allow(unsafe_code)]
     pub fn version(&self) -> MetadataVersion {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -1057,6 +1079,7 @@ impl<'a> Message<'a> {
         }
     }
     #[inline]
+    #[allow(unsafe_code)]
     pub fn header_type(&self) -> MessageHeader {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -1066,6 +1089,7 @@ impl<'a> Message<'a> {
         }
     }
     #[inline]
+    #[allow(unsafe_code)]
     pub fn header(&self) -> Option<flatbuffers::Table<'a>> {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -1077,6 +1101,7 @@ impl<'a> Message<'a> {
         }
     }
     #[inline]
+    #[allow(unsafe_code)]
     pub fn bodyLength(&self) -> i64 {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -1086,6 +1111,7 @@ impl<'a> Message<'a> {
         }
     }
     #[inline]
+    #[allow(unsafe_code)]
     pub fn custom_metadata(
         &self,
     ) -> Option<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<KeyValue<'a>>>> {

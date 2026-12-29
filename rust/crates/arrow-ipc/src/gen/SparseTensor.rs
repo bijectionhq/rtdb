@@ -15,7 +15,6 @@
 // specific language governing permissions and limitations
 // under the License.
 
-#![allow(unsafe_code)]
 #![allow(dead_code)]
 #![allow(unused_imports)]
 
@@ -81,6 +80,7 @@ impl<'a> flatbuffers::Follow<'a> for SparseMatrixCompressedAxis {
     /// # Safety
     /// The encoded scalar must fit in `buf` at `loc`.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self(i16::from_le_bytes(buf[loc..loc + 2].try_into().unwrap()))
     }
@@ -91,6 +91,7 @@ impl flatbuffers::Push for SparseMatrixCompressedAxis {
     /// # Safety
     /// The builder must provide at least `Self::size()` bytes aligned to `Self::alignment()`.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
         let bytes = self.0.to_le_bytes();
         dst[..bytes.len()].copy_from_slice(&bytes);
@@ -188,6 +189,7 @@ impl<'a> flatbuffers::Follow<'a> for SparseTensorIndex {
     /// # Safety
     /// The encoded scalar must fit in `buf` at `loc`.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self(u8::from_le_bytes(buf[loc..loc + 1].try_into().unwrap()))
     }
@@ -198,6 +200,7 @@ impl flatbuffers::Push for SparseTensorIndex {
     /// # Safety
     /// The builder must provide at least `Self::size()` bytes aligned to `Self::alignment()`.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
         let bytes = self.0.to_le_bytes();
         dst[..bytes.len()].copy_from_slice(&bytes);
@@ -276,6 +279,7 @@ impl<'a> flatbuffers::Follow<'a> for SparseTensorIndexCOO<'a> {
     /// # Safety
     /// `loc` must point to a valid `SparseTensorIndexCOO` table in `buf`, including all reachable fields.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self {
             // SAFETY: Follow requires a valid table and vtable at this location.
@@ -311,6 +315,7 @@ impl<'a> SparseTensorIndexCOO<'a> {
 
     /// The type of values in indicesBuffer
     #[inline]
+    #[allow(unsafe_code)]
     pub fn indicesType(&self) -> Int<'a> {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -325,6 +330,7 @@ impl<'a> SparseTensorIndexCOO<'a> {
     /// Non-negative byte offsets to advance one value cell along each dimension
     /// If omitted, default to row-major order (C-like).
     #[inline]
+    #[allow(unsafe_code)]
     pub fn indicesStrides(&self) -> Option<flatbuffers::Vector<'a, i64>> {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -337,6 +343,7 @@ impl<'a> SparseTensorIndexCOO<'a> {
     }
     /// The location and size of the indices matrix's data
     #[inline]
+    #[allow(unsafe_code)]
     pub fn indicesBuffer(&self) -> &'a Buffer {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -351,6 +358,7 @@ impl<'a> SparseTensorIndexCOO<'a> {
     /// but it is inverse order of SciPy's canonical coo_matrix
     /// (SciPy employs column-major order for its coo_matrix).
     #[inline]
+    #[allow(unsafe_code)]
     pub fn isCanonical(&self) -> bool {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -479,6 +487,7 @@ impl<'a> flatbuffers::Follow<'a> for SparseMatrixIndexCSX<'a> {
     /// # Safety
     /// `loc` must point to a valid `SparseMatrixIndexCSX` table in `buf`, including all reachable fields.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self {
             // SAFETY: Follow requires a valid table and vtable at this location.
@@ -518,6 +527,7 @@ impl<'a> SparseMatrixIndexCSX<'a> {
 
     /// Which axis, row or column, is compressed
     #[inline]
+    #[allow(unsafe_code)]
     pub fn compressedAxis(&self) -> SparseMatrixCompressedAxis {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -531,6 +541,7 @@ impl<'a> SparseMatrixIndexCSX<'a> {
     }
     /// The type of values in indptrBuffer
     #[inline]
+    #[allow(unsafe_code)]
     pub fn indptrType(&self) -> Int<'a> {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -563,6 +574,7 @@ impl<'a> SparseMatrixIndexCSX<'a> {
     ///   indptr(X) = [0, 2, 3, 5, 5, 8, 10].
     /// ```
     #[inline]
+    #[allow(unsafe_code)]
     pub fn indptrBuffer(&self) -> &'a Buffer {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -573,6 +585,7 @@ impl<'a> SparseMatrixIndexCSX<'a> {
     }
     /// The type of values in indicesBuffer
     #[inline]
+    #[allow(unsafe_code)]
     pub fn indicesType(&self) -> Int<'a> {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -594,6 +607,7 @@ impl<'a> SparseMatrixIndexCSX<'a> {
     /// ```
     /// Note that the indices are sorted in lexicographical order for each row.
     #[inline]
+    #[allow(unsafe_code)]
     pub fn indicesBuffer(&self) -> &'a Buffer {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -739,6 +753,7 @@ impl<'a> flatbuffers::Follow<'a> for SparseTensorIndexCSF<'a> {
     /// # Safety
     /// `loc` must point to a valid `SparseTensorIndexCSF` table in `buf`, including all reachable fields.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self {
             // SAFETY: Follow requires a valid table and vtable at this location.
@@ -810,6 +825,7 @@ impl<'a> SparseTensorIndexCSF<'a> {
     /// ```
     /// The type of values in indptrBuffers
     #[inline]
+    #[allow(unsafe_code)]
     pub fn indptrType(&self) -> Int<'a> {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -833,6 +849,7 @@ impl<'a> SparseTensorIndexCSF<'a> {
     ///                     ].
     /// ```
     #[inline]
+    #[allow(unsafe_code)]
     pub fn indptrBuffers(&self) -> flatbuffers::Vector<'a, Buffer> {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -846,6 +863,7 @@ impl<'a> SparseTensorIndexCSF<'a> {
     }
     /// The type of values in indicesBuffers
     #[inline]
+    #[allow(unsafe_code)]
     pub fn indicesType(&self) -> Int<'a> {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -869,6 +887,7 @@ impl<'a> SparseTensorIndexCSF<'a> {
     ///                      ].
     /// ```
     #[inline]
+    #[allow(unsafe_code)]
     pub fn indicesBuffers(&self) -> flatbuffers::Vector<'a, Buffer> {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -887,6 +906,7 @@ impl<'a> SparseTensorIndexCSF<'a> {
     ///   axisOrder(X) = [0, 1, 2, 3].
     /// ```
     #[inline]
+    #[allow(unsafe_code)]
     pub fn axisOrder(&self) -> flatbuffers::Vector<'a, i32> {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -1066,6 +1086,7 @@ impl<'a> flatbuffers::Follow<'a> for SparseTensor<'a> {
     /// # Safety
     /// `loc` must point to a valid `SparseTensor` table in `buf`, including all reachable fields.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self {
             // SAFETY: Follow requires a valid table and vtable at this location.
@@ -1108,6 +1129,7 @@ impl<'a> SparseTensor<'a> {
     }
 
     #[inline]
+    #[allow(unsafe_code)]
     pub fn type_type(&self) -> Type {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -1120,6 +1142,7 @@ impl<'a> SparseTensor<'a> {
     /// Currently only fixed-width value types are supported,
     /// no strings or nested types.
     #[inline]
+    #[allow(unsafe_code)]
     pub fn type_(&self) -> flatbuffers::Table<'a> {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -1133,6 +1156,7 @@ impl<'a> SparseTensor<'a> {
     }
     /// The dimensions of the tensor, optionally named.
     #[inline]
+    #[allow(unsafe_code)]
     pub fn shape(&self) -> flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<TensorDim<'a>>> {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -1145,6 +1169,7 @@ impl<'a> SparseTensor<'a> {
     }
     /// The number of non-zero values in a sparse tensor.
     #[inline]
+    #[allow(unsafe_code)]
     pub fn non_zero_length(&self) -> i64 {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -1154,6 +1179,7 @@ impl<'a> SparseTensor<'a> {
         }
     }
     #[inline]
+    #[allow(unsafe_code)]
     pub fn sparseIndex_type(&self) -> SparseTensorIndex {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -1167,6 +1193,7 @@ impl<'a> SparseTensor<'a> {
     }
     /// Sparse tensor index
     #[inline]
+    #[allow(unsafe_code)]
     pub fn sparseIndex(&self) -> flatbuffers::Table<'a> {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -1180,6 +1207,7 @@ impl<'a> SparseTensor<'a> {
     }
     /// The location and size of the tensor's data
     #[inline]
+    #[allow(unsafe_code)]
     pub fn data(&self) -> &'a Buffer {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {

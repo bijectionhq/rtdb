@@ -38,4 +38,4 @@ An unrecognized union tag still requires a structurally valid table because raw 
 Fixed structs and enum scalars use safe little-endian byte conversions and bounded slice copies.
 Only the fixed struct types implement `Follow` for their layouts, returning references into the verified bytes.
 The reader checks column counts, types and row counts against the projected schema.
-The crate denies unsafe code outside the registered FlatBuffers modules and the verified message accessor in `convert`.
+The crate denies unsafe code except in individual FlatBuffers trait methods, verified table accessors and the verified message accessor in `convert`.

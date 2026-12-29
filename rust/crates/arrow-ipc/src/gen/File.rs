@@ -15,7 +15,6 @@
 // specific language governing permissions and limitations
 // under the License.
 
-#![allow(unsafe_code)]
 #![allow(dead_code)]
 #![allow(unused_imports)]
 
@@ -51,6 +50,7 @@ impl<'a> flatbuffers::Follow<'a> for Block {
     /// # Safety
     /// `buf` must contain a complete `Block` at `loc`.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         // SAFETY: Follow supplies the full extent and the transparent byte array has alignment one.
         unsafe { flatbuffers::follow_cast_ref::<Block>(buf, loc) }
@@ -61,6 +61,7 @@ impl<'b> flatbuffers::Push for Block {
     /// # Safety
     /// The builder must provide at least `Self::size()` bytes aligned to `Self::alignment()`.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
         dst[..self.0.len()].copy_from_slice(&self.0);
     }
@@ -135,6 +136,7 @@ impl<'a> flatbuffers::Follow<'a> for Footer<'a> {
     /// # Safety
     /// `loc` must point to a valid `Footer` table in `buf`, including all reachable fields.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self {
             // SAFETY: Follow requires a valid table and vtable at this location.
@@ -173,6 +175,7 @@ impl<'a> Footer<'a> {
     }
 
     #[inline]
+    #[allow(unsafe_code)]
     pub fn version(&self) -> MetadataVersion {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -182,6 +185,7 @@ impl<'a> Footer<'a> {
         }
     }
     #[inline]
+    #[allow(unsafe_code)]
     pub fn schema(&self) -> Option<Schema<'a>> {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -190,6 +194,7 @@ impl<'a> Footer<'a> {
         }
     }
     #[inline]
+    #[allow(unsafe_code)]
     pub fn dictionaries(&self) -> Option<flatbuffers::Vector<'a, Block>> {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -201,6 +206,7 @@ impl<'a> Footer<'a> {
         }
     }
     #[inline]
+    #[allow(unsafe_code)]
     pub fn recordBatches(&self) -> Option<flatbuffers::Vector<'a, Block>> {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -213,6 +219,7 @@ impl<'a> Footer<'a> {
     }
     /// User-defined metadata
     #[inline]
+    #[allow(unsafe_code)]
     pub fn custom_metadata(
         &self,
     ) -> Option<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<KeyValue<'a>>>> {

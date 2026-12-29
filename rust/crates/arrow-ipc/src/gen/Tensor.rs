@@ -15,7 +15,6 @@
 // specific language governing permissions and limitations
 // under the License.
 
-#![allow(unsafe_code)]
 #![allow(dead_code)]
 #![allow(unused_imports)]
 
@@ -41,6 +40,7 @@ impl<'a> flatbuffers::Follow<'a> for TensorDim<'a> {
     /// # Safety
     /// `loc` must point to a valid `TensorDim` table in `buf`, including all reachable fields.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self {
             // SAFETY: Follow requires a valid table and vtable at this location.
@@ -68,12 +68,14 @@ impl<'a> TensorDim<'a> {
 
     /// Length of dimension
     #[inline]
+    #[allow(unsafe_code)]
     pub fn size(&self) -> i64 {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe { self._tab.get::<i64>(TensorDim::VT_SIZE, Some(0)).unwrap() }
     }
     /// Name of the dimension, optional
     #[inline]
+    #[allow(unsafe_code)]
     pub fn name(&self) -> Option<&'a str> {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -170,6 +172,7 @@ impl<'a> flatbuffers::Follow<'a> for Tensor<'a> {
     /// # Safety
     /// `loc` must point to a valid `Tensor` table in `buf`, including all reachable fields.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self {
             // SAFETY: Follow requires a valid table and vtable at this location.
@@ -208,6 +211,7 @@ impl<'a> Tensor<'a> {
     }
 
     #[inline]
+    #[allow(unsafe_code)]
     pub fn type_type(&self) -> Type {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -219,6 +223,7 @@ impl<'a> Tensor<'a> {
     /// The type of data contained in a value cell. Currently only fixed-width
     /// value types are supported, no strings or nested types
     #[inline]
+    #[allow(unsafe_code)]
     pub fn type_(&self) -> flatbuffers::Table<'a> {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -229,6 +234,7 @@ impl<'a> Tensor<'a> {
     }
     /// The dimensions of the tensor, optionally named
     #[inline]
+    #[allow(unsafe_code)]
     pub fn shape(&self) -> flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<TensorDim<'a>>> {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -242,6 +248,7 @@ impl<'a> Tensor<'a> {
     /// Non-negative byte offsets to advance one value cell along each dimension
     /// If omitted, default to row-major order (C-like).
     #[inline]
+    #[allow(unsafe_code)]
     pub fn strides(&self) -> Option<flatbuffers::Vector<'a, i64>> {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -254,6 +261,7 @@ impl<'a> Tensor<'a> {
     }
     /// The location and size of the tensor's data
     #[inline]
+    #[allow(unsafe_code)]
     pub fn data(&self) -> &'a Buffer {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe { self._tab.get::<Buffer>(Tensor::VT_DATA, None).unwrap() }

@@ -15,7 +15,6 @@
 // specific language governing permissions and limitations
 // under the License.
 
-#![allow(unsafe_code)]
 #![allow(dead_code)]
 #![allow(unused_imports)]
 
@@ -99,6 +98,7 @@ impl<'a> flatbuffers::Follow<'a> for MetadataVersion {
     /// # Safety
     /// The encoded scalar must fit in `buf` at `loc`.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self(i16::from_le_bytes(buf[loc..loc + 2].try_into().unwrap()))
     }
@@ -109,6 +109,7 @@ impl flatbuffers::Push for MetadataVersion {
     /// # Safety
     /// The builder must provide at least `Self::size()` bytes aligned to `Self::alignment()`.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
         let bytes = self.0.to_le_bytes();
         dst[..bytes.len()].copy_from_slice(&bytes);
@@ -225,6 +226,7 @@ impl<'a> flatbuffers::Follow<'a> for Feature {
     /// # Safety
     /// The encoded scalar must fit in `buf` at `loc`.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self(i64::from_le_bytes(buf[loc..loc + 8].try_into().unwrap()))
     }
@@ -235,6 +237,7 @@ impl flatbuffers::Push for Feature {
     /// # Safety
     /// The builder must provide at least `Self::size()` bytes aligned to `Self::alignment()`.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
         let bytes = self.0.to_le_bytes();
         dst[..bytes.len()].copy_from_slice(&bytes);
@@ -318,6 +321,7 @@ impl<'a> flatbuffers::Follow<'a> for UnionMode {
     /// # Safety
     /// The encoded scalar must fit in `buf` at `loc`.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self(i16::from_le_bytes(buf[loc..loc + 2].try_into().unwrap()))
     }
@@ -328,6 +332,7 @@ impl flatbuffers::Push for UnionMode {
     /// # Safety
     /// The builder must provide at least `Self::size()` bytes aligned to `Self::alignment()`.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
         let bytes = self.0.to_le_bytes();
         dst[..bytes.len()].copy_from_slice(&bytes);
@@ -414,6 +419,7 @@ impl<'a> flatbuffers::Follow<'a> for Precision {
     /// # Safety
     /// The encoded scalar must fit in `buf` at `loc`.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self(i16::from_le_bytes(buf[loc..loc + 2].try_into().unwrap()))
     }
@@ -424,6 +430,7 @@ impl flatbuffers::Push for Precision {
     /// # Safety
     /// The builder must provide at least `Self::size()` bytes aligned to `Self::alignment()`.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
         let bytes = self.0.to_le_bytes();
         dst[..bytes.len()].copy_from_slice(&bytes);
@@ -507,6 +514,7 @@ impl<'a> flatbuffers::Follow<'a> for DateUnit {
     /// # Safety
     /// The encoded scalar must fit in `buf` at `loc`.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self(i16::from_le_bytes(buf[loc..loc + 2].try_into().unwrap()))
     }
@@ -517,6 +525,7 @@ impl flatbuffers::Push for DateUnit {
     /// # Safety
     /// The builder must provide at least `Self::size()` bytes aligned to `Self::alignment()`.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
         let bytes = self.0.to_le_bytes();
         dst[..bytes.len()].copy_from_slice(&bytes);
@@ -614,6 +623,7 @@ impl<'a> flatbuffers::Follow<'a> for TimeUnit {
     /// # Safety
     /// The encoded scalar must fit in `buf` at `loc`.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self(i16::from_le_bytes(buf[loc..loc + 2].try_into().unwrap()))
     }
@@ -624,6 +634,7 @@ impl flatbuffers::Push for TimeUnit {
     /// # Safety
     /// The builder must provide at least `Self::size()` bytes aligned to `Self::alignment()`.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
         let bytes = self.0.to_le_bytes();
         dst[..bytes.len()].copy_from_slice(&bytes);
@@ -714,6 +725,7 @@ impl<'a> flatbuffers::Follow<'a> for IntervalUnit {
     /// # Safety
     /// The encoded scalar must fit in `buf` at `loc`.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self(i16::from_le_bytes(buf[loc..loc + 2].try_into().unwrap()))
     }
@@ -724,6 +736,7 @@ impl flatbuffers::Push for IntervalUnit {
     /// # Safety
     /// The builder must provide at least `Self::size()` bytes aligned to `Self::alignment()`.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
         let bytes = self.0.to_le_bytes();
         dst[..bytes.len()].copy_from_slice(&bytes);
@@ -916,6 +929,7 @@ impl<'a> flatbuffers::Follow<'a> for Type {
     /// # Safety
     /// The encoded scalar must fit in `buf` at `loc`.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self(u8::from_le_bytes(buf[loc..loc + 1].try_into().unwrap()))
     }
@@ -926,6 +940,7 @@ impl flatbuffers::Push for Type {
     /// # Safety
     /// The builder must provide at least `Self::size()` bytes aligned to `Self::alignment()`.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
         let bytes = self.0.to_le_bytes();
         dst[..bytes.len()].copy_from_slice(&bytes);
@@ -1014,6 +1029,7 @@ impl<'a> flatbuffers::Follow<'a> for DictionaryKind {
     /// # Safety
     /// The encoded scalar must fit in `buf` at `loc`.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self(i16::from_le_bytes(buf[loc..loc + 2].try_into().unwrap()))
     }
@@ -1024,6 +1040,7 @@ impl flatbuffers::Push for DictionaryKind {
     /// # Safety
     /// The builder must provide at least `Self::size()` bytes aligned to `Self::alignment()`.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
         let bytes = self.0.to_le_bytes();
         dst[..bytes.len()].copy_from_slice(&bytes);
@@ -1109,6 +1126,7 @@ impl<'a> flatbuffers::Follow<'a> for Endianness {
     /// # Safety
     /// The encoded scalar must fit in `buf` at `loc`.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self(i16::from_le_bytes(buf[loc..loc + 2].try_into().unwrap()))
     }
@@ -1119,6 +1137,7 @@ impl flatbuffers::Push for Endianness {
     /// # Safety
     /// The builder must provide at least `Self::size()` bytes aligned to `Self::alignment()`.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
         let bytes = self.0.to_le_bytes();
         dst[..bytes.len()].copy_from_slice(&bytes);
@@ -1177,6 +1196,7 @@ impl<'a> flatbuffers::Follow<'a> for Buffer {
     /// # Safety
     /// `buf` must contain a complete `Buffer` at `loc`.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         // SAFETY: Follow supplies the full extent and the transparent byte array has alignment one.
         unsafe { flatbuffers::follow_cast_ref::<Buffer>(buf, loc) }
@@ -1187,6 +1207,7 @@ impl<'b> flatbuffers::Push for Buffer {
     /// # Safety
     /// The builder must provide at least `Self::size()` bytes aligned to `Self::alignment()`.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
         dst[..self.0.len()].copy_from_slice(&self.0);
     }
@@ -1253,6 +1274,7 @@ impl<'a> flatbuffers::Follow<'a> for Null<'a> {
     /// # Safety
     /// `loc` must point to a valid `Null` table in `buf`, including all reachable fields.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self {
             // SAFETY: Follow requires a valid table and vtable at this location.
@@ -1332,6 +1354,7 @@ impl<'a> flatbuffers::Follow<'a> for Struct_<'a> {
     /// # Safety
     /// `loc` must point to a valid `Struct_` table in `buf`, including all reachable fields.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self {
             // SAFETY: Follow requires a valid table and vtable at this location.
@@ -1408,6 +1431,7 @@ impl<'a> flatbuffers::Follow<'a> for List<'a> {
     /// # Safety
     /// `loc` must point to a valid `List` table in `buf`, including all reachable fields.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self {
             // SAFETY: Follow requires a valid table and vtable at this location.
@@ -1486,6 +1510,7 @@ impl<'a> flatbuffers::Follow<'a> for LargeList<'a> {
     /// # Safety
     /// `loc` must point to a valid `LargeList` table in `buf`, including all reachable fields.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self {
             // SAFETY: Follow requires a valid table and vtable at this location.
@@ -1565,6 +1590,7 @@ impl<'a> flatbuffers::Follow<'a> for ListView<'a> {
     /// # Safety
     /// `loc` must point to a valid `ListView` table in `buf`, including all reachable fields.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self {
             // SAFETY: Follow requires a valid table and vtable at this location.
@@ -1643,6 +1669,7 @@ impl<'a> flatbuffers::Follow<'a> for LargeListView<'a> {
     /// # Safety
     /// `loc` must point to a valid `LargeListView` table in `buf`, including all reachable fields.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self {
             // SAFETY: Follow requires a valid table and vtable at this location.
@@ -1721,6 +1748,7 @@ impl<'a> flatbuffers::Follow<'a> for FixedSizeList<'a> {
     /// # Safety
     /// `loc` must point to a valid `FixedSizeList` table in `buf`, including all reachable fields.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self {
             // SAFETY: Follow requires a valid table and vtable at this location.
@@ -1744,6 +1772,7 @@ impl<'a> FixedSizeList<'a> {
 
     /// Number of list items per value
     #[inline]
+    #[allow(unsafe_code)]
     pub fn listSize(&self) -> i32 {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -1848,6 +1877,7 @@ impl<'a> flatbuffers::Follow<'a> for Map<'a> {
     /// # Safety
     /// `loc` must point to a valid `Map` table in `buf`, including all reachable fields.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self {
             // SAFETY: Follow requires a valid table and vtable at this location.
@@ -1871,6 +1901,7 @@ impl<'a> Map<'a> {
 
     /// Set to true if the keys within each value are sorted
     #[inline]
+    #[allow(unsafe_code)]
     pub fn keysSorted(&self) -> bool {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -1952,6 +1983,7 @@ impl<'a> flatbuffers::Follow<'a> for Union<'a> {
     /// # Safety
     /// `loc` must point to a valid `Union` table in `buf`, including all reachable fields.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self {
             // SAFETY: Follow requires a valid table and vtable at this location.
@@ -1978,6 +2010,7 @@ impl<'a> Union<'a> {
     }
 
     #[inline]
+    #[allow(unsafe_code)]
     pub fn mode(&self) -> UnionMode {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -1987,6 +2020,7 @@ impl<'a> Union<'a> {
         }
     }
     #[inline]
+    #[allow(unsafe_code)]
     pub fn typeIds(&self) -> Option<flatbuffers::Vector<'a, i32>> {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -2081,6 +2115,7 @@ impl<'a> flatbuffers::Follow<'a> for Int<'a> {
     /// # Safety
     /// `loc` must point to a valid `Int` table in `buf`, including all reachable fields.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self {
             // SAFETY: Follow requires a valid table and vtable at this location.
@@ -2105,11 +2140,13 @@ impl<'a> Int<'a> {
     }
 
     #[inline]
+    #[allow(unsafe_code)]
     pub fn bitWidth(&self) -> i32 {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe { self._tab.get::<i32>(Int::VT_BITWIDTH, Some(0)).unwrap() }
     }
     #[inline]
+    #[allow(unsafe_code)]
     pub fn is_signed(&self) -> bool {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -2197,6 +2234,7 @@ impl<'a> flatbuffers::Follow<'a> for FloatingPoint<'a> {
     /// # Safety
     /// `loc` must point to a valid `FloatingPoint` table in `buf`, including all reachable fields.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self {
             // SAFETY: Follow requires a valid table and vtable at this location.
@@ -2219,6 +2257,7 @@ impl<'a> FloatingPoint<'a> {
     }
 
     #[inline]
+    #[allow(unsafe_code)]
     pub fn precision(&self) -> Precision {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -2301,6 +2340,7 @@ impl<'a> flatbuffers::Follow<'a> for Utf8<'a> {
     /// # Safety
     /// `loc` must point to a valid `Utf8` table in `buf`, including all reachable fields.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self {
             // SAFETY: Follow requires a valid table and vtable at this location.
@@ -2378,6 +2418,7 @@ impl<'a> flatbuffers::Follow<'a> for Binary<'a> {
     /// # Safety
     /// `loc` must point to a valid `Binary` table in `buf`, including all reachable fields.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self {
             // SAFETY: Follow requires a valid table and vtable at this location.
@@ -2456,6 +2497,7 @@ impl<'a> flatbuffers::Follow<'a> for LargeUtf8<'a> {
     /// # Safety
     /// `loc` must point to a valid `LargeUtf8` table in `buf`, including all reachable fields.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self {
             // SAFETY: Follow requires a valid table and vtable at this location.
@@ -2534,6 +2576,7 @@ impl<'a> flatbuffers::Follow<'a> for LargeBinary<'a> {
     /// # Safety
     /// `loc` must point to a valid `LargeBinary` table in `buf`, including all reachable fields.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self {
             // SAFETY: Follow requires a valid table and vtable at this location.
@@ -2619,6 +2662,7 @@ impl<'a> flatbuffers::Follow<'a> for Utf8View<'a> {
     /// # Safety
     /// `loc` must point to a valid `Utf8View` table in `buf`, including all reachable fields.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self {
             // SAFETY: Follow requires a valid table and vtable at this location.
@@ -2702,6 +2746,7 @@ impl<'a> flatbuffers::Follow<'a> for BinaryView<'a> {
     /// # Safety
     /// `loc` must point to a valid `BinaryView` table in `buf`, including all reachable fields.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self {
             // SAFETY: Follow requires a valid table and vtable at this location.
@@ -2780,6 +2825,7 @@ impl<'a> flatbuffers::Follow<'a> for FixedSizeBinary<'a> {
     /// # Safety
     /// `loc` must point to a valid `FixedSizeBinary` table in `buf`, including all reachable fields.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self {
             // SAFETY: Follow requires a valid table and vtable at this location.
@@ -2803,6 +2849,7 @@ impl<'a> FixedSizeBinary<'a> {
 
     /// Number of bytes per value
     #[inline]
+    #[allow(unsafe_code)]
     pub fn byteWidth(&self) -> i32 {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -2882,6 +2929,7 @@ impl<'a> flatbuffers::Follow<'a> for Bool<'a> {
     /// # Safety
     /// `loc` must point to a valid `Bool` table in `buf`, including all reachable fields.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self {
             // SAFETY: Follow requires a valid table and vtable at this location.
@@ -2963,6 +3011,7 @@ impl<'a> flatbuffers::Follow<'a> for RunEndEncoded<'a> {
     /// # Safety
     /// `loc` must point to a valid `RunEndEncoded` table in `buf`, including all reachable fields.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self {
             // SAFETY: Follow requires a valid table and vtable at this location.
@@ -3045,6 +3094,7 @@ impl<'a> flatbuffers::Follow<'a> for Decimal<'a> {
     /// # Safety
     /// `loc` must point to a valid `Decimal` table in `buf`, including all reachable fields.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self {
             // SAFETY: Follow requires a valid table and vtable at this location.
@@ -3077,6 +3127,7 @@ impl<'a> Decimal<'a> {
 
     /// Total number of decimal digits
     #[inline]
+    #[allow(unsafe_code)]
     pub fn precision(&self) -> i32 {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -3087,6 +3138,7 @@ impl<'a> Decimal<'a> {
     }
     /// Number of digits after the decimal point "."
     #[inline]
+    #[allow(unsafe_code)]
     pub fn scale(&self) -> i32 {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe { self._tab.get::<i32>(Decimal::VT_SCALE, Some(0)).unwrap() }
@@ -3094,6 +3146,7 @@ impl<'a> Decimal<'a> {
     /// Number of bits per value. The only accepted widths are 128 and 256.
     /// We use bitWidth for consistency with Int::bitWidth.
     #[inline]
+    #[allow(unsafe_code)]
     pub fn bitWidth(&self) -> i32 {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -3196,6 +3249,7 @@ impl<'a> flatbuffers::Follow<'a> for Date<'a> {
     /// # Safety
     /// `loc` must point to a valid `Date` table in `buf`, including all reachable fields.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self {
             // SAFETY: Follow requires a valid table and vtable at this location.
@@ -3218,6 +3272,7 @@ impl<'a> Date<'a> {
     }
 
     #[inline]
+    #[allow(unsafe_code)]
     pub fn unit(&self) -> DateUnit {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -3311,6 +3366,7 @@ impl<'a> flatbuffers::Follow<'a> for Time<'a> {
     /// # Safety
     /// `loc` must point to a valid `Time` table in `buf`, including all reachable fields.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self {
             // SAFETY: Follow requires a valid table and vtable at this location.
@@ -3335,6 +3391,7 @@ impl<'a> Time<'a> {
     }
 
     #[inline]
+    #[allow(unsafe_code)]
     pub fn unit(&self) -> TimeUnit {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -3344,6 +3401,7 @@ impl<'a> Time<'a> {
         }
     }
     #[inline]
+    #[allow(unsafe_code)]
     pub fn bitWidth(&self) -> i32 {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe { self._tab.get::<i32>(Time::VT_BITWIDTH, Some(32)).unwrap() }
@@ -3532,6 +3590,7 @@ impl<'a> flatbuffers::Follow<'a> for Timestamp<'a> {
     /// # Safety
     /// `loc` must point to a valid `Timestamp` table in `buf`, including all reachable fields.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self {
             // SAFETY: Follow requires a valid table and vtable at this location.
@@ -3558,6 +3617,7 @@ impl<'a> Timestamp<'a> {
     }
 
     #[inline]
+    #[allow(unsafe_code)]
     pub fn unit(&self) -> TimeUnit {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -3577,6 +3637,7 @@ impl<'a> Timestamp<'a> {
     /// Whether a timezone string is present indicates different semantics about
     /// the data (see above).
     #[inline]
+    #[allow(unsafe_code)]
     pub fn timezone(&self) -> Option<&'a str> {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -3668,6 +3729,7 @@ impl<'a> flatbuffers::Follow<'a> for Interval<'a> {
     /// # Safety
     /// `loc` must point to a valid `Interval` table in `buf`, including all reachable fields.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self {
             // SAFETY: Follow requires a valid table and vtable at this location.
@@ -3690,6 +3752,7 @@ impl<'a> Interval<'a> {
     }
 
     #[inline]
+    #[allow(unsafe_code)]
     pub fn unit(&self) -> IntervalUnit {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -3769,6 +3832,7 @@ impl<'a> flatbuffers::Follow<'a> for Duration<'a> {
     /// # Safety
     /// `loc` must point to a valid `Duration` table in `buf`, including all reachable fields.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self {
             // SAFETY: Follow requires a valid table and vtable at this location.
@@ -3791,6 +3855,7 @@ impl<'a> Duration<'a> {
     }
 
     #[inline]
+    #[allow(unsafe_code)]
     pub fn unit(&self) -> TimeUnit {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -3873,6 +3938,7 @@ impl<'a> flatbuffers::Follow<'a> for KeyValue<'a> {
     /// # Safety
     /// `loc` must point to a valid `KeyValue` table in `buf`, including all reachable fields.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self {
             // SAFETY: Follow requires a valid table and vtable at this location.
@@ -3901,6 +3967,7 @@ impl<'a> KeyValue<'a> {
     }
 
     #[inline]
+    #[allow(unsafe_code)]
     pub fn key(&self) -> Option<&'a str> {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -3909,6 +3976,7 @@ impl<'a> KeyValue<'a> {
         }
     }
     #[inline]
+    #[allow(unsafe_code)]
     pub fn value(&self) -> Option<&'a str> {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -3996,6 +4064,7 @@ impl<'a> flatbuffers::Follow<'a> for DictionaryEncoding<'a> {
     /// # Safety
     /// `loc` must point to a valid `DictionaryEncoding` table in `buf`, including all reachable fields.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self {
             // SAFETY: Follow requires a valid table and vtable at this location.
@@ -4029,6 +4098,7 @@ impl<'a> DictionaryEncoding<'a> {
     /// the file or streaming formats, the dictionary ids are found in the
     /// DictionaryBatch messages
     #[inline]
+    #[allow(unsafe_code)]
     pub fn id(&self) -> i64 {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -4043,6 +4113,7 @@ impl<'a> DictionaryEncoding<'a> {
     /// recommended to prefer signed integer types over unsigned integer types
     /// and to avoid uint64 indices unless they are required by an application.
     #[inline]
+    #[allow(unsafe_code)]
     pub fn indexType(&self) -> Option<Int<'a>> {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -4055,6 +4126,7 @@ impl<'a> DictionaryEncoding<'a> {
     /// is used to represent ordered categorical data, and we provide a way to
     /// preserve that metadata here
     #[inline]
+    #[allow(unsafe_code)]
     pub fn isOrdered(&self) -> bool {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -4064,6 +4136,7 @@ impl<'a> DictionaryEncoding<'a> {
         }
     }
     #[inline]
+    #[allow(unsafe_code)]
     pub fn dictionaryKind(&self) -> DictionaryKind {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -4186,6 +4259,7 @@ impl<'a> flatbuffers::Follow<'a> for Field<'a> {
     /// # Safety
     /// `loc` must point to a valid `Field` table in `buf`, including all reachable fields.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self {
             // SAFETY: Follow requires a valid table and vtable at this location.
@@ -4231,6 +4305,7 @@ impl<'a> Field<'a> {
 
     /// Name is not required, in i.e. a List
     #[inline]
+    #[allow(unsafe_code)]
     pub fn name(&self) -> Option<&'a str> {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -4240,6 +4315,7 @@ impl<'a> Field<'a> {
     }
     /// Whether or not this field can contain nulls. Should be true in general.
     #[inline]
+    #[allow(unsafe_code)]
     pub fn nullable(&self) -> bool {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -4249,6 +4325,7 @@ impl<'a> Field<'a> {
         }
     }
     #[inline]
+    #[allow(unsafe_code)]
     pub fn type_type(&self) -> Type {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -4259,6 +4336,7 @@ impl<'a> Field<'a> {
     }
     /// This is the type of the decoded value if the field is dictionary encoded.
     #[inline]
+    #[allow(unsafe_code)]
     pub fn type_(&self) -> Option<flatbuffers::Table<'a>> {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -4268,6 +4346,7 @@ impl<'a> Field<'a> {
     }
     /// Present only if the field is dictionary encoded.
     #[inline]
+    #[allow(unsafe_code)]
     pub fn dictionary(&self) -> Option<DictionaryEncoding<'a>> {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -4278,6 +4357,7 @@ impl<'a> Field<'a> {
     /// children apply only to nested data types like Struct, List and Union. For
     /// primitive types children will have length 0.
     #[inline]
+    #[allow(unsafe_code)]
     pub fn children(
         &self,
     ) -> Option<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<Field<'a>>>> {
@@ -4290,6 +4370,7 @@ impl<'a> Field<'a> {
     }
     /// User-defined metadata
     #[inline]
+    #[allow(unsafe_code)]
     pub fn custom_metadata(
         &self,
     ) -> Option<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<KeyValue<'a>>>> {
@@ -4921,6 +5002,7 @@ impl<'a> flatbuffers::Follow<'a> for Schema<'a> {
     /// # Safety
     /// `loc` must point to a valid `Schema` table in `buf`, including all reachable fields.
     #[inline]
+    #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         Self {
             // SAFETY: Follow requires a valid table and vtable at this location.
@@ -4963,6 +5045,7 @@ impl<'a> Schema<'a> {
     /// it is Little Endian by default
     /// if endianness doesn't match the underlying system then the vectors need to be converted
     #[inline]
+    #[allow(unsafe_code)]
     pub fn endianness(&self) -> Endianness {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
@@ -4972,6 +5055,7 @@ impl<'a> Schema<'a> {
         }
     }
     #[inline]
+    #[allow(unsafe_code)]
     pub fn fields(
         &self,
     ) -> Option<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<Field<'a>>>> {
@@ -4983,6 +5067,7 @@ impl<'a> Schema<'a> {
         }
     }
     #[inline]
+    #[allow(unsafe_code)]
     pub fn custom_metadata(
         &self,
     ) -> Option<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<KeyValue<'a>>>> {
@@ -4995,6 +5080,7 @@ impl<'a> Schema<'a> {
     }
     /// Features used in the stream/file.
     #[inline]
+    #[allow(unsafe_code)]
     pub fn features(&self) -> Option<flatbuffers::Vector<'a, Feature>> {
         // SAFETY: the private table satisfies this schema, including the slot type below.
         unsafe {
