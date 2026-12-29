@@ -677,6 +677,20 @@ impl RetryIdentity {
     }
 }
 
+/// A receipt replaces only the payload or nonce, retaining the original encoded lifetime.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires key.valid(),
+    ensures
+        out is Ok <==> nonzero(digest@),
+        out matches Ok(receipt) ==> receipt.valid() && deadline(receipt.wire()) == deadline(key.wire())
+            && receipt.wire() == (if key is Bounded { key.wire().take(8) } else { seq![0u8] }) + digest@,
+))]
+pub(super) fn receipt_from_digest(key: &RetryIdentity, digest: &[u8; 32]) -> Result<RetryIdentity, Invalid> {
+    #[cfg(verus_keep_ghost)]
+    proof! { if let RetryIdentity::Bounded(_) = *key { opens_prefix(key.wire()); } };
+    key.derive_key(digest)
+}
+
 /// Separate a digest-derived receipt key from the rest of an address.
 /// Only derived keys have a fixed payload width. Validate that payload
 /// before the caller groups entries or charges a release under the key.

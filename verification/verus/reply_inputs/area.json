@@ -21,6 +21,7 @@
   ],
   "required_functions": {
     "proof::receipt::derived": "rust/crates/domain/src/retry_identity/receipt.rs",
+    "proof::ledger::receipt_from_digest": "rust/crates/domain/src/retry_identity/ledger.rs",
     "proof::ledger::opens_prefix": "rust/crates/domain/src/retry_identity/ledger.rs",
     "proof::ledger::RetryIdentity::derive_key": "rust/crates/domain/src/retry_identity/ledger.rs",
     "proof::ledger::RetryIdentity::as_bytes": "rust/crates/domain/src/retry_identity/ledger.rs",
@@ -182,13 +183,18 @@
         }
       ]
     },
+    "receipt_loses_bounded_prefix": {
+      "defect": "Construct every receipt as a perpetual identity regardless of its original horizon.",
+      "mutate": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "find": "key.derive_key(digest)", "replace": "Ok(RetryIdentity::Perpetual(perpetual(digest)?))"}],
+      "expect": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "function": "receipt_from_digest", "category": "postcondition not satisfied"}]
+    },
     "receipt_discards_digest": {
       "defect": "Derive every receipt from a fixed nonzero digest, accepting even a zero hash.",
       "mutate": [
         {
           "file": "rust/crates/domain/src/retry_identity/receipt.rs",
-          "find": "key.derive_key(&digest)",
-          "replace": "key.derive_key(&[1u8; 32])"
+          "find": "receipt_from_digest(key, &digest)",
+          "replace": "receipt_from_digest(key, &[1u8; 32])"
         }
       ],
       "expect": [

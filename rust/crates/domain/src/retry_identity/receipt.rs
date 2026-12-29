@@ -7,12 +7,12 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_storage_encoding::{hash::Digest, hashing::Hashing};
-use super::ledger::{Invalid, RetryIdentity};
+use super::ledger::{Invalid, RetryIdentity, receipt_from_digest};
 
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_storage_encoding::hashing::sha256;
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use super::ledger::{deadline, nonzero, opens_prefix};
+use super::ledger::{deadline, nonzero};
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
@@ -48,8 +48,7 @@ pub(super) fn derived(key: &RetryIdentity, domain: &[u8], principal: &Digest) ->
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         assert(input@ =~= receipt_layout(domain@, principal@, key.wire()));
-        if let RetryIdentity::Bounded(_) = *key { opens_prefix(key.wire()); }
     }
     let digest = input.finish();
-    key.derive_key(&digest)
+    receipt_from_digest(key, &digest)
 }

@@ -9787,6 +9787,7 @@ rust/crates/domain/src/retry_identity.rs	deserialize	shell	reads each class thro
 rust/crates/domain/src/retry_identity.rs	new	shell	Forwards the borrowed bytes to checked_payload or the horizon and borrowed bytes to checked_nonce.
 rust/crates/domain/src/retry_identity.rs	partial_cmp	shell	hands on cmp
 rust/crates/domain/src/retry_identity.rs	perpetual	shell	hands the payload to PerpetualIdentity::new
+rust/crates/domain/src/retry_identity.rs	receipt	shell	Forwards the key, domain and principal to receipt::derived and translates ledger errors through identity_result.
 rust/crates/domain/src/retry_identity.rs	serialize	shell	writes the fields of each class
 rust/crates/domain/src/retry_identity/idempotency.rs	keyed	shell	hands the key to the class that its horizon names
 rust/crates/domain/src/retry_identity/idempotency.rs	new	shell	idempotency_step::is_key decides
