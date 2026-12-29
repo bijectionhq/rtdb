@@ -15,11 +15,16 @@ pub open spec fn capped(bytes: int) -> int { if bytes > u64::MAX { u64::MAX as i
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Default))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Capacity {
     pub(super) requests: usize,
     pub(super) bytes: u64,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for Capacity {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.requests == 0, out.bytes == 0))]
+    fn default() -> Self { Self::new(0, 0) }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

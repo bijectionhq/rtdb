@@ -15,6 +15,7 @@
   ],
   "required_functions": {
     "proof::assembly_page_step::charge": "rust/crates/changes/src/changes/assembly_page_step.rs",
+    "proof::assembly_page_step::Work::default": "rust/crates/changes/src/changes/assembly_page_step.rs",
     "proof::assembly_page_step::charge_page": "rust/crates/changes/src/changes/assembly_page_step.rs",
     "proof::assembly_page_step::counted": "rust/crates/changes/src/changes/assembly_page_step.rs",
     "proof::assembly_page_step::range_bytes": "rust/crates/changes/src/changes/assembly_page_step.rs",
@@ -53,6 +54,40 @@
     "proof::laws::a_mark_that_is_not_needed_refuses_nothing": "verification/verus/w28_c09_steps/laws.rs"
   },
   "controls": {
+    "w28_c09_assembly_default_item": {
+      "defect": "Assembly charges an item before the first page.",
+      "mutate": [
+        {
+          "file": "rust/crates/changes/src/changes/assembly_page_step.rs",
+          "find": "Self { bytes: 0, items: 0 }",
+          "replace": "Self { bytes: 0, items: 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/changes/src/changes/assembly_page_step.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c09_assembly_default_byte": {
+      "defect": "Assembly charges a byte before the first page.",
+      "mutate": [
+        {
+          "file": "rust/crates/changes/src/changes/assembly_page_step.rs",
+          "find": "Self { bytes: 0, items: 0 }",
+          "replace": "Self { bytes: 1, items: 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/changes/src/changes/assembly_page_step.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w28_c09_assembly_page_charge": {
       "defect": "Updates the held work before checking either allowance.",
       "mutate": [

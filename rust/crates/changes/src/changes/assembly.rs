@@ -271,6 +271,13 @@ mod tests {
     }
 
     #[test]
+    fn the_first_page_can_spend_both_allowances_in_full() {
+        let mut used = Work::default();
+        used.page(Work { bytes: ASSEMBLY_BYTES, items: ASSEMBLY_ITEMS - 1 }).unwrap();
+        assert_eq!(used, LIMITS);
+    }
+
+    #[test]
     fn a_page_pays_for_its_read_and_expansion_together() {
         let mut used = Work { bytes: ASSEMBLY_BYTES - 2, items: ASSEMBLY_ITEMS - 4 };
         let before = used;

@@ -11523,6 +11523,7 @@
         "rtdb_blob::error::error_step::local_fault": "rust/crates/blob/src/error/error_step.rs",
         "rtdb_blob::error::error_step::local_is_unknown": "rust/crates/blob/src/error/error_step.rs",
         "rtdb_blob::io_lane::io_lane_step::Capacity::after_reservation": "rust/crates/blob/src/io_lane_step.rs",
+        "rtdb_blob::io_lane::io_lane_step::Capacity::default": "rust/crates/blob/src/io_lane_step.rs",
         "rtdb_blob::io_lane::io_lane_step::Capacity::new": "rust/crates/blob/src/io_lane_step.rs",
         "rtdb_blob::io_lane::io_lane_step::Capacity::remaining": "rust/crates/blob/src/io_lane_step.rs",
         "rtdb_blob::io_lane::io_lane_step::Head::earlier": "rust/crates/blob/src/io_lane_step.rs",
@@ -12209,6 +12210,20 @@
           "file": "rust/crates/blob/src/memory_step.rs",
           "find": "Some(deadline) if now < deadline => Some(deadline)",
           "replace": "Some(deadline) if now <= deadline => Some(deadline)"
+        },
+        "blob_lane_default_request": {
+          "function": "rtdb_blob::io_lane::io_lane_step::Capacity::default",
+          "file": "rust/crates/blob/src/io_lane_step.rs",
+          "find": "Self::new(0, 0)",
+          "replace": "Self::new(1, 0)",
+          "defect": "A fresh lane counts a request before any admission."
+        },
+        "blob_lane_default_byte": {
+          "function": "rtdb_blob::io_lane::io_lane_step::Capacity::default",
+          "file": "rust/crates/blob/src/io_lane_step.rs",
+          "find": "Self::new(0, 0)",
+          "replace": "Self::new(0, 1)",
+          "defect": "A fresh lane counts a byte before any admission."
         },
         "blob_lane_loses_byte_limit": {
           "function": "rtdb_blob::io_lane::io_lane_step::Capacity::new",
@@ -30658,6 +30673,7 @@
         "rtdb_changes::interest::scan::next": "rust/crates/changes/src/interest/scan.rs",
         "rtdb_changes::interest::scan::told_through": "rust/crates/changes/src/interest/scan.rs",
         "rtdb_changes::changes::assembly::assembly_page_step::charge": "rust/crates/changes/src/changes/assembly_page_step.rs",
+        "rtdb_changes::changes::assembly::assembly_page_step::Work::default": "rust/crates/changes/src/changes/assembly_page_step.rs",
         "rtdb_changes::changes::assembly::assembly_page_step::charge_page": "rust/crates/changes/src/changes/assembly_page_step.rs",
         "rtdb_changes::changes::assembly::assembly_page_step::closes": "rust/crates/changes/src/changes/assembly_page_step.rs",
         "rtdb_changes::changes::assembly::assembly_page_step::continues_tail": "rust/crates/changes/src/changes/assembly_page_step.rs",
@@ -31271,6 +31287,20 @@
           "file": "rust/crates/changes/src/changes/whole_step.rs",
           "find": "    would_truncate(before, limit) || (kept > 1 && bytes > target)\n",
           "replace": "    would_truncate(before, limit) || bytes > target\n"
+        },
+        "w28_c09_assembly_default_item": {
+          "function": "rtdb_changes::changes::assembly::assembly_page_step::Work::default",
+          "file": "rust/crates/changes/src/changes/assembly_page_step.rs",
+          "find": "Self { bytes: 0, items: 0 }",
+          "replace": "Self { bytes: 0, items: 1 }",
+          "defect": "Assembly charges an item before the first page."
+        },
+        "w28_c09_assembly_default_byte": {
+          "function": "rtdb_changes::changes::assembly::assembly_page_step::Work::default",
+          "file": "rust/crates/changes/src/changes/assembly_page_step.rs",
+          "find": "Self { bytes: 0, items: 0 }",
+          "replace": "Self { bytes: 1, items: 0 }",
+          "defect": "Assembly charges a byte before the first page."
         },
         "w28_c09_assembly_page_charge": {
           "function": "rtdb_changes::changes::assembly::assembly_page_step::charge",

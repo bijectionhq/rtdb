@@ -307,6 +307,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_fresh_lane_has_its_full_request_and_byte_allowances() {
+        let state = State::default();
+        let capacity = Capacity::new(1, 1);
+        let remaining = capacity.remaining(state.used);
+        assert_eq!((remaining.requests, remaining.bytes), (1, 1));
+        for class in &state.classes {
+            let remaining = capacity.remaining(class.used);
+            assert_eq!((remaining.requests, remaining.bytes), (1, 1));
+        }
+    }
+
+    #[test]
     fn queue_charges_only_the_matching_deployment_and_skips_canceled_requests() {
         let tenant: Arc<str> = "tenant".into();
         let other: Arc<str> = "other".into();

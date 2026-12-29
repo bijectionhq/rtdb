@@ -29,6 +29,7 @@
     "proof::io_lane_step::QueueLoad::admits": "rust/crates/blob/src/io_lane_step.rs",
     "proof::io_lane_step::Head::earlier": "rust/crates/blob/src/io_lane_step.rs",
     "proof::io_lane_step::Head::fits_reserve": "rust/crates/blob/src/io_lane_step.rs",
+    "proof::io_lane_step::Capacity::default": "rust/crates/blob/src/io_lane_step.rs",
     "proof::io_lane_step::Capacity::new": "rust/crates/blob/src/io_lane_step.rs",
     "proof::io_lane_step::Capacity::remaining": "rust/crates/blob/src/io_lane_step.rs",
     "proof::io_lane_step::Capacity::after_reservation": "rust/crates/blob/src/io_lane_step.rs",
@@ -268,6 +269,40 @@
         {
           "file": "rust/crates/blob/src/io_lane_step.rs",
           "function": "fits_reserve",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blob_lane_default_request": {
+      "defect": "A fresh lane counts a request before any admission.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/io_lane_step.rs",
+          "find": "Self::new(0, 0)",
+          "replace": "Self::new(1, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/io_lane_step.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blob_lane_default_byte": {
+      "defect": "A fresh lane counts a byte before any admission.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/io_lane_step.rs",
+          "find": "Self::new(0, 0)",
+          "replace": "Self::new(0, 1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/io_lane_step.rs",
+          "function": "default",
           "category": "postcondition not satisfied"
         }
       ]

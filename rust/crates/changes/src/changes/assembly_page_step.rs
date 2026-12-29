@@ -21,11 +21,17 @@ pub enum Refused {
 
 /// The bytes and items held together by one turn.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Default, Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Work {
     pub(super) bytes: usize,
     pub(super) items: usize,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for Work {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.bytes == 0, out.items == 0))]
+    fn default() -> Self { Self { bytes: 0, items: 0 } }
 }
 
 #[cfg(verus_keep_ghost)]
