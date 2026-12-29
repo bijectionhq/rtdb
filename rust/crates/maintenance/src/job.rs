@@ -982,14 +982,17 @@ async fn index_erasure_clean_through(
     let Some(mask) = mask.filter(|mask| !mask.is_empty()) else { return Ok(None) };
     let indexed_ref = indexed.table_ref();
     if catalog.table_catalog().entry(&indexed_ref).is_none() { return Ok(None); }
-    let touches = mask.names_rows_of(&indexed_ref) || mask.inherits_erase_of(&indexed_ref) || mask.has_closed_units();
+    let touches = job_plan_step::index_mask_applies(
+        mask.names_rows_of(&indexed_ref), mask.inherits_erase_of(&indexed_ref), mask.has_closed_units(),
+    );
     if !touches { return Ok(None); }
     let indexed_erase = catalog.tries(&indexed_ref).await?.last_erase();
     let own_erase = meta.and_then(|head| {
         let db = head.head().basis.database.0;
         mask.applied_ledger_mark(db).newest(db).map(Version)
     });
-    Ok(indexed_erase.max(own_erase).or(Some(Version(1))))
+    let through = job_plan_step::index_cleanup_version(indexed_erase.map(|v| v.0), own_erase.map(|v| v.0));
+    Ok(Some(Version(through)))
 }
 
 /// Rewrites quiet `$changes` / `$places` files admitted before `clean_through` alone under `mask`, dropping entries
@@ -999,13 +1002,16 @@ fn plan_index_erasure_cleanup_jobs(
     tries: &TableTries, base: Version, witness: Option<Version>, mask: Option<&Arc<LineageErasures>>,
     taken: &BTreeSet<ObjectName>, fold: Option<&DbHead>, clean_through: Version, turn: u64,
 ) -> Result<Vec<CompactionJob>> {
-    files_in_turn(tries, turn, DROPPED_TABLE_REWRITES_PER_PLAN, taken, witness.is_some(), |file| file.admitted < clean_through)
+    files_in_turn(tries, turn, DROPPED_TABLE_REWRITES_PER_PLAN, taken, witness.is_some(), |file| {
+        job_plan_step::index_cleanup_due(file.admitted.0, clean_through.0)
+    })
         .map(|file| {
             let input = CompactionInput::from_file(file, tries.table(), fold)?;
             let output = input.trie.key.renewed()?;
             Ok(CompactionJob {
                 table: tries.table().clone(), base, part: file.meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
-                inputs: vec![input], absorbs_erase: if file.tainted { witness } else { None }, horizon: None,
+                inputs: vec![input], absorbs_erase: job_plan_step::index_cleanup_witness(file.tainted, witness.map(|v| v.0)).map(Version),
+                horizon: None,
                 certifies_pruning: false, retry_floor: None, dropped_below: None, mask: mask.cloned(), purge: None,
             })
         })

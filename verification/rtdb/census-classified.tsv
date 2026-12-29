@@ -21941,6 +21941,8 @@ rust/crates/maintenance/src/job.rs	from_file	shell	Compaction job planning and c
 rust/crates/maintenance/src/job.rs	group_current_files	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	historical_window_cost	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	historical_window_eligible	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
+rust/crates/maintenance/src/job.rs	index_erasure_clean_through	shell	Reads the catalog and ledger marks for index_mask_applies and index_cleanup_version.
+rust/crates/maintenance/src/job.rs	plan_index_erasure_cleanup_jobs	shell	Builds single-file jobs with index_cleanup_due and index_cleanup_witness.
 rust/crates/maintenance/src/job.rs	idle	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	is_cap_rewrite	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	is_cold_graduation_rewrite	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
@@ -22207,6 +22209,11 @@ rust/crates/maintenance/src/merge.rs	granted_losses	shell	copies what the job an
 rust/crates/maintenance/src/merge.rs	has_redacted_leg	shell	looks for the redacted leg of the operation in the schemas
 rust/crates/maintenance/src/merge.rs	historical_partition	shell	recency_partition, date_holds and dated decide
 rust/crates/maintenance/src/merge.rs	index_outputs	shell	derives the entries of each output and stores what passes the limit
+rust/crates/maintenance/src/merge.rs	collect_index_page	shell	Reads events through inspect_index_row and masked_event_op and records surviving keys and places.
+rust/crates/maintenance/src/merge.rs	index_source_tries	shell	Collects snapshot tries and reads the cold manifests for the indexed table.
+rust/crates/maintenance/src/merge.rs	index_survivors	shell	Resolves the index, mask and storage and delegates the scan to scan_index_tries.
+rust/crates/maintenance/src/merge.rs	keeps	shell	Decodes a place or row reference and passes its membership to keep_index_entry.
+rust/crates/maintenance/src/merge.rs	scan_index_tries	shell	Opens each trie, skips unreadable units and passes pages to collect_index_page with cancellation checks.
 rust/crates/maintenance/src/merge.rs	judge_unread	shell	row_fate and met_cell decide; tells or refuses the file
 rust/crates/maintenance/src/merge.rs	keep_page	shell	one_page and page_has_room decide
 rust/crates/maintenance/src/merge.rs	keep_rows_held_outside	shell	holds_none_below decides; moves the events of the other rows out

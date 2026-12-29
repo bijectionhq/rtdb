@@ -110179,6 +110179,12 @@
         "rtdb_maintenance::failure::failure_step::unjudged_reason": "rust/crates/maintenance/src/failure/failure_step.rs",
         "rtdb_maintenance::failure::failure_step::unjudged_removal": "rust/crates/maintenance/src/failure/failure_step.rs",
         "rtdb_maintenance::failure::failure_step::unread_details": "rust/crates/maintenance/src/failure/failure_step.rs",
+        "rtdb_maintenance::job_plan_step::index_mask_applies": "rust/crates/maintenance/src/job_plan_step.rs",
+        "rtdb_maintenance::job_plan_step::index_cleanup_version": "rust/crates/maintenance/src/job_plan_step.rs",
+        "rtdb_maintenance::job_plan_step::index_cleanup_due": "rust/crates/maintenance/src/job_plan_step.rs",
+        "rtdb_maintenance::job_plan_step::index_cleanup_witness": "rust/crates/maintenance/src/job_plan_step.rs",
+        "rtdb_maintenance::merge_step::keep_index_entry": "rust/crates/maintenance/src/merge_step.rs",
+        "rtdb_maintenance::merge_step::inspect_index_row": "rust/crates/maintenance/src/merge_step.rs",
         "rtdb_maintenance::job_plan_step::before_drop_file": "rust/crates/maintenance/src/job_plan_step.rs",
         "rtdb_maintenance::job_plan_step::cap_rewrite_eligible_publication": "rust/crates/maintenance/src/job_plan_step.rs",
         "rtdb_maintenance::job_plan_step::cold_graduation_candidate": "rust/crates/maintenance/src/job_plan_step.rs",
@@ -111139,6 +111145,48 @@
           "file": "rust/crates/maintenance/src/jobs/domain/domain_step.rs",
           "find": "    has_held && (held_has_row || !new_has_row)",
           "replace": "    held_has_row || !new_has_row"
+        },
+        "maintenance_index_mask_applies": {
+          "function": "rtdb_maintenance::job_plan_step::index_mask_applies",
+          "file": "rust/crates/maintenance/src/job_plan_step.rs",
+          "find": "    named || inherited || closed_units\n}",
+          "replace": "    named || inherited\n}",
+          "defect": "A closed unit alone no longer triggers cleanup."
+        },
+        "maintenance_index_cleanup_version": {
+          "function": "rtdb_maintenance::job_plan_step::index_cleanup_version",
+          "file": "rust/crates/maintenance/src/job_plan_step.rs",
+          "find": "(Some(i), Some(o)) => if i >= o { i } else { o }",
+          "replace": "(Some(i), Some(o)) => if i <= o { i } else { o }",
+          "defect": "Cleanup uses the older of two erase marks."
+        },
+        "maintenance_index_cleanup_due": {
+          "function": "rtdb_maintenance::job_plan_step::index_cleanup_due",
+          "file": "rust/crates/maintenance/src/job_plan_step.rs",
+          "find": "    admitted < clean_through\n}",
+          "replace": "    admitted <= clean_through\n}",
+          "defect": "Cleanup rewrites a file already at the cutoff."
+        },
+        "maintenance_index_cleanup_witness": {
+          "function": "rtdb_maintenance::job_plan_step::index_cleanup_witness",
+          "file": "rust/crates/maintenance/src/job_plan_step.rs",
+          "find": "    if tainted { witness } else { None }\n}",
+          "replace": "    if tainted { None } else { witness }\n}",
+          "defect": "Clean inputs carry the witness in place of tainted ones."
+        },
+        "maintenance_keep_index_entry": {
+          "function": "rtdb_maintenance::merge_step::keep_index_entry",
+          "file": "rust/crates/maintenance/src/merge_step.rs",
+          "find": "        Some(found) => found,\n        None => true,",
+          "replace": "        Some(found) => found,\n        None => false,",
+          "defect": "An undecodable reference loses its entry."
+        },
+        "maintenance_inspect_index_row": {
+          "function": "rtdb_maintenance::merge_step::inspect_index_row",
+          "file": "rust/crates/maintenance/src/merge_step.rs",
+          "find": "        Some(visible) => put && visible,",
+          "replace": "        Some(visible) => put || visible,",
+          "defect": "A capped-out put reaches the erasure reader."
         },
         "w11_job_plan_step_before_drop_file_allows_equal": {
           "function": "rtdb_maintenance::job_plan_step::before_drop_file",

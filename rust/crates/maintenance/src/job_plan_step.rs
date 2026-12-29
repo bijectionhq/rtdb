@@ -337,3 +337,44 @@ pub fn before_drop_file(first_version: u64, below_version: u64) -> bool {
 pub fn cold_graduation_candidate(is_historical: bool, has_run_index: bool) -> bool {
     is_historical && has_run_index
 }
+
+/// Closed units can mask rows even without a table-specific erase.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (named || inherited || closed_units),
+))]
+pub(super) fn index_mask_applies(named: bool, inherited: bool, closed_units: bool) -> bool {
+    named || inherited || closed_units
+}
+
+/// Use the latest known erase, falling back to the first admission only when both marks are absent.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        indexed matches Some(i) ==> out >= i,
+        own matches Some(o) ==> out >= o,
+        (indexed is None && own is None) ==> out == 1,
+        (indexed is Some || own is Some) ==> (indexed == Some(out) || own == Some(out)),
+))]
+pub(super) fn index_cleanup_version(indexed: Option<u64>, own: Option<u64>) -> u64 {
+    match (indexed, own) {
+        (Some(i), Some(o)) => if i >= o { i } else { o },
+        (Some(i), None) => i,
+        (None, Some(o)) => o,
+        (None, None) => 1,
+    }
+}
+
+/// A rewrite admitted at the cleanup version is already clean.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (admitted < clean_through),
+))]
+pub(super) fn index_cleanup_due(admitted: u64, clean_through: u64) -> bool {
+    admitted < clean_through
+}
+
+/// Only a tainted input carries the table's erase witness into its cleanup job.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if tainted { witness } else { None }),
+))]
+pub(super) fn index_cleanup_witness(tainted: bool, witness: Option<u64>) -> Option<u64> {
+    if tainted { witness } else { None }
+}

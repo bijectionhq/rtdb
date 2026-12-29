@@ -267,12 +267,73 @@ impl IndexSurvivors {
         use rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, value::Value};
         use rtdb_typed_index::seek::Index;
 
-        if event.op != EventOp::Put { return true; }
-        let Ok(Value::Binary(entry)) = event.put_cell("_id", &LogicalType::Scalar(ScalarType::Binary)).map(|v| v.into_owned()) else { return true };
-        match self.kind {
-            Index::Places => self.kept_places.contains(&entry),
-            Index::Changes | Index::Units | Index::Expires => self.kind.row_of(&entry).is_none_or(|row_key| self.kept_keys.contains(&row_key)),
+        let membership = if event.op == EventOp::Put {
+            let binary = LogicalType::Scalar(ScalarType::Binary);
+            match event.put_cell("_id", &binary).map(|v| v.into_owned()) {
+                Ok(Value::Binary(entry)) => match self.kind {
+                    Index::Places => Some(self.kept_places.contains(&entry)),
+                    Index::Changes | Index::Units | Index::Expires => self.kind.row_of(&entry).map(|key| self.kept_keys.contains(&key)),
+                },
+                _ => None,
+            }
+        } else { None };
+        merge_step::keep_index_entry(membership)
+    }
+
+    async fn scan_index_tries(
+        &mut self, tries: &[rtdb_catalog::CatalogTrie], storage: &Arc<rtdb_unit_store::cache::BufferPool>,
+        mask: &rtdb_fold_core::erasure::LineageErasures, table: &rtdb_storage_encoding::id::TableRef,
+        memory: &Arc<MemoryBudget>, cancellation: &CancellationToken,
+    ) -> Result<()> {
+        use rtdb_fold_persisted::persisted::PageReader;
+
+        for trie in tries {
+            if cancellation.is_cancelled() { return Err(crate::closed()); }
+            let reader = PageReader::for_trie(storage, trie)?;
+            let (mut file, _res) = match reader.open_event_file(memory).await {
+                Ok(opened) => opened,
+                Err(error) if error.code == rtdb_blob::error::UNIT_UNREADABLE => continue,
+                Err(error) => return Err(error),
+            };
+            let pages = file.page_count();
+            let cap = trie.fork_cap;
+            for page in 0..pages {
+                if cancellation.is_cancelled() { return Err(crate::closed()); }
+                let funded = read_event_page(&mut file, page, memory)?;
+                let batch = EventBatch::new(funded.as_record_batch().clone())?;
+                self.collect_index_page(&batch, cap, mask, table, memory)?;
+            }
         }
+        Ok(())
+    }
+
+    fn collect_index_page(
+        &mut self, batch: &EventBatch, cap: Option<rtdb_catalog::ForkCap>, mask: &rtdb_fold_core::erasure::LineageErasures,
+        table: &rtdb_storage_encoding::id::TableRef, memory: &Arc<MemoryBudget>,
+    ) -> Result<()> {
+        use rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, row_key::split_key, value::Value};
+        use rtdb_typed_index::seek::places_key;
+
+        let binary = LogicalType::Scalar(ScalarType::Binary);
+        for row in 0..batch.len() {
+            let header = batch.header(row)?;
+            let put = header.op == EventOp::Put;
+            let cap_visible = cap.filter(|_| put).map(|cap| {
+                let version = header.version().transaction_version().0;
+                cap.leaves(false, header.system_from, Some(version), header.valid_time.lower().0, header.valid_time.upper().0).is_some()
+            });
+            if !merge_step::inspect_index_row(put, cap_visible) { continue; }
+            let event = batch.borrow_event(row)?;
+            let op = rtdb_fold_persisted::erasure::masked_event_op(mask, table, header, || {
+                rtdb_catalog::erasure_units_of(table, &event, memory)
+            })?;
+            if op != Some(EventOp::Put) { continue; }
+            if let Ok(Value::Binary(key)) = event.put_cell("_id", &binary).map(|v| v.into_owned()) {
+                if let Some((place, _)) = split_key(&key) { self.kept_places.insert(places_key(&place)); }
+                self.kept_keys.insert(key);
+            }
+        }
+        Ok(())
     }
 }
 
@@ -589,63 +650,37 @@ impl SegmentCompactor {
     }
 
     async fn index_survivors(&self, job: &CompactionJob, basis: &Snapshot, cancellation: &CancellationToken) -> Result<Option<Arc<IndexSurvivors>>> {
-        use rtdb_fold_persisted::persisted::{PageReader, cold_run_trie};
-        use rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, row_key::split_key, value::Value};
-        use rtdb_typed_index::seek::{Index, places_key};
+        use rtdb_typed_index::seek::Index;
 
         let Some((kind, indexed)) = Index::named(&job.table) else { return Ok(None) };
         let Some(mask) = job.mask.as_deref().filter(|mask| !mask.is_empty()) else { return Ok(None) };
         let indexed_ref = indexed.table_ref();
         if basis.table_entry(&indexed_ref).is_none() { return Ok(None); }
-        let storage = self.projections.as_ref().map(|(_, pool)| Arc::clone(pool))
-            .unwrap_or_else(|| Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&self.store), 0, Arc::clone(&self.monotonic))));
-        let mut tries: Vec<rtdb_catalog::CatalogTrie> = basis.trie_entries(&indexed_ref)?.into_iter().cloned().collect();
-        if let Some(archive) = basis.cold_archive(&indexed_ref) {
+        let storage = match &self.projections {
+            Some((_, pool)) => Arc::clone(pool),
+            None => Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&self.store), 0, Arc::clone(&self.monotonic))),
+        };
+        let tries = self.index_source_tries(basis, &indexed_ref).await?;
+        let mut survivors = IndexSurvivors { kind, kept_keys: BTreeSet::new(), kept_places: BTreeSet::new() };
+        survivors.scan_index_tries(&tries, &storage, mask, &indexed_ref, &self.memory, cancellation).await?;
+        Ok(Some(Arc::new(survivors)))
+    }
+
+    async fn index_source_tries(
+        &self, basis: &Snapshot, table: &rtdb_storage_encoding::id::TableRef,
+    ) -> Result<Vec<rtdb_catalog::CatalogTrie>> {
+        use rtdb_fold_persisted::persisted::cold_run_trie;
+
+        let mut tries: Vec<rtdb_catalog::CatalogTrie> = basis.trie_entries(table)?.into_iter().cloned().collect();
+        if let Some(archive) = basis.cold_archive(table) {
             for summary in &archive.manifests {
                 let manifest = rtdb_catalog::read_cold_manifest(self.store.as_ref(), &summary.manifest_key, &self.memory).await?;
                 for entry in &manifest.entries {
-                    tries.push(cold_run_trie(basis, &indexed_ref, entry).await?);
+                    tries.push(cold_run_trie(basis, table, entry).await?);
                 }
             }
         }
-        let binary = LogicalType::Scalar(ScalarType::Binary);
-        let (mut kept_keys, mut kept_places) = (BTreeSet::new(), BTreeSet::new());
-        for trie in &tries {
-            if cancellation.is_cancelled() { return Err(crate::closed()); }
-            let reader = PageReader::for_trie(&storage, trie)?;
-            let (mut file, _res) = match reader.open_event_file(&self.memory).await {
-                Ok(opened) => opened,
-                Err(error) if error.code == rtdb_blob::error::UNIT_UNREADABLE => continue,
-                Err(error) => return Err(error),
-            };
-            let pages = file.page_count();
-            let cap = trie.fork_cap;
-            for page in 0..pages {
-                if cancellation.is_cancelled() { return Err(crate::closed()); }
-                let funded = read_event_page(&mut file, page, &self.memory)?;
-                let batch = EventBatch::new(funded.as_record_batch().clone())?;
-                for row in 0..batch.len() {
-                    let header = batch.header(row)?;
-                    if header.op != EventOp::Put { continue; }
-                    if let Some(cap) = cap {
-                        let version = header.version().transaction_version().0;
-                        if cap.leaves(false, header.system_from, Some(version), header.valid_time.lower().0, header.valid_time.upper().0).is_none() {
-                            continue;
-                        }
-                    }
-                    let event = batch.borrow_event(row)?;
-                    let op = rtdb_fold_persisted::erasure::masked_event_op(mask, &indexed_ref, header, || {
-                        rtdb_catalog::erasure_units_of(&indexed_ref, &event, &self.memory)
-                    })?;
-                    if op != Some(EventOp::Put) { continue; }
-                    if let Ok(Value::Binary(key)) = event.put_cell("_id", &binary).map(|v| v.into_owned()) {
-                        if let Some((place, _)) = split_key(&key) { kept_places.insert(places_key(&place)); }
-                        kept_keys.insert(key);
-                    }
-                }
-            }
-        }
-        Ok(Some(Arc::new(IndexSurvivors { kind, kept_keys, kept_places })))
+        Ok(tries)
     }
 
     async fn merge_inputs(&self, job: &CompactionJob, basis: &Snapshot, label_column: Option<&str>, spill: &Arc<SpillRegion>,

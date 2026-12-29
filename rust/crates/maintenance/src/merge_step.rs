@@ -136,3 +136,25 @@ pub(super) fn spills_to_normalize(retained: bool, exhausted: bool) -> bool {
 pub(super) fn leaves_cold_form(differs: bool, refused: bool) -> bool {
     differs && refused
 }
+
+/// Only a decoded index reference known to have no survivor authorizes removal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> (membership == Some(false)),
+))]
+pub(super) fn keep_index_entry(membership: Option<bool>) -> bool {
+    match membership {
+        Some(found) => found,
+        None => true,
+    }
+}
+
+/// Only puts visible through the fork cap need their erasure units read.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (put && cap_visible != Some(false)),
+))]
+pub(super) fn inspect_index_row(put: bool, cap_visible: Option<bool>) -> bool {
+    match cap_visible {
+        Some(visible) => put && visible,
+        None => put,
+    }
+}
