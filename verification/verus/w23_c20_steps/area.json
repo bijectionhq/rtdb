@@ -1,5 +1,5 @@
 {
-  "summary": "Writer staging, deadline objects, order refusals, columnar work, compaction cohorts and merge schemas.",
+  "summary": "Writer staging, order refusals, columnar work, compaction cohorts and merge schemas.",
   "caller_sources": [
     "rust/crates/resolve/src/resolver/writer_batch.rs",
     "rust/crates/cell/src/lifecycle/desk/refused.rs",
@@ -58,8 +58,8 @@
     "proof::schema_step::needs_join": "rust/crates/maintenance/src/merge/schema_step.rs",
     "proof::laws::a_client_time_cannot_start_a_stage": "verification/verus/w23_c20_steps/laws.rs",
     "proof::laws::only_success_restores_ownership": "verification/verus/w23_c20_steps/laws.rs",
-    "proof::laws::a_missing_or_kept_page_prevents_root_deletion": "verification/verus/w23_c20_steps/laws.rs",
-    "proof::laws::both_positions_read_a_hex_digit_the_same_way": "verification/verus/w23_c20_steps/laws.rs",
+    "proof::laws::the_writer_clock_preserves_the_stage": "verification/verus/w23_c20_steps/laws.rs",
+    "proof::laws::an_uncertain_attempt_cannot_clear_the_key": "verification/verus/w23_c20_steps/laws.rs",
     "proof::laws::hiding_the_database_preserves_key_evidence": "verification/verus/w23_c20_steps/laws.rs",
     "proof::laws::reopening_loses_even_a_definite_refusal": "verification/verus/w23_c20_steps/laws.rs",
     "proof::laws::a_full_stride_preserves_the_check_point": "verification/verus/w23_c20_steps/laws.rs",
@@ -207,76 +207,140 @@
         }
       ]
     },
-    "w23_c20_stored_candidate": {
-      "defect": "Visits kept objects for deletion.",
+    "client_clock_keeps_stage": {
+      "defect": "Restores ownership despite a client timestamp.",
       "mutate": [
-        
+        {
+          "file": "verification/verus/w23_c20_steps/laws.rs",
+          "find": "clock_allowed(Some(request))) is None",
+          "replace": "clock_allowed(Some(request))) is Some"
+        }
       ],
       "expect": [
-        
+        {
+          "file": "verification/verus/w23_c20_steps/laws.rs",
+          "function": "a_client_time_cannot_start_a_stage",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
-    "w23_c20_stored_remove_root": {
-      "defect": "Removes a root with no readable page.",
+    "writer_clock_discards_stage": {
+      "defect": "Drops the stage when the writer supplies the time.",
       "mutate": [
-        
+        {
+          "file": "verification/verus/w23_c20_steps/laws.rs",
+          "find": "clock_allowed(None::<i64>)) == Some(stage)",
+          "replace": "clock_allowed(None::<i64>)) == None"
+        }
       ],
       "expect": [
-        
+        {
+          "file": "verification/verus/w23_c20_steps/laws.rs",
+          "function": "the_writer_clock_preserves_the_stage",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
-    "w23_c20_stored_root_answer": {
-      "defect": "Suppresses the damaged root report.",
+    "uncertainty_clears_key": {
+      "defect": "Reports absence after an uncertain attempt.",
       "mutate": [
-        
+        {
+          "file": "verification/verus/w23_c20_steps/laws.rs",
+          "find": "!refusal::disclosed(error, refusal::excluded(refusal::Attempt::Uncertain",
+          "replace": "refusal::disclosed(error, refusal::excluded(refusal::Attempt::Uncertain"
+        }
       ],
       "expect": [
-        
+        {
+          "file": "verification/verus/w23_c20_steps/laws.rs",
+          "function": "an_uncertain_attempt_cannot_clear_the_key",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
-    "w23_c20_stored_canonical": {
-      "defect": "Accepts a noncanonical object name.",
+    "reopening_preserves_absence": {
+      "defect": "Treats a definite refusal as conclusive after reopening.",
       "mutate": [
-        
+        {
+          "file": "verification/verus/w23_c20_steps/laws.rs",
+          "find": "!refusal::disclosed(error, refusal::excluded(refusal::Attempt::NotApplied",
+          "replace": "refusal::disclosed(error, refusal::excluded(refusal::Attempt::NotApplied"
+        }
       ],
       "expect": [
-        
+        {
+          "file": "verification/verus/w23_c20_steps/laws.rs",
+          "function": "reopening_loses_even_a_definite_refusal",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
-    "w23_c20_stored_digest_shape": {
-      "defect": "Allows truncated ASCII digests.",
+    "short_stride": {
+      "defect": "Moves the next cancellation check one row early.",
       "mutate": [
-        
+        {
+          "file": "verification/verus/w23_c20_steps/laws.rs",
+          "find": "work::boundary(index + 1024)",
+          "replace": "work::boundary(index + 1023)"
+        }
       ],
       "expect": [
-        
+        {
+          "file": "verification/verus/w23_c20_steps/laws.rs",
+          "function": "a_full_stride_preserves_the_check_point",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
-    "w23_c20_stored_hex_digit": {
-      "defect": "Rejects uppercase hexadecimal digits.",
+    "short_stack": {
+      "defect": "Allocates space for three red zones instead of four.",
       "mutate": [
-        
+        {
+          "file": "verification/verus/w23_c20_steps/laws.rs",
+          "find": "4 * work::bytes(512)",
+          "replace": "3 * work::bytes(512)"
+        }
       ],
       "expect": [
-        
+        {
+          "file": "verification/verus/w23_c20_steps/laws.rs",
+          "function": "a_fresh_stack_spans_four_red_zones",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
-    "w23_c20_stored_high_digit": {
-      "defect": "Loses the optional leading plus accepted by the radix parser.",
+    "erase_revived": {
+      "defect": "Stops treating an erased entity as behind when the time changes.",
       "mutate": [
-        
+        {
+          "file": "verification/verus/w23_c20_steps/laws.rs",
+          "find": "cohort::route(true, erase) is Behind",
+          "replace": "cohort::route(true, erase) is Resolve"
+        }
       ],
       "expect": [
-        
+        {
+          "file": "verification/verus/w23_c20_steps/laws.rs",
+          "function": "a_time_change_does_not_revive_an_erased_entity",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
-    "w23_c20_stored_hex_pair": {
-      "defect": "Exchanges the two nibbles of a root byte.",
+    "scalar_put_suppressed": {
+      "defect": "Suppresses scalar puts alongside empty structs.",
       "mutate": [
-        
+        {
+          "file": "verification/verus/w23_c20_steps/laws.rs",
+          "find": "<==> fields == Some(0usize)",
+          "replace": "<==> (fields == Some(0usize) || fields is None)"
+        }
       ],
       "expect": [
-        
+        {
+          "file": "verification/verus/w23_c20_steps/laws.rs",
+          "function": "only_an_empty_struct_suppresses_a_put",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
     "w23_c20_refused_attempt_failed": {

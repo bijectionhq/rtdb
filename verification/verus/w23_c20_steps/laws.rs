@@ -1,7 +1,7 @@
 //! How successive decisions preserve the caller's invariants.
 
 use crate::{batch_work_step as work, cohort_step as cohort, refused_step as refusal,
-    schema_step as schema, stored_step as stored, writer_batch_step as writer};
+    schema_step as schema, writer_batch_step as writer};
 use vstd::prelude::*;
 
 verus! {
@@ -16,15 +16,13 @@ proof fn only_success_restores_ownership(stage: u64, ok: bool)
 {
 }
 
-proof fn a_missing_or_kept_page_prevents_root_deletion(page: Option<bool>)
-    requires page is None || page == Some(true),
-    ensures !stored::removable(page),
+proof fn the_writer_clock_preserves_the_stage(stage: u64)
+    ensures writer::after(stage, writer::clock_allowed(None::<i64>)) == Some(stage),
 {
 }
 
-proof fn both_positions_read_a_hex_digit_the_same_way(c: u8)
-    requires stored::digit(c) is Some,
-    ensures stored::leading(c) == stored::digit(c),
+proof fn an_uncertain_attempt_cannot_clear_the_key(earlier: bool, error: u64)
+    ensures !refusal::disclosed(error, refusal::excluded(refusal::Attempt::Uncertain, earlier)).1,
 {
 }
 

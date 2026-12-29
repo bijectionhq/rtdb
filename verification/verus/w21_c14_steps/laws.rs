@@ -1,7 +1,7 @@
-//! Composition laws for the six production step modules.
+//! Composition laws for the five production step modules.
 
 use vstd::prelude::*;
-use crate::{agent_step, enrollment_step, evaluation_step, like_step, page_sweep_step, type_edn_step};
+use crate::{agent_step, enrollment_step, evaluation_step, like_step, type_edn_step};
 
 verus! {
 
@@ -38,21 +38,23 @@ proof fn the_four_i_forms_fold_together(pattern: char, text: char)
 {
 }
 
-proof fn a_second_root_never_loses_protection(live: bool, checkpoint: bool)
-    requires page_sweep_step::kept(live, checkpoint),
-    ensures page_sweep_step::kept(checkpoint, live), page_sweep_step::kept(live, true),
+proof fn a_control_endpoint_survives_admission(endpoint: u64)
+    ensures agent_step::route(Some(endpoint), true) == agent_step::Admission::Endpoint(endpoint),
 {
 }
 
-proof fn an_older_round_cannot_reenter_grace(first: u128, later: u128, grace: u128)
-    requires first <= later, !page_sweep_step::waiting(first, grace),
-    ensures !page_sweep_step::waiting(later, grace),
+proof fn missing_service_evidence_distinguishes_foreign_cells(same: bool)
+    ensures
+        (enrollment_step::decision(same, None) is Unreachable) <==> same,
+        (enrollment_step::decision(same, None) is Fenced) <==> !same,
 {
 }
 
-proof fn saturation_survives_the_fixed_charge(bytes: int)
-    requires bytes >= usize::MAX,
-    ensures page_sweep_step::capped(page_sweep_step::capped(bytes) as int + 4096) == usize::MAX,
+proof fn a_saturated_age_still_records_an_observation(age: u128)
+    requires age > u64::MAX,
+    ensures
+        enrollment_step::sample(Some(age)).1 == enrollment_step::sample(None).1,
+        enrollment_step::sample(Some(age)).0 && !enrollment_step::sample(None).0,
 {
 }
 

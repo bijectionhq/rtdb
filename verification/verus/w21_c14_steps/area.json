@@ -1,5 +1,5 @@
 {
-  "summary": "EDN type forms, membership, LIKE matching, deadline sweeps, regional enrollment and spatial evaluation.",
+  "summary": "EDN type forms, membership, LIKE matching, regional enrollment and spatial evaluation.",
   "caller_sources": [
     "rust/crates/storage-encoding/src/compat/type_edn.rs",
     "rust/crates/cell-membership/src/membership/agent.rs",
@@ -67,9 +67,9 @@
     "proof::laws::only_matching_roles_are_checked": "verification/verus/w21_c14_steps/laws.rs",
     "proof::laws::even_early_renewals_respect_the_floor": "verification/verus/w21_c14_steps/laws.rs",
     "proof::laws::the_four_i_forms_fold_together": "verification/verus/w21_c14_steps/laws.rs",
-    "proof::laws::a_second_root_never_loses_protection": "verification/verus/w21_c14_steps/laws.rs",
-    "proof::laws::an_older_round_cannot_reenter_grace": "verification/verus/w21_c14_steps/laws.rs",
-    "proof::laws::saturation_survives_the_fixed_charge": "verification/verus/w21_c14_steps/laws.rs",
+    "proof::laws::a_control_endpoint_survives_admission": "verification/verus/w21_c14_steps/laws.rs",
+    "proof::laws::missing_service_evidence_distinguishes_foreign_cells": "verification/verus/w21_c14_steps/laws.rs",
+    "proof::laws::a_saturated_age_still_records_an_observation": "verification/verus/w21_c14_steps/laws.rs",
     "proof::laws::a_delayed_reply_neither_revives_nor_backdates_the_cell": "verification/verus/w21_c14_steps/laws.rs",
     "proof::laws::only_a_failed_read_leaves_previous_coverage_in_place": "verification/verus/w21_c14_steps/laws.rs",
     "proof::laws::cut_fields_have_one_source": "verification/verus/w21_c14_steps/laws.rs",
@@ -506,76 +506,140 @@
         }
       ]
     },
-    "w21_c14_page_sweep_add_bytes": {
-      "defect": "Drops the overflow from a saturated charge.",
+    "lost_observation": {
+      "defect": "Treats a saturated age as missing.",
       "mutate": [
-        
+        {
+          "file": "verification/verus/w21_c14_steps/laws.rs",
+          "find": "sample(Some(age)).0 &&",
+          "replace": "sample(Some(age)).0 == false &&"
+        }
       ],
       "expect": [
-        
+        {
+          "file": "verification/verus/w21_c14_steps/laws.rs",
+          "function": "a_saturated_age_still_records_an_observation",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
-    "w21_c14_page_sweep_entry_bytes": {
-      "defect": "Makes an overflowing listing free.",
+    "foreign_cell_unreachable": {
+      "defect": "Treats a foreign cell as unreachable when its serving state is unknown.",
       "mutate": [
-        
+        {
+          "file": "verification/verus/w21_c14_steps/laws.rs",
+          "find": "is Unreachable) <==> same",
+          "replace": "is Unreachable) <==> !same"
+        }
       ],
       "expect": [
-        
+        {
+          "file": "verification/verus/w21_c14_steps/laws.rs",
+          "function": "missing_service_evidence_distinguishes_foreign_cells",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
-    "w21_c14_page_sweep_checkpoint_bytes": {
-      "defect": "Halves the charge for checkpoint names.",
+    "wrong_control_endpoint": {
+      "defect": "Replaces an admitted control endpoint with zero.",
       "mutate": [
-        
+        {
+          "file": "verification/verus/w21_c14_steps/laws.rs",
+          "find": "Admission::Endpoint(endpoint)",
+          "replace": "Admission::Endpoint(0)"
+        }
       ],
       "expect": [
-        
+        {
+          "file": "verification/verus/w21_c14_steps/laws.rs",
+          "function": "a_control_endpoint_survives_admission",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
-    "w21_c14_page_sweep_state_bytes": {
-      "defect": "Omits the fixed state reservation.",
+    "renewal_excludes_floor": {
+      "defect": "Rejects a renewal exactly at the minimum interval.",
       "mutate": [
-        
+        {
+          "file": "verification/verus/w21_c14_steps/laws.rs",
+          "find": "interval(ttl, early) >= 100_000_000",
+          "replace": "interval(ttl, early) > 100_000_000"
+        }
       ],
       "expect": [
-        
+        {
+          "file": "verification/verus/w21_c14_steps/laws.rs",
+          "function": "even_early_renewals_respect_the_floor",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
-    "w21_c14_page_sweep_in_grace": {
-      "defect": "Holds the round at the grace boundary.",
+    "revived_generation": {
+      "defect": "Revives a generation after a negative serving observation.",
       "mutate": [
-        
+        {
+          "file": "verification/verus/w21_c14_steps/laws.rs",
+          "find": "!enrollment_step::refresh_serving_spec",
+          "replace": "enrollment_step::refresh_serving_spec"
+        }
       ],
       "expect": [
-        
+        {
+          "file": "verification/verus/w21_c14_steps/laws.rs",
+          "function": "a_delayed_reply_neither_revives_nor_backdates_the_cell",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
-    "w21_c14_page_sweep_resume_listing": {
-      "defect": "Abandons the last listed object.",
+    "invalid_read_preserves_cut": {
+      "defect": "Preserves coverage on invalid evidence as if the read failed.",
       "mutate": [
-        
+        {
+          "file": "verification/verus/w21_c14_steps/laws.rs",
+          "find": "<==> (read is Unavailable)",
+          "replace": "<==> (read is Unavailable || read is Invalid)"
+        }
       ],
       "expect": [
-        
+        {
+          "file": "verification/verus/w21_c14_steps/laws.rs",
+          "function": "only_a_failed_read_leaves_previous_coverage_in_place",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
-    "w21_c14_page_sweep_held_count": {
-      "defect": "Bills a listing round for a phantom object.",
+    "foreign_writer_allowed": {
+      "defect": "Allows any serving generation to write across cells.",
       "mutate": [
-        
+        {
+          "file": "verification/verus/w21_c14_steps/laws.rs",
+          "find": "(same && serving == Some(true))",
+          "replace": "(serving == Some(true))"
+        }
       ],
       "expect": [
-        
+        {
+          "file": "verification/verus/w21_c14_steps/laws.rs",
+          "function": "only_a_serving_generation_of_this_cell_writes",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
-    "w21_c14_page_sweep_protected": {
-      "defect": "Drops objects reached through only one root set.",
+    "one_empty_operand_measurable": {
+      "defect": "Permits distance when only one operand is empty.",
       "mutate": [
-        
+        {
+          "file": "verification/verus/w21_c14_steps/laws.rs",
+          "find": "!evaluation_step::absent(a, b)",
+          "replace": "!(a && b)"
+        }
       ],
       "expect": [
-        
+        {
+          "file": "verification/verus/w21_c14_steps/laws.rs",
+          "function": "either_empty_geometry_rules_out_distance",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
     "w21_c14_enrollment_refresh_serving": {
