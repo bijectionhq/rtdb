@@ -132,6 +132,7 @@
     "proof::position::Ties::same": "rust/crates/storage-encoding/src/ordered_merge/position.rs",
     "proof::signed_word::split_instant": "rust/crates/storage-encoding/src/signed_word.rs",
     "proof::keys::a_number_is_read_back": "verification/verus/ordered_selection/keys.rs",
+    "proof::observed::copied": "rust/crates/query/src/sections/ordered_merge/observed.rs",
     "proof::observed::part": "rust/crates/query/src/sections/ordered_merge/observed.rs",
     "proof::observed::observed": "rust/crates/query/src/sections/ordered_merge/observed.rs",
     "proof::laws::a_row_outside_the_footprint_comes_after_the_page": "verification/verus/ordered_selection/laws.rs",
