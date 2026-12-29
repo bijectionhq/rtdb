@@ -3721,8 +3721,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
-          "find": "removed && !repeated",
-          "replace": "removed || !repeated"
+          "find": "let (removed, repeated) = leave_twice(set, item);\n    removed && !repeated",
+          "replace": "let (removed, repeated) = leave_twice(set, item);\n    removed || !repeated"
         }
       ],
       "expect": [
