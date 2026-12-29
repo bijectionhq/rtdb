@@ -203,6 +203,15 @@ impl Completion {
         Self { end: self.end, until }
     }
 
+    /// An occupied permanent receipt is a successful replay only for the identical end and deadline.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Ok <==> current == Some(self),
+    ))]
+    pub(super) fn settled_write_step(self, current: Option<Self>) -> Result<(), Disagree> {
+        let Some(held) = current else { return Err(Disagree) };
+        if held.end == self.end && held.until == self.until { Ok(()) } else { Err(Disagree) }
+    }
+
     /// What becomes of the receipt `current` when this one is to be written. Its end never changes and its deadline never falls.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
@@ -278,6 +287,16 @@ pub(super) fn publication_step(bound: Completion, fresh: Option<Completion>) -> 
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::{Completion, child_tombstone_step, publication_step, settlement_step};
+
+    #[test]
+    fn a_permanent_receipt_cannot_be_raised_or_retargeted_on_replay() {
+        let record = Completion { end: 9, until: 11 };
+        assert!(record.settled_write_step(None).is_err());
+        assert!(record.settled_write_step(Some(record)).is_ok());
+        assert!(record.settled_write_step(Some(Completion { end: 8, ..record })).is_err());
+        assert!(record.settled_write_step(Some(Completion { until: 10, ..record })).is_err());
+        assert!(record.settled_write_step(Some(Completion { until: 12, ..record })).is_err());
+    }
 
     #[test]
     fn only_a_fresh_empty_listing_releases_the_prepared_receipt() {

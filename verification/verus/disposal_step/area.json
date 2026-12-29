@@ -19,6 +19,7 @@
     "proof::disposal_step::Completion::at": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
     "proof::disposal_step::Completion::joined": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
     "proof::disposal_step::Completion::ready_write_step": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+    "proof::disposal_step::Completion::settled_write_step": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
     "proof::disposal_step::child_tombstone_step": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
     "proof::disposal_step::completion": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
     "proof::disposal_step::late_root_step": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
@@ -33,6 +34,40 @@
     "proof::laws::the_final_read_covers_the_seal": "verification/verus/disposal_step/laws.rs"
   },
   "controls": {
+    "settled_write_ignores_deadline": {
+      "defect": "A replay accepts a permanent receipt for the same end with a different lease deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "held.end == self.end && held.until == self.until",
+          "replace": "held.end == self.end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "function": "settled_write_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "settled_write_ignores_end": {
+      "defect": "A replay accepts a permanent receipt for another log end.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "held.end == self.end && held.until == self.until",
+          "replace": "held.until == self.until"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "function": "settled_write_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "skips_withdrawal": {
       "defect": "Accepts a missing listing when withdrawal has to wait.",
       "mutate": [

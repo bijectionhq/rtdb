@@ -120889,6 +120889,7 @@
         "rtdb_reclaim_ledger::collection::disposal_step::Completion::at": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
         "rtdb_reclaim_ledger::collection::disposal_step::Completion::joined": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
         "rtdb_reclaim_ledger::collection::disposal_step::Completion::ready_write_step": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+        "rtdb_reclaim_ledger::collection::disposal_step::Completion::settled_write_step": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
         "rtdb_reclaim_ledger::collection::disposal_step::DisposalEnd::is": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
         "rtdb_reclaim_ledger::collection::disposal_step::DisposalEnd::log_end": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
         "rtdb_reclaim_ledger::collection::disposal_step::DisposalEnd::loss_end": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
@@ -120900,6 +120901,7 @@
         "rtdb_reclaim_ledger::collection::disposal_step::settlement_step": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
         "rtdb_reclaim_ledger::collection::disposal_step::publishable": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
         "rtdb_reclaim_ledger::collection::drop_step::retirement_cas_step": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+        "rtdb_reclaim_ledger::collection::drop_step::reservation_revision_step": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
         "rtdb_reclaim_ledger::collection::drop_step::seals_require_replace": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
         "rtdb_reclaim_ledger::collection::edit::Edited::answer": "rust/crates/reclaim-ledger/src/collection/edit.rs",
         "rtdb_reclaim_ledger::collection::edit::Edited::register": "rust/crates/reclaim-ledger/src/collection/edit.rs",
@@ -121267,6 +121269,13 @@
           "replace": "    recorded % 0x1_0000_0000_0000_0000u128 == expected % 0x1_0000_0000_0000_0000u128\n}",
           "defect": "A key or final retirement of a different database with the same low 64 bits is accepted."
         },
+        "reservation_accepts_stale_tag": {
+          "function": "rtdb_reclaim_ledger::collection::drop_step::reservation_revision_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "find": "Some((true, row)) => Some(row),\n        Some((false, _)) | None => None,",
+          "replace": "Some((_, row)) => Some(row),\n        None => None,",
+          "defect": "An older settlement can reserve objects against a replacement retirement record."
+        },
         "retirement_cas_hides_conflict": {
           "function": "rtdb_reclaim_ledger::collection::drop_step::retirement_cas_step",
           "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
@@ -121287,6 +121296,20 @@
           "find": "RecordAttempt::Vanished | RecordAttempt::LostRace => Ok(None),",
           "replace": "RecordAttempt::Vanished | RecordAttempt::LostRace => Ok(Some(false)),",
           "defect": "An unsuccessful CAS reports completion without a durable record."
+        },
+        "settled_write_ignores_deadline": {
+          "function": "rtdb_reclaim_ledger::collection::disposal_step::Completion::settled_write_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "held.end == self.end && held.until == self.until",
+          "replace": "held.end == self.end",
+          "defect": "A replay accepts a permanent receipt for the same end with a different lease deadline."
+        },
+        "settled_write_ignores_end": {
+          "function": "rtdb_reclaim_ledger::collection::disposal_step::Completion::settled_write_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "held.end == self.end && held.until == self.until",
+          "replace": "held.until == self.until",
+          "defect": "A replay accepts a permanent receipt for another log end."
         },
         "disposal_skips_withdrawal": {
           "function": "rtdb_reclaim_ledger::collection::disposal_step::settlement_step",

@@ -22,6 +22,7 @@
     "proof::key_step::write_id_collides": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::classify_root_send": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::drop_step::retirement_cas_step": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+    "proof::drop_step::reservation_revision_step": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
     "proof::drop_step::seals_require_replace": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
     "proof::ring_step::saturating_micros": "rust/crates/gc/src/ring_step.rs",
     "proof::ring_step::inventory_step": "rust/crates/gc/src/ring_step.rs",
@@ -62,6 +63,23 @@
     "proof::ring_step::probe_lost_name": "rust/crates/gc/src/ring_step.rs"
   },
   "controls": {
+    "reservation_accepts_stale_tag": {
+      "defect": "An older settlement can reserve objects against a replacement retirement record.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "find": "Some((true, row)) => Some(row),\n        Some((false, _)) | None => None,",
+          "replace": "Some((_, row)) => Some(row),\n        None => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "function": "reservation_revision_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "ring_judge_beside_claim": {
       "defect": "The ring can be judged for retirement beside another claim when there are no late names.",
       "mutate": [

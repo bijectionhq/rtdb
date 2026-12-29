@@ -846,6 +846,8 @@ class ReclamationShellTests(ShellCase):
              "register.root_published().any(|published| published == root)", "true"),
             (custody, "self.storage.units().keys().cover(&sealed).await?;", ""),
             ("an exact object the same record adds stays out of collection", "if !revision.reserve_objects(&keys).await? {", "if false {"),
+            ("a settlement reserves only the retired names of its own record revision",
+             "row.1 == self.tag, row", "true, row"),
             (revision, "object_names::join(one.side(), more.side(), RetiredObject::key)?", "object_names::join(one.side(), one.side(), RetiredObject::key)?"),
             (revision, "store.head_fresh(object.key()).await?;", ""),
             (revision, "if &current != observed { return Ok(None); }", ""),

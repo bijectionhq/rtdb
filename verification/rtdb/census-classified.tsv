@@ -26434,7 +26434,7 @@ rust/crates/reclaim-ledger/src/collection.rs	release_claim_key	shell	one delete 
 rust/crates/reclaim-ledger/src/collection.rs	release_claims	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	release_disposed_child	shell	thin collection shell; lineage::release_disposing_child decides
 rust/crates/reclaim-ledger/src/collection.rs	require_unit_objects	shell	thin collection projection or adapter over verified steps
-rust/crates/reclaim-ledger/src/collection.rs	reserve_objects	shell	thin collection shell; object_names::reserve decides
+rust/crates/reclaim-ledger/src/collection.rs	reserve_objects	shell	Passes the tagged row to reservation_revision_step before object_names::reserve chooses the names to bind.
 rust/crates/reclaim-ledger/src/collection.rs	retire_disposed_payloads	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	retire_dropped_log	shell	Uses ending::given_up to retire the ended log or read the existing retirement row.
 rust/crates/reclaim-ledger/src/collection.rs	retired_key_leases	shell	thin async I/O shell over verified collection steps
@@ -26462,7 +26462,7 @@ rust/crates/reclaim-ledger/src/collection.rs	withdraw_late_birth_record	shell	th
 rust/crates/reclaim-ledger/src/collection.rs	withdraw_log_tail	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	withdraw_root_register	shell	one delete of the register; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
 rust/crates/reclaim-ledger/src/collection.rs	witness_retirement	shell	thin async I/O shell over verified collection steps
-rust/crates/reclaim-ledger/src/collection.rs	write_disposal_completion	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	write_disposal_completion	shell	Reads an occupied permanent receipt back and passes both receipts to settled_write_step.
 rust/crates/reclaim-ledger/src/collection.rs	write_disposal_ready	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	write_disposal_ready_once	shell	Completion::ready_write_step selects the receipt to store, accepts the standing deadline or refuses a different end
 rust/crates/reclaim-ledger/src/collection.rs	write_final_retirement	shell	one put of the record

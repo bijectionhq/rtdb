@@ -6,6 +6,20 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Open only the revision captured by the settlement, preserving its bytes and CAS tag together.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match observed {
+        Some((same, row)) => out == if same { Some(row) } else { None },
+        None => out is None,
+    },
+))]
+pub(super) fn reservation_revision_step<R>(observed: Option<(bool, R)>) -> Option<R> {
+    match observed {
+        Some((true, row)) => Some(row),
+        Some((false, _)) | None => None,
+    }
+}
+
 /// Only a durable record supplies a count of retired objects.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -48,4 +62,17 @@ pub(super) fn retirement_cas_step(attempt: RecordAttempt) -> Result<Option<bool>
 ))]
 pub(crate) fn seals_require_replace(same_as_observed: bool) -> bool {
     !same_as_observed
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::reservation_revision_step;
+
+    #[test]
+    fn a_reservation_requires_the_captured_revision() {
+        let row = (b"record", 7);
+        assert_eq!(reservation_revision_step(None::<(bool, u64)>), None);
+        assert_eq!(reservation_revision_step(Some((false, row))), None);
+        assert_eq!(reservation_revision_step(Some((true, row))), Some(row));
+    }
 }

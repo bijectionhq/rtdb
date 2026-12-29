@@ -506,8 +506,8 @@ impl RetirementSettlement<'_> {
     pub async fn reserve_objects(&mut self, objects: &[ObjectKey]) -> Result<bool> {
         if objects.is_empty() { return Ok(true); }
         require_unit_objects(objects)?;
-        let Some((bytes, tag)) = self.store.get_tagged(&self.key).await? else { return Ok(false) };
-        if tag != self.tag { return Ok(false); }
+        let observed = self.store.get_tagged(&self.key).await?.map(|row| (row.1 == self.tag, row));
+        let Some((bytes, tag)) = drop_step::reservation_revision_step(observed) else { return Ok(false) };
         let mut record = Retirement::decode(&bytes)?;
         let added: BTreeSet<&ObjectKey> = record.added.iter().map(RetiredObject::key).collect();
         let may_go: BTreeSet<&ObjectKey> =
@@ -1636,8 +1636,10 @@ impl<'a> CollectionRecords<'a> {
         let bytes = serde_json::to_vec(&record).map(Bytes::from).map_err(|_| malformed_disposal())?;
         match self.store.create(&key.encode()?, bytes).await? {
             CreateOutcome::Created(_) => Ok(()),
-            CreateOutcome::Occupied if self.read_disposal_completion(key).await? == Some(record) => Ok(()),
-            CreateOutcome::Occupied => Err(malformed_disposal()),
+            CreateOutcome::Occupied => {
+                let current = self.read_disposal_completion(key).await?;
+                Completion::from(record).settled_write_step(current.map(Completion::from)).map_err(|_| malformed_disposal())
+            }
         }
     }
 
