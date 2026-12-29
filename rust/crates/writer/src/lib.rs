@@ -42,7 +42,7 @@ pub use pipeline::ReadIndex;
 pub use pipeline::fork::{ChildBasis, PinnedRoot};
 pub use pipeline::seat::{SeatOccupancy, SeatStatus};
 pub use pipeline::PrincipalRevocationReader;
-pub use pipeline::{ColdParked, Opened, WriterCore};
+pub use pipeline::{ColdParked, Opened, ParkedEnd, WriterCore};
 pub use {applied_watch::AppliedWatch, home_log::{AppendAuthority, HomeLog}};
 pub use pipeline::{adapter_submit, cut_evidence, erasure, expiry, flush, read_pins, turns, writer};
 #[cfg(test)]

@@ -2,19 +2,11 @@
 
 use rtdb_value::error::Code;
 
-/// Appends a keeper answered as equivocation (Logkeeper's `Refusal::Equivocated` or `UnknownCause::Equivocated`).
-pub const WRITER_EQUIVOCATED_TOTAL: &str = "rtdb_writer_equivocated_total";
-/// Beacons refused because two signed votes name two histories of one segment, once for each attempt to seal or to open one. The
-/// writer stays. Both votes are stored at `lineage/<database>/split-history/<segment>-<position>`.
-pub const LOG_HISTORY_SPLIT_TOTAL: &str = "rtdb_log_history_split_total";
 /// Records past a suspension's fence that commit more than erasure, which no write path admits.
 pub const SUSPENSION_NON_ERASE_RECORD_TOTAL: &str = "rtdb_suspension_non_erase_record_total";
 /// Roots or flushes of a suspended database that keep a turn that lapsed, whose footprint can name an erased key. The purge of
 /// a later erase waits until an operator resumes the database.
 pub const SUSPENSION_LAPSE_LEFT_TOTAL: &str = "rtdb_suspension_lapse_left_total";
-
-/// A boundary root that did not publish, pinning the sealed segments below it and their keys (retire-root Q5).
-pub const BOUNDARY_ROOT_PENDING_TOTAL: &str = "rtdb_boundary_root_pending_total";
 
 /// Replies to an erase, first or retried, that came too late to certify its in-flight bound. The erase stands.
 pub const ERASE_ACKNOWLEDGED_LATE_TOTAL: &str = "rtdb_erase_acknowledged_late_total";
@@ -67,8 +59,9 @@ pub const RECOVERY_REFUSED_TOTAL: &str = "rtdb_recovery_refused_total";
 /// one at once where no later attempt succeeds by itself, or after a minute, and then about one a minute while it lasts.
 pub const LOG_SPACE_REFUSED_TOTAL: &str = "rtdb_log_space_refused_total";
 
-/// Failed shipments of a sealed log segment to recovery history, once the pause between them no longer grows.
-pub const RECOVERY_SHIP_STALLED_TOTAL: &str = "rtdb_recovery_ship_stalled_total";
+/// Finds of a committed record whose proof is neither in the memory of its writer nor in the archive. The log is not trimmed
+/// past it, and no evidence of that record can be given.
+pub const LOG_UNARCHIVED_TOTAL: &str = "rtdb_log_unarchived_total";
 
 /// Records of a fork that left rows which an ancestor erased out of the totals that keep erased rows, because the evidence of
 /// their counts was gone or too large. Those totals stay too low.
@@ -99,12 +92,9 @@ pub const COMMIT_TIME_AHEAD_TOTAL: &str = "rtdb_commit_time_ahead_total";
 pub const ERASE_JOB_UNARMED_TOTAL: &str = "rtdb_erase_job_unarmed_total";
 
 /// Metric name and anomaly code for each series a host registers at startup.
-pub const METRICS: [(&str, Code); 28] = [
-    (WRITER_EQUIVOCATED_TOTAL, crate::errors::WRITER_EQUIVOCATED),
-    (LOG_HISTORY_SPLIT_TOTAL, rtdb_log::errors::LOG_HISTORY_SPLIT),
+pub const METRICS: [(&str, Code); 25] = [
     (SUSPENSION_NON_ERASE_RECORD_TOTAL, crate::errors::SUSPENSION_NON_ERASE_RECORD),
     (SUSPENSION_LAPSE_LEFT_TOTAL, crate::errors::SUSPENDED),
-    (BOUNDARY_ROOT_PENDING_TOTAL, crate::errors::BOUNDARY_ROOT_PENDING),
     (ERASE_ACKNOWLEDGED_LATE_TOTAL, rtdb_fold_core::errors::ERASE_ACKNOWLEDGED_LATE),
     (MASKING_MARK_LOST_TOTAL, rtdb_erase_ledger::errors::MASKING_MARK_MISSING),
     (ERASE_LEDGER_SILENT_TOTAL, rtdb_erase_ledger::errors::MASKING_MARK_MISSING),
@@ -117,7 +107,7 @@ pub const METRICS: [(&str, Code); 28] = [
     (ROOT_OBJECT_DAMAGED_TOTAL, crate::errors::ROOT_DAMAGED),
     (RECOVERY_REFUSED_TOTAL, crate::errors::RECOVERY_REFUSED),
     (LOG_SPACE_REFUSED_TOTAL, crate::errors::LOG_SPACE_REFUSED),
-    (RECOVERY_SHIP_STALLED_TOTAL, crate::errors::RECOVERY_SHIP_STALLED),
+    (LOG_UNARCHIVED_TOTAL, crate::errors::PARK_TAIL_RETAINED),
     (rtdb_dr_recovery::family_head::recovery::image::RECOVERY_IMAGE_NOT_COVERED_TOTAL, rtdb_dr_recovery::family_head::recovery::image::RECOVERY_ERASE_UNSEALED),
     (KEPT_COUNT_LOST_TOTAL, crate::errors::KEPT_COUNT_LOST),
     (TEXT_COUNTS_OUTGROWN_TOTAL, crate::errors::TEXT_COUNTS_OUTGROWN),

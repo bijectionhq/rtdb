@@ -20,6 +20,9 @@ use rtdb_fold_persisted::catalog::roots::Catalogs;
 
 use rtdb_frame_evidence::frame_header::FrameCoordinates;
 use rtdb_tx::replay::Committed;
+use rtdb_fold_persisted::restorable_floor::RestorableFloor;
+use rtdb_log::{MutationError, StorageRefusal};
+use rtdb_writer_retention::standing::{DatabaseStanding, RaisedFloor};
 
 mod admission;
 pub use rtdb_tx_contract::writer_ports::PrincipalRevocationReader;
@@ -54,7 +57,7 @@ pub mod restore;
 pub(crate) mod seat;
 pub use seat::Opened;
 mod park;
-pub use park::ColdParked;
+pub use park::{ColdParked, ParkedEnd};
 mod fresh;
 pub use fresh::ReadIndex;
 #[cfg(test)]
@@ -374,6 +377,13 @@ pub struct WriterCore {
     on_progress: Arc<std::sync::Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>,
     /// Reads pinned on this database's retention.
     read_pins: Arc<read_pins::ReadPins>,
+}
+
+/// The restorable floor that `standing` puts in force. A database whose floor nobody raised has none.
+fn floor_of(standing: &DatabaseStanding) -> RestorableFloor {
+    standing.floor.map_or_else(RestorableFloor::default, |floor| {
+        RestorableFloor { position: floor.position.0, time_micros: floor.time_micros }
+    })
 }
 
 /// A census snapshot the writer stored before the log record that names it.

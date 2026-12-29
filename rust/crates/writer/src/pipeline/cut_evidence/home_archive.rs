@@ -113,7 +113,7 @@ impl HomeArchive {
     /// The version below which the history was collected.
     async fn collected_before(&self) -> Result<Version> {
         let standing = self.source.standings.read(self.source.database).await.map_err(StorageRefusal::anomaly)?;
-        Ok(standing.collected_before)
+        Ok(standing.map_or(Version(0), |standing| standing.collected_before))
     }
 
     /// The frame that made the version `cut`. Birth records prove no page.

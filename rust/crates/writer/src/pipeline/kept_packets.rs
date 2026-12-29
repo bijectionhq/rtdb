@@ -176,7 +176,7 @@ pub(super) struct ArchiveFeed {
     pub(super) log: Arc<dyn RtdbLog>,
     pub(super) database: uuid::Uuid,
     pub(super) tag: UploadTag,
-    pub(super) incidents: Arc<rtdb_observe::Incidents>,
+    pub(super) incidents: Arc<dyn rtdb_observe::IncidentSink>,
 }
 
 impl ArchiveFeed {

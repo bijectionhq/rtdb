@@ -33,17 +33,14 @@ use std::sync::Arc;
 use rtdb_catalog::page_names::database_id;
 use rtdb_fold_persisted::{
     catalog::{PageCache, roots::{Catalogs, FollowedSuccessors}},
-    durable_roots::{ColdImage, ColdRoot, ImportedRoot, birth_object},
+    durable_roots::{ColdImage, ColdRoot, ImportedRoot, RootBasis, birth_object},
 };
 use rtdb_domain::names::CellName;
 use rtdb_dr_recovery::family_head::recovery::image::{CertifiedImage, ImageBinding};
-use rtdb_log::segment_log::SegmentLog;
-use rtdb_tx::{log_entry::{DecodedEntry, RecordLog}, replay::Committed};
+use rtdb_tx::{log_entry::DecodedEntry, record_codec::RecordCodec, replay::Committed};
 use rtdb_unit_store::publication::UploadTag;
-use rtdb_storage_encoding::{coord::{Lsn as RootLsn, Version, WriterEpoch}, schema::Schema as _};
+use rtdb_storage_encoding::{coord::{Lsn, Version, WriterEpoch}, schema::Schema as _};
 use rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result};
-use rtdb_storage_encoding::coord::Lsn;
-use rtdb_log::RootBasis;
 
 use crate::recovery::answered_erases;
 use super::{Projection, WriterCore};
@@ -85,18 +82,18 @@ impl WriterCore {
     }
 
     async fn replay_image(
-        image: &CertifiedImage, binding: &ImageBinding, source_log: &SegmentLog, state: &mut Committed,
+        image: &CertifiedImage, binding: &ImageBinding, source: &RecordCodec, state: &mut Committed,
     ) -> Result<()> {
         let base = image.base();
         let cut = binding.cut;
         let mut reached = (base.cut.basis.version(), base.cut.system_time);
         for record in image.suffix() {
             let at = Lsn(record.position);
-            let DecodedEntry { entry, charge, digest, .. } = source_log.decode_charged(at, &record.batch)?;
+            let DecodedEntry { entry, charge, digest, .. } = source.decode_image(at, &record.batch)?;
             if entry.fork.is_some() {
                 return Err(mismatch("An image suffix carries a genesis"));
             }
-            state.apply_log(source_log, at, entry, charge).await?;
+            state.apply(at, entry, charge).await?;
             state.index_frame(at, digest)?;
             if let Some(erase) = state.transactions.owed_notice().filter(|erase| erase.at() == Version(record.version)) {
                 require_sealed_erase(image, erase)?;
@@ -159,8 +156,8 @@ impl WriterCore {
 
         // The source's state at its base root, and its committed suffix above it, on the source's own stream.
         let mut state = Committed::from_root_object(source, &catalogs, self.options.adapter_receipt_retention, publish).await?;
-        let source_log = SegmentLog::new(source, self.db_log.replication(), self.db_log.facts(), self.db_log.record_facts());
-        Self::replay_image(image, binding, &source_log, &mut state).await?;
+        let source_codec = RecordCodec::new(source, self.db_log.codec().facts(), self.db_log.codec().record_facts());
+        Self::replay_image(image, binding, &source_codec, &mut state).await?;
 
         self.project_image(image, binding, realm, &catalogs, state).await
     }
@@ -205,14 +202,14 @@ impl WriterCore {
         };
         let rebuilt = projection.rebuild(&head, version, cut_in_replacement).await?;
         let frontier = rebuilt.frontier();
-        let (root, written) = rebuilt.write(self.catalogs(), &meta, RootLsn(0), replacement).await?;
+        let (root, written) = rebuilt.write(self.catalogs(), &meta, Lsn(0), replacement).await?;
         let source_publish = &opened_publish(&state)?;
         let root_publish = rtdb_catalog::publish::RootPublish {
             frontier,
-            through: RootLsn(0),
+            through: Lsn(0),
             root: root.digest,
             chain: rtdb_fold_core::digest::chain_seed(database_id(replacement)),
-            fold: written.fold_digest(RootLsn(0))?,
+            fold: written.fold_digest(Lsn(0))?,
             t_through: cut.system_time,
             reader_lease_floor: source_publish.reader_lease_floor,
             writer_history_floor: source_publish.writer_history_floor,

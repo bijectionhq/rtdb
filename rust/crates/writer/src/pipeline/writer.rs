@@ -3216,6 +3216,7 @@ impl WriteView<'_> {
             db_log: self.database.db_log.clone(),
             seat: Arc::clone(self.database.db_log.seat().ok_or_else(no_writer)?),
             admission: self.database.admission(),
+            place: self.database.options.place.clone(),
             leave: self.database.write_state.leave.clone(),
             hold_gate: writer.hold_gate.clone(),
             memory: Arc::clone(&self.database.options.memory),

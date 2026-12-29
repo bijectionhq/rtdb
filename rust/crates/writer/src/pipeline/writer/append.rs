@@ -95,6 +95,8 @@ pub(in crate::pipeline) struct Authority {
     pub(super) seat: Arc<LogSeat>,
     /// What the seat admits, which stands as long as the seat does.
     pub(super) admission: crate::WriterAdmission,
+    /// Where the database is placed, which a refusal names.
+    pub(super) place: rtdb_domain::placement::DbRef,
     pub(super) leave: super::leave::LeaveAsks,
     pub(super) hold_gate: Option<Arc<FenceGate>>,
     pub(super) memory: Arc<rtdb_budget::memory::MemoryBudget>,
@@ -447,7 +449,7 @@ impl Authority {
         }
         // Read here, because the sections of a decided record are empty until its frame is sealed.
         for Frame { write, .. } in &frames {
-            crate::pipeline::suspension::require_append_admitted(self.admission, self.db_log.codec(), &write.entry.record, write.sections())
+            crate::pipeline::suspension::require_append_admitted(self.admission, &self.place, self.db_log.codec(), &write.entry.record, write.sections())
                 .map_err(AttemptError::BeforeAppend)?;
         }
         let lower = self.witnessed_lower();

@@ -4,7 +4,7 @@
 //! repeats it, so the child never needs anything of the parent's log.
 //! The birth attempt's edge on the parent's lineage manifest holds that root until the birth settles. The birth
 //! reference holds it from the birth until the child has a registered root of its own or has been disposed.
-//! A child is born on [`RootBasis::Fork`], where `parent` is the checkpoint of the parent root object that the child inherits
+//! A child is born on [`RootBasis::Fork`], where `parent` is the cut of the parent root object that the child inherits
 //! ([`ChildBasis`]).
 //! The child's log is its own: it starts at position 0 on the empty chain, and reads nothing of the parent's segments.
 //! Its versions continue those of the parent from the inherited frontier on.
@@ -18,22 +18,19 @@ use std::sync::Arc;
 use rtdb_storage_encoding::coord::TimedCut as Cut;
 use rtdb_fold_persisted::persisted::{BasisRequest, history::{ForkFrom, RestorableRange, basis_retired}};
 use rtdb_unit_store::lineage::EdgeOwner;
-use rtdb_log::restorable_floor::RestorableFloor;
+use rtdb_fold_persisted::restorable_floor::RestorableFloor;
 use rtdb_history::lineage::BirthTerms;
-use rtdb_storage_encoding::coord::{Lsn as RootLsn, Version, WriterEpoch};
-use rtdb_log::physical::{Checkpoint, root_digest};
-use rtdb_log::RootBasis;
+use rtdb_storage_encoding::coord::{Lsn, Version, WriterEpoch};
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_catalog::publish::RootPublish};
 use uuid::Uuid;
 
-use super::{Lsn, WriterCore};
+use super::WriterCore;
 use rtdb_writer_retention::retention::RetentionSnapshot;
 use rtdb_fold_persisted::history::settlement::Settlement;
-use rtdb_fold_persisted::durable_roots::{CappedFork, ColdImage, ColdRoot, ForkCut, ForkRoot, StoredRoots, checkpoint_cut};
+use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootBasis, RootCut};
 use rtdb_dr_recovery::family_head::recovery::image::AppliedClosure;
 use rtdb_fold_persisted::durable_roots::retained::{RegisteredForkBirth, RegisteredRetainedRoot};
 
-mod boundary;
 mod import;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -42,20 +39,18 @@ mod projection;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fork_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod sealed_step;
 
 use fork_step::{self as step, CutRequest};
 use projection::Projection;
 
-/// What a fork child is born on: the point it inherits, and `parent`, the checkpoint of the parent root object holding
+/// What a fork child is born on: the point it inherits, and `parent`, the cut of the parent root object holding
 /// that point's publication, which the child's `RootBasis::Fork` names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChildBasis {
     child: Uuid,
     owner: EdgeOwner,
     pub point: PinnedRoot,
-    pub parent: Checkpoint,
+    pub parent: RootCut,
     exact: Option<ExactFork>,
     pub birth_time: Timestamp,
     pub witnessed_floor: Option<Timestamp>,
@@ -74,7 +69,7 @@ struct ExactFork {
 struct PinnedFork {
     owner: EdgeOwner,
     frontier: Version,
-    parent: Checkpoint,
+    parent: RootCut,
     owed: Vec<AppliedClosure>,
     selection: ForkSelection,
 }
@@ -104,14 +99,13 @@ impl ChildBasis {
 
     /// The basis that the child is born on.
     pub fn basis(&self) -> RootBasis {
-        RootBasis::Fork { parent: Box::new(self.parent.clone()) }
+        RootBasis::Fork { parent: self.parent }
     }
 
     async fn registered(&self, store: &UnitStore, child: Uuid) -> Result<RegisteredRetainedRoot> {
-        let parent = rtdb_log::log_address::database_id(self.parent.log_ref.log);
         if child != self.child { return Err(basis_retired()); }
-        RegisteredRetainedRoot::require_fork_pin(store, parent, child, self.owner, Lsn(self.point.at), self.point.root)
-            .await?.at_checkpoint(&self.parent)
+        RegisteredRetainedRoot::require_fork_pin(store, self.parent.database, child, self.owner, Lsn(self.point.at), self.point.root)
+            .await?.at_cut(&self.parent)
     }
 
     pub(super) fn cut(&self) -> ForkCut {
@@ -131,10 +125,9 @@ impl ChildBasis {
     }
 
     fn fork(&self, cut: ForkCut, window: Duration, terms: BirthTerms) -> ForkRoot {
-        let parent = rtdb_log::log_address::database_id(self.parent.log_ref.log);
         let point = &self.point;
         ForkRoot {
-            parent, at: point.at, frontier: point.frontier, root: point.root, cut, depth: point.depth, window, birth_time: self.birth_time, terms,
+            parent: self.parent.database, at: point.at, frontier: point.frontier, root: point.root, cut, depth: point.depth, window, birth_time: self.birth_time, terms,
             shared: None, owed: self.owed.clone(), witnessed_floor: self.witnessed_floor,
         }
     }
@@ -145,6 +138,15 @@ pub struct Forks<'a> {
 }
 
 impl WriterCore {
+    /// The family erases this database was born owing and had not resolved at `through`. Each root cut there carries them.
+    pub(super) fn unresolved_birth_erases(&self, through: Version) -> Result<Vec<AppliedClosure>> {
+        let read = self.erasure_reader.require_reading()?;
+        let debt = &self.seat.opening_debt;
+        let resolved: Vec<_> = debt.iter()
+            .map(|owed| read.erasures().first_resolution(owed.issuer.into_bytes(), owed.position).map(|at| at.0)).collect();
+        Ok(owed_step::outstanding(&resolved, through.0).into_iter().filter_map(|at| debt.get(at).cloned()).collect())
+    }
+
     pub fn forks(&mut self) -> Forks<'_> {
         Forks { database: self }
     }
@@ -192,13 +194,13 @@ impl Forks<'_> {
     /// top-page digest. Nothing holds it: a fork holds the root it reads through its edge.
     pub async fn retained_root(&mut self, at: Option<u64>) -> Result<(u64, [u8; 32])> {
         Box::pin(async move {
-            let (registered, _) = self.local_retained_root(at.map(rtdb_storage_encoding::coord::Lsn)).await?;
+            let (registered, _) = self.local_retained_root(at.map(Lsn)).await?;
             let (at, root) = registered.identity();
             Ok((at.0, root))
         }).await
     }
 
-    pub(super) async fn local_retained_root(&mut self, at: Option<rtdb_storage_encoding::coord::Lsn>) -> Result<(RegisteredRetainedRoot, RootPublish)> {
+    pub(super) async fn local_retained_root(&mut self, at: Option<Lsn>) -> Result<(RegisteredRetainedRoot, RootPublish)> {
         self.database.refresh().await?;
         let writer_epoch = self.database.authority()?;
         if at.is_none() {
@@ -211,7 +213,7 @@ impl Forks<'_> {
         }
         let state = self.database.require_prefix()?;
         let (through, root) = state.root_history.newest_covered(at.map(|lsn| lsn.0)).ok_or_else(basis_retired)?;
-        let registered = self.registered_root(RootLsn(through), root).await?;
+        let registered = self.registered_root(Lsn(through), root).await?;
         let publish = match state.newest_root().map(|entry| &entry.root_publish) {
             Some(publish) if step::is_publication_of(publish.through.0, &publish.root, through, &root) => publish.clone(),
             _ => registered.image(self.database.store.as_ref()).await?.1.root_publish,
@@ -230,7 +232,7 @@ impl Forks<'_> {
         let writer_epoch = self.database.authority()?;
         let mut flush = self.database.flush_writer();
         let at = flush.publish_current_root(writer_epoch).await?;
-        self.database.flush_writer().drop_covered_segments(writer_epoch).await?;
+        self.database.flush_writer().trim_covered(writer_epoch).await?;
         let state = self.database.require_prefix()?;
         let publish = state.newest_root().filter(|record| record.at == at)
             .map(|record| record.root_publish.clone())
@@ -240,8 +242,8 @@ impl Forks<'_> {
         Ok((registered, publish))
     }
 
-    async fn registered_root(&self, through: rtdb_storage_encoding::coord::Lsn, root: [u8; 32]) -> Result<RegisteredRetainedRoot> {
-        RegisteredRetainedRoot::require_published(self.database.store.as_ref(), self.database.options.database, Lsn(through.0), root).await
+    async fn registered_root(&self, through: Lsn, root: [u8; 32]) -> Result<RegisteredRetainedRoot> {
+        RegisteredRetainedRoot::require_published(self.database.store.as_ref(), self.database.options.database, through, root).await
     }
 
     /// Where a fork or restore at system time `time` starts: the newest root, flushed and published through the head
@@ -327,33 +329,19 @@ impl Forks<'_> {
     /// The root a fork of `child` of this awake database inherits, cut `from` (SPEC r4 §3.3 fork step 3), with its
     /// writer: the newest retained root when it reaches the cut, else the root of a flush through the head. The parent
     /// keeps writing throughout, and nothing parks it.
-    /// A writer that must roll rolls in place first ([`crate::SeatLifecycle::roll`]), since Logkeeper refuses the appends of a
-    /// segment `D_SEG` old; a fork from the head then cuts the parent exactly at the end of the segment the roll fenced.
     /// The edge goes into this database's lineage manifest first, pinning its newest root by name while it is pending;
     /// then the root is chosen and recorded on the edge, which alone pins it in collection until the edge closes
     /// A repeat keeps the edge and adds the root it reads. Where an earlier attempt had the birth admitted, it takes the root
     /// of that attempt ([`RegisteredRetainedRoot::of_unfinished_birth`]). A caller that may retry names a position: the head is
     /// another cut on another day, and the register refuses that one.
-    /// The child's basis names the checkpoint the chosen root's object carries ([`ChildBasis`]).
-    /// Refuses as [`Forks::cold_fork_point`] does, and [`crate::errors::FORK_UNCHECKED`] when the chosen root's object is
-    /// uncheckpointed.
+    /// The child's basis names the cut the chosen root's object carries ([`ChildBasis`]).
+    /// Refuses as [`Forks::cold_fork_point`] does.
     pub async fn fork_root(&mut self, child: Uuid, from: ForkFrom) -> Result<ChildBasis> {
         Box::pin(async move {
             let admitted = RegisteredRetainedRoot::of_unfinished_birth(self.database.store.as_ref(), self.database.options.database, child).await?;
-            let rolled = match self.database.seat_lifecycle().roll().await? {
-                super::seat::Roll::InPlace(end) => Some(end),
-                super::seat::Roll::NotDue | super::seat::Roll::Resumed(_) | super::seat::Roll::Fenced => None,
-                super::seat::Roll::Lost => return Err(rtdb_log::errors::no_writer()),
-            };
             self.database.refresh().await?;
             self.database.authority()?;
             let valid_time = from.valid_time();
-            let from = match (from, rolled) {
-                (ForkFrom::Head | ForkFrom::Bitemporal { system_time: None, position: None, .. }, Some(end)) if admitted.is_none() => {
-                    ForkFrom::Position(self.database.require_prefix()?.stream.version(end)?.0)
-                }
-                (from, _) => from,
-            };
             self.fork_reaching(child, from, valid_time, admitted).await
         }).await
     }
@@ -386,12 +374,11 @@ impl Forks<'_> {
         }).await
     }
 
-    /// The checkpoint this database's root object at `through` carries, the one its flush took there, and the family
-    /// erases that root still owes.
-    async fn root_checkpoint(&self, registered: &RegisteredRetainedRoot) -> Result<(Checkpoint, Vec<AppliedClosure>)> {
+    /// The cut that this database's registered root object carries, and the family erases that root still owes.
+    async fn root_cut(&self, registered: &RegisteredRetainedRoot) -> Result<(RootCut, Vec<AppliedClosure>)> {
         let (image, _) = registered.image(self.database.store.as_ref()).await?;
         let owed = image.decode()?.owed().to_vec();
-        Ok((checkpoint(image)?, owed))
+        Ok((own_cut(&image)?, owed))
     }
 
     /// The birth image that a fork child `child` of this parked database is born with, cut `from`, on a scratch database with no
@@ -399,7 +386,7 @@ impl Forks<'_> {
     /// naming the root, and only then is the root read (IDEAL §7): a parked database's root reaches every cut at or
     /// below its head, so nothing is flushed.
     /// Its creator writes the result as the child's root object with [`rtdb_fold_persisted::durable_roots::put_birth_root`] before
-    /// [`rtdb_log::DatabaseLog::create`] creates the child's head.
+    /// the child's log is born on it.
     /// The child's `window` is checked before the edge opens.
     pub async fn fork_cold(
         &mut self, child: Uuid, from: ForkFrom, window: Duration, terms: BirthTerms,
@@ -409,7 +396,7 @@ impl Forks<'_> {
         self.shared_birth(child, &basis, window, terms).await
     }
 
-    /// Inherits the lost database's newest authenticated checkpoint at its durable cut. It opens an edge to `child`, which
+    /// Inherits the lost database's installed root. It opens an edge to `child`, which
     /// the caller closes once the child has its head, and for which it armed a due item first. Where an earlier attempt had the
     /// birth admitted on another root of the same version, the successor inherits that one. A root of another version is no
     /// such root, and the register refuses the newest.
@@ -429,14 +416,15 @@ impl Forks<'_> {
             ).await?;
             if !durable.matches(&image.root) { return Err(unrooted()); }
             let ColdRoot::Root(root) = image.decode()? else { return Err(unrooted()) };
-            let durable = checkpoint(image.clone())?;
+            let parent = own_cut(&image)?;
+            if parent != RootCut::installed(durable) { return Err(unrooted()); }
             let registered = RegisteredRetainedRoot::require_published(
-                self.database.store.as_ref(), self.database.options.database, durable.through, root.root_publish.root,
+                self.database.store.as_ref(), self.database.options.database, parent.through, root.root_publish.root,
             ).await?;
             let (point, PinnedFork { owner, owed, .. }) = self.fork_over(registered, &image, child, ForkFrom::Head).await?;
             let witnessed = lost.time_window().await?;
             let basis = ChildBasis {
-                child, owner, point, parent: durable, exact: None, birth_time, witnessed_floor: Some(witnessed.lower().timestamp()), owed,
+                child, owner, point, parent, exact: None, birth_time, witnessed_floor: Some(witnessed.lower().timestamp()), owed,
             };
             basis.registered(self.database.store.as_ref(), child).await?;
             // The successor continues the lost database's history, so it keeps its window.
@@ -450,8 +438,7 @@ impl Forks<'_> {
 
     /// [`Forks::fork_cold`] up to the child's root: the edge and the point over this parked database's newest
     /// root, whose window the creator can use to choose the child's window before calling [`Forks::shared_birth`].
-    /// Refuses `rtdb/fork-unrooted` for a database with no root of its own, [`crate::errors::FORK_UNCHECKED`] when that root is a
-    /// uncheckpointed, and `rtdb/history-window` for a cut below its [`ForkHistory::restorable_range`].
+    /// Refuses `rtdb/fork-unrooted` for a database with no root of its own, and `rtdb/history-window` for a cut below its [`ForkHistory::restorable_range`].
     pub async fn cold_fork_point(&mut self, child: Uuid, from: ForkFrom) -> Result<ChildBasis> {
         Box::pin(async move {
             let (store, database) = (self.database.store.as_ref(), self.database.options.database);
@@ -460,7 +447,7 @@ impl Forks<'_> {
                 None => RegisteredRetainedRoot::newest_published(store, database).await?.ok_or_else(unrooted)?,
             };
             let (image, _) = registered.image(self.database.store.as_ref()).await?;
-            let parent = checkpoint(image.clone())?;
+            let parent = own_cut(&image)?;
             let valid_time = from.valid_time();
             let (point, PinnedFork { owner, owed, selection, .. }) = self.fork_over(registered, &image, child, from).await?;
             let birth_time = Timestamp(self.database.options.wall.now().as_micros());
@@ -475,7 +462,7 @@ impl Forks<'_> {
     async fn fork_over(
         &mut self, registered: RegisteredRetainedRoot, image: &ColdImage, child: Uuid, from: ForkFrom,
     ) -> Result<(PinnedRoot, PinnedFork)> {
-        let registered = registered.at_checkpoint(image.basis.own_checkpoint().ok_or_else(unrooted)?)?;
+        let registered = registered.at_cut(image.basis.own().ok_or_else(unrooted)?)?;
         let root = registered.bind(image)?;
         let depth = step::child_depth(root.depth)
             .ok_or_else(rtdb_fold_persisted::history::fork_depth_overflow)?;
@@ -502,8 +489,8 @@ impl Forks<'_> {
         {
             return Err(Anomaly::gone("The fork parent has been disposed"));
         }
-        let (parent, owed) = self.root_checkpoint(&registered).await?;
-        let selection = self.fork_cut(registered.at_checkpoint(&parent)?, from, ceiling).await?;
+        let (parent, owed) = self.root_cut(&registered).await?;
+        let selection = self.fork_cut(registered.at_cut(&parent)?, from, ceiling).await?;
         Ok(PinnedFork { owner, frontier: source.root_publish.frontier, parent, owed, selection })
     }
 
@@ -557,15 +544,14 @@ impl From<CutRequest> for BasisRequest {
     }
 }
 
-fn checkpoint(image: ColdImage) -> Result<Checkpoint> {
-    match image.basis {
-        RootBasis::Checkpoint(checkpoint) if checkpoint.opaque_root_digest == root_digest(&image.root) => Ok(*checkpoint),
-        RootBasis::Checkpoint(_) => Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "A root object's checkpoint names other root bytes")),
-        _ => Err(Anomaly::from_code(crate::errors::FORK_UNCHECKED,
-            "A fork requires a checkpoint for the inherited root; wake the database and fork again")),
+/// The cut that the root object `image` was made at in its own database's log.
+fn own_cut(image: &ColdImage) -> Result<RootCut> {
+    let cut = image.basis.own().ok_or_else(unrooted)?;
+    if cut.digest != image.digest() {
+        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "A root object's cut names other root bytes"));
     }
+    Ok(*cut)
 }
-
 
 /// How many forks deep a child of a database whose fold is `meta` is.
 fn child_depth(meta: &rtdb_fold_persisted::history::DbHead) -> Result<u32> {

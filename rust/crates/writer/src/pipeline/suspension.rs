@@ -258,6 +258,8 @@ pub(super) fn require_append_admitted(
 ) -> Result<()> {
     // A grant that allows any record needs no reading of this one.
     if admission.allows_commit(false) { return Ok(()); }
+    // The control plane admitted this restore over the suspension, and its record ends it.
+    if sections.section(<rtdb_history::lineage::Restored as rtdb_storage_encoding::schema::Schema>::NAME).is_some() { return Ok(()); }
     let erasure = !commits_beyond_erasure(record, sections, codec.record_facts())?
         && (LAPSES_COUNT_AS_ERASURE_EVERYWHERE || !commits_beyond_erasure_to_an_older_server(record, sections)?);
     if admission.allows_commit(erasure) { return Ok(()); }

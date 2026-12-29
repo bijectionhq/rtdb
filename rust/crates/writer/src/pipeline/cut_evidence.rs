@@ -13,7 +13,7 @@ use rtdb_history::lineage::ForkedBirth;
 use rtdb_log::{CommittedPacket, RtdbLog};
 use rtdb_reclaim_ledger::{
     collection::{CollectionRecords, LogRetirement, TrimBasis, TrimEvidence, TrimRefusal},
-    seal_archive::{AccountedHistory, Archive},
+    seal_archive::{AccountedHistory, Archive, PackRange},
 };
 use rtdb_storage_encoding::coord::{Cut, DatabaseId, Lsn, Version};
 use rtdb_unit_store::{birth_records::replaced_regions, publication::UploadTag, unit_store::{LineageStore, UnitStore}};
@@ -97,7 +97,7 @@ fn born_above(state: &rtdb_tx::replay::Committed, version: Version) -> Result<bo
 }
 
 /// The database that the birth record in `packet` was born of. `None` where the database began its own history.
-fn forked(packet: &CommittedPacket) -> Result<Option<ForkedBirth>> {
+pub(super) fn forked(packet: &CommittedPacket) -> Result<Option<ForkedBirth>> {
     let frame = packet.frame(BIRTH).ok_or_else(invalid_evidence)?;
     let birth = StoredFrame::decode(&frame.body)?.opening.header.birth().ok_or_else(invalid_evidence)?;
     Ok(birth.forked())
@@ -335,7 +335,7 @@ impl ArchiveSource {
         self.archive(log).first_unarchived(PackRange { first: BIRTH, last: through }).await
     }
 
-    async fn birth(&self, log: &dyn RtdbLog) -> Result<Option<CommittedPacket>> {
+    pub(super) async fn birth(&self, log: &dyn RtdbLog) -> Result<Option<CommittedPacket>> {
         if let Some(packet) = self.kept.holding(BIRTH) { return Ok(Some(packet)); }
         self.archive(log).birth().await
     }

@@ -1,4 +1,4 @@
-//! A whole state rebuilt for a regional replacement or writerless boundary.
+//! A whole state rebuilt for a regional replacement.
 //!
 //! These roots do not come from a flush. Each reads every row of a head at one cut and writes it into files of a new
 //! catalog, so no flush group and no absorption stands behind its claim. The claim is checked here instead, by the

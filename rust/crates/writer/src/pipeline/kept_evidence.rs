@@ -82,7 +82,8 @@ impl super::WriterCore {
         let stock = Arc::clone(&self.kept_evidence.stock);
         self.kept_evidence.measuring = Some(AbortOnDropHandle::new(rtdb_effects::task::spawn(async move {
             let measure = async {
-                let recorded = standings.read(database).await.map_err(StorageRefusal::anomaly)?.floor.map(|floor| floor.frame);
+                let recorded = standings.read(database).await.map_err(StorageRefusal::anomaly)?
+                    .and_then(|standing| standing.floor).map(|floor| floor.frame);
                 let held = stock.lock().unwrap_or_else(PoisonError::into_inner).floor;
                 let floor = Lsn(measurement_floor(held, recorded.map(|at| at.0)));
                 let bytes = Archive::new(store.as_ref(), &domain, database, log.as_ref()).bytes_below(floor).await?;
