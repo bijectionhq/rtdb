@@ -124,16 +124,23 @@ impl RightSet {
 }
 
 /// The bits of all rights that there are: ordinals 0 to 3, 6, 9 and 10.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures KNOWN_BITS == 0x64f))]
 const KNOWN_BITS: u16 = 0x64f;
 
 #[cfg_attr(verus_keep_ghost, verus_spec(ensures ALL_WITH_EXPLICIT_RIGHTS_IS_COMPLETE))]
-const ALL_WITH_EXPLICIT_RIGHTS_IS_COMPLETE: bool =
-    KNOWN_BITS == RightSet::ALL.with(Right::Erase).with(Right::Export).bits();
+const ALL_WITH_EXPLICIT_RIGHTS_IS_COMPLETE: bool = {
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(((0x4fu16 | (1u16 << 9u16)) | (1u16 << 10u16)) == 0x64fu16) by (bit_vector); }
+    KNOWN_BITS == RightSet::ALL.with(Right::Erase).with(Right::Export).bits()
+};
 
 #[cfg_attr(verus_keep_ghost, verus_spec(ensures DATABASE_ALL_IS_EXACT))]
-const DATABASE_ALL_IS_EXACT: bool = RightSet::DATABASE_ALL.bits()
-    == RightSet::only(Right::Read).with(Right::Write).with(Right::ReadFootprint).bits();
+const DATABASE_ALL_IS_EXACT: bool = {
+    #[cfg(verus_keep_ghost)]
+    proof! { assert((((1u16 << 0u16) | (1u16 << 1u16)) | (1u16 << 3u16)) == 0x0bu16) by (bit_vector); }
+    RightSet::DATABASE_ALL.bits()
+        == RightSet::only(Right::Read).with(Right::Write).with(Right::ReadFootprint).bits()
+};
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 const _: () = {

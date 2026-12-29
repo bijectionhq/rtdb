@@ -11003,7 +11003,7 @@
       }
     },
     "rust/crates/pg-codec": {
-      "source": "f3efcf6d7d7d4de0c555d0ff8936b6e7e63eb76859ff7ccc8d39ba78ad9624cb",
+      "source": "762dc42d3227272d6053c918ec64692d35cded6901231f4eb5f72f2b75bd4ff0",
       "functions": {
         "rust/crates/pg-codec/src/argument_step.rs": {
           "102": "rtdb_pg_codec::argument_step::route",
@@ -11063,7 +11063,8 @@
         },
         "rust/crates/pg-codec/src/copy_input_step.rs": {
           "38": "rtdb_pg_codec::copy_input_step::framed",
-          "49": "rtdb_pg_codec::copy_input_step::by_columns"
+          "49": "rtdb_pg_codec::copy_input_step::by_columns",
+          "58": "rtdb_pg_codec::copy_input_step::retained_range_step"
         },
         "rust/crates/pg-codec/src/errors_step.rs": {
           "50": "rtdb_pg_codec::errors::errors_step::numeric_class",
@@ -13888,7 +13889,7 @@
       }
     },
     "rust/crates/restore-plan": {
-      "source": "19b0829f6c543b4f402c84577179425683715e7c4338f0f4fc190041ea545018",
+      "source": "954d775cf256143499d0db0d34e01f5b8624f5006df38879ec5ac400bb582807",
       "functions": {
         "rust/crates/restore-plan/src/admit_step.rs": {
           "13": "rtdb_restore_plan::admit_step::seat_stands",
@@ -13898,7 +13899,7 @@
         "rust/crates/restore-plan/src/attempt_run.rs": {
           "204": "rtdb_restore_plan::attempt_run::begin",
           "219": "rtdb_restore_plan::attempt_run::decline",
-          "229": "rtdb_restore_plan::attempt_run::AttemptRun::step"
+          "232": "rtdb_restore_plan::attempt_run::AttemptRun::step"
         },
         "rust/crates/restore-plan/src/evidence_step.rs": {
           "23": "rtdb_restore_plan::evidence_step::follows_same",
@@ -13908,7 +13909,7 @@
         },
         "rust/crates/restore-plan/src/expose_run.rs": {
           "131": "rtdb_restore_plan::expose_run::begin",
-          "138": "rtdb_restore_plan::expose_run::ExposeRun::step"
+          "141": "rtdb_restore_plan::expose_run::ExposeRun::step"
         },
         "rust/crates/restore-plan/src/floor_step.rs": {
           "35": "rtdb_restore_plan::floor_step::source",
@@ -13919,7 +13920,7 @@
         },
         "rust/crates/restore-plan/src/give_up_run.rs": {
           "131": "rtdb_restore_plan::give_up_run::begin",
-          "135": "rtdb_restore_plan::give_up_run::GiveUpRun::step"
+          "138": "rtdb_restore_plan::give_up_run::GiveUpRun::step"
         },
         "rust/crates/restore-plan/src/judge_step.rs": {
           "103": "rtdb_restore_plan::judge_step::evidence",
@@ -13928,7 +13929,7 @@
         },
         "rust/crates/restore-plan/src/mark_run.rs": {
           "135": "rtdb_restore_plan::mark_run::begin",
-          "140": "rtdb_restore_plan::mark_run::MarkRun::step"
+          "143": "rtdb_restore_plan::mark_run::MarkRun::step"
         },
         "rust/crates/restore-plan/src/order_step.rs": {
           "43": "rtdb_restore_plan::order_step::at_head",
@@ -13980,15 +13981,15 @@
         },
         "rust/crates/restore-plan/src/rewind_run.rs": {
           "178": "rtdb_restore_plan::rewind_run::begin",
-          "182": "rtdb_restore_plan::rewind_run::RewindRun::step"
+          "185": "rtdb_restore_plan::rewind_run::RewindRun::step"
         },
         "rust/crates/restore-plan/src/show_run.rs": {
           "193": "rtdb_restore_plan::show_run::begin",
-          "197": "rtdb_restore_plan::show_run::ShowRun::step"
+          "200": "rtdb_restore_plan::show_run::ShowRun::step"
         },
         "rust/crates/restore-plan/src/word_run.rs": {
           "121": "rtdb_restore_plan::word_run::begin",
-          "125": "rtdb_restore_plan::word_run::WordRun::step"
+          "128": "rtdb_restore_plan::word_run::WordRun::step"
         }
       }
     },
@@ -17414,7 +17415,7 @@
       }
     },
     "rust/crates/store-fs": {
-      "source": "1bce5784c75dd51b8f119814204dfc886219252f325472fcfee30d5ff8871230",
+      "source": "9e8ca300758615e189b48dc0d50e2071f985fa63a702701a33075d4912901803",
       "functions": {
         "rust/crates/store-fs/src/bucket_step.rs": {
           "35": "rtdb_store_fs::bucket_step::component",
@@ -17454,16 +17455,16 @@
           "478": "rtdb_store_fs::settled::inventory_path_step",
           "492": "rtdb_store_fs::settled::is_plain_windows_entry",
           "498": "rtdb_store_fs::settled::is_same_identity",
-          "510": "rtdb_store_fs::settled::directory_read",
-          "522": "rtdb_store_fs::settled::regular_hint",
-          "532": "rtdb_store_fs::settled::is_dot_entry",
-          "539": "rtdb_store_fs::settled::is_sync_dir_valid",
-          "553": "rtdb_store_fs::settled::same_tag",
-          "563": "rtdb_store_fs::settled::tag_state",
-          "577": "rtdb_store_fs::settled::TagState::matching",
-          "589": "rtdb_store_fs::settled::fork_candidate",
-          "598": "rtdb_store_fs::settled::matches_expected_length",
-          "607": "rtdb_store_fs::settled::is_xattr_length_valid"
+          "511": "rtdb_store_fs::settled::directory_read",
+          "524": "rtdb_store_fs::settled::regular_hint",
+          "534": "rtdb_store_fs::settled::is_dot_entry",
+          "541": "rtdb_store_fs::settled::is_sync_dir_valid",
+          "555": "rtdb_store_fs::settled::same_tag",
+          "565": "rtdb_store_fs::settled::tag_state",
+          "579": "rtdb_store_fs::settled::TagState::matching",
+          "591": "rtdb_store_fs::settled::fork_candidate",
+          "600": "rtdb_store_fs::settled::matches_expected_length",
+          "609": "rtdb_store_fs::settled::is_xattr_length_valid"
         }
       }
     },
@@ -18097,25 +18098,25 @@
       }
     },
     "rust/crates/trust": {
-      "source": "82f2c0bf2c72a16ec1fb19fdd42a28c5da548167a5ee62b2e76b1f42de666887",
+      "source": "a69ff4d41006d28cf7cf8132d944b0d21070ef66c1183ad2d1ad267221d22fa1",
       "functions": {
         "rust/crates/trust/src/access/bits.rs": {
-          "84": "rtdb_trust::access::bits::Access::from_bits",
-          "89": "rtdb_trust::access::bits::Access::bits",
-          "92": "rtdb_trust::access::bits::Access::union",
-          "96": "rtdb_trust::access::bits::Access::contains",
-          "102": "rtdb_trust::access::bits::Access::admits",
-          "108": "rtdb_trust::access::bits::Access::admits_copy_export",
-          "116": "rtdb_trust::access::bits::Access::database_rights",
-          "140": "rtdb_trust::access::bits::Access::feed_rights",
-          "162": "rtdb_trust::access::bits::Asked::for_target",
-          "182": "rtdb_trust::access::bits::RoleRights::assigned",
-          "191": "rtdb_trust::access::bits::RoleRights::admits_lifecycle",
-          "202": "rtdb_trust::access::bits::RoleRights::holds_lifecycle",
-          "212": "rtdb_trust::access::bits::RoleRights::within_access",
-          "223": "rtdb_trust::access::bits::RoleRights::at_some_birth",
-          "234": "rtdb_trust::access::bits::RoleRights::at_birth",
-          "252": "rtdb_trust::access::bits::RoleRights::on"
+          "97": "rtdb_trust::access::bits::Access::from_bits",
+          "102": "rtdb_trust::access::bits::Access::bits",
+          "105": "rtdb_trust::access::bits::Access::union",
+          "109": "rtdb_trust::access::bits::Access::contains",
+          "115": "rtdb_trust::access::bits::Access::admits",
+          "121": "rtdb_trust::access::bits::Access::admits_copy_export",
+          "129": "rtdb_trust::access::bits::Access::database_rights",
+          "153": "rtdb_trust::access::bits::Access::feed_rights",
+          "175": "rtdb_trust::access::bits::Asked::for_target",
+          "195": "rtdb_trust::access::bits::RoleRights::assigned",
+          "204": "rtdb_trust::access::bits::RoleRights::admits_lifecycle",
+          "215": "rtdb_trust::access::bits::RoleRights::holds_lifecycle",
+          "225": "rtdb_trust::access::bits::RoleRights::within_access",
+          "236": "rtdb_trust::access::bits::RoleRights::at_some_birth",
+          "247": "rtdb_trust::access::bits::RoleRights::at_birth",
+          "265": "rtdb_trust::access::bits::RoleRights::on"
         },
         "rust/crates/trust/src/access_step.rs": {
           "154": "rtdb_trust::access_step::admits",
@@ -18168,11 +18169,12 @@
           "72": "rtdb_trust::policy::decision::follows",
           "83": "rtdb_trust::policy::decision::snapshot_valid",
           "97": "rtdb_trust::policy::decision::installs_issuer",
-          "117": "rtdb_trust::policy::decision::PolicyVersions::observed",
-          "128": "rtdb_trust::policy::decision::PolicyVersions::reach",
-          "138": "rtdb_trust::policy::decision::PolicyVersions::join",
-          "148": "rtdb_trust::policy::decision::stream_valid",
-          "167": "rtdb_trust::policy::decision::agreement"
+          "113": "rtdb_trust::policy::decision::PolicyVersions::default",
+          "123": "rtdb_trust::policy::decision::PolicyVersions::observed",
+          "134": "rtdb_trust::policy::decision::PolicyVersions::reach",
+          "144": "rtdb_trust::policy::decision::PolicyVersions::join",
+          "154": "rtdb_trust::policy::decision::stream_valid",
+          "173": "rtdb_trust::policy::decision::agreement"
         },
         "rust/crates/trust/src/principal/policy_step.rs": {
           "27": "rtdb_trust::principal::policy_step::deciding",
@@ -18202,21 +18204,22 @@
         },
         "rust/crates/trust/src/rights/set.rs": {
           "58": "rtdb_trust::rights::set::WriteUse::unknown",
-          "205": "rtdb_trust::rights::set::Right::ordinal",
-          "230": "rtdb_trust::rights::set::RightSet::of_write",
-          "247": "rtdb_trust::rights::set::RightSet::grant",
-          "274": "rtdb_trust::rights::set::RightSet::only",
-          "292": "rtdb_trust::rights::set::RightSet::with",
-          "301": "rtdb_trust::rights::set::RightSet::union",
-          "322": "rtdb_trust::rights::set::RightSet::empty",
-          "344": "rtdb_trust::rights::set::RightSet::from_bits",
-          "354": "rtdb_trust::rights::set::RightSet::intersection",
-          "369": "rtdb_trust::rights::set::RightSet::without",
-          "379": "rtdb_trust::rights::set::RightSet::bits",
-          "383": "rtdb_trust::rights::set::RightSet::is_empty",
-          "386": "rtdb_trust::rights::set::RightSet::contains",
-          "389": "rtdb_trust::rights::set::RightSet::is_subset_of",
-          "398": "rtdb_trust::rights::set::RightSet::from_distinct"
+          "113": "rtdb_trust::rights::set::RightSet::default",
+          "238": "rtdb_trust::rights::set::Right::ordinal",
+          "263": "rtdb_trust::rights::set::RightSet::of_write",
+          "280": "rtdb_trust::rights::set::RightSet::grant",
+          "307": "rtdb_trust::rights::set::RightSet::only",
+          "325": "rtdb_trust::rights::set::RightSet::with",
+          "334": "rtdb_trust::rights::set::RightSet::union",
+          "355": "rtdb_trust::rights::set::RightSet::empty",
+          "377": "rtdb_trust::rights::set::RightSet::from_bits",
+          "387": "rtdb_trust::rights::set::RightSet::intersection",
+          "402": "rtdb_trust::rights::set::RightSet::without",
+          "412": "rtdb_trust::rights::set::RightSet::bits",
+          "416": "rtdb_trust::rights::set::RightSet::is_empty",
+          "419": "rtdb_trust::rights::set::RightSet::contains",
+          "422": "rtdb_trust::rights::set::RightSet::is_subset_of",
+          "431": "rtdb_trust::rights::set::RightSet::from_distinct"
         },
         "rust/crates/trust/src/session/floor.rs": {
           "25": "rtdb_trust::session::floor::raises_floor",
@@ -18414,20 +18417,18 @@
       }
     },
     "rust/crates/typed-index": {
-      "source": "4048550ed43bc46b46d1b68b477dcc537f2334503f087e1e256e4d822cd0148e",
+      "source": "663ede0fa8385f8e485a53757357ef6834dfb627d306925a7c3e6e5ef2d6af44",
       "functions": {
         "rust/crates/typed-index/src/index_projection/projection_step.rs": {
-          "51": "rtdb_typed_index::index_projection::projection_step::needs_slices",
-          "58": "rtdb_typed_index::index_projection::projection_step::sample_suffix",
-          "65": "rtdb_typed_index::index_projection::projection_step::retain_measure",
-          "72": "rtdb_typed_index::index_projection::projection_step::sample_count",
-          "79": "rtdb_typed_index::index_projection::projection_step::float_recipe",
-          "86": "rtdb_typed_index::index_projection::projection_step::grouped_residue",
-          "93": "rtdb_typed_index::index_projection::projection_step::omit_group",
-          "100": "rtdb_typed_index::index_projection::projection_step::keep_erasure",
-          "107": "rtdb_typed_index::index_projection::projection_step::hash_backfills",
-          "114": "rtdb_typed_index::index_projection::projection_step::covered_column",
-          "122": "rtdb_typed_index::index_projection::projection_step::covered_term"
+          "47": "rtdb_typed_index::index_projection::projection_step::needs_slices",
+          "54": "rtdb_typed_index::index_projection::projection_step::sample_suffix",
+          "61": "rtdb_typed_index::index_projection::projection_step::retain_measure",
+          "68": "rtdb_typed_index::index_projection::projection_step::sample_count",
+          "75": "rtdb_typed_index::index_projection::projection_step::float_recipe",
+          "82": "rtdb_typed_index::index_projection::projection_step::grouped_residue",
+          "89": "rtdb_typed_index::index_projection::projection_step::omit_group",
+          "96": "rtdb_typed_index::index_projection::projection_step::keep_erasure",
+          "103": "rtdb_typed_index::index_projection::projection_step::hash_backfills"
         },
         "rust/crates/typed-index/src/seek/keys.rs": {
           "20": "rtdb_typed_index::seek::keys::places_key",
@@ -18441,7 +18442,7 @@
       }
     },
     "rust/crates/typed-plan": {
-      "source": "56fd90baf644395dca97e9a1d6687ef17317024285d3d8c446ca5f02f079e9c5",
+      "source": "ef8fde99771f62c61cfd194dab28c6d9e328901808cd2627b7cfd3108ca69ec6",
       "functions": {
         "rust/crates/typed-plan/src/algebra/algebra_step.rs": {
           "67": "rtdb_typed_plan::algebra::algebra_step::clock_bound",
@@ -18500,6 +18501,16 @@
           "102": "rtdb_typed_plan::planning::scope_admitted::SelectionBasis::shown",
           "116": "rtdb_typed_plan::planning::scope_admitted::RejectionReason::is_data_dependent",
           "145": "rtdb_typed_plan::planning::scope_admitted::RejectionReason::is_shown"
+        },
+        "rust/crates/typed-plan/src/section_access.rs": {
+          "188": "rtdb_typed_plan::section_access::scan_ordered_verdict",
+          "222": "rtdb_typed_plan::section_access::vector_rank_verdict",
+          "345": "rtdb_typed_plan::section_access::passed_index",
+          "396": "rtdb_typed_plan::section_access::scan_choice",
+          "451": "rtdb_typed_plan::section_access::vector_choice",
+          "504": "rtdb_typed_plan::section_access::rank_choice",
+          "533": "rtdb_typed_plan::section_access::page_access",
+          "558": "rtdb_typed_plan::section_access::order_refusal"
         }
       }
     },
@@ -19512,7 +19523,7 @@
       }
     },
     "rust/crates/xtql": {
-      "source": "ecae439897b9cd19107c92db86b1f0abe4a95f4bee78f2aef798c081d0b03bf0",
+      "source": "2d2352d086275be42f419c26d91a59fe6826abd4204804eb8ada37149b4214a9",
       "functions": {
         "rust/crates/xtql/src/ast_step.rs": {
           "64": "rtdb_xtql::ast::ast_step::slot",
