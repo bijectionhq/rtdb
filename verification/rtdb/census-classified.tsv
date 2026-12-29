@@ -8560,6 +8560,7 @@ rust/crates/columnar/src/funded.rs	is_empty	shell	thin funded Arrow allocation/c
 rust/crates/columnar/src/funded.rs	list_values	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
 rust/crates/columnar/src/funded.rs	num_rows	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
 rust/crates/columnar/src/funded.rs	partition_relayout_buffers	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
+rust/crates/columnar/src/funded.rs	prefix_mut	shell	constructs an exclusive byte slice with the exact prefix length checked by funded_step::aligned_prefix_len against the borrowed block count
 rust/crates/columnar/src/funded.rs	project	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
 rust/crates/columnar/src/funded.rs	reservation	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
 rust/crates/columnar/src/funded.rs	retain_backing	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks

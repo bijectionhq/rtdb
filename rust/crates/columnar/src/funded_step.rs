@@ -28,6 +28,20 @@ pub fn aligned_block_bytes_valid(byte_len: usize, allocated_bytes: usize) -> boo
     byte_len <= allocated_bytes
 }
 
+/// Returns the exact requested prefix only when the borrowed blocks cover it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (64 * block_count <= usize::MAX && len <= 64 * block_count),
+    out matches Some(bytes) ==> bytes == len && bytes <= 64 * block_count,
+))]
+pub fn aligned_prefix_len(block_count: usize, len: usize) -> Option<usize> {
+    let Some(initialized) = block_count.checked_mul(64) else { return None };
+    if aligned_block_bytes_valid(len, initialized) {
+        Some(len)
+    } else {
+        None
+    }
+}
+
 /// Whether an Arrow buffer carries non-zero heap backing capacity.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (capacity != 0usize),

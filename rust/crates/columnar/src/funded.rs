@@ -28,14 +28,15 @@ use crate::{charge_step, funded_step, raw_cell::Raw};
 pub struct AlignedBlock64(pub [u8; 64]);
 
 impl AlignedBlock64 {
+    #[allow(clippy::expect_used, reason = "Callers must borrow enough initialized blocks for the requested prefix.")]
     #[allow(unsafe_code)]
     pub(crate) fn prefix_mut(blocks: &mut [Self], len: usize) -> &mut [u8] {
         const _: () = assert!(size_of::<AlignedBlock64>() == 64);
-        let initialized = std::mem::size_of_val(blocks);
+        let bytes = funded_step::aligned_prefix_len(blocks.len(), len)
+            .expect("prefix length exceeds initialized aligned block bytes");
         // SAFETY: Each repr(C) block consists of 64 initialized bytes without padding.
-        // The exclusive slice covers one allocation and every byte pattern is valid.
-        let bytes = unsafe { std::slice::from_raw_parts_mut(blocks.as_mut_ptr().cast::<u8>(), initialized) };
-        bytes.split_at_mut(len).0
+        // The checked prefix fits the exclusive slice in one allocation and every byte pattern is valid.
+        unsafe { std::slice::from_raw_parts_mut(blocks.as_mut_ptr().cast::<u8>(), bytes) }
     }
 }
 
@@ -1043,6 +1044,15 @@ pub(crate) fn builder_overflow() -> Anomaly {
 #[cfg(test)]
 mod aligned_block_tests {
     use super::AlignedBlock64;
+
+    #[test]
+    fn a_prefix_can_consume_the_entire_borrow() {
+        assert!(AlignedBlock64::prefix_mut(&mut [], 0).is_empty());
+        let mut blocks = [AlignedBlock64([0; 64]); 2];
+        AlignedBlock64::prefix_mut(&mut blocks[..1], 64).fill(7);
+        assert_eq!(blocks[0].0, [7; 64]);
+        assert_eq!(blocks[1].0, [0; 64]);
+    }
 
     #[test]
     fn a_partial_final_block_exposes_only_the_requested_bytes() {

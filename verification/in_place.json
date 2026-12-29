@@ -31937,6 +31937,7 @@
         "rtdb_columnar::float_vectors::float_vectors_step::required_tag": "rust/crates/columnar/src/float_vectors/float_vectors_step.rs",
         "rtdb_columnar::float_vectors::float_vectors_step::valid_row": "rust/crates/columnar/src/float_vectors/float_vectors_step.rs",
         "rtdb_columnar::funded_step::aligned_block_bytes_valid": "rust/crates/columnar/src/funded_step.rs",
+        "rtdb_columnar::funded_step::aligned_prefix_len": "rust/crates/columnar/src/funded_step.rs",
         "rtdb_columnar::funded_step::allocation_is_empty": "rust/crates/columnar/src/funded_step.rs",
         "rtdb_columnar::funded_step::buffer_has_backing": "rust/crates/columnar/src/funded_step.rs",
         "rtdb_columnar::funded_step::insert_column_valid": "rust/crates/columnar/src/funded_step.rs",
@@ -35207,6 +35208,20 @@
           "find": "    byte_len <= allocated_bytes\n}",
           "replace": "    byte_len < allocated_bytes\n}",
           "defect": "Rejects byte_len equal to allocated_bytes."
+        },
+        "w9_funded_prefix_strict": {
+          "function": "rtdb_columnar::funded_step::aligned_prefix_len",
+          "file": "rust/crates/columnar/src/funded_step.rs",
+          "find": "if aligned_block_bytes_valid(len, initialized) {",
+          "replace": "if len < initialized {",
+          "defect": "Rejects a prefix that fills the borrowed blocks exactly."
+        },
+        "w9_funded_prefix_full": {
+          "function": "rtdb_columnar::funded_step::aligned_prefix_len",
+          "file": "rust/crates/columnar/src/funded_step.rs",
+          "find": "        Some(len)\n    } else {",
+          "replace": "        Some(initialized)\n    } else {",
+          "defect": "Exposes the unused tail of a partially requested block."
         },
         "w9_funded_alloc_empty_and": {
           "function": "rtdb_columnar::funded_step::allocation_is_empty",
