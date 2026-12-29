@@ -132340,6 +132340,69 @@
         "rtdb_reclaim::unneeded::Unneeded::object": "rust/crates/reclaim/src/unneeded.rs"
       },
       "controls": {
+        "reclaim_founder_reports_last": {
+          "function": "rtdb_reclaim::family_end::CondemnedFamily::founder",
+          "file": "rust/crates/reclaim/src/family_end.rs",
+          "find": "pub fn founder(&self) -> DatabaseId { self.founder }",
+          "replace": "pub fn founder(&self) -> DatabaseId { self.last }",
+          "defect": "Identify the last database as the family founder."
+        },
+        "reclaim_last_reports_founder": {
+          "function": "rtdb_reclaim::family_end::CondemnedFamily::last",
+          "file": "rust/crates/reclaim/src/family_end.rs",
+          "find": "pub fn last(&self) -> DatabaseId { self.last }",
+          "replace": "pub fn last(&self) -> DatabaseId { self.founder }",
+          "defect": "Report the founder as the last database of a multi-database family."
+        },
+        "reclaim_loss_drops_successor": {
+          "function": "rtdb_reclaim::kernel_step::lost_step",
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "fn lost_step<S>(successor: Option<S>) -> Option<S> {\n    successor",
+          "replace": "fn lost_step<S>(successor: Option<S>) -> Option<S> {\n    None",
+          "defect": "Discard the successor named by a declared loss."
+        },
+        "reclaim_omits_failover_predecessor": {
+          "function": "rtdb_reclaim::kernel_step::published_roots",
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "None => newest.checked_sub(1),",
+          "replace": "None => None,",
+          "defect": "Omit the preceding slot when the first published root is above index zero."
+        },
+        "reclaim_accepts_claimed_anchor": {
+          "function": "rtdb_reclaim::kernel_step::restore_anchor",
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "i < roots.oldest && !inspect(i).claimed",
+          "replace": "i < roots.oldest && inspect(i).claimed",
+          "defect": "Select a claimed unpublished root before the oldest publication as a restore anchor."
+        },
+        "reclaim_supersedes_without_basis": {
+          "function": "rtdb_reclaim::kernel_step::rank_roots",
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "if mark.basis { Some(through) } else { None }",
+          "replace": "if !mark.basis { Some(through) } else { None }",
+          "defect": "Allow only a newest root lacking a replacement basis to supersede earlier roots."
+        },
+        "reclaim_lists_before_visit": {
+          "function": "rtdb_reclaim::reading_order::onward",
+          "file": "rust/crates/reclaim/src/reading_order.rs",
+          "find": "return Again::Visit(due);",
+          "replace": "return Again::List(due);",
+          "defect": "Request listings while databases still await their first reading."
+        },
+        "reclaim_matches_key_length_only": {
+          "function": "rtdb_reclaim::unneeded::Unneeded::names",
+          "file": "rust/crates/reclaim/src/unneeded.rs",
+          "find": "let same = self.object.as_str().as_bytes() == object.as_str().as_bytes();",
+          "replace": "let same = self.object.as_str().as_bytes().len() == object.as_str().as_bytes().len();",
+          "defect": "Apply evidence to a different object with an equally long key."
+        },
+        "reclaim_accepts_stale_readings": {
+          "function": "rtdb_reclaim::unneeded::Unneeded::follows",
+          "file": "rust/crates/reclaim/src/unneeded.rs",
+          "find": "{ self.since.follows(observed) }",
+          "replace": "{ !self.since.follows(observed) }",
+          "defect": "Accept evidence whose earliest reading began at or before the observation."
+        },
         "reclaim_queue_retains_selected": {
           "function": "rtdb_reclaim::reach_walk::lemma_queued_survives",
           "file": "rust/crates/reclaim/src/reach_walk.rs",
