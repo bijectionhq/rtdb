@@ -30,6 +30,7 @@ verus! {
 pub open spec fn null(value: Value) -> bool { value is Null }
 
 /// Place selection depends on the presence of a KeyIn node, regardless of the truth of any row test.
+#[verifier::opaque]
 pub open spec fn selects_places(filter: Filter) -> bool
     decreases filter, 0nat,
 {
@@ -41,6 +42,7 @@ pub open spec fn selects_places(filter: Filter) -> bool
     }
 }
 
+#[verifier::opaque]
 pub open spec fn keyed_prefix(terms: Vec<Filter>, n: nat) -> bool
     decreases terms, n,
 {
@@ -52,6 +54,7 @@ proof fn keyed_term_is_present(terms: Vec<Filter>, i: int, n: nat)
     ensures keyed_prefix(terms, n),
     decreases n,
 {
+    reveal(keyed_prefix);
     if i < n - 1 { keyed_term_is_present(terms, i, (n - 1) as nat); }
 }
 
@@ -148,6 +151,7 @@ pub open spec fn truth(filter: Filter, row: spec_fn(Column) -> Value) -> Option<
 }
 
 /// The conjunction of the first `n` terms.
+#[verifier::opaque]
 pub open spec fn all_of(terms: Vec<Filter>, row: spec_fn(Column) -> Value, n: nat) -> Option<bool>
     decreases terms, n,
 {
@@ -159,6 +163,7 @@ pub open spec fn all_of(terms: Vec<Filter>, row: spec_fn(Column) -> Value, n: na
 }
 
 /// The disjunction of the first `n` terms.
+#[verifier::opaque]
 pub open spec fn any_of(terms: Vec<Filter>, row: spec_fn(Column) -> Value, n: nat) -> Option<bool>
     decreases terms, n,
 {
@@ -206,6 +211,8 @@ pub proof fn connectives(terms: Vec<Filter>, row: spec_fn(Column) -> Value, n: n
         (any_of(terms, row, n) == Some(false)) == each_is(terms@, row, n, false),
     decreases n,
 {
+    reveal(all_of);
+    reveal(any_of);
     if n > 0 {
         connectives(terms, row, (n - 1) as nat);
         one_more(terms@, row, n, true);
@@ -343,6 +350,8 @@ impl Filter {
         decreases *self, 0nat,
     ))]
     pub fn contains_key_in(&self) -> bool {
+        #[cfg(all(verus_keep_ghost, typed_area))]
+        proof! { reveal(selects_places); }
         match self {
             Self::KeyIn { .. } => true,
             Self::And(terms) | Self::Or(terms) => any_key_in(terms),
@@ -360,6 +369,8 @@ impl Filter {
 ))]
 fn any_key_in(terms: &Vec<Filter>) -> bool {
     let mut at = 0usize;
+    #[cfg(all(verus_keep_ghost, typed_area))]
+    proof! { assert(!keyed_prefix(*terms, 0)) by { reveal(keyed_prefix); } }
     #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(
         invariant
             at <= terms@.len(),
@@ -372,6 +383,8 @@ fn any_key_in(terms: &Vec<Filter>) -> bool {
             proof! { keyed_term_is_present(*terms, at as int, terms@.len()); }
             return true;
         }
+        #[cfg(all(verus_keep_ghost, typed_area))]
+        proof! { assert(!keyed_prefix(*terms, at as nat + 1)) by { reveal(keyed_prefix); } }
         at += 1;
     }
     false

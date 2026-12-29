@@ -14,7 +14,7 @@ use rtdb_schema::model::Value;
 
 #[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_read::{
-    filter::{leaf, meaning::{all_of, connectives, each_is, one_more, truth}},
+    filter::{leaf, meaning::{connectives, each_is, one_more, truth}},
     read::point_ids::ids_compare,
 };
 #[cfg(all(verus_keep_ghost, typed_area))]
@@ -133,7 +133,8 @@ pub(super) fn through(filter: Option<Filter>, id: Vec<u8>, descending: bool) -> 
                 assert forall|row: spec_fn(Column) -> Value|
                     (#[trigger] truth(Filter::And(one), row) == Some(true)) == (truth(first, row) == Some(true)) by {
                     a_term_joins(none, one, first, row);
-                    assert(all_of(none, row, 0) == Some(true));
+                    connectives(none, row, 0);
+                    assert(each_is(none@, row, 0, true));
                 }
             }
             one
