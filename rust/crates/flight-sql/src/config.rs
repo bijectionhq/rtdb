@@ -19,18 +19,15 @@ pub const VALID_TO_HEADER: &str = "x-rtdb-valid-to";
 /// Every header with the prefix `x-rtdb-` that a Flight SQL call may carry: those above, and those by which a client or a gateway
 /// names the database, traffic lane or delegated origin.
 const KNOWN_HEADERS: [&str; 8] = [
-    rtdb_domain::traffic_lane::HEADER,
+    rtdb_wire::grpc::TRAFFIC_LANE_HEADER,
     FORWARDED_PEER_HEADER, CUT_HEADER, VALID_AT_HEADER, VALID_FROM_HEADER, VALID_TO_HEADER,
     rtdb_wire::grpc::DATABASE_HEADER, rtdb_grpc::origin::DELEGATION_HEADER,
 ];
 
 /// Refuses a header that would have no effect, by its name.
 pub(crate) fn refuse_unknown_headers(metadata: &tonic::metadata::MetadataMap) -> Result<()> {
-    let headers: &http::HeaderMap = metadata.as_ref();
-    match headers.keys().map(|name| name.as_str()).find(|name| name.starts_with("x-rtdb-") && !KNOWN_HEADERS.contains(name)) {
-        Some(name) => Err(Anomaly::from_code(crate::errors::UNKNOWN_HEADER, format!("Flight SQL has no header {name}"))),
-        None => Ok(()),
-    }
+    rtdb_wire::grpc::refuse_unknown_rtdb_headers(metadata, &KNOWN_HEADERS)
+        .map_err(|name| Anomaly::from_code(crate::errors::UNKNOWN_HEADER, format!("Flight SQL has no header {name}")))
 }
 
 /// Reads an optional single-valued ASCII metadata header, refusing duplicate or non-ASCII values.
@@ -346,7 +343,7 @@ mod tests {
 #[test]
 fn background_is_a_known_flight_header() {
     let mut headers = tonic::metadata::MetadataMap::new();
-    headers.insert(rtdb_domain::traffic_lane::HEADER, "background".parse().unwrap());
+    headers.insert(rtdb_wire::grpc::TRAFFIC_LANE_HEADER, "background".parse().unwrap());
     refuse_unknown_headers(&headers).unwrap();
     assert_eq!(rtdb_grpc::traffic_lane::parse(&headers), Ok(rtdb_budget::traffic_lane::TrafficLane::Background));
 }

@@ -8,6 +8,8 @@ mod birth_step;
 mod keyed_step;
 #[path = "../../../rust/crates/cell-registers/src/timing_step.rs"]
 mod timing_step;
+#[path = "../../../rust/crates/wire/src/grpc/header_step.rs"]
+mod header_step;
 #[path = "../../../rust/crates/native-api/src/grpc/session_service_step.rs"]
 mod session_service_step;
 #[path = "../../../rust/crates/restore-plan/src/admit_step.rs"]

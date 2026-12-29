@@ -20,7 +20,7 @@ const NANOS_PER_DAY: i128 = crate::calendar::NANOS_PER_DAY as i128;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextDialect {
     Iso8601,
-    Postgres,
+    SpaceSeparated,
 }
 
 /// Converts a tick count in `unit` into whole nanoseconds.
@@ -792,7 +792,7 @@ mod tests {
             "1970-01-01T00:00:01.234Z[UTC]"
         );
         assert_eq!(
-            timestamp_with_dialect(1_234_000, TimeUnit::Microsecond, Some("UTC"), TextDialect::Postgres).unwrap(),
+            timestamp_with_dialect(1_234_000, TimeUnit::Microsecond, Some("UTC"), TextDialect::SpaceSeparated).unwrap(),
             "1970-01-01 00:00:01.234+00:00"
         );
         assert_eq!(time(1_000).unwrap(), "00:00:00.000001");

@@ -62,7 +62,7 @@ pub(crate) const MAX_WAIT: Duration = Duration::from_secs(30);
 /// Every `x-rtdb-*` header that a native `rtdb.v1` statement RPC may carry: traffic lane,
 /// delegated gateway origin, capability requirements, and the client's database routing target.
 const KNOWN_HEADERS: [&str; 4] = [
-    rtdb_domain::traffic_lane::HEADER,
+    rtdb_wire::grpc::TRAFFIC_LANE_HEADER,
     DELEGATION_HEADER,
     rtdb_wire::requirement::REQUIRE_HEADER,
     rtdb_wire::grpc::database::DATABASE_TARGET_HEADER,
@@ -70,16 +70,8 @@ const KNOWN_HEADERS: [&str; 4] = [
 
 /// Refuses any `x-rtdb-*` header that has no effect on a native `rtdb.v1` statement RPC.
 pub(crate) fn refuse_unknown_headers(metadata: &MetadataMap) -> Result<(), Status> {
-    for key in metadata.keys() {
-        let name = match key {
-            tonic::metadata::KeyRef::Ascii(key) => key.as_str(),
-            tonic::metadata::KeyRef::Binary(key) => key.as_str(),
-        };
-        if session_service_step::refuses_header(name.starts_with("x-rtdb-"), KNOWN_HEADERS.contains(&name)) {
-            return Err(status::incorrect(&format!("rtdb.v1 has no header {name}")));
-        }
-    }
-    Ok(())
+    rtdb_wire::grpc::refuse_unknown_rtdb_headers(metadata, &KNOWN_HEADERS)
+        .map_err(|name| status::incorrect(&format!("rtdb.v1 has no header {name}")))
 }
 
 /// How many prepared statements the service keeps.
@@ -487,7 +479,7 @@ mod tests {
     fn native_headers_admit_only_known_rtdb_metadata() {
         let mut allowed = MetadataMap::new();
         allowed.insert("authorization", "Basic cnRkYjo=".parse().unwrap());
-        allowed.insert(rtdb_domain::traffic_lane::HEADER, "bulk".parse().unwrap());
+        allowed.insert(rtdb_wire::grpc::TRAFFIC_LANE_HEADER, "bulk".parse().unwrap());
         allowed.insert(DELEGATION_HEADER, "forward".parse().unwrap());
         allowed.insert(rtdb_wire::requirement::REQUIRE_HEADER, "typed.scope-keys".parse().unwrap());
         allowed.insert_bin(

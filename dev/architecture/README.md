@@ -135,7 +135,8 @@ Its `id` module owns `TableIids` and `RowIids`, and delegates keyed derivation t
 `rtdb-codec-derive` is the derive of `rtdb_value::codec::CanonicalCodec`. A new stored record of fixed fields, lists and variants derives it, and its owner checks after the read what else it demands.
 `rtdb-domain` owns cluster, deployment cell, tenancy and authorization identities, including the account states shared by cell administration and certificate admission, and the erasure assurances that the key service states and a purge receipt repeats.
 Its `birth_terms` module owns what a birth signs: the statement of its creator, and the audience under its salt.
-Its [birth](../../rust/crates/domain/src/birth.rs) and [retry identity](../../rust/crates/domain/src/retry_identity.rs) modules define the effective feed key, lifecycle windows and fixed-width administrative key codec, `end_order` names the order that ended a database, `pause` the pause between two attempts, and `traffic_lane` the header that a request names its lane in.
+Its [birth](../../rust/crates/domain/src/birth.rs) and [retry identity](../../rust/crates/domain/src/retry_identity.rs) modules define the effective feed key, lifecycle windows and fixed-width administrative key codec, `end_order` names the order that ended a database, `pause` the pause between two attempts, and `traffic_lane` the setting and allowed lane names.
+`rtdb-wire::grpc` owns the traffic lane header and checks reserved metadata names against each service’s allowlist.
 The cell owns the clock evidence, receipt cutoff and reservation decision.
 Its `scope` module owns the scopes that a caller may read and write and the labels that they admit. The labels of stored cells need its feature `arrow`.
 Its `table_versions` module owns the versions that a database checks, and `cut_selection` the rule by which a version or a cut is admitted.

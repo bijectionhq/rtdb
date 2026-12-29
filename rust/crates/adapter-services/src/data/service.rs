@@ -52,7 +52,7 @@ use prost::Message;
 use rtdb_adapter_api::{RtdbClient, rpc, v1};
 use rtdb_wire::rtdb_paths;
 use rtdb_auth::Right;
-use rtdb_domain::traffic_lane::HEADER as TRAFFIC_LANE_HEADER;
+use rtdb_wire::grpc::TRAFFIC_LANE_HEADER;
 use rtdb_budget::{
     memory::MemoryReservation,
     traffic_lane::{LaneConcurrencyGate, LaneConcurrencyLimits, LanePermit, TrafficLane},

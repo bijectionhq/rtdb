@@ -1,4 +1,4 @@
-//! The typed RTDB error carried in gRPC status metadata.
+//! Shared gRPC request metadata and the typed RTDB error carried in status metadata.
 
 use rtdb_value::error::public;
 use prost::Message;
@@ -9,12 +9,32 @@ use crate::{error::v1::Error, error_codec, status::PlainCode};
 
 pub mod database;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod header_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod timeout_step;
 
+/// The scheduling lane requested for one RPC.
+pub const TRAFFIC_LANE_HEADER: &str = "x-rtdb-traffic-lane";
 /// Database name requested by a Flight SQL session.
 pub const DATABASE_HEADER: &str = "x-rtdb-database";
 /// Wire header carrying a gRPC call deadline (`<digits><unit>`).
 pub const TIMEOUT_HEADER: &str = "grpc-timeout";
+
+/// Returns the first unknown RTDB name so the service can report its own typed refusal.
+pub fn refuse_unknown_rtdb_headers<'a>(
+    metadata: &'a tonic::metadata::MetadataMap, known: &[&str],
+) -> Result<(), &'a str> {
+    for key in metadata.keys() {
+        let name = match key {
+            tonic::metadata::KeyRef::Ascii(key) => key.as_str(),
+            tonic::metadata::KeyRef::Binary(key) => key.as_str(),
+        };
+        if header_step::refuses_header(name.starts_with("x-rtdb-"), known.contains(&name)) {
+            return Err(name);
+        }
+    }
+    Ok(())
+}
 
 /// Formats `timeout` as a gRPC HTTP/2 `grpc-timeout` value (up to 8 decimal digits plus unit).
 pub fn encode_timeout(timeout: std::time::Duration) -> String {
@@ -89,6 +109,20 @@ mod tests {
     use super::*;
     use rtdb_value::error::{BusyKind, Code as ErrorCode, ConflictKind, InterruptedKind};
     use crate::error::v1::OutcomeEffect as WireEffect;
+
+    #[test]
+    fn reserved_headers_are_checked_by_name_for_both_encodings() {
+        assert_eq!(TRAFFIC_LANE_HEADER, "x-rtdb-traffic-lane");
+        let mut metadata = tonic::metadata::MetadataMap::new();
+        metadata.insert("authorization", "token".parse().unwrap());
+        metadata.insert_bin("trace-bin", MetadataValue::from_bytes(b"trace"));
+        metadata.insert(TRAFFIC_LANE_HEADER, "bulk".parse().unwrap());
+        assert_eq!(refuse_unknown_rtdb_headers(&metadata, &[]), Err(TRAFFIC_LANE_HEADER));
+        assert_eq!(refuse_unknown_rtdb_headers(&metadata, &[TRAFFIC_LANE_HEADER]), Ok(()));
+        metadata.insert_bin("x-rtdb-test-bin", MetadataValue::from_bytes(b"value"));
+        assert_eq!(refuse_unknown_rtdb_headers(&metadata, &[TRAFFIC_LANE_HEADER]), Err("x-rtdb-test-bin"));
+        assert_eq!(refuse_unknown_rtdb_headers(&metadata, &[TRAFFIC_LANE_HEADER, "x-rtdb-test-bin"]), Ok(()));
+    }
 
     #[test]
     fn shared_status_codes_agree_with_tonic() {

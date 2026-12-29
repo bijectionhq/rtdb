@@ -32,12 +32,6 @@ pub(super) fn request_charge(bytes: usize) -> usize {
     if bytes <= (usize::MAX - 512) / 32 { bytes * 32 + 512 } else { usize::MAX }
 }
 
-/// Whether a header is refused. A name of RTDB that no statement RPC knows has no effect, and the caller is told.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (names_rtdb && !known)))]
-pub(super) fn refuses_header(names_rtdb: bool, known: bool) -> bool {
-    names_rtdb && !known
-}
-
 /// The right that a transaction needs: to erase where it does nothing else, and to read where it does nothing.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

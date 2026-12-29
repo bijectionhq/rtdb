@@ -1,6 +1,7 @@
 {
   "summary": "Pure decisions for WKB layouts, births, keyed searches, witnessed times, native calls and restores.",
   "caller_sources": [
+    "rust/crates/wire/src/grpc.rs",
     "rust/crates/cell/src/control.rs",
     "rust/crates/geometry/src/wkb.rs",
     "rust/crates/cell/src/lifecycle/seats/birth.rs",
@@ -71,7 +72,7 @@
     "proof::keyed_step::was_present": "rust/crates/storage-encoding/src/keyed_step.rs",
     "proof::timing_step::covers_rate": "rust/crates/cell-registers/src/timing_step.rs",
     "proof::timing_step::widened": "rust/crates/cell-registers/src/timing_step.rs",
-    "proof::session_service_step::refuses_header": "rust/crates/native-api/src/grpc/session_service_step.rs"
+    "proof::header_step::refuses_header": "rust/crates/wire/src/grpc/header_step.rs"
   },
   "controls": {
     "cell_birth_forgets_bound": {
@@ -894,14 +895,14 @@
       "defect": "Rejects a recognized RTDB header and lets an unknown one pass.",
       "mutate": [
         {
-          "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
+          "file": "rust/crates/wire/src/grpc/header_step.rs",
           "find": "    names_rtdb && !known",
           "replace": "    names_rtdb && known"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
+          "file": "rust/crates/wire/src/grpc/header_step.rs",
           "function": "refuses_header",
           "category": "postcondition not satisfied"
         }

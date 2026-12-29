@@ -12576,7 +12576,7 @@ rust/crates/flight-sql/src/config.rs	default	shell	thin Flight SQL protocol/tick
 rust/crates/flight-sql/src/config.rs	effective_parallel_slices	shell	Forwards the configured slice count and endpoint count to flight_step::effective_parallel_slices.
 rust/crates/flight-sql/src/config.rs	fmt	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
 rust/crates/flight-sql/src/config.rs	is_stateless_analytical	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
-rust/crates/flight-sql/src/config.rs	refuse_unknown_headers	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
+rust/crates/flight-sql/src/config.rs	refuse_unknown_headers	shell	Maps the wire header refusal to the Flight SQL unknown header code.
 rust/crates/flight-sql/src/config.rs	single_ascii_header	shell	reads at most two values of the header; `header_values` of flight_step decides, and only a single ASCII value is given
 rust/crates/flight-sql/src/config.rs	validate	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
 rust/crates/flight-sql/src/drain_gate.rs	admit	shell	entered decides and counts
@@ -22423,7 +22423,7 @@ rust/crates/native-api/src/grpc/session_service.rs	prepare	shell	session_service
 rust/crates/native-api/src/grpc/session_service.rs	prepare_read	shell	session_service_step::is_query decides
 rust/crates/native-api/src/grpc/session_service.rs	query	shell	Builds the admitted call and forwards the request to v1_query.
 rust/crates/native-api/src/grpc/session_service.rs	query_ipc	shell	puts the encapsulated frame into one message
-rust/crates/native-api/src/grpc/session_service.rs	refuse_unknown_headers	shell	session_service_step::refuses_header decides; reads the name of each header and words the refusal
+rust/crates/native-api/src/grpc/session_service.rs	refuse_unknown_headers	shell	Maps the wire header refusal to the native invalid request status.
 rust/crates/native-api/src/grpc/session_service.rs	retain_request_bytes	shell	passes the bytes and the reservation to retain
 rust/crates/native-api/src/grpc/session_service.rs	run	shell	runs the work until the call is cancelled
 rust/crates/native-api/src/grpc/session_service.rs	transact	shell	Runs v1_transact under cancellation and reports an interrupted write through WriteEnd::behind.

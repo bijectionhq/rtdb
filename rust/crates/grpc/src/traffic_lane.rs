@@ -1,7 +1,7 @@
 //! A request can name one traffic lane. Absence alone selects the default.
 
 use rtdb_budget::traffic_lane::TrafficLane;
-use rtdb_domain::traffic_lane::HEADER as TRAFFIC_LANE_HEADER;
+use rtdb_wire::grpc::TRAFFIC_LANE_HEADER;
 use tonic::metadata::MetadataMap;
 
 use crate::traffic_lane_step as step;

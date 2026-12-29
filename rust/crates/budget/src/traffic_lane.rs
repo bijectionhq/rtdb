@@ -97,7 +97,6 @@ mod tests {
 
     #[test]
     fn traffic_lane_parsing_is_case_insensitive_and_rejects_unknown_or_padded_labels() {
-        assert_eq!(rtdb_domain::traffic_lane::HEADER, "x-rtdb-traffic-lane");
         assert_eq!(TrafficLane::parse("interactive"), Some(TrafficLane::Interactive));
         assert_eq!(TrafficLane::parse("INTERACTIVE"), Some(TrafficLane::Interactive));
         assert_eq!(TrafficLane::parse("bulk"), Some(TrafficLane::Bulk));

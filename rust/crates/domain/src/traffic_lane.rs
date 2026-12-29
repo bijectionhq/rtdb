@@ -1,5 +1,4 @@
-//! Canonical request metadata. Scheduling policy belongs to the admitting service.
-pub const HEADER: &str = "x-rtdb-traffic-lane";
+//! The traffic lane setting and its accepted values.
 pub const SETTING: &str = "rtdb.traffic_lane";
 pub const INTERACTIVE: &str = "interactive";
 pub const BULK: &str = "bulk";

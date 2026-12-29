@@ -222,7 +222,7 @@ fn write_timestamp(format: Format, value: i64, unit: TimeUnit, timezone: Option<
             .ok_or_else(|| temporal_overflow("Timestamp is outside the PostgreSQL binary range"))?;
         write_bytes(output, &value.to_be_bytes())
     } else {
-        let format = if environment.parameter("datestyle") == Some("iso8601") { TextDialect::Iso8601 } else { TextDialect::Postgres };
+        let format = if environment.parameter("datestyle") == Some("iso8601") { TextDialect::Iso8601 } else { TextDialect::SpaceSeparated };
         write_bytes(output, timestamp_text(value, unit, timezone.filter(|_| zoned), format)?.as_bytes())
     }
 }
@@ -268,7 +268,7 @@ fn write_range(period: Period, output: &mut impl Write) -> Result<()> {
         if value == absent {
             Ok(String::new())
         } else {
-            timestamp_text(value, TimeUnit::Microsecond, Some("UTC"), TextDialect::Postgres)
+            timestamp_text(value, TimeUnit::Microsecond, Some("UTC"), TextDialect::SpaceSeparated)
         }
     };
     let lower = bound(period.lower(), i64::MIN)?;

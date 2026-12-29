@@ -13846,3 +13846,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] In `verification/rtdb`, run `lake build RTDB.Contract.Production`.
   - [ ] In the same directory, run `python3 audit_axioms.py --selftest` and `python3 audit_axioms.py --module RTDB.Contract.Production`.
   - [ ] Confirm that the downstream adapter proofs elaborate after switching to the public bridge.
+
+- [ ] Pass 28B, traffic lane metadata, reserved headers and temporal rendering (unverified)
+  - [ ] Exercise the wire header test, Flight SQL and native allowlists, lane parsing and relay forwarding, and the space-separated and ISO timestamp rendering tests.
+  - [ ] Check the transaction specification and replay w16_c04_steps and the wire in-place header control.
