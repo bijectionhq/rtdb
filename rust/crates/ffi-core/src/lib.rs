@@ -453,6 +453,8 @@ unsafe extern "C" fn write_rows<L: Library>(
 
 #[allow(unsafe_code)]
 unsafe extern "C" fn cursor_schema<L: Library>(cursor: u64, out: *mut FFI_ArrowSchema, error: *mut u64) -> i32 {
+    // SAFETY: the caller lends distinct output and diagnostic slots. Only the
+    // initialized release callback is read before the schema is written.
     unsafe {
         call::<L>(error, |handles| {
             let out = output(out)?;
@@ -480,6 +482,8 @@ fn deliver_cursor_schema(cursor: AnyCursor, out: &mut MaybeUninit<FFI_ArrowSchem
 unsafe extern "C" fn cursor_next<L: Library>(
     cursor: u64, array: *mut FFI_ArrowArray, schema: *mut FFI_ArrowSchema, has_batch: *mut u32, error: *mut u64,
 ) -> i32 {
+    // SAFETY: all four slots are exclusive and disjoint for this call. Both
+    // Arrow headers have initialized release fields, even when otherwise empty.
     unsafe {
         call::<L>(error, |handles| {
             let has_batch = output(has_batch)?.write(0);
@@ -488,17 +492,15 @@ unsafe extern "C" fn cursor_next<L: Library>(
             if arrow::ArrowOutput::Array(out_array).is_owned() || arrow::ArrowOutput::Schema(out_schema).is_owned() {
                 return Err(invalid("Output Arrow structs are still owned").into());
             }
-            handles.cursor_next(cursor, |(array, schema)| {
-                out_array.write(array);
-                out_schema.write(schema);
-                *has_batch = 1;
-            })
+            deliver_cursor_batch(handles, cursor, out_array, Some(out_schema), has_batch)
         })
     }
 }
 
 #[allow(unsafe_code)]
 unsafe extern "C" fn cursor_next_array<L: Library>(cursor: u64, array: *mut FFI_ArrowArray, has_batch: *mut u32, error: *mut u64) -> i32 {
+    // SAFETY: the caller lends distinct array, presence and diagnostic slots.
+    // Only the initialized release field is read from the array.
     unsafe {
         call::<L>(error, |handles| {
             let has_batch = output(has_batch)?.write(0);
@@ -506,11 +508,26 @@ unsafe extern "C" fn cursor_next_array<L: Library>(cursor: u64, array: *mut FFI_
             if arrow::ArrowOutput::Array(out_array).is_owned() {
                 return Err(invalid("Output Arrow structs are still owned").into());
             }
-            handles.cursor_next_array(cursor, |array| {
-                out_array.write(array);
-                *has_batch = 1;
-            })
+            deliver_cursor_batch(handles, cursor, out_array, None, has_batch)
         })
+    }
+}
+
+#[forbid(unsafe_code)]
+fn deliver_cursor_batch(
+    handles: &Handles, cursor: u64, out_array: &mut MaybeUninit<FFI_ArrowArray>,
+    out_schema: Option<&mut MaybeUninit<FFI_ArrowSchema>>, has_batch: &mut u32,
+) -> Answer<()> {
+    match out_schema {
+        Some(out_schema) => handles.cursor_next(cursor, |(array, schema)| {
+            out_array.write(array);
+            out_schema.write(schema);
+            *has_batch = 1;
+        }),
+        None => handles.cursor_next_array(cursor, |array| {
+            out_array.write(array);
+            *has_batch = 1;
+        }),
     }
 }
 

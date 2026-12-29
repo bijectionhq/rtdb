@@ -368,6 +368,33 @@ fn c_outputs_need_only_the_arrow_release_fields_initialized() {
 }
 
 #[test]
+fn array_only_delivery_checks_ownership_before_lookup_and_leaves_end_empty() {
+    let mut native = Native::open_ephemeral();
+    let operation = native.operation();
+    let statement = native.statement("SELECT 1");
+    let cursor = native.query(statement, operation);
+    let (mut array, mut schema) = arrow::empty_outputs();
+    let mut error = 0;
+    let mut present = 0;
+    ok(unsafe { (abi().cursor_schema)(cursor, schema.as_mut_ptr(), &mut error) }, error);
+    let schema = unsafe { schema.assume_init() };
+    let next = abi().cursor_next_array;
+    ok(unsafe { next(cursor, array.as_mut_ptr(), &mut present, &mut error) }, error);
+    assert_eq!(present, 1);
+    let mut array = unsafe { array.assume_init() };
+    let status = unsafe { next(0, &mut array, &mut present, &mut error) };
+    assert_eq!(diagnostic(status, error).code, errors::INVALID_ARGUMENT);
+    assert_eq!(present, 0);
+    assert_eq!(StructArray::from(unsafe { from_ffi(array, &schema) }.unwrap()).len(), 1);
+
+    let (mut end, _) = arrow::empty_outputs();
+    present = 1;
+    ok(unsafe { next(cursor, end.as_mut_ptr(), &mut present, &mut error) }, error);
+    assert_eq!(present, 0);
+    assert!(!unsafe { arrow::ArrowOutput::Array(&end).is_owned() });
+}
+
+#[test]
 fn handle_results_check_output_before_lookup_and_initialize_both_slots_on_refusal() {
     let table = abi();
     for operation in [
