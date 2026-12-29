@@ -16,6 +16,12 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::renewal_is_needed_only_once": "verification/verus/w19_c18_steps/laws.rs",
+    "proof::laws::immediate_use_after_timeout": "verification/verus/w19_c18_steps/laws.rs",
+    "proof::laws::unchanged_root_requires_a_clean_miss": "verification/verus/w19_c18_steps/laws.rs",
+    "proof::laws::completion_keeps_capacity": "verification/verus/w19_c18_steps/laws.rs",
+    "proof::laws::local_and_routed_evidence_never_mix": "verification/verus/w19_c18_steps/laws.rs",
+    "proof::laws::a_lost_condition_does_not_count_as_silence": "verification/verus/w19_c18_steps/laws.rs",
     "proof::leases_step::read_slot": "rust/crates/keys/src/keyrings/leases_step.rs",
     "proof::leases_step::evict_due": "rust/crates/keys/src/keyrings/leases_step.rs",
     "proof::leases_step::after_eviction": "rust/crates/keys/src/keyrings/leases_step.rs",
@@ -60,6 +66,8 @@
     "proof::pass_step::lifecycle_tick": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
     "proof::pass_step::periods_set": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
     "proof::pass_step::cadence_covers": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+    "proof::pass_step::successor_in_time": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+    "proof::pass_step::image_outlives": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
     "proof::bucket_ledger_step::next_epoch": "rust/crates/cell/src/lifecycle/region_recovery/buckets/bucket_ledger_step.rs",
     "proof::bucket_ledger_step::is_settled_with": "rust/crates/cell/src/lifecycle/region_recovery/buckets/bucket_ledger_step.rs",
     "proof::pass_step::raise_floor": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
@@ -73,6 +81,61 @@
     "proof::dispatch_step::record_failure": "rust/crates/maintenance/src/jobs/dispatch_step.rs"
   },
   "controls": {
+    "renewal_ignores_shared_attempt": {
+      "defect": "A short lease forces another renewal even after the shared attempt.",
+      "mutate": [{"file":"verification/verus/w19_c18_steps/laws.rs","find":"leases_step::reusable(leases_step::short(opening), attempted)","replace":"leases_step::reusable(leases_step::short(opening), false)"}],
+      "expect": [{"file":"verification/verus/w19_c18_steps/laws.rs","function":"renewal_is_needed_only_once","category":"postcondition not satisfied"}]
+    },
+    "timeout_loses_retry": {
+      "defect": "An unanswered renewal loses its timeout signal.",
+      "mutate": [{"file":"verification/verus/w19_c18_steps/laws.rs","find":"leases_step::retryable(false, true)","replace":"leases_step::retryable(false, false)"}],
+      "expect": [{"file":"verification/verus/w19_c18_steps/laws.rs","function":"immediate_use_after_timeout","category":"postcondition not satisfied"}]
+    },
+    "unchanged_root_assumes_miss": {
+      "defect": "Section planning treats an unknown compaction outcome as a clean miss.",
+      "mutate": [{"file":"verification/verus/w19_c18_steps/laws.rs","find":"dispatch_step::sections(false, false, applied)","replace":"dispatch_step::sections(false, false, Some(false))"}],
+      "expect": [{"file":"verification/verus/w19_c18_steps/laws.rs","function":"unchanged_root_requires_a_clean_miss","category":"postcondition not satisfied"}]
+    },
+    "completion_caps_at_previous_load": {
+      "defect": "Dispatch substitutes the previous job count for the worker limit.",
+      "mutate": [{"file":"verification/verus/w19_c18_steps/laws.rs","find":"dispatch_step::admits(false, remaining, limit)","replace":"dispatch_step::admits(false, remaining, active)"}],
+      "expect": [{"file":"verification/verus/w19_c18_steps/laws.rs","function":"completion_keeps_capacity","category":"postcondition not satisfied"}]
+    },
+    "local_section_drops_receipts": {
+      "defect": "A local section with routed receipts but no routed rows passes validation.",
+      "mutate": [{"file":"verification/verus/w19_c18_steps/laws.rs","find":"addresses_step::local_section(slots, rows, receipts)","replace":"addresses_step::local_section(slots, rows, 0)"}],
+      "expect": [{"file":"verification/verus/w19_c18_steps/laws.rs","function":"local_and_routed_evidence_never_mix","category":"postcondition not satisfied"}]
+    },
+    "comparison_loss_counts_as_failure": {
+      "defect": "The health check mistakes a lost comparison for a failed probe.",
+      "mutate": [{"file":"verification/verus/w19_c18_steps/laws.rs","find":"second_key_bucket_step::answered(Some(true))","replace":"second_key_bucket_step::answered(Some(false))"}],
+      "expect": [{"file":"verification/verus/w19_c18_steps/laws.rs","function":"a_lost_condition_does_not_count_as_silence","category":"postcondition not satisfied"}]
+    },
+    "expiry_precedes_head_error": {
+      "defect": "The grouped pass reports an expiry failure before an earlier head failure.",
+      "mutate": [{"file":"verification/verus/w19_c18_steps/laws.rs","find":"buckets_step::first_failure(heads, c)","replace":"buckets_step::first_failure(c, heads)"}],
+      "expect": [{"file":"verification/verus/w19_c18_steps/laws.rs","function":"grouping_preserves_the_failure","category":"assertion failed"}]
+    },
+    "floor_ignores_expiry": {
+      "defect": "An expired bucket still counts as settled when advancing the floor.",
+      "mutate": [{"file":"verification/verus/w19_c18_steps/laws.rs","find":"is_settled_with(owner == database, expired)","replace":"is_settled_with(owner == database, false)"}],
+      "expect": [{"file":"verification/verus/w19_c18_steps/laws.rs","function":"a_floor_advance_excludes_expiry","category":"assertion failed"}]
+    },
+    "short_tick_uses_window_as_width": {
+      "defect": "The recovery pass substitutes the full retention window for the bucket width.",
+      "mutate": [{"file":"verification/verus/w19_c18_steps/laws.rs","find":"cadence_covers(lifecycle, shipper, width, window)","replace":"cadence_covers(lifecycle, shipper, window, window)"}],
+      "expect": [{"file":"verification/verus/w19_c18_steps/laws.rs","function":"short_ticks_still_need_room","category":"assertion failed"}]
+    },
+    "successor_accepts_stopped_clock": {
+      "defect": "A zero period counts as a scheduled successor pass.",
+      "mutate": [{"file":"rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs","find":"0 < pass && pass < width","replace":"pass < width"}],
+      "expect": [{"file":"rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs","function":"successor_in_time","category":"postcondition not satisfied"}]
+    },
+    "image_loses_odd_microsecond": {
+      "defect": "Rounding the remaining lifetime down refuses two passes with one microsecond to spare.",
+      "mutate": [{"file":"rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs","find":"pass < lives / 2 + lives % 2","replace":"pass < lives / 2"}],
+      "expect": [{"file":"rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs","function":"image_outlives","category":"postcondition not satisfied"}]
+    },
     "w19_c18_buckets_whole_micros": {
       "defect": "A period too large to represent is mistaken for a short one.",
       "mutate": [

@@ -1,5 +1,5 @@
 {
-  "summary": "Declared loss, geometry measurements, gRPC status, seal history and pre-warmed handoff decisions.",
+  "summary": "Geometry measurements, gRPC status, foreign errors, seal history and pre-warmed handoff decisions.",
   "caller_sources": [
     "rust/crates/geometry/src/generator.rs",
     "rust/crates/geometry/src/measure.rs",
@@ -59,6 +59,31 @@
     "proof::handoff_step::contains_prefix": "rust/crates/cell/src/handoff_step.rs"
   },
   "controls": {
+    "page_forgets_native_detail": {
+      "defect": "A continuing page routes its native error through the foreign status mapping.",
+      "mutate": [{"file":"verification/verus/w19_c19_steps/laws.rs","find":"status_step::foreign(native, code)","replace":"status_step::foreign(false, code)"}],
+      "expect": [{"file":"verification/verus/w19_c19_steps/laws.rs","function":"a_contextual_page_keeps_its_native_detail","category":"postcondition not satisfied"}]
+    },
+    "unknown_decoded_as_conflict": {
+      "defect": "The decoder receives the conflict code instead of the unknown completion code.",
+      "mutate": [{"file":"verification/verus/w19_c19_steps/laws.rs","find":"foreign_step::kind(2)","replace":"foreign_step::kind(10)"}],
+      "expect": [{"file":"verification/verus/w19_c19_steps/laws.rs","function":"an_unknown_completion_never_becomes_a_conflict","category":"postcondition not satisfied"}]
+    },
+    "follower_counts_progress_as_lag": {
+      "defect": "Reversing the head and applied positions penalizes a follower ahead of the observed head.",
+      "mutate": [{"file":"verification/verus/w19_c19_steps/laws.rs","find":"handoff_step::behind(head, through)","replace":"handoff_step::behind(through, head)"}],
+      "expect": [{"file":"verification/verus/w19_c19_steps/laws.rs","function":"a_caught_up_follower_meets_every_lag_limit","category":"postcondition not satisfied"}]
+    },
+    "readiness_uses_previous_lag": {
+      "defect": "The batch that crosses the lag limit leaves the follower unready.",
+      "mutate": [{"file":"verification/verus/w19_c19_steps/laws.rs","find":"handoff_step::ready(after, limit)","replace":"handoff_step::ready(before, limit)"}],
+      "expect": [{"file":"verification/verus/w19_c19_steps/laws.rs","function":"one_more_applied_batch_reduces_positive_lag","category":"assertion failed"}]
+    },
+    "seat_compares_epoch_to_itself": {
+      "defect": "A matching version hides a writer change during staging.",
+      "mutate": [{"file":"verification/verus/w19_c19_steps/laws.rs","find":"stationary(version, epoch, version, writer)","replace":"stationary(version, epoch, version, epoch)"}],
+      "expect": [{"file":"verification/verus/w19_c19_steps/laws.rs","function":"a_moved_writer_cannot_claim_a_seat","category":"postcondition not satisfied"}]
+    },
     "history_refuses_exact_end": {
       "defect": "A valid anchor at the requested end is refused.",
       "mutate": [

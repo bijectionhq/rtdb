@@ -1,9 +1,5 @@
 #![feature(proc_macro_hygiene)]
 
-mod unread {
-    pub(crate) use crate::accounting;
-}
-
 #[path = "../../../rust/crates/grpc/src/status_step.rs"]
 mod status_step;
 #[path = "../../../rust/crates/wire/src/error_codec/foreign_step.rs"]
