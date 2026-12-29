@@ -70,9 +70,12 @@ pub mod model {
         }
     }
 
-    /// The numbers of a vector, of which no contract speaks. This body never answers.
-    #[verifier::exec_allows_no_decreases_clause]
-    pub fn plain_components(components: &[u32]) -> std::borrow::Cow<'_, [f32]> { loop {} }
+    /// The model stores the inner floats directly, in the order the index reads them.
+    pub fn plain_components(components: &[f32]) -> (out: std::borrow::Cow<'_, [f32]>)
+        ensures out matches std::borrow::Cow::Owned(values) && values@ == components@,
+    {
+        std::borrow::Cow::Owned(vstd::slice::slice_to_vec(components))
+    }
 
     /// The number that a struct holds stands for fields that no proof reads.
     pub enum Value {
@@ -84,7 +87,7 @@ pub mod model {
         Binary(Vec<u8>),
         Timestamp(i64),
         Id(Vec<u8>),
-        Vector(Vec<u32>),
+        Vector(Vec<f32>),
         Point { lon: F64, lat: F64 },
         List(Vec<Value>),
         Struct(u64),

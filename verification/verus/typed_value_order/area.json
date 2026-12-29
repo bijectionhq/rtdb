@@ -26,6 +26,7 @@
     "laws"
   ],
   "required_functions": {
+    "proof::model::plain_components": "verification/verus/typed_value_order/model.rs",
     "proof::model::F64::get": "verification/verus/typed_value_order/model.rs",
     "proof::model::F64::order_key": "verification/verus/typed_value_order/model.rs",
     "proof::unkeyed_order::unkeyed": "verification/verus/typed_value_order/outside.rs",
@@ -48,6 +49,23 @@
     "proof::laws::the_odd_floats_have_one_place": "verification/verus/typed_value_order/laws.rs"
   },
   "controls": {
+    "vector_loses_its_components": {
+      "defect": "The index receives an empty vector even when the stored vector has components.",
+      "mutate": [
+        {
+          "file": "verification/verus/typed_value_order/model.rs",
+          "find": "std::borrow::Cow::Owned(vstd::slice::slice_to_vec(components))",
+          "replace": "std::borrow::Cow::Owned(Vec::new())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/typed_value_order/model.rs",
+          "function": "plain_components",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "unkeyed_always_ties": {
       "defect": "The stand-in returns a tie even when the modeled comparison of the two values differs.",
       "mutate": [

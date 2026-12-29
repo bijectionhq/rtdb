@@ -25,6 +25,7 @@
     "laws"
   ],
   "required_functions": {
+    "proof::model::plain_components": "verification/verus/interest_keys/proof.rs",
     "proof::model::F64::get": "verification/verus/interest_keys/proof.rs",
     "proof::model::F64::order_key": "verification/verus/interest_keys/proof.rs",
     "proof::held_keys::held_keys_step::same_texts": "rust/crates/adapter-services/src/protocol/interests/held_keys_step.rs",
@@ -56,6 +57,23 @@
     "proof::laws::a_row_that_ties_is_found": "verification/verus/interest_keys/laws.rs"
   },
   "controls": {
+    "vector_loses_its_components": {
+      "defect": "The index receives an empty vector even when the stored vector has components.",
+      "mutate": [
+        {
+          "file": "verification/verus/interest_keys/proof.rs",
+          "find": "std::borrow::Cow::Owned(vstd::slice::slice_to_vec(components))",
+          "replace": "std::borrow::Cow::Owned(Vec::new())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/interest_keys/proof.rs",
+          "function": "plain_components",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "f64_get_discards_the_stored_float": {
       "defect": "The reader returns zero for every stored float.",
       "mutate": [

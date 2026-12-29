@@ -35,7 +35,7 @@ impl F64 {
 }
 
 #[derive(Clone, Copy)]
-pub struct F32(pub u32);
+pub struct F32(pub u32, pub f32);
 
 impl F32 {
     pub open spec fn raw(self) -> u32 { self.0 }
@@ -43,9 +43,24 @@ impl F32 {
     pub fn bits(self) -> (out: u32) ensures out == self.raw() { self.0 }
 }
 
-/// The numbers of a vector, of which no contract speaks. This body never answers.
-#[verifier::exec_allows_no_decreases_clause]
-pub fn plain_components(components: &[F32]) -> std::borrow::Cow<'_, [f32]> { loop {} }
+/// Collect the stored floats in order, independently of the bits read by the byte writer.
+pub fn plain_components(components: &[F32]) -> (out: std::borrow::Cow<'_, [f32]>)
+    ensures out matches std::borrow::Cow::Owned(values)
+        && values@.len() == components@.len()
+        && (forall|i: int| 0 <= i < values@.len() ==> #[trigger] values@[i] == components@[i].1),
+{
+    let mut values = Vec::with_capacity(components.len());
+    while values.len() < components.len()
+        invariant
+            values@.len() <= components@.len(),
+            forall|i: int| 0 <= i < values@.len() ==> #[trigger] values@[i] == components@[i].1,
+        decreases components.len() - values.len(),
+    {
+        let next = components[values.len()].1;
+        values.push(next);
+    }
+    std::borrow::Cow::Owned(values)
+}
 
 pub enum Value {
     Null,

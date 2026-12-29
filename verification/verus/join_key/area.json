@@ -20,6 +20,7 @@
     "laws"
   ],
   "required_functions": {
+    "proof::model::plain_components": "verification/verus/join_key/proof.rs",
     "proof::model::F64::get": "verification/verus/join_key/proof.rs",
     "proof::model::F64::order_key": "verification/verus/join_key/proof.rs",
     "proof::join_key::held_values_compare_alike": "rust/crates/changes/src/interest/ordered_key.rs",
@@ -41,6 +42,23 @@
     "proof::join_key::key_order_under_is": "rust/crates/changes/src/interest/ordered_key.rs"
   },
   "controls": {
+    "vector_loses_its_components": {
+      "defect": "The index receives an empty vector even when the stored vector has components.",
+      "mutate": [
+        {
+          "file": "verification/verus/join_key/proof.rs",
+          "find": "std::borrow::Cow::Owned(vstd::slice::slice_to_vec(components))",
+          "replace": "std::borrow::Cow::Owned(Vec::new())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/join_key/proof.rs",
+          "function": "plain_components",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "f64_get_discards_the_stored_float": {
       "defect": "The reader returns zero for every stored float.",
       "mutate": [

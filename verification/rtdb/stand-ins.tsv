@@ -127,10 +127,10 @@ verification/verus/interest_keys/proof.rs	model::F64	model	crate	The model permi
 verification/verus/interest_keys/proof.rs	model::Row	model	crate	The real row also holds units. Both rows hold validity, expiry, columns and a key with independent place prefix and row id suffix bytes.
 verification/verus/interest_keys/proof.rs	model::ValidTime	model	crate	The real type has the same two fields
 verification/verus/interest_keys/proof.rs	model::Value	carrier	crate	The real `Value` has the same kinds. A struct and a geometry hold more there, which no contract here reads
-verification/verus/interest_keys/proof.rs	model::plain_components	model	crate	Nothing: it has no contract, so no proof takes anything from the numbers of a vector
+verification/verus/interest_keys/proof.rs	model::plain_components	model	crate	The model stores the inner floats directly and copies them in order. The crate collects each F32 component's inner float in that order.
 verification/verus/join_key/proof.rs	model::F64	model	crate	The model permits any float and bit pattern together. `get` reads the float and `order_key` uses the bits. The crate supplies the pair with `f64::to_bits`
 verification/verus/join_key/proof.rs	model::Value	carrier	crate	The real `Value` has the same kinds. A struct and a geometry hold more there, which no contract here reads
-verification/verus/join_key/proof.rs	model::plain_components	model	crate	Nothing: it has no contract, so no proof takes anything from the numbers of a vector
+verification/verus/join_key/proof.rs	model::plain_components	model	crate	The model stores the inner floats directly and copies them in order. The crate collects each F32 component's inner float in that order.
 verification/verus/plan_properties/proof.rs	read::ExactFallback	carrier	crate	The mounted code only passes the reason on
 verification/verus/read_selection/proof.rs	carried::Followed	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
 verification/verus/read_selection/proof.rs	carried::UnopenedHead	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
@@ -161,7 +161,7 @@ verification/verus/statement_choices/proof.rs	carried::RowUse	carrier	crate	The 
 verification/verus/statement_choices/proof.rs	carried::Schema	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
 verification/verus/typed_value_order/model.rs	model::F64	model	crate	The model permits any float and bit pattern together. `get` reads the float and `order_key` uses the bits. The crate supplies the pair with `f64::to_bits`
 verification/verus/typed_value_order/model.rs	model::Value	carrier	crate	The real `Value` has the same kinds. A struct and a geometry hold more there, which no contract here reads
-verification/verus/typed_value_order/model.rs	model::plain_components	model	crate	Nothing: it has no contract, so no proof takes anything from the numbers of a vector
+verification/verus/typed_value_order/model.rs	model::plain_components	model	crate	The model stores the inner floats directly and copies them in order. The crate collects each F32 component's inner float in that order.
 verification/verus/typed_value_order/outside.rs	unkeyed	model	law	The answer is a function of the two values. The area `every_value_order` proves it of the shipped file, and which function it is, where each map in the two was built by the order of its names
 verification/verus/w13_c10_steps/proof.rs	proto::AtomicAdd	carrier	crate	The native route passes the AtomicAdd payload to its decoder unchanged. The token distinguishes values without inspecting the fields.
 verification/verus/w13_c10_steps/proof.rs	proto::Delete	carrier	crate	The native route passes the Delete payload to its decoder unchanged. The token distinguishes values without inspecting the fields.

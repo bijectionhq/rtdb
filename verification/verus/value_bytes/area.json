@@ -13,6 +13,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::model::plain_components": "verification/verus/value_bytes/model.rs",
     "proof::model::F64::get": "verification/verus/value_bytes/model.rs",
     "proof::value_bytes::shown_columns": "rust/crates/read/src/count_contributors/value_bytes.rs",
     "proof::value_bytes::put_flag": "rust/crates/read/src/count_contributors/value_bytes.rs",
@@ -41,6 +42,40 @@
     "proof::value_bytes::room_for_the_next_name": "rust/crates/read/src/count_contributors/value_bytes.rs"
   },
   "controls": {
+    "vector_loses_its_components": {
+      "defect": "The index receives an empty vector even when the stored vector has components.",
+      "mutate": [
+        {
+          "file": "verification/verus/value_bytes/model.rs",
+          "find": "    std::borrow::Cow::Owned(values)\n}",
+          "replace": "    std::borrow::Cow::Owned(Vec::new())\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/value_bytes/model.rs",
+          "function": "plain_components",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "vector_repeats_first_component": {
+      "defect": "The vector keeps its length but repeats the first component in every position.",
+      "mutate": [
+        {
+          "file": "verification/verus/value_bytes/model.rs",
+          "find": "let next = components[values.len()].1;",
+          "replace": "let next = components[0].1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/value_bytes/model.rs",
+          "function": "plain_components",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
     "f64_get_discards_the_stored_float": {
       "defect": "The reader returns zero for every stored float.",
       "mutate": [
