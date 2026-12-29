@@ -23,20 +23,33 @@ pub struct Access(u16);
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(super) const KNOWN_BITS: u16 = 0x57ff;
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Access {
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures Access::READ.mask() == 1))]
     pub const READ: Self = Self(access_step::READ);
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures Access::WRITE.mask() == 2))]
     pub const WRITE: Self = Self(access_step::WRITE);
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures Access::SHAPE.mask() == 4))]
     pub const SHAPE: Self = Self(access_step::SHAPE);
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures Access::RECOVER.mask() == 8))]
     pub const RECOVER: Self = Self(access_step::RECOVER);
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures Access::ERASE.mask() == 0x10))]
     pub const ERASE: Self = Self(access_step::ERASE);
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures Access::EXPORT.mask() == 0x20))]
     pub const EXPORT: Self = Self(access_step::EXPORT);
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures Access::SUSPEND.mask() == 0x40))]
     pub const SUSPEND: Self = Self(access_step::SUSPEND);
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures Access::READ_SUSPENSION.mask() == 0x80))]
     pub const READ_SUSPENSION: Self = Self(access_step::READ_SUSPENSION);
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures Access::RESUME.mask() == 0x100))]
     pub const RESUME: Self = Self(access_step::RESUME);
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures Access::RESTORE.mask() == 0x200))]
     pub const RESTORE: Self = Self(access_step::RESTORE);
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures Access::DROP.mask() == 0x400))]
     pub const DROP: Self = Self(access_step::DROP);
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures Access::SPLIT.mask() == 0x1000))]
     pub const SPLIT: Self = Self(access_step::SPLIT);
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures Access::RAISE_FLOOR.mask() == 0x4000))]
     pub const RAISE_FLOOR: Self = Self(access_step::RAISE_FLOOR);
 }
 

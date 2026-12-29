@@ -93,10 +93,13 @@ impl Right {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RightSet(u16);
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl RightSet {
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures RightSet::NONE.mask() == 0))]
     pub const NONE: Self = Self(0);
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures RightSet::ALL.mask() == 0x4f))]
     pub const ALL: Self = Self(0x4f);
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures RightSet::DATABASE_ALL.mask() == 0x0b))]
     pub const DATABASE_ALL: Self = Self(0x0b);
 }
 
