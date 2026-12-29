@@ -264,3 +264,15 @@ pub(super) fn first_mark<Q>(existing: Option<Q>, reported: Q) -> Q {
 /// Whether the writer that opened at `successor` completes a Resume whose successor opens at `from` or later.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> from <= successor))]
 pub(super) fn completes(successor: u64, from: u64) -> bool { from <= successor }
+
+/// A suspension receipt starts at an actual log record.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> first > 0))]
+pub(super) fn receipt_start(first: u64) -> bool {
+    first != 0
+}
+
+/// A valid commit proof is usable only at the requested fence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> through == fence))]
+pub(super) fn proves_fence(through: u64, fence: u64) -> bool {
+    through == fence
+}

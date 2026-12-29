@@ -95,6 +95,65 @@ pub(super) fn may_seat(ended: bool, last: u64, next: u64) -> bool {
     !ended && last <= next
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Retention<T> { Stands, Loss, Moving, Write(T) }
+
+/// A no-op needs no revision. For a change the reserved loss has priority over the move.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match out {
+        Retention::Stands => next is None,
+        Retention::Loss => next is Some && reserved,
+        Retention::Moving => next is Some && !reserved && moving,
+        Retention::Write(record) => next == Some(record) && !reserved && !moving,
+    },
+))]
+pub(super) fn retention<T>(next: Option<T>, reserved: bool, moving: bool) -> Retention<T> {
+    match next {
+        None => Retention::Stands,
+        Some(_) if reserved => Retention::Loss,
+        Some(_) if moving => Retention::Moving,
+        Some(record) => Retention::Write(record),
+    }
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Finish<T> { Other, Adopt(T), Release, Seat(T), Stands }
+
+/// Only adoption of the recorded move can bypass ordinary seating.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match out {
+        Finish::Other => matches_id == Some(false),
+        Finish::Adopt(writer) => matches_id == Some(true) && adopted == Some(writer),
+        Finish::Release => matches_id == Some(true) && adopted is None,
+        Finish::Seat(writer) => matches_id is None && adopted == Some(writer),
+        Finish::Stands => matches_id is None && adopted is None,
+    },
+))]
+pub(super) fn finish<T>(matches_id: Option<bool>, adopted: Option<T>) -> Finish<T> {
+    match (matches_id, adopted) {
+        (Some(false), _) => Finish::Other,
+        (Some(true), Some(writer)) => Finish::Adopt(writer),
+        (Some(true), None) => Finish::Release,
+        (None, Some(writer)) => Finish::Seat(writer),
+        (None, None) => Finish::Stands,
+    }
+}
+
+/// An unrecorded move may be retired, but a recorded move fences every other id.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (recorded is None || recorded == Some(refused)),
+))]
+pub(super) fn may_refuse_move(recorded: Option<u128>, refused: u128) -> bool {
+    match recorded {
+        None => true,
+        Some(id) => id == refused,
+    }
+}
+
 #[test]
 fn an_older_writer_never_replaces_a_newer_one() {
     assert!(may_seat(false, 4, 5) && may_seat(false, 4, 4) && may_seat(false, 0, 1));

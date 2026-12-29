@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 #[path = "last_restore_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod last_restore_step;
-use last_restore_step::{self as step, Projection};
+use last_restore_step::{self as step, GiveUp, Projection};
 
 /// A restore whose frame the log holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,18 +43,20 @@ impl LastRestore {
             Projection::Damaged => Err(Anomaly::from_code(HEAD_DAMAGED, "The restore contradicts the log or the restore on record")),
             Projection::Ended => Err(Anomaly::gone("The database ended before its restore was recorded")),
             Projection::Open => Ok(Some(Self {
-                committed: Some(restore), given_up: self.given_up.filter(|retry| *retry != restore.retry),
+                committed: Some(restore),
+                given_up: step::surviving_mark(self.given_up, self.given_up == Some(restore.retry)),
             })),
         }
     }
 
     /// The record with `retry` given up, or `None` where it is.
     pub(super) fn without(&self, retry: [u8; 32], ended: bool) -> Result<Option<Self>> {
-        if self.given_up == Some(retry) { return Ok(None); }
-        if !step::may_give_up(self.committed.is_some_and(|held| held.retry == retry), ended) {
-            return Err(Anomaly::from_code(crate::standing::errors::STANDING_STATE, "The restore committed or its database ended"));
+        let committed = self.committed.is_some_and(|held| held.retry == retry);
+        match step::give_up(self.given_up == Some(retry), committed, ended) {
+            GiveUp::Stands => Ok(None),
+            GiveUp::Refused => Err(Anomaly::from_code(crate::standing::errors::STANDING_STATE, "The restore committed or its database ended")),
+            GiveUp::Record => Ok(Some(Self { given_up: Some(retry), ..*self })),
         }
-        Ok(Some(Self { given_up: Some(retry), ..*self }))
     }
 }
 

@@ -28,7 +28,9 @@
     "proof::next_step::dispatch": "rust/crates/cell-registers/src/standing/next_step.rs",
     "proof::next_step::finish_suspend": "rust/crates/cell-registers/src/standing/next_step.rs",
     "proof::next_step::first_mark": "rust/crates/cell-registers/src/standing/next_step.rs",
-    "proof::next_step::completes": "rust/crates/cell-registers/src/standing/next_step.rs"
+    "proof::next_step::completes": "rust/crates/cell-registers/src/standing/next_step.rs",
+    "proof::next_step::receipt_start": "rust/crates/cell-registers/src/standing/next_step.rs",
+    "proof::next_step::proves_fence": "rust/crates/cell-registers/src/standing/next_step.rs"
   },
   "controls": {
     "w28_c16_matching_places": {
@@ -231,6 +233,40 @@
         {
           "file": "rust/crates/cell-registers/src/standing/next_step.rs",
           "function": "completes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "receipt_at_zero": {
+      "defect": "Accepts a receipt starting at position zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/standing/next_step.rs",
+          "find": "    first != 0",
+          "replace": "    first == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/standing/next_step.rs",
+          "function": "receipt_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "proof_past_fence": {
+      "defect": "Accepts a proof that ends beyond the suspension fence.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/standing/next_step.rs",
+          "find": "    through == fence",
+          "replace": "    through >= fence"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/standing/next_step.rs",
+          "function": "proves_fence",
           "category": "postcondition not satisfied"
         }
       ]

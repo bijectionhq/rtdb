@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 #[path = "retained_history_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod retained_history_step;
-use retained_history_step::{self as step, Raise, Release};
+use retained_history_step::{self as step, Raise, Release, Stamp};
 
 /// Callers choose the names of lineages, so an unbounded set could grow the record until no write of it fits.
 pub const MAX_LINEAGE_STAMPS: usize = 16;
@@ -78,13 +78,15 @@ impl RetainedHistory {
 
     /// The history with the mark of `namespace`, or `None` where it stands.
     pub(super) fn stamped(&self, namespace: [u8; 32]) -> Result<Option<Self>> {
-        if self.lineage_stamps.contains(&namespace) { return Ok(None); }
-        if self.lineage_stamps.len() >= MAX_LINEAGE_STAMPS {
-            return Err(Anomaly::from_code(LINEAGE_STAMPS_FULL, "The ledger already keeps the fences of as many lineages as it can"));
+        match step::stamp(self.lineage_stamps.contains(&namespace), self.lineage_stamps.len(), MAX_LINEAGE_STAMPS) {
+            Stamp::Stands => Ok(None),
+            Stamp::Full => Err(Anomaly::from_code(LINEAGE_STAMPS_FULL, "The ledger already keeps the fences of as many lineages as it can")),
+            Stamp::Insert => {
+                let mut next = self.clone();
+                next.lineage_stamps.insert(namespace);
+                Ok(Some(next))
+            }
         }
-        let mut next = self.clone();
-        next.lineage_stamps.insert(namespace);
-        Ok(Some(next))
     }
 }
 

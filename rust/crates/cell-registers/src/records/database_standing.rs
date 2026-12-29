@@ -18,7 +18,7 @@ use crate::standing::{Standing, StandingEvent, StandingRefusal, TerminalDecision
 #[path = "database_standing_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod database_standing_step;
-use database_standing_step as step;
+use database_standing_step::{self as step, Finish, Retention};
 pub(crate) use database_standing_step::EndNeeds;
 
 /// A retry must resume the same order if the backend did not answer.
@@ -238,7 +238,7 @@ impl StandingRecord {
     }
 
     fn with_seat(&self, seat: Option<SeatedWriter>) -> Result<Self> {
-        if self.loss.is_some() { return Err(pending_loss()); }
+        if !step::takes(self.loss.is_some(), false) { return Err(pending_loss()); }
         Ok(Self { seat, revision: self.following()?, ..self.clone() })
     }
 
@@ -263,14 +263,16 @@ impl StandingRecord {
             RetentionEdit::Restore(committed) => self.restore.projected(committed, ended)?.map(restore),
             RetentionEdit::GiveUpRestore { retry } => self.restore.without(retry, ended)?.map(restore),
         };
-        let Some(next) = next else { return Ok(None) };
-        if self.loss.is_some() { return Err(pending_loss()); }
-        if self.moving.is_some() { return Err(pending_move::moving(self.database)); }
-        Ok(Some(Self { revision: self.following()?, ..next }))
+        match step::retention(next, self.loss.is_some(), self.moving.is_some()) {
+            Retention::Stands => Ok(None),
+            Retention::Loss => Err(pending_loss()),
+            Retention::Moving => Err(pending_move::moving(self.database)),
+            Retention::Write(record) => Ok(Some(Self { revision: self.following()?, ..record })),
+        }
     }
 
     fn beginning(&self, next: PendingMove) -> Result<Option<Self>> {
-        if self.loss.is_some() { return Err(pending_loss()); }
+        if !step::takes(self.loss.is_some(), false) { return Err(pending_loss()); }
         let ended = self.standing()?.is_ended();
         if !PendingMove::begins(self.database, self.moving.as_ref(), &next, ended)? { return Ok(None); }
         Ok(Some(Self { moving: Some(next), seat: None, revision: self.following()?, ..self.clone() }))
@@ -279,20 +281,19 @@ impl StandingRecord {
     /// The record after the move `id` is over, with the writer that adopted the log, or `None` where no move is recorded and
     /// the writer stands.
     fn moved(&self, id: Uuid, adopted: Option<&Opening>) -> Result<Option<Self>> {
-        match &self.moving {
-            Some(held) if held.id() == id => {
+        let matches_id = self.moving.as_ref().map(|held| held.id() == id);
+        match step::finish(matches_id, adopted) {
+            Finish::Other => Err(pending_move::moving(self.database)),
+            Finish::Adopt(opening) => {
                 PendingMove::require_writer(self.database, self.moving.as_ref(), true)?;
-                let over = Self { moving: None, ..self.clone() };
-                match adopted {
-                    Some(opening) => over.with_writer(opening),
-                    None => over.with_seat(over.seat.clone()),
-                }.map(Some)
+                Self { moving: None, ..self.clone() }.with_writer(opening).map(Some)
             }
-            Some(_) => Err(pending_move::moving(self.database)),
-            None => match adopted {
-                Some(opening) => self.seated(opening),
-                None => Ok(None),
-            },
+            Finish::Release => {
+                PendingMove::require_writer(self.database, self.moving.as_ref(), true)?;
+                Self { moving: None, ..self.clone() }.with_seat(self.seat.clone()).map(Some)
+            }
+            Finish::Seat(opening) => self.seated(opening),
+            Finish::Stands => Ok(None),
         }
     }
 
@@ -303,7 +304,7 @@ impl StandingRecord {
 
     /// The record with `next` in place of the standing. An end has an order or a proof, and takes none of these ways.
     fn restanding(&self, next: &Standing) -> Result<Self> {
-        if self.loss.is_some() { return Err(pending_loss()); }
+        if !step::takes(self.loss.is_some(), false) { return Err(pending_loss()); }
         if let Standing::Ended(decision) = self.standing()? { return Err(StandingRefusal::Ended(decision).into_anomaly()); }
         if next.is_ended() { return Err(StandingRefusal::InvalidState { expected: "a live successor" }.into_anomaly()); }
         Ok(Self { revision: self.following()?, body: next.encode()?.to_vec(), ..self.clone() })
@@ -313,7 +314,7 @@ impl StandingRecord {
     /// over to it, and acknowledges nothing. The pool that the database stays in takes the log back.
     fn move_refused(&self, id: Uuid) -> Result<Self> {
         let recorded = self.moving.as_ref().map(PendingMove::id);
-        if recorded.is_some_and(|held| held != id) { return Err(pending_move::moving(self.database)); }
+        if !step::may_refuse_move(recorded.map(|held| held.as_u128()), id.as_u128()) { return Err(pending_move::moving(self.database)); }
         let next = self.standing()?.step(StandingEvent::RetireMove { id, fenced: recorded }).map_err(StandingRefusal::into_anomaly)?;
         Ok(Self { moving: None, ..self.restanding(&next)? })
     }

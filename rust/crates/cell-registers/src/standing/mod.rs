@@ -228,7 +228,7 @@ impl KeptSeal {
 
     pub fn decode(body: &[u8]) -> Result<Self> {
         body.split_first_chunk().map(|(first, proof)| (Lsn(u64::from_be_bytes(*first)), proof))
-            .filter(|(first, _)| *first > Lsn(0))
+            .filter(|(first, _)| next_step::receipt_start(first.0))
             .and_then(|(first, proof)| {
                 CommitProof::from_wire(ProofKind::Append as u32, Bytes::copy_from_slice(proof)).map(|proof| Self { first, proof })
             })
@@ -245,7 +245,7 @@ impl KeptSeal {
     pub fn opened(&self, log: &dyn RtdbLog, database: Db, fence: Lsn) -> Result<LogCursor> {
         let id = rtdb_storage_encoding::coord::DatabaseId(database.0.into_bytes());
         let cursor = log.verify_commit_proof(id, &self.proof).map_err(rtdb_log::StorageRefusal::anomaly)?;
-        if cursor.through() != fence {
+        if !next_step::proves_fence(cursor.through().0, fence.0) {
             return Err(Anomaly::from_code(rtdb_log::errors::CUT_EVIDENCE, "Suspension receipt names a different position"));
         }
         Ok(cursor)

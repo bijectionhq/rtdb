@@ -43,3 +43,28 @@ pub(super) fn project(held: Option<u64>, same: bool, source: u64, frame: u64, en
 pub(super) fn may_give_up(committed: bool, ended: bool) -> bool {
     !committed && !ended
 }
+
+/// Only the mark for the retry that committed is superseded.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if same_retry { None } else { mark },
+))]
+pub(super) fn surviving_mark<T>(mark: Option<T>, same_retry: bool) -> Option<T> {
+    if same_retry { None } else { mark }
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum GiveUp { Stands, Refused, Record }
+
+/// Repeating a recorded abandonment never edits the standing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Stands <==> marked,
+        out is Refused <==> !marked && (committed || ended),
+        out is Record <==> !marked && !committed && !ended,
+))]
+pub(super) fn give_up(marked: bool, committed: bool, ended: bool) -> GiveUp {
+    if marked { return GiveUp::Stands; }
+    if may_give_up(committed, ended) { GiveUp::Record } else { GiveUp::Refused }
+}

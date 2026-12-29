@@ -39297,3 +39297,54 @@ rust/crates/xtql/src/literal.rs	utc_instant	shell	complete abbreviated UTC dates
 rust/crates/xtql/src/literal.rs	value	shell	dispatch scalar EDN forms and tagged values
 rust/crates/xtql/src/literal.rs	within_limit	shell	thin XTQL EDN/literal/cast shell delegating pure validation and variant decisions to verified xtql_step
 rust/crates/xtql/src/literal.rs	zoned_instant	shell	select the requested zone representation after parsing
+rust/crates/cell-registers/src/records/database_standing.rs	begin_move	shell	records the result of beginning over the observed tag
+rust/crates/cell-registers/src/records/database_standing.rs	beginning	shell	checks the loss guard with takes and installs the move admitted by PendingMove::begins at the following revision
+rust/crates/cell-registers/src/records/database_standing.rs	birth_bytes	shell	encodes the optional birth packet and translates the storage refusal
+rust/crates/cell-registers/src/records/database_standing.rs	check	shell	checks address and evidence with is_addressed and is_evidenced after decoding the standing
+rust/crates/cell-registers/src/records/database_standing.rs	confirm_loss	shell	forwards the verified loss cursor and proof to end_lost
+rust/crates/cell-registers/src/records/database_standing.rs	create	shell	submits the supplied standing to the create-only register under its database key
+rust/crates/cell-registers/src/records/database_standing.rs	end_at	shell	writes the record produced by ended over the observed tag
+rust/crates/cell-registers/src/records/database_standing.rs	end_lost	shell	writes the record produced by lost over the observed tag
+rust/crates/cell-registers/src/records/database_standing.rs	ended	shell	applies takes and stepped to the terminal event derived from the order and stores that order without a seat
+rust/crates/cell-registers/src/records/database_standing.rs	finish_move	shell	records the result of moved over the observed tag
+rust/crates/cell-registers/src/records/database_standing.rs	following	shell	maps exhaustion from next_revision to LOG_EXHAUSTED
+rust/crates/cell-registers/src/records/database_standing.rs	from_object	shell	decodes the declared register envelope and calls check for the requested database
+rust/crates/cell-registers/src/records/database_standing.rs	lost	shell	supplies the reserved cut and log proof to proves_loss and attaches the accepted proof to the stepped standing
+rust/crates/cell-registers/src/records/database_standing.rs	move_refused	shell	uses may_refuse_move to check the requested id and forwards the fence to Standing::step before restanding
+rust/crates/cell-registers/src/records/database_standing.rs	moved	shell	dispatches finish to the writer, seat or release path and translates a different move to MOVING
+rust/crates/cell-registers/src/records/database_standing.rs	object_key	shell	joins the register mount and the database standing key using the blob key codec
+rust/crates/cell-registers/src/records/database_standing.rs	parked_at	shell	filters the parked end by is_parked_at against the observed log position
+rust/crates/cell-registers/src/records/database_standing.rs	record	shell	returns Stands for an absent edit and otherwise compares the supplied record against the observed tag
+rust/crates/cell-registers/src/records/database_standing.rs	refuse_move	shell	writes the result of move_refused over the observed tag
+rust/crates/cell-registers/src/records/database_standing.rs	replace_standing	shell	writes the result of restanding over the observed tag
+rust/crates/cell-registers/src/records/database_standing.rs	restanding	shell	applies takes and the live standing checks before encoding the replacement at the following revision
+rust/crates/cell-registers/src/records/database_standing.rs	resumed	shell	applies the writer guard and with_writer then encodes the CompleteResume transition at the new revision
+rust/crates/cell-registers/src/records/database_standing.rs	retain	shell	records the result of retaining over the observed tag
+rust/crates/cell-registers/src/records/database_standing.rs	retaining	shell	routes each edit to its history or restore projection and applies the revision and refusal choice from retention
+rust/crates/cell-registers/src/records/database_standing.rs	retire_unborn	shell	creates the terminal Unborn standing through create_standing
+rust/crates/cell-registers/src/records/database_standing.rs	seat_resumed	shell	records the completed resume and writer in a single register write
+rust/crates/cell-registers/src/records/database_standing.rs	seat_writer	shell	records the result of seated over the observed tag
+rust/crates/cell-registers/src/records/database_standing.rs	seated	shell	skips an identical seat and forwards ordinary openings through the resume and move guards to with_writer
+rust/crates/cell-registers/src/records/database_standing.rs	states	shell	reports whether retaining produced no record
+rust/crates/cell-registers/src/records/database_standing.rs	stepped	shell	applies the pending move guard and encodes the result of Standing::step at the following revision
+rust/crates/cell-registers/src/records/database_standing.rs	vacate_standing	shell	maps an absent vacated edit to conflict and writes the replacement under the single vacated revision
+rust/crates/cell-registers/src/records/database_standing.rs	vacate_writer	shell	records the result of vacated over the observed tag
+rust/crates/cell-registers/src/records/database_standing.rs	vacated	shell	applies has_seat before copying the parked end and clearing the seat through with_seat
+rust/crates/cell-registers/src/records/database_standing.rs	with_seat	shell	applies takes and following to install the supplied optional seat
+rust/crates/cell-registers/src/records/database_standing.rs	with_writer	shell	applies may_seat and preserves the recorded birth or encodes the first one before installing the writer
+rust/crates/cell-registers/src/records/ending_order.rs	decision	shell	projects the order variant and parked position into a dropped or sealed decision with the successor evidence
+rust/crates/cell-registers/src/records/ending_order.rs	shown	shell	serializes an ordered drop for EndOrder and returns no order name for other endings
+rust/crates/cell-registers/src/records/last_restore.rs	projected	shell	translates project and copies the committed restore with the mark selected by surviving_mark
+rust/crates/cell-registers/src/records/last_restore.rs	without	shell	translates give_up into no change, a standing refusal or the recorded retry
+rust/crates/cell-registers/src/records/pending_move.rs	begins	shell	translates begin into the open or unchanged result and the two typed refusals
+rust/crates/cell-registers/src/records/pending_move.rs	id	shell	projects the destination identity from the route authority
+rust/crates/cell-registers/src/records/pending_move.rs	moving	shell	constructs the MOVING anomaly for the database
+rust/crates/cell-registers/src/records/pending_move.rs	require_event	shell	translates takes_event to success or MOVING
+rust/crates/cell-registers/src/records/pending_move.rs	require_writer	shell	translates takes_writer to success or MOVING
+rust/crates/cell-registers/src/records/retained_history.rs	collected	shell	supplies the lease verdict to release and stamps its returned candidate with the lease end
+rust/crates/cell-registers/src/records/retained_history.rs	raised	shell	reads the committed frame and translates raise into a floor replacement, no change or a typed refusal
+rust/crates/cell-registers/src/records/retained_history.rs	stamped	shell	translates stamp into a no-op, a capacity refusal or insertion of the supplied namespace
+rust/crates/cell-registers/src/standing/mod.rs	deserialize	shell	reads the seal bytes with byte_text and translates KeptSeal::decode errors for Serde
+rust/crates/cell-registers/src/standing/mod.rs	needs	shell	maps terminal variants to the evidence kind consumed by is_evidenced
+rust/crates/cell-registers/src/standing/mod.rs	require_at	shell	delegates placement and coverage checks for live standings to check_live_standing_place and check_live_standing_covers
+rust/crates/cell-registers/src/standing/mod.rs	serialize	shell	passes the encoded seal to the byte_text serializer

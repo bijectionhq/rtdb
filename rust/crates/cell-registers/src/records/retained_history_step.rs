@@ -66,3 +66,20 @@ pub(super) fn release(floor: u64, collected: u64, pending: Option<(u64, bool)>, 
     };
     Release::Advanced { collected: settled, candidate: if settled == candidate { None } else { Some(candidate) } }
 }
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Stamp { Stands, Full, Insert }
+
+/// A retry consumes no space, even after the last slot was taken.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Stands <==> known,
+        out is Full <==> !known && count >= limit,
+        out is Insert <==> !known && count < limit,
+))]
+pub(super) fn stamp(known: bool, count: usize, limit: usize) -> Stamp {
+    if known { return Stamp::Stands; }
+    if count < limit { Stamp::Insert } else { Stamp::Full }
+}

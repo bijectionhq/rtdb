@@ -26040,6 +26040,14 @@
         "founder"
       ],
       "required": {
+        "rtdb_cell_registers::records::database_standing::database_standing_step::may_refuse_move": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+        "rtdb_cell_registers::standing::next_step::proves_fence": "rust/crates/cell-registers/src/standing/next_step.rs",
+        "rtdb_cell_registers::standing::next_step::receipt_start": "rust/crates/cell-registers/src/standing/next_step.rs",
+        "rtdb_cell_registers::records::last_restore::last_restore_step::surviving_mark": "rust/crates/cell-registers/src/records/last_restore_step.rs",
+        "rtdb_cell_registers::records::last_restore::last_restore_step::give_up": "rust/crates/cell-registers/src/records/last_restore_step.rs",
+        "rtdb_cell_registers::records::retained_history::retained_history_step::stamp": "rust/crates/cell-registers/src/records/retained_history_step.rs",
+        "rtdb_cell_registers::records::database_standing::database_standing_step::finish": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+        "rtdb_cell_registers::records::database_standing::database_standing_step::retention": "rust/crates/cell-registers/src/records/database_standing_step.rs",
         "rtdb_cell_registers::byte_text::byte_text_step::nullable": "rust/crates/cell-registers/src/byte_text/byte_text_step.rs",
         "rtdb_cell_registers::departure::classify_departure_route": "rust/crates/cell-registers/src/departure.rs",
         "rtdb_cell_registers::departure::departure_step": "rust/crates/cell-registers/src/departure.rs",
@@ -26468,6 +26476,62 @@
         "rtdb_cell_registers::records::retained_history::retained_history_step::release": "rust/crates/cell-registers/src/records/retained_history_step.rs"
       },
       "controls": {
+        "retire_foreign_move": {
+          "function": "rtdb_cell_registers::records::database_standing::database_standing_step::may_refuse_move",
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "find": "Some(id) => id == refused",
+          "replace": "Some(id) => id != refused",
+          "defect": "Retires a different move from the recorded one."
+        },
+        "proof_past_fence": {
+          "function": "rtdb_cell_registers::standing::next_step::proves_fence",
+          "file": "rust/crates/cell-registers/src/standing/next_step.rs",
+          "find": "    through == fence",
+          "replace": "    through >= fence",
+          "defect": "Accepts a proof that ends beyond the suspension fence."
+        },
+        "receipt_at_zero": {
+          "function": "rtdb_cell_registers::standing::next_step::receipt_start",
+          "file": "rust/crates/cell-registers/src/standing/next_step.rs",
+          "find": "    first != 0",
+          "replace": "    first == 0",
+          "defect": "Accepts a receipt starting at position zero."
+        },
+        "erase_unrelated_mark": {
+          "function": "rtdb_cell_registers::records::last_restore::last_restore_step::surviving_mark",
+          "file": "rust/crates/cell-registers/src/records/last_restore_step.rs",
+          "find": "    if same_retry { None } else { mark }",
+          "replace": "    if same_retry { mark } else { None }",
+          "defect": "Drops the mark of a different retry after a restore."
+        },
+        "reject_repeated_abandonment": {
+          "function": "rtdb_cell_registers::records::last_restore::last_restore_step::give_up",
+          "file": "rust/crates/cell-registers/src/records/last_restore_step.rs",
+          "find": "if marked { return GiveUp::Stands; }",
+          "replace": "if marked { return GiveUp::Refused; }",
+          "defect": "Refuses a retry already given up."
+        },
+        "overfill_lineage_ledger": {
+          "function": "rtdb_cell_registers::records::retained_history::retained_history_step::stamp",
+          "file": "rust/crates/cell-registers/src/records/retained_history_step.rs",
+          "find": "if count < limit { Stamp::Insert }",
+          "replace": "if count <= limit { Stamp::Insert }",
+          "defect": "Adds a new namespace at capacity."
+        },
+        "adopt_without_move": {
+          "function": "rtdb_cell_registers::records::database_standing::database_standing_step::finish",
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "find": "(None, Some(writer)) => Finish::Seat(writer)",
+          "replace": "(None, Some(writer)) => Finish::Adopt(writer)",
+          "defect": "Bypasses ordinary seating when no move is recorded."
+        },
+        "skip_loss_guard": {
+          "function": "rtdb_cell_registers::records::database_standing::database_standing_step::retention",
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "find": "Some(_) if reserved => Retention::Loss",
+          "replace": "Some(_) if !reserved => Retention::Loss",
+          "defect": "Allows a retention write over a reserved loss."
+        },
         "grant_policy_accepts_another_digest": {
           "function": "rtdb_cell_registers::grant_roots::roots_step::policy_current",
           "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
