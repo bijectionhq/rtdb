@@ -69652,6 +69652,7 @@
         "rtdb_frame_evidence::chain_page::RestoreContinuation::marker": "rust/crates/frame-evidence/src/chain_page.rs",
         "rtdb_frame_evidence::commit_proof::commit_proof_step::admits_envelope": "rust/crates/frame-evidence/src/commit_proof_step.rs",
         "rtdb_frame_evidence::commit_proof::commit_proof_step::budget": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+        "rtdb_frame_evidence::commit_proof::commit_proof_step::vote_path": "rust/crates/frame-evidence/src/commit_proof_step.rs",
         "rtdb_frame_evidence::commit_proof::commit_proof_step::is_append": "rust/crates/frame-evidence/src/commit_proof_step.rs",
         "rtdb_frame_evidence::commit_proof::commit_proof_step::links_fit": "rust/crates/frame-evidence/src/commit_proof_step.rs",
         "rtdb_frame_evidence::commit_proof::commit_proof_step::matches_frame": "rust/crates/frame-evidence/src/commit_proof_step.rs",
@@ -70716,6 +70717,20 @@
           "find": "available >= header && format_matches",
           "replace": "available >= header",
           "defect": "The decoder accepts a foreign format with enough bytes."
+        },
+        "vote_path_foreign_segment": {
+          "function": "rtdb_frame_evidence::commit_proof::commit_proof_step::vote_path",
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+          "find": "if !same_segment { return None; }",
+          "replace": "if !same_segment { return Some(direct); }",
+          "defect": "A foreign segment supplies votes for the frame."
+        },
+        "vote_path_omits_link": {
+          "function": "rtdb_frame_evidence::commit_proof::commit_proof_step::vote_path",
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+          "find": "if same_batch { Some(direct) } else { Some(linked) }",
+          "replace": "if same_batch { Some(direct) } else { Some(direct) }",
+          "defect": "Votes for another batch reach the checker without the voted seal."
         },
         "w29_c11_steps_is_append": {
           "function": "rtdb_frame_evidence::commit_proof::commit_proof_step::is_append",

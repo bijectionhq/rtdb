@@ -17651,7 +17651,7 @@ rust/crates/frame-evidence/src/certificate.rs	without_window	shell	names the ref
 rust/crates/frame-evidence/src/commit.rs	verify_at	shell	Passes optional path metadata to admits_envelope, forwards the original proof to the verifier and returns its evidence only through matches_frame.
 rust/crates/frame-evidence/src/commit_proof.rs	append_packet	shell	commit_proof_step::packet_parts cuts the bytes; Logkeeper decodes each part
 rust/crates/frame-evidence/src/commit_proof.rs	sealed_batch	shell	Checks is_append before projecting the genesis and seal from append_packet.
-rust/crates/frame-evidence/src/commit_proof.rs	verify	shell	refuses another kind of proof or the genesis of another segment, and hands the votes for this batch or the next one to HeldVotes::check of Logkeeper, which judges them
+rust/crates/frame-evidence/src/commit_proof.rs	verify	shell	Delegates proof kind to is_append and segment and batch equality to vote_path, then passes the selected seals to Logkeeper HeldVotes::check.
 rust/crates/frame-evidence/src/fence_evidence.rs	anchor	shell	Reads the segment and through position from a verified checkpoint.
 rust/crates/frame-evidence/src/fence_evidence.rs	bind	shell	Decodes the Logkeeper checkpoint, projects its coordinates into checkpoint_matches and maps the refusal.
 rust/crates/frame-evidence/src/fence_evidence.rs	binds_head	shell	Passes the root and a lazy checkpoint encoder to head_matches.

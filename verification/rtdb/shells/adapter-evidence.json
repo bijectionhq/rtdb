@@ -77,7 +77,7 @@
         "rust/crates/frame-evidence/src/commit_proof.rs"
       ],
       "require": {
-        "Keeper votes count only as an append proof of the frame's own segment that holds the frame's batch": "if self\\.kind != ProofKind::Append \\{ return Err\\(Invalid::Malformed\\); \\}\\s*let \\(genesis, voted, votes\\) = append_packet\\(\\&self\\.bytes\\)\\.ok_or\\(Invalid::Malformed\\)\\?;\\s*if genesis\\.bytes\\(\\) != segment\\.bytes\\(\\) \\{ return Err\\(Invalid::Seal\\); \\}\\s*let between: \\&\\[BatchSeal\\] = if voted == \\*seal \\{ \\&\\[\\] \\} else \\{ std::slice::from_ref\\(\\&voted\\) \\};\\s*votes\\.check\\(\\&SegmentRef::new\\(segment\\.clone\\(\\)\\), seal, between, trust\\)\\.map\\(\\|_\\| CommitEvidence::KeeperQuorum\\)\\.ok_or\\(Invalid::Seal\\)"
+        "Keeper votes count only as an append proof of the frame's own segment that holds the frame's batch": "if !commit_proof_step::is_append\\(self\\.kind\\) \\{ return Err\\(Invalid::Malformed\\); \\}\\s*let \\(genesis, voted, votes\\) = append_packet\\(\\&self\\.bytes\\)\\.ok_or\\(Invalid::Malformed\\)\\?;\\s*let between = commit_proof_step::vote_path::<\\&\\[BatchSeal\\]>\\(\\s*genesis\\.bytes\\(\\) == segment\\.bytes\\(\\), voted == \\*seal, \\&\\[\\], std::slice::from_ref\\(\\&voted\\),\\s*\\)\\.ok_or\\(Invalid::Seal\\)\\?;\\s*votes\\.check\\(\\&SegmentRef::new\\(segment\\.clone\\(\\)\\), seal, between, trust\\)\\.map\\(\\|_\\| CommitEvidence::KeeperQuorum\\)\\.ok_or\\(Invalid::Seal\\)"
       }
     },
     {

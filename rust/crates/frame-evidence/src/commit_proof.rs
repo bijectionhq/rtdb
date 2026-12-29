@@ -33,10 +33,11 @@ impl CommitProof {
     /// authenticated both. The votes must be kept for that batch or for the next one of the segment. A proof that does not
     /// verify is an error, never a weaker answer.
     pub fn verify(&self, segment: &SegmentGenesis, seal: &BatchSeal, trust: &dyn EvidenceVerifier) -> Result<CommitEvidence, Invalid> {
-        if self.kind != ProofKind::Append { return Err(Invalid::Malformed); }
+        if !commit_proof_step::is_append(self.kind) { return Err(Invalid::Malformed); }
         let (genesis, voted, votes) = append_packet(&self.bytes).ok_or(Invalid::Malformed)?;
-        if genesis.bytes() != segment.bytes() { return Err(Invalid::Seal); }
-        let between: &[BatchSeal] = if voted == *seal { &[] } else { std::slice::from_ref(&voted) };
+        let between = commit_proof_step::vote_path::<&[BatchSeal]>(
+            genesis.bytes() == segment.bytes(), voted == *seal, &[], std::slice::from_ref(&voted),
+        ).ok_or(Invalid::Seal)?;
         votes.check(&SegmentRef::new(segment.clone()), seal, between, trust).map(|_| CommitEvidence::KeeperQuorum).ok_or(Invalid::Seal)
     }
 }

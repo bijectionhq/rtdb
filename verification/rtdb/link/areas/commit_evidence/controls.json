@@ -21,6 +21,13 @@
     "theorem": "link_for_reply_spec"
   },
   {
+    "name": "a_foreign_segment_supplies_the_vote_path",
+    "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+    "find": "if same_segment { Some(if same_batch { direct } else { linked }) } else { None }",
+    "replace": "if same_segment { Some(if same_batch { direct } else { linked }) } else { Some(direct) }",
+    "theorem": "link_vote_path_spec"
+  },
+  {
     "name": "a_signed_decision_reads_as_committed",
     "file": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
     "find": "Some(if committed { Standing::Committed } else { Standing::SignedOnly })",

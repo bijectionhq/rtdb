@@ -61,6 +61,11 @@ pub open spec fn for_reply_spec<T>(requested: bool, quorum: T, standard: T) -> T
     if requested { quorum } else { standard }
 }
 
+// lean-link: commit_evidence = RTDB.Log.CommitEvidence.votePath
+pub(crate) open spec fn vote_path_spec<T>(same_segment: bool, same_batch: bool, direct: T, linked: T) -> Option<T> {
+    if same_segment { Some(if same_batch { direct } else { linked }) } else { None }
+}
+
 /// How many seals may stand before votes that already carry `used` of the `most` links.
 pub(crate) open spec fn left(most: usize, used: usize) -> Option<usize> {
     if used <= most { Some((most - used) as usize) } else { None }
@@ -88,6 +93,15 @@ pub(crate) open spec fn packet(bytes: Seq<u8>, width: int) -> Option<(Seq<u8>, S
 ))]
 pub(super) fn is_append(kind: ProofKind) -> bool {
     matches!(kind, ProofKind::Append)
+}
+
+/// Votes for the frame itself need no link. Any other voted seal must be checked as a successor in this segment.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == vote_path_spec(same_segment, same_batch, direct, linked),
+))]
+pub(super) fn vote_path<T>(same_segment: bool, same_batch: bool, direct: T, linked: T) -> Option<T> {
+    if !same_segment { return None; }
+    if same_batch { Some(direct) } else { Some(linked) }
 }
 
 /// The kind that the wire names. An empty proof has none.
@@ -207,6 +221,15 @@ pub(super) fn packet_parts(bytes: &[u8], seal_bytes: usize) -> Option<(&[u8], &[
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_different_batch_in_the_same_segment_needs_a_link() {
+        let voted = &[7u8][..];
+        assert_eq!(vote_path(true, true, &[][..], voted), Some(&[][..]));
+        assert_eq!(vote_path(true, false, &[][..], voted), Some(voted));
+        assert_eq!(vote_path(false, true, &[][..], voted), None);
+        assert_eq!(vote_path(false, false, &[][..], voted), None);
+    }
 
     #[test]
     fn a_packet_is_cut_behind_its_genesis_and_its_seal() {

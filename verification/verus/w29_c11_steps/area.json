@@ -31,9 +31,44 @@
     "proof::commit_proof_step::proof_kind": "rust/crates/frame-evidence/src/commit_proof_step.rs",
     "proof::commit_proof_step::packet_parts": "rust/crates/frame-evidence/src/commit_proof_step.rs",
     "proof::laws::a_packet_is_read_to_its_last_byte": "verification/verus/w29_c11_steps/laws.rs",
+    "proof::commit_proof_step::vote_path": "rust/crates/frame-evidence/src/commit_proof_step.rs",
     "proof::commit_proof_step::is_append": "rust/crates/frame-evidence/src/commit_proof_step.rs"
   },
   "controls": {
+    "vote_path_foreign_segment": {
+      "defect": "A foreign segment supplies votes for the frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+          "find": "if !same_segment { return None; }",
+          "replace": "if !same_segment { return Some(direct); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+          "function": "vote_path",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "vote_path_omits_link": {
+      "defect": "Votes for another batch reach the checker without the voted seal.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+          "find": "if same_batch { Some(direct) } else { Some(linked) }",
+          "replace": "if same_batch { Some(direct) } else { Some(direct) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+          "function": "vote_path",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w29_c11_foreign_path": {
       "defect": "Passes a proof of another purpose to the frame verifier.",
       "mutate": [

@@ -40,6 +40,19 @@ def matchesFrame {D H : Type} (actual expected : D × Nat × H) : Prop :=
 def replyRequirement {R : Type} (requested : Bool) (quorum standard : R) : R :=
   if requested then quorum else standard
 
+/-- The path handed to the keeper vote checker, before it validates the seals and signatures. -/
+def votePath {P : Type} (sameSegment sameBatch : Bool) (direct linked : P) : Option P :=
+  match sameSegment, sameBatch with
+  | false, _ => none
+  | true, true => some direct
+  | true, false => some linked
+
+/-- In the frame's segment, a distinct voted seal must be checked as the sole link. -/
+theorem vote_path_exact {S : Type} (sameSegment sameBatch : Bool) (voted : S) (path : List S) :
+    votePath sameSegment sameBatch [] [voted] = some path ↔
+      sameSegment = true ∧ path = (if sameBatch then [] else [voted]) := by
+  cases sameSegment <;> cases sameBatch <;> simp [votePath, eq_comm]
+
 /-- A request for quorum evidence cannot be answered under the standard policy. -/
 theorem quorum_required_iff {R : Type} (requested : Bool) {quorum standard : R}
     (distinct : standard ≠ quorum) :
