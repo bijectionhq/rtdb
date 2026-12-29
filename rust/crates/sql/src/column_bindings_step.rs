@@ -7,9 +7,8 @@
 use vstd::prelude::*;
 
 /// Why a column is left out of what a query sees.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum HiddenColumn {
     /// Only its name finds it, and no wildcard does.
     ExplicitOnly,
@@ -17,9 +16,8 @@ pub(crate) enum HiddenColumn {
 }
 
 /// What the input that a scope groups says about a name that the scope itself does not have.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum GroupedInput {
     /// There is none, or it does not have the name either.
     Lacks,
@@ -29,9 +27,8 @@ pub(crate) enum GroupedInput {
 }
 
 /// What such a name is to the scope.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BehindGroup { Missing, Ambiguous, Ungrouped }
 
 #[cfg(verus_keep_ghost)]

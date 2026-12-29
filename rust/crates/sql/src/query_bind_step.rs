@@ -9,9 +9,8 @@
 use vstd::prelude::*;
 
 /// Placement of `DISTINCT` relative to `ORDER BY` in `select_projection`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DistinctOrderMode {
     DistinctBeforeSort,
     SortBeforeDistinct,
@@ -237,8 +236,8 @@ pub(crate) fn rename_unnamed_preserved(
     was_unnamed && (is_hidden || !has_column_renames)
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) enum ExternalTime { ReadOnly, NoHistory }
 
 /// External scans have no temporal axes. A write is refused before a history request.

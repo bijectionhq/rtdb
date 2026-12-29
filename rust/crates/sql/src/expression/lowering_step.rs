@@ -8,9 +8,8 @@ use super::expression_step::{AggregateForm, SumInputs};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum OrdinaryAggregate {
     Count, Sum, Average, Min, Max, Array, Every, Any, StExtent, StCollect, StUnion, StMakeLine,
     VariancePopulation, VarianceSample, StddevPopulation, StddevSample,
@@ -88,14 +87,12 @@ fn only_unmodified_binary_spatial_overloads_bind_as_scalars() {
     assert!(!aggregate_dispatch_step(None, false, 1, true));
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Operand<T> { Expression(T), Star, OtherArity }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum OperandVerdict<T> {
     WithinGroup,
     Invalid,
@@ -196,9 +193,8 @@ fn ordinary_aggregate_arguments_select_their_projection_and_quantifier_form() {
     assert_eq!(percentile_order(&[7, 8]), None);
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Fraction<T> {
     Number(T),
     Parameter(T),
@@ -206,9 +202,8 @@ pub(super) enum Fraction<T> {
     Other,
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum FractionVerdict<T> {
     Modifiers,
     Arity,

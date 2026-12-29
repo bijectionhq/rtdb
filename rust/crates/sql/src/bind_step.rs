@@ -14,18 +14,16 @@
 use vstd::prelude::*;
 
 /// How `TransactionCatalog` routes a database lookup.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CatalogScopeAction {
     ForwardToDefault,
     EmptyOutOfScope,
 }
 
 /// Validation verdict for one `CREATE TABLE` column declaration.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CreateColumnVerdict {
     Valid,
     NullableKey,
@@ -35,9 +33,8 @@ pub(crate) enum CreateColumnVerdict {
 }
 
 /// Validation verdict for `CREATE VECTOR INDEX` column and partition declarations.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum VectorIndexColsVerdict {
     Valid,
     RequiresSingleColumn,

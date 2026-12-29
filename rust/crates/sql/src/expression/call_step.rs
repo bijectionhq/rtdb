@@ -161,8 +161,8 @@ pub(super) enum ScalarInputs {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum BindArgument { RegexpLiteral, TruncationField, Expression }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum BuiltinForm { Concat, Coalesce, Mod, Nullif, Overlaps, RangeBins, Setting, Function }
 
 /// Special SQL forms take precedence even when a setting is collecting effect metadata.
