@@ -9173,7 +9173,6 @@ rust/crates/database/src/adapter.rs	last_word	shell	Returns the retired state wh
 rust/crates/database/src/adapter.rs	live_erase_status	shell	Uses audit_reporter before querying an outstanding audit, registers the archive review before publication and delegates collection to collect_purged.
 rust/crates/database/src/adapter.rs	raise_floor	shell	passes the call to the writer
 rust/crates/database/src/adapter.rs	read_cut_opening	shell	asks the followed replica for the opening of one cut where there is one, else the writer
-rust/crates/database/src/adapter.rs	read_parked_cut_opening	shell	asks the writer for the opening of one parked cut
 rust/crates/database/src/adapter.rs	receipt_answer	shell	asks whether the receipt holds the ordinal; adapter_step::is_recorded decides
 rust/crates/database/src/adapter.rs	recorded_adapter_answer	shell	asks the writer for the receipt of the key and for its frame; open callees: reopen_adapter_frame (writer/src/pipeline/adapter_submit.rs)
 rust/crates/database/src/adapter.rs	recorded_erase	shell	reads the entry of the ledger, then the receipt; entry_answer and receipt_answer decide
@@ -17743,7 +17742,6 @@ rust/crates/frame-evidence/src/retained.rs	walk	shell	Starts from ClaimedEnd::af
 rust/crates/frame-evidence/src/stored_frame.rs	decode	shell	Reads the record tag and big-endian length, delegates the partition to record_step::split_opening and decodes the opening.
 rust/crates/frame-evidence/src/stored_frame.rs	decode_frame_bytes	shell	Projects the prefix comparison and length to frame_header_fits before reading the fixed fields and returning the remaining Bytes.
 rust/crates/frame-evidence/src/stored_frame.rs	encode	shell	Projects the canonical readback and header facts to record_step for admission and byte assembly.
-rust/crates/frame-evidence/src/stored_frame.rs	encode_frame_bytes	shell	Converts the coordinates to big-endian bytes and delegates envelope assembly to record_step::frame_bytes.
 rust/crates/frame-evidence/src/stored_frame.rs	invalid	shell	Constructs the typed STORED_FRAME anomaly for an invalid opening.
 rust/crates/frame-evidence/src/stored_frame.rs	opaque_tag	shell	Feeds the Logkeeper opaque domain and payload into SHA-256.
 rust/crates/frame-evidence/src/unborn.rs	bytes	shell	writes the parts of a receipt in their order
