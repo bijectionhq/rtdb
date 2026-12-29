@@ -109,6 +109,36 @@
     "proof::disposal_evidence_step::may_owe_erase": "rust/crates/gc/src/disposal_evidence_step.rs"
   },
   "controls": {
+    "stage_skips_rank": {
+      "defect": "Require a spare rank between adjacent tests even at stage zero.",
+      "mutate": [{"file": "verification/verus/w16_c09_steps/laws.rs", "find": "ensures below < can_fail_step::capped", "replace": "ensures below + 1 < can_fail_step::capped"}],
+      "expect": [{"file": "verification/verus/w16_c09_steps/laws.rs", "function": "a_test_above_runs_behind_every_test_below", "category": "postcondition not satisfied"}]
+    },
+    "paired_escape_dangles": {
+      "defect": "Leave an escape open after two consecutive escapes.",
+      "mutate": [{"file": "verification/verus/w16_c09_steps/laws.rs", "find": "!can_fail_step::dangling(before.push(true).push(true))", "replace": "can_fail_step::dangling(before.push(true).push(true))"}],
+      "expect": [{"file": "verification/verus/w16_c09_steps/laws.rs", "function": "an_escaped_escape_opens_nothing", "category": "postcondition not satisfied"}]
+    },
+    "plain_character_dangles": {
+      "defect": "Leave an escape open after a plain character.",
+      "mutate": [{"file": "verification/verus/w16_c09_steps/laws.rs", "find": "ensures !can_fail_step::dangling(before.push(false))", "replace": "ensures can_fail_step::dangling(before.push(false))"}],
+      "expect": [{"file": "verification/verus/w16_c09_steps/laws.rs", "function": "a_plain_character_closes_an_escape", "category": "postcondition not satisfied"}]
+    },
+    "short_source_overflows": {
+      "defect": "Deny the shorter source an allowance when the longer source fits.",
+      "mutate": [{"file": "verification/verus/w16_c09_steps/laws.rs", "find": "ensures control_step::fitting(shorter * 4 + 256) is Some", "replace": "ensures control_step::fitting(shorter * 4 + 256) is None"}],
+      "expect": [{"file": "verification/verus/w16_c09_steps/laws.rs", "function": "a_shorter_source_has_an_allowance_too", "category": "postcondition not satisfied"}]
+    },
+    "empty_options_identify_kind": {
+      "defect": "Treat the empty options shared by ordered and spatial indexes as a unique kind identifier.",
+      "mutate": [{"file": "verification/verus/w16_c09_steps/laws.rs", "find": "transact_step::takes(one) != Some(Options::None)", "replace": "transact_step::takes(one) == Some(Options::None)"}],
+      "expect": [{"file": "verification/verus/w16_c09_steps/laws.rs", "function": "options_name_the_kind_of_an_index", "category": "postcondition not satisfied"}]
+    },
+    "single_mirror_preserves_order": {
+      "defect": "Preserve the comparison direction after only one reversal.",
+      "mutate": [{"file": "verification/verus/w16_c09_steps/laws.rs", "find": "box_relation_step::reversed(box_relation_step::reversed(order)) == order", "replace": "box_relation_step::reversed(order) == order"}],
+      "expect": [{"file": "verification/verus/w16_c09_steps/laws.rs", "function": "mirroring_twice_changes_nothing", "category": "postcondition not satisfied"}]
+    },
     "fold_confirms_count": {
       "defect": "The second pass may lose a named version.",
       "mutate": [

@@ -60,6 +60,26 @@
     "proof::laws::another_bucket_is_never_attested": "verification/verus/w16_c07_steps/laws.rs"
   },
   "controls": {
+    "batch_charge_strict": {
+      "defect": "Require a strictly lower charge even for equal row counts.",
+      "mutate": [{"file": "verification/verus/w16_c07_steps/laws.rs", "find": "dealt(parts, list, fewer, row) <=", "replace": "dealt(parts, list, fewer, row) <"}],
+      "expect": [{"file": "verification/verus/w16_c07_steps/laws.rs", "function": "a_smaller_batch_charges_no_more", "category": "postcondition not satisfied"}]
+    },
+    "predicate_reports_unknown": {
+      "defect": "Let a bare predicate distinguish unknown from false.",
+      "mutate": [{"file": "verification/verus/w16_c07_steps/laws.rs", "find": "!selection_step::tells_unknown(None)", "replace": "selection_step::tells_unknown(None)"}],
+      "expect": [{"file": "verification/verus/w16_c07_steps/laws.rs", "function": "a_predicate_tells_no_unknown", "category": "postcondition not satisfied"}]
+    },
+    "underscore_separator": {
+      "defect": "Use the underscore byte at the hyphen positions of an identifier.",
+      "mutate": [{"file": "verification/verus/w16_c07_steps/laws.rs", "find": "byte == 45 <==> pool_reads_step::hyphened(at)", "replace": "byte == 95 <==> pool_reads_step::hyphened(at)"}],
+      "expect": [{"file": "verification/verus/w16_c07_steps/laws.rs", "function": "a_hyphen_is_no_digit", "category": "postcondition not satisfied"}]
+    },
+    "attestation_requires_drift": {
+      "defect": "Require a settings drift for a sound bucket pair.",
+      "mutate": [{"file": "verification/verus/w16_c07_steps/laws.rs", "find": "sound(drifts, primary, replica) ==> drifts == 0", "replace": "sound(drifts, primary, replica) ==> drifts > 0"}],
+      "expect": [{"file": "verification/verus/w16_c07_steps/laws.rs", "function": "another_bucket_is_never_attested", "category": "postcondition not satisfied"}]
+    },
     "w16_c07_spill_charge_bytes": {
       "defect": "charge_bytes answers otherwise than its contract says.",
       "mutate": [

@@ -80,6 +80,46 @@
     "proof::laws::nanoseconds_keep_the_order_of_times": "verification/verus/w16_c08_steps/laws.rs"
   },
   "controls": {
+    "reject_true_restriction": {
+      "defect": "Reject a row when its restriction evaluates to true.",
+      "mutate": [{"file": "verification/verus/w16_c08_steps/laws.rs", "find": "!witness_step::admitted(restriction) <==> restriction == Some(false)", "replace": "!witness_step::admitted(restriction) <==> restriction == Some(true)"}],
+      "expect": [{"file": "verification/verus/w16_c08_steps/laws.rs", "function": "a_restriction_admits_no_more", "category": "postcondition not satisfied"}]
+    },
+    "storage_types_differ": {
+      "defect": "Assign distinct output types to the same storage type.",
+      "mutate": [{"file": "verification/verus/w16_c08_steps/laws.rs", "find": "other == arrow_step::written_as(stored),\n    ensures one == other", "replace": "other == arrow_step::written_as(stored),\n    ensures one != other"}],
+      "expect": [{"file": "verification/verus/w16_c08_steps/laws.rs", "function": "a_storage_is_written_as_one_type", "category": "postcondition not satisfied"}]
+    },
+    "uuid_as_fixed_bytes": {
+      "defect": "Give UUIDs the output type of fixed bytes.",
+      "mutate": [{"file": "verification/verus/w16_c08_steps/laws.rs", "find": "written_as(Stored::Uuid) != arrow_step::written_as(Stored::FixedBytes)", "replace": "written_as(Stored::Uuid) == arrow_step::written_as(Stored::FixedBytes)"}],
+      "expect": [{"file": "verification/verus/w16_c08_steps/laws.rs", "function": "a_uuid_is_not_told_as_bytes", "category": "postcondition not satisfied"}]
+    },
+    "matching_digits_differ": {
+      "defect": "Require identical hex digits to decode to different nibbles.",
+      "mutate": [{"file": "verification/verus/w16_c08_steps/laws.rs", "find": "arrow_step::digit_of(other),\n    ensures one == other", "replace": "arrow_step::digit_of(other),\n    ensures one != other"}],
+      "expect": [{"file": "verification/verus/w16_c08_steps/laws.rs", "function": "equal_digits_are_equal_nibbles", "category": "postcondition not satisfied"}]
+    },
+    "byte_loses_high_digit": {
+      "defect": "Recover only the low nibble of a byte from its two digits.",
+      "mutate": [{"file": "verification/verus/w16_c08_steps/laws.rs", "find": "arrow_step::digit_of(other % 16),\n    ensures one == other", "replace": "arrow_step::digit_of(other % 16),\n    ensures one == other % 16"}],
+      "expect": [{"file": "verification/verus/w16_c08_steps/laws.rs", "function": "a_byte_is_read_back_from_its_digits", "category": "postcondition not satisfied"}]
+    },
+    "overflow_recovers": {
+      "defect": "Treat an overflowing charge as representable after adding more bytes.",
+      "mutate": [{"file": "verification/verus/w16_c08_steps/laws.rs", "find": "ensures more is None", "replace": "ensures more is Some"}],
+      "expect": [{"file": "verification/verus/w16_c08_steps/laws.rs", "function": "a_larger_charge_is_not_held_either", "category": "postcondition not satisfied"}]
+    },
+    "charge_strict": {
+      "defect": "Require different charges for equal representable totals.",
+      "mutate": [{"file": "verification/verus/w16_c08_steps/laws.rs", "find": "ensures one->0 <= other->0", "replace": "ensures one->0 < other->0"}],
+      "expect": [{"file": "verification/verus/w16_c08_steps/laws.rs", "function": "a_charge_follows_its_total", "category": "postcondition not satisfied"}]
+    },
+    "nanos_strict": {
+      "defect": "Require strictly increasing nanoseconds even when both times clamp to zero.",
+      "mutate": [{"file": "verification/verus/w16_c08_steps/laws.rs", "find": "trace_step::nanos_of(one) <= trace_step::nanos_of(later)", "replace": "trace_step::nanos_of(one) < trace_step::nanos_of(later)"}],
+      "expect": [{"file": "verification/verus/w16_c08_steps/laws.rs", "function": "nanoseconds_keep_the_order_of_times", "category": "postcondition not satisfied"}]
+    },
     "w16_c08_witness_unplaced_at": {
       "defect": "An unplaced commit stands at the witness itself.",
       "mutate": [

@@ -98,6 +98,46 @@
     "proof::laws::the_redacted_leg_is_last": "verification/verus/w16_c10_steps/laws.rs"
   },
   "controls": {
+    "index_limit_exclusive": {
+      "defect": "Exclude a valid 256-byte name from the index alphabet.",
+      "mutate": [{"file": "verification/verus/w16_c10_steps/laws.rs", "find": "assert(index == (name@.len() <= 256));", "replace": "assert(index == (name@.len() < 256));"}],
+      "expect": [{"file": "verification/verus/w16_c10_steps/laws.rs", "function": "kind_as_index", "category": "assertion failed"}]
+    },
+    "segment_reopens": {
+      "defect": "Reopen a segment after its end.",
+      "mutate": [{"file": "verification/verus/w16_c10_steps/laws.rs", "find": "ensures segments_step::ended(end, later)", "replace": "ensures !segments_step::ended(end, later)"}],
+      "expect": [{"file": "verification/verus/w16_c10_steps/laws.rs", "function": "an_ended_segment_stays_ended", "category": "postcondition not satisfied"}]
+    },
+    "overlap_ends_before_block": {
+      "defect": "End the read range by the start of a block containing a shared instant.",
+      "mutate": [{"file": "verification/verus/w16_c10_steps/laws.rs", "find": "!segments_step::ended(to, first)", "replace": "segments_step::ended(to, first)"}],
+      "expect": [{"file": "verification/verus/w16_c10_steps/laws.rs", "function": "a_block_with_an_instant_of_a_range_meets_it", "category": "postcondition not satisfied"}]
+    },
+    "touching_segments_overlap": {
+      "defect": "Extend the left segment past the seam so it overlaps the right segment.",
+      "mutate": [{"file": "verification/verus/w16_c10_steps/laws.rs", "find": "ensures !(segments_step::holds(first, Some(edge), at)", "replace": "ensures !(segments_step::holds(first, None, at)"}],
+      "expect": [{"file": "verification/verus/w16_c10_steps/laws.rs", "function": "touching_segments_share_no_instant", "category": "postcondition not satisfied"}]
+    },
+    "joined_segment_drops_prefix": {
+      "defect": "Start the joined segment at the seam and lose the left segment.",
+      "mutate": [{"file": "verification/verus/w16_c10_steps/laws.rs", "find": "== Some(segments_step::holds(first, last, at))", "replace": "== Some(segments_step::holds(edge, last, at))"}],
+      "expect": [{"file": "verification/verus/w16_c10_steps/laws.rs", "function": "joined_segments_hold_what_either_held", "category": "postcondition not satisfied"}]
+    },
+    "reordered_mark_drops_row": {
+      "defect": "Count the second row twice when reversing two marks.",
+      "mutate": [{"file": "verification/verus/w16_c10_steps/laws.rs", "find": "== apply_step::any_of(other, one)", "replace": "== apply_step::any_of(other, other)"}],
+      "expect": [{"file": "verification/verus/w16_c10_steps/laws.rs", "function": "a_mark_ignores_order_and_grouping", "category": "postcondition not satisfied"}]
+    },
+    "settled_mark_overwritten": {
+      "defect": "Replace a true mark with the latest row.",
+      "mutate": [{"file": "verification/verus/w16_c10_steps/laws.rs", "find": "mark == Some(true) ==> apply_step::any_of(mark, row) == Some(true)", "replace": "mark == Some(true) ==> apply_step::any_of(mark, row) == row"}],
+      "expect": [{"file": "verification/verus/w16_c10_steps/laws.rs", "function": "a_settled_mark_stays", "category": "postcondition not satisfied"}]
+    },
+    "redaction_reuses_put_tag": {
+      "defect": "Assign the put tag to the redacted leg when a put leg exists.",
+      "mutate": [{"file": "verification/verus/w16_c10_steps/laws.rs", "find": "has_put ==> schema_step::last_tag(has_put) > 2", "replace": "has_put ==> schema_step::last_tag(has_put) == 2"}],
+      "expect": [{"file": "verification/verus/w16_c10_steps/laws.rs", "function": "the_redacted_leg_is_last", "category": "postcondition not satisfied"}]
+    },
     "kind_excludes_hyphens_instead_of_dots": {
       "defect": "The storage component law excludes a legal hyphen in place of a dot.",
       "mutate": [{"file": "rust/crates/schema-vocab/src/index_declaration/names.rs", "find": "name[at] != 46,", "replace": "name[at] != 45,"}],
