@@ -972,6 +972,227 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w20_c04_expression_result_demand": {
+      "defect": "The result of a true guard is skipped and that of a false guard is evaluated.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "!reachable || matches!(guard, Some(false))",
+          "replace": "!reachable || matches!(guard, Some(true))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "result_demand",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c04_expression_still_reaches": {
+      "defect": "A suffix that was already closed is reached again.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "    reachable && !selected\n}",
+          "replace": "    reachable || !selected\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "still_reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c04_expression_element_demand": {
+      "defect": "An array bound evaluates the effects of the elements.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "EffectDemand::ArrayShape => EffectDemand::NullOnly,",
+          "replace": "EffectDemand::ArrayShape => EffectDemand::Scalar,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "element_demand",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c04_expression_argument_rule": {
+      "defect": "FORMAT forwards its pattern instead of its values.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "ArgumentUse::Format if index > 0 =>",
+          "replace": "ArgumentUse::Format if index == 0 =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "argument_rule",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c04_expression_argument_demand": {
+      "defect": "A forwarded argument inside COALESCE does not restore the projection.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "(ArgumentRule::Forward, EffectDemand::Coalesce) => EffectDemand::Projection,",
+          "replace": "(ArgumentRule::Forward, EffectDemand::Coalesce) => EffectDemand::Coalesce,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "argument_demand",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c04_expression_sleep_answer": {
+      "defect": "A null sleep inside COALESCE is called.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "EffectDemand::Coalesce if null_result => SleepAnswer::Null,",
+          "replace": "EffectDemand::Coalesce if null_result => SleepAnswer::Call,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "sleep_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c04_expression_sum_widens": {
+      "defect": "A sum of decimals alone is reported as mixed.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "(SumInputs::Decimals, SumInputs::Decimals) => SumInputs::Decimals,",
+          "replace": "(SumInputs::Decimals, SumInputs::Decimals) => SumInputs::Mixed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "sum_widens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c04_expression_bare_name_ok": {
+      "defect": "A catalog name with two qualifiers is taken without parentheses.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "if catalog { parts <= 2 }",
+          "replace": "if catalog { parts <= 3 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "bare_name_ok",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c04_expression_arity_ok": {
+      "defect": "A bare reference to pg_get_expr is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "CatalogName::GetExpr => matches!(count, None | Some(2) | Some(3))",
+          "replace": "CatalogName::GetExpr => matches!(count, Some(2) | Some(3))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "arity_ok",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c04_expression_constant_written": {
+      "defect": "A wildcard argument is reported as an unknown name.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "if wildcard {\n        return CatalogAnswer::Invalid;",
+          "replace": "if wildcard {\n        return CatalogAnswer::Unresolved;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "constant_written",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c04_expression_aggregate_order_allowed": {
+      "defect": "An ordered ST_Collect is refused its argument order.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "matches!(form, AggregateForm::Array) || matches!(form, AggregateForm::OrderedCollect)",
+          "replace": "matches!(form, AggregateForm::Array)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "aggregate_order_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c04_expression_quantifier": {
+      "defect": "DISTINCT is accepted on an aggregate that does not support it.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "(AggregateForm::AllOnly, Some(true)) => Quantifier::Unsupported,",
+          "replace": "(AggregateForm::AllOnly, Some(true)) => Quantifier::Distinct,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "quantifier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c04_expression_name_allowed": {
+      "defect": "A name that takes no qualifier is found under one.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "Visibility::Unqualified => parts == 1,",
+          "replace": "Visibility::Unqualified => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "name_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
