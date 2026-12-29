@@ -1106,59 +1106,21 @@ impl<'a> Message<'a> {
             >>(Message::VT_CUSTOM_METADATA, None)
         }
     }
-    #[inline]
-    #[allow(non_snake_case)]
-    pub fn header_as_schema(&self) -> Option<Schema<'a>> {
-        if self.header_type() == MessageHeader::Schema {
-            // SAFETY: the checked union tag selects the verified Schema table.
-            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<Schema>>(Self::VT_HEADER, None) }
-        } else {
-            None
-        }
-    }
 
     #[inline]
-    #[allow(non_snake_case)]
     pub fn header_as_dictionary_batch(&self) -> Option<DictionaryBatch<'a>> {
-        if self.header_type() == MessageHeader::DictionaryBatch {
-            // SAFETY: the checked union tag selects the verified DictionaryBatch table.
-            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<DictionaryBatch>>(Self::VT_HEADER, None) }
-        } else {
-            None
+        if self.header_type() != MessageHeader::DictionaryBatch {
+            return None;
         }
+        self.header().map(|_tab| DictionaryBatch { _tab })
     }
 
     #[inline]
-    #[allow(non_snake_case)]
     pub fn header_as_record_batch(&self) -> Option<RecordBatch<'a>> {
-        if self.header_type() == MessageHeader::RecordBatch {
-            // SAFETY: the checked union tag selects the verified RecordBatch table.
-            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<RecordBatch>>(Self::VT_HEADER, None) }
-        } else {
-            None
+        if self.header_type() != MessageHeader::RecordBatch {
+            return None;
         }
-    }
-
-    #[inline]
-    #[allow(non_snake_case)]
-    pub fn header_as_tensor(&self) -> Option<Tensor<'a>> {
-        if self.header_type() == MessageHeader::Tensor {
-            // SAFETY: the checked union tag selects the verified Tensor table.
-            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<Tensor>>(Self::VT_HEADER, None) }
-        } else {
-            None
-        }
-    }
-
-    #[inline]
-    #[allow(non_snake_case)]
-    pub fn header_as_sparse_tensor(&self) -> Option<SparseTensor<'a>> {
-        if self.header_type() == MessageHeader::SparseTensor {
-            // SAFETY: the checked union tag selects the verified SparseTensor table.
-            unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<SparseTensor>>(Self::VT_HEADER, None) }
-        } else {
-            None
-        }
+        self.header().map(|_tab| RecordBatch { _tab })
     }
 }
 

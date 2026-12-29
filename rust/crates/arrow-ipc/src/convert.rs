@@ -1108,6 +1108,66 @@ mod tests {
     use super::*;
 
     #[test]
+    fn field_dispatch_requires_a_matching_tag_even_for_a_readable_table() {
+        let mut builder = FlatBufferBuilder::new();
+        let absent = crate::Field::create(&mut builder, &Default::default());
+        let int = crate::Int::create(&mut builder, &crate::IntArgs { bitWidth: 32, is_signed: true });
+        let unknown = crate::Field::create(&mut builder, &crate::FieldArgs {
+            type_type: crate::Type(255),
+            type_: Some(int.as_union_value()),
+            ..Default::default()
+        });
+        let known = crate::Field::create(&mut builder, &crate::FieldArgs {
+            type_type: crate::Type::Int,
+            type_: Some(int.as_union_value()),
+            ..Default::default()
+        });
+        let fields = builder.create_vector(&[absent, unknown, known]);
+        let schema = crate::Schema::create(&mut builder, &crate::SchemaArgs {
+            fields: Some(fields),
+            ..Default::default()
+        });
+        builder.finish(schema, None);
+
+        let fields = crate::root_as_schema(builder.finished_data()).unwrap().fields().unwrap();
+        assert!(fields.get(0).type_().is_none());
+        assert!(fields.get(0).type_as_int().is_none());
+        assert!(fields.get(1).type_().is_some());
+        assert!(fields.get(1).type_as_int().is_none());
+        assert!(fields.get(2).type_as_decimal().is_none());
+        assert_eq!(fields.get(2).type_as_int().unwrap().bitWidth(), 32);
+    }
+
+    #[test]
+    fn dense_tensor_dispatch_preserves_the_verified_value_table() {
+        let data = crate::Buffer::new(0, 12);
+        let mut builder = FlatBufferBuilder::new();
+        let dim = crate::TensorDim::create(&mut builder, &crate::TensorDimArgs { size: 3, name: None });
+        let shape = builder.create_vector(&[dim]);
+        let value = crate::FixedSizeBinary::create(&mut builder, &crate::FixedSizeBinaryArgs { byteWidth: 4 });
+        let tensor = crate::Tensor::create(&mut builder, &crate::TensorArgs {
+            type_type: crate::Type::FixedSizeBinary,
+            type_: Some(value.as_union_value()),
+            shape: Some(shape),
+            strides: None,
+            data: Some(&data),
+        });
+        let message = crate::Message::create(&mut builder, &crate::MessageArgs {
+            header_type: crate::MessageHeader::Tensor,
+            header: Some(tensor.as_union_value()),
+            bodyLength: 12,
+            ..Default::default()
+        });
+        builder.finish(message, None);
+
+        let message = crate::root_as_message(builder.finished_data()).unwrap();
+        assert!(message.header_as_sparse_tensor().is_none());
+        let tensor = message.header_as_tensor().unwrap();
+        assert!(tensor.type_as_int().is_none());
+        assert_eq!(tensor.type_as_fixed_size_binary().unwrap().byteWidth(), 4);
+    }
+
+    #[test]
     fn sparse_tensor_dispatch_distinguishes_header_value_and_index_tables() {
         let data = crate::Buffer::new(8, 2);
         let indices = crate::Buffer::new(0, 8);
