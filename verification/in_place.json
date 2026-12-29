@@ -34141,6 +34141,118 @@
           "replace": "presence(rows.saturating_sub(hidden), combined)",
           "defect": "Counts hidden nulls against the visible rows."
         },
+        "columnar_extra_visibility_bit": {
+          "function": "rtdb_columnar::under_null::one_for_each",
+          "file": "rust/crates/columnar/src/under_null.rs",
+          "find": "if bits.get(rows).is_some() { return false; }",
+          "replace": "if bits.get(rows).is_some() { return true; }",
+          "defect": "Accept a visibility bitmap with more bits than rows."
+        },
+        "columnar_reversed_visibility": {
+          "function": "rtdb_columnar::under_null::flag",
+          "file": "rust/crates/columnar/src/under_null.rs",
+          "find": "Some(flag) => flag, None => false",
+          "replace": "Some(flag) => !flag, None => false",
+          "defect": "Invert the visibility of an in-bounds row."
+        },
+        "columnar_dirty_bitmap_padding": {
+          "function": "rtdb_columnar::under_null::ends_clean",
+          "file": "rust/crates/columnar/src/under_null.rs",
+          "find": "if (last >> bit) & 1 == 1 { return false; }",
+          "replace": "if (last >> bit) & 1 == 1 { return true; }",
+          "defect": "Accept a set padding bit in the last bitmap byte."
+        },
+        "columnar_nonzero_null_cell": {
+          "function": "rtdb_columnar::under_null::cells_are_clear",
+          "file": "rust/crates/columnar/src/under_null.rs",
+          "find": "if cells[at] != 0 { return false; }",
+          "replace": "if cells[at] != 0 { return true; }",
+          "defect": "Accept a nonzero byte in a hidden cell."
+        },
+        "columnar_mark_under_null": {
+          "function": "rtdb_columnar::under_null::marks_are_clear",
+          "file": "rust/crates/columnar/src/under_null.rs",
+          "find": "if !flag(shown, row) && flag(marks, row) { return false; }",
+          "replace": "if !flag(shown, row) && flag(marks, row) { return true; }",
+          "defect": "Accept a mark on a hidden row."
+        },
+        "columnar_missing_initial_offset": {
+          "function": "rtdb_columnar::under_null::offsets_are_clear",
+          "file": "rust/crates/columnar/src/under_null.rs",
+          "find": "if offsets.len() == 0 { return false; }",
+          "replace": "if offsets.len() == 0 { return true; }",
+          "defect": "Accept an offset buffer without the required initial offset."
+        },
+        "columnar_text_outside_slice": {
+          "function": "rtdb_columnar::under_null::zero_outside",
+          "file": "rust/crates/columnar/src/under_null.rs",
+          "find": "if texts[at] != 0 { return false; }",
+          "replace": "if texts[at] != 0 { return true; }",
+          "defect": "Accept a nonzero text byte outside the visible slice."
+        },
+        "columnar_hidden_leg_visible": {
+          "function": "rtdb_columnar::under_null::leg_rows",
+          "file": "rust/crates/columnar/src/under_null.rs",
+          "find": "rows.push(seen);",
+          "replace": "rows.push(true);",
+          "defect": "Expose hidden rows in the leg that accepts them."
+        },
+        "columnar_run_ignores_hidden_rows": {
+          "function": "rtdb_columnar::under_null::shown_runs",
+          "file": "rust/crates/columnar/src/under_null.rs",
+          "find": "runs.push(all);",
+          "replace": "runs.push(true);",
+          "defect": "Mark a run as visible even when it contains a hidden row."
+        },
+        "columnar_undeclared_as_ambiguous": {
+          "function": "rtdb_columnar::declared_places::declared_places",
+          "file": "rust/crates/columnar/src/declared_places.rs",
+          "find": "return Placed::Undeclared(left);",
+          "replace": "return Placed::Ambiguous(left);",
+          "defect": "Report a name with no declaration as having multiple meanings."
+        },
+        "columnar_wrong_hash_multiplier": {
+          "function": "rtdb_columnar::hash_step::combine",
+          "file": "rust/crates/columnar/src/hash_step.rs",
+          "find": "31 * current as u64 + next as u64",
+          "replace": "32 * current as u64 + next as u64",
+          "defect": "Multiply the preceding hash by 32 instead of 31."
+        },
+        "columnar_probe_phantom_identity": {
+          "function": "rtdb_columnar::probe_rows::ProbeRows::new",
+          "file": "rust/crates/columnar/src/probe_rows.rs",
+          "find": "Self { identity: 0, runs: RowRuns::new() }",
+          "replace": "Self { identity: 1, runs: RowRuns::new() }",
+          "defect": "Start a new probe with one identity row already present."
+        },
+        "columnar_probe_single_match_refused": {
+          "function": "rtdb_columnar::probe_rows::ProbeRows::push",
+          "file": "rust/crates/columnar/src/probe_rows.rs",
+          "find": "        added\n    }",
+          "replace": "        added && count > 1\n    }",
+          "defect": "Report failure after appending a single matching row."
+        },
+        "columnar_union_first_place_one": {
+          "function": "rtdb_columnar::union_places::UnionPlaces::new",
+          "file": "rust/crates/columnar/src/union_places.rs",
+          "find": "while held.len() < legs { held.push(0); }",
+          "replace": "while held.len() < legs { held.push(1); }",
+          "defect": "Count one row in every union leg before any rows arrive."
+        },
+        "columnar_unnest_refuses_empty_piece": {
+          "function": "rtdb_columnar::unnest_runs::UnnestRuns::push",
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "find": "pub fn push(&mut self, count: usize, piece: UnnestPiece) -> bool {\n        if !piece.fits(count)",
+          "replace": "pub fn push(&mut self, count: usize, piece: UnnestPiece) -> bool {\n        if count == 0 || !piece.fits(count)",
+          "defect": "Refuse a fitting zero-length piece that should become the tail."
+        },
+        "columnar_unnest_skips_extension": {
+          "function": "rtdb_columnar::unnest_runs::UnnestRuns::lengthen",
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "find": "let added = self.groups.lengthen(count);",
+          "replace": "let added = self.groups.lengthen(0);",
+          "defect": "Keep the old row count when extending a run by a positive count."
+        },
         "columnar_reserved_slots_count_as_runs": {
           "function": "rtdb_columnar::row_runs::RowRuns::with_capacity",
           "file": "rust/crates/columnar/src/row_runs.rs",
@@ -120139,6 +120251,76 @@
           "file": "rust/crates/query-operators/src/row_chains.rs",
           "find": "pub fn reserve(&mut self, more: usize) { self.rows.reserve(more); }",
           "replace": "pub fn reserve(&mut self, more: usize) { self.rows.clear(); self.rows.reserve(more); }"
+        },
+        "scan_invert_cell_test": {
+          "function": "rtdb_query_operators::cell_scan::word_of_cells",
+          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "find": "{ test(part[at]) }",
+          "replace": "{ !test(part[at]) }",
+          "defect": "Set the bits of cells rejected by the predicate."
+        },
+        "scan_reverse_pair_test": {
+          "function": "rtdb_query_operators::cell_scan::word_of_pairs",
+          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "find": "test(one_side[at], other[at])",
+          "replace": "test(other[at], one_side[at])",
+          "defect": "Pass the right cell first to an order-sensitive predicate."
+        },
+        "scan_restart_row_numbers": {
+          "function": "rtdb_query_operators::cell_scan::word_of_rows",
+          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "find": "{ test(start + at) }",
+          "replace": "{ test(at) }",
+          "defect": "Restart row numbering at zero for every word."
+        },
+        "scan_clear_first_cell_bit": {
+          "function": "rtdb_query_operators::cell_scan::cells_where",
+          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "find": "let word = word_of_cells(cells, test, start, end);\n            word",
+          "replace": "let word = word_of_cells(cells, test, start, end);\n            word & !1u64",
+          "defect": "Drop the first matching cell at each word boundary."
+        },
+        "scan_compare_left_with_itself": {
+          "function": "rtdb_query_operators::cell_scan::pairs_where",
+          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "find": "word_of_pairs(left, right, test, start, end)",
+          "replace": "word_of_pairs(left, left, test, start, end)",
+          "defect": "Use the left column for both inputs to the pair scan."
+        },
+        "scan_omit_partial_word": {
+          "function": "rtdb_query_operators::cell_scan::rows_where",
+          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "find": "let words = decided_words(len, pack, pulse);",
+          "replace": "let words = decided_words(len - len % 64, pack, pulse);",
+          "defect": "Discard all rows in the last partial word."
+        },
+        "scan_literal_on_left": {
+          "function": "rtdb_query_operators::flat_scan::packed_against",
+          "file": "rust/crates/query-operators/src/flat_scan.rs",
+          "find": "flat_truth::integers(part[at], literal)",
+          "replace": "flat_truth::integers(literal, part[at])",
+          "defect": "Reverse the order of the cell and literal in the integer comparison."
+        },
+        "scan_compare_every_row_to_first": {
+          "function": "rtdb_query_operators::flat_scan::packed_beside",
+          "file": "rust/crates/query-operators/src/flat_scan.rs",
+          "find": "flat_truth::integers(one_side[at], other[at])",
+          "replace": "flat_truth::integers(one_side[at], other[0])",
+          "defect": "Compare every left cell with the first right cell in its word."
+        },
+        "scan_reverse_integer_columns": {
+          "function": "rtdb_query_operators::flat_scan::integers_beside",
+          "file": "rust/crates/query-operators/src/flat_scan.rs",
+          "find": "packed_beside(left, right, start, end, admits)",
+          "replace": "packed_beside(right, left, start, end, admits)",
+          "defect": "Swap the integer columns when packing comparison results."
+        },
+        "scan_lose_last_bit": {
+          "function": "rtdb_query_operators::truth_rows::decided_words",
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "find": "        words.push(word);",
+          "replace": "        words.push(word & 0x7fff_ffff_ffff_ffffu64);",
+          "defect": "Clear the decision for the last row of every full word."
         },
         "a_scan_of_a_page_forgets_its_rows": {
           "function": "rtdb_query_operators::flat_scan::integers_against",
