@@ -2,10 +2,10 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs"
+        "rust/crates/writer/src/pipeline/seat.rs"
       ],
       "require": {
-        "OP6 an ended stream is opened through its checked terminal": "Head::Ended \\{ cut, \\.\\. \\} => \\{\\s*rtdb_log::checked_head\\(log, head\\)\\?;\\s*Ok\\(cut\\.through\\)\\s*\\}"
+        "OP6 an ended stream is opened through its checked terminal": "async fn open_terminal_reader\\(\\&mut self, read: TerminalRead\\) \\-> Result<\\(\\)> \\{\\s*let database = \\&mut \\*self\\.database;\\s*let end = match database\\.db_log\\.state\\(\\)\\.await\\? \\{\\s*State::Closed \\{ through \\} \\| State::Lost \\{ through \\} => through,\\s*State::Writing\\(_\\) \\| State::Parked \\{ \\.\\. \\} => return Err\\(rtdb_log::errors::no_writer\\(\\)\\),\\s*\\};\\s*let \\(_, image\\) = database\\.installed_root\\(\\)\\.await\\?;\\s*if seat_step::missing_closing_root\\(image\\.through\\.0, end\\.0, matches!\\(read, TerminalRead::RetainedOnly\\)\\) \\{\\s*return Err\\(Anomaly::gone\\(\"The database has no retained closing root\"\\)\\);\\s*\\}\\s*let \\(opening, state\\) = database\\.hydrate_reader\\(image\\)\\.await\\?;\\s*database\\.stand_on_root\\(opening, state, end\\)\\.await\\?;\\s*if !seat_step::terminal_complete\\(database\\.require_prefix\\(\\)\\?\\.head\\.0, end\\.0\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::INCOMPLETE, \"The ended member has no settled readable suffix\"\\)\\);\\s*\\}\\s*database\\.erasure_work\\(\\)\\.refresh_ledgers_now\\(\\)\\.await"
       }
     }
   ]

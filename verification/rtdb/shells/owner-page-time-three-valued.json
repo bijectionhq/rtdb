@@ -23,9 +23,9 @@
         "rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs"
       ],
       "require": {
-        "R79 the Home evidence floor comes from the logical collection receipt": "let retained = RetainedHistory::from_head\\(&observed\\)\\.map_err\\(log_anomaly\\)\\?;\\s*Ok\\(\\(Version\\(retained\\.collected_before\\), end\\)\\)",
-        "R79 the aligned Exact search starts at the logical collection floor": "let \\(floor, end\\) = home_certificate_extent\\(&self\\.log\\)\\.await\\?;[\\s\\S]*?if super::evidence_step::below_certificate_cut\\(version\\.0, cut\\.0, floor\\.0\\) \\{\\s*remaining = step::later\\(at, high\\);",
-        "R79 the aligned timed search honors the logical collection floor": "let\\s+\\(floor,\\s+end\\)\\s+=\\s+home_certificate_extent\\(\\&self\\.log\\)\\.await\\?;\\s*for\\s+at\\s+in\\s+\\(1\\.\\.=end\\.0\\)\\.rev\\(\\)\\.map\\(Lsn\\)\\s+\\{[\\s\\S]*?match\\s+home_step::picks\\(record,\\s+floor\\.0,\\s+after\\.0,\\s+through\\.0\\)\\s+\\{\\s+Pick::Take\\s+=>\\s+return\\s+as_certificate_frame\\(frame\\)\\.map\\(Some\\),\\s+Pick::Older\\s+=>\\s+\\{\\}\\s+Pick::Stop\\s+=>\\s+break,\\s+\\}"
+        "R79 the Home evidence floor comes from the logical collection receipt": "async fn collected_before\\(\\&self\\) \\-> Result<Version> \\{\\s*let standing = self\\.source\\.standings\\.read\\(self\\.source\\.database\\)\\.await\\.map_err\\(StorageRefusal::anomaly\\)\\?;\\s*Ok\\(Version\\(step::collection_floor\\(standing\\.map\\(\\|standing\\| standing\\.collected_before\\.0\\)\\)\\)\\)",
+        "R79 the aligned Exact search starts at the logical collection floor": "async fn home_certificate_frame\\(\\&self, cut: Version\\) \\-> Result<Option<certificate::SealedFrame>> \\{\\s*if super::evidence_step::below_floor\\(cut\\.0, self\\.collected_before\\(\\)\\.await\\?\\.0\\) \\{ return Ok\\(None\\); \\}\\s*let found = match self\\.source\\.kept\\.home\\(cut\\)",
+        "R79 the aligned timed search honors the logical collection floor": "let floor = self\\.collected_before\\(\\)\\.await\\?;\\s*let mut next = self\\.log\\.tip\\(self\\.database\\(\\)\\)\\.await\\.map_err\\(StorageRefusal::anomaly\\)\\?;\\s*while let Some\\(packet\\) = self\\.newest_packet\\(next\\)\\.await\\? \\{[\\s\\S]*?match home_step::picks\\(candidate\\(home, at, \\&header, version, time, idle_through\\), floor\\.0, after\\.0, through\\.0\\) \\{\\s*Pick::Take => return Ok\\(aligned_frame\\(\\&packet, at\\)\\?\\.map\\(\\|\\(frame, _\\)\\| frame\\)\\),\\s*Pick::Older => \\{\\}\\s*Pick::Stop => return Ok\\(None\\),"
       }
     }
   ]
