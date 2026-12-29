@@ -10,7 +10,8 @@ use rtdb_value::timestamp::Timestamp;
 use vstd::prelude::*;
 
 /// What the reader of a signed observation asked for, and what it accepts.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Asked {
     /// Fresh random bytes, for this request alone.
@@ -23,7 +24,8 @@ pub struct Asked {
 }
 
 /// Why a signed observation does not count for a request.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Stale {
     /// It carries no challenge.
@@ -75,8 +77,8 @@ impl Asked {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             (out is Ok) == answers(*self, match echoed { Some(bytes) => Some(bytes@), None => None }, observed_at),
-            out matches Err(Stale::Unanswered) ==> echoed is None,
-            out matches Err(Stale::OtherChallenge) ==> (echoed matches Some(bytes) && bytes@ != self.challenge@),
+            (out matches Err(Stale::Unanswered)) <==> (echoed is None),
+            (out matches Err(Stale::OtherChallenge)) <==> (echoed matches Some(bytes) && bytes@ != self.challenge@),
             out matches Err(Stale::Undated) ==> observed_at is None,
             out matches Err(Stale::TooOld) ==> (observed_at matches Some(at) && self.now.0 - at.0 > self.max_age_micros),
             out matches Err(Stale::Ahead) ==> (observed_at matches Some(at) && at.0 - self.now.0 > self.max_ahead_micros),
@@ -106,6 +108,19 @@ mod tests {
         assert_eq!(ASKED.judge(Some(&[7; 31]), at), Err(Stale::OtherChallenge));
         assert_eq!(ASKED.judge(Some(&[7; 33]), at), Err(Stale::OtherChallenge));
         assert_eq!(ASKED.judge(Some(&[]), at), Err(Stale::OtherChallenge));
+    }
+
+    #[test]
+    fn a_bad_challenge_takes_precedence_over_a_missing_time() {
+        let requests = [ASKED];
+        let asked = requests[0];
+        let mut other = asked.challenge;
+        other[31] ^= 1;
+        let missing = asked.judge(None, None);
+        let different = asked.judge(Some(&other), None);
+        assert_eq!(missing.as_ref().err().copied(), Some(Stale::Unanswered));
+        assert_eq!(different.as_ref().err().copied(), Some(Stale::OtherChallenge));
+        assert_eq!(asked.judge(Some(&asked.challenge), None), Err(Stale::Undated));
     }
 
     #[test]

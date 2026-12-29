@@ -9,12 +9,30 @@
   "required_functions": {
     "proof::observation::same_challenge": "rust/crates/adapter-api/src/evidence/observation.rs",
     "proof::observation::Asked::judge": "rust/crates/adapter-api/src/evidence/observation.rs",
+    "proof::laws::an_undated_answer_is_checked_for_its_challenge_first": "verification/verus/fresh_observation/laws.rs",
     "proof::laws::an_answer_counts_for_one_challenge": "verification/verus/fresh_observation/laws.rs",
     "proof::laws::an_accepted_observation_is_truly_young": "verification/verus/fresh_observation/laws.rs",
     "proof::laws::a_young_answer_is_accepted": "verification/verus/fresh_observation/laws.rs",
     "proof::timestamp::Timestamp::micros_until": "rust/crates/scalar/src/timestamp.rs"
   },
   "controls": {
+    "missing_time_masks_a_wrong_challenge": {
+      "defect": "An undated answer to another request is reported as a clock failure.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/observation.rs",
+          "find": "if !same_challenge(echoed, &self.challenge) { return Err(Stale::OtherChallenge); }",
+          "replace": "if !same_challenge(echoed, &self.challenge) { if observed_at.is_none() { return Err(Stale::Undated); } return Err(Stale::OtherChallenge); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/observation.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_unanswered_challenge_passes": {
       "defect": "A head without a challenge counts, so an old one can be sent again.",
       "mutate": [

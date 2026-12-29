@@ -1,9 +1,22 @@
 //! What an accepted observation shows of the request and of its own age.
-use crate::observation::{Asked, answers};
+use crate::observation::{Asked, Stale, answers};
 use crate::timestamp::Timestamp;
 use vstd::prelude::*;
 
 verus! {
+
+fn an_undated_answer_is_checked_for_its_challenge_first(request: &Asked, echoed: Option<&[u8]>)
+{
+    let asked = *request;
+    let result = asked.judge(echoed, None);
+    assert(result is Err);
+    if let Err(reason) = &result {
+        let refusal: Stale = *reason;
+        assert((refusal is Unanswered) <==> (echoed is None));
+        assert((refusal is OtherChallenge) <==> (echoed matches Some(bytes) && bytes@ != request.challenge@));
+        assert((refusal is Undated) <==> (echoed matches Some(bytes) && bytes@ == request.challenge@));
+    }
+}
 
 /// One answer counts for one challenge. A reader that draws a new one for each request never accepts an earlier answer.
 pub proof fn an_answer_counts_for_one_challenge(
