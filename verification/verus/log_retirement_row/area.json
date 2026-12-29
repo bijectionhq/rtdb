@@ -1,5 +1,5 @@
 {
-  "summary": "What the row of a log retirement lets a reader conclude. A record is unreadable only where its key is retired and no copy that is still owed reaches down to it, a later pass takes nothing back, and an ended log is gone only with its last copy. Until the whole-log deadline passes, only expired trim leases can free a prefix. An empty lease list covers no positive position. Compaction retains the latest expired lease and reserves one slot for an advancing receipt. An ending gives up even the untrimmed suffix. Only a first end installs copies, and only the same end may replay. Its key deadline is usable when no recovery copy remains, even if disposal is still owed. An edited trim is confirmed only by a complete receipt and a successful tagged write. Premises: the deadlines were compared with a witnessed time before they are used here, the row is replaced by its tag, and Logkeeper's receipts say truly which keys are retired.",
+  "summary": "A lost comparison discards the proposal. A retry takes its tag and trim intent from the winner. Requests leave the confirmed prefix unchanged and an ending freezes the intent. The suffix of an ended log remains marked for retirement. Its first retained position follows the confirmed prefix until the lower time bound reaches the whole-log deadline, with saturation at the maximum position. The caller supplies well-formed rows, backend confirmations and witnessed time bounds.",
   "flags": [
     "--edition",
     "2024",
@@ -13,6 +13,10 @@
     "rust/crates/reclaim-ledger/src/deadline.rs"
   ],
   "required_functions": {
+    "proof::laws::a_retry_keeps_the_winners_tag_and_intent": "verification/verus/log_retirement_row/laws.rs",
+    "proof::laws::a_trim_request_alone_frees_no_position": "verification/verus/log_retirement_row/laws.rs",
+    "proof::laws::an_unconfirmed_end_freezes_intent_and_holds_the_suffix": "verification/verus/log_retirement_row/laws.rs",
+    "proof::laws::the_whole_log_advances_only_at_the_lower_bound": "verification/verus/log_retirement_row/laws.rs",
     "proof::log_retirement_step::observation_step": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
     "proof::log_retirement_step::finish_edit": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
     "proof::deadline_step::judged": "rust/crates/reclaim-ledger/src/deadline_step.rs",
@@ -20,6 +24,176 @@
     "proof::log_retirement_step::first_retained": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs"
   },
   "controls": {
+    "retry_from_stale_intent": {
+      "defect": "A retry rebuilds the proposal from the losing row instead of the observed winner.",
+      "mutate": [
+        {
+          "file": "verification/verus/log_retirement_row/laws.rs",
+          "find": "trim_intent(false, observed, through)",
+          "replace": "trim_intent(false, stale, through)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/log_retirement_row/laws.rs",
+          "function": "a_retry_keeps_the_winners_tag_and_intent",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "request_confirms_itself": {
+      "defect": "A request advances the confirmed position before the backend answers.",
+      "mutate": [
+        {
+          "file": "verification/verus/log_retirement_row/laws.rs",
+          "find": "first_retained(confirmed, next, false, None, 0)",
+          "replace": "first_retained(next, next, false, None, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/log_retirement_row/laws.rs",
+          "function": "a_trim_request_alone_frees_no_position",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "forget_pending_end": {
+      "defect": "A reader treats an unconfirmed ending as a live log.",
+      "mutate": [
+        {
+          "file": "verification/verus/log_retirement_row/laws.rs",
+          "find": "first_retained(confirmed, next, true, None, lower)",
+          "replace": "first_retained(confirmed, next, false, None, lower)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/log_retirement_row/laws.rs",
+          "function": "an_unconfirmed_end_freezes_intent_and_holds_the_suffix",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "expire_on_possible_time": {
+      "defect": "A reader frees the suffix when only the upper bound has reached the deadline.",
+      "mutate": [
+        {
+          "file": "verification/verus/log_retirement_row/laws.rs",
+          "find": "first_retained(confirmed, requested, true, Some((end, until)), lower)",
+          "replace": "first_retained(confirmed, requested, true, Some((end, until)), upper)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/log_retirement_row/laws.rs",
+          "function": "the_whole_log_advances_only_at_the_lower_bound",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "discard_successful_edit": {
+      "defect": "A successful comparison discards its committed row.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "Edit::Unchanged | Edit::CompareAndSet(true) => Some(next),",
+          "replace": "Edit::Unchanged => Some(next),\n        Edit::CompareAndSet(true) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "function": "finish_edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "advance_after_end": {
+      "defect": "A later request extends the trim intent of an ended log.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "if ending || through <= requested { requested } else { through }",
+          "replace": "if through <= requested { requested } else { through }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "function": "trim_intent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "exclude_last_requested_position": {
+      "defect": "The last requested position appears safe to keep while its trim is pending.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "(position, ending || position <= requested)",
+          "replace": "(position, ending || position < requested)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "function": "first_retained",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrap_retained_position": {
+      "defect": "At the maximum position a reader returns to the start of the log.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "let position = if through < u64::MAX { through + 1 } else { u64::MAX };",
+          "replace": "let position = if through < u64::MAX { through + 1 } else { 0 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "function": "first_retained",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "delay_expiry_at_equality": {
+      "defect": "The deadline remains unresolved when the lower bound reaches it.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/deadline_step.rs",
+          "find": "if at <= lower {",
+          "replace": "if at < lower {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/deadline_step.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "treat_uncertainty_as_future": {
+      "defect": "A window ending exactly at the deadline rules out expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/deadline_step.rs",
+          "find": "} else if upper < at {",
+          "replace": "} else if upper <= at {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/deadline_step.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "replace_a_read_row_with_an_empty_one": {
       "defect": "A tagged edit restarts from an empty row and loses existing retirement progress.",
       "mutate": [
