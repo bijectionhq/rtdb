@@ -199,11 +199,11 @@ impl FundedArena {
     }
 
     /// Copies a string slice into the arena.
-    #[allow(unsafe_code)]
     pub fn alloc_str(&self, value: &str) -> Result<&str> {
         let bytes = self.alloc_slice_copy(value.as_bytes())?;
-        // SAFETY: `bytes` was copied verbatim from valid UTF-8 `value`.
-        Ok(unsafe { std::str::from_utf8_unchecked(bytes) })
+        std::str::from_utf8(bytes).map_err(|_| {
+            Anomaly::from_code(crate::errors::ALLOCATION_SCOPE, "Arena copy did not preserve UTF-8")
+        })
     }
 
     /// Copies a `Copy` slice into the arena.
@@ -303,6 +303,20 @@ mod tests {
         assert_eq!(last.as_ptr().addr(), first.as_ptr().addr() + 32);
         assert_eq!(chunk.used, 64);
         assert!(chunk.try_alloc(Layout::new::<u8>()).is_none());
+    }
+
+    #[test]
+    fn arena_strings_keep_their_own_utf8_bytes_across_chunk_growth() {
+        let budget = MemoryBudget::new(8192);
+        let arena = FundedArena::with_chunk_size(Credit::with_chunk(&budget, 0), 64);
+        assert_eq!(arena.alloc_str("").unwrap(), "");
+        assert_eq!(arena.allocated_bytes(), 0);
+        let mut source = String::from("π\0東京🦀");
+        let text = arena.alloc_str(&source).unwrap();
+        assert_eq!(arena.allocated_bytes(), source.len());
+        source.clear();
+        arena.alloc_slice_copy(&[0_u8; 128]).unwrap();
+        assert_eq!(text, "π\0東京🦀");
     }
 
     #[test]
