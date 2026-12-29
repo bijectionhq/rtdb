@@ -26647,6 +26647,8 @@
         "rtdb_cell_membership::membership::rounds::Rounds::starting": "rust/crates/cell-membership/src/membership/rounds.rs",
         "rtdb_cell_membership::membership::rounds::Rounds::step": "rust/crates/cell-membership/src/membership/rounds.rs",
         "rtdb_cell_membership::membership::rounds::Rounds::turn": "rust/crates/cell-membership/src/membership/rounds.rs",
+        "rtdb_cell_membership::membership::rounds::nothing_runs_at_first": "rust/crates/cell-membership/src/membership/rounds.rs",
+        "rtdb_cell_membership::membership::rounds::one_round": "rust/crates/cell-membership/src/membership/rounds.rs",
         "rtdb_cell_membership::membership::rounds::rounds_step::started": "rust/crates/cell-membership/src/membership/rounds_step.rs",
         "rtdb_cell_membership::membership::snapshot_step::is_snapshot_fresh": "rust/crates/cell-membership/src/membership/snapshot_step.rs",
         "rtdb_cell_membership::membership::snapshot_step::lookup_by_node": "rust/crates/cell-membership/src/membership/snapshot_step.rs",
