@@ -7,8 +7,11 @@
 //! writable, aligned slot of its type that no other argument overlaps.
 //! Only the release field of an Arrow output must be initialized.
 //! Arrow inputs, including the structures transferred by a retained bind, are initialized C Data Interface values.
+//! Each live array and schema pair describes the same data.
+//! The producer keeps borrowed trees and buffers immutable and live through the call.
 //! For `statement_bind_retained` the caller lends both initialized headers exclusively in distinct writable slots.
-//! If the call takes the structures, the producer keeps their backing live and immutable until release.
+//! If the call takes the structures, their backing stays live and immutable until each respective release.
+//! Their callbacks must accept moved headers and be safe to invoke on any thread.
 //! The host supplies the keystore and its callbacks under the contract of `include/rtdb_types.h`.
 //! A null pointer that the call needs is refused.
 //! Handles are looked up and never dereferenced.
@@ -590,8 +593,8 @@ mod boundary {
     /// array under the C Data Interface and the ForeignSchema invariant.
     /// Borrowed buffers stay live and immutable through the call.
     /// The three-argument mutable pair is exclusively a retained bind, never
-    /// output storage. Its buffers remain immutable and live through release
-    /// on any thread.
+    /// output storage. Its buffers remain immutable and live through release.
+    /// Both release callbacks must accept moved headers on any thread.
     /// An aligned non-null keystore lends its size word and, only on a size match,
     /// the initialized table. The host offers one transfer of its context and
     /// keeps callbacks and context valid under rtdb_types.h through release.

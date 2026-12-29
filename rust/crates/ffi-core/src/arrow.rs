@@ -494,6 +494,8 @@ fn schema_attachment(
 /// Each slot must stay readable and point to a distinct, exclusively owned Arrow subtree
 /// that remains live while other subtrees are visited.
 /// The lease must save the original callback and private data and own any replacement pointers.
+/// A consumer may move a node and release it on another thread after its parent is gone.
+/// The lease must remain valid there, including any raw pointers saved from the original node.
 /// From the first header change through installation, lease, private_data and release
 /// must not unwind. The accessors must return the actual C fields.
 /// Restore must reinstate Arrow's original callback, private data and any replaced pointers
@@ -501,9 +503,9 @@ fn schema_attachment(
 #[allow(unsafe_code)]
 unsafe trait ExportHeader: Sized + 'static {
     type Source;
-    type Arrow;
-    type Attachment;
-    type Lease;
+    type Arrow: Send + 'static;
+    type Attachment: Send + 'static;
+    type Lease: 'static;
 
     fn export(source: &Self::Source) -> Result<Self::Arrow>;
     fn slots(&self) -> impl Iterator<Item = *const *mut Self::Arrow> + '_;
@@ -515,7 +517,8 @@ unsafe trait ExportHeader: Sized + 'static {
 
 // SAFETY: ArrayHeader mirrors ArrowArray field for field. FFI_ArrowArray::new
 // owns its children and dictionary. ArrayLease saves the callback and private
-// data without changing any buffer. The accessors are direct field borrows.
+// data without changing any buffer. Both travel with the original transferable
+// Arrow node. The shared batch owner is Send. The accessors are direct field borrows.
 #[allow(unsafe_code)]
 unsafe impl ExportHeader for ArrayHeader {
     type Source = ArrayData;
@@ -552,7 +555,9 @@ unsafe impl ExportHeader for ArrayHeader {
 // SAFETY: SchemaHeader mirrors ArrowSchema field for field. Conversion from
 // Schema owns its children and dictionary. SchemaLease saves the callback,
 // private data and format before any change, and owns the replacement string.
-// Only field accesses and pointer assignment follow allocation.
+// The saved pointers belong to the transferable Arrow node. The replacement
+// CString and reservation move with its lease. Only field accesses and pointer
+// assignment follow allocation.
 #[allow(unsafe_code)]
 unsafe impl ExportHeader for SchemaHeader {
     type Source = Schema;
@@ -1362,8 +1367,10 @@ fn c_schema_projection_borrows_ordinary_schemas_and_shares_unedited_fields() {
     let values = unsafe { FFI_ArrowSchema::from_raw(schema_header(dictionary).dictionary) };
     drop(exported);
     assert!(memory.used_bytes() > 0);
-    assert_eq!(values.format(), "d:256,-129,256");
-    drop(values);
+    std::thread::spawn(move || {
+        assert_eq!(values.format(), "d:256,-129,256");
+        drop(values);
+    }).join().unwrap();
     assert_eq!(memory.used_bytes(), 0);
 }
 

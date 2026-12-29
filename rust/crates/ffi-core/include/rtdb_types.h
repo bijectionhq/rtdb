@@ -45,7 +45,16 @@ typedef struct { const uint8_t *data; size_t length; } RtdbSlice;
  * The caller must still supply live storage for each addressable range.
  * Output storage may be uninitialized except for ArrowArray.release and
  * ArrowSchema.release, which the caller must set to NULL for an empty slot.
- * Arrow inputs offered for transfer must be fully initialized. */
+ * Every output, including the diagnostic, must be exclusive and disjoint
+ * from all other arguments and their backing storage.
+ * Each nonempty input span must be readable in one allocation and immutable
+ * until the call returns.
+ * Arrow input headers must be fully initialized.
+ * A live array and schema pair must describe the same Arrow C Data export.
+ * Keep borrowed trees and buffers live and immutable until the call returns.
+ * A transferred header may move before release.
+ * Its backing must remain live and immutable until release, and its release
+ * callback must accept the moved header on any thread. */
 
 /* What every slot returns. */
 enum {
