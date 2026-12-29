@@ -35,6 +35,7 @@ pub struct Seen<C> {
 verus! {
 
 /// The test holds where `accepts` says which column tests hold.
+#[verifier::opaque]
 pub open spec fn holds<T>(test: SkipTest<T>, accepts: spec_fn(T) -> bool) -> bool
     decreases test,
 {
@@ -45,6 +46,14 @@ pub open spec fn holds<T>(test: SkipTest<T>, accepts: spec_fn(T) -> bool) -> boo
         SkipTest::Any(tests) => exists|i: int| 0 <= i < tests@.len() && holds(#[trigger] tests@[i], accepts),
         SkipTest::Column(column) => accepts(column),
     }
+}
+
+proof fn constant_tests<T>()
+    ensures
+        forall|accepts: spec_fn(T) -> bool| #[trigger] holds(SkipTest::Always, accepts),
+        forall|accepts: spec_fn(T) -> bool| !#[trigger] holds(SkipTest::Never, accepts),
+{
+    reveal(holds);
 }
 
 /// The parts of a joined test.
@@ -90,6 +99,7 @@ proof fn a_joined_test_holds<T>(test: SkipTest<T>, accepts: spec_fn(T) -> bool)
         test matches SkipTest::All(tests) ==> holds(test, accepts) == each_holds(tests@, accepts),
         test matches SkipTest::Any(tests) ==> holds(test, accepts) == some_holds(tests@, accepts),
 {
+    reveal(holds);
     match test {
         SkipTest::All(tests) => {
             if holds(test, accepts) {
@@ -134,6 +144,7 @@ pub open spec fn column_refuted<T, C, E, S: Fn(&T) -> Seen<C>, M: Fn(&T, C) -> R
 }
 
 /// The summary refutes the whole test: one part of a conjunction, or every part of a disjunction.
+#[verifier::opaque]
 pub open spec fn refuted<T, C, E, S: Fn(&T) -> Seen<C>, M: Fn(&T, C) -> Result<bool, E>>(
     test: SkipTest<T>, sees: S, meets: M,
 ) -> bool
@@ -188,6 +199,7 @@ pub fn all<T>(tests: Vec<SkipTest<T>>) -> SkipTest<T> {
                 }
                 assert forall|accepts: spec_fn(T) -> bool| #[trigger] each_holds(held.push(test), accepts)
                     == (each_holds(held, accepts) && holds(test, accepts)) by { one_more(held, test, accepts); }
+                constant_tests::<T>();
             }
             match test {
                 SkipTest::Never => return SkipTest::Never,
@@ -206,6 +218,8 @@ pub fn all<T>(tests: Vec<SkipTest<T>>) -> SkipTest<T> {
         }
         if let Some(only) = kept.pop() { return only; }
     }
+    #[cfg(verus_keep_ghost)]
+    proof! { constant_tests::<T>(); }
     if kept.len() == 0 { return SkipTest::Always; }
     #[cfg(verus_keep_ghost)]
     proof! {
@@ -243,6 +257,7 @@ pub fn any<T>(tests: Vec<SkipTest<T>>) -> SkipTest<T> {
                 }
                 assert forall|accepts: spec_fn(T) -> bool| #[trigger] some_holds(held.push(test), accepts)
                     == (some_holds(held, accepts) || holds(test, accepts)) by { one_more(held, test, accepts); }
+                constant_tests::<T>();
             }
             match test {
                 SkipTest::Always => return SkipTest::Always,
@@ -261,6 +276,8 @@ pub fn any<T>(tests: Vec<SkipTest<T>>) -> SkipTest<T> {
         }
         if let Some(only) = kept.pop() { return only; }
     }
+    #[cfg(verus_keep_ghost)]
+    proof! { constant_tests::<T>(); }
     if kept.len() == 0 { return SkipTest::Never; }
     #[cfg(verus_keep_ghost)]
     proof! {
@@ -324,7 +341,7 @@ pub fn one_of<V, T, F: Fn(&V) -> Option<T>>(values: &[V], made: F) -> SkipTest<T
                 && (test is Some ==> tests@.contains(SkipTest::Column(test->Some_0)));
             assert(test is Some && accepts(test->Some_0));
             let k = choose|k: int| 0 <= k < tests@.len() && tests@[k] == SkipTest::Column(test->Some_0);
-            assert(holds(tests@[k], accepts));
+            assert(holds(tests@[k], accepts)) by { reveal(holds); }
         }
     }
     any(tests)
@@ -345,6 +362,8 @@ where
     S: Fn(&T) -> Seen<C> + Copy,
     M: Fn(&T, C) -> Result<bool, E> + Copy,
 {
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal(refuted); }
     match test {
         SkipTest::Always => Ok(true),
         SkipTest::Never => Ok(false),
@@ -360,6 +379,7 @@ where
             while at < tests.len() {
                 #[cfg(verus_keep_ghost)]
                 proof! {
+                    reveal(refuted);
                     assert(parts(*test) == tests@);
                     assert(tests@[at as int] == tests[at as int]);
                 }

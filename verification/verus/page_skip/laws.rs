@@ -34,6 +34,8 @@ proof fn a_refuted_test_fails<T, C, E, S: Fn(&T) -> Seen<C>, M: Fn(&T, C) -> Res
     ensures !holds(test, accepts),
     decreases test,
 {
+    reveal(refuted);
+    reveal(holds);
     match test {
         SkipTest::All(tests) => {
             let i = choose|i: int| 0 <= i < tests@.len() && refuted(#[trigger] tests@[i], sees, meets);
