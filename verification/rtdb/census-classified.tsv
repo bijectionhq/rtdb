@@ -34402,7 +34402,6 @@ rust/crates/read/src/query/group_total.rs	average	shell	Publishes the exact deci
 rust/crates/read/src/query/group_total.rs	exact_mean	shell	accumulator variant dispatch over checked numeric and bag operations
 rust/crates/read/src/query/group_total.rs	fmt	shell	group admission and publication adapter over maintained_step and checked counts
 rust/crates/read/src/query/group_total.rs	live_cell	shell	accumulator variant dispatch over checked numeric and bag operations
-rust/crates/read/src/query/group_total.rs	shown	shell	Uses unscaled_at and Value::decimal to narrow the exact total at the group scale.
 rust/crates/read/src/query/group_total/coverage.rs	patch_counts	shell	Requires complete evidence, applies count_patch edits to a private map and passes the observation of that map to install_patch.
 rust/crates/schema/src/instant.rs	into_row	shell	moves the fields of a sample into the cells of its row; sample_step::sample_end decides where the row ends
 rust/crates/schema/src/instant.rs	is_erased	shell	asks the caller about the key id of each unit of the sample and stops at the first closed one
