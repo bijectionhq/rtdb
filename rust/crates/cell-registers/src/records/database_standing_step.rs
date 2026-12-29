@@ -19,6 +19,25 @@ pub(crate) enum EndNeeds {
     Proof,
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum StandingKind { Live, Unborn, Dropped, Sealed, Lost }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> (kind is Live || kind is Unborn),
+        out is Order <==> (kind is Dropped || kind is Sealed),
+        out is Proof <==> kind is Lost,
+))]
+pub(super) fn needs(kind: StandingKind) -> EndNeeds {
+    match kind {
+        StandingKind::Live | StandingKind::Unborn => EndNeeds::None,
+        StandingKind::Dropped | StandingKind::Sealed => EndNeeds::Order,
+        StandingKind::Lost => EndNeeds::Proof,
+    }
+}
+
 /// Whether a standing takes an event that comes without evidence. A reserved loss admits no other decision, and no event alone
 /// ends a database.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -160,6 +179,29 @@ pub(super) fn retention<T>(next: Option<T>, reserved: bool, moving: bool) -> Ret
     }
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum MoveCompletion<T> { Stands, Other, Loss, Install(T) }
+
+/// Only a matching move can change the home, and a reserved loss blocks that write.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match out {
+        MoveCompletion::Stands => held is None,
+        MoveCompletion::Other => held matches Some(pair) && pair.0 != id,
+        MoveCompletion::Loss => held matches Some(pair) && pair.0 == id && reserved,
+        MoveCompletion::Install(home) => held == Some((id, home)) && !reserved,
+    },
+))]
+pub(super) fn complete_move<T>(held: Option<(u128, T)>, id: u128, reserved: bool) -> MoveCompletion<T> {
+    match held {
+        None => MoveCompletion::Stands,
+        Some((recorded, _)) if recorded != id => MoveCompletion::Other,
+        Some(_) if reserved => MoveCompletion::Loss,
+        Some((_, home)) => MoveCompletion::Install(home),
+    }
+}
+
 /// An unrecorded move may be retired, but a recorded move fences every other id.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (recorded is None || recorded == Some(refused)),
@@ -187,6 +229,25 @@ pub(super) fn same_seating_basis(
     body: bool, seat: bool, epoch: u64, judged_epoch: u64, movement: bool, home: bool, loss: bool,
 ) -> bool {
     body && seat && epoch == judged_epoch && movement && home && loss
+}
+
+#[test]
+fn each_standing_requires_exactly_its_own_evidence() {
+    assert_eq!(needs(StandingKind::Live), EndNeeds::None);
+    assert_eq!(needs(StandingKind::Unborn), EndNeeds::None);
+    assert_eq!(needs(StandingKind::Dropped), EndNeeds::Order);
+    assert_eq!(needs(StandingKind::Sealed), EndNeeds::Order);
+    assert_eq!(needs(StandingKind::Lost), EndNeeds::Proof);
+}
+
+#[test]
+fn only_the_matching_unblocked_move_installs_its_destination() {
+    let held = Some((7, 42));
+    assert_eq!(complete_move::<u8>(None, 7, true), MoveCompletion::Stands);
+    assert_eq!(complete_move(held, 8, true), MoveCompletion::Other);
+    assert_eq!(complete_move(held, 8, false), MoveCompletion::Other);
+    assert_eq!(complete_move(held, 7, true), MoveCompletion::Loss);
+    assert_eq!(complete_move(held, 7, false), MoveCompletion::Install(42));
 }
 
 #[test]

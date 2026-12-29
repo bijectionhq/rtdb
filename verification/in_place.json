@@ -28308,6 +28308,8 @@
         "rtdb_cell_registers::records::records_step::select_seal": "rust/crates/cell-registers/src/records/records_step.rs",
         "rtdb_cell_registers::records::pending_move::pending_move_step::same_move_order": "rust/crates/cell-registers/src/records/pending_move_step.rs",
         "rtdb_cell_registers::records::database_standing::database_standing_step::same_seating_basis": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+        "rtdb_cell_registers::records::database_standing::database_standing_step::needs": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+        "rtdb_cell_registers::records::database_standing::database_standing_step::complete_move": "rust/crates/cell-registers/src/records/database_standing_step.rs",
         "rtdb_cell_registers::records::database_standing::database_standing_step::move_clear": "rust/crates/cell-registers/src/records/database_standing_step.rs",
         "rtdb_cell_registers::records::database_standing::database_standing_step::may_refuse_move": "rust/crates/cell-registers/src/records/database_standing_step.rs",
         "rtdb_cell_registers::standing::next_step::proves_fence": "rust/crates/cell-registers/src/standing/next_step.rs",
@@ -28781,6 +28783,20 @@
           "find": "    !moving",
           "replace": "    moving",
           "defect": "Allows a guarded operation while a move holds the database."
+        },
+        "loss_requires_order": {
+          "function": "rtdb_cell_registers::records::database_standing::database_standing_step::needs",
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "find": "StandingKind::Lost => EndNeeds::Proof",
+          "replace": "StandingKind::Lost => EndNeeds::Order",
+          "defect": "Requires an order instead of a log proof for a loss."
+        },
+        "finish_wrong_move": {
+          "function": "rtdb_cell_registers::records::database_standing::database_standing_step::complete_move",
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "find": "Some((recorded, _)) if recorded != id",
+          "replace": "Some((recorded, _)) if recorded == id",
+          "defect": "Allows a different move to install its destination."
         },
         "retire_foreign_move": {
           "function": "rtdb_cell_registers::records::database_standing::database_standing_step::may_refuse_move",

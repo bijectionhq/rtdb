@@ -18,18 +18,7 @@ use crate::standing::{Standing, StandingEvent, StandingRefusal, TerminalDecision
 #[path = "database_standing_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod database_standing_step;
-use database_standing_step::{self as step, Replacement, Retention, WriterBirth};
-use database_standing_step::EndNeeds;
-
-impl TerminalDecision {
-    fn needs(&self) -> EndNeeds {
-        match self {
-            Self::Unborn => EndNeeds::None,
-            Self::Dropped { .. } | Self::Sealed { .. } => EndNeeds::Order,
-            Self::Lost { .. } => EndNeeds::Proof,
-        }
-    }
-}
+use database_standing_step::{self as step, MoveCompletion, Replacement, Retention, StandingKind, WriterBirth};
 
 /// A retry must resume the same order if the backend did not answer.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -175,11 +164,14 @@ impl StandingRecord {
         if !step::is_addressed(self.database == db, self.revision) {
             return Err(Anomaly::from_code(crate::errors::STANDING_STEP, "Misdirected or unnumbered standing"));
         }
-        let needs = match self.standing()? {
-            Standing::Ended(decision) => decision.needs(),
-            Standing::Live { .. } => EndNeeds::None,
+        let kind = match self.standing()? {
+            Standing::Live { .. } => StandingKind::Live,
+            Standing::Ended(TerminalDecision::Unborn) => StandingKind::Unborn,
+            Standing::Ended(TerminalDecision::Dropped { .. }) => StandingKind::Dropped,
+            Standing::Ended(TerminalDecision::Sealed { .. }) => StandingKind::Sealed,
+            Standing::Ended(TerminalDecision::Lost { .. }) => StandingKind::Lost,
         };
-        if !step::is_evidenced(needs, self.loss_proof.is_some(), self.end_order.is_some()) {
+        if !step::is_evidenced(step::needs(kind), self.loss_proof.is_some(), self.end_order.is_some()) {
             return Err(Anomaly::from_code(rtdb_log::errors::HEAD_DAMAGED, "The end of the standing and its evidence disagree"));
         }
         Ok(())
@@ -307,14 +299,15 @@ impl StandingRecord {
 
     /// The record after the destination made the move `id`, or `None` where no move is recorded.
     fn moved(&self, id: Uuid) -> Result<Option<Self>> {
-        match &self.moving {
-            Some(held) if held.id() == id => {
-                if self.loss.is_some() { return Err(pending_loss()); }
-                let home = Some(held.destination.clone());
+        let held = self.moving.as_ref().map(|m| (m.id().as_u128(), &m.destination));
+        match step::complete_move(held, id.as_u128(), self.loss.is_some()) {
+            MoveCompletion::Stands => Ok(None),
+            MoveCompletion::Other => Err(pending_move::moving(self.database)),
+            MoveCompletion::Loss => Err(pending_loss()),
+            MoveCompletion::Install(destination) => {
+                let home = Some(destination.clone());
                 Ok(Some(Self { moving: None, home, revision: self.following()?, ..self.clone() }))
             }
-            Some(_) => Err(pending_move::moving(self.database)),
-            None => Ok(None),
         }
     }
 

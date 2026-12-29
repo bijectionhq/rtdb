@@ -38724,7 +38724,7 @@ rust/crates/cell-registers/src/records/database_standing.rs	following	shell	maps
 rust/crates/cell-registers/src/records/database_standing.rs	from_object	shell	decodes the declared register envelope and calls check for the requested database
 rust/crates/cell-registers/src/records/database_standing.rs	lost	shell	supplies the reserved cut and log proof to proves_loss and attaches the accepted proof to the stepped standing
 rust/crates/cell-registers/src/records/database_standing.rs	move_refused	shell	uses may_refuse_move to check the requested id and forwards the fence to Standing::step before restanding
-rust/crates/cell-registers/src/records/database_standing.rs	moved	shell	dispatches finish to the writer, seat or release path and translates a different move to MOVING
+rust/crates/cell-registers/src/records/database_standing.rs	moved	shell	Projects the held id and destination into complete_move and installs its selected home at the following revision or translates its refusal.
 rust/crates/cell-registers/src/records/database_standing.rs	object_key	shell	joins the register mount and the database standing key using the blob key codec
 rust/crates/cell-registers/src/records/database_standing.rs	parked_at	shell	filters the parked end by is_parked_at against the observed log position
 rust/crates/cell-registers/src/records/database_standing.rs	record	shell	returns Stands for an absent edit and otherwise compares the supplied record against the observed tag
@@ -38759,7 +38759,6 @@ rust/crates/cell-registers/src/records/retained_history.rs	collected	shell	suppl
 rust/crates/cell-registers/src/records/retained_history.rs	raised	shell	Projects both positions, the end status, image extent and optional frame for raise, then translates the verdict or copies the new floor.
 rust/crates/cell-registers/src/records/retained_history.rs	stamped	shell	translates stamp into a no-op, a capacity refusal or insertion of the supplied namespace
 rust/crates/cell-registers/src/standing/mod.rs	deserialize	shell	reads the seal bytes with byte_text and translates KeptSeal::decode errors for Serde
-rust/crates/cell-registers/src/standing/mod.rs	needs	shell	maps terminal variants to the evidence kind consumed by is_evidenced
 rust/crates/cell-registers/src/standing/mod.rs	require_at	shell	delegates placement and coverage checks for live standings to check_live_standing_place and check_live_standing_covers
 rust/crates/cell-registers/src/standing/mod.rs	serialize	shell	passes the encoded seal to the byte_text serializer
 rust/crates/tx-derive/src/adapter/fingerprint.rs	bind_publication	shell	feeds the manifest, submission and optional intent in order when publishing

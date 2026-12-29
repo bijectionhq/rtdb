@@ -29,6 +29,8 @@
   "required_functions": {
     "proof::pending_move_step::same_move_order": "rust/crates/cell-registers/src/records/pending_move_step.rs",
     "proof::database_standing_step::same_seating_basis": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+    "proof::database_standing_step::needs": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+    "proof::database_standing_step::complete_move": "rust/crates/cell-registers/src/records/database_standing_step.rs",
     "proof::database_standing_step::move_clear": "rust/crates/cell-registers/src/records/database_standing_step.rs",
     "proof::life_step::names_its_writer": "rust/crates/cell-registers/src/standing/life_step.rs",
     "proof::life_step::resume_holds_together": "rust/crates/cell-registers/src/standing/life_step.rs",
@@ -433,6 +435,40 @@
         {
           "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
           "function": "retention",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "loss_requires_order": {
+      "defect": "Requires an order instead of a log proof for a loss.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "find": "StandingKind::Lost => EndNeeds::Proof",
+          "replace": "StandingKind::Lost => EndNeeds::Order"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "function": "needs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "finish_wrong_move": {
+      "defect": "Allows a different move to install its destination.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "find": "Some((recorded, _)) if recorded != id",
+          "replace": "Some((recorded, _)) if recorded == id"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "function": "complete_move",
           "category": "postcondition not satisfied"
         }
       ]
