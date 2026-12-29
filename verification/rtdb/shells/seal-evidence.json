@@ -84,6 +84,8 @@
         "rust/crates/frame-evidence/src/writer_evidence.rs"
       ],
       "require": {
+        "the predecessor check receives both native Logkeeper callbacks": "pub fn verify\\(genesis: &SegmentGenesis, seal: &BatchSeal\\) -> Result<Self, SealVerificationError> \\{\\s+Self::verify_with\\(genesis, seal, logkeeper_contract::chain_base, logkeeper_contract::verify_signature\\)\\s+\\}",
+        "the checkpoint check receives the requested cut and both native Logkeeper callbacks": "pub fn for_checkpoint\\(seal: &BatchSeal, checkpoint: &Checkpoint, at: Lsn\\) -> bool \\{\\s+Self::for_checkpoint_with\\(seal, checkpoint, at, logkeeper_contract::chain_base, logkeeper_contract::verify_signature\\)\\s+\\}",
         "structural decoding checks hosted scope and both supplied identifiers": "pub fn decode\\(database: \\[u8; 16\\], segment: \\[u8; 16\\], bytes: \\&\\[u8\\]\\) \\-> Result<Self, Invalid> \\{\\s*let genesis = SegmentGenesis::decode\\(bytes\\)\\.ok_or\\(Invalid::Malformed\\)\\?;\\s*(?://[^\\n]*\\n\\s*)*if crate::frame_header::is_local_cell\\(\\&genesis\\.log_ref\\.cluster\\) \\{ return Err\\(Invalid::Downgrade\\); \\}\\s*let replication = segment_replication\\(\\&genesis\\)\\?;\\s*if !crate::frame_header::commitment::segment_identity_matches\\(\\s*\\&genesis\\.id\\(\\)\\.0\\.to_be_bytes\\(\\), \\&segment, \\&genesis\\.log_ref\\.log\\.0\\.to_be_bytes\\(\\), \\&database,\\s*\\) \\{\\s*return Err\\(Invalid::Identity\\);\\s*\\}\\s*Ok\\(Self\\(genesis, replication\\)\\)\\s*\\}",
         "replication selection checks the standard shape before the single keeper shape": "pub\\(crate\\) fn segment_replication\\(genesis: \\&SegmentGenesis\\) \\-> Result<Replication, Invalid> \\{\\s*check::select_replication\\(\\s*genesis\\.well_formed_with_replication\\(Replication::Standard\\),\\s*\\|\\| genesis\\.well_formed_with_replication\\(Replication::LocalSingleKeeper\\),\\s*\\)\\.ok_or\\(Invalid::Malformed\\)\\s*\\}",
         "wire tags are bounded before conversion to whole digests": "pub fn decode<S: AsRef<\\[u8\\]>>\\(index: u64, tags: \\&\\[S\\]\\) \\-> Result<Self, Invalid> \\{\\s*if !check::tag_count_fits\\(tags\\.len\\(\\), MAX_APPEND_RECORDS\\) \\{ return Err\\(Invalid::Malformed\\); \\}\\s*let tags = tags\\.iter\\(\\)\\.map\\(\\|tag\\| tag\\.as_ref\\(\\)\\.try_into\\(\\)\\.map_err\\(\\|_\\| Invalid::Malformed\\)\\)\\.collect::<Result<_, _>>\\(\\)\\?;\\s*Ok\\(Self \\{ index, tags \\}\\)\\s*\\}",
@@ -516,8 +518,8 @@
         "rust/crates/frame-evidence/src/writer_evidence/seal_admission.rs"
       ],
       "require": {
-        "the predecessor seal uses its genesis identity and chain seed": "(?s)Self::verified_by\\(genesis, seal, SegmentGenesis::id, chain_base, verify_signature\\)\\s+\\}",
-        "covered and parked cuts authenticate the same checked checkpoint packet": "(?s)pub fn for_checkpoint\\(seal: &BatchSeal, checkpoint: &Checkpoint, at: Lsn\\) -> bool \\{\\s+Self::opens_by\\(seal, checkpoint, at, SegmentHeader::id, chain_base, verify_signature\\)\\s+\\}"
+        "the predecessor seal uses its genesis identity and chain seed": "pub\\(in super::super\\) fn verify_with<[^{}]+>\\(genesis: &SegmentGenesis, seal: &BatchSeal, chain_base: C, verify_signature: F\\) -> Result<Self, SealVerificationError> \\{\\s+Self::verified_by\\(genesis, seal, SegmentGenesis::id, chain_base, verify_signature\\)\\s+\\}",
+        "covered and parked cuts authenticate the same checked checkpoint packet": "pub\\(in super::super\\) fn for_checkpoint_with<[^{}]+>\\(seal: &BatchSeal, checkpoint: &Checkpoint, at: Lsn, chain_base: C, verify_signature: F\\) -> bool \\{\\s+Self::opens_by\\(seal, checkpoint, at, SegmentHeader::id, chain_base, verify_signature\\)\\s+\\}"
       }
     },
     {

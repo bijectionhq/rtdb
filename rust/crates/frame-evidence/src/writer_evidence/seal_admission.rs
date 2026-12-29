@@ -1,10 +1,10 @@
 //! The genesis and checkpoint supply the identity, bounds and key for a seal.
-//! The packet_cover area provides the models of the native identity and signature callbacks.
+//! The packet_cover area models header identity and checks admission for any callable seed and signature functions.
 
 #![allow(unexpected_cfgs)]
 
 use {logkeeper_contract::{
-    BatchSeal, Checkpoint, CheckpointEvidence, Digest32, Lsn, SegmentHeader, SegmentId, SignKind, chain_base, verify_signature,
+    BatchSeal, Checkpoint, CheckpointEvidence, Digest32, Lsn, SegmentHeader, SegmentId, SignKind,
 }, logkeeper_proto::SegmentGenesis};
 use super::{SealVerificationError, VerifiedSeal};
 
@@ -64,10 +64,15 @@ pub open spec fn opened_under<
 #[cfg_attr(all(verus_keep_ghost, packet_cover_model), verus_verify)]
 impl VerifiedSeal {
     /// Check a seal under the genesis of its segment: the segment, the key, the base and the cutoff are all the genesis's.
-    #[cfg_attr(all(verus_keep_ghost, packet_cover_model), verus_spec(out => ensures
-        checked_under(genesis, seal, out, SegmentGenesis::id, chain_base, verify_signature),
+    #[cfg_attr(all(verus_keep_ghost, packet_cover_model), verus_spec(out =>
+        requires
+            forall|segment: SegmentId| #[trigger] chain_base.requires((segment,)),
+            forall|segment: SegmentId| #[trigger] seal.can_verify(segment, &genesis.segment_key, verify_signature),
+        ensures checked_under(genesis, seal, out, SegmentGenesis::id, chain_base, verify_signature),
     ))]
-    pub fn verify(genesis: &SegmentGenesis, seal: &BatchSeal) -> Result<Self, SealVerificationError> {
+    pub(in super::super) fn verify_with<
+        C: Fn(SegmentId) -> Digest32, F: Fn(&Digest32, SignKind, &[u8], &[u8; 64]) -> bool,
+    >(genesis: &SegmentGenesis, seal: &BatchSeal, chain_base: C, verify_signature: F) -> Result<Self, SealVerificationError> {
         Self::verified_by(genesis, seal, SegmentGenesis::id, chain_base, verify_signature)
     }
 
@@ -90,10 +95,15 @@ impl VerifiedSeal {
     /// Authenticate a retained packet under the checkpoint header and
     /// compare its complete batch identity when the cut is committed.
     /// Callers separately authenticate the checkpoint itself.
-    #[cfg_attr(all(verus_keep_ghost, packet_cover_model), verus_spec(out => ensures
-        opened_under(seal, checkpoint, at, out, SegmentHeader::id, chain_base, verify_signature),
+    #[cfg_attr(all(verus_keep_ghost, packet_cover_model), verus_spec(out =>
+        requires
+            forall|segment: SegmentId| #[trigger] chain_base.requires((segment,)),
+            forall|segment: SegmentId| #[trigger] seal.can_verify(segment, &checkpoint.header().segment_key, verify_signature),
+        ensures opened_under(seal, checkpoint, at, out, SegmentHeader::id, chain_base, verify_signature),
     ))]
-    pub fn for_checkpoint(seal: &BatchSeal, checkpoint: &Checkpoint, at: Lsn) -> bool {
+    pub(in super::super) fn for_checkpoint_with<
+        C: Fn(SegmentId) -> Digest32, F: Fn(&Digest32, SignKind, &[u8], &[u8; 64]) -> bool,
+    >(seal: &BatchSeal, checkpoint: &Checkpoint, at: Lsn, chain_base: C, verify_signature: F) -> bool {
         Self::opens_by(seal, checkpoint, at, SegmentHeader::id, chain_base, verify_signature)
     }
 

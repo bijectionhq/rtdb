@@ -44,7 +44,7 @@ pub use acceptance::{
 };
 pub use head::held_fence_reply;
 pub use append_claim::{AppendCommitment, AppendExpectation, Digest32, MAX_APPEND_RECORDS};
-pub use natives::{Checkpoint, CheckpointEvidence, SegmentGenesis, SegmentHeader, chain_base, verify_signature};
+pub use natives::{Checkpoint, CheckpointEvidence, SegmentGenesis, SegmentHeader};
 pub use append_packet::{Appended, VerifiedPacket};
 pub use batch_wire::{BATCH_SEAL_BYTES, BatchSeal};
 pub use fence_check::FenceCertificate;

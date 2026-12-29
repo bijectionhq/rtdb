@@ -1,6 +1,7 @@
 //! Shared checks of a writer's segment, signed batches, and frame openings.
 
-use {logkeeper_contract::{BatchSeal, Digest32, Lsn, MAX_APPEND_RECORDS, Replication, SegmentId, chain_base}, logkeeper_proto::SegmentGenesis};
+use logkeeper_contract::{BatchSeal, Checkpoint, Digest32, Lsn, MAX_APPEND_RECORDS, Replication, SegmentId, chain_base};
+use logkeeper_proto::SegmentGenesis;
 
 use crate::{certificate::{Invalid, OpenedFrame}, frame_facts::VerifiedOpening, frame_header::{FrameOpening, open_receipt}};
 
@@ -67,6 +68,19 @@ pub use check::{CommitEvidence, TimedVersion, admit_segment, at_cut, check, open
 pub(crate) use check::{by_writer, certifies, sealed_at};
 pub use commit::{Continuation, Standing, Unsettled, attests, settle, shown};
 pub use path::{BatchEnd, SealVerificationError, VerifiedSeal, admits_replay};
+
+impl VerifiedSeal {
+    /// Check the seal under its genesis with Logkeeper's chain seed and signature verifier.
+    pub fn verify(genesis: &SegmentGenesis, seal: &BatchSeal) -> Result<Self, SealVerificationError> {
+        Self::verify_with(genesis, seal, logkeeper_contract::chain_base, logkeeper_contract::verify_signature)
+    }
+
+    /// Authenticate a retained packet under the checkpoint header and compare its complete batch identity at a committed cut.
+    /// Callers separately authenticate the checkpoint itself.
+    pub fn for_checkpoint(seal: &BatchSeal, checkpoint: &Checkpoint, at: Lsn) -> bool {
+        Self::for_checkpoint_with(seal, checkpoint, at, logkeeper_contract::chain_base, logkeeper_contract::verify_signature)
+    }
+}
 
 impl BatchEnd {
     /// The point before `genesis`'s first batch, which that batch's seal names as its `previous`.

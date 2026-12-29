@@ -1,5 +1,5 @@
 {
-  "summary": "The signed batch end and its reported commit must each fit the same inclusive segment cutoff. A re-signature can advance a commit beyond the batch end without widening that cutoff. The path checker constructs the signed message for the supplied segment, invokes the verifier on that exact message, signing domain, key and signature, and proves admission and refusal, exact endpoint equality, first mismatched link and the number of links visited. For nonempty batches, acceptance of every suffix and target requires exactly the batch span, segment, chains and plain root. The model projects the identity, key and bounds from a named segment and returns the identity supplied with each checkpoint header. Computing the identity and verifying the signature stay external. The keeper's in_segment combines the exclusive upper successor, initial seed and stable empty beacon. For deterministic signature and seed callbacks the RTDB verdict is exact, with signature refusal first. The same source closure checks full segment fencing and the original signed recovery source. The public native wrapper and actual identity, key and seed operations remain external. For a checked committed checkpoint, an exact kept seal admitted at any held position under the same header is interchangeable for every later path decision, and conversely. A fenced checkpoint checks only position and chain. Header identity and checkpoint verification are native inputs. Recovering an exact predecessor end requires its owned checkpoint at a nonempty cut and permits an earlier image at the same position after an empty roll. For a comparison involving a nonempty cut, all such image decisions coincide exactly for equal nonempty tips. Both parked and recovery packet checks compose the actual signature and segment validator with the exact checkpoint observation. The header projection, writer binding, carried quorum and native checkpoint verification remain caller obligations. Replay image placement distinguishes the base, cutoff and, exactly for a nonempty interval, the owner. Native head extraction, the database walk and I/O remain external.",
+  "summary": "The signed batch end and its reported commit must each fit the same inclusive segment cutoff. A re-signature can advance a commit beyond the batch end without widening that cutoff. The path checker constructs the signed message for the supplied segment, invokes the verifier on that exact message, signing domain, key and signature, and proves admission and refusal, exact endpoint equality, first mismatched link and the number of links visited. For nonempty batches, acceptance of every suffix and target requires exactly the batch span, segment, chains and plain root. The model projects the identity, key and bounds from a named segment and returns the identity supplied with each checkpoint header. The two admission methods take arbitrary callable seed and signature functions. The seal-evidence shell checks that the public methods supply the Logkeeper functions. The keeper's in_segment combines the exclusive upper successor, initial seed and stable empty beacon. For deterministic signature and seed callbacks the RTDB verdict is exact, with signature refusal first. The same source closure checks full segment fencing and the original signed recovery source. The public native wrapper and actual identity, key and seed operations remain external. For a checked committed checkpoint, an exact kept seal admitted at any held position under the same header is interchangeable for every later path decision, and conversely. A fenced checkpoint checks only position and chain. Header identity and checkpoint verification are native inputs. Recovering an exact predecessor end requires its owned checkpoint at a nonempty cut and permits an earlier image at the same position after an empty roll. For a comparison involving a nonempty cut, all such image decisions coincide exactly for equal nonempty tips. Both parked and recovery packet checks compose the actual signature and segment validator with the exact checkpoint observation. The header projection, writer binding, carried quorum and native checkpoint verification remain caller obligations. Replay image placement distinguishes the base, cutoff and, exactly for a nonempty interval, the owner. Native head extraction, the database walk and I/O remain external.",
   "flags": [
     "--edition",
     "2024",
@@ -45,9 +45,9 @@
     "proof::natives::SegmentHeader::id": "verification/rtdb/dependencies/packet_cover/natives.rs",
     "proof::natives::Checkpoint::genesis": "verification/rtdb/dependencies/packet_cover/natives.rs",
     "proof::path::VerifiedSeal::opens_by": "rust/crates/frame-evidence/src/writer_evidence/seal_admission.rs",
-    "proof::path::VerifiedSeal::for_checkpoint": "rust/crates/frame-evidence/src/writer_evidence/seal_admission.rs",
+    "proof::path::VerifiedSeal::for_checkpoint_with": "rust/crates/frame-evidence/src/writer_evidence/seal_admission.rs",
     "proof::path::VerifiedSeal::verified_by": "rust/crates/frame-evidence/src/writer_evidence/seal_admission.rs",
-    "proof::path::VerifiedSeal::verify": "rust/crates/frame-evidence/src/writer_evidence/seal_admission.rs",
+    "proof::path::VerifiedSeal::verify_with": "rust/crates/frame-evidence/src/writer_evidence/seal_admission.rs",
     "proof::batch::VerifiedBatch::chain": "rust/crates/frame-evidence/src/writer_evidence/batch.rs",
     "proof::batch::VerifiedBatch::commits_through": "rust/crates/frame-evidence/src/writer_evidence/batch.rs",
     "proof::batch::VerifiedBatch::committed": "rust/crates/frame-evidence/src/writer_evidence/batch.rs",
@@ -333,7 +333,7 @@
       "expect": [
         {
           "file": "rust/crates/frame-evidence/src/writer_evidence/seal_admission.rs",
-          "function": "for_checkpoint",
+          "function": "for_checkpoint_with",
           "category": "postcondition not satisfied"
         }
       ]
@@ -384,7 +384,7 @@
       "expect": [
         {
           "file": "rust/crates/frame-evidence/src/writer_evidence/seal_admission.rs",
-          "function": "verify",
+          "function": "verify_with",
           "category": "postcondition not satisfied"
         }
       ]

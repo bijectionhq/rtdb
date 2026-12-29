@@ -1406,6 +1406,21 @@ class ProtocolsShellTests(ShellCase):
         ):
             self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
 
+    def test_seal_admission_uses_the_native_seed_and_signature_verifier(self):
+        self.check_rejected_replacements(
+            "seal-evidence", "the predecessor check receives both native Logkeeper callbacks",
+            "Self::verify_with(genesis, seal, logkeeper_contract::chain_base, logkeeper_contract::verify_signature)",
+            ("Self::verify_with(genesis, seal, |_| seal.previous, logkeeper_contract::verify_signature)",
+             "Self::verify_with(genesis, seal, logkeeper_contract::chain_base, |_, _, _, _| true)"),
+        )
+        self.check_rejected_replacements(
+            "seal-evidence", "the checkpoint check receives the requested cut and both native Logkeeper callbacks",
+            "Self::for_checkpoint_with(seal, checkpoint, at, logkeeper_contract::chain_base, logkeeper_contract::verify_signature)",
+            ("Self::for_checkpoint_with(seal, checkpoint, checkpoint.through, logkeeper_contract::chain_base, logkeeper_contract::verify_signature)",
+             "Self::for_checkpoint_with(seal, checkpoint, at, |_| seal.previous, logkeeper_contract::verify_signature)",
+             "Self::for_checkpoint_with(seal, checkpoint, at, logkeeper_contract::chain_base, |_, _, _, _| true)"),
+        )
+
     def test_signed_paths_require_the_prior_chain_and_full_reseal_identity(self):
         law = "the starting seal links to the exact prior end and later reseals preserve the span"
         for check, mutant in (

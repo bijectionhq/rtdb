@@ -3,11 +3,10 @@
 //! The caller supplies the result of native identification with each genesis or checkpoint header.
 //! Every identity is possible for every key and pair of bounds.
 //! The model checks which identity is returned and assumes nothing about collision resistance.
-//! The chain seed and signature check still have no contract and never answer.
+//! The admission functions take the seed and signature callbacks directly from their caller.
 
 use crate::batch_wire::BatchSeal;
 use crate::positions::{Lsn, SegmentId};
-use crate::sign_kind::SignKind;
 use crate::{Digest32, lineage};
 use vstd::prelude::*;
 
@@ -86,11 +85,5 @@ impl SegmentGenesis {
         self.reference_id
     }
 }
-
-#[verifier::exec_allows_no_decreases_clause]
-pub fn chain_base(segment: SegmentId) -> Digest32 { loop {} }
-
-#[verifier::exec_allows_no_decreases_clause]
-pub fn verify_signature(key: &[u8; 32], kind: SignKind, bytes: &[u8], signature: &[u8; 64]) -> bool { loop {} }
 
 }

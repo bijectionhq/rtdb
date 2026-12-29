@@ -17835,6 +17835,7 @@ rust/crates/frame-evidence/src/writer_evidence.rs	before_first_batch	shell	SHA-2
 rust/crates/frame-evidence/src/writer_evidence.rs	cell	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
 rust/crates/frame-evidence/src/writer_evidence.rs	decode	shell	BatchOpening checks tag_count_fits before converting wire tags. WriterSegment checks hosted scope, replication and segment_identity_matches before retaining the genesis.
 rust/crates/frame-evidence/src/writer_evidence.rs	decode_history	shell	Binds the decoded segment to the requested cell and database with admit_segment and authenticates the original writer under certificate::verify_writer.
+rust/crates/frame-evidence/src/writer_evidence.rs	for_checkpoint	shell	Passes the requested cut and Logkeeper callbacks to VerifiedSeal::for_checkpoint_with.
 rust/crates/frame-evidence/src/writer_evidence.rs	genesis	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
 rust/crates/frame-evidence/src/writer_evidence.rs	genesis_chain	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
 rust/crates/frame-evidence/src/writer_evidence.rs	open_frame	shell	Supplies the hosted header check, canonical bytes, batch position and VerifiedOpening verifier to open_receipt, then projects the authenticated frame.
@@ -17846,7 +17847,7 @@ rust/crates/frame-evidence/src/writer_evidence.rs	segment_genesis_digest	shell	S
 rust/crates/frame-evidence/src/writer_evidence.rs	segment_replication	shell	Supplies the standard shape check and lazy single keeper check to select_replication and maps rejection to Invalid::Malformed.
 rust/crates/frame-evidence/src/writer_evidence.rs	signed_bytes	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
 rust/crates/frame-evidence/src/writer_evidence.rs	starts_with	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
-rust/crates/frame-evidence/src/writer_evidence.rs	verify	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
+rust/crates/frame-evidence/src/writer_evidence.rs	verify	shell	WriterSegment decodes the batch and calls VerifiedSeal::verify which supplies the Logkeeper callbacks to VerifiedSeal::verify_with.
 rust/crates/frame-evidence/src/writer_evidence.rs	verify_exact	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
 rust/crates/gc/src/claims_after.rs	list	shell	Pairs the supplied prior time reading with the result of claims_listing and propagates listing errors
 rust/crates/gc/src/coverage.rs	admitted_end	shell	reads final retirement only when after_tombstone requests it
