@@ -1550,13 +1550,19 @@ fn arrow_release_is_idempotent_and_retains_charge_through_imported_children() {
     }
     assert!(array.release().is_none());
     assert!(schema.release().is_none());
-    assert_eq!(field.name(), Some("v"));
-    assert_eq!(child.len(), 1);
+    assert!(array.private_data().is_null());
+    assert!(schema.private_data().is_null());
     let both = memory.used_bytes();
-    drop(child);
-    assert!(memory.used_bytes() < both);
-    assert!(memory.used_bytes() > 0);
-    drop(field);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            assert_eq!(field.name(), Some("v"));
+            assert_eq!(child.len(), 1);
+            drop(child);
+            assert!(memory.used_bytes() < both);
+            assert!(memory.used_bytes() > 0);
+            drop(field);
+        });
+    });
     assert_eq!(memory.used_bytes(), 0);
 }
 

@@ -249,7 +249,7 @@ fn array_data_scratch_bound(array: &dyn Array) -> Result<usize> {
 fn c_array_bound(data: &ArrayData) -> Result<usize> {
     // FFI_ArrowArray::new allocates per-node private data, buffer slots and child
     // pointers. Its only new payloads are validity alignment and view lengths.
-    let mut bytes = 256 + size_of::<FFI_ArrowArray>() + size_of::<ArrayLease>();
+    let mut bytes = 256 + size_of::<FFI_ArrowArray>() + size_of::<ExportLease<ArrayHeader>>();
     let slots = super::add(data.buffers().len(), 2)?;
     bytes = super::add(bytes, super::mul(slots, 2 * (size_of::<Option<Buffer>>() + size_of::<*const c_void>()))?)?;
     bytes = super::add(bytes, super::mul(data.child_data().len(), size_of::<*mut FFI_ArrowArray>())?)?;
@@ -275,8 +275,12 @@ fn c_array_bound(data: &ArrayData) -> Result<usize> {
 type Release<T> = unsafe extern "C" fn(*mut T);
 
 struct ArrayExport { _batch: DeclaredBatch, _reservation: Arc<MemoryReservation> }
-struct ArrayLease { private: *mut c_void, release: Option<Release<FFI_ArrowArray>>, _owner: Arc<ArrayExport> }
-struct SchemaLease { private: *mut c_void, release: Option<Release<FFI_ArrowSchema>>, format: *const c_char, full_format: Option<CString>, _reservation: Arc<MemoryReservation> }
+
+// Field order keeps the attachment funded until Arrow has released the entire subtree.
+struct ExportLease<H: ExportHeader> {
+    original: H::Arrow,
+    attachment: H::Attachment,
+}
 
 // The C Data Interface in include/rtdb.h. Arrow exposes shared children but no mutable
 // traversal, raw metadata span or replacement format. Keep those borrows local to the ABI.
@@ -396,11 +400,10 @@ pub(super) fn array_header(array: &FFI_ArrowArray) -> &ArrayHeader {
     header::<ArrayHeader>(array)
 }
 
-fn borrowed_header(array: &FFI_ArrowArray) -> ArrayHeader {
-    ArrayHeader {
-        release: None,
-        private_data: std::ptr::null_mut(),
-        ..*array_header(array)
+impl ArrayHeader {
+    #[forbid(unsafe_code)]
+    fn borrowed(&self) -> Self {
+        Self { release: None, private_data: std::ptr::null_mut(), ..*self }
     }
 }
 
@@ -444,13 +447,15 @@ fn export_tree<H: ExportHeader>(source: &H::Source, mut prepare: impl FnMut(&H::
             visit::<H>(child, prepare)?;
         }
         let attachment = prepare(node)?;
-        // SAFETY: H matches the layout of this fresh, exclusively owned Arrow node.
-        // The slot iterator and the read-only preparation borrow have ended.
+        let lease = Box::new(ExportLease::<H> { original: std::mem::replace(node, H::empty()), attachment });
+        let mut published = header::<H>(&lease.original).view(&lease.attachment);
+        *published.release() = Some(release_export::<H>);
+        *published.private_data() = Box::into_raw(lease).cast();
+        // SAFETY: the empty Arrow slot has H's layout and no resources to drop.
+        // The view borrows its backing from the boxed owner and carries only
+        // the matching lease callback. No fallible work follows the transfer.
         #[allow(unsafe_code)]
-        let header = unsafe { &mut *std::ptr::from_mut(node).cast::<H>() };
-        let lease = header.lease(attachment);
-        *header.private_data() = Box::into_raw(lease).cast();
-        *header.release() = Some(release_export::<H>);
+        unsafe { std::ptr::from_mut(node).cast::<H>().write(published) };
         Ok(())
     }
 
@@ -462,7 +467,7 @@ fn export_tree<H: ExportHeader>(source: &H::Source, mut prepare: impl FnMut(&H::
 struct SchemaAttachment {
     flags: i64,
     full_format: Option<CString>,
-    reservation: Arc<MemoryReservation>,
+    _reservation: Arc<MemoryReservation>,
 }
 
 fn schema_attachment(
@@ -485,7 +490,7 @@ fn schema_attachment(
             Some(CString::new(text).map_err(|_| super::invalid("Invalid decimal C format"))?)
         } else { None }
     } else { None };
-    Ok(SchemaAttachment { flags, full_format, reservation })
+    Ok(SchemaAttachment { flags, full_format, _reservation: reservation })
 }
 
 /// # Safety
@@ -493,38 +498,33 @@ fn schema_attachment(
 /// On a fresh export, slots must enumerate each child and present dictionary exactly once.
 /// Each slot must stay readable and point to a distinct, exclusively owned Arrow subtree
 /// that remains live while other subtrees are visited.
-/// The lease must save the original callback and private data and own any replacement pointers.
-/// A consumer may move a node and release it on another thread after its parent is gone.
-/// The lease must remain valid there, including any raw pointers saved from the original node.
-/// From the first header change through installation, lease, private_data and release
-/// must not unwind. The accessors must return the actual C fields.
-/// Restore must reinstate Arrow's original callback, private data and any replaced pointers
-/// before the callback runs.
+/// Empty must produce a released slot with no resources to drop.
+/// View must preserve the original tree and borrow all backing from the original
+/// or attachment, even when moved to another thread after its parent is gone.
+/// It must leave release and private_data empty. Their accessors must return
+/// the actual C fields without unwinding. The header itself must have no drop glue.
 #[allow(unsafe_code)]
 unsafe trait ExportHeader: Sized + 'static {
     type Source;
     type Arrow: Send + 'static;
     type Attachment: Send + 'static;
-    type Lease: 'static;
 
     fn export(source: &Self::Source) -> Result<Self::Arrow>;
     fn slots(&self) -> impl Iterator<Item = *const *mut Self::Arrow> + '_;
     fn release(&mut self) -> &mut Option<Release<Self::Arrow>>;
-    fn lease(&mut self, attachment: Self::Attachment) -> Box<Self::Lease>;
+    fn empty() -> Self::Arrow;
+    fn view(&self, attachment: &Self::Attachment) -> Self;
     fn private_data(&mut self) -> &mut *mut c_void;
-    fn restore(&mut self, lease: &Self::Lease);
 }
 
 // SAFETY: ArrayHeader mirrors ArrowArray field for field. FFI_ArrowArray::new
-// owns its children and dictionary. ArrayLease saves the callback and private
-// data without changing any buffer. Both travel with the original transferable
-// Arrow node. The shared batch owner is Send. The accessors are direct field borrows.
+// owns its children and dictionary. The view copies only the data fields
+// of that live tree. Empty owns nothing and the accessors borrow direct fields.
 #[allow(unsafe_code)]
 unsafe impl ExportHeader for ArrayHeader {
     type Source = ArrayData;
     type Arrow = FFI_ArrowArray;
     type Attachment = Arc<ArrayExport>;
-    type Lease = ArrayLease;
 
     #[forbid(unsafe_code)]
     fn export(source: &ArrayData) -> Result<FFI_ArrowArray> { Ok(FFI_ArrowArray::new(source)) }
@@ -541,29 +541,21 @@ unsafe impl ExportHeader for ArrayHeader {
     fn private_data(&mut self) -> &mut *mut c_void { &mut self.private_data }
 
     #[forbid(unsafe_code)]
-    fn lease(&mut self, owner: Arc<ArrayExport>) -> Box<ArrayLease> {
-        Box::new(ArrayLease { private: self.private_data, release: self.release, _owner: owner })
-    }
+    fn empty() -> Self::Arrow { FFI_ArrowArray::empty() }
 
     #[forbid(unsafe_code)]
-    fn restore(&mut self, lease: &ArrayLease) {
-        self.private_data = lease.private;
-        self.release = lease.release;
-    }
+    fn view(&self, _: &Self::Attachment) -> Self { self.borrowed() }
 }
 
 // SAFETY: SchemaHeader mirrors ArrowSchema field for field. Conversion from
-// Schema owns its children and dictionary. SchemaLease saves the callback,
-// private data and format before any change, and owns the replacement string.
-// The saved pointers belong to the transferable Arrow node. The replacement
-// CString and reservation move with its lease. Only field accesses and pointer
-// assignment follow allocation.
+// Schema owns its children and dictionary. The view's only replacement pointer
+// comes from the attached CString, whose allocation stays put across moves.
+// Empty owns nothing and the accessors borrow direct fields.
 #[allow(unsafe_code)]
 unsafe impl ExportHeader for SchemaHeader {
     type Source = Schema;
     type Arrow = FFI_ArrowSchema;
     type Attachment = SchemaAttachment;
-    type Lease = SchemaLease;
 
     #[forbid(unsafe_code)]
     fn export(source: &Schema) -> Result<FFI_ArrowSchema> { FFI_ArrowSchema::try_from(source).map_err(arrow_error) }
@@ -580,21 +572,17 @@ unsafe impl ExportHeader for SchemaHeader {
     fn private_data(&mut self) -> &mut *mut c_void { &mut self.private_data }
 
     #[forbid(unsafe_code)]
-    fn lease(&mut self, attachment: SchemaAttachment) -> Box<SchemaLease> {
-        let lease = Box::new(SchemaLease {
-            private: self.private_data, release: self.release, format: self.format,
-            full_format: attachment.full_format, _reservation: attachment.reservation,
-        });
-        self.flags = attachment.flags;
-        if let Some(full_format) = &lease.full_format { self.format = full_format.as_ptr(); }
-        lease
-    }
+    fn empty() -> Self::Arrow { FFI_ArrowSchema::empty() }
 
     #[forbid(unsafe_code)]
-    fn restore(&mut self, lease: &SchemaLease) {
-        self.format = lease.format;
-        self.private_data = lease.private;
-        self.release = lease.release;
+    fn view(&self, attachment: &Self::Attachment) -> Self {
+        Self {
+            flags: attachment.flags,
+            format: attachment.full_format.as_ref().map_or(self.format, |text| text.as_ptr()),
+            release: None,
+            private_data: std::ptr::null_mut(),
+            ..*self
+        }
     }
 }
 
@@ -618,21 +606,16 @@ fn export_headers_match_arrow_release_and_private_fields() {
 
 /// # Safety
 /// A non-null pointer lends exclusive access to an exported H::Arrow with H's C layout.
-/// While release is set, private_data owns the unique boxed H::Lease installed with this callback.
+/// While release is set, private_data owns the unique ExportLease installed with this callback.
 #[allow(unsafe_code)]
 unsafe extern "C" fn release_export<H: ExportHeader>(pointer: *mut H::Arrow) {
-    // SAFETY: the matching repr(C) header identifies a live lease only until release.
-    // Restore Arrow's fields before calling it through the original pointer. The box
-    // keeps the owner and any replacement format alive through that call.
+    // SAFETY: exclusive access lets us detach the matching box exactly once.
+    // Clear both fields before dropping it, including on recursive release.
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
         let Some(header) = pointer.cast::<H>().as_mut() else { return; };
-        if header.release().is_none() { return; }
-        let lease = Box::from_raw((*header.private_data()).cast::<H::Lease>());
-        header.restore(&lease);
-        if let Some(release) = *header.release() {
-            release(std::ptr::from_mut(header).cast());
-        }
-        *header.release() = None;
+        if header.release().take().is_none() { return; }
+        let private = std::mem::replace(header.private_data(), std::ptr::null_mut());
+        drop(Box::from_raw(private.cast::<ExportLease<H>>()));
     }));
 }
 
@@ -641,7 +624,7 @@ mod foreign {
     use super::{FFI_ArrowSchema, Result, schema_header};
     use super::{Arc, DataType, FFI_ArrowArray, ImportedRows, MemoryBudget, Producer};
     use crate::boundary::{Headers, Rows, check_extent};
-    use super::{arrow_error, borrowed_header, charge_schema, checked_rows, from_ffi_and_data_type, import_foreign_schema};
+    use super::{arrow_error, array_header, charge_schema, checked_rows, from_ffi_and_data_type, import_foreign_schema};
     use super::super::{add, invalid};
 
     /// Only a producer borrow or a descendant of that borrow can supply this view.
@@ -705,7 +688,7 @@ mod foreign {
             let _owned_schema;
             let (array, producer) = match headers {
                 Headers::Borrowed(array, _) => {
-                    let header = borrowed_header(array);
+                    let header = array_header(array).borrowed();
                     // SAFETY: the initialized repr(C) copy has no callback or private owner.
                     // Producer keeps the original borrowed through the last use of the views.
                     #[allow(unsafe_code)]
@@ -1627,7 +1610,7 @@ fn borrowed_header_shares_storage_without_copying_release_ownership() {
     let values = arrow_array::Int64Array::from(vec![Some(1), None, Some(3)]);
     let array = FFI_ArrowArray::new(&values.to_data());
     let original = array_header(&array);
-    let borrowed = borrowed_header(&array);
+    let borrowed = array_header(&array).borrowed();
     assert!(original.release.is_some());
     assert!(!original.private_data.is_null());
     assert!(borrowed.release.is_none());

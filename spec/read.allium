@@ -1407,6 +1407,9 @@ entity SealedSnapshotRead {
 -- The in-process acceptance gate orders publication with close and installs the batch flag after all the owners.
 -- If close wins, the unpublished owners return their funding.
 -- Accepted Arrow owners keep their funding through their independent release callbacks.
+-- Array export reserves space for each node’s original Arrow header as well as its published header.
+-- A detached child or dictionary keeps its buffers, format and funding until its own release, even on another thread after its parent is released.
+-- Release clears the published callback and private pointer before dropping the original owner, so a repeated release returns no funding twice.
 -- Failed conformance or export retires the advancing position, and subsequent pulls on an uncancelled handle return no batch.
 -- A sealed query spill run owns a funded inventory of complete frame extents.
 -- A replay position names one frame boundary of that run.
