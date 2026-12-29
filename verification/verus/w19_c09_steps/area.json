@@ -16,6 +16,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::encode_step::join_selection_step": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::encode_step::join_name_step": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::encode_step::nearest_rows": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::encode_step::series_direction": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
@@ -68,6 +69,23 @@
     "proof::join_key_step::gather_failures_step": "rust/crates/query-operators/src/join_key/join_key_step.rs"
   },
   "controls": {
+    "adapter_join_continued_rows": {
+      "defect": "Allow a join to drop an embedded cursor from its ordered rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "find": "if nearest_rows(limit, maximum, continued) {",
+          "replace": "if nearest_rows(limit, maximum, false) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "function": "join_selection_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "adapter_join_exact_index": {
       "defect": "Reject a longer text index sharing only the row marker prefix.",
       "mutate": [

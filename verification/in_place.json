@@ -316,6 +316,7 @@
         "rtdb_adapter_api::typed::changes::changes_step::transition_stands": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
         "rtdb_adapter_api::typed::comparison_step::operator": "rust/crates/adapter-api/src/typed/comparison_step.rs",
         "rtdb_adapter_api::typed::comparison_step::tag": "rust/crates/adapter-api/src/typed/comparison_step.rs",
+        "rtdb_adapter_api::typed::encode::encode_step::join_selection_step": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::join_name_step": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::nearest_rows": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::change_fields": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
@@ -569,6 +570,13 @@
           "find": "JoinName::SpatialOrigin => !bytes.is_empty(),",
           "replace": "JoinName::SpatialOrigin => true,",
           "defect": "Encode a correlated spatial join without an origin."
+        },
+        "adapter_join_continued_rows": {
+          "function": "rtdb_adapter_api::typed::encode::encode_step::join_selection_step",
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "find": "if nearest_rows(limit, maximum, continued) {",
+          "replace": "if nearest_rows(limit, maximum, false) {",
+          "defect": "Allow a join to drop an embedded cursor from its ordered rows."
         },
         "adapter_nearest_rows": {
           "function": "rtdb_adapter_api::typed::encode::encode_step::nearest_rows",

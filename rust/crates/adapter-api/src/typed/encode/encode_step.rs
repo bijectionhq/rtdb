@@ -43,6 +43,61 @@ pub(super) fn nearest_rows(limit: u32, maximum: u32, continued: bool) -> bool {
     !continued && limit != 0 && limit <= maximum
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum JoinSource<'a, R, K> {
+    Rows { fields: R, limit: u32, continued: bool },
+    Text(&'a str, K),
+    Vector(K),
+    Spatial(K),
+    Other,
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum JoinSelection<R, K> {
+    Rows(R, u32),
+    Rank(K),
+    Reserved,
+    Unsupported,
+}
+
+/// Ordered rows use a reserved text index and carry no cursor.
+/// Only single rankings proceed to the ranking-specific page checks.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match source {
+        JoinSource::Rows { fields, limit, continued } =>
+            if !continued && 1 <= limit && limit <= maximum {
+                out == JoinSelection::Rows(fields, limit)
+            } else { out is Unsupported },
+        JoinSource::Text(name, rank) =>
+            if encode_utf8(name@) == marker@ { out is Reserved }
+            else { out == JoinSelection::Rank(rank) },
+        JoinSource::Vector(rank) | JoinSource::Spatial(rank) => out == JoinSelection::Rank(rank),
+        JoinSource::Other => out is Unsupported,
+    },
+))]
+pub(super) fn join_selection_step<R, K>(
+    source: JoinSource<'_, R, K>, maximum: u32, marker: &[u8],
+) -> JoinSelection<R, K> {
+    match source {
+        JoinSource::Rows { fields, limit, continued } => {
+            if nearest_rows(limit, maximum, continued) {
+                JoinSelection::Rows(fields, limit)
+            } else {
+                JoinSelection::Unsupported
+            }
+        }
+        JoinSource::Text(name, rank) => {
+            if join_name_step(name, JoinName::TextIndex(marker)).is_some() {
+                JoinSelection::Rank(rank)
+            } else {
+                JoinSelection::Reserved
+            }
+        }
+        JoinSource::Vector(rank) | JoinSource::Spatial(rank) => JoinSelection::Rank(rank),
+        JoinSource::Other => JoinSelection::Unsupported,
+    }
+}
+
 /// Whether a query can go out with the sealed position of an earlier page.
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

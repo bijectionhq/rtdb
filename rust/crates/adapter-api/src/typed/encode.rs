@@ -439,21 +439,36 @@ fn join_right_to_wire(right: &JoinRight) -> Result<proto::query::spatial_join::R
     })
 }
 
+fn join_source(shape: &Shape) -> encode_step::JoinSource<'_, (&Projection, &[OrderKey]), &Shape> {
+    use encode_step::JoinSource;
+    match shape {
+        Shape::Rows { project, order, limit, after } => JoinSource::Rows {
+            fields: (project, order), limit: *limit, continued: after.is_some(),
+        },
+        Shape::Text { index, .. } => JoinSource::Text(index, shape),
+        Shape::Vector { .. } => JoinSource::Vector(shape),
+        Shape::Spatial { .. } => JoinSource::Spatial(shape),
+        Shape::InstantSeries { .. } | Shape::Count | Shape::Aggregate { .. } | Shape::Total { .. }
+        | Shape::Fuse { .. } | Shape::Describe | Shape::UnitRows { .. } | Shape::PrimaryRows { .. }
+        | Shape::CompleteCount | Shape::CountContributors(_) | Shape::CompleteGroups { .. }
+        | Shape::StrictScan { .. } | Shape::SpatialJoin { .. } | Shape::NearestJoin { .. }
+        | Shape::CorrelatedSpatialJoin { .. } => JoinSource::Other,
+    }
+}
+
 /// Keep the row order distinct from text queries and reject nested compositions before encoding.
 fn join_selection_to_wire(query: &Query, shape: &Shape) -> Result<proto::query::nearest_join::Left, Status> {
+    use encode_step::JoinSelection;
     use proto::query::nearest_join::Left;
-    match shape {
-        Shape::Rows { project, order, limit, after }
-            if encode_step::nearest_rows(*limit, rtdb_read::query::JOIN_LEFT_ROWS, after.is_some()) =>
-            Ok(Left::Text(proto::query::Text {
-                index: super::JOIN_ROWS.into(),
-                query: serde_json::to_string(order).map_err(|_| invalid("invalid join row order"))?,
-                project: Some(projection_to_wire(project)), limit: *limit, after: None,
-            })),
-        Shape::Text { index, .. } if join_name_step(index, JoinName::TextIndex(super::JOIN_ROWS.as_bytes())).is_none() =>
-            Err(invalid("reserved join row tag")),
-        Shape::Text { .. } | Shape::Vector { .. } | Shape::Spatial { .. } => nearest_rank_to_wire(query, shape),
-        _ => Err(invalid("a join left page requires ordered rows or a single ranking without a cursor")),
+    match encode_step::join_selection_step(join_source(shape), rtdb_read::query::JOIN_LEFT_ROWS, super::JOIN_ROWS.as_bytes()) {
+        JoinSelection::Rows((project, order), limit) => Ok(Left::Text(proto::query::Text {
+            index: super::JOIN_ROWS.into(),
+            query: serde_json::to_string(order).map_err(|_| invalid("invalid join row order"))?,
+            project: Some(projection_to_wire(project)), limit, after: None,
+        })),
+        JoinSelection::Rank(rank) => nearest_rank_to_wire(query, rank),
+        JoinSelection::Reserved => Err(invalid("reserved join row tag")),
+        JoinSelection::Unsupported => Err(invalid("a join left page requires ordered rows or a single ranking without a cursor")),
     }
 }
 
@@ -702,6 +717,21 @@ mod tests {
         assert!(nearest_rows(MAX, MAX, false));
         assert!(!nearest_rows(MAX + 1, MAX, false));
         assert!(!nearest_rows(MAX, MAX, true));
+    }
+
+    #[test]
+    fn join_selection_preserves_the_original_rows_or_ranking() {
+        use encode_step::{JoinSelection, JoinSource, join_selection_step};
+        let select = |source: JoinSource<'_, u8, u8>| join_selection_step(source, 7, b"rows");
+        let rows = |limit, continued| select(JoinSource::Rows { fields: 17, limit, continued });
+        assert!(matches!(rows(7, false), JoinSelection::Rows(17, 7)));
+        assert!(matches!(rows(8, false), JoinSelection::Unsupported));
+        assert!(matches!(rows(1, true), JoinSelection::Unsupported));
+        assert!(matches!(select(JoinSource::Text("rows", 3)), JoinSelection::Reserved));
+        assert!(matches!(select(JoinSource::Text("rows2", 3)), JoinSelection::Rank(3)));
+        assert!(matches!(select(JoinSource::Spatial(5)), JoinSelection::Rank(5)));
+        assert!(matches!(select(JoinSource::Vector(9)), JoinSelection::Rank(9)));
+        assert!(matches!(select(JoinSource::Other), JoinSelection::Unsupported));
     }
 
     #[test]
