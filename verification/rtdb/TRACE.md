@@ -832,11 +832,11 @@ The table says what is registered. A run record says what passed.
 | [`block_entry`](../verus/block_entry/area.json) | 5 | 4 | `rust/crates/fold-persisted/src/persisted/timeseries_store/block_entry.rs` |
 | [`bloom_container`](../verus/bloom_container/area.json) | 4 | 5 | `rust/crates/format/src/bloom/container.rs` |
 | [`bound_account`](../verus/bound_account/area.json) | 44 | 34 | `rust/crates/bounds/src/bound/account.rs`, `rust/crates/bounds/src/bound/pool.rs`, `rust/crates/storage-encoding/src/tally.rs` |
-| [`bound_cutoff`](../verus/bound_cutoff/area.json) | 16 | 11 | `rust/crates/query-operators/src/sort/bound_cutoff.rs`, `rust/crates/query-operators/src/sort/flat_order_step.rs` |
+| [`bound_cutoff`](../verus/bound_cutoff/area.json) | 16 | 15 | `rust/crates/query-operators/src/sort/bound_cutoff.rs`, `rust/crates/query-operators/src/sort/flat_order_step.rs` |
 | [`bound_erases`](../verus/bound_erases/area.json) | 21 | 21 | `rust/crates/fold-core/src/erasure/bind_step.rs`, `rust/crates/fold-core/src/erasure/mark_compare.rs` |
 | [`bound_fit`](../verus/bound_fit/area.json) | 15 | 20 | `rust/crates/fold-core/src/erasure/bound_step.rs` |
 | [`bound_reach`](../verus/bound_reach/area.json) | 17 | 19 | `rust/crates/plan/src/bound_reach.rs` |
-| [`bound_tie`](../verus/bound_tie/area.json) | 4 | 5 | `rust/crates/query-scan/src/bound_tie.rs` |
+| [`bound_tie`](../verus/bound_tie/area.json) | 4 | 6 | `rust/crates/query-scan/src/bound_tie.rs` |
 | [`bound_walk`](../verus/bound_walk/area.json) | 19 | 14 | `rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs` |
 | [`box_latitudes`](../verus/box_latitudes/area.json) | 12 | 12 | `rust/crates/geometry/src/predicates/latitudes.rs` |
 | [`box_sides`](../verus/box_sides/area.json) | 5 | 8 | `rust/crates/geometry/src/predicates/box_sides.rs` |

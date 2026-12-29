@@ -13,6 +13,17 @@
     "proof::bound_tie::turn": "rust/crates/query-scan/src/bound_tie.rs"
   },
   "controls": {
+    "all_known_iids_tie": {
+      "defect": "The merge and its coverage relation treat distinct known identifiers as equal, so a stop at one head can skip rows at another.",
+      "mutate": [
+        {"file": "rust/crates/query-scan/src/bound_tie.rs", "find": "if first == second {", "replace": "if true {"},
+        {"file": "rust/crates/query-scan/src/bound_tie.rs", "find": "Some(second) => if descending { second <= first } else { first <= second },", "replace": "Some(_) => true,"}
+      ],
+      "expect": [
+        {"file": "verification/verus/bound_tie/laws.rs", "function": "a_stop_holds_for_every_head", "category": "postcondition not satisfied"},
+        {"file": "verification/verus/bound_tie/laws.rs", "function": "covers_is_a_total_order", "category": "postcondition not satisfied"}
+      ]
+    },
     "an_open_bound_comes_last": {
       "defect": "A bound without an _iid comes after a bound with one, so a run stops before the rows that it covers.",
       "mutate": [

@@ -28,6 +28,42 @@
     "proof::laws::a_misdirected_or_foreign_tie_column_never_breaks_ties": "verification/verus/bound_cutoff/laws.rs"
   },
   "controls": {
+    "descending_iids_follow_ascending_order": {
+      "defect": "The cutoff and its contract both compare descending identifiers in ascending order, so the cutoff can pass an unread row.",
+      "mutate": [
+        {"file": "rust/crates/query-operators/src/sort/bound_cutoff.rs", "find": "if descending { row > bound } else { bound > row }", "replace": "bound > row"},
+        {"file": "rust/crates/query-operators/src/sort/bound_cutoff.rs", "find": "if descending { bound < row } else { row < bound }", "replace": "row < bound"}
+      ],
+      "expect": [
+        {"file": "verification/verus/bound_cutoff/laws.rs", "function": "a_strictly_earlier_iid_stops_on_an_equal_key", "category": "assertion failed"},
+        {"file": "verification/verus/bound_cutoff/laws.rs", "function": "an_equal_or_later_iid_blocks_the_cutoff", "category": "assertion failed"},
+        {"file": "verification/verus/bound_cutoff/laws.rs", "function": "an_iid_bound_excludes_every_later_row_at_its_key", "category": "postcondition not satisfied"}
+      ]
+    },
+    "a_later_key_ends_the_run": {
+      "defect": "The cutoff and its contract both stop even though the remaining input can improve the prefix.",
+      "mutate": [
+        {"file": "rust/crates/query-operators/src/sort/bound_cutoff.rs", "find": "\n        Order::Greater => false,", "replace": "\n        Order::Greater => true,"},
+        {"file": "rust/crates/query-operators/src/sort/bound_cutoff.rs", "find": "\n            Order::Greater => false,", "replace": "\n            Order::Greater => true,"}
+      ],
+      "expect": [{"file": "verification/verus/bound_cutoff/laws.rs", "function": "a_later_key_never_stops", "category": "assertion failed"}]
+    },
+    "an_earlier_key_keeps_reading": {
+      "defect": "The cutoff and its contract both keep reading when the cutoff key already precedes the bound.",
+      "mutate": [
+        {"file": "rust/crates/query-operators/src/sort/bound_cutoff.rs", "find": "\n        Order::Less => true,", "replace": "\n        Order::Less => false,"},
+        {"file": "rust/crates/query-operators/src/sort/bound_cutoff.rs", "find": "\n            Order::Less => true,", "replace": "\n            Order::Less => false,"}
+      ],
+      "expect": [{"file": "verification/verus/bound_cutoff/laws.rs", "function": "an_earlier_key_always_stops", "category": "assertion failed"}]
+    },
+    "an_incomparable_key_consults_the_bound": {
+      "defect": "Matching sort directions suffice to consult the bound even for an incomparable key.",
+      "mutate": [
+        {"file": "rust/crates/query-operators/src/sort/bound_cutoff.rs", "find": "directions_agree && comparable && limit >= 1", "replace": "directions_agree && limit >= 1"},
+        {"file": "rust/crates/query-operators/src/sort/bound_cutoff.rs", "find": "directions_agree && comparable && 1 <= limit", "replace": "directions_agree && 1 <= limit"}
+      ],
+      "expect": [{"file": "verification/verus/bound_cutoff/laws.rs", "function": "a_misdirected_or_incomparable_key_never_consults", "category": "assertion failed"}]
+    },
     "full_prefix_repeats_a_byte": {
       "defect": "The eighth byte of a complete word repeats the seventh.",
       "mutate": [
