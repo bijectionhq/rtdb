@@ -1,4 +1,6 @@
 //! Pool signer admission, attestation lifetime and canonical statement framing.
+//!
+//! `verification/verus/pool_attestation` mounts this file and `rust/crates/crypto` verifies it in place.
 use crate::{SignatureAlgorithm, cbor::{Reader, Writer}};
 #[cfg(verus_keep_ghost)]
 use {crate::cbor::{Kind, begun, begun_whole, carried, one_head, one_part, one_whole}, vstd::prelude::*};
@@ -69,6 +71,7 @@ fn read_statement<'a>(input: &mut Reader<'a>, limit: usize) -> Option<&'a [u8]> 
             implies (item matches Some(statement) && statement@ == s && input.rest() == Seq::<u8>::empty()) by {
             assert(old(input).rest() == carried(Kind::Bytes, s, Seq::empty()));
             if let Some(value) = item {
+                assert(value.len() == value@.len());
                 one_part(Kind::Bytes, value@, input.rest(), s, Seq::empty());
             }
         }

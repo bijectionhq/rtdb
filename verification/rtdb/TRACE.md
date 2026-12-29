@@ -1399,6 +1399,7 @@ The table says what is registered. A run record says what passed.
 | [`point_withdrawal`](../verus/point_withdrawal/area.json) | 13 | 10 | `rust/crates/gc/src/withdrawal.rs` |
 | [`pole_angles`](../verus/pole_angles/area.json) | 5 | 5 | `rust/crates/geometry/src/topology/poles.rs` |
 | [`polygon_regions`](../verus/polygon_regions/area.json) | 23 | 23 | `rust/crates/geometry/src/topology/regions.rs` |
+| [`pool_attestation`](../verus/pool_attestation/area.json) | 8 | 13 | `rust/crates/crypto/src/evidence_step.rs` |
 | [`pool_custody`](../verus/pool_custody/area.json) | 2 | 2 | `rust/crates/cell-custody/src/pools/pools_step.rs` |
 | [`pool_envelope`](../verus/pool_envelope/area.json) | 4 | 5 | `rust/crates/keys/src/pool_lineage/envelope.rs` |
 | [`pool_lifecycle`](../verus/pool_lifecycle/area.json) | 34 | 29 | `rust/crates/domain/src/pool/envelope_step.rs`, `rust/crates/domain/src/pool/lifecycle.rs`, `rust/crates/domain/src/pool/pool_w38_step.rs` |

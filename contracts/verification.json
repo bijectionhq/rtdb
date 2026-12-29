@@ -7180,6 +7180,10 @@
       "status": "unproved"
     },
     {
+      "id": "verus/pool_attestation",
+      "status": "unproved"
+    },
+    {
       "id": "verus/pool_custody",
       "status": "unproved"
     },

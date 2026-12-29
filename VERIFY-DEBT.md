@@ -13602,3 +13602,9 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Nothing was compiled or proved.
   - [ ] Run the Verus areas `cbor_items`, `signed_envelope`, `der_form`, `small_crates_rules` and `keyed_message` with their controls.
   - [ ] Run `python3 verification/in_place.py rust/crates/crypto --verify` and `--controls`. The record of this crate has been out of date since `81296904d2`.
+- `test(verification): mount pool attestations in a Verus area` (unverified, 2026-12-29):
+  The six rules of `evidence_step.rs` in `rtdb-crypto` were only in the in-place registry, whose record is older than they are. The area `pool_attestation` requires them and two laws, with 13 controls. The in-place control `evidence_clamped_expiry` used a signed `saturating_add`, for which the pinned `vstd` has no contract.
+  Nothing was compiled or proved, and `census.tsv` was not regenerated. The rows in `TRACE.md` and `contracts/verification.json` were written by hand.
+  - [ ] Run the Verus area `pool_attestation` with its controls.
+  - [ ] Run `cargo test --locked -p rtdb-crypto evidence_step`.
+  - [ ] Run `python3 verification/rtdb/census.py`.

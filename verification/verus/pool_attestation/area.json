@@ -1,0 +1,244 @@
+{
+  "summary": "A pool attestation is one canonical list of the activation, the deadline and the statement, with nothing behind it and no statement past its limit. It is accepted under its own activation alone and for thirty seconds, and only a numbered Ed25519 key signs one. That the signature holds is the promise of the cryptography.",
+  "caller_sources": [
+    "rust/crates/crypto/src/evidence.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::evidence_step::valid_slot": "rust/crates/crypto/src/evidence_step.rs",
+    "proof::evidence_step::current": "rust/crates/crypto/src/evidence_step.rs",
+    "proof::evidence_step::expiry": "rust/crates/crypto/src/evidence_step.rs",
+    "proof::evidence_step::encode": "rust/crates/crypto/src/evidence_step.rs",
+    "proof::evidence_step::read_statement": "rust/crates/crypto/src/evidence_step.rs",
+    "proof::evidence_step::decode": "rust/crates/crypto/src/evidence_step.rs",
+    "proof::laws::one_attestation": "verification/verus/pool_attestation/laws.rs",
+    "proof::laws::an_attestation_lives_thirty_seconds": "verification/verus/pool_attestation/laws.rs"
+  },
+  "controls": {
+    "an_unnumbered_signer_is_valid": {
+      "defect": "A signer that its pool never activated is valid.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "find": "version > 0 && matches!",
+          "replace": "matches!"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "function": "valid_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_p256_signer_is_valid": {
+      "defect": "A P-256 key signs in place of an Ed25519 key.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "find": "matches!(algorithm, SignatureAlgorithm::Ed25519)",
+          "replace": "matches!(algorithm, SignatureAlgorithm::EcdsaP256Sha256)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "function": "valid_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_activation_is_current": {
+      "defect": "A statement of a retired signer is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "find": "    activation == version && now < expires_at\n",
+          "replace": "    now < expires_at\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "function": "current",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_statement_is_current_at_its_deadline": {
+      "defect": "A statement is accepted at the instant that it ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "find": "    activation == version && now < expires_at\n",
+          "replace": "    activation == version && now <= expires_at\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "function": "current",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_deadline_past_the_last_instant_is_cut": {
+      "defect": "A statement near the end of time is signed with a shorter life.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "find": "now.checked_add(ATTESTATION_MICROS)",
+          "replace": "match now.checked_add(ATTESTATION_MICROS) { None => Some(i64::MAX), end => end }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "function": "expiry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_shorter_life": {
+      "defect": "A statement ends a microsecond early.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "find": "now.checked_add(ATTESTATION_MICROS)",
+          "replace": "now.checked_add(ATTESTATION_MICROS - 1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "function": "expiry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_list_claims_four_items": {
+      "defect": "A list of three items is written as one of four.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "find": "buffer.array(3);",
+          "replace": "buffer.array(4);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "function": "encode",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_statement_of_any_length": {
+      "defect": "A statement past its limit reaches its codec.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "find": "statement.len() > limit || ",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "function": "read_statement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_statement_at_its_limit_is_refused": {
+      "defect": "A statement that fills its limit is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "find": "statement.len() > limit",
+          "replace": "statement.len() >= limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "function": "read_statement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bytes_behind_the_statement_pass": {
+      "defect": "Bytes behind the statement are accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "find": " || !input.finished()",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "function": "read_statement",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_list_of_four_is_read": {
+      "defect": "The list that the encoder writes is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "find": "if count? != 3",
+          "replace": "if count? != 4"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "function": "decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_activation_is_lost": {
+      "defect": "A statement is read under the activation zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "find": "Some((activation, expires_at, statement))\n",
+          "replace": "Some((0, expires_at, statement))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "function": "decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_deadline_is_lost": {
+      "defect": "A statement is read with the deadline of the epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "find": "Some((activation, expires_at, statement))\n",
+          "replace": "Some((activation, 0, statement))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "function": "decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

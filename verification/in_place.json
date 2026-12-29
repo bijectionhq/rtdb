@@ -36439,7 +36439,7 @@
           "function": "rtdb_crypto::evidence_step::expiry",
           "file": "rust/crates/crypto/src/evidence_step.rs",
           "find": "now.checked_add(ATTESTATION_MICROS)",
-          "replace": "Some(now.saturating_add(ATTESTATION_MICROS))",
+          "replace": "match now.checked_add(ATTESTATION_MICROS) { None => Some(i64::MAX), end => end }",
           "defect": "Signs with a truncated lifetime on overflow."
         },
         "evidence_unbounded_statement": {
