@@ -24,6 +24,60 @@
     "proof::laws::unchecked_replay_diverges": "verification/verus/fold_encoder/laws.rs"
   },
   "controls": {
+    "a_refusal_names_the_reader": {
+      "defect": "A build reports its own encoder in place of the foreign encoder stored in the base.",
+      "mutate": [{
+        "file": "rust/crates/fold-persisted/src/sections/catalog/encoder.rs",
+        "find": "else { Err(named) }",
+        "replace": "else { Err(own) }"
+      }],
+      "expect": [{"file": "rust/crates/fold-persisted/src/sections/catalog/encoder.rs", "function": "admit", "category": "postcondition not satisfied"}]
+    },
+    "a_matching_base_is_refused": {
+      "defect": "A build refuses the base even when its encoder matches.",
+      "mutate": [{
+        "file": "rust/crates/fold-persisted/src/sections/catalog/encoder.rs",
+        "find": "admit(FOLD_ENCODER, named, body)",
+        "replace": "Err(named)"
+      }],
+      "expect": [{"file": "rust/crates/fold-persisted/src/sections/catalog/encoder.rs", "function": "base", "category": "postcondition not satisfied"}]
+    },
+    "an_unchecked_writer_appends": {
+      "defect": "An append trusts the existing writers without checking that the new writer opened the base.",
+      "mutate": [{
+        "file": "verification/verus/fold_encoder/laws.rs",
+        "find": "requires one_encoder(log), opens(own, log),\n    ensures one_encoder",
+        "replace": "requires one_encoder(log),\n    ensures one_encoder"
+      }],
+      "expect": [{"file": "verification/verus/fold_encoder/laws.rs", "function": "appended", "category": "assertion failed"}]
+    },
+    "a_foreign_build_rebases": {
+      "defect": "A build replaces the base without checking its encoder against the retained suffix.",
+      "mutate": [{
+        "file": "verification/verus/fold_encoder/laws.rs",
+        "find": "one_encoder(log), opens(own, log), 0 <= cut",
+        "replace": "one_encoder(log), 0 <= cut"
+      }],
+      "expect": [{"file": "verification/verus/fold_encoder/laws.rs", "function": "rebased", "category": "assertion failed"}]
+    },
+    "recovery_skips_admission": {
+      "defect": "Recovery assumes that agreement among writers suffices to replay with any reader's encoder.",
+      "mutate": [{
+        "file": "verification/verus/fold_encoder/laws.rs",
+        "find": "one_encoder(log), opens(own, log), records.len()",
+        "replace": "one_encoder(log), records.len()"
+      }],
+      "expect": [{"file": "verification/verus/fold_encoder/laws.rs", "function": "recovery_folds_as_written", "category": "postcondition not satisfied"}]
+    },
+    "only_one_reader_opens_the_base": {
+      "defect": "Two readers are assumed to agree after only the first has checked the base.",
+      "mutate": [{
+        "file": "verification/verus/fold_encoder/laws.rs",
+        "find": "requires opens(left, log), opens(right, log),",
+        "replace": "requires opens(left, log),"
+      }],
+      "expect": [{"file": "verification/verus/fold_encoder/laws.rs", "function": "readers_agree", "category": "postcondition not satisfied"}]
+    },
     "an_older_encoder_opens": {
       "defect": "A build opens a base an older encoder wrote and folds its records with a newer fold.",
       "mutate": [

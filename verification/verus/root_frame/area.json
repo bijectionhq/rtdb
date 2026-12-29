@@ -14,6 +14,10 @@
     "proof::object_frame::one_reading": "rust/crates/fold-persisted/src/durable_roots/object_frame.rs",
     "proof::object_frame::split": "rust/crates/fold-persisted/src/durable_roots/object_frame.rs",
     "proof::big_endian::bytes_value32": "rust/crates/scalar/src/big_endian.rs",
+    "proof::big_endian::value_bytes": "rust/crates/scalar/src/big_endian.rs",
+    "proof::big_endian::bytes_value": "rust/crates/scalar/src/big_endian.rs",
+    "proof::big_endian::encode": "rust/crates/scalar/src/big_endian.rs",
+    "proof::big_endian::split": "rust/crates/scalar/src/big_endian.rs",
     "proof::root_layout::join": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
     "proof::root_layout::one_mark": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
     "proof::root_layout::one_set_of_marks": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
@@ -22,6 +26,60 @@
     "proof::root_layout::take": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs"
   },
   "controls": {
+    "the_floor_loses_its_high_byte": {
+      "defect": "The stored floor repeats the second byte in place of its most significant byte.",
+      "mutate": [{
+        "file": "rust/crates/scalar/src/big_endian.rs",
+        "find": "(n >> 56) as u8, (n >> 48) as u8,",
+        "replace": "(n >> 48) as u8, (n >> 48) as u8,"
+      }],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "encode", "category": "assertion failed"}]
+    },
+    "the_floor_overlaps_the_root": {
+      "defect": "The reader leaves the low byte of the floor at the front of the root.",
+      "mutate": [{
+        "file": "rust/crates/scalar/src/big_endian.rs",
+        "find": "Some((n, &data[8..]))",
+        "replace": "Some((n, &data[7..]))"
+      }],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "split", "category": "postcondition not satisfied"}]
+    },
+    "a_complete_floor_needs_a_trailing_byte": {
+      "defect": "An eight-byte word at the end of the input is reported as truncated.",
+      "mutate": [{
+        "file": "rust/crates/scalar/src/big_endian.rs",
+        "find": "if data.len() < 8 { return None; }",
+        "replace": "if data.len() <= 8 { return None; }"
+      }],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "split", "category": "postcondition not satisfied"}]
+    },
+    "the_largest_root_is_refused": {
+      "defect": "The writer refuses the largest root whose length fits in its four-byte field.",
+      "mutate": [{
+        "file": "rust/crates/fold-persisted/src/durable_roots/object_frame.rs",
+        "find": "if root.len() > u32::MAX as usize",
+        "replace": "if root.len() >= u32::MAX as usize"
+      }],
+      "expect": [{"file": "rust/crates/fold-persisted/src/durable_roots/object_frame.rs", "function": "join", "category": "postcondition not satisfied"}]
+    },
+    "a_second_spelling_is_accepted": {
+      "defect": "The second object decodes to the same value but bypasses the comparison with its canonical encoding.",
+      "mutate": [{
+        "file": "verification/verus/root_frame/laws.rs",
+        "find": "reads(encode, decode, right, value)",
+        "replace": "decode(right) == Some(value)"
+      }],
+      "expect": [{"file": "verification/verus/root_frame/laws.rs", "function": "one_object_for_a_value", "category": "postcondition not satisfied"}]
+    },
+    "the_writer_only_checks_decodability": {
+      "defect": "The writer accepts a successful readback without comparing the decoded value with the original.",
+      "mutate": [{
+        "file": "verification/verus/root_frame/laws.rs",
+        "find": "decode(encode(value)) == Some(value)",
+        "replace": "decode(encode(value)) is Some"
+      }],
+      "expect": [{"file": "verification/verus/root_frame/laws.rs", "function": "one_value_for_an_object", "category": "postcondition not satisfied"}]
+    },
     "another_format_is_read": {
       "defect": "An object of another format is read as this one.",
       "mutate": [
