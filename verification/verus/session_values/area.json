@@ -945,6 +945,159 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "every_clock_is_fixed": {
+      "defect": "Claim that a clock names an instant when none was fixed.",
+      "mutate": [
+        {
+          "file": "verification/verus/session_values/laws.rs",
+          "find": "assert(kept == instant);",
+          "replace": "assert(kept is Some);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/session_values/laws.rs",
+          "function": "a_clock_keeps_its_instant",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "every_writer_has_a_key": {
+      "defect": "Claim that each transaction that may write has a retry key.",
+      "mutate": [
+        {
+          "file": "verification/verus/session_values/laws.rs",
+          "find": "assert(reads ==> key is None);",
+          "replace": "assert(!reads ==> key is Some);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/session_values/laws.rs",
+          "function": "a_read_only_transaction_has_no_key",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "only_a_pinned_read_is_read_only": {
+      "defect": "Forget the read that was declared and has no basis yet.",
+      "mutate": [
+        {
+          "file": "verification/verus/session_values/laws.rs",
+          "find": "assert(reads == (stands is Declared || stands is Pinned));",
+          "replace": "assert(reads == (stands is Pinned));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/session_values/laws.rs",
+          "function": "a_client_hears_the_phase_that_stands",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_earlier_head_covers_as_much": {
+      "defect": "Let the second head be the earlier one.",
+      "mutate": [
+        {
+          "file": "verification/verus/session_values/laws.rs",
+          "find": "requires head.system_time.0 <= later.system_time.0,",
+          "replace": "requires head.system_time.0 >= later.system_time.0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/session_values/laws.rs",
+          "function": "a_later_head_covers_what_an_earlier_one_did",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_statement_without_time_starts": {
+      "defect": "Admit a limit of no time and still claim that it has not run out at the start.",
+      "mutate": [
+        {
+          "file": "verification/verus/session_values/laws.rs",
+          "find": "limit matches Some(limit) ==> limit.0 > 0,",
+          "replace": "limit matches Some(limit) ==> limit.0 >= 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/session_values/laws.rs",
+          "function": "a_statement_has_its_whole_time",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "every_open_transaction_has_a_failure": {
+      "defect": "Claim that each open transaction tells a reason of failure.",
+      "mutate": [
+        {
+          "file": "verification/verus/session_values/laws.rs",
+          "find": "assert(by is Some == status is Failed);",
+          "replace": "assert((by is Some) == !(status is Idle));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/session_values/laws.rs",
+          "function": "a_failure_has_a_reason",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_idle_session_fails": {
+      "defect": "Claim that a session without a transaction shows a failed one.",
+      "mutate": [
+        {
+          "file": "verification/verus/session_values/laws.rs",
+          "find": "assert(open ==> status is Failed);",
+          "replace": "assert(status is Failed);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/session_values/laws.rs",
+          "function": "a_failure_ends_no_transaction",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "every_abort_retains_a_refusal": {
+      "defect": "Claim that each aborted transaction still holds its refusal.",
+      "mutate": [
+        {
+          "file": "verification/verus/session_values/laws.rs",
+          "find": "assert(refusal is Some ==> result is Aborted);",
+          "replace": "assert(result is Aborted ==> refusal is Some);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/session_values/laws.rs",
+          "function": "a_retained_refusal_requires_an_abort",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "every_transaction_commits": {
+      "defect": "Claim that each commit that had a transaction committed it.",
+      "mutate": [
+        {
+          "file": "verification/verus/session_values/laws.rs",
+          "find": "assert(result is NoTransaction ==> !committed);",
+          "replace": "assert(!(result is NoTransaction) ==> committed);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/session_values/laws.rs",
+          "function": "no_transaction_commits_nothing",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

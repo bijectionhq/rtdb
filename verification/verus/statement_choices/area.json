@@ -342,6 +342,142 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_bound_request_hears_as_an_unbound_one": {
+      "defect": "Answer a bound request as one that no session bound.",
+      "mutate": [
+        {
+          "file": "verification/verus/statement_choices/laws.rs",
+          "find": "absent(false, same_name)",
+          "replace": "absent(true, same_name)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/statement_choices/laws.rs",
+          "function": "an_unbound_request_never_hears_that_a_placement_is_gone",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_request_without_an_attachment_is_refused": {
+      "defect": "Claim that a request which holds no attachment takes none.",
+      "mutate": [
+        {
+          "file": "verification/verus/statement_choices/laws.rs",
+          "find": "takes(Some(false))",
+          "replace": "takes(None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/statement_choices/laws.rs",
+          "function": "a_bound_request_takes_no_other_attachment",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "every_guarded_show_reads_progress": {
+      "defect": "Claim that each guarded SHOW reads progress, also an unchecked snapshot token.",
+      "mutate": [
+        {
+          "file": "verification/verus/statement_choices/laws.rs",
+          "find": "assert(reads.await_token || reads.snapshot_token || reads.last_error || reads.databases ==> guarded);",
+          "replace": "assert(guarded ==> reads.await_token || reads.snapshot_token || reads.last_error || reads.databases);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/statement_choices/laws.rs",
+          "function": "a_show_of_progress_needs_the_authority",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "every_query_binds": {
+      "defect": "Claim that a query binds whatever number of arguments it is given.",
+      "mutate": [
+        {
+          "file": "verification/verus/statement_choices/laws.rs",
+          "find": "assert(binds is Binds ==> !writes && given == parameters);",
+          "replace": "assert(!writes ==> binds is Binds);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/statement_choices/laws.rs",
+          "function": "a_statement_binds_with_all_its_arguments",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_plan_in_another_budget_is_not_made_again": {
+      "defect": "Claim that a plan which ran out of another budget is not made again in that of the query.",
+      "mutate": [
+        {
+          "file": "verification/verus/statement_choices/laws.rs",
+          "find": "plans_in_the_query(ran_out, true)",
+          "replace": "plans_in_the_query(ran_out, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/statement_choices/laws.rs",
+          "function": "a_plan_is_made_again_only_in_another_budget",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_untracked_query_records_its_reads": {
+      "defect": "Open an untracked query and claim that its reads are recorded.",
+      "mutate": [
+        {
+          "file": "verification/verus/statement_choices/laws.rs",
+          "find": "arrow_opens(empty, plain, true, all_given)",
+          "replace": "arrow_opens(empty, plain, false, all_given)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/statement_choices/laws.rs",
+          "function": "a_tracked_query_records_its_reads",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_row_of_scalar_runs_is_read_as_values": {
+      "defect": "Claim that a row whose collections hold scalar runs is read as values.",
+      "mutate": [
+        {
+          "file": "verification/verus/statement_choices/laws.rs",
+          "find": "arrow_binds(track, false, collections, false, false)",
+          "replace": "arrow_binds(track, false, collections, false, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/statement_choices/laws.rs",
+          "function": "a_row_that_no_rule_binds_is_read_as_values",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "every_query_projects_or_confines": {
+      "defect": "Claim that each query only returns its parameters or confines its scan.",
+      "mutate": [
+        {
+          "file": "verification/verus/statement_choices/laws.rs",
+          "find": "assert(writes ==> !projects && !confines);",
+          "replace": "assert(!writes ==> projects || confines);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/statement_choices/laws.rs",
+          "function": "a_write_is_no_query",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

@@ -446,6 +446,159 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_open_end_is_an_instant": {
+      "defect": "Count the greatest number, which writes an open end, as an instant of the period.",
+      "mutate": [
+        {
+          "file": "verification/verus/period_relation/laws.rs",
+          "find": "        at < i64::MAX,\n",
+          "replace": "        at <= i64::MAX,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/period_relation/laws.rs",
+          "function": "a_period_holds_the_instants_from_its_start_up_to_its_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bounds_that_meet_hold_an_instant": {
+      "defect": "Refuse bounds only when the start is after the end, so that equal bounds pass for a period.",
+      "mutate": [
+        {
+          "file": "verification/verus/period_relation/laws.rs",
+          "find": "!spans(start_of(from), end_of(to)) <==> forall",
+          "replace": "start_of(from) > end_of(to) <==> forall"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/period_relation/laws.rs",
+          "function": "what_is_no_period_holds_no_instant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "earlier_periods_leave_a_gap": {
+      "defect": "Claim that a period whose instants are all earlier leaves time before the other.",
+      "mutate": [
+        {
+          "file": "verification/verus/period_relation/laws.rs",
+          "find": "related(Relation::Precedes, left, right) <==> forall|",
+          "replace": "related(Relation::StrictlyPrecedes, left, right) <==> forall|"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/period_relation/laws.rs",
+          "function": "preceding_is_earlier_at_every_instant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_strict_overlap_may_share_the_end": {
+      "defect": "Call it a strict overlap when both periods end together.",
+      "mutate": [
+        {
+          "file": "verification/verus/period_relation/laws.rs",
+          "find": "&& holds(right.0, right.1, left.0 - 1) && holds(right.0, right.1, left.1),",
+          "replace": "&& holds(right.0, right.1, left.0 - 1),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/period_relation/laws.rs",
+          "function": "a_strict_overlap_lies_inside",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_strict_containment_may_share_the_end": {
+      "defect": "Call it a strict containment when both periods end together.",
+      "mutate": [
+        {
+          "file": "verification/verus/period_relation/laws.rs",
+          "find": "&& holds(left.0, left.1, right.0 - 1) && holds(left.0, left.1, right.1),",
+          "replace": "&& holds(left.0, left.1, right.0 - 1),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/period_relation/laws.rs",
+          "function": "strict_containment_leaves_an_instant_on_each_side",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lag_is_mirrored_by_a_lead": {
+      "defect": "Mirror a lag by a lead, although a lag may share the start and a lead may not.",
+      "mutate": [
+        {
+          "file": "verification/verus/period_relation/laws.rs",
+          "find": "        Relation::Lags => None,",
+          "replace": "        Relation::Lags => Some(Relation::Leads),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/period_relation/laws.rs",
+          "function": "a_mirrored_relation_holds_the_other_way",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_lag_is_strict": {
+      "defect": "Forget the lag that shares its start.",
+      "mutate": [
+        {
+          "file": "verification/verus/period_relation/laws.rs",
+          "find": "<==> related(Relation::StrictlyLags, left, right)\n            || related(Relation::ImmediatelyLags, left, right),",
+          "replace": "<==> related(Relation::StrictlyLags, left, right),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/period_relation/laws.rs",
+          "function": "a_lag_or_a_lead_is_strict_or_immediate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_immediate_lag_may_start_earlier": {
+      "defect": "Call it an immediate lag when the period also starts before the other.",
+      "mutate": [
+        {
+          "file": "verification/verus/period_relation/laws.rs",
+          "find": "&& !holds(left.0, left.1, right.0 - 1) && holds(left.0, left.1, right.1),",
+          "replace": "&& holds(left.0, left.1, right.1),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/period_relation/laws.rs",
+          "function": "an_immediate_lag_or_lead_shares_one_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_earlier_period_leaves_a_gap": {
+      "defect": "Forget the period that ends where the other starts.",
+      "mutate": [
+        {
+          "file": "verification/verus/period_relation/laws.rs",
+          "find": "<==> related(Relation::StrictlyPrecedes, left, right)\n            || related(Relation::ImmediatelyPrecedes, left, right),",
+          "replace": "<==> related(Relation::StrictlyPrecedes, left, right),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/period_relation/laws.rs",
+          "function": "preceding_is_strict_or_immediate",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

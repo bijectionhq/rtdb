@@ -287,6 +287,142 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "an_act_signed_with_recover_stays_alone": {
+      "defect": "Sign Recover beside the bit of an act and still claim that only the act is admitted.",
+      "mutate": [
+        {
+          "file": "verification/verus/lifecycle_access/laws.rs",
+          "find": "lifecycle_admitted(reach, rights, needed(signed).0, asked),",
+          "replace": "lifecycle_admitted(reach, rights, needed(signed).0 | 8, asked),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/lifecycle_access/laws.rs",
+          "function": "an_act_bit_admits_its_own_act_alone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_other_right_admits_any_verb": {
+      "defect": "Claim that rights without an act bit admit no verb at all, not even a creation under Recover.",
+      "mutate": [
+        {
+          "file": "verification/verus/lifecycle_access/laws.rs",
+          "find": "        act(verb),\n        bits & 0x57c0 == 0,\n",
+          "replace": "        bits & 0x57c0 == 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/lifecycle_access/laws.rs",
+          "function": "no_other_right_admits_an_act",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_verb_needs_one_database": {
+      "defect": "Claim that a chain over the cell orders nothing, not even a read.",
+      "mutate": [
+        {
+          "file": "verification/verus/lifecycle_access/laws.rs",
+          "find": "        act(verb),\n        lifecycle_admitted(reach, rights, bits, verb),\n",
+          "replace": "        lifecycle_admitted(reach, rights, bits, verb),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/lifecycle_access/laws.rs",
+          "function": "only_a_chain_over_one_database_orders_an_act",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pool_right_raises_the_floor": {
+      "defect": "Let a chain that may only retire pools raise the floor of a database.",
+      "mutate": [
+        {
+          "file": "verification/verus/lifecycle_access/laws.rs",
+          "find": "(reach is Database && orders(rights) && bits & 0x4000 != 0)",
+          "replace": "(reach is Database && bits & 0x4000 != 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/lifecycle_access/laws.rs",
+          "function": "only_the_floor_bit_on_one_database_requests_retirement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "shape_forks_a_whole_database": {
+      "defect": "Let Shape fork a database instead of Recover.",
+      "mutate": [
+        {
+          "file": "verification/verus/lifecycle_access/laws.rs",
+          "find": "AccessVerb::Fork) == (orders(rights) && bits & 8 != 0),",
+          "replace": "AccessVerb::Fork) == (orders(rights) && bits & 4 != 0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/lifecycle_access/laws.rs",
+          "function": "a_chain_over_one_database_creates_and_forks_with_recover_alone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pool_right_empties_the_access": {
+      "defect": "Claim that the access itself admits nothing because the chain may only retire pools.",
+      "mutate": [
+        {
+          "file": "verification/verus/lifecycle_access/laws.rs",
+          "find": "        !held(0x40, bits, verb),\n",
+          "replace": "        !held(0x40, bits, verb),\n        !admitted(bits, verb),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/lifecycle_access/laws.rs",
+          "function": "the_right_to_retire_a_pool_orders_nothing_of_a_database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_pool_right_counts_as_another": {
+      "defect": "Count the retirement of pools itself as another right.",
+      "mutate": [
+        {
+          "file": "verification/verus/lifecycle_access/laws.rs",
+          "find": "        other & 0x40 == 0,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/lifecycle_access/laws.rs",
+          "function": "any_other_right_leaves_the_access_to_decide",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_name_is_its_owner": {
+      "defect": "Claim that a name under an owner is the owner itself.",
+      "mutate": [
+        {
+          "file": "verification/verus/lifecycle_access/laws.rs",
+          "find": "        one == other,\n",
+          "replace": "        one == other,\n        one == name,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/lifecycle_access/laws.rs",
+          "function": "two_owners_want_no_common_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
