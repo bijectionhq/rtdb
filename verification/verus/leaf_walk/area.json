@@ -9,6 +9,17 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::leaf_walk::leaves_have_an_order": "rust/crates/query/src/sections/query/leaf_walk.rs",
+    "proof::leaf_walk::leaves_follow": "rust/crates/query/src/sections/query/leaf_walk.rs",
+    "proof::leaf_walk::leaves_chain": "rust/crates/query/src/sections/query/leaf_walk.rs",
+    "proof::leaf_walk::the_heads_have_an_order": "rust/crates/query/src/sections/query/leaf_walk.rs",
+    "proof::first_rows::every_row": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+    "proof::first_rows::latest_row": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+    "proof::first_rows::replace_latest": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+    "proof::lex::compare": "rust/crates/scalar/src/lex.rs",
+    "proof::lex::order": "rust/crates/scalar/src/lex.rs",
+    "proof::lex::transitive": "rust/crates/scalar/src/lex.rs",
+    "proof::lex::first_difference": "rust/crates/scalar/src/lex.rs",
     "proof::leaf_walk::leaf_ahead": "rust/crates/query/src/sections/query/leaf_walk.rs",
     "proof::leaf_walk::stands_ahead": "rust/crates/query/src/sections/query/leaf_walk.rs",
     "proof::leaf_walk::same_leaf": "rust/crates/query/src/sections/query/leaf_walk.rs",
@@ -22,6 +33,16 @@
     "proof::laws::what_follows_a_full_page_is_behind_it": "verification/verus/leaf_walk/laws.rs"
   },
   "controls": {
+    "first_difference_reversed": {
+      "defect": "The first unequal byte reverses the order of leaf IDs or places.",
+      "mutate": [{"file":"rust/crates/scalar/src/lex.rs","find":"return left[i].cmp(&right[i]);","replace":"return right[i].cmp(&left[i]);"}],
+      "expect": [{"file":"rust/crates/scalar/src/lex.rs","function":"compare","category":"postcondition not satisfied"}]
+    },
+    "prefix_ties_extension": {
+      "defect": "A leaf ID or place ties with its proper extension.",
+      "mutate": [{"file":"rust/crates/scalar/src/lex.rs","find":"left.len().cmp(&right.len())","replace":"Ordering::Equal"}],
+      "expect": [{"file":"rust/crates/scalar/src/lex.rs","function":"compare","category":"postcondition not satisfied"}]
+    },
     "the_later_cell_goes_first": {
       "defect": "A page goes on behind an entry that it has not met.",
       "mutate": [

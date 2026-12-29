@@ -7,6 +7,20 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::page_hits::PageHits::held": "rust/crates/storage-encoding/src/algebra/page_hits.rs",
+    "proof::page_hits::PageHits::next": "rust/crates/storage-encoding/src/algebra/page_hits.rs",
+    "proof::page_hits::cursor_fits": "rust/crates/storage-encoding/src/algebra/page_hits.rs",
+    "proof::page_hits::a_total_is_small": "rust/crates/storage-encoding/src/algebra/page_hits.rs",
+    "proof::page_hits::a_hit_can_be_counted": "rust/crates/storage-encoding/src/algebra/page_hits.rs",
+    "proof::page_hits::a_hit_adds_its_bytes": "rust/crates/storage-encoding/src/algebra/page_hits.rs",
+    "proof::page_hits::no_later_then_strictly": "rust/crates/storage-encoding/src/algebra/page_hits.rs",
+    "proof::page_hits::strictly_then_no_later": "rust/crates/storage-encoding/src/algebra/page_hits.rs",
+    "proof::first_rows::total_later_tells": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+    "proof::first_rows::compares": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+    "proof::first_rows::follows": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+    "proof::algebra_cut::partition_point": "rust/crates/storage-encoding/src/algebra/cut.rs",
+    "proof::algebra_cut::partition_within": "rust/crates/storage-encoding/src/algebra/cut.rs",
+    "proof::algebra_cut::boundary_cuts": "rust/crates/storage-encoding/src/algebra/cut.rs",
     "proof::page_hits::no_hits": "rust/crates/storage-encoding/src/algebra/page_hits.rs",
     "proof::page_hits::may_enter": "rust/crates/storage-encoding/src/algebra/page_hits.rs",
     "proof::page_hits::has_no_room": "rust/crates/storage-encoding/src/algebra/page_hits.rs",
@@ -18,6 +32,16 @@
     "proof::page_hits::a_page_is_whole": "rust/crates/storage-encoding/src/algebra/page_hits.rs"
   },
   "controls": {
+    "insert_at_front": {
+      "defect": "The insertion search returns the front even when earlier hits precede the new hit.",
+      "mutate": [{"file":"rust/crates/storage-encoding/src/algebra/cut.rs","find":"let at = partition_within(items, 0, items.len(), test);\n    at","replace":"let at = partition_within(items, 0, items.len(), test);\n    0"}],
+      "expect": [{"file":"rust/crates/storage-encoding/src/algebra/cut.rs","function":"partition_point","category":"postcondition not satisfied"}]
+    },
+    "inverted_insertion_search": {
+      "defect": "The search discards the half containing the insertion point.",
+      "mutate": [{"file":"rust/crates/storage-encoding/src/algebra/cut.rs","find":"if test(&items[middle]) { low = middle + 1; } else { high = middle; }","replace":"if test(&items[middle]) { high = middle; } else { low = middle + 1; }"}],
+      "expect": [{"file":"rust/crates/storage-encoding/src/algebra/cut.rs","function":"partition_within","category":"invariant not satisfied at end of loop body"}]
+    },
     "a_hit_past_the_last_is_forgotten": {
       "defect": "A hit leaves the page and nothing says so. The page ends without a cursor and its rows are lost.",
       "mutate": [

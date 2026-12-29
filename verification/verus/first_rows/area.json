@@ -8,6 +8,20 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::first_rows::FirstRows::into_rows": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+    "proof::first_rows::total_later_tells": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+    "proof::first_rows::compares": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+    "proof::first_rows::follows": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+    "proof::first_rows::the_places_have_an_order": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+    "proof::first_rows::a_place_is_a_row": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+    "proof::first_rows::the_root_stands_once": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+    "proof::first_rows::the_root_is_the_latest": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+    "proof::first_rows::a_row_joins": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+    "proof::first_rows::a_row_is_refused": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+    "proof::first_rows::a_row_replaces": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+    "proof::algebra_heap::root_is_least": "rust/crates/storage-encoding/src/algebra/heap.rs",
+    "proof::algebra_heap::arrange": "rust/crates/storage-encoding/src/algebra/heap.rs",
+    "proof::algebra_heap::sift": "rust/crates/storage-encoding/src/algebra/heap.rs",
     "proof::first_rows::no_rows": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
     "proof::first_rows::offer": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
     "proof::first_rows::arranged": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
@@ -18,6 +32,16 @@
     "proof::first_rows::replace_latest": "rust/crates/storage-encoding/src/algebra/first_rows.rs"
   },
   "controls": {
+    "root_left_unordered": {
+      "defect": "Heap construction stops before placing the latest row at the root.",
+      "mutate": [{"file":"rust/crates/storage-encoding/src/algebra/heap.rs","find":"while start > 0 {","replace":"while start > 1 {"}],
+      "expect": [{"file":"rust/crates/storage-encoding/src/algebra/heap.rs","function":"arrange","category":"postcondition not satisfied"}]
+    },
+    "earlier_row_promoted": {
+      "defect": "Sifting promotes the earlier child, so a later row can escape eviction.",
+      "mutate": [{"file":"rust/crates/storage-encoding/src/algebra/heap.rs","find":"if precedes(right_key, child_key) {","replace":"if precedes(child_key, right_key) {"}],
+      "expect": [{"file":"rust/crates/storage-encoding/src/algebra/heap.rs","function":"sift","category":"assertion failed"}]
+    },
     "an_earlier_row_is_refused": {
       "defect": "A row that belongs on the page is refused, and one that comes later takes its place.",
       "mutate": [
