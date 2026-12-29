@@ -984,6 +984,11 @@ Disposal arms the late-birth timer before clearing the attempt's marker.
 The cutover in 78767b8ebc7 removed the hidden restore head and the separate Drop over that head.
 As specified in `spec/control-plane.allium`, a restore is a log record and a Drop ends the log through its last record.
 The cell checks in `hold-private-rewind` now follow the resume settlement under the Drop turn, loss admission at the selected standing revision, and the terminal receipt read after preparation.
+For a parked restore, the admitted version selects the writer and its applied frontier supplies the last commit for the second admission check.
+The writer checks the database, pool and cell before looking up the retry key and takes the cut time from the exact basis.
+If settlement fails after append, the writer enters recovery and reports that the restore may have taken effect.
+The cell attempts to park the writer on either outcome.
+A later finisher can replace the standing only at the observed parked revision, and the order checks for an existing receipt after settlement before judging a fresh attempt.
 `drop-deadline` checks that the named evidence and current standing reach the same Drop plan at the revision that was read.
 
 ## Recovery from the installed root
