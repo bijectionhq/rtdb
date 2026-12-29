@@ -8,9 +8,8 @@ use vstd::prelude::*;
 
 /// What a total still counts of the rows that left it.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 pub enum Carry {
     Nothing,
     /// One count for each place.

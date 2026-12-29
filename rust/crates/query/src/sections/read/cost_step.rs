@@ -7,9 +7,8 @@
 use vstd::prelude::*;
 
 /// What a planner knew about a candidate's committed window before executing it.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Estimate {
     /// The complete signed count of committed entries in the window at the held cut, with erasure and valid time.
     Exact(u64),
@@ -17,9 +16,8 @@ pub enum Estimate {
     Withheld(Withheld),
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Withheld {
     /// A signed summary was negative or overflowed `u64`.
     Unrepresentable,
@@ -28,9 +26,8 @@ pub enum Withheld {
 }
 
 /// Why the executed candidate won.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reason {
     /// A contradictory window or a complete zero count. Nothing cheaper exists.
     CompleteZero,
@@ -41,9 +38,8 @@ pub enum Reason {
 }
 
 /// An explainable physical choice. Operator telemetry only: not a bound on result bytes, IO or work.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Choice {
     pub estimate: Estimate,
     pub reason: Reason,

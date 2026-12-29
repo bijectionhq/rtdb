@@ -14,9 +14,8 @@ pub(crate) const ROW_INVENTORY_STEP_BYTES: usize = 256;
 pub(crate) const COPY_CELL_FIXED_OVERHEAD: usize = 512;
 
 /// Lifecycle phase of a `QueryCursor`'s underlying position.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CursorPhase {
     At,
     Complete,
@@ -24,9 +23,8 @@ pub(crate) enum CursorPhase {
 }
 
 /// Decision at the start of a consuming pull on `QueryCursor`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PullBegin {
     Consume,
     Finished,
@@ -34,9 +32,8 @@ pub(crate) enum PullBegin {
 }
 
 /// Output batching strategy for an opened column cursor.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RowBatchMode {
     WrapRowBatched,
     Limited(usize),
@@ -44,9 +41,8 @@ pub(crate) enum RowBatchMode {
 }
 
 /// Result of slicing a batch window in `RowBatchedColumns::next_batch`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct BatchSlice {
     pub(crate) count: usize,
     pub(crate) next_offset: usize,
@@ -54,9 +50,8 @@ pub(crate) struct BatchSlice {
 }
 
 /// Result of slicing a batch window in `ColumnOutput::next`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ColumnSlice {
     pub(crate) count: usize,
     pub(crate) whole_batch: bool,
@@ -65,9 +60,8 @@ pub(crate) struct ColumnSlice {
 }
 
 /// Validation outcome for a prepared table dependency against the live catalog.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DependencyVerdict {
     Valid,
     SkipEmpty,

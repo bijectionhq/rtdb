@@ -8,9 +8,8 @@
 use vstd::prelude::*;
 
 /// An index that has the name of the condition.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct Named<'a, I> {
     pub(super) index: &'a I,
     /// It holds a row for each tuple, in order.
@@ -18,9 +17,8 @@ pub(super) struct Named<'a, I> {
 }
 
 /// The index that counts.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Counts<'a, A, S> {
     Active(&'a A),
     /// Prepared by the predecessor. It has to cover the table.

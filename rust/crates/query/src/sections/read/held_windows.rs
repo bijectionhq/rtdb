@@ -18,9 +18,8 @@ use {rtdb_storage_encoding::index_key::{ends_above, lies_in}, rtdb_scalar::lex::
 use vstd::prelude::*;
 
 /// How far a held window may reach beyond the read's sought ranges.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Reach {
     /// The reader sees every row of the table: one window encloses every sought range.
     Enclosing,

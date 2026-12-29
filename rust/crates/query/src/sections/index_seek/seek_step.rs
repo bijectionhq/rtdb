@@ -15,9 +15,8 @@ use vstd::prelude::*;
 pub const MAX_ORDERED_PREFIXES: usize = 1024;
 
 /// Verdict for place-label visibility handling on a covered aggregate index.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlaceLabelCountVerdict {
     PassThrough,
     AdmittedPlaceCount,
@@ -25,9 +24,8 @@ pub enum PlaceLabelCountVerdict {
 }
 
 /// Role of a filter column relative to an ordered index's pinned prefix and next-column window.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SoughtRole {
     Pinned,
     Window,

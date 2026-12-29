@@ -10,9 +10,8 @@
 use vstd::prelude::*;
 
 /// One term of a predicate, as far as the two questions tell terms apart.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Term {
     /// A conjunction or an order comparison.
     Ranges,
@@ -24,9 +23,8 @@ pub(super) enum Term {
 }
 
 /// What the terms seen so far leave of the two reasons to push a predicate down.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Pushable {
     /// Every term belongs to a range.
     pub(super) ranged: bool,

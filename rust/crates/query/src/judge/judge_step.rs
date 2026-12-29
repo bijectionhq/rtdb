@@ -73,9 +73,8 @@ pub open spec fn saturated(value: int) -> int {
 
 /// Only a live, vacant slot may spend a reservation or settle fresh placements.
 /// Occupancy conveys no permission to disclose the retained answer.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RetryRoute {
     Expired,
     Retained,
@@ -99,8 +98,8 @@ pub fn retry_route(expired: bool, occupied: bool) -> RetryRoute {
 }
 
 /// Retained receipt state for `(principal, retry_key)` at the predecessor.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ReceiptState<R> {
     Absent,
     Redacted { position: u64 },
@@ -110,8 +109,8 @@ pub enum ReceiptState<R> {
 }
 
 /// Decision of the single receipt rule over `(principal, retry_key)`.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ReceiptStep<R> {
     Proceed,
     Replay(R),
@@ -176,9 +175,8 @@ pub fn next_position(head_through: u64, head_time: Option<i64>) -> Option<u64> {
 }
 
 /// Per-guard evaluation outcome against one ordered predecessor.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum GuardCheck {
     Passed,
     Conflict { at: u64 },
@@ -188,9 +186,8 @@ pub enum GuardCheck {
 }
 
 /// Refusal produced while folding primary guard checks.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum GuardRefusal {
     BasisAfterPredecessor { guard: usize, predecessor: u64 },
     BasisRetired { guard: usize, floor: u64 },

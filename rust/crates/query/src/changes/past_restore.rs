@@ -16,9 +16,8 @@ use rtdb_changes::changes::{erase_notice::erase_notice, EraseNotice, ErasedRow};
 
 /// A restore that the reader may pass: from the cap without a rebuild, and from inside the interval after a rebuild from
 /// the cap.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PastRestore {
     cap: u64,
     at: u64,

@@ -8,9 +8,8 @@
 use vstd::prelude::*;
 
 /// What a guard claims of the rows that its predicate selects.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 // lean-link: unchanged_guard
 pub(super) enum Claim {
     /// The commit finds none.
@@ -20,9 +19,8 @@ pub(super) enum Claim {
 }
 
 /// The places that a guard names.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Places<'a, P> {
     /// Those of its own predicate.
     Own(&'a P),
@@ -31,9 +29,8 @@ pub(super) enum Places<'a, P> {
 }
 
 /// What is read of the predecessor.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct Reads<'a, P> {
     pub(super) of: &'a P,
     /// Every change after this position, up to the predecessor.

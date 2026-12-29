@@ -20,9 +20,8 @@ pub(crate) const DEFINED_BACKFILL_OVERHEAD: usize = 4096;
 pub(crate) const RELATION_OID_RESERVE_OVERHEAD: usize = 256;
 
 /// Outcome of folding one partition's OID into a snapshot's running OID consensus.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum OidStep {
     /// Across shards, the first partition holding the object names its OID immediately.
     ReturnImmediate(i32),
@@ -33,9 +32,8 @@ pub(crate) enum OidStep {
 }
 
 /// How a stored table is bound for a given reader and snapshot state.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BindingMode {
     /// Table is not visible or not yet defined at this cut.
     Absent,

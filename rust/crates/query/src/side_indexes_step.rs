@@ -7,9 +7,8 @@
 use vstd::prelude::*;
 
 /// The answer to a plug-in that asks to be registered.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Registration {
     Admitted,
     /// Its kind is one that the database derives itself.
@@ -21,9 +20,8 @@ pub(crate) enum Registration {
 }
 
 /// What a statement may take from side indexes.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Acceleration {
     /// Its answer decides a write, so it reads no index whose completeness is not proved.
     Decisions,

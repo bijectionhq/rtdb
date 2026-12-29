@@ -18,9 +18,8 @@ use rtdb_storage_encoding::index_key::{below_successor, extends, extension_is_no
 use vstd::prelude::*;
 
 /// How a condition on a row's id places the row's key against the key of the compared id.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum KeyIs {
     At,
     Above,
@@ -275,9 +274,8 @@ pub fn leaves_keys(next: usize, ranges: usize, candidates: usize, limit: usize) 
 }
 
 /// How a page ends when its window holds no matching row past it.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WindowEnd {
     /// The page is the last.
     Exhausted,
