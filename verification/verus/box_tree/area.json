@@ -10,6 +10,7 @@
     "rust/crates/geometry/src/predicates/collection.rs",
     "rust/crates/geometry/src/predicates/prepared.rs",
     "rust/crates/geometry/src/predicates/segment_distance.rs",
+    "rust/crates/geometry/src/packed_edges.rs",
     "rust/crates/geometry/src/spatial_tree.rs",
     "rust/crates/geometry/src/topology.rs",
     "rust/crates/geometry/src/topology/relation.rs"
@@ -36,6 +37,7 @@
     "proof::float::raised": "rust/crates/geometry/src/float.rs",
     "proof::float::times": "rust/crates/geometry/src/float.rs",
     "proof::float::over": "rust/crates/geometry/src/float.rs",
+    "proof::boxes::edges_past_seam": "rust/crates/geometry/src/boxes.rs",
     "proof::boxes::the_outer_box_meets": "rust/crates/geometry/src/boxes.rs",
     "proof::boxes::around_through": "rust/crates/geometry/src/boxes.rs",
     "proof::boxes::in_the_wider_box": "rust/crates/geometry/src/boxes.rs",
@@ -153,6 +155,23 @@
     "proof::laws::a_join_misses_no_pair": "verification/verus/box_tree/laws.rs"
   },
   "controls": {
+    "geometry_edges_past_seam": {
+      "defect": "Treats Cartesian coordinates east of 180 as wrapped longitudes.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "find": "geographic && some_pass_the_seam(boxes)",
+          "replace": "some_pass_the_seam(boxes)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "function": "edges_past_seam",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_node_is_taken_for_an_item": {
       "defect": "The search law delivers the next node number in place of the previous item.",
       "mutate": [

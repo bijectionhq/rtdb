@@ -78,6 +78,7 @@
     "proof::admission_step::json_char_escaped_len": "rust/crates/geometry/src/admission_step.rs",
     "proof::admission_step::json_number_body_len": "rust/crates/geometry/src/admission_step.rs",
     "proof::admission_step::ground_line_collapses": "rust/crates/geometry/src/admission_step.rs",
+    "proof::arc_step::frame_plan": "rust/crates/geometry/src/arcs/arc_step.rs",
     "proof::arc_step::triage_ulps_code": "rust/crates/geometry/src/arcs/arc_step.rs",
     "proof::arc_step::shift_clamp": "rust/crates/geometry/src/arcs/arc_step.rs",
     "proof::arc_step::hidden_bow": "rust/crates/geometry/src/arcs/arc_step.rs",
@@ -102,6 +103,23 @@
     "proof::laws::consecutive_ring_edges_are_adjacent": "verification/verus/w7_geometry_steps/laws.rs"
   },
   "controls": {
+    "geometry_frame_plan": {
+      "defect": "Refuses coincident endpoints and accepts antipodal ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "find": "if zero_normal && !nonnegative_dot {",
+          "replace": "if zero_normal && nonnegative_dot {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "function": "frame_plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "hidden_bow_condition": {
       "defect": "Pads unequal latitudes without a summit.",
       "mutate": [

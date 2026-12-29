@@ -1073,17 +1073,14 @@ pub(crate) fn arc_frame(p: Pos, q: Pos) -> Result<([f64; 3], [f64; 3], f64), Geo
     let normal = arc_normal(dp, dq);
     let length = libm::hypot(libm::hypot(normal[0], normal[1]), normal[2]);
     let along = crate::vector::dot(dp, dq);
-    if length == 0.0 {
-        if along >= 0.0 {
-            return Ok((a, [0.0; 3], 0.0));
-        }
-        return Err(crate::invalid(
+    let zero_normal = length == 0.0;
+    let omega = if zero_normal { 0.0 } else { libm::atan2(length, along) };
+    match arc_step::frame_plan(zero_normal, along >= 0.0, omega == 0.0) {
+        arc_step::ArcFrame::Antipodal => return Err(crate::invalid(
             "An edge joins antipodal vertices, which fix no unique arc",
-        ));
-    }
-    let omega = libm::atan2(length, along);
-    if omega == 0.0 {
-        return Ok((a, [0.0; 3], 0.0));
+        )),
+        arc_step::ArcFrame::Point => return Ok((a, [0.0; 3], 0.0)),
+        arc_step::ArcFrame::Tangent => {}
     }
     let n = [normal[0] / length, normal[1] / length, normal[2] / length];
     let tangent = unit(crate::vector::cross(n, a));

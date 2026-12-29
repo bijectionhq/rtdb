@@ -85416,6 +85416,7 @@
         "rtdb_geometry::arcs::arc_step::arc_box_spans_world": "rust/crates/geometry/src/arcs/arc_step.rs",
         "rtdb_geometry::arcs::arc_step::arc_index_is_aliased": "rust/crates/geometry/src/arcs/arc_step.rs",
         "rtdb_geometry::arcs::arc_step::covering_gap_next": "rust/crates/geometry/src/arcs/arc_step.rs",
+        "rtdb_geometry::arcs::arc_step::frame_plan": "rust/crates/geometry/src/arcs/arc_step.rs",
         "rtdb_geometry::arcs::arc_step::geometries_box_capacity": "rust/crates/geometry/src/arcs/arc_step.rs",
         "rtdb_geometry::arcs::arc_step::is_dyadic_denom": "rust/crates/geometry/src/arcs/arc_step.rs",
         "rtdb_geometry::arcs::arc_step::hidden_bow": "rust/crates/geometry/src/arcs/arc_step.rs",
@@ -85469,6 +85470,7 @@
         "rtdb_geometry::boxes::around_through": "rust/crates/geometry/src/boxes.rs",
         "rtdb_geometry::boxes::boxes_meet": "rust/crates/geometry/src/boxes.rs",
         "rtdb_geometry::boxes::edge_box": "rust/crates/geometry/src/boxes.rs",
+        "rtdb_geometry::boxes::edges_past_seam": "rust/crates/geometry/src/boxes.rs",
         "rtdb_geometry::boxes::holds": "rust/crates/geometry/src/boxes.rs",
         "rtdb_geometry::boxes::in_the_wider_box": "rust/crates/geometry/src/boxes.rs",
         "rtdb_geometry::boxes::joined": "rust/crates/geometry/src/boxes.rs",
@@ -85987,6 +85989,9 @@
         "rtdb_geometry::spatial_tree::tiles::tile_of": "rust/crates/geometry/src/spatial_tree/tiles.rs",
         "rtdb_geometry::spatial_tree::tree_step::all_nodes": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
         "rtdb_geometry::spatial_tree::tree_step::both_roots": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+        "rtdb_geometry::spatial_tree::tree_step::edge_box_bytes": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+        "rtdb_geometry::spatial_tree::tree_step::candidate_index_bytes": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+        "rtdb_geometry::spatial_tree::tree_step::edge_result_bytes": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
         "rtdb_geometry::spatial_tree::tree_step::level_above": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
         "rtdb_geometry::spatial_tree::tree_step::plus": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
         "rtdb_geometry::spatial_tree::tree_step::sort_steps": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
@@ -86209,6 +86214,41 @@
         "rtdb_geometry::pattern_step::takes": "rust/crates/geometry/src/pattern_step.rs"
       },
       "controls": {
+        "geometry_frame_plan": {
+          "function": "rtdb_geometry::arcs::arc_step::frame_plan",
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "find": "if zero_normal && !nonnegative_dot {",
+          "replace": "if zero_normal && nonnegative_dot {",
+          "defect": "Refuses coincident endpoints and accepts antipodal ones."
+        },
+        "geometry_edges_past_seam": {
+          "function": "rtdb_geometry::boxes::edges_past_seam",
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "find": "geographic && some_pass_the_seam(boxes)",
+          "replace": "some_pass_the_seam(boxes)",
+          "defect": "Treats Cartesian coordinates east of 180 as wrapped longitudes."
+        },
+        "geometry_edge_box_bytes": {
+          "function": "rtdb_geometry::spatial_tree::tree_step::edge_box_bytes",
+          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "find": "times(edges, 64)",
+          "replace": "times(edges, 32)",
+          "defect": "Reserves only half the bytes per edge box."
+        },
+        "geometry_candidate_index_bytes": {
+          "function": "rtdb_geometry::spatial_tree::tree_step::candidate_index_bytes",
+          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "find": "times(hits, 8)",
+          "replace": "times(hits, 4)",
+          "defect": "Reserves only half the bytes per candidate index."
+        },
+        "geometry_edge_result_bytes": {
+          "function": "rtdb_geometry::spatial_tree::tree_step::edge_result_bytes",
+          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "find": "times(distinct, 32)",
+          "replace": "times(distinct, 16)",
+          "defect": "Reserves only half the bytes per distinct result edge."
+        },
         "swap_preserves_orientation": {
           "function": "rtdb_geometry::arcs::signs::swapped",
           "file": "rust/crates/geometry/src/arcs/signs.rs",

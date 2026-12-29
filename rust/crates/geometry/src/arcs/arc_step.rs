@@ -7,6 +7,29 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+pub(super) enum ArcFrame {
+    Antipodal,
+    Point,
+    Tangent,
+}
+
+/// Only a vanishing normal can make the arc ambiguous.
+/// A nonzero normal may still give an angle that rounds to zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Antipodal) == (zero_normal && !nonnegative_dot),
+    (out is Point) == ((zero_normal && nonnegative_dot) || (!zero_normal && zero_angle)),
+    (out is Tangent) == (!zero_normal && !zero_angle),
+))]
+pub(super) fn frame_plan(zero_normal: bool, nonnegative_dot: bool, zero_angle: bool) -> ArcFrame {
+    if zero_normal && !nonnegative_dot {
+        ArcFrame::Antipodal
+    } else if zero_normal || zero_angle {
+        ArcFrame::Point
+    } else {
+        ArcFrame::Tangent
+    }
+}
+
 /// Error-bound ULP factor for the binary64 orientation triage filter: 8 when every point is a
 /// raw vertex, 24 when any point is a rounded construction.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

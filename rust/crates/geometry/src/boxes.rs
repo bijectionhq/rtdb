@@ -208,6 +208,15 @@ pub(crate) fn turns(geographic: bool, bounds: Bounds) -> Vec<Bounds> {
     turns_beyond(geographic, false, bounds)
 }
 
+/// Only a geographic index needs another turn for edges east of the seam.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires ieee(),
+    ensures out == (geographic && (exists|i: int| 0 <= i < boxes@.len() && above(#[trigger] boxes@[i]@[2], HALF_TURN))),
+))]
+pub(crate) fn edges_past_seam(geographic: bool, boxes: &[Bounds]) -> bool {
+    geographic && some_pass_the_seam(boxes)
+}
+
 /// Whether a box goes on east of 180, where it has the longitudes just east of -180 a turn on.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires ieee(),

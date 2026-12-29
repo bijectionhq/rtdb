@@ -17,13 +17,13 @@ impl PackedEdges {
         frame: &crate::CoordinateFrame,
         work: &mut GeometryWork,
     ) -> Result<Self, GeometryRefusal> {
-        work.allocate(tree_step::times(edges.len(), 64))?;
+        work.allocate(tree_step::edge_box_bytes(edges.len()))?;
         let boxes: Vec<_> = edges
             .iter()
             .map(|(p, q)| crate::arcs::edge_bounds(frame, *p, *q))
             .collect();
         let tree = PackedBoxes::new(&boxes, work)?;
-        let past_seam = frame.is_geographic() && crate::boxes::some_pass_the_seam(&boxes);
+        let past_seam = crate::boxes::edges_past_seam(frame.is_geographic(), &boxes);
         Ok(Self {
             edges,
             tree,
@@ -52,7 +52,7 @@ impl PackedEdges {
                 },
                 work,
             )?;
-            work.allocate(tree_step::times(count, 8))?;
+            work.allocate(tree_step::candidate_index_bytes(count))?;
             found.reserve(count);
             self.tree.search(
                 &query,
@@ -65,7 +65,7 @@ impl PackedEdges {
         }
         found.sort_unstable();
         found.dedup();
-        work.allocate(tree_step::times(found.len(), 32))?;
+        work.allocate(tree_step::edge_result_bytes(found.len()))?;
         Ok(found.into_iter().map(|i| self.edges[i]).collect())
     }
 }

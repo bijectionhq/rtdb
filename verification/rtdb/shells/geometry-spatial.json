@@ -2,6 +2,24 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/geometry/src/packed_edges.rs"
+      ],
+      "require": {
+        "packed boxes reserve for every edge and use the frame for seam detection": "work\\.allocate\\(tree_step::edge_box_bytes\\(edges\\.len\\(\\)\\)\\)\\?;\\s*let boxes: Vec<_> = edges\\s*\\.iter\\(\\)\\s*\\.map\\(\\|\\(p, q\\)\\| crate::arcs::edge_bounds\\(frame, \\*p, \\*q\\)\\)\\s*\\.collect\\(\\);\\s*let tree = PackedBoxes::new\\(&boxes, work\\)\\?;\\s*let past_seam = crate::boxes::edges_past_seam\\(frame\\.is_geographic\\(\\), &boxes\\);",
+        "edge queries charge each hit before collection and each distinct edge after deduplication": "let queries = crate::boxes::turns_beyond\\(geographic, self\\.past_seam, bbox\\);\\s*let mut found = Vec::new\\(\\);\\s*for query in queries \\{\\s*let mut count = 0;\\s*self\\.tree\\.search\\(\\s*&query,\\s*&mut \\|_\\| \\{\\s*count = tree_step::plus\\(count, 1\\);\\s*false\\s*\\},\\s*work,\\s*\\)\\?;\\s*work\\.allocate\\(tree_step::candidate_index_bytes\\(count\\)\\)\\?;\\s*found\\.reserve\\(count\\);\\s*self\\.tree\\.search\\(\\s*&query,\\s*&mut \\|i\\| \\{\\s*found\\.push\\(i\\);\\s*false\\s*\\},\\s*work,\\s*\\)\\?;\\s*\\}\\s*found\\.sort_unstable\\(\\);\\s*found\\.dedup\\(\\);\\s*work\\.allocate\\(tree_step::edge_result_bytes\\(found\\.len\\(\\)\\)\\)\\?;\\s*Ok\\(found\\.into_iter\\(\\)\\.map\\(\\|i\\| self\\.edges\\[i\\]\\)\\.collect\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/geometry/src/arcs.rs"
+      ],
+      "require": {
+        "arc frames use the measured normal, dot sign and rounded angle": "let zero_normal = length == 0\\.0;\\s*let omega = if zero_normal \\{ 0\\.0 \\} else \\{ libm::atan2\\(length, along\\) \\};\\s*match arc_step::frame_plan\\(zero_normal, along >= 0\\.0, omega == 0\\.0\\) \\{\\s*arc_step::ArcFrame::Antipodal => return Err\\(crate::invalid\\(\\s*\"An edge joins antipodal vertices, which fix no unique arc\",\\s*\\)\\),\\s*arc_step::ArcFrame::Point => return Ok\\(\\(a, \\[0\\.0; 3\\], 0\\.0\\)\\),\\s*arc_step::ArcFrame::Tangent => \\{\\}",
+        "piece endpoints preserve the original positions": "match measurement_step::piece_end\\(t <= 0\\.0, piece\\.0 == piece\\.1, t >= 1\\.0\\) \\{\\s*PieceEnd::Start => return piece\\.0,\\s*PieceEnd::Finish => return piece\\.1,\\s*PieceEnd::Interior => \\{\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/geometry/src/trajectory/simplify.rs"
       ],
       "require": {

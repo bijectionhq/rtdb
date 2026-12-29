@@ -46,6 +46,27 @@ pub(crate) fn times(count: usize, each: usize) -> usize {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == capped(edges * 64),
+))]
+pub(crate) fn edge_box_bytes(edges: usize) -> usize {
+    times(edges, 64)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == capped(hits * 8),
+))]
+pub(crate) fn candidate_index_bytes(hits: usize) -> usize {
+    times(hits, 8)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == capped(distinct * 32),
+))]
+pub(crate) fn edge_result_bytes(distinct: usize) -> usize {
+    times(distinct, 32)
+}
+
 /// The parents that a level of `count` nodes needs.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

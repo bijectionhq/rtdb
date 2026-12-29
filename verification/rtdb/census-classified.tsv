@@ -17811,6 +17811,7 @@ rust/crates/geometry/src/affine.rs	transformed	shell	reads one position exactly 
 rust/crates/geometry/src/arcs.rs	add_down	shell	adds two f64 coordinates with outward downward rounding via Knuth TwoSum
 rust/crates/geometry/src/arcs.rs	add_up	shell	adds two f64 coordinates with outward upward rounding via Knuth TwoSum
 rust/crates/geometry/src/arcs.rs	admit	shell	admits a `Ring` checking vertex count via verified `arc_step::ring_has_area` and simplicity
+rust/crates/geometry/src/arcs.rs	along	shell	piece_end of the verified measurement_step decides; binary64 interpolation on the curve of the frame
 rust/crates/geometry/src/arcs.rs	angle	shell	computes spherical angle between unit vectors via `libm::atan2`
 rust/crates/geometry/src/arcs.rs	antipodal	shell	thin wrapper calling `opposite`
 rust/crates/geometry/src/arcs.rs	antipodal_vertices	shell	thin wrapper checking antipodal vertices via `antipodal`
@@ -17818,6 +17819,7 @@ rust/crates/geometry/src/arcs.rs	approx_of_exact	shell	projects exact `BigInt` v
 rust/crates/geometry/src/arcs.rs	arc_bounds	shell	combines latitude and longitude bounds for a spherical arc
 rust/crates/geometry/src/arcs.rs	arc_box	shell	computes bounding box of one arc checking world wrap via verified `arc_step::arc_box_spans_world`
 rust/crates/geometry/src/arcs.rs	arc_extent	shell	uses full longitude at a pole and arc_lon_bounds elsewhere
+rust/crates/geometry/src/arcs.rs	arc_frame	shell	Measures the normal, dot product and angle, then renders the refusal, point or tangent chosen by arc_step::frame_plan.
 rust/crates/geometry/src/arcs.rs	arc_lon_bounds	shell	computes longitude span of a spherical arc
 rust/crates/geometry/src/arcs.rs	arc_normal	shell	computes the unit normal of a spherical arc
 rust/crates/geometry/src/arcs.rs	arc_pole_extrema	shell	widens two latitudes by the summits of an arc
@@ -18079,9 +18081,10 @@ rust/crates/geometry/src/extent.rs	sorting_steps	shell	gives the work charged fo
 rust/crates/geometry/src/extent.rs	widen_box	shell	takes the least and the greatest of each side
 rust/crates/geometry/src/extent.rs	widen_latitudes	shell	takes the lesser south and the greater north
 rust/crates/geometry/src/extent.rs	with_space	shell	applies a declared geographic space recursively across collection members
+rust/crates/geometry/src/finite.rs	deserialize	shell	geometry-spatial checks JSON number conversion hands its result to Finite::try_from or reports the conversion error
+rust/crates/geometry/src/finite.rs	try_from	shell	geometry-spatial checks the constant wraps the returned canonical_finite word and preserves the refusal
 rust/crates/geometry/src/generator.rs	add	shell	writes the boundary that boundary_kind chose
 rust/crates/geometry/src/generator.rs	affine_position	shell	invertible of the verified measurement_step decides; binary64 arithmetic of the affine map
-rust/crates/geometry/src/generator.rs	along	shell	piece_end of the verified measurement_step decides; binary64 interpolation on the curve of the frame
 rust/crates/geometry/src/generator.rs	area_boundary	shell	writes the boundary that boundary_kind chose, collapsing a single chain to LineString
 rust/crates/geometry/src/generator.rs	area_under	shell	sums a Gauss-Legendre quadrature in binary64, which no proof reads
 rust/crates/geometry/src/generator.rs	boundary	shell	writes the boundary that boundary_kind chose
@@ -18329,7 +18332,6 @@ rust/crates/geometry/src/linear.rs	place_along	shell	sums the lengths up to the 
 rust/crates/geometry/src/linear.rs	place_at	shell	does what end_of says of the fraction
 rust/crates/geometry/src/linear.rs	place_between	shell	measures the segments, refuses a length that is not finite and scales the fraction
 rust/crates/geometry/src/measure.rs	add_boundary_piece	shell	adds the exact planar term or integrates the cut longitudes in the original edge plane with the direction from arc_turn
-rust/crates/geometry/src/measure.rs	arc_frame	shell	takes the frame of an arc and refuses antipodal ends
 rust/crates/geometry/src/measure.rs	arc_length	shell	integrates the line element of the ellipsoid along an arc
 rust/crates/geometry/src/measure.rs	arc_zone	shell	handles polar endpoints and integrates the sweep or polar turn selected by topology::arc_turn
 rust/crates/geometry/src/measure.rs	boundary_area	shell	closes a boundary sum by the frame: exact and scaled, or with its poles and clamped to the surface
@@ -18386,7 +18388,6 @@ rust/crates/geometry/src/operations.rs	arity	shell	counts the operands of the de
 rust/crates/geometry/src/operations.rs	boundary	shell	validates the XY kernel and rounding bound and runs native boundary under scoped work
 rust/crates/geometry/src/operations.rs	buffer	shell	validates the XY kernel and deviation bound and runs the nearest offset
 rust/crates/geometry/src/operations.rs	description	shell	names the operands and result that the operation table declares for each variant
-rust/crates/geometry/src/operations.rs	deserialize	shell	geometry-spatial checks JSON number conversion hands its result to Finite::try_from or reports the conversion error
 rust/crates/geometry/src/operations.rs	evaluate_pure	shell	refuses a space or an operation without a kernel, then runs it
 rust/crates/geometry/src/operations.rs	geometry_kinds	shell	names the kinds that each operand role takes
 rust/crates/geometry/src/operations.rs	mapped_space	shell	checks the mapping and the target, whose dimensions must be those of the space
@@ -18399,7 +18400,6 @@ rust/crates/geometry/src/operations.rs	run_destination	shell	passes the bearing 
 rust/crates/geometry/src/operations.rs	run_kernel	shell	calls the kernel that pure_kernel names and wraps its geometry or number
 rust/crates/geometry/src/operations.rs	space_rule	shell	names the space rule that the operation table declares for each variant
 rust/crates/geometry/src/operations.rs	supports_pure_kernel	shell	asks output_space, validate_kernel and operations_step::kernel_dimension
-rust/crates/geometry/src/operations.rs	try_from	shell	geometry-spatial checks the constant wraps the returned canonical_finite word and preserves the refusal
 rust/crates/geometry/src/operations.rs	validate	shell	checks the pipeline, the resources and the extents in turn
 rust/crates/geometry/src/operations.rs	validate_extents	shell	operations_step::increasing_extent decides for each declared extent
 rust/crates/geometry/src/operations.rs	validate_parameters	shell	operations_step::destination_distance and operations_step::quadrants decide
@@ -18445,6 +18445,8 @@ rust/crates/geometry/src/overlay.rs	take_piece	shell	holds and piece_use of the 
 rust/crates/geometry/src/overlay.rs	trace	shell	keeps_vertex of the verified overlay_step decides which vertices the ring keeps
 rust/crates/geometry/src/overlay.rs	uncovered	shell	may_be_covered of the verified overlay_step decides whether to ask; covered_by asks each point
 rust/crates/geometry/src/overlay.rs	unreached	shell	keeps the first cut of each vertex that no part reaches and is_held holds
+rust/crates/geometry/src/packed_edges.rs	in_box	shell	Searches turns_beyond twice per query, reserves candidate_index_bytes before collecting hits and edge_result_bytes after deduplication.
+rust/crates/geometry/src/packed_edges.rs	new	shell	Reserves edge_box_bytes, builds the tree from edge bounds and records edges_past_seam for the frame.
 rust/crates/geometry/src/planar.rs	append_dedup_points	shell	Planar GeoJSON import/export and seam-stitching shell delegating space, ring, depth, sheet, and pole rules to planar_step
 rust/crates/geometry/src/planar.rs	append_frame_corners	shell	Planar GeoJSON import/export and seam-stitching shell delegating space, ring, depth, sheet, and pole rules to planar_step
 rust/crates/geometry/src/planar.rs	append_unwrapped_edge	shell	Planar GeoJSON import/export and seam-stitching shell delegating space, ring, depth, sheet, and pole rules to planar_step
@@ -18713,7 +18715,6 @@ rust/crates/geometry/src/spatial_tree.rs	charge	shell	charges one step to the ca
 rust/crates/geometry/src/spatial_tree.rs	closest_pairs	shell	tree_step::both_roots decides whether there is a pair; nearest searches
 rust/crates/geometry/src/spatial_tree.rs	hold	shell	charges the account for one waiting pair
 rust/crates/geometry/src/spatial_tree.rs	hulls	shell	tree_step::times decides what is charged; Nodes::hulls folds the times
-rust/crates/geometry/src/spatial_tree.rs	in_box	shell	turns_beyond gives the queries and tree_step::plus and times what is charged; sorts and dedups what the searches found
 rust/crates/geometry/src/spatial_tree.rs	measure	shell	asks the caller to refine one pair
 rust/crates/geometry/src/spatial_tree.rs	new	shell	tree_step::all_nodes, tree_bytes and times decide what is charged; packed builds the tree
 rust/crates/geometry/src/spatial_tree.rs	pairs	shell	passes the walk of a tree with a root to Nodes::paired
@@ -18897,7 +18898,7 @@ rust/crates/geometry/src/trajectory.rs	longitude_delta	shell	geometry-spatial ch
 rust/crates/geometry/src/trajectory.rs	of_profile	shell	geometry-spatial checks each declared wire profile against its interpolation.
 rust/crates/geometry/src/trajectory.rs	position_at	shell	geometry-spatial checks that an instant is placed through interval_at and the sample or arc that it selects.
 rust/crates/geometry/src/trajectory.rs	profile	shell	geometry-spatial checks each interpolation variant against its declared wire profile.
-rust/crates/geometry/src/trajectory.rs	validate_motion	shell	geometry-spatial checks that arc_frame receives the ordered endpoints and any refusal propagates unchanged. The callee remains open in measure.rs.
+rust/crates/geometry/src/trajectory.rs	validate_motion	shell	geometry-spatial checks that arc_frame receives the ordered endpoints and any refusal propagates unchanged. The frame decision is in arcs/arc_step.rs.
 rust/crates/geometry/src/trajectory.rs	validate_position	shell	geometry-spatial checks coordinate order and the refusal selected by boxes::on_earth
 rust/crates/geometry/src/trajectory/simplify.rs	bounds	shell	charges each point and folds the upper and lower bounds that the arc functions give
 rust/crates/geometry/src/trajectory/simplify.rs	distance	shell	geometry-spatial checks the point and both endpoints supplied to the WGS84 distance operation under scoped work.

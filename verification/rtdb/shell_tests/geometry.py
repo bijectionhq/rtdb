@@ -4,6 +4,39 @@ from shell_tests.base import ShellCase
 
 
 class GeometryShellTests(ShellCase):
+    def test_arc_and_packed_edge_decisions(self):
+        law = "arc frames use the measured normal, dot sign and rounded angle"
+        self.check_rejected_replacements(
+            "geometry-spatial", law, "zero_normal, along >= 0.0, omega == 0.0", ("zero_normal, along > 0.0, false",),
+        )
+        self.check_rejected_replacements(
+            "geometry-spatial", law, "ArcFrame::Antipodal => return Err", ("ArcFrame::Point => return Err",),
+        )
+        law = "piece endpoints preserve the original positions"
+        self.check_rejected_replacements(
+            "geometry-spatial", law, "piece.0 == piece.1, t >= 1.0", ("false, t >= 1.0",),
+        )
+        self.check_rejected_replacements(
+            "geometry-spatial", law, "PieceEnd::Finish => return piece.1", ("PieceEnd::Finish => return piece.0",),
+        )
+        law = "packed boxes reserve for every edge and use the frame for seam detection"
+        self.check_rejected_replacements(
+            "geometry-spatial", law, "edge_box_bytes(edges.len())", ("edge_box_bytes(0)",),
+        )
+        self.check_rejected_replacements(
+            "geometry-spatial", law, "edges_past_seam(frame.is_geographic(), &boxes)", ("edges_past_seam(true, &boxes)",),
+        )
+        law = "edge queries charge each hit before collection and each distinct edge after deduplication"
+        self.check_rejected_replacements(
+            "geometry-spatial", law, "geographic, self.past_seam, bbox", ("geographic, false, bbox",),
+        )
+        self.check_rejected_replacements(
+            "geometry-spatial", law, "candidate_index_bytes(count)", ("candidate_index_bytes(found.len())",),
+        )
+        self.check_rejected_replacements(
+            "geometry-spatial", law, "edge_result_bytes(found.len())", ("edge_result_bytes(0)",),
+        )
+
     def test_simplification_keeps_its_span_and_global_cutoff(self):
         distance = "a split measures the candidate against the two source endpoints under scoped work"
         cutoff = "the first excess score sets the shared cutoff applied to the original runs"

@@ -2,6 +2,7 @@
   "summary": "Pure decisions for flush turns, packed trees, index sections, recovery shipments, followed reads and minted keys.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/flush.rs",
+    "rust/crates/geometry/src/packed_edges.rs",
     "rust/crates/geometry/src/spatial_tree.rs",
     "rust/crates/maintenance/src/key_tables.rs",
     "rust/crates/cell/src/lifecycle/region_recovery/shipping.rs",
@@ -19,6 +20,9 @@
     "proof::turn_step::reads_ledgers": "rust/crates/writer/src/pipeline/flush/turn_step.rs",
     "proof::turn_step::flushes_spent": "rust/crates/writer/src/pipeline/flush/turn_step.rs",
     "proof::turn_step::is_scanned_head": "rust/crates/writer/src/pipeline/flush/turn_step.rs",
+    "proof::tree_step::edge_result_bytes": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+    "proof::tree_step::candidate_index_bytes": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+    "proof::tree_step::edge_box_bytes": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
     "proof::tree_step::plus": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
     "proof::tree_step::times": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
     "proof::tree_step::level_above": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
@@ -60,6 +64,57 @@
     "proof::section_step::entry_output": "rust/crates/maintenance/src/key_tables/section_step.rs"
   },
   "controls": {
+    "geometry_edge_result_bytes": {
+      "defect": "Reserves only half the bytes per distinct result edge.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "find": "times(distinct, 32)",
+          "replace": "times(distinct, 16)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "function": "edge_result_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "geometry_candidate_index_bytes": {
+      "defect": "Reserves only half the bytes per candidate index.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "find": "times(hits, 8)",
+          "replace": "times(hits, 4)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "function": "candidate_index_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "geometry_edge_box_bytes": {
+      "defect": "Reserves only half the bytes per edge box.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "find": "times(edges, 64)",
+          "replace": "times(edges, 32)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "function": "edge_box_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w17_c02_flush_turn_reads_ledgers": {
       "defect": "Reads the erase ledgers for a cut whose basis has moved.",
       "mutate": [
