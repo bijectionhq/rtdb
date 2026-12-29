@@ -149,6 +149,46 @@
     "proof::visit_cells::a_list_has_each_part": "verification/verus/compaction_step/visit_cells.rs"
   },
   "controls": {
+    "omission_witnesses_itself": {
+      "defect": "Use the requested retry floor as its own witness when evidence is missing.",
+      "mutate": [{"file":"verification/verus/compaction_step/laws.rs","find":"permits_reclaim(required, None)","replace":"permits_reclaim(required, required)"}],
+      "expect": [{"file":"verification/verus/compaction_step/laws.rs","function":"publication_omissions","category":"assertion failed"}]
+    },
+    "rewrite_skips_restore_check": {
+      "defect": "Classify a rewriting publication as append-only so it can cross a restore.",
+      "mutate": [{"file":"verification/verus/compaction_step/laws.rs","find":"bounds(Some(horizon), kept, true, base, restore)","replace":"bounds(Some(horizon), kept, false, base, restore)"}],
+      "expect": [{"file":"verification/verus/compaction_step/laws.rs","function":"an_admitted_publication_drops_nothing_readable","category":"assertion failed"}]
+    },
+    "receipts_inherit_mask_grants": {
+      "defect": "Allow ordinary mask and marker grants to excuse missing receipts.",
+      "mutate": [{"file":"verification/verus/compaction_step/laws.rs","find":"account.settle(source, tally, grants.of_receipts(), held)","replace":"account.settle(source, tally, grants, held)"}],
+      "expect": [{"file":"verification/verus/compaction_step/laws.rs","function":"no_erase_drops_a_receipt","category":"assertion failed"}]
+    },
+    "retirement_invents_recorded_rows": {
+      "defect": "Substitute the writer's row count for the file record when retiring a source.",
+      "mutate": [{"file":"verification/verus/compaction_step/laws.rs","find":"accounted.written(1, rows) {\n            Some(written) => written.recorded(recorded, claimed),","replace":"accounted.written(1, rows) {\n            Some(written) => written.recorded(Some(rows), claimed),"}],
+      "expect": [{"file":"verification/verus/compaction_step/laws.rs","function":"a_retired_file_is_accounted_for","category":"assertion failed"}]
+    },
+    "flush_forgets_frozen_count": {
+      "defect": "Compare the flushed row count to itself and allow a partial tail.",
+      "mutate": [{"file":"verification/verus/compaction_step/laws.rs","find":"Written::of_flush(database, tail, frozen, rows)","replace":"Written::of_flush(database, tail, rows, rows)"}],
+      "expect": [{"file":"verification/verus/compaction_step/laws.rs","function":"a_flushed_tail_is_whole","category":"assertion failed"}]
+    },
+    "rebuild_counts_first_source_twice": {
+      "defect": "Reuse the first source's tally and holdings for the second source.",
+      "mutate": [{"file":"verification/verus/compaction_step/laws.rs","find":"one.settle(second, scope, held_second)","replace":"one.settle(first, scope, held_first)"}],
+      "expect": [{"file":"verification/verus/compaction_step/laws.rs","function":"a_rebuilt_table_holds_what_its_sources_held","category":"assertion failed"}]
+    },
+    "rebuild_omits_pending_source": {
+      "defect": "Declare only one expected source in a two-source rebuild.",
+      "mutate": [{"file":"verification/verus/compaction_step/laws.rs","find":"RebuildAccount::over(2).settle(tally, scope, held)","replace":"RebuildAccount::over(1).settle(tally, scope, held)"}],
+      "expect": [{"file":"verification/verus/compaction_step/laws.rs","function":"a_rebuild_forgets_no_source","category":"assertion failed"}]
+    },
+    "catalog_replays_old_floor": {
+      "defect": "Replay the original floor instead of applying the requested raise before recording.",
+      "mutate": [{"file":"verification/verus/compaction_step/laws.rs","find":"floor.raise(raise);","replace":"floor.raise(before);"}],
+      "expect": [{"file":"verification/verus/compaction_step/laws.rs","function":"the_floor_never_falls","category":"assertion failed"}]
+    },
     "catalog_records_a_phantom_floor": {
       "defect": "The first image records an explicit minimum before any floor was raised.",
       "mutate": [

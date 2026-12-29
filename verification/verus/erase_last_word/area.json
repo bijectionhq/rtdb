@@ -44,6 +44,71 @@
     "proof::laws::no_earlier_judgment_reopens": "verification/verus/erase_last_word/laws.rs"
   },
   "controls": {
+    "last_relative_replaces_family": {
+      "defect": "Forget the first relative when settling the next one.",
+      "mutate": [{"file":"verification/verus/erase_last_word/laws.rs","find":"include_relative(family, next)","replace":"include_relative(own, next)"}],
+      "expect": [{"file":"verification/verus/erase_last_word/laws.rs","function":"doubt_survives_settlement","category":"assertion failed"}]
+    },
+    "outside_evidence_fabricates_time": {
+      "defect": "Replace the keeper lower bound with the maximum time even when no witness exists.",
+      "mutate": [{"file":"verification/verus/erase_last_word/laws.rs","find":"past_deadline(lower, deadline)","replace":"past_deadline(Some(i64::MAX), deadline)"}],
+      "expect": [{"file":"verification/verus/erase_last_word/laws.rs","function":"outside_evidence_waits_for_a_strict_witness","category":"assertion failed"}]
+    },
+    "hold_scans_empty_ledger": {
+      "defect": "Skip the held erase when deciding whether to keep its ledger.",
+      "mutate": [{"file":"verification/verus/erase_last_word/laws.rs","find":"let kept = waits(&words);","replace":"let kept = waits(&[]);"}],
+      "expect": [{"file":"verification/verus/erase_last_word/laws.rs","function":"a_hold_keeps_the_ledger","category":"assertion failed"}]
+    },
+    "deadline_loses_expiry": {
+      "defect": "Clear the elapsed deadline before deciding whether the erase still waits.",
+      "mutate": [{"file":"verification/verus/erase_last_word/laws.rs","find":"!asked.read, asked.late,\n{\n    let said = word(asked);","replace":"!asked.read, asked.late,\n{\n    let mut stale = asked;\n    stale.late = false;\n    let said = word(stale);"}],
+      "expect": [{"file":"verification/verus/erase_last_word/laws.rs","function":"the_deadline_ends_the_wait","category":"assertion failed"}]
+    },
+    "issuer_wait_becomes_family_pass": {
+      "defect": "Keep a relative waiting by requesting a pass for an issuer-only obligation.",
+      "mutate": [{"file":"verification/verus/erase_last_word/laws.rs","find":"!asked.needs_pass, !asked.open_elsewhere,\n{\n    let said = word(asked);","replace":"!asked.needs_pass, !asked.open_elsewhere,\n{\n    let mut family = asked;\n    family.needs_pass = true;\n    let said = word(family);"}],
+      "expect": [{"file":"verification/verus/erase_last_word/laws.rs","function":"a_relative_does_not_keep_a_hopeless_wait","category":"assertion failed"}]
+    },
+    "unproven_assumes_destruction": {
+      "defect": "Report an unproven erase before destruction is established.",
+      "mutate": [{"file":"verification/verus/erase_last_word/laws.rs","find":"let said = word(asked);\n    assert(said is Unproven","replace":"let mut presumed = asked;\n    presumed.destroyed = true;\n    let said = word(presumed);\n    assert(said is Unproven"}],
+      "expect": [{"file":"verification/verus/erase_last_word/laws.rs","function":"unproven_means_destroyed","category":"assertion failed"}]
+    },
+    "ledger_requires_every_receipt": {
+      "defect": "Exclude an explicitly unproven erase from the terminal words that allow ledger removal.",
+      "mutate": [{"file":"verification/verus/erase_last_word/laws.rs","find":"words@[at as int] is Proved || words@[at as int] is Unproven","replace":"words@[at as int] is Proved"}],
+      "expect": [{"file":"verification/verus/erase_last_word/laws.rs","function":"no_erase_loses_its_ledger_without_a_word","category":"assertion failed"}]
+    },
+    "proposal_forgets_abandonment": {
+      "defect": "Prepare a fresh proposal without consulting the receipt just given up.",
+      "mutate": [{"file":"verification/verus/erase_last_word/laws.rs","find":"let propose = preparing(Some(&next.receipt), receipt);","replace":"let propose = preparing(None, receipt);"}],
+      "expect": [{"file":"verification/verus/erase_last_word/laws.rs","function":"a_given_up_receipt_stays_given_up","category":"assertion failed"}]
+    },
+    "publication_loses_standing": {
+      "defect": "Judge abandonment as if no published receipt stood.",
+      "mutate": [{"file":"verification/verus/erase_last_word/laws.rs","find":"giving_up(Some(&held), judged)","replace":"giving_up::<P, L>(None, judged)"}],
+      "expect": [{"file":"verification/verus/erase_last_word/laws.rs","function":"a_published_receipt_is_never_given_up","category":"assertion failed"}]
+    },
+    "abandonment_reopens_wait": {
+      "defect": "Forget that the receipt was given up when computing its last word.",
+      "mutate": [{"file":"verification/verus/erase_last_word/laws.rs","find":"asked.given_up, !asked.held, asked.destroyed,\n{\n    let said = word(asked);","replace":"asked.given_up, !asked.held, asked.destroyed,\n{\n    let mut pending = asked;\n    pending.given_up = false;\n    let said = word(pending);"}],
+      "expect": [{"file":"verification/verus/erase_last_word/laws.rs","function":"a_given_up_receipt_is_not_waited_for","category":"assertion failed"}]
+    },
+    "last_word_refreshes_judgment": {
+      "defect": "Use the new debt count for a last word judged before that debt.",
+      "mutate": [{"file":"verification/verus/erase_last_word/laws.rs","find":"giving_up(Some(&owes), judged)","replace":"giving_up(Some(&owes), owes.owed)"}],
+      "expect": [{"file":"verification/verus/erase_last_word/laws.rs","function":"no_word_passes_over_a_debt","category":"assertion failed"}]
+    },
+    "late_debt_starts_fresh": {
+      "defect": "Record a late debt against empty standing and lose the prior abandonment.",
+      "mutate": [{"file":"verification/verus/erase_last_word/laws.rs","find":"let owes = owing(Some(&held), late);","replace":"let owes = owing::<P, L>(None, late);"}],
+      "expect": [{"file":"verification/verus/erase_last_word/laws.rs","function":"a_debt_after_the_last_word_is_told","category":"assertion failed"}]
+    },
+    "proposal_refreshes_judgment": {
+      "defect": "Submit a stale proposal under the count of the newly owed root.",
+      "mutate": [{"file":"verification/verus/erase_last_word/laws.rs","find":"proposing(Some(&owes), receipt, judged)","replace":"proposing(Some(&owes), receipt, owes.owed)"}],
+      "expect": [{"file":"verification/verus/erase_last_word/laws.rs","function":"no_proposal_passes_over_a_debt","category":"assertion failed"}]
+    },
     "deadline_equality_expires_wait": {
       "defect": "An exact lower bound at the deadline ends a wait too early.",
       "mutate": [

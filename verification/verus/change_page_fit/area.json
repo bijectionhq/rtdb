@@ -27,6 +27,56 @@
     "proof::laws::direct_evidence": "verification/verus/change_page_fit/laws.rs"
   },
   "controls": {
+    "commit_excludes_upper_bound": {
+      "defect": "Require the second commit to leave room below the inclusive upper bound.",
+      "mutate": [{"file":"verification/verus/change_page_fit/laws.rs","find":"through), next > at,","replace":"through), next > at, next < through,"}],
+      "expect": [{"file":"verification/verus/change_page_fit/laws.rs","function":"commits_advance_together","category":"postcondition not satisfied"}]
+    },
+    "following_group_reuses_first_position": {
+      "defect": "Check strict progress at the resumed first group instead of the next one.",
+      "mutate": [{"file":"verification/verus/change_page_fit/laws.rs","find":"within(next, after, through, false)","replace":"within(at, after, through, false)"}],
+      "expect": [{"file":"verification/verus/change_page_fit/laws.rs","function":"following_group_is_strict","category":"assertion failed"}]
+    },
+    "direct_evidence_forgets_frame": {
+      "defect": "Classify a framed certificate as direct evidence by hiding the frame.",
+      "mutate": [{"file":"verification/verus/change_page_fit/laws.rs","find":"page_proof(through, owner, certificate, inherited, sealed, framed)","replace":"page_proof(through, owner, certificate, inherited, sealed, false)"}],
+      "expect": [{"file":"verification/verus/change_page_fit/laws.rs","function":"direct_evidence","category":"assertion failed"}]
+    },
+    "boundary_disables_evidence": {
+      "defect": "Open the certified boundary feed with evidence disabled.",
+      "mutate": [{"file":"verification/verus/change_page_fit/laws.rs","find":"groups: page.groups, evidence: true","replace":"groups: page.groups, evidence: false"}],
+      "expect": [{"file":"verification/verus/change_page_fit/laws.rs","function":"accepts_certified_boundary","category":"assertion failed"}]
+    },
+    "end_claim_loses_limit": {
+      "defect": "Discard the requested end before checking an unproved terminal page.",
+      "mutate": [{"file":"verification/verus/change_page_fit/laws.rs","find":"!page.inherited, !page.exact,\n{\n    let out = page_fits(feed, page);","replace":"!page.inherited, !page.exact,\n{\n    let mut terms = feed;\n    terms.end = None;\n    let out = page_fits(terms, page);"}],
+      "expect": [{"file":"verification/verus/change_page_fit/laws.rs","function":"no_end_is_claimed_without_a_proof","category":"assertion failed"}]
+    },
+    "certificate_overrides_opt_out": {
+      "defect": "Enable evidence on an opted-out feed when a certificate arrives.",
+      "mutate": [{"file":"verification/verus/change_page_fit/laws.rs","find":"!feed.evidence, page.certificate is Some,\n{\n    let out = page_fits(feed, page);","replace":"!feed.evidence, page.certificate is Some,\n{\n    let mut terms = feed;\n    terms.evidence = true;\n    let out = page_fits(terms, page);"}],
+      "expect": [{"file":"verification/verus/change_page_fit/laws.rs","function":"no_evidence_comes_unasked","category":"assertion failed"}]
+    },
+    "owner_supplies_own_witness": {
+      "defect": "Treat the presence of an owner time as its own witness.",
+      "mutate": [{"file":"verification/verus/change_page_fit/laws.rs","find":"let out = owner_proves(Some(claim), through, end);","replace":"let mut reported = claim;\n    reported.witnessed = claim.timed;\n    let out = owner_proves(Some(reported), through, end);"}],
+      "expect": [{"file":"verification/verus/change_page_fit/laws.rs","function":"no_owner_time_goes_unwitnessed","category":"assertion failed"}]
+    },
+    "whole_commit_resumes_inside": {
+      "defect": "Grant a whole commit the within-commit progress exception.",
+      "mutate": [{"file":"verification/verus/change_page_fit/laws.rs","find":"moves_on(after, after, false, same_event)","replace":"moves_on(after, after, true, same_event)"}],
+      "expect": [{"file":"verification/verus/change_page_fit/laws.rs","function":"no_page_stands_still","category":"assertion failed"}]
+    },
+    "resume_drops_inheritance": {
+      "defect": "Release an inherited resume through the owner route.",
+      "mutate": [{"file":"verification/verus/change_page_fit/laws.rs","find":"live_proof(true, true, inherited, advances)","replace":"live_proof(true, true, false, advances)"}],
+      "expect": [{"file":"verification/verus/change_page_fit/laws.rs","function":"owner_resume","category":"assertion failed"}]
+    },
+    "oversized_page_sets_own_budget": {
+      "defect": "Use the actual page size as the target so multiple oversized deliveries fit.",
+      "mutate": [{"file":"verification/verus/change_page_fit/laws.rs","find":"within_limits(count, most, bytes, target)","replace":"within_limits(count, most, bytes, bytes)"}],
+      "expect": [{"file":"verification/verus/change_page_fit/laws.rs","function":"oversized_page","category":"assertion failed"}]
+    },
     "owner_stands_still": {
       "defect": "A page with no cursor progress releases its owner evidence.",
       "mutate": [{"file":"rust/crates/adapter-services/src/verbs/change_step.rs","find":"if advances { LiveProof::Owner } else { LiveProof::Refuse }","replace":"LiveProof::Owner"}],
