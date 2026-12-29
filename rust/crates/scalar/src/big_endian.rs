@@ -10,13 +10,6 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 
-/// The bytes as a number, the first highest.
-pub open spec fn number(bytes: Seq<u8>) -> int
-    decreases bytes.len(),
-{
-    if bytes.len() == 0 { 0 } else { 256 * number(bytes.drop_last()) + bytes.last() as int }
-}
-
 pub open spec fn bytes(n: u64) -> Seq<u8> {
     seq![(n >> 56u64) as u8, (n >> 48u64) as u8, (n >> 40u64) as u8, (n >> 32u64) as u8,
         (n >> 24u64) as u8, (n >> 16u64) as u8, (n >> 8u64) as u8, n as u8]
@@ -124,22 +117,6 @@ pub proof fn ends(a: u64, b: u64, x: Seq<u8>, y: Seq<u8>)
     value_bytes(a);
     value_bytes(b);
 }
-
-}
-
-#[cfg(all(verus_keep_ghost, feature = "verus"))]
-verus! {
-
-pub assume_specification[ <u128>::from_be_bytes ](bytes: [u8; 16]) -> (n: u128)
-    ensures
-        n == number(bytes@),
-        n == vstd::bytes::spec_u128_from_le_bytes(bytes@.reverse()),
-;
-
-}
-
-#[cfg(verus_keep_ghost)]
-verus! {
 
 } // verus!
 

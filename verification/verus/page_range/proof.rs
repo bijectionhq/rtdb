@@ -12,6 +12,9 @@ pub mod id {
 
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
 pub mod lex;
+#[path = "../../../rust/crates/scalar/src/big_endian_128.rs"]
+pub mod big_endian_128;
+
 #[path = "../../../rust/crates/format/src/iid_native.rs"]
 pub mod iid_native;
 #[path = "../../../rust/crates/query-scan/src/page_range.rs"]

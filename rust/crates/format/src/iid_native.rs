@@ -2,33 +2,13 @@
 
 //! The comparison of two entity ids, under the contract of the verified byte order.
 //!
-//! A search of a page's block makes this comparison at every step, so it is two loads and one comparison of numbers, with
-//! no call. That the numbers order as the bytes do is proved. The one trusted fact is the value that the standard library
-//! documents for `u128::from_be_bytes`. It stays in this file, so that only the areas that need it take it.
+//! A page search compares two ids with two loads and one numeric comparison.
+//! The proof connects this comparison to byte order using the scalar contract for `u128::from_be_bytes`.
 
 #[cfg(verus_keep_ghost)]
-use rtdb_scalar::lex;
+use rtdb_scalar::{big_endian_128::number, lex};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-
-#[cfg(all(verus_keep_ghost, feature = "verus"))]
-pub use rtdb_value::big_endian::number;
-
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-verus! {
-
-/// The bytes as a number, the first highest.
-pub open spec fn number(bytes: Seq<u8>) -> int
-    decreases bytes.len(),
-{
-    if bytes.len() == 0 { 0 } else { 256 * number(bytes.drop_last()) + bytes.last() as int }
-}
-
-pub assume_specification[ <u128>::from_be_bytes ](bytes: [u8; 16]) -> (n: u128)
-    ensures n == number(bytes@),
-;
-
-}
 
 #[cfg(verus_keep_ghost)]
 verus! {

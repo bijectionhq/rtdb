@@ -13,6 +13,9 @@ extern crate self as rtdb_scalar;
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
 pub mod lex;
 
+#[path = "../../../rust/crates/scalar/src/big_endian_128.rs"]
+pub mod big_endian_128;
+
 #[path = "../../../rust/crates/format/src/iid_native.rs"]
 mod iid_native;
 

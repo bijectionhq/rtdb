@@ -40,6 +40,9 @@ pub mod flat_truth;
 pub mod algebra_cut;
 pub mod algebra { pub use crate::algebra_cut as cut; }
 
+#[path = "../../../rust/crates/scalar/src/big_endian_128.rs"]
+pub mod big_endian_128;
+
 #[path = "../../../rust/crates/format/src/iid_native.rs"]
 pub mod iid_native;
 
