@@ -18,7 +18,7 @@ use rtdb_frame_evidence::{
     },
     stored_frame::StoredFrame,
 };
-use rtdb_history::lineage::ForkedBirth;
+use rtdb_history::{Entry as Sections, lineage::ForkedBirth};
 use rtdb_log::{DurableRoot, Frame, MAX_APPEND_BYTES, SegmentId, errors};
 use rtdb_storage_encoding::coord::{Cut, DatabaseId, Lsn, WriterEpoch};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
@@ -46,18 +46,8 @@ const _: () = assert!(PAYLOAD_BYTES <= MAX_APPEND_BYTES);
 /// frame's opening and seal.
 const RECORD_ROOM: usize = PAYLOAD_BYTES - 64 * 1024;
 
-/// One framed log entry carrying its decoded record.
-pub struct Entry<R> {
-    pub epoch: WriterEpoch,
-    pub record: R,
-    pub fork: Option<ForkedBirth>,
-    pub sections: rtdb_history::Entry,
-    /// What the log's time said after an earlier append, folded into this entry: read on decode, and set on encode to
-    /// what the caller folds.
-    pub witnessed: Vec<FoldedWitness>,
-    /// Where the frame sits on the version line, which its header carries: read on decode, and set on encode.
-    pub coordinates: FrameCoordinates,
-}
+mod entry;
+pub use entry::Entry;
 
 /// A bound on trusted time that a writer folded into its log. The backend applied every clock allowance before the writer
 /// recorded it, so replay gives the same bound whatever the allowances are later.

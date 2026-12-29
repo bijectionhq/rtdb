@@ -144,8 +144,11 @@ type Record = Payload<16>;
 type Sections = Payload<17>;
 type FrameCoordinates = Payload<26>;
 type FoldedWitness = Payload<27>;
-mod lineage { pub type ForkedBirth = crate::Payload<28>; }
+type ForkedBirth = Payload<28>;
 use line::WriterEpoch;
+#[path = "../../../rust/crates/tx/src/record_codec/entry.rs"]
+mod record_codec;
+use record_codec::Entry;
 
 // The writer's Append is checked verbatim. Its log position is
 // copied opaquely using RTDB's local carrier for the physical number.
