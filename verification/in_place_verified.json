@@ -1757,6 +1757,14 @@
         }
       }
     },
+    "rust/crates/cell-bridge": {
+      "source": "faab3faf64060d1a2370c1b5a2cb7f9ad06ffbe4555a6c00f594fec266e35820",
+      "functions": {
+        "rust/crates/cell-bridge/src/standing_admission/step.rs": {
+          "17": "rtdb_cell_bridge::standing_admission::step::admission"
+        }
+      }
+    },
     "rust/crates/cell-custody": {
       "source": "ee8b1f4ebde6781508645749cae24bbbf0e69a5b3271c71e0291878cf5bef48f",
       "functions": {
