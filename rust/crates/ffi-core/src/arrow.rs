@@ -445,10 +445,11 @@ mod foreign {
 
     impl<'a> ForeignSchema<'a> {
         /// # Safety
-        /// The producer keeps the entire valid C Data schema tree immutable and readable for
-        /// `'a`, including NUL-terminated strings, length-prefixed metadata, child
-        /// pointer arrays and dictionaries. Each non-null pointer must be valid for
-        /// its declared extent, including every length in the metadata.
+        /// The producer keeps the C Data tree immutable for `'a`, including readable
+        /// NUL-terminated strings and every declared length in the metadata.
+        /// For a representable child layout, a non-null aligned slot array must
+        /// contain that many readable pointers in one allocation. Every aligned
+        /// non-null child and dictionary must satisfy this contract recursively.
         #[allow(unsafe_code)]
         pub(super) unsafe fn borrow(schema: &'a FFI_ArrowSchema) -> Self {
             Self(schema)
@@ -456,24 +457,33 @@ mod foreign {
 
         pub(super) fn as_ffi(&self) -> &'a FFI_ArrowSchema { self.0 }
 
-        pub(super) fn dictionary(self) -> Option<Self> { self.0.dictionary().map(Self) }
+        pub(super) fn dictionary(self) -> Result<Option<Self>> {
+            if !schema_header(self.0).dictionary.is_aligned() {
+                return Err(invalid("Arrow schema dictionary is not aligned"));
+            }
+            Ok(self.0.dictionary().map(Self))
+        }
 
         #[allow(unsafe_code)]
         pub(super) fn children(self) -> Result<impl Iterator<Item = Result<Self>> + 'a> {
             let header = schema_header(self.0);
             let count = usize::try_from(header.n_children)
                 .map_err(|_| invalid("Arrow schema nesting or child count is invalid"))?;
-            let children: &'a [Option<&'a FFI_ArrowSchema>] = if count == 0 {
+            std::alloc::Layout::array::<*mut FFI_ArrowSchema>(count)
+                .map_err(|_| invalid("Arrow schema child array exceeds addressable memory"))?;
+            let children: &'a [*mut FFI_ArrowSchema] = if count == 0 {
                 &[]
             } else {
                 if header.children.is_null() { return Err(invalid("Arrow schema children pointer is null")); }
-                // SAFETY: Option<&T> has the nullable pointer layout for sized T.
-                // The producer lends one aligned array of count pointers and every
-                // non-null child is live and immutable for the same tree borrow.
-                unsafe { std::slice::from_raw_parts(header.children.cast(), count) }
+                if !header.children.is_aligned() { return Err(invalid("Arrow schema children pointer is not aligned")); }
+                // SAFETY: Layout bounded the byte extent by isize::MAX. The producer
+                // lends one aligned array of raw pointer slots for the tree borrow.
+                unsafe { std::slice::from_raw_parts(header.children, count) }
             };
-            Ok(children.iter().copied().map(|child| {
-                child.map(Self).ok_or_else(|| invalid("Arrow schema child is null"))
+            Ok(children.iter().copied().enumerate().map(move |(index, child)| {
+                if child.is_null() { return Err(invalid("Arrow schema child is null")); }
+                if !child.is_aligned() { return Err(invalid("Arrow schema child is not aligned")); }
+                Ok(Self(self.0.child(index)))
             }))
         }
     }
@@ -497,7 +507,7 @@ fn foreign_schema_bound(schema: ForeignSchema<'_>, depth: usize) -> Result<usize
     for child in schema.children()? {
         bytes = super::add(bytes, foreign_schema_bound(child?, depth + 1)?)?;
     }
-    if let Some(dictionary) = schema.dictionary() {
+    if let Some(dictionary) = schema.dictionary()? {
         bytes = super::add(bytes, foreign_schema_bound(dictionary, depth + 1)?)?;
     }
     Ok(bytes)
@@ -548,9 +558,9 @@ fn foreign_schema_needs_carrier(schema: ForeignSchema<'_>, dictionary_order: &mu
     for child in schema.children()? {
         let child = child?;
         needs_carrier |= foreign_schema_needs_carrier(child, dictionary_order)?;
-        if child.dictionary().is_some() { dictionary_order.push(child.as_ffi().dictionary_ordered()); }
+        if child.dictionary()?.is_some() { dictionary_order.push(child.as_ffi().dictionary_ordered()); }
     }
-    if let Some(dictionary) = schema.dictionary() {
+    if let Some(dictionary) = schema.dictionary()? {
         needs_carrier |= foreign_schema_needs_carrier(dictionary, dictionary_order)?;
     }
     Ok(needs_carrier)
@@ -854,6 +864,37 @@ fn foreign_carrier(schema: &FFI_ArrowSchema, decimals: &mut Vec<DecimalParameter
 }
 fn reserved_decimal_key(key: &str) -> bool { matches!(key, rtdb_storage_encoding::decimal_arrow::INTERNAL_DECIMAL_PRECISION_KEY | rtdb_storage_encoding::decimal_arrow::INTERNAL_DECIMAL_SCALE_KEY) }
 pub(crate) fn arrow_error(error: arrow_schema::ArrowError) -> Anomaly { Anomaly::from_code(crate::errors::ARROW, error.to_string()) }
+
+#[cfg(test)]
+#[test]
+#[allow(unsafe_code)]
+fn c_schema_rejects_impossible_extents_and_invalid_pointers_before_borrowing_descendants() {
+    let mut missing = std::ptr::null_mut::<FFI_ArrowSchema>();
+    let mut unaligned = std::ptr::without_provenance_mut::<FFI_ArrowSchema>(1);
+    let null = std::ptr::null_mut();
+    let too_many = (isize::MAX as usize / size_of::<*mut FFI_ArrowSchema>()) as i64 + 1;
+    for (count, slots, dictionary) in [
+        (-1, &raw mut missing, null),
+        (too_many, &raw mut missing, null),
+        (1, std::ptr::null_mut(), null),
+        (1, std::ptr::without_provenance_mut(1), null),
+        (1, &raw mut missing, null),
+        (1, &raw mut unaligned, null),
+        (0, std::ptr::null_mut(), unaligned),
+    ] {
+        let mut schema = FFI_ArrowSchema::empty();
+        // SAFETY: the empty C header has no release callback. Every representable,
+        // aligned, non-null slot array has one live slot and no live descendants.
+        let root = unsafe {
+            let header = &mut *std::ptr::from_mut(&mut schema).cast::<SchemaHeader>();
+            header.n_children = count;
+            header.children = slots;
+            header.dictionary = dictionary;
+            ForeignSchema::borrow(&schema)
+        };
+        assert!(foreign_schema_bound(root, 0).is_err());
+    }
+}
 
 #[cfg(test)]
 #[test]

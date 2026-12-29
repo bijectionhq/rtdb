@@ -19,6 +19,8 @@
 -- The required argument count covers the highest parameter in any clock or snapshot setting, including unevaluated expressions.
 -- A count beyond the machine range saturates at the largest representable count, as it does for relation parameters.
 -- A query takes one row of arguments and refuses more.
+-- Before taking ownership of Arrow C bind inputs, RTDB refuses negative child counts and child pointer arrays larger than the addressable slice limit.
+-- A nonempty array of child pointers and every child must be non-null and aligned, and a present dictionary must be aligned.
 -- Row and Arrow execution resolve statement settings from the bound plan and argument row before constructing the execution context.
 -- Splitting an ordered input into Arrow batches preserves the arrival order of tied Top-K survivors and the multiplicity and order of primitive join matches.
 -- ST_Distance and two-argument spatial_distance measure symmetric WGS84 distance in metres.
