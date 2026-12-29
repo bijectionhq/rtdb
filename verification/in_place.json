@@ -104337,6 +104337,19 @@
         "rtdb_lang::date_shift::series_unit": "rust/crates/lang/src/date_shift.rs",
         "rtdb_lang::date_shift::tick_nanos": "rust/crates/lang/src/date_shift.rs",
         "rtdb_lang::date_shift::tick_of": "rust/crates/lang/src/date_shift.rs",
+        "rtdb_lang::decimal_bytes::a_cut_loses_nothing": "rust/crates/lang/src/decimal_bytes.rs",
+        "rtdb_lang::decimal_bytes::a_limb_has_its_digits": "rust/crates/lang/src/decimal_bytes.rs",
+        "rtdb_lang::decimal_bytes::a_limb_is_eight_digits": "rust/crates/lang/src/decimal_bytes.rs",
+        "rtdb_lang::decimal_bytes::a_sign_fills": "rust/crates/lang/src/decimal_bytes.rs",
+        "rtdb_lang::decimal_bytes::a_width_in_bytes": "rust/crates/lang/src/decimal_bytes.rs",
+        "rtdb_lang::decimal_bytes::eight_more": "rust/crates/lang/src/decimal_bytes.rs",
+        "rtdb_lang::decimal_bytes::one_total": "rust/crates/lang/src/decimal_bytes.rs",
+        "rtdb_lang::decimal_bytes::small_worths": "rust/crates/lang/src/decimal_bytes.rs",
+        "rtdb_lang::decimal_bytes::the_rest": "rust/crates/lang/src/decimal_bytes.rs",
+        "rtdb_lang::decimal_bytes::the_top_digit": "rust/crates/lang/src/decimal_bytes.rs",
+        "rtdb_lang::decimal_bytes::total_is_below": "rust/crates/lang/src/decimal_bytes.rs",
+        "rtdb_lang::decimal_bytes::worth_product": "rust/crates/lang/src/decimal_bytes.rs",
+        "rtdb_lang::decimal_bytes::worths_rise": "rust/crates/lang/src/decimal_bytes.rs",
         "rtdb_lang::decimal_bytes::byte": "rust/crates/lang/src/decimal_bytes.rs",
         "rtdb_lang::decimal_bytes::bytes_of": "rust/crates/lang/src/decimal_bytes.rs",
         "rtdb_lang::decimal_bytes::digit": "rust/crates/lang/src/decimal_bytes.rs",
@@ -106334,6 +106347,97 @@
           "file": "rust/crates/lang/src/context/statement_instant.rs",
           "find": "        self.pinned\n",
           "replace": "        !self.pinned\n"
+        },
+        "decimal_unit_starts_at_zero": {
+          "function": "rtdb_lang::decimal_bytes::small_worths",
+          "file": "rust/crates/lang/src/decimal_bytes.rs",
+          "find": "worth(0) == 1, worth(1) == 0x100",
+          "replace": "worth(0) == 0, worth(1) == 0x100",
+          "defect": "Give the least significant byte zero weight."
+        },
+        "decimal_weights_add": {
+          "function": "rtdb_lang::decimal_bytes::worth_product",
+          "file": "rust/crates/lang/src/decimal_bytes.rs",
+          "find": "ensures worth(a + b) == worth(a) * worth(b),",
+          "replace": "ensures worth(a + b) == worth(a) + worth(b),",
+          "defect": "Add the two byte weights when composing shifts."
+        },
+        "decimal_weights_strictly_rise": {
+          "function": "rtdb_lang::decimal_bytes::worths_rise",
+          "file": "rust/crates/lang/src/decimal_bytes.rs",
+          "find": "ensures 1 <= worth(a) <= worth(b),",
+          "replace": "ensures 1 <= worth(a) < worth(b),",
+          "defect": "Require a strict increase even for equal byte positions."
+        },
+        "decimal_limb_stride_seven": {
+          "function": "rtdb_lang::decimal_bytes::a_limb_is_eight_digits",
+          "file": "rust/crates/lang/src/decimal_bytes.rs",
+          "find": "ensures worth(8 * n) == place(n),",
+          "replace": "ensures worth(7 * n) == place(n),",
+          "defect": "Advance seven bytes per limb."
+        },
+        "decimal_equal_digits_disagree": {
+          "function": "rtdb_lang::decimal_bytes::one_total",
+          "file": "rust/crates/lang/src/decimal_bytes.rs",
+          "find": "ensures total(a, n) == total(b, n),",
+          "replace": "ensures total(a, n) != total(b, n),",
+          "defect": "Assign different totals to matching digit prefixes."
+        },
+        "decimal_prefix_excludes_zero": {
+          "function": "rtdb_lang::decimal_bytes::total_is_below",
+          "file": "rust/crates/lang/src/decimal_bytes.rs",
+          "find": "ensures 0 <= total(digits, n) < worth(n),",
+          "replace": "ensures 0 < total(digits, n) < worth(n),",
+          "defect": "Exclude an all-zero byte prefix."
+        },
+        "decimal_sign_skips_128": {
+          "function": "rtdb_lang::decimal_bytes::the_top_digit",
+          "file": "rust/crates/lang/src/decimal_bytes.rs",
+          "find": "(2 * total(digits, n) >= worth(n)) == (digits(n - 1) >= 128),",
+          "replace": "(2 * total(digits, n) >= worth(n)) == (digits(n - 1) > 128),",
+          "defect": "Treat a high byte of 128 as below the sign boundary."
+        },
+        "decimal_high_part_nonzero": {
+          "function": "rtdb_lang::decimal_bytes::the_rest",
+          "file": "rust/crates/lang/src/decimal_bytes.rs",
+          "find": "ensures rest >= 0, total(digits, n) == total(digits, w) + worth(w) * rest,",
+          "replace": "ensures rest > 0, total(digits, n) == total(digits, w) + worth(w) * rest,",
+          "defect": "Require a positive high part even when the low bytes cover the number."
+        },
+        "decimal_fill_counts_low_bytes": {
+          "function": "rtdb_lang::decimal_bytes::a_sign_fills",
+          "file": "rust/crates/lang/src/decimal_bytes.rs",
+          "find": "ensures total(digits, n) == total(digits, from) + if fill == 255 { worth(n) - worth(from) } else { 0 },",
+          "replace": "ensures total(digits, n) == total(digits, from) + if fill == 255 { worth(n) } else { 0 },",
+          "defect": "Count the low bytes again when extending a negative sign."
+        },
+        "decimal_next_limb_unshifted": {
+          "function": "rtdb_lang::decimal_bytes::eight_more",
+          "file": "rust/crates/lang/src/decimal_bytes.rs",
+          "find": "ensures total(digits, n + 8) == total(digits, n) + worth(n) * eight(digits, n as int),",
+          "replace": "ensures total(digits, n + 8) == total(digits, n) + eight(digits, n as int),",
+          "defect": "Add the next limb without shifting it past the prefix."
+        },
+        "decimal_limbs_overlap": {
+          "function": "rtdb_lang::decimal_bytes::a_limb_has_its_digits",
+          "file": "rust/crates/lang/src/decimal_bytes.rs",
+          "find": "ensures limbs[at] == eight(limb_digits(limbs), 8 * at),",
+          "replace": "ensures limbs[at] == eight(limb_digits(limbs), 7 * at),",
+          "defect": "Start each successive limb one byte too early."
+        },
+        "decimal_width_counts_nibbles": {
+          "function": "rtdb_lang::decimal_bytes::a_width_in_bytes",
+          "file": "rust/crates/lang/src/decimal_bytes.rs",
+          "find": "ensures 2 * half(bit_width) == worth((bit_width / 8) as nat),",
+          "replace": "ensures 2 * half(bit_width) == worth((bit_width / 4) as nat),",
+          "defect": "Use the number of nibbles as the byte count."
+        },
+        "decimal_cut_adds_sign_weight": {
+          "function": "rtdb_lang::decimal_bytes::a_cut_loses_nothing",
+          "file": "rust/crates/lang/src/decimal_bytes.rs",
+          "find": "ensures spelled(limbs) == total(digits, w) - if digits(w - 1) >= 128 { worth(w) } else { 0 },",
+          "replace": "ensures spelled(limbs) == total(digits, w) + if digits(w - 1) >= 128 { worth(w) } else { 0 },",
+          "defect": "Add the sign correction when narrowing a negative number."
         },
         "the_bytes_are_read_from_the_front": {
           "function": "rtdb_lang::decimal_bytes::byte",
@@ -141127,6 +141231,17 @@
         "rtdb_scalar::decimal_order::ten_to_monotone": "rust/crates/scalar/src/decimal_order.rs",
         "rtdb_scalar::decimal_order::ten_to_positive": "rust/crates/scalar/src/decimal_order.rs",
         "rtdb_scalar::decimal_order::zeros_value": "rust/crates/scalar/src/decimal_order.rs",
+        "rtdb_scalar::decimal_row::a_long_power": "rust/crates/scalar/src/decimal_row.rs",
+        "rtdb_scalar::decimal_row::a_nearest_quotient": "rust/crates/scalar/src/decimal_row.rs",
+        "rtdb_scalar::decimal_row::a_rest": "rust/crates/scalar/src/decimal_row.rs",
+        "rtdb_scalar::decimal_row::a_short_number_is_held": "rust/crates/scalar/src/decimal_row.rs",
+        "rtdb_scalar::decimal_row::a_sign_goes_out": "rust/crates/scalar/src/decimal_row.rs",
+        "rtdb_scalar::decimal_row::a_whole_number": "rust/crates/scalar/src/decimal_row.rs",
+        "rtdb_scalar::decimal_row::above_of": "rust/crates/scalar/src/decimal_row.rs",
+        "rtdb_scalar::decimal_row::halves_are_short": "rust/crates/scalar/src/decimal_row.rs",
+        "rtdb_scalar::decimal_row::signs_meet": "rust/crates/scalar/src/decimal_row.rs",
+        "rtdb_scalar::decimal_row::the_top_bit_tells_the_half": "rust/crates/scalar/src/decimal_row.rs",
+        "rtdb_scalar::decimal_row::up_is_positive": "rust/crates/scalar/src/decimal_row.rs",
         "rtdb_scalar::decimal_row::added": "rust/crates/scalar/src/decimal_row.rs",
         "rtdb_scalar::decimal_row::at_more_places": "rust/crates/scalar/src/decimal_row.rs",
         "rtdb_scalar::decimal_row::fits": "rust/crates/scalar/src/decimal_row.rs",
@@ -142711,6 +142826,83 @@
           "find": "if !at_least(&half, size) { return None; }",
           "replace": "if at_least(size, &half) { return None; }",
           "defect": "Refuses the least number that the shape holds."
+        },
+        "decimal_top_bit_excludes_minimum": {
+          "function": "rtdb_scalar::decimal_row::the_top_bit_tells_the_half",
+          "file": "rust/crates/scalar/src/decimal_row.rs",
+          "find": "ensures (limbs[3] >= 0x8000_0000_0000_0000) == (2 * low(limbs, 4) >= place(4)),",
+          "replace": "ensures (limbs[3] > 0x8000_0000_0000_0000) == (2 * low(limbs, 4) >= place(4)),",
+          "defect": "Miss the sign bit when the high limb is exactly 2^63."
+        },
+        "decimal_full_width_has_spare_room": {
+          "function": "rtdb_scalar::decimal_row::halves_are_short",
+          "file": "rust/crates/scalar/src/decimal_row.rs",
+          "find": "ensures 0 <= half(bit_width), 2 * half(bit_width) <= place(4),",
+          "replace": "ensures 0 <= half(bit_width), 2 * half(bit_width) < place(4),",
+          "defect": "Require spare capacity even at the full four-limb width."
+        },
+        "decimal_scaling_drops_sign": {
+          "function": "rtdb_scalar::decimal_row::a_sign_goes_out",
+          "file": "rust/crates/scalar/src/decimal_row.rs",
+          "find": "ensures signed(negative, number) * factor == signed(negative, number * factor),",
+          "replace": "ensures signed(negative, number) * factor == number * factor,",
+          "defect": "Discard the sign after scaling a negative number."
+        },
+        "decimal_scale_always_grows": {
+          "function": "rtdb_scalar::decimal_row::up_is_positive",
+          "file": "rust/crates/scalar/src/decimal_row.rs",
+          "find": "ensures up(by) >= 1,",
+          "replace": "ensures up(by) > 1,",
+          "defect": "Require a scale factor greater than one at zero places."
+        },
+        "decimal_quotient_ignores_divisor_sign": {
+          "function": "rtdb_scalar::decimal_row::signs_meet",
+          "file": "rust/crates/scalar/src/decimal_row.rs",
+          "find": "ensures signed(left != right, count) * signed(right, divisor) == signed(left, count * divisor),",
+          "replace": "ensures signed(left, count) * signed(right, divisor) == signed(left, count * divisor),",
+          "defect": "Give a quotient the dividend sign even for negative divisors."
+        },
+        "decimal_high_part_includes_fourth_limb": {
+          "function": "rtdb_scalar::decimal_row::above_of",
+          "file": "rust/crates/scalar/src/decimal_row.rs",
+          "find": "ensures out == crate::wide::above(long@, 4), out >= 0,",
+          "replace": "ensures out == crate::wide::above(long@, 3), out >= 0,",
+          "defect": "Include the fourth low limb in the high part."
+        },
+        "decimal_nearest_reverses_sign": {
+          "function": "rtdb_scalar::decimal_row::a_nearest_quotient",
+          "file": "rust/crates/scalar/src/decimal_row.rs",
+          "find": "ensures nearest(signed(left, dividend), signed(right, divisor), signed(left != right, out)),",
+          "replace": "ensures nearest(signed(left, dividend), signed(right, divisor), signed(left == right, out)),",
+          "defect": "Negate the rounded quotient when the operands have equal signs."
+        },
+        "decimal_remainder_uses_divisor_sign": {
+          "function": "rtdb_scalar::decimal_row::a_rest",
+          "file": "rust/crates/scalar/src/decimal_row.rs",
+          "find": "ensures leaves(signed(left, dividend), signed(right, divisor), signed(left, rest)),",
+          "replace": "ensures leaves(signed(left, dividend), signed(right, divisor), signed(right, rest)),",
+          "defect": "Give the remainder the divisor sign."
+        },
+        "decimal_rounding_rejects_zero": {
+          "function": "rtdb_scalar::decimal_row::a_whole_number",
+          "file": "rust/crates/scalar/src/decimal_row.rs",
+          "find": "ensures whole(signed(negative, number), unit, to, signed(negative, out)), 0 <= out <= number,",
+          "replace": "ensures whole(signed(negative, number), unit, to, signed(negative, out)), 0 < out <= number,",
+          "defect": "Exclude zero from whole-number rounding results."
+        },
+        "decimal_range_loses_minimum": {
+          "function": "rtdb_scalar::decimal_row::a_short_number_is_held",
+          "file": "rust/crates/scalar/src/decimal_row.rs",
+          "find": "ensures -half(256) <= spelled(limbs) < half(256),",
+          "replace": "ensures -half(256) < spelled(limbs) < half(256),",
+          "defect": "Exclude the most negative signed 256-bit coefficient."
+        },
+        "decimal_sign_boundary_fits_76_digits": {
+          "function": "rtdb_scalar::decimal_row::a_long_power",
+          "file": "rust/crates/scalar/src/decimal_row.rs",
+          "find": "ensures half(256) < up(78),",
+          "replace": "ensures half(256) < up(76),",
+          "defect": "Claim the 256-bit sign boundary fits in 76 decimal digits."
         },
         "a_sum_of_negatives_is_positive": {
           "function": "rtdb_scalar::decimal_row::added",
@@ -153637,6 +153829,23 @@
         "rtdb_storage_encoding::zone::offsets::offsets_step::window": "rust/crates/storage-encoding/src/zone/offsets_step.rs",
         "rtdb_storage_encoding::zone::offsets::taken_by": "rust/crates/storage-encoding/src/zone/offsets.rs",
         "rtdb_storage_encoding::zone::offsets::without_a_turn_one_offset": "rust/crates/storage-encoding/src/zone/offsets.rs",
+        "rtdb_storage_encoding::zone::yearly::a_calm_zone_is_steady": "rust/crates/storage-encoding/src/zone/yearly.rs",
+        "rtdb_storage_encoding::zone::yearly::a_calm_zone_turns_only_at_a_change": "rust/crates/storage-encoding/src/zone/yearly.rs",
+        "rtdb_storage_encoding::zone::yearly::a_change_falls_near_its_month": "rust/crates/storage-encoding/src/zone/yearly.rs",
+        "rtdb_storage_encoding::zone::yearly::a_date_lies_in_its_year": "rust/crates/storage-encoding/src/zone/yearly.rs",
+        "rtdb_storage_encoding::zone::yearly::a_day_has_its_year": "rust/crates/storage-encoding/src/zone/yearly.rs",
+        "rtdb_storage_encoding::zone::yearly::a_listed_offset_is_within": "rust/crates/storage-encoding/src/zone/yearly.rs",
+        "rtdb_storage_encoding::zone::yearly::a_month_between": "rust/crates/storage-encoding/src/zone/yearly.rs",
+        "rtdb_storage_encoding::zone::yearly::a_month_lies_in_its_year": "rust/crates/storage-encoding/src/zone/yearly.rs",
+        "rtdb_storage_encoding::zone::yearly::a_past_year_leaves_its_last_offset": "rust/crates/storage-encoding/src/zone/yearly.rs",
+        "rtdb_storage_encoding::zone::yearly::a_told_offset_is_within": "rust/crates/storage-encoding/src/zone/yearly.rs",
+        "rtdb_storage_encoding::zone::yearly::before_all_that_is_listed": "rust/crates/storage-encoding/src/zone/yearly.rs",
+        "rtdb_storage_encoding::zone::yearly::changes_lie_apart": "rust/crates/storage-encoding/src/zone/yearly.rs",
+        "rtdb_storage_encoding::zone::yearly::new_years_rise": "rust/crates/storage-encoding/src/zone/yearly.rs",
+        "rtdb_storage_encoding::zone::yearly::rules_fall_in_order": "rust/crates/storage-encoding/src/zone/yearly.rs",
+        "rtdb_storage_encoding::zone::yearly::the_last_by_is_listed": "rust/crates/storage-encoding/src/zone/yearly.rs",
+        "rtdb_storage_encoding::zone::yearly::the_year_is": "rust/crates/storage-encoding/src/zone/yearly.rs",
+        "rtdb_storage_encoding::zone::yearly::yearly_changes_lie_apart": "rust/crates/storage-encoding/src/zone/yearly.rs",
         "rtdb_storage_encoding::zone::yearly::a_new_year_turns_nothing": "rust/crates/storage-encoding/src/zone/yearly.rs",
         "rtdb_storage_encoding::zone::yearly::between_listed_changes": "rust/crates/storage-encoding/src/zone/yearly.rs",
         "rtdb_storage_encoding::zone::yearly::between_yearly_changes": "rust/crates/storage-encoding/src/zone/yearly.rs",
@@ -166514,6 +166723,125 @@
           "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
           "find": "else if second < falls(yearly[from], year)",
           "replace": "else if second <= falls(yearly[from], year)"
+        },
+        "zone_every_year_is_leap": {
+          "function": "rtdb_storage_encoding::zone::yearly::new_years_rise",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "ensures new_year(a) + 365 <= new_year(b),",
+          "replace": "ensures new_year(a) + 366 <= new_year(b),",
+          "defect": "Require at least 366 days between consecutive year starts."
+        },
+        "zone_date_in_next_year": {
+          "function": "rtdb_storage_encoding::zone::yearly::a_date_lies_in_its_year",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "ensures holds(year, day_number(year, month, day)),",
+          "replace": "ensures holds(year + 1, day_number(year, month, day)),",
+          "defect": "Place a valid calendar date in the following year."
+        },
+        "zone_year_covers_tomorrow": {
+          "function": "rtdb_storage_encoding::zone::yearly::a_day_has_its_year",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "ensures holds(year_of(day), day),",
+          "replace": "ensures holds(year_of(day), day + 1),",
+          "defect": "Require the year containing a day to include the next day as well."
+        },
+        "zone_year_lookup_lags": {
+          "function": "rtdb_storage_encoding::zone::yearly::the_year_is",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "ensures year_of(day) == year,",
+          "replace": "ensures year_of(day) == year - 1,",
+          "defect": "Return the previous year for a day in the given year."
+        },
+        "zone_february_starts_late": {
+          "function": "rtdb_storage_encoding::zone::yearly::a_month_lies_in_its_year",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "new_year(year) + 31 <= day_number(year, month, 1),",
+          "replace": "new_year(year) + 32 <= day_number(year, month, 1),",
+          "defect": "Put the earliest permitted month at least 32 days after New Year."
+        },
+        "zone_month_gap_skips_common_february": {
+          "function": "rtdb_storage_encoding::zone::yearly::a_month_between",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "ensures day_number(year, month, 1) + 59 <= day_number(year, later, 1),",
+          "replace": "ensures day_number(year, month, 1) + 60 <= day_number(year, later, 1),",
+          "defect": "Require 60 days between February and April even in common years."
+        },
+        "zone_rule_skips_first_day": {
+          "function": "rtdb_storage_encoding::zone::yearly::a_change_falls_near_its_month",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "&&& first <= named_day(rule, year) <= first + 30",
+          "replace": "&&& first < named_day(rule, year) <= first + 30",
+          "defect": "Exclude a rule naming the first day of its month."
+        },
+        "zone_rules_at_most_three_days_apart": {
+          "function": "rtdb_storage_encoding::zone::yearly::rules_fall_in_order",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "ensures falls(yearly[a], year) + 259_200 <= falls(yearly[b], year),",
+          "replace": "ensures falls(yearly[a], year) + 259_200 >= falls(yearly[b], year),",
+          "defect": "Cap the gap between ordered rules at three days."
+        },
+        "zone_yearly_gap_exceeds_year": {
+          "function": "rtdb_storage_encoding::zone::yearly::yearly_changes_lie_apart",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "ensures falls(yearly[a], one) + 259_200 <= falls(yearly[b], other),",
+          "replace": "ensures falls(yearly[a], one) + 31_622_400 <= falls(yearly[b], other),",
+          "defect": "Demand a full leap year between any two recurring changes."
+        },
+        "zone_recurring_excludes_east_limit": {
+          "function": "rtdb_storage_encoding::zone::yearly::a_told_offset_is_within",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "ensures -64_800 <= told(yearly, year, second, from) <= 64_800,",
+          "replace": "ensures -64_800 <= told(yearly, year, second, from) < 64_800,",
+          "defect": "Exclude an eastward recurring offset of exactly 18 hours."
+        },
+        "zone_list_excludes_west_limit": {
+          "function": "rtdb_storage_encoding::zone::yearly::a_listed_offset_is_within",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "ensures -64_800 <= listed_at(initial, listed, second) <= 64_800,",
+          "replace": "ensures -64_800 < listed_at(initial, listed, second) <= 64_800,",
+          "defect": "Exclude a westward listed offset of exactly 18 hours."
+        },
+        "zone_year_keeps_pre_change_offset": {
+          "function": "rtdb_storage_encoding::zone::yearly::a_past_year_leaves_its_last_offset",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "ensures told(yearly, year, second, from) == yearly.last().after,",
+          "replace": "ensures told(yearly, year, second, from) == yearly.last().before,",
+          "defect": "Keep the offset from before the final annual change."
+        },
+        "zone_transition_one_second_late": {
+          "function": "rtdb_storage_encoding::zone::yearly::a_calm_zone_turns_only_at_a_change",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "ensures changed_at(listed, yearly, second),",
+          "replace": "ensures changed_at(listed, yearly, second + 1),",
+          "defect": "Locate the transition one second after the observed offset change."
+        },
+        "zone_three_day_gap_rejected": {
+          "function": "rtdb_storage_encoding::zone::yearly::changes_lie_apart",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "ensures one + 259_200 <= other,",
+          "replace": "ensures one + 259_200 < other,",
+          "defect": "Reject two listed changes exactly three days apart."
+        },
+        "zone_calm_denies_steadiness": {
+          "function": "rtdb_storage_encoding::zone::yearly::a_calm_zone_is_steady",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "ensures steady(zone_of(initial, listed, yearly)),",
+          "replace": "ensures !steady(zone_of(initial, listed, yearly)),",
+          "defect": "Deny steadiness even for a constant offset zone."
+        },
+        "zone_last_change_ignored": {
+          "function": "rtdb_storage_encoding::zone::yearly::the_last_by_is_listed",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "ensures listed_at(initial, listed, second as int) == listed[at].1,",
+          "replace": "ensures listed_at(initial, listed, second as int) == initial,",
+          "defect": "Use the initial offset after a listed change."
+        },
+        "zone_before_list_defaults_to_utc": {
+          "function": "rtdb_storage_encoding::zone::yearly::before_all_that_is_listed",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "ensures listed_at(initial, listed, second as int) == initial,",
+          "replace": "ensures listed_at(initial, listed, second as int) == 0,",
+          "defect": "Use UTC before the first change regardless of the initial offset."
         },
         "a_listed_change_takes_effect_one_second_late": {
           "function": "rtdb_storage_encoding::zone::yearly::between_listed_changes",
