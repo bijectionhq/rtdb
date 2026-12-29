@@ -156320,6 +156320,7 @@
         "rtdb_writer::acknowledged::belongs_to": "rust/crates/writer/src/acknowledged.rs",
         "rtdb_writer::acknowledged::bind": "rust/crates/writer/src/acknowledged.rs",
         "rtdb_writer::acknowledged::same_commit": "rust/crates/writer/src/acknowledged.rs",
+        "rtdb_writer::acknowledged::same_digest": "rust/crates/writer/src/acknowledged.rs",
         "rtdb_writer::acknowledged::settled": "rust/crates/writer/src/acknowledged.rs",
         "rtdb_writer::acknowledged::stored": "rust/crates/writer/src/acknowledged.rs",
         "rtdb_writer::acknowledged::takes_group": "rust/crates/writer/src/acknowledged.rs",
@@ -156331,6 +156332,11 @@
         "rtdb_writer::exact_mirror::exact_mirror_step::installed_head": "rust/crates/writer/src/exact_mirror_step.rs",
         "rtdb_writer::exact_mirror::exact_mirror_step::reached": "rust/crates/writer/src/exact_mirror_step.rs",
         "rtdb_writer::exact_mirror::exact_mirror_step::same_database": "rust/crates/writer/src/exact_mirror_step.rs",
+        "rtdb_writer::log_end::LedNow::is_of": "rust/crates/writer/src/log_end.rs",
+        "rtdb_writer::log_end::LedNow::shown": "rust/crates/writer/src/log_end.rs",
+        "rtdb_writer::log_end::LogEnd::answered": "rust/crates/writer/src/log_end.rs",
+        "rtdb_writer::log_end::LogEnd::database": "rust/crates/writer/src/log_end.rs",
+        "rtdb_writer::log_end::LogEnd::head": "rust/crates/writer/src/log_end.rs",
         "rtdb_writer::opener::opener_step::answers_receipts": "rust/crates/writer/src/opener/opener_step.rs",
         "rtdb_writer::opener::opener_step::arms_erase": "rust/crates/writer/src/opener/opener_step.rs",
         "rtdb_writer::opener::opener_step::ended_receipts": "rust/crates/writer/src/opener/opener_step.rs",
@@ -156384,6 +156390,8 @@
         "rtdb_writer::pipeline::bound_seed::bound_seed_w33_step::is_pending": "rust/crates/writer/src/pipeline/bound_seed_w33_step.rs",
         "rtdb_writer::pipeline::bound_seed::bound_seed_w33_step::stays_clean": "rust/crates/writer/src/pipeline/bound_seed_w33_step.rs",
         "rtdb_writer::pipeline::cut_evidence::archive_prefix::archive_range": "rust/crates/writer/src/pipeline/cut_evidence/archive_prefix.rs",
+        "rtdb_writer::pipeline::cut_evidence::birth_place::birth_at": "rust/crates/writer/src/pipeline/cut_evidence/birth_place.rs",
+        "rtdb_writer::pipeline::cut_evidence::birth_place::is_own_birth": "rust/crates/writer/src/pipeline/cut_evidence/birth_place.rs",
         "rtdb_writer::pipeline::cut_evidence::birth_run::BirthRun::step": "rust/crates/writer/src/pipeline/cut_evidence/birth_run.rs",
         "rtdb_writer::pipeline::cut_evidence::birth_run::begin": "rust/crates/writer/src/pipeline/cut_evidence/birth_run.rs",
         "rtdb_writer::pipeline::cut_evidence::births_run::BirthsRun::step": "rust/crates/writer/src/pipeline/cut_evidence/births_run.rs",
@@ -156493,6 +156501,7 @@
         "rtdb_writer::pipeline::floor_raise::raise_step::clamp_step": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
         "rtdb_writer::pipeline::floor_raise::raise_step::clamps_further": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
         "rtdb_writer::pipeline::floor_raise::raise_step::collection_owed": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+        "rtdb_writer::pipeline::floor_raise::raise_step::cuts_again": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
         "rtdb_writer::pipeline::floor_raise::raise_step::limits_raise": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
         "rtdb_writer::pipeline::floor_raise::raise_step::needs_record": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
         "rtdb_writer::pipeline::floor_raise::raise_step::pin_report": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
@@ -157004,6 +157013,10 @@
         "rtdb_writer::pipeline::writer::recovery::cursor::Serving::segment": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
         "rtdb_writer::pipeline::writer::recovery::cursor::Serving::settled": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
         "rtdb_writer::pipeline::writer::recovery::cursor::Serving::starts": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+        "rtdb_writer::pipeline::writer::recovery::cursor::Tip::head": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+        "rtdb_writer::pipeline::writer::recovery::cursor::Tip::opens": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+        "rtdb_writer::pipeline::writer::recovery::cursor::Tip::read": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+        "rtdb_writer::pipeline::writer::recovery::cursor::Tip::recovers": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
         "rtdb_writer::pipeline::writer::recovery::cursor::admits": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
         "rtdb_writer::pipeline::writer::recovery::cursor::after": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
         "rtdb_writer::pipeline::writer::recovery::cursor::claimed": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
@@ -157078,6 +157091,7 @@
         "rtdb_writer::pipeline::writer::stages::answer::Answer::unappended": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
         "rtdb_writer::pipeline::writer::stages::binding::matches": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
         "rtdb_writer::pipeline::writer::stages::binding::same_bytes": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
+        "rtdb_writer::pipeline::writer::stages::publish_order::AuthorizedNow::confirmed": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
         "rtdb_writer::pipeline::writer::stages::publish_order::AuthorizedNow::due": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
         "rtdb_writer::pipeline::writer::stages::publish_order::ConfirmedNow::acknowledge": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
         "rtdb_writer::pipeline::writer::stages::publish_order::ConfirmedNow::released": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
@@ -157317,6 +157331,104 @@
         "rtdb_writer::token_keys::token_keys_step::went_on": "rust/crates/writer/src/token_keys_step.rs"
       },
       "controls": {
+        "confirm_another_group": {
+          "function": "rtdb_writer::pipeline::writer::stages::publish_order::AuthorizedNow::confirmed",
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "find": "if owned.group.same(&self.group) {",
+          "replace": "if true {",
+          "defect": "Confirms publication with ownership of an unrelated group."
+        },
+        "recover_short_of_a_landed_claim": {
+          "function": "rtdb_writer::pipeline::writer::recovery::cursor::Tip::recovers",
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "Some(last) if last > acknowledged => last,",
+          "replace": "Some(last) if last > acknowledged => acknowledged,",
+          "defect": "Disregards a landed claim above the acknowledged position."
+        },
+        "read_a_zero_tip": {
+          "function": "rtdb_writer::pipeline::writer::recovery::cursor::Tip::read",
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "Self { database, epoch, head }",
+          "replace": "Self { database, epoch, head: 0 }",
+          "defect": "Records the won tip at zero."
+        },
+        "reject_opening_at_the_tip": {
+          "function": "rtdb_writer::pipeline::writer::recovery::cursor::Tip::opens",
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "if opened <= self.head {",
+          "replace": "if opened < self.head {",
+          "defect": "Refuses a root at the exact position the writer won."
+        },
+        "report_an_empty_won_tip": {
+          "function": "rtdb_writer::pipeline::writer::recovery::cursor::Tip::head",
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "fn head(&self) -> u64 { self.head }",
+          "replace": "fn head(&self) -> u64 { 0 }",
+          "defect": "Conceals a nonzero head at recovery."
+        },
+        "recut_at_an_unchanged_head": {
+          "function": "rtdb_writer::pipeline::floor_raise::raise_step::cuts_again",
+          "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+          "find": "(Some(Some(at)), Some(head)) => at != head,",
+          "replace": "(Some(Some(at)), Some(head)) => at == head,",
+          "defect": "Repeats a cut when the raised head has not moved."
+        },
+        "take_ancestor_for_own_birth": {
+          "function": "rtdb_writer::pipeline::cut_evidence::birth_place::is_own_birth",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/birth_place.rs",
+          "find": "    asked == own\n}",
+          "replace": "    asked != own\n}",
+          "defect": "Accepts a birth of another database as this database’s own."
+        },
+        "look_beyond_last_birth": {
+          "function": "rtdb_writer::pipeline::cut_evidence::birth_place::birth_at",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/birth_place.rs",
+          "find": "BirthAt::Listed(listed - 1)",
+          "replace": "BirthAt::Listed(listed)",
+          "defect": "Looks one entry past the last listed birth."
+        },
+        "forget_the_answered_head": {
+          "function": "rtdb_writer::log_end::LogEnd::head",
+          "file": "rust/crates/writer/src/log_end.rs",
+          "find": "fn head(&self) -> u64 { self.head }",
+          "replace": "fn head(&self) -> u64 { 0 }",
+          "defect": "Returns zero for a nonempty log."
+        },
+        "forget_the_answering_database": {
+          "function": "rtdb_writer::log_end::LogEnd::database",
+          "file": "rust/crates/writer/src/log_end.rs",
+          "find": "fn database(&self) -> DatabaseId { self.database }",
+          "replace": "fn database(&self) -> DatabaseId { DatabaseId([0; 16]) }",
+          "defect": "Reports the zero identifier instead of the database that answered."
+        },
+        "answer_with_an_empty_log": {
+          "function": "rtdb_writer::log_end::LogEnd::answered",
+          "file": "rust/crates/writer/src/log_end.rs",
+          "find": "Self { database, head: head.0 }",
+          "replace": "Self { database, head: 0 }",
+          "defect": "Discards the tip that the log answered."
+        },
+        "show_an_anonymous_leader": {
+          "function": "rtdb_writer::log_end::LedNow::shown",
+          "file": "rust/crates/writer/src/log_end.rs",
+          "find": "Self { database }",
+          "replace": "Self { database: DatabaseId([0; 16]) }",
+          "defect": "Drops the database of the observed leadership."
+        },
+        "serve_another_database": {
+          "function": "rtdb_writer::log_end::LedNow::is_of",
+          "file": "rust/crates/writer/src/log_end.rs",
+          "find": "self.database.same(database)",
+          "replace": "true",
+          "defect": "Treats leadership of one database as leadership of every database."
+        },
+        "acknowledge_a_different_digest": {
+          "function": "rtdb_writer::acknowledged::same_digest",
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "find": "    same\n}",
+          "replace": "    !same\n}",
+          "defect": "Reverses the digest comparison for an acknowledgement."
+        },
         "a_burst_resolves_nothing_owed": {
           "function": "rtdb_writer::pipeline::erasure::erasure_step::should_resolve_after_burst",
           "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
