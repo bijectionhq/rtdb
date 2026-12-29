@@ -22,6 +22,7 @@ pub(super) enum Expr {
 verus! {
 
 /// Every index of the expression is below its count.
+#[verifier::opaque]
 pub(super) open spec fn within(expr: Expr, terms: nat, phrases: nat) -> bool
     decreases expr,
 {
@@ -33,6 +34,7 @@ pub(super) open spec fn within(expr: Expr, terms: nat, phrases: nat) -> bool
     }
 }
 
+#[verifier::opaque]
 pub(super) open spec fn meant(expr: Expr, frequencies: Seq<u32>, phrases: Seq<bool>) -> bool
     decreases expr,
 {
@@ -57,6 +59,11 @@ impl Expr {
     ))]
     #[allow(clippy::indexing_slicing, reason = "The parser gave this query's expression only indexes of its own terms and phrases, and the slices hold one item for each.")]
     pub(super) fn matches(&self, frequencies: &[u32], phrases: &[bool]) -> bool {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            reveal(within);
+            reveal(meant);
+        }
         match self {
             Self::Term(index) => frequencies[*index] != 0,
             Self::Phrase(index) => phrases[*index],

@@ -12,6 +12,7 @@ use vstd::prelude::*;
 verus! {
 
 /// How many places of a phrase hold this operand.
+#[verifier::opaque]
 pub open spec fn count_of(phrase: Seq<usize>, index: usize) -> nat
     decreases phrase.len(),
 {
@@ -103,6 +104,8 @@ pub(super) fn plain_operands<P>(terms: usize, patterns: &[(usize, P)]) -> Vec<us
 fn occurrences(phrase: &[usize], index: usize) -> usize {
     let mut found: usize = 0;
     let mut at = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(count_of(phrase@.take(0), index) == 0) by { reveal(count_of); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= phrase@.len(),
@@ -115,6 +118,8 @@ fn occurrences(phrase: &[usize], index: usize) -> usize {
         proof! {
             assert(phrase@.take(at + 1).drop_last() =~= phrase@.take(at as int));
             assert(phrase@.take(at + 1).last() == phrase@[at as int]);
+            assert(count_of(phrase@.take(at + 1), index) == found + (if phrase@[at as int] == index { 1nat } else { 0nat }))
+                by { reveal(count_of); }
         }
         if phrase[at] == index {
             found += 1;

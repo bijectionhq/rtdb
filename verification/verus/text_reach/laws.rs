@@ -28,6 +28,8 @@ proof fn operands_decide(expr: Expr, frequencies: Seq<u32>, found: Seq<bool>, no
     ensures meant(expr, frequencies, found) == meant(expr, none, unfound),
     decreases expr,
 {
+    reveal(within);
+    reveal(meant);
     match expr {
         Expr::And(left, right) | Expr::Or(left, right) => {
             operands_decide(*left, frequencies, found, none, unfound);

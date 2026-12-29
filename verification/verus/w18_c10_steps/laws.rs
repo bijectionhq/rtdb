@@ -43,6 +43,7 @@ proof fn a_phrase_needs_no_more_places_than_it_has(phrase: Seq<usize>, index: us
     ensures query_step::count_of(phrase, index) <= phrase.len(),
     decreases phrase.len(),
 {
+    reveal(query_step::count_of);
     if phrase.len() > 0 {
         a_phrase_needs_no_more_places_than_it_has(phrase.drop_last(), index);
     }
