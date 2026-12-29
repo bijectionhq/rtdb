@@ -42475,6 +42475,8 @@
         "rtdb_domain::retry_identity::ledger::RetryIdentity::decode_ledger_bytes": "rust/crates/domain/src/retry_identity.rs",
         "rtdb_domain::retry_identity::ledger::RetryIdentity::derived": "rust/crates/domain/src/retry_identity.rs",
         "rtdb_domain::retry_identity::ledger::RetryIdentity::horizon_of_ledger_bytes": "rust/crates/domain/src/retry_identity.rs",
+        "rtdb_domain::retry_identity::ledger::RetryIdentity::into_perpetual": "rust/crates/domain/src/retry_identity.rs",
+        "rtdb_domain::retry_identity::ledger::RetryIdentity::into_bounded": "rust/crates/domain/src/retry_identity.rs",
         "rtdb_domain::retry_identity::ledger::RetryIdentity::lifetime": "rust/crates/domain/src/retry_identity.rs",
         "rtdb_domain::birth_terms::statement::AdmittedDigest::admits": "rust/crates/domain/src/birth_terms/statement.rs",
         "rtdb_domain::birth_terms::statement::AdmittedDigest::bytes": "rust/crates/domain/src/birth_terms/statement.rs",
@@ -45056,6 +45058,18 @@
           "file": "rust/crates/domain/src/retry_identity.rs",
           "find": "match ledger::receipt_horizon(self, stored) {",
           "replace": "match ledger::receipt_horizon(self, None) {"
+        },
+        "retry_rejects_matching_perpetual_identity": {
+          "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::into_perpetual",
+          "file": "rust/crates/domain/src/retry_identity.rs",
+          "find": "Self::Perpetual(key) => Some(key),",
+          "replace": "Self::Perpetual(_) => None,"
+        },
+        "retry_rejects_matching_bounded_identity": {
+          "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::into_bounded",
+          "file": "rust/crates/domain/src/retry_identity.rs",
+          "find": "Self::Bounded(key) => Some(key),",
+          "replace": "Self::Bounded(_) => None,"
         },
         "retry_bounded_key_lives_forever": {
           "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::lifetime",

@@ -308,6 +308,28 @@ impl RetryIdentity {
             Err(reason) => Err(invalid(reason)),
         }
     }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Some <==> self is Perpetual,
+        out matches Some(key) ==> self == Self::Perpetual(key),
+    ))]
+    fn into_perpetual(self) -> Option<PerpetualIdentity> {
+        match self {
+            Self::Perpetual(key) => Some(key),
+            Self::Bounded(_) => None,
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Some <==> self is Bounded,
+        out matches Some(key) ==> self == Self::Bounded(key),
+    ))]
+    fn into_bounded(self) -> Option<BoundedIdentity> {
+        match self {
+            Self::Bounded(key) => Some(key),
+            Self::Perpetual(_) => None,
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -362,10 +384,9 @@ impl Serialize for PerpetualIdentity {
 
 impl<'de> Deserialize<'de> for PerpetualIdentity {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
-        match RetryIdentity::deserialize(deserializer)? {
-            RetryIdentity::Perpetual(perpetual) => Ok(perpetual),
-            RetryIdentity::Bounded(_) => Err(serde::de::Error::custom("expected perpetual retry identity")),
-        }
+        RetryIdentity::deserialize(deserializer)?
+            .into_perpetual()
+            .ok_or_else(|| serde::de::Error::custom("expected perpetual retry identity"))
     }
 }
 
@@ -381,10 +402,9 @@ impl Serialize for BoundedIdentity {
 
 impl<'de> Deserialize<'de> for BoundedIdentity {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
-        match RetryIdentity::deserialize(deserializer)? {
-            RetryIdentity::Bounded(bounded) => Ok(bounded),
-            RetryIdentity::Perpetual(_) => Err(serde::de::Error::custom("expected bounded retry identity")),
-        }
+        RetryIdentity::deserialize(deserializer)?
+            .into_bounded()
+            .ok_or_else(|| serde::de::Error::custom("expected bounded retry identity"))
     }
 }
 
@@ -549,10 +569,14 @@ mod tests {
         let perpetual = RetryIdentity::perpetual([3; 16]).unwrap();
         let json = serde_json::to_string(&perpetual).unwrap();
         assert_eq!(serde_json::from_str::<RetryIdentity>(&json).unwrap(), perpetual);
+        assert_eq!(RetryIdentity::Perpetual(serde_json::from_str::<PerpetualIdentity>(&json).unwrap()), perpetual);
+        assert!(serde_json::from_str::<BoundedIdentity>(&json).is_err());
 
         let bounded = RetryIdentity::bounded(Timestamp(99), [4; 16]).unwrap();
         let json = serde_json::to_string(&bounded).unwrap();
         assert_eq!(serde_json::from_str::<RetryIdentity>(&json).unwrap(), bounded);
+        assert_eq!(RetryIdentity::Bounded(serde_json::from_str::<BoundedIdentity>(&json).unwrap()), bounded);
+        assert!(serde_json::from_str::<PerpetualIdentity>(&json).is_err());
 
         assert!(serde_json::from_str::<RetryIdentity>("[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]").is_err());
         assert!(serde_json::from_str::<RetryIdentity>(r#"{"lifetime":"perpetual","payload":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}"#).is_err());
