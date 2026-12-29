@@ -38782,6 +38782,11 @@
         "rtdb_domain::scope::authority::DecisionScope::is_unrestricted": "rust/crates/domain/src/scope/authority.rs",
         "rtdb_domain::lapse::clock_bounds::a_wire_spells_one_policy": "rust/crates/domain/src/lapse/clock_bounds.rs",
         "rtdb_domain::retry_identity::invalid": "rust/crates/domain/src/retry_identity.rs",
+        "rtdb_domain::retry_identity::ledger::BoundedIdentity::checked_nonce": "rust/crates/domain/src/retry_identity.rs",
+        "rtdb_domain::retry_identity::ledger::BoundedIdentity::minted": "rust/crates/domain/src/retry_identity.rs",
+        "rtdb_domain::retry_identity::ledger::PerpetualIdentity::checked_payload": "rust/crates/domain/src/retry_identity.rs",
+        "rtdb_domain::retry_identity::ledger::PerpetualIdentity::from_digest": "rust/crates/domain/src/retry_identity.rs",
+        "rtdb_domain::retry_identity::ledger::RetryIdentity::perpetual_digest": "rust/crates/domain/src/retry_identity.rs",
         "rtdb_domain::retry_identity::ledger::ReceiptKey::horizon": "rust/crates/domain/src/retry_identity.rs",
         "rtdb_domain::retry_identity::ledger::RetryIdentity::decode_ledger_bytes": "rust/crates/domain/src/retry_identity.rs",
         "rtdb_domain::retry_identity::ledger::RetryIdentity::derived": "rust/crates/domain/src/retry_identity.rs",
@@ -41291,6 +41296,36 @@
           "file": "rust/crates/domain/src/cell_account.rs",
           "find": "Ok(Self(account.to_owned()))",
           "replace": "Ok(Self(\"a\".to_owned()))"
+        },
+        "retry_nonce_loses_the_horizon": {
+          "function": "rtdb_domain::retry_identity::ledger::BoundedIdentity::checked_nonce",
+          "file": "rust/crates/domain/src/retry_identity.rs",
+          "find": "match ledger::bounded(horizon, nonce) {",
+          "replace": "match ledger::bounded(Timestamp(0), nonce) {"
+        },
+        "minted_retry_skips_epoch_clamp": {
+          "function": "rtdb_domain::retry_identity::ledger::BoundedIdentity::minted",
+          "file": "rust/crates/domain/src/retry_identity.rs",
+          "find": "Self::checked_nonce(Timestamp(minted_step::minted_horizon(horizon.0)), &nonce)",
+          "replace": "Self::checked_nonce(horizon, &nonce)"
+        },
+        "retry_payload_replaced_by_constant": {
+          "function": "rtdb_domain::retry_identity::ledger::PerpetualIdentity::checked_payload",
+          "file": "rust/crates/domain/src/retry_identity.rs",
+          "find": "match ledger::perpetual(payload) {",
+          "replace": "match ledger::perpetual(&[1u8; 16]) {"
+        },
+        "retry_digest_loses_nonzero_bytes": {
+          "function": "rtdb_domain::retry_identity::ledger::PerpetualIdentity::from_digest",
+          "file": "rust/crates/domain/src/retry_identity.rs",
+          "find": "Self::checked_payload(&digest)",
+          "replace": "Self::checked_payload(&[0u8; 32])"
+        },
+        "perpetual_retry_replaces_digest": {
+          "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::perpetual_digest",
+          "file": "rust/crates/domain/src/retry_identity.rs",
+          "find": "match PerpetualIdentity::from_digest(digest) {",
+          "replace": "match PerpetualIdentity::from_digest([1u8; 32]) {"
         },
         "receipt_ignores_the_stored_deadline": {
           "function": "rtdb_domain::retry_identity::ledger::ReceiptKey::horizon",

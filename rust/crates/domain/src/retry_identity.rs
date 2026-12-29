@@ -106,25 +106,68 @@ pub enum RetryLifetime {
 impl PerpetualIdentity {
     /// Constructs a perpetual identity from a caller payload of 16..=63 non-zero bytes.
     pub fn new(payload: impl AsRef<[u8]>) -> Result<Self> {
-        ledger::perpetual(payload.as_ref()).map_err(invalid)
+        Self::checked_payload(payload.as_ref())
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl PerpetualIdentity {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Ok <==> ledger::payload_ok(payload@),
+        out matches Ok(key) ==> ledger::is_perpetual(key.wire()) && key.wire() == seq![0u8] + payload@,
+        out matches Err(error) ==> error.raised_by(INVALID_RETRY_IDENTITY),
+    ))]
+    fn checked_payload(payload: &[u8]) -> Result<Self> {
+        match ledger::perpetual(payload) {
+            Ok(key) => Ok(key),
+            Err(reason) => Err(invalid(reason)),
+        }
     }
 
     /// Constructs a perpetual identity preserving all 32 bytes of a non-zero digest (`[0x00, ..digest]`, 33 ledger bytes).
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Ok <==> ledger::nonzero(digest@),
+        out matches Ok(key) ==> ledger::is_perpetual(key.wire()) && key.wire() == seq![0u8] + digest@,
+        out matches Err(error) ==> error.raised_by(INVALID_RETRY_IDENTITY),
+    ))]
     pub fn from_digest(digest: [u8; 32]) -> Result<Self> {
-        Self::new(digest)
+        Self::checked_payload(&digest)
     }
 }
 
 impl BoundedIdentity {
     /// Constructs a bounded retry identity valid until `horizon` (`>= 0`) with a non-zero `nonce` of 16..=56 bytes.
     pub fn new(horizon: Timestamp, nonce: impl AsRef<[u8]>) -> Result<Self> {
-        ledger::bounded(horizon, nonce.as_ref()).map_err(invalid)
+        Self::checked_nonce(horizon, nonce.as_ref())
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl BoundedIdentity {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Ok <==> ledger::nonce_ok(horizon.0, nonce@),
+        out matches Ok(key) ==> ledger::is_bounded(key.wire()) && ledger::opens(key.wire()) == horizon.0
+            && key.wire() == ledger::prefix(horizon.0) + nonce@,
+        out matches Err(error) ==> error.raised_by(INVALID_RETRY_IDENTITY),
+    ))]
+    fn checked_nonce(horizon: Timestamp, nonce: &[u8]) -> Result<Self> {
+        match ledger::bounded(horizon, nonce) {
+            Ok(key) => Ok(key),
+            Err(reason) => Err(invalid(reason)),
+        }
     }
 
     /// Constructs a bounded retry identity minted for one call under a non-zero 16-byte random `nonce`.
     /// A horizon before the Unix epoch clamps to `Timestamp(0)`, which every admission refuses as expired.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Ok <==> ledger::nonzero(nonce@),
+        out matches Ok(key) ==> ledger::is_bounded(key.wire())
+            && ledger::opens(key.wire()) == minted_step::minted(horizon.0)
+            && key.wire() == ledger::prefix(minted_step::minted(horizon.0)) + nonce@,
+        out matches Err(error) ==> error.raised_by(INVALID_RETRY_IDENTITY),
+    ))]
     pub fn minted(horizon: Timestamp, nonce: [u8; 16]) -> Result<Self> {
-        Self::new(Timestamp(minted_step::minted_horizon(horizon.0)), nonce)
+        Self::checked_nonce(Timestamp(minted_step::minted_horizon(horizon.0)), &nonce)
     }
 }
 
@@ -163,11 +206,6 @@ impl RetryIdentity {
         PerpetualIdentity::new(payload).map(Self::Perpetual)
     }
 
-    /// Constructs a perpetual retry identity from a non-zero 32-byte digest.
-    pub fn perpetual_digest(digest: [u8; 32]) -> Result<Self> {
-        PerpetualIdentity::from_digest(digest).map(Self::Perpetual)
-    }
-
     /// Constructs a bounded retry identity from a nonnegative `horizon` and 16..=56 nonce bytes with at least one nonzero byte.
     pub fn bounded(horizon: Timestamp, nonce: impl AsRef<[u8]>) -> Result<Self> {
         BoundedIdentity::new(horizon, nonce).map(Self::Bounded)
@@ -176,6 +214,19 @@ impl RetryIdentity {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl RetryIdentity {
+    /// Constructs a perpetual retry identity from a non-zero 32-byte digest.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Ok <==> ledger::nonzero(digest@),
+        out matches Ok(key) ==> (key is Perpetual) && key.valid() && key.wire() == seq![0u8] + digest@,
+        out matches Err(error) ==> error.raised_by(INVALID_RETRY_IDENTITY),
+    ))]
+    pub fn perpetual_digest(digest: [u8; 32]) -> Result<Self> {
+        match PerpetualIdentity::from_digest(digest) {
+            Ok(key) => Ok(Self::Perpetual(key)),
+            Err(error) => Err(error),
+        }
+    }
+
     /// Decodes canonical ledger bytes into a typed [`RetryIdentity`].
     ///
     /// - `0x00` prefix requires 17..=64 bytes with a non-zero payload ([`Self::Perpetual`]).
