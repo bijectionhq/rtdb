@@ -128699,6 +128699,48 @@
           "find": "{ T::clone(key) }",
           "replace": "{ T::clone(&T::clone(key)) }"
         },
+        "keyed_change_loses_write": {
+          "function": "rtdb_storage_encoding::keyed::change_one",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "    tables.set(table, made);",
+          "replace": "    let _ = made;",
+          "defect": "Reports success without storing the value returned by the callback."
+        },
+        "keyed_change_swallows_refusal": {
+          "function": "rtdb_storage_encoding::keyed::change_one",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "            return out;",
+          "replace": "            return Ok(());",
+          "defect": "Reports a refused edit as successful."
+        },
+        "keyed_alter_discards_replacement": {
+          "function": "rtdb_storage_encoding::keyed::alter",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "if let Some(made) = change(held) { map.set(key, made); }",
+          "replace": "let _ = change(held);",
+          "defect": "Removes the entry even when the callback supplies a replacement."
+        },
+        "keyed_replace_keeps_old_value": {
+          "function": "rtdb_storage_encoding::keyed::map_replace",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "only(*old(map), *final(map), key, Some(made))",
+          "replace": "only(*old(map), *final(map), key, out)",
+          "defect": "Claims the replacement stores the displaced value."
+        },
+        "keyed_enter_loses_neighbors": {
+          "function": "rtdb_storage_encoding::keyed::set_enter",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "old(set)@.contains(other) || other == key",
+          "replace": "other == key",
+          "defect": "Claims insertion clears all other members."
+        },
+        "keyed_leave_keeps_removed_key": {
+          "function": "rtdb_storage_encoding::keyed::set_leave",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "old(set)@.contains(other) && other != *key",
+          "replace": "old(set)@.contains(other)",
+          "defect": "Claims removal preserves the requested member."
+        },
         "keyed_range_discards_first_match": {
           "function": "rtdb_storage_encoding::keyed::first_in_bounds",
           "file": "rust/crates/storage-encoding/src/keyed.rs",

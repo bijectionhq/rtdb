@@ -304,6 +304,7 @@ pub(crate) fn map_probe<'a, K: Ord, V>(map: &'a BTreeMap<K, V>, key: &K) -> Opti
             &&& btree_map_inv(final(map))
             &&& out == old(map).held(key)
             &&& final(map)@ == old(map)@.insert(key, made)
+            &&& only(*old(map), *final(map), key, Some(made))
         },
 ))]
 pub(crate) fn map_replace<K: Ord, V>(map: &mut BTreeMap<K, V>, key: K, made: V) -> Option<V> {
@@ -327,6 +328,8 @@ pub(crate) fn set_probe<S: Ord>(set: &BTreeSet<S>, key: &S) -> bool {
             &&& btree_set_inv(final(set))
             &&& out == !old(set)@.contains(key)
             &&& final(set)@ == old(set)@.insert(key)
+            &&& forall|other: S| #[trigger] final(set)@.contains(other)
+                == (old(set)@.contains(other) || other == key)
         },
 ))]
 pub(crate) fn set_enter<S: Ord>(set: &mut BTreeSet<S>, key: S) -> bool {
@@ -340,6 +343,8 @@ pub(crate) fn set_enter<S: Ord>(set: &mut BTreeSet<S>, key: S) -> bool {
             &&& btree_set_inv(final(set))
             &&& out == old(set)@.contains(*key)
             &&& final(set)@ == old(set)@.remove(*key)
+            &&& forall|other: S| #[trigger] final(set)@.contains(other)
+                == (old(set)@.contains(other) && other != *key)
         },
 ))]
 pub(crate) fn set_leave<S: Ord>(set: &mut BTreeSet<S>, key: &S) -> bool {
@@ -564,6 +569,8 @@ mod believed {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires forall|held: Option<&V>| #[trigger] call_requires(change, (held,)),
     ensures
+        forall|other: K| other != table ==> #[trigger] final(tables).held(other) == old(tables).held(other),
+        out is Ok ==> final(tables).held(table) is Some,
         out is Ok ==> exists|made: V| #[trigger] makes(change, old(tables).held(table), made)
             && only(*old(tables), *final(tables), table, Some(made)),
         out is Err ==> *final(tables) == *old(tables),
