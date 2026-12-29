@@ -203,7 +203,7 @@ impl DatabaseHandle {
             Uuid::from_bytes(database_id), writes.token_keys(), buffers.object_store().ephemeral_custody(),
             Arc::clone(buffers.object_store().keys().entropy()), lineage_keys.object_names().clone(),
         );
-        let tokens = if source.is_seat() { tokens.with_writer(&writes) } else { tokens };
+        let tokens = if source.is_seat() { tokens.with_writer(writes.as_ref()) } else { tokens };
         let exact_mirror = writes.exact_mirror();
         Self {
             writes, database_id, lineage_keys, tokens, features, buffers, monotonic, wall, exact_mirror, reader, source,

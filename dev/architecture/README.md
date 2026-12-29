@@ -112,7 +112,7 @@ A whole-table guard outside a writer epoch checks Write and unrestricted Read be
 
 ## 1. Foundation
 
-**Crates.** `rtdb-arrow-ipc`, `rtdb-bounds`, `rtdb-budget`, `rtdb-buggify`, `rtdb-codec-derive`, `rtdb-columnar`, `rtdb-crypto`, `rtdb-domain`, `rtdb-effects`, `rtdb-format`, `rtdb-format-keys`, `rtdb-frame-evidence`, `rtdb-geometry`, `rtdb-guidance`, `rtdb-history`, `rtdb-index`, `rtdb-index-witness`, `rtdb-ipc`, `rtdb-journal`, `rtdb-observe`, `rtdb-read-token`, `rtdb-recovery-proof`, `rtdb-register-schema`, `rtdb-run-plan`, `rtdb-scalar`, `rtdb-schema`, `rtdb-schema-vocab`, `rtdb-seal`, `rtdb-series`, `rtdb-sql-ident`, `rtdb-sql-syntax`, `rtdb-storage-encoding`, `rtdb-text`, `rtdb-text-epochs`, `rtdb-typed-plan`, `rtdb-value`, `rtdb-wire-build`.
+**Crates.** `rtdb-arrow-ipc`, `rtdb-bounds`, `rtdb-budget`, `rtdb-buggify`, `rtdb-clock`, `rtdb-codec-derive`, `rtdb-columnar`, `rtdb-crypto`, `rtdb-domain`, `rtdb-effects`, `rtdb-format`, `rtdb-format-keys`, `rtdb-frame-evidence`, `rtdb-geometry`, `rtdb-guidance`, `rtdb-history`, `rtdb-index`, `rtdb-index-witness`, `rtdb-ipc`, `rtdb-journal`, `rtdb-observe`, `rtdb-read-token`, `rtdb-recovery-proof`, `rtdb-register-schema`, `rtdb-run-plan`, `rtdb-scalar`, `rtdb-schema`, `rtdb-schema-vocab`, `rtdb-seal`, `rtdb-series`, `rtdb-sql-ident`, `rtdb-sql-syntax`, `rtdb-storage-encoding`, `rtdb-text`, `rtdb-text-epochs`, `rtdb-typed-plan`, `rtdb-value`, `rtdb-wire-build`.
 
 **Owns.** Shared identities, values, time values, effect ports, errors, budgets, columnar primitives, compatibility routines, tokenization and persisted encodings.
 `rtdb-scalar` owns the pure order, number and byte-key primitives below every value and the row arithmetic of `LEAD`, `LAG` and `row_number` (`window_target`), which both engines share, and the microsecond `Timestamp` ([scalar.md](scalar.md)).
@@ -166,6 +166,7 @@ A workspace linking RTDB needs no crates.io overrides.
 `rtdb-columnar` owns funded batch layouts, cursors, cells and selections, the Arrow schema translation bound (`ipc::schema_translation_bound`), and document normalization (`documents::{Documents, ArrowDocuments}`).
 `rtdb-crypto` owns canonical public keys, deterministic signed envelopes, AES-GCM, AES-SIV and HKDF-SHA256.
 The shared crate `bijection_effects` owns the one runtime port every core crate takes: timers and waits (`Monotonic`, `Tick`), CPU offload, owned tasks and joins that poll in argument order, randomness draws (`Entropy`), the boot-clock reading that keeps counting through suspend, and host wall readings (`WallClock`, `WallTime`), which decide nothing.
+`rtdb-clock` measures elapsed time across host suspension and computes certificate cutoffs over the shared clock ports.
 The default `rtdb-effects` supplies ports without a runtime, and re-exports `rtdb-run-plan` as `plan`.
 `rtdb-run-plan` owns the passive plan of a decision that needs answers from I/O, its law and the loop that runs it, and depends on no crate.
 The `host` feature adds the production bundle, task and actor drivers and ambient draws.
@@ -317,7 +318,7 @@ It proves nobody and opens no connection.
 - `rtdb-outbound -> rtdb-net` for address resolution, admitted-address dialing, TLS handshakes and verified certificate paths.
 It is the crate's only RTDB edge outside Foundation, so clients in other repositories can take `rtdb-outbound` without the engine, a Cell or a server.
 - `rtdb-net` enables handshakes and TLS-aware listeners under `tls` and provides `sim_wire::SimWire` only under `test-support` or in its own tests.
-- `rtdb-trust` takes the certificate cutoff from `rtdb-effects` and the relay time witness from `rtdb-domain`.
+- `rtdb-trust` takes the certificate cutoff from `rtdb-clock` and the relay time witness from `rtdb-domain`.
 - `rtdb-trust -> rtdb-identity` under the adapter’s `relay` feature consumes the authenticated channel’s private peer proof for relayed answers.
 - `rtdb-identity -> rtdb-net` validates certificate chains and supplies TLS verifiers.
 - `rtdb-identity-records -> rtdb-store` shares the cell account register declaration and codec between Control and the issuer.
@@ -577,6 +578,8 @@ The crate-graph check refuses it every other crate of the Logkeeper repository, 
 Its tests use `rtdb-effects::system` to supply a clock.
 `rtdb-ffi-core` is the one production crate that depends on it, and its tests run the portable conformance vectors.
 `rtdb-adapter-feeds` uses `rtdb-query` for evaluation over persisted pages and `rtdb-database` uses its read reports to certify delivery.
+The writer feature takes the `ReadWriter` port from `rtdb-tx-contract`.
+Only the answer-custody test may link `rtdb-adapter-feeds` to `rtdb-writer` for stored token keys.
 The database, cell, session, adapter services and native API take captured reads and feed contracts from `rtdb-adapter-feeds`.
 The database resolution port shares `rtdb-domain::claim::reads::ClaimReads` with the session so reads over staged writes contribute to the same transaction footprint.
 Tests of Host and Sim use the logical reference model behind the embedded crate's `test-support` feature.
@@ -743,7 +746,7 @@ The sole test exception is the regional recovery fixture in `rtdb-cell`, which u
 - `rtdb-deploy -> logkeeper-net` for the certificate, the key and the CAs of the keeper connection, live and retired (`ReloadingIdentity`).
   From the same files it gives the host the judge of evidence that the pool's keepers and writers signed (`NodeProviders::log_identities`).
 - `rtdb-deploy` admits GCS and Azure mounts and binds the drivers in `bijection-object-store` to an exact `bijection-outbound` origin.
-- `rtdb-s3` implements the read-only issuer port of `rtdb-identity-records`.
+- `rtdb-identity-issuer` adapts the bounded object reader of `rtdb-s3` to the read-only issuer port of `rtdb-identity-records`.
   Its `provider` feature takes an explicit region and an `S3Transport` containing the Smithy client and credentials supplied by `rtdb-deploy`.
 - `rtdb-aws-dr` uses `rtdb-domain` and `rtdb-keys`.
   The recovery protocol and its clock remain in `rtdb-dr-recovery`.
@@ -848,6 +851,9 @@ The layer permissions alone would admit some of them, so each is its own rule in
 
 | Source | Target | Reason |
 | --- | --- | --- |
+| `rtdb-s3` | `rtdb-identity-records` | The issuer binds its register port to the bounded S3 reader. |
+| `rtdb-served` | `rtdb-effects` | The clock library owns suspend-aware lease timing. |
+| `rtdb-trust` | `rtdb-effects` | Certificate expiry uses the shared clock bound. |
 | `rtdb-plan` | `rtdb-read` | Only the query engine lowers typed read requests to section page operators. |
 | `rtdb-aws-dr` | `rtdb-dr-recovery` | The AWS provider implements conditional registers below the recovery protocol. |
 | `rtdb-cell-ingress` | `rtdb-identity` | The cell dialer authenticates a pool member and supplies its relay proof with its stream. |
@@ -877,7 +883,7 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-guidance` | `rtdb-effects` | Test guidance owns its replay and does not reach the effects that it steers. |
 | `rtdb-token-issuer` | `rtdb-unit-store` | A token issuer seals tokens under the keys that it is given; the writer stores them. |
 | `rtdb-token-issuer` | `rtdb-store` | A token issuer seals tokens under the keys that it is given; the writer stores them. |
-| `rtdb-effects` | `rtdb-domain` | The effect ports own how long a holder has held something without linking the rules that judge it. |
+| `rtdb-effects` | `rtdb-domain` | The effect ports share clock bounds without linking the domain rules that judge them. |
 | `rtdb-cell-custody` | `rtdb-fold-persisted` | The host builds what reads persisted history; custody keeps the logs and keys of a pool. |
 | `rtdb-cell-custody` | `rtdb-catalog` | The host builds what reads persisted history; custody keeps the logs and keys of a pool. |
 | `rtdb-cell-custody` | `rtdb-erase-ledger` | The host builds what reads persisted history; custody keeps the logs and keys of a pool. |

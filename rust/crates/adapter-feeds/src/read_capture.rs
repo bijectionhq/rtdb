@@ -470,12 +470,14 @@ pub async fn exact(head: &CapturedHead, storage: &DatabaseFiles, basis: Basis) -
 /// Resolve a seated writer's local cut under the current family masks when the database has predecessors.
 #[cfg(feature = "writer")]
 pub async fn admit_local_write(
-    committed: HeadState, writer: &rtdb_writer::WriterHandle, storage: &DatabaseFiles,
+    committed: HeadState,
+    writer: &impl rtdb_tx_contract::writer_ports::ReadWriter<Masks = rtdb_fold_core::erasure::LineageErasures>,
+    storage: &DatabaseFiles,
 ) -> Result<AdmittedCut> {
     let head = UnopenedHead::from(committed);
     let head = match head.opened_alone() {
         Some(head) => head,
-        None => head.opened(&writer.read_masks().await?.0),
+        None => head.opened(&writer.committed_masks().await?),
     };
     admit(&head, storage, ReadSelector::linearizable()).await
 }

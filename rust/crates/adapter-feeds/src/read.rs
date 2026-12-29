@@ -6,7 +6,7 @@ use rtdb_domain::region_answer::RegionServed;
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_value::error::{Anomaly, Result};
 #[cfg(feature = "writer")]
-use rtdb_writer::WriterHandle;
+use rtdb_tx_contract::writer_ports::ReadWriter;
 use crate::read_capture::{CapturedHead, UnopenedHead};
 
 /// The current floor and durable erasure masks a captured read must use, independently of its replica's applied cut,
@@ -18,17 +18,17 @@ pub struct ReadAdmission {
 
 impl ReadAdmission {
     #[cfg(feature = "writer")]
-    pub async fn current(writer: &WriterHandle, floor: u64) -> Result<Self> {
-        let (masks, _) = writer.read_masks().await?;
+    pub async fn current(writer: &impl ReadWriter<Masks = LineageErasures>, floor: u64) -> Result<Self> {
+        let masks = writer.committed_masks().await?;
         Ok(Self { floor, masks })
     }
 
     #[cfg(feature = "writer")]
     pub async fn speculative(
-        writer: &WriterHandle, generation: rtdb_storage_encoding::coord::SpeculativeGeneration,
+        writer: &impl ReadWriter<Masks = LineageErasures>, generation: rtdb_storage_encoding::coord::SpeculativeGeneration,
         position: u64, epoch: Option<u64>, pool: Option<&str>,
     ) -> Result<(Self, RegionServed)> {
-        let (floor, masks, region) = writer.speculative_read_admission(generation, epoch, pool).await?;
+        let (floor, masks, region) = writer.speculative_admission(generation, epoch, pool).await?;
         let admission = Self { floor, masks };
         admission.require_cut(position)?;
         Ok((admission, region))

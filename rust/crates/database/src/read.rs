@@ -73,13 +73,13 @@ impl DatabaseHandle {
     /// than the head could miss an erase that only some of its files show (spec/erasure.allium `MasksFollowTheHead`).
     /// The mask applies directly at one shard and at every owner across shards (SHARD-v2 R52): no read waits on a resolution.
     pub(crate) async fn admit_head(&self, floor: ReadFloor, _head: &UnopenedHead) -> Result<ReadAdmission> {
-        ReadAdmission::current(&self.writes, floor.0).await
+        ReadAdmission::current(self.writes.as_ref(), floor.0).await
     }
 
     pub(crate) async fn admit_speculative_read(
         &self, generation: rtdb_storage_encoding::coord::SpeculativeGeneration, position: u64, epoch: Option<u64>, pool: Option<&str>,
     ) -> Result<(ReadAdmission, RegionServed)> {
-        ReadAdmission::speculative(&self.writes, generation, position, epoch, pool).await
+        ReadAdmission::speculative(self.writes.as_ref(), generation, position, epoch, pool).await
     }
 
     /// Observes family changes for feed invalidation, without granting a row read.

@@ -21,7 +21,7 @@ pub mod act;
 pub mod actor;
 #[cfg(any(test, feature = "deterministic"))]
 pub mod cancel;
-pub mod certificate;
+pub use rtdb_clock::{certificate, held::{HeldSince, held_for}};
 #[cfg(any(test, feature = "host"))]
 pub mod core_dumps;
 pub mod cpu;
@@ -31,8 +31,6 @@ mod deterministic_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod effects_step;
 pub mod entropy;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod held_step;
 pub mod manual;
 pub mod panics;
 pub mod recent_counts;
@@ -42,7 +40,7 @@ pub mod system;
 pub mod task;
 pub mod errors;
 
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use bijection_effects::{Entropy, Monotonic, Tick, WallClock, WallTime};
 
@@ -95,56 +93,6 @@ impl Effects {
     pub fn deadline_tick(&self, deadline: WallTime) -> Tick {
         bijection_effects::deadline_tick(self.wall.as_ref(), self.monotonic.as_ref(), deadline)
     }
-}
-
-/// Both clocks of one port, read when something bounded in time was asked for or taken. The tick stops while the host is
-/// suspended, so a lease, a freshness window or a cutoff that ends an authority is measured from here.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct HeldSince {
-    tick: Tick,
-    counted: Option<Duration>,
-}
-
-impl HeldSince {
-    pub fn now(clock: &(impl Monotonic + ?Sized)) -> Self {
-        // The count is read second here and first below, so without a suspend it never passes the ticks.
-        let tick = clock.now();
-        Self { tick, counted: clock.through_suspend() }
-    }
-
-    pub fn tick(&self) -> Tick { self.tick }
-
-    /// The port's suspend count beside that tick, `None` on a port that keeps none.
-    pub fn counted(&self) -> Option<Duration> { self.counted }
-
-    /// How long ago this was on `clock`, the port it was read from: the longest there is once a suspend count that was
-    /// there is lost or runs back ([`held_for`]).
-    pub fn elapsed(&self, clock: &(impl Monotonic + ?Sized)) -> Duration {
-        let counted = clock.through_suspend();
-        held_for(clock.now().saturating_duration_since(self.tick), self.counted, counted)
-    }
-
-    /// The tick `window` from here ends at, less what the host was suspended for since. `None` once it has passed. A
-    /// suspend after this call is not in the tick, so every use asks again.
-    pub fn until(&self, window: Duration, clock: &(impl Monotonic + ?Sized)) -> Option<Tick> {
-        let counted = clock.through_suspend();
-        let now = clock.now();
-        let ticks = now.saturating_duration_since(self.tick);
-        let suspended = held_for(ticks, self.counted, counted).saturating_sub(ticks);
-        let until = self.tick.saturating_add(window.saturating_sub(suspended));
-        (now < until).then_some(until)
-    }
-}
-
-/// How long a holder has held something since it read its two clocks: the larger of the scheduling `ticks` since then,
-/// which stop during a host suspend, and the time between the suspend counts `counted_from` and `counted`.
-/// A missing or reversed count bounds nothing, so
-/// the holder has held it for the longest time there is.
-pub fn held_for(ticks: Duration, counted_from: Option<Duration>, counted: Option<Duration>) -> Duration {
-    let parts = |span: Duration| (span.as_secs(), span.subsec_nanos());
-    let count = |counted: Option<Duration>| held_step::count_nanoseconds(counted.map(parts));
-    held_step::held_span(held_step::nanoseconds(parts(ticks)), count(counted_from), count(counted))
-        .map_or(Duration::MAX, Duration::from_nanos)
 }
 
 /// Why a joined task gave no answer. Tokio's own text for a [`tokio::task::JoinError`] quotes the panic, which can quote a

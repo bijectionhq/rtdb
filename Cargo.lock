@@ -4369,6 +4369,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-clock"
+version = "0.1.0"
+dependencies = [
+ "bijection-effects",
+ "rtdb-value",
+]
+
+[[package]]
 name = "rtdb-codec-derive"
 version = "0.1.0"
 dependencies = [
@@ -4651,6 +4659,7 @@ dependencies = [
  "bijection-effects",
  "futures-util",
  "rtdb-buggify",
+ "rtdb-clock",
  "rtdb-guidance",
  "rtdb-run-plan",
  "rtdb-value",
@@ -6384,7 +6393,6 @@ version = "0.1.0"
 name = "rtdb-s3"
 version = "0.1.0"
 dependencies = [
- "async-trait",
  "aws-credential-types",
  "aws-sdk-s3",
  "aws-smithy-runtime-api",
@@ -6393,7 +6401,6 @@ dependencies = [
  "bytes",
  "rtdb-blob",
  "rtdb-effects",
- "rtdb-identity-records",
  "rtdb-outbound",
  "rtdb-s3",
  "rtdb-storage-encoding",
@@ -6492,8 +6499,8 @@ dependencies = [
  "bytes",
  "futures",
  "parking_lot",
+ "rtdb-clock",
  "rtdb-domain",
- "rtdb-effects",
  "rtdb-log",
  "rtdb-storage-encoding",
  "rtdb-value",
@@ -6876,9 +6883,9 @@ dependencies = [
  "base64 0.22.1",
  "bijection-effects",
  "rtdb-budget",
+ "rtdb-clock",
  "rtdb-crypto",
  "rtdb-domain",
- "rtdb-effects",
  "rtdb-scalar",
  "rtdb-storage-encoding",
  "rtdb-value",

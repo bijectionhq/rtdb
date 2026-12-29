@@ -45,6 +45,15 @@ use rtdb_domain::names::DomainName;
 
 mod pool_domains;
 
+struct IssuerReader(rtdb_s3::registers::RegisterReader);
+
+#[async_trait::async_trait]
+impl rtdb_identity_records::issuer_records::IssuerRegisterStore for IssuerReader {
+    async fn read(&self, relative_key: &str, valid_size: fn(Option<i64>) -> bool) -> rtdb_value::error::Result<Option<Vec<u8>>> {
+        self.0.read(relative_key, valid_size).await
+    }
+}
+
 const RUNTIME_API_VERSION: &str = "2018-06-01";
 const REQUEST_ID: &str = "lambda-runtime-aws-request-id";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
@@ -193,9 +202,10 @@ async fn configure() -> Result<(Issuance<AwsAttestation>, PrivateCa), String> {
     let config = |service| aws.sdk_config(service, &region).map_err(|error| error.to_string());
     let codec = Arc::new(rtdb_identity::UrnSubjectCodec::logkeeper());
     let clients = configure_client_domain()?;
-    let registers = Arc::new(S3IssuerRegisters::new(rtdb_s3::registers::RegisterReader::new(
+    let reader = rtdb_s3::registers::RegisterReader::new(
         aws_sdk_s3::Client::new(&config(AwsService::S3 { bucket: &bucket })?), bucket.clone(), account.as_str().to_owned(), clock.clone(),
-    )));
+    );
+    let registers = Arc::new(S3IssuerRegisters::new(IssuerReader(reader)));
     let members = Arc::new(S3CellAccounts::new(Arc::clone(&registers), cell.clone()));
     let bindings = Arc::new(pool_domains::S3PoolDomains(registers));
     let ca = PrivateCa::new(aws_sdk_acmpca::Client::new(&config(AwsService::AcmPca)?), authority, codec, clients, domain, bindings, clock);

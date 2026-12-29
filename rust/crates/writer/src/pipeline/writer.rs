@@ -677,6 +677,25 @@ pub enum ReceiptWitness {
     NotDue,
 }
 
+impl rtdb_tx_contract::writer_ports::ReadWriter for WriterHandle {
+    type Masks = rtdb_fold_core::erasure::LineageErasures;
+    type Holds = dyn rtdb_tx::transact::AnswerHolds;
+
+    async fn committed_masks(&self) -> Result<Arc<Self::Masks>> {
+        Ok(self.read_masks().await?.0)
+    }
+
+    async fn speculative_admission(
+        &self, generation: SpeculativeGeneration, epoch: Option<u64>, pool: Option<&str>,
+    ) -> Result<(u64, Arc<Self::Masks>, rtdb_domain::region_answer::RegionServed)> {
+        self.speculative_read_admission(generation, epoch, pool).await
+    }
+
+    fn bind_answer_holds(&self, holds: Arc<Self::Holds>) {
+        WriterHandle::bind_answer_holds(self, holds);
+    }
+}
+
 impl WriterHandle {
     #[cfg(feature = "test-support")]
     pub fn fixture(database: WriterCore) -> Self { Self::new(database) }

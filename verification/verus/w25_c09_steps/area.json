@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for certificate ends, served claims, spatial operators, entity history builds and row cells.",
   "caller_sources": [
-    "rust/crates/effects/src/certificate.rs",
+    "rust/crates/clock/src/certificate.rs",
     "rust/crates/cell/src/peer/served_claims.rs",
     "rust/crates/geometry/src/predicates/evaluation.rs",
     "rust/crates/geometry/src/predicates/operation.rs",
@@ -23,8 +23,8 @@
     "proof::laws::a_second_exchange_undoes_the_first": "verification/verus/w25_c09_steps/laws.rs",
     "proof::laws::an_exchange_keeps_the_grammar": "verification/verus/w25_c09_steps/laws.rs",
     "proof::laws::a_placed_row_lies_in_its_place": "verification/verus/w25_c09_steps/laws.rs",
-    "proof::certificate_end_step::expiry": "rust/crates/effects/src/certificate_end_step.rs",
-    "proof::certificate_end_step::earlier": "rust/crates/effects/src/certificate_end_step.rs",
+    "proof::certificate_end_step::expiry": "rust/crates/clock/src/certificate_end_step.rs",
+    "proof::certificate_end_step::earlier": "rust/crates/clock/src/certificate_end_step.rs",
     "proof::served_claims_step::wait_seconds": "rust/crates/cell/src/peer/served_claims_step.rs",
     "proof::served_claims_step::fits_lease": "rust/crates/cell/src/peer/served_claims_step.rs",
     "proof::served_claims_step::reused": "rust/crates/cell/src/peer/served_claims_step.rs",
@@ -86,14 +86,14 @@
       "defect": "Expires every certificate at the minimum clock reading.",
       "mutate": [
         {
-          "file": "rust/crates/effects/src/certificate_end_step.rs",
+          "file": "rust/crates/clock/src/certificate_end_step.rs",
           "find": "        Some(at) => at,\n",
           "replace": "        Some(_) => minimum,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/effects/src/certificate_end_step.rs",
+          "file": "rust/crates/clock/src/certificate_end_step.rs",
           "function": "expiry",
           "category": "postcondition not satisfied"
         }
@@ -103,14 +103,14 @@
       "defect": "Expires a certificate only at its end, as if no clock were behind.",
       "mutate": [
         {
-          "file": "rust/crates/effects/src/certificate_end_step.rs",
+          "file": "rust/crates/clock/src/certificate_end_step.rs",
           "find": "Some(at as i64) } else",
           "replace": "Some(end) } else"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/effects/src/certificate_end_step.rs",
+          "file": "rust/crates/clock/src/certificate_end_step.rs",
           "function": "earlier",
           "category": "postcondition not satisfied"
         }

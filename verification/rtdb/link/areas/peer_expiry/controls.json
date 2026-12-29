@@ -1,14 +1,14 @@
 [
   {
     "name": "a_cutoff_at_the_first_reading_is_unrepresentable",
-    "file": "rust/crates/effects/src/certificate_end_step.rs",
+    "file": "rust/crates/clock/src/certificate_end_step.rs",
     "find": "if expiry - lag < floor",
     "replace": "if expiry - lag <= floor",
     "theorem": "link_earlier_spec"
   },
   {
     "name": "an_unadjusted_endpoint_survives_the_skew_check",
-    "file": "rust/crates/effects/src/certificate_end_step.rs",
+    "file": "rust/crates/clock/src/certificate_end_step.rs",
     "find": "Some(expiry - lag)",
     "replace": "Some(expiry)",
     "theorem": "link_earlier_spec"

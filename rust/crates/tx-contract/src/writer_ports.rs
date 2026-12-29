@@ -28,3 +28,18 @@ pub trait PrincipalRevocationReader: Send + Sync {
         &self, cell: &Cell,
     ) -> Result<Arc<PrincipalRevocations>>;
 }
+
+/// The parts of a seated writer that a reader uses. The fold supplies the mask type and the
+/// transaction engine supplies the redemption port for held answers.
+pub trait ReadWriter: Send + Sync {
+    type Masks: Send + Sync;
+    type Holds: ?Sized + Send + Sync;
+
+    fn committed_masks(&self) -> impl Future<Output = Result<Arc<Self::Masks>>> + Send;
+
+    fn speculative_admission(
+        &self, generation: rtdb_storage_encoding::coord::SpeculativeGeneration, epoch: Option<u64>, pool: Option<&str>,
+    ) -> impl Future<Output = Result<(u64, Arc<Self::Masks>, rtdb_domain::region_answer::RegionServed)>> + Send;
+
+    fn bind_answer_holds(&self, holds: Arc<Self::Holds>);
+}

@@ -15,13 +15,11 @@ verus = [
     "bijection-object-store/verus",
     "bijection-effects/verus",
     "rtdb-blob/verus",
-    "rtdb-identity-records/verus",
     "rtdb-storage-encoding?/verus",
     "rtdb-value/verus",
 ]
 
 [dependencies]
-rtdb-identity-records.workspace = true
 bijection-object-store = { workspace = true, features = ["s3"] }
 bijection-effects.workspace = true
 rtdb-blob = { workspace = true, features = ["s3"] }
@@ -31,7 +29,6 @@ rtdb-storage-encoding = { workspace = true, optional = true }
 rtdb-value.workspace = true
 serde.workspace = true
 url = { workspace = true, optional = true }
-async-trait.workspace = true
 aws-sdk-s3.workspace = true
 
 [dev-dependencies]

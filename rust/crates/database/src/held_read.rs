@@ -134,6 +134,6 @@ impl DatabaseHandle {
         let Some(head) = local_cut_step::local_head(self.is_seat(), self.writes.local_committed_head()) else {
             return Ok(None);
         };
-        read_capture::admit_local_write(head, &self.writes, storage).await.map(Some)
+        read_capture::admit_local_write(head, self.writes.as_ref(), storage).await.map(Some)
     }
 }

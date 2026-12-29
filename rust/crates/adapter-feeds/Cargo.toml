@@ -11,8 +11,8 @@ description = "Passive adapter read, typed changes and admitted feed storage"
 verify = true
 
 [features]
-writer = ["dep:rtdb-writer"]
-test-support = ["writer", "rtdb-unit-store/test-support", "rtdb-effects/deterministic", "rtdb-keys/test-support", "rtdb-writer/test-support"]
+writer = []
+test-support = ["writer", "rtdb-unit-store/test-support", "rtdb-effects/deterministic", "rtdb-keys/test-support"]
 verus = [
     "bijection-effects/verus",
     "rtdb-budget/verus",
@@ -49,7 +49,6 @@ verus = [
     "rtdb-typed-plan/verus",
     "rtdb-unit-store/verus",
     "rtdb-value/verus",
-    "rtdb-writer?/verus",
 ]
 
 [dependencies]
@@ -96,7 +95,6 @@ rtdb-read = { workspace = true, features = ["execution", "arrow"] }
 rtdb-unit-store = { workspace = true, features = ["arrow"] }
 rtdb-storage-encoding = { workspace = true, features = ["arrow"] }
 rtdb-value.workspace = true
-rtdb-writer = { workspace = true, optional = true }
 tokio = { workspace = true, features = ["time"] }
 tokio-util.workspace = true
 tracing.workspace = true
@@ -108,7 +106,8 @@ rtdb-catalog = { workspace = true, features = ["test-support"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-fold-persisted = { workspace = true, features = ["test-support"] }
 rtdb-keys = { workspace = true, features = ["test-support"] }
-rtdb-writer = { workspace = true, features = ["test-support"] }
+# The persisted answer-custody test installs real writer token keys.
+rtdb-writer.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "test-util"] }
 rtdb-ipc = { workspace = true, features = ["lz4", "zstd"] }
 

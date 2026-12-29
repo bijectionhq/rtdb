@@ -29,6 +29,7 @@ default-members = [
     "rust/crates/changes",
     "rust/crates/cli",
     "rust/crates/client",
+    "rust/crates/clock",
     "rust/crates/client-api",
     "rust/crates/codec-derive",
     "rust/crates/columnar",
@@ -173,6 +174,7 @@ rtdb-scalar = { path = "rust/crates/scalar" }
 rtdb-storage-encoding = { path = "rust/crates/storage-encoding" }
 rtdb-value = { path = "rust/crates/value" }
 rtdb-client = { path = "rust/crates/client" }
+rtdb-clock = { path = "rust/crates/clock" }
 rtdb-client-api = { path = "rust/crates/client-api" }
 rtdb-codec-derive = { path = "rust/crates/codec-derive" }
 rtdb-wire-build = { path = "rust/crates/wire-build" }

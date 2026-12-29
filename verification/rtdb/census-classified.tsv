@@ -10110,7 +10110,7 @@ rust/crates/effects/src/actor/tla.rs	tla	shell	host-effects checks the byte guar
 rust/crates/effects/src/actor/tla.rs	transitions	shell	walks the reachable states and renders each step; tla_step::within_limit bounds them
 rust/crates/effects/src/cancel.rs	at_every_await	shell	Builds and judges one world per cut, returning the count from Cut::completed after the check and advancing through next_cut and below_limit otherwise.
 rust/crates/effects/src/cancel.rs	drop_at	shell	Polls the pinned work only after drop_now permits it, forwards its answer and applies the budget and drop verdict from pending on each wait.
-rust/crates/effects/src/certificate.rs	certificate_cutoff	shell	host-effects checks that earlier receives the wall reading and host lag in microseconds and expiry receives the result and i64::MIN
+rust/crates/clock/src/certificate.rs	certificate_cutoff	shell	host-effects checks that earlier receives the wall reading and host lag in microseconds and expiry receives the result and i64::MIN
 rust/crates/effects/src/core_dumps.rs	disable	shell	sets the Unix core limit and Linux dumpable flag to zero and propagates syscall errors
 rust/crates/effects/src/cpu.rs	thread_cpu	shell	forwards the CPU meter read through a reference or Arc
 rust/crates/effects/src/deterministic.rs	active_at	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step

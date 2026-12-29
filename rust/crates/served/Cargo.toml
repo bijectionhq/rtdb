@@ -12,14 +12,15 @@ verify = true
 [features]
 verus = [
     "bijection-effects/verus",
+    "rtdb-clock/verus",
     "rtdb-domain/verus",
-    "rtdb-effects/verus",
     "rtdb-log/verus",
     "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
 ]
 
 [dependencies]
+rtdb-clock.workspace = true
 bijection-effects.workspace = true
 futures.workspace = true
 rtdb-log.workspace = true
@@ -27,7 +28,6 @@ rtdb-storage-encoding.workspace = true
 bytes.workspace = true
 parking_lot.workspace = true
 rtdb-domain.workspace = true
-rtdb-effects.workspace = true
 rtdb-value.workspace = true
 sha2.workspace = true
 tokio = { workspace = true, features = ["rt", "sync"] }
@@ -35,7 +35,6 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-rtdb-effects = { workspace = true, features = ["host"] }
 tokio = { workspace = true, features = ["macros", "rt", "test-util"] }
 
 [lints]

@@ -1740,8 +1740,8 @@ rust/crates/effects/src/actor/tla.rs	rust/crates/effects	kernel+test	20	0	0	0	0	
 rust/crates/effects/src/actor/tla_step.rs	rust/crates/effects	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w24_c15_steps
 rust/crates/effects/src/cancel.rs	rust/crates/effects	kernel+test	7	0	0	0	0	0	1	1	5	0	0	0	-
 rust/crates/effects/src/cancel_step.rs	rust/crates/effects	kernel	10	9	0	0	0	0	0	0	0	1	9	0	w27_c15_steps
-rust/crates/effects/src/certificate.rs	rust/crates/effects	kernel+test	2	0	0	0	0	0	0	1	1	0	0	0	-
-rust/crates/effects/src/certificate_end_step.rs	rust/crates/effects	kernel+test	3	1	1	0	0	0	0	0	1	0	2	0	w25_c09_steps
+rust/crates/clock/src/certificate.rs	rust/crates/effects	kernel+test	2	0	0	0	0	0	0	1	1	0	0	0	-
+rust/crates/clock/src/certificate_end_step.rs	rust/crates/effects	kernel+test	3	1	1	0	0	0	0	0	1	0	2	0	w25_c09_steps
 rust/crates/effects/src/core_dumps.rs	rust/crates/effects	kernel+test	2	0	0	0	0	0	0	1	1	0	0	0	-
 rust/crates/effects/src/cpu.rs	rust/crates/effects	kernel	2	0	0	0	0	0	0	2	0	0	0	0	-
 rust/crates/effects/src/deterministic.rs	rust/crates/effects	kernel+test	133	0	0	47	0	0	1	65	11	9	0	0	-
@@ -1749,7 +1749,7 @@ rust/crates/effects/src/deterministic_step.rs	rust/crates/effects	kernel	11	9	0	
 rust/crates/effects/src/effects_step.rs	rust/crates/effects	kernel	3	2	1	0	0	0	0	0	0	0	3	0	w24_c16_steps
 rust/crates/effects/src/entropy.rs	rust/crates/effects	kernel+test	4	0	0	0	0	0	0	3	1	0	0	0	-
 rust/crates/effects/src/entropy/layout.rs	rust/crates/effects	kernel	1	1	0	0	0	0	0	0	0	0	1	0	uuid_layout
-rust/crates/effects/src/held_step.rs	rust/crates/effects	kernel	4	4	0	0	0	0	0	0	0	0	4	0	w19_c02_steps
+rust/crates/clock/src/held_step.rs	rust/crates/effects	kernel	4	4	0	0	0	0	0	0	0	0	4	0	w19_c02_steps
 rust/crates/effects/src/lib.rs	rust/crates/effects	kernel+test	25	0	0	7	0	0	0	8	10	0	0	0	-
 rust/crates/effects/src/manual.rs	rust/crates/effects	kernel+test	5	0	0	2	0	0	0	2	1	0	0	0	-
 rust/crates/effects/src/panics.rs	rust/crates/effects	kernel+test	3	0	0	0	0	0	0	2	1	0	0	0	-

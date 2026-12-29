@@ -13869,3 +13869,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
 
 - [ ] Pass 29A, frame format and live references (unverified)
   - [ ] Exercise the log frame round trip and malformed frame tests, run the authorization route audit and review witness sampling against the current writer.
+
+- [ ] Pass 29A, bounded register reads, clocks and read admission (unverified)
+  - [ ] Check the locked S3, issuer, clock, effects, served, trust, adapter-feeds, database and writer targets, including the writer feature and dev-only token-key test.
+  - [ ] Exercise whole-object reads, certificate expiry, suspend accounting, speculative admission and held answer redemption.
+  - [ ] Replay w19_c02_steps, w25_c09_steps and the host clock shell and in-place controls.

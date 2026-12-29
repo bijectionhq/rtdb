@@ -6,7 +6,7 @@ use std::{sync::Arc, time::Duration};
 
 use bijection_effects::Monotonic;
 use futures::future::BoxFuture;
-use rtdb_effects::HeldSince;
+use rtdb_clock::held::HeldSince;
 use rtdb_storage_encoding::coord::{DatabaseId, Lsn};
 use rtdb_value::error::Result;
 

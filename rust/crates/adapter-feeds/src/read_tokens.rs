@@ -51,7 +51,7 @@ impl ReadTokens {
     }
 
     #[cfg(feature = "writer")]
-    pub fn with_writer(self, writer: &Arc<rtdb_writer::WriterHandle>) -> Self {
+    pub fn with_writer(self, writer: &impl rtdb_tx_contract::writer_ports::ReadWriter<Holds = dyn rtdb_tx::transact::AnswerHolds>) -> Self {
         writer.bind_answer_holds(Arc::new(self.answers.clone()));
         self
     }

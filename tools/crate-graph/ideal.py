@@ -18,7 +18,7 @@ CONSUMERS = HERE / 'external-consumers'
 TARGET = REPO / 'dev/architecture/README.md'
 
 BANDS = {
-    'Foundation': 'arrow-ipc bounds budget buggify codec-derive columnar crypto domain effects format format-keys frame-evidence geometry guidance history index index-witness ipc journal observe read-token recovery-proof register-schema run-plan scalar schema schema-vocab seal series sql-ident sql-syntax storage-encoding text text-epochs typed-plan value wire-build',
+    'Foundation': 'arrow-ipc bounds budget buggify clock codec-derive columnar crypto domain effects format format-keys frame-evidence geometry guidance history index index-witness ipc journal observe read-token recovery-proof register-schema run-plan scalar schema schema-vocab seal series sql-ident sql-syntax storage-encoding text text-epochs typed-plan value wire-build',
     'Data models and wire contracts': 'changes client-api pg-codec read submit tx-contract wire',
     'Transport and security': 'auth identity identity-records net outbound trust',
     'Storage and log': 'blob cow-tree dr-recovery keys lineage local-log log read-tiers reclaim reclaim-ledger record-payload scratch served store token-issuer unit-store',
@@ -123,7 +123,7 @@ USES = {
     'lineage': '',
     'served': 'log',
     'reclaim-ledger': 'blob keys log reclaim store unit-store',
-    's3': 'blob identity-records',
+    's3': 'blob',
     'aws-dr': 'keys',  # The keystore over KMS and the recovery witness over DynamoDB.
     'keys-fs': 'blob keys',
     'store-fs': 'blob',
@@ -187,6 +187,9 @@ PROTOCOL_SERVERS = set(BANDS['Protocols'].split()) - PROTOCOL_CONTRACTS - PROTOC
 # The layer rules alone would admit some of them (a dev edge, a named port, an external crate), so each is a rule of its
 # own, listed under "Forbidden edges" in the target, and no allowlist entry exempts one.
 FORBIDDEN = {
+    ('rtdb-trust', 'rtdb-effects'): 'Certificate expiry uses the shared clock bound.',
+    ('rtdb-served', 'rtdb-effects'): 'The clock library owns suspend-aware lease timing.',
+    ('rtdb-s3', 'rtdb-identity-records'): 'The issuer binds its register port to the bounded S3 reader.',
     ('rtdb-lineage', 'rtdb-value'): 'The lineage contract needs only the scalar timestamp.',
     ('rtdb-journal', 'rtdb-value'): 'The journal contract needs only the scalar timestamp.',
     ('rtdb-adapter-server', 'rtdb-grpc'): 'Adapter dispatch consumes routed services and body budgets without listener admission.',
@@ -218,7 +221,7 @@ FORBIDDEN = {
     ('rtdb-guidance', 'rtdb-effects'): 'Test guidance owns its replay and does not reach the effects that it steers.',
     ('rtdb-token-issuer', 'rtdb-unit-store'): 'A token issuer seals tokens under the keys that it is given; the writer stores them.',
     ('rtdb-token-issuer', 'rtdb-store'): 'A token issuer seals tokens under the keys that it is given; the writer stores them.',
-    ('rtdb-effects', 'rtdb-domain'): 'The effect ports own how long a holder has held something without linking the rules that judge it.',
+    ('rtdb-effects', 'rtdb-domain'): 'The effect ports share clock bounds without linking the domain rules that judge them.',
     ('rtdb-cell-custody', 'rtdb-fold-persisted'): 'The host builds what reads persisted history; custody keeps the logs and keys of a pool.',
     ('rtdb-cell-custody', 'rtdb-catalog'): 'The host builds what reads persisted history; custody keeps the logs and keys of a pool.',
     ('rtdb-cell-custody', 'rtdb-erase-ledger'): 'The host builds what reads persisted history; custody keeps the logs and keys of a pool.',
@@ -448,6 +451,8 @@ def permits(src_crate, dst_crate, kind):
     src, dst = src_crate.removeprefix('rtdb-'), dst_crate.removeprefix('rtdb-')
     if src == 'client-api':
         return kind == 'normal' and dst in USES[src]
+    if src == 'adapter-feeds' and dst == 'writer':
+        return kind == 'dev'  # The answer-custody test installs stored token keys.
     if src == 's3' and dst == 'outbound':
         return kind == 'dev'  # Only the in-memory HTTPS origin for provider tests.
     if src == 'adapter-server':

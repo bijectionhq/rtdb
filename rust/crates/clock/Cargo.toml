@@ -1,0 +1,23 @@
+[package]
+name = "rtdb-clock"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.verus]
+verify = true
+
+[features]
+verus = [
+    "bijection-effects/verus",
+    "rtdb-value/verus",
+]
+
+[dependencies]
+bijection-effects.workspace = true
+rtdb-value.workspace = true
+
+[lints]
+workspace = true
