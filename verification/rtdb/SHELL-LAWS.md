@@ -194,7 +194,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`image-chain`](shells/image-chain.json) | 8 | 0 | - | `fold-persisted`, `tx`, `writer` |
 | [`image-frontier`](shells/image-frontier.json) | 13 | 0 | - | `catalog`, `fold-persisted`, `maintenance`, `writer` |
 | [`index-prefetch`](shells/index-prefetch.json) | 20 | 1 | - | `fold-persisted`, `tx` |
-| [`inherited-restore`](shells/inherited-restore.json) | 39 | 0 | - | `adapter-services`, `cell-registers`, `cell`, `fold-persisted`, `history`, `tx`, `writer-retention`, `writer` |
+| [`inherited-restore`](shells/inherited-restore.json) | 42 | 0 | - | `adapter-services`, `cell-registers`, `cell`, `fold-persisted`, `history`, `reclaim-ledger`, `tx`, `writer-retention`, `writer` |
 | [`interval-cut`](shells/interval-cut.json) | 4 | 0 | - | `lang` |
 | [`invisible-name`](shells/invisible-name.json) | 9 | 1 | - | `adapter-services`, `database`, `flight-sql`, `native-api`, `pgwire`, `session` |
 | [`iso-clocks`](shells/iso-clocks.json) | 4 | 0 | - | `storage-encoding` |
@@ -437,6 +437,14 @@ Every section after this one records what became of an earlier law at the commit
 | [`xact-grouped`](shells/xact-grouped.json) | 2 | 0 | - | `writer` |
 
 <!-- end index: live-shells -->
+
+## Restore floors and birth packets
+
+`inherited-restore` reads the floor from the database standing and checks the inherited cut against the folded version and lineage.
+The writer looks up the first physical record in its retained packets or the database archive.
+The archive checks the packet owner, log proof and genesis header.
+The loss path compares the imported image with the birth packet’s placement, predecessor, digest, version and time.
+An exact cut uses the frame at the target’s log position and seals its opening with that same packet.
 
 ## Receipt refresh and replay failures
 
