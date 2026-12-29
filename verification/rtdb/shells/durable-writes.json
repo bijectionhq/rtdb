@@ -73,11 +73,10 @@
         "rust/crates/*/src/**/test_support.rs",
         "rust/crates/fold-persisted/src/durable_roots/publication.rs",
         "rust/crates/reclaim-ledger/src/collection/parked.rs",
-        "rust/crates/writer/src/pipeline/flush/cut_root.rs",
-        "rust/crates/writer/src/pipeline/restore.rs"
+        "rust/crates/writer/src/pipeline/flush/cut_root.rs"
       ],
       "forbid": {
-        "a parked root is put by the park and by a restore": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?\\b(?:put_cold(?:_if_missing)?|store_parked)\\("
+        "only the park path stores a parked root": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?\\b(?:put_cold(?:_if_missing)?|store_parked)\\("
       }
     },
     {
@@ -91,11 +90,10 @@
         "rust/crates/*/src/**/test_support/**/*.rs",
         "rust/crates/*/src/**/test_support.rs",
         "rust/crates/writer/src/pipeline/flush/cut_root.rs",
-        "rust/crates/writer/src/pipeline/park.rs",
-        "rust/crates/writer/src/pipeline/restore.rs"
+        "rust/crates/writer/src/pipeline/park.rs"
       ],
       "forbid": {
-        "a parked root is cut by the park and by a restore": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?\\bcut_root\\("
+        "only the park path cuts a parked root": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?\\bcut_root\\("
       }
     },
     {
@@ -118,11 +116,10 @@
         "rust/crates/*/src/**/test_support.rs",
         "rust/crates/tx/src/replay.rs",
         "rust/crates/writer/src/pipeline/writer/append.rs",
-        "rust/crates/writer/src/pipeline/restore.rs",
         "rust/crates/writer/src/pipeline/fork/import.rs"
       ],
       "forbid": {
-        "a state takes a record in a replay, after an acknowledgement, in a restore and in an import": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?\\.\\s*apply_log\\("
+        "a state takes a record during replay, after acknowledgement or during import": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?\\.\\s*apply_log\\("
       }
     },
     {
@@ -211,7 +208,23 @@
         "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
-        "a restore folds its record first and cuts a root only once the fence holds that record": "async fn land\\([\\s\\S]*?let verified = match pending\\.resolve\\(\\)\\.await \\{\\s+AppendOutcome::Committed\\(verified\\) => verified,[\\s\\S]*?self\\.log\\.check_cell_writer\\(\\)\\.await\\.map_err\\(\\|error\\| NotLanded::unknown\\(log_anomaly\\(error\\)\\)\\)\\?;\\s+drop\\(ticket\\);\\s+let fence = self\\.log\\.fence_restore\\(\\&segment\\)\\.await\\.map_err\\(NotLanded::unknown\\)\\?;\\s+let \\(\\(end, chain\\), certificate\\) = \\(fence\\.recovered\\(\\), fence\\.certificate\\(\\)\\.clone\\(\\)\\);\\s+if !show_step::closed_at\\(at\\.0, end\\.0, verified\\.closes\\(\\&fence\\)\\) \\{\\s+return Err\\(NotLanded::unknown\\(invalid_restore\\(\\)\\)\\);\\s+\\}\\s+Ok\\(\\(head\\.clone\\(\\), ClosedSegment \\{ segment, chain, certificate \\}\\)\\)[\\s\\S]*?log\\.restored_end\\(\\&segment, parked\\.through, placed\\.at, keeper_chain\\)\\.await[\\s\\S]*?log\\.keep_end\\(\\&segment, end, seal, certificate\\)\\.ok_or_else\\(invalid_restore\\)\\?;[\\s\\S]*?self\\.expose_decided_rewind\\(\\(ordinary_log, log\\), base, hot\\.version, decided\\)\\.await[\\s\\S]*?\\.stand_on_restore\\(\\&segment, \\&seal\\)\\?;[\\s\\S]*?\\.cut_root\\(epoch, at, chain, at,[\\s\\S]*?self\\.fold_restore_record\\(at, \\(entry, charge\\), \\(stored, digest\\)\\)\\.await\\?;[\\s\\S]*?handed\\(recovered, pending_frame, at, hold_gate, prepared\\)"
+        "a restore persists the masked census and settles the applied opening before publishing": "async fn finish_restore\\(&mut self, writer_epoch: AppendAuthority, opening: Option<RestoredRecordOpening>\\) -> Result<\\(\\)> \\{\\s*self\\.settle_restore\\(writer_epoch, opening\\)\\.await\\?;\\s*self\\.end_unreadable_answers\\(\\)\\.await\\?;\\s*self\\.flush_read\\(\\)\\.register_roots\\(writer_epoch, None\\)\\.await\\?;[\\s\\S]*?async fn rewind\\(&mut self, order: Order\\) -> Result<Rewound> \\{\\s*self\\.database\\.refresh\\(\\)\\.await\\?;\\s*let writer_epoch = self\\.database\\.authority\\(\\)\\?;[\\s\\S]*?let \\(through, root\\) = point\\.registered\\.identity\\(\\);\\s*let restore = Restore \\{\\s*position, cap: point\\.cap, marker_commit: Some\\(time\\), at: at_version\\.0, through: through\\.0, root, scope_change,\\s*previous_marker: point\\.head\\.meta\\.last_restore_marker\\(\\)\\.map\\(\\|version\\| version\\.0\\),\\s*\\};\\s*let census = self\\.database\\.erasure\\(\\)\\.masked\\(&point\\.head\\)\\?\\s*\\.census_at_restore\\(&restore, time, &self\\.database\\.buffers, &self\\.database\\.options\\.memory\\)\\.await\\?;\\s*\\(time, self\\.database\\.persist_census_snapshot\\(writer_epoch, at_lsn, &census\\)\\.await\\?, restore\\)\\s*\\};\\s*let sections = self\\.awake_sections\\(writer_epoch, at_lsn, &restore, time, &stored_census\\)\\.await\\?;\\s*self\\.arm_restored_maintenance\\(Version\\(restore\\.position\\), restore\\.cap\\)\\.await\\?;\\s*let opening = self\\.database\\.writes\\(\\)\\.append_restore\\(writer_epoch, sections\\)\\.await\\?;\\s*self\\.claim_restore_census\\(at_version, &stored_census\\)\\.await;\\s*self\\.settle_awake_restore\\(writer_epoch, opening\\)\\.await\\?;\\s*Ok\\(Rewound::Recorded\\(restore\\)\\)[\\s\\S]*?let census_section = rtdb_fold_persisted::sections::CensusSnapshot::base\\(stored_census\\.digest\\);\\s*let mut sections = vec!\\[\\s*rtdb_storage_encoding::schema::Framed::encode\\(&restored_section\\)\\?,\\s*rtdb_storage_encoding::schema::Framed::encode\\(&census_section\\)\\?,\\s*\\];[\\s\\S]*?if let Err\\(error\\) = self\\.database\\.finish_restore\\(writer_epoch, restore_opening\\)\\.await \\{\\s*self\\.database\\.writes\\(\\)\\.recover_unsettled\\(\\);\\s*return Err\\(error\\.with_prior_use_unknown\\(\\)\\);\\s*\\}[\\s\\S]*?if let Err\\(error\\) = self\\.database\\.flush_writer\\(\\)\\.publish_catalog\\(writer_epoch\\)\\.await \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer.rs"
+      ],
+      "require": {
+        "the restore marker lands as one reserved control with its opening": "pub\\(super\\) async fn append_restore\\(\\s*&mut self, writer_epoch: AppendAuthority, sections: rtdb_history::Entry,\\s*\\) -> Result<Option<rtdb_frame_evidence::frame_header::RestoredRecordOpening>> \\{\\s*Box::pin\\(async move \\{\\s*let sections = RecordSections::plain\\(sections\\)\\?;\\s*let mut write = self\\.reserve_control\\(writer_epoch, Record::Beacon\\)\\?;\\s*write\\.carry\\(sections\\);\\s*self\\.land\\(writer_epoch, vec!\\[write\\]\\)\\.await\\.map\\(\\|\\(_, restore_opening\\)\\| restore_opening\\)\\s*\\}\\)\\.await\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/append.rs"
+      ],
+      "require": {
+        "the writer returns the opening only after applying the verified packet": "Landing::Committed\\(verified\\) => match seat\\.admits_answer\\(&verified\\)\\.await \\{\\s*true => batch\\.acknowledge\\(verified, &seat\\),\\s*false => Err\\(AppendFailed::Unknown\\(AttemptError::MayHold\\(StorageRefusal::Transient\\)\\)\\),\\s*\\}[\\s\\S]*?let Self \\{ tenure, cut, frames, tail, restore_opening, records, \\.\\. \\} = self;\\s*let head = verified\\.cursor\\(\\)\\.through\\(\\);\\s*let batch = crate::submitted::bind_settled\\(cut, head, frames, tail, &records, \\|record\\| \\(record\\.at, record\\.digest\\)\\)\\s*\\.ok_or_else\\(misplaced\\)\\?;\\s*let packet = CommittedPacket::acknowledged\\(&verified, records\\.into_iter\\(\\)\\.map\\(\\|record\\| record\\.frame\\)\\.collect\\(\\)\\)\\s*\\.map_err\\(\\|_\\| misplaced\\(\\)\\)\\?;\\s*seat\\.witnessed\\.committed\\(packet\\.first\\(\\), packet\\.last\\(\\)\\);\\s*Ok\\(Appended \\{ accepted: Accepted \\{ tenure, batch, verified, packet \\}, restore_opening \\}\\)[\\s\\S]*?state\\.stand_on_acknowledged\\(std::slice::from_ref\\(&self\\.verified\\)\\)\\?;\\s*state\\.consumed\\(\\)\\.map\\(drop\\)\\s*\\.ok_or_else\\(\\|\\| order_error\\(\"The applied group ends at no append that its writer was acknowledged\"\\)\\)\\?;[\\s\\S]*?FrameWork::Apply => \\{\\s*let applied = Box::pin\\(state\\.apply_log\\(database\\.db_log\\.log\\(\\)\\.as_ref\\(\\), database\\.db_log\\.codec\\(\\), at, entry, charge\\)\\)\\.await;[\\s\\S]*?self\\.publish_accepted\\(writer_epoch, accepted\\)\\.await\\s*\\}[\\s\\S]*?let \\(applied, authorized, installing\\) = self\\.install_group\\(&claim, frames, &anchors, packet, &now\\)\\.await\\?;\\s*effects\\.announce\\(self\\.database\\);\\s*let confirmed = claim\\.confirm\\(self\\.database, authorized\\)\\?;[\\s\\S]*?let applied = claim\\.apply_frames\\(self\\.database, &mut state, occupant\\.as_ref\\(\\), frames, anchors\\)\\.await;\\s*let applied = Self::withdraw_on_failure\\(applied, &mut occupant\\)\\?;\\s*let owned = Self::withdraw_on_failure\\(claim\\.still_owned\\(self\\.database\\), &mut occupant\\)\\?;\\s*let installing = now\\(\\);\\s*self\\.database\\.install_committed\\(state\\);\\s*let installed = owned\\.installed\\(\\);\\s*self\\.database\\.seat\\.phase\\.reoccupy\\(occupant\\);\\s*self\\.database\\.kept_packets\\.keep\\(packet, &self\\.database\\.options\\.memory\\);[\\s\\S]*?let Appended \\{ accepted, restore_opening \\} = match authority\\.append\\(writes\\)\\.await \\{\\s*Ok\\(appended\\) => appended,\\s*Err\\(error\\) => return Err\\(self\\.begin_write_recovery\\(error\\)\\),\\s*\\};\\s*let published = self\\.publish_staged\\(writer_epoch, accepted\\)\\s*\\.await\\s*\\.map_err\\(\\|error\\| self\\.begin_write_recovery\\(AttemptError::Unresolved\\(error\\)\\)\\)\\?;\\s*Ok\\(\\(published, restore_opening\\)\\)"
       }
     },
     {

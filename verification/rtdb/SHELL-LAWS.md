@@ -439,6 +439,13 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Restore through the database writer after `c0431bbd85`
+
+`durable-writes` follows a restore through the same writer even when the database started parked.
+The writer persists the masked census, carries its digest and the marker in one reserved control, and returns the opening after the seat admits the acknowledgement and the writer applies the packet.
+Failed settlement puts the writer into recovery.
+The restore module no longer has permission to cut or store a parked root or apply log records directly.
+
 ## Root certification with committed cursors
 
 `image-chain` follows both ways the flush writer certifies a root.

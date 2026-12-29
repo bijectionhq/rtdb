@@ -107,6 +107,9 @@ class HistoryShellTests(ShellCase):
         checkpoint = "a root is prepared at a cut of a settled writer"
         placed = "a root is put by a settled writer, on a checkpoint of the records that it consumed"
         loss = "a loss successor registers its fork over the installed parent before storing its birth root"
+        restore = "a restore persists the masked census and settles the applied opening before publishing"
+        marker = "the restore marker lands as one reserved control with its opening"
+        opening = "the writer returns the opening only after applying the verified packet"
         for law, original, mutant in (
             ("one place moves the applied head, to what the state was shown",
              "self.head = Lsn(shown.head());", "self.head = Lsn(shown.head() + 1);"),
@@ -139,8 +142,20 @@ class HistoryShellTests(ShellCase):
              "through: end, version, time_micros:", "through: opened, version, time_micros:"),
             ("the parked position comes from the same head as the root and its chain",
              "cut_root(writer_epoch, end, chain,", "cut_root(writer_epoch, opened, chain,"),
-            ("a restore folds its record first and cuts a root only once the fence holds that record",
-             "show_step::closed_at(at.0, end.0, verified.closes(&fence))", "show_step::closed_at(at.0, end.0, true)"),
+            (restore, "self.database.erasure().masked(&point.head)?", "point.head"),
+            (restore, "self.database.persist_census_snapshot(writer_epoch, at_lsn, &census)",
+             "self.database.persist_census_snapshot(writer_epoch, Lsn(0), &census)"),
+            (restore, "self.settle_awake_restore(writer_epoch, opening).await?;", ""),
+            (restore, "self.database.writes().recover_unsettled();", ""),
+            (marker, "self.land(writer_epoch, vec![write])", "self.land(writer_epoch, vec![])"),
+            (marker, "map(|(_, restore_opening)| restore_opening)", "map(|_| None)"),
+            (opening, "seat.admits_answer(&verified).await", "true"),
+            (opening, "let head = verified.cursor().through();", "let head = cut.through;"),
+            (opening, "state.stand_on_acknowledged(std::slice::from_ref(&self.verified))?;", ""),
+            (opening, "self.database.install_committed(state);", ""),
+            (opening, "let published = self.publish_staged(writer_epoch, accepted)",
+             "let published = self.publish_staged(writer_epoch, other)"),
+            (opening, "Ok((published, restore_opening))", "Ok((published, None))"),
             (loss, "parent.through, root.root_publish.root,", "Lsn(0), root.root_publish.root,"),
             (loss, "self.fork_over(registered, &image, child, ForkFrom::Head)", "self.fork_over(other, &image, child, ForkFrom::Head)"),
             (loss, "basis.registered(self.database.store.as_ref(), child).await?;", ""),
