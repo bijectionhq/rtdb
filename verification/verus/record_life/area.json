@@ -1,16 +1,19 @@
 {
-  "summary": "What the records of a fork, a drop, a loss, a suspension and a member say, and how long they stand.",
+  "summary": "What the records of a fork, a drop, a loss, a suspension and a member say, and how long they stand. The database standing checks the evidence of an end and fences stale writers and competing edits.",
   "caller_sources": [
     "rust/crates/cell-registers/src/records/drop.rs",
     "rust/crates/cell-registers/src/records/loss.rs",
     "rust/crates/cell-registers/src/records/names.rs",
     "rust/crates/cell-registers/src/records/members.rs",
+    "rust/crates/cell-registers/src/records/database_standing.rs",
     "rust/crates/cell-registers/src/standing/mod.rs"
   ],
   "flags": [
     "--no-external-by-default",
     "--verify-module",
     "life_step",
+    "--verify-module",
+    "database_standing_step",
     "--verify-module",
     "laws"
   ],
@@ -21,7 +24,19 @@
     "proof::life_step::takes_work": "rust/crates/cell-registers/src/records/life_step.rs",
     "proof::life_step::loss_confirms": "rust/crates/cell-registers/src/records/life_step.rs",
     "proof::life_step::surviving_time": "rust/crates/cell-registers/src/records/life_step.rs",
-    "proof::laws::an_expired_lease_stays_expired": "verification/verus/record_life/laws.rs"
+    "proof::laws::an_expired_lease_stays_expired": "verification/verus/record_life/laws.rs",
+    "proof::database_standing_step::takes": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+    "proof::database_standing_step::proves_loss": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+    "proof::database_standing_step::is_evidenced": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+    "proof::database_standing_step::next_revision": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+    "proof::database_standing_step::is_addressed": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+    "proof::database_standing_step::may_reserve": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+    "proof::database_standing_step::has_seat": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+    "proof::database_standing_step::is_parked_at": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+    "proof::database_standing_step::may_seat": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+    "proof::database_standing_step::retention": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+    "proof::database_standing_step::finish": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+    "proof::database_standing_step::may_refuse_move": "rust/crates/cell-registers/src/records/database_standing_step.rs"
   },
   "controls": {
     "a_drop_names_no_writer": {
@@ -173,6 +188,210 @@
         {
           "file": "rust/crates/cell-registers/src/records/life_step.rs",
           "function": "surviving_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reserved_loss_admits_another_end": {
+      "defect": "Let a drop end a standing whose declared loss is pending.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "find": "    !reserved && !ends\n",
+          "replace": "    !ends\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "function": "takes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "loss_proven_at_another_cut": {
+      "defect": "End a database as lost with the proof of an earlier cut than the one its successor continues.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "find": "through == reserved && of_loss && bytes > 0\n}",
+          "replace": "through <= reserved && of_loss && bytes > 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "function": "proves_loss",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lost_without_a_proof": {
+      "defect": "Read a lost database whose record holds no proof of the loss.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "find": "        EndNeeds::Proof => proven && !ordered,\n",
+          "replace": "        EndNeeds::Proof => !ordered,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "function": "is_evidenced",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "standing_revision_wraps": {
+      "defect": "Start the revisions of a standing over, so that a stale one matches again.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "find": "{ Some(revision + 1) } else { None }",
+          "replace": "{ Some(revision + 1) } else { Some(1) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "function": "next_revision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unnumbered_standing_is_accepted": {
+      "defect": "Accept a standing without a revision.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "find": "    same_database && revision != 0\n",
+          "replace": "    same_database\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "function": "is_addressed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "second_loss_replaces_the_first": {
+      "defect": "Reserve a second loss over a pending one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "find": "    !reserved && order > 0 && !succeeds_itself\n",
+          "replace": "    order > 0 && !succeeds_itself\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "function": "may_reserve",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_replaced_writer_has_the_seat": {
+      "defect": "Says that a writer still has the seat after a later one took it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "find": "Some(seated) => seated == epoch,",
+          "replace": "Some(seated) => seated >= epoch,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "function": "has_seat",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_park_beyond_the_cut_is_at_it": {
+      "defect": "Says that a database parked past a position is parked at it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "find": "    recorded == through\n",
+          "replace": "    recorded >= through\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "function": "is_parked_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "older_writer_takes_the_seat": {
+      "defect": "Seat a writer after a later one left the seat.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "find": "    !ended && last <= next\n",
+          "replace": "    !ended\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "function": "may_seat",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skip_loss_guard": {
+      "defect": "Allows a retention write over a reserved loss.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "find": "Some(_) if reserved => Retention::Loss",
+          "replace": "Some(_) if !reserved => Retention::Loss"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "function": "retention",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adopt_without_move": {
+      "defect": "Bypasses ordinary seating when no move is recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "find": "(None, Some(writer)) => Finish::Seat(writer)",
+          "replace": "(None, Some(writer)) => Finish::Adopt(writer)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "function": "finish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retire_foreign_move": {
+      "defect": "Retires a different move from the recorded one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "find": "Some(id) => id == refused",
+          "replace": "Some(id) => id != refused"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "function": "may_refuse_move",
           "category": "postcondition not satisfied"
         }
       ]
