@@ -51,6 +51,86 @@
     "proof::wire::Malformed::reason": "rust/crates/format/src/segment_bitmap/wire.rs"
   },
   "controls": {
+    "prefix_retains_last_word": {
+      "defect": "Dropping the final chunk preserves its last occupied word.",
+      "mutate": [{"file": "rust/crates/format/src/segment_bitmap/chunks.rs", "find": "ensures canonical(chunks.drop_last()),", "replace": "ensures canonical(chunks.drop_last()),\n        bits_at(chunks.drop_last(), end_word(chunks.last()) - 1) == bits_at(chunks, end_word(chunks.last()) - 1),"}],
+      "expect": [{"file": "rust/crates/format/src/segment_bitmap/chunks.rs", "function": "a_prefix_is_canonical", "category": "postcondition not satisfied"}]
+    },
+    "mandatory_gap": {
+      "defect": "Every pair of successive chunks must leave a word unoccupied, even beside a literal.",
+      "mutate": [{"file": "rust/crates/format/src/segment_bitmap/chunks.rs", "find": "i < j ==> end_word(chunks[i]) <= first_word(chunks[j]),", "replace": "i < j ==> end_word(chunks[i]) <= first_word(chunks[j]),\n        i < j ==> end_word(chunks[i]) < first_word(chunks[j]),"}],
+      "expect": [{"file": "rust/crates/format/src/segment_bitmap/chunks.rs", "function": "chunks_ascend", "category": "postcondition not satisfied"}]
+    },
+    "gap_includes_next_start": {
+      "defect": "A clear word implies that the following word is also clear.",
+      "mutate": [{"file": "rust/crates/format/src/segment_bitmap/chunks.rs", "find": "ensures bits_at(chunks, word) == 0,", "replace": "ensures bits_at(chunks, word) == 0,\n        bits_at(chunks, word + 1) == 0,"}],
+      "expect": [{"file": "rust/crates/format/src/segment_bitmap/chunks.rs", "function": "clear_between", "category": "postcondition not satisfied"}]
+    },
+    "literal_is_full": {
+      "defect": "Every covered word contains all 64 identifiers.",
+      "mutate": [{"file": "rust/crates/format/src/segment_bitmap/chunks.rs", "find": "ensures bits_at(chunks, word) == chunk_bits(chunks[at]),", "replace": "ensures bits_at(chunks, word) == chunk_bits(chunks[at]),\n        bits_at(chunks, word) == u64::MAX,"}],
+      "expect": [{"file": "rust/crates/format/src/segment_bitmap/chunks.rs", "function": "found_in", "category": "postcondition not satisfied"}]
+    },
+    "reverse_join": {
+      "defect": "Two canonical sequences ordered at the seam can also be concatenated in reverse order.",
+      "mutate": [{"file": "rust/crates/format/src/segment_bitmap/chunks.rs", "find": "ensures canonical(left + right),", "replace": "ensures canonical(left + right), canonical(right + left),"}],
+      "expect": [{"file": "rust/crates/format/src/segment_bitmap/chunks.rs", "function": "joined_are_canonical", "category": "postcondition not satisfied"}]
+    },
+    "right_gap_erases_left": {
+      "defect": "A gap in the right sequence clears bits supplied by the left sequence.",
+      "mutate": [{"file": "rust/crates/format/src/segment_bitmap/chunks.rs", "find": "assert(left + right =~= left);", "replace": "assert(left + right =~= left);\n        assert(bits_at(left + right, word) == bits_at(right, word));"}],
+      "expect": [{"file": "rust/crates/format/src/segment_bitmap/chunks.rs", "function": "joined_bits", "category": "assertion failed"}]
+    },
+    "cut_skips_first_suffix_chunk": {
+      "defect": "Reassembly skips the chunk at an interior cut.",
+      "mutate": [{"file": "rust/crates/format/src/segment_bitmap/chunks.rs", "find": "canonical(chunks.take(at)), canonical(chunks.skip(at)),", "replace": "canonical(chunks.take(at)), canonical(chunks.skip(at)),\n        at < chunks.len() ==> chunks == chunks.take(at) + chunks.skip(at + 1),"}],
+      "expect": [{"file": "rust/crates/format/src/segment_bitmap/chunks.rs", "function": "cut_in_two", "category": "postcondition not satisfied"}]
+    },
+    "fill_requires_empty_predecessor": {
+      "defect": "The word immediately before a fill cannot be a partial literal.",
+      "mutate": [{"file": "verification/verus/segment_chunks/laws.rs", "find": "ensures bits_at(chunks, first_word(chunks.last()) - 1) != u64::MAX,", "replace": "ensures bits_at(chunks, first_word(chunks.last()) - 1) != u64::MAX,\n        bits_at(chunks, first_word(chunks.last()) - 1) == 0,"}],
+      "expect": [{"file": "verification/verus/segment_chunks/laws.rs", "function": "a_fill_is_whole", "category": "postcondition not satisfied"}]
+    },
+    "equal_sets_have_unit_fills": {
+      "defect": "Equal canonical sets can only end in single-word fills.",
+      "mutate": [{"file": "verification/verus/segment_chunks/laws.rs", "find": "assert(a == b);\n        let first = left.drop_last();", "replace": "assert(a == b);\n        assert(end_word(a) == first_word(b) + 1);\n        let first = left.drop_last();"}],
+      "expect": [{"file": "verification/verus/segment_chunks/laws.rs", "function": "equal_sets_have_equal_chunks", "category": "assertion failed"}]
+    },
+    "subtract_intersection": {
+      "defect": "Set difference retains common identifiers instead of removing them.",
+      "mutate": [{"file": "verification/verus/segment_chunks/laws.rs", "find": "let without = a.merged(b, Merge::Without);", "replace": "let without = a.merged(b, Merge::Both);"}],
+      "expect": [{"file": "verification/verus/segment_chunks/laws.rs", "function": "a_merge_decides_each_identifier", "category": "assertion failed"}]
+    },
+    "single_bit_excludes_top_position": {
+      "defect": "A one-bit word can only use positions zero through 62.",
+      "mutate": [{"file": "verification/verus/segment_chunks/laws.rs", "find": "ensures single(1u64 << p), 1u64 << p == 1u64 << q ==> p == q,", "replace": "ensures single(1u64 << p), 1u64 << p == 1u64 << q ==> p == q,\n        single(1u64 << p) ==> p < 63,"}],
+      "expect": [{"file": "verification/verus/segment_chunks/laws.rs", "function": "a_bit_names_one_word", "category": "postcondition not satisfied"}]
+    },
+    "literal_consumes_suffix": {
+      "defect": "Decoding a literal word consumes the bytes of subsequent chunks.",
+      "mutate": [{"file": "verification/verus/segment_chunks/laws.rs", "find": "input == spec_u64_to_le_bytes(spec_u64_from_le_bytes(bits)) + rest,", "replace": "input == spec_u64_to_le_bytes(spec_u64_from_le_bytes(bits)) + rest && rest.len() == 0,"}],
+      "expect": [{"file": "verification/verus/segment_chunks/laws.rs", "function": "eight_bytes_split", "category": "postcondition not satisfied"}]
+    },
+    "chunk_must_be_contiguous": {
+      "defect": "A uniquely encoded chunk must start at the previous end.",
+      "mutate": [{"file": "verification/verus/segment_chunks/laws.rs", "find": "assert(gap_a == gap_b);", "replace": "assert(gap_a == gap_b);\n    assert(gap_a == 0);"}],
+      "expect": [{"file": "verification/verus/segment_chunks/laws.rs", "function": "a_chunk_has_one_form", "category": "assertion failed"}]
+    },
+    "read_resets_prefix": {
+      "defect": "A zero-count read clears all previously decoded chunks.",
+      "mutate": [{"file": "verification/verus/segment_chunks/laws.rs", "find": "assert(held.take(held.len() as int) =~= held);", "replace": "assert(held.take(held.len() as int) =~= held);\n        assert(chunks_in(input, count, held)->Some_0.0.len() == 0);"}],
+      "expect": [{"file": "verification/verus/segment_chunks/laws.rs", "function": "a_read_adds_its_count", "category": "assertion failed"}]
+    },
+    "chunk_count_is_byte_count": {
+      "defect": "Every encoded chunk occupies exactly two bytes.",
+      "mutate": [{"file": "verification/verus/segment_chunks/laws.rs", "find": "ensures a == b, canonical(chunks_in(a, count, held)->Some_0.0),", "replace": "ensures a == b, canonical(chunks_in(a, count, held)->Some_0.0),\n        a.len() == 2 * count + chunks_in(a, count, held)->Some_0.1.len(),"}],
+      "expect": [{"file": "verification/verus/segment_chunks/laws.rs", "function": "chunks_have_one_form", "category": "postcondition not satisfied"}]
+    },
+    "set_encoding_ignores_remainder": {
+      "defect": "Equal decoded sets imply identical input buffers even when their trailing bytes differ.",
+      "mutate": [{"file": "verification/verus/segment_chunks/laws.rs", "find": "set_in(a) is Some, set_in(b) is Some, set_in(a)->Some_0.1 == set_in(b)->Some_0.1,", "replace": "set_in(a) is Some, set_in(b) is Some,"}],
+      "expect": [{"file": "verification/verus/segment_chunks/laws.rs", "function": "a_set_has_one_encoding", "category": "precondition not satisfied"}]
+    },
     "format_chunks_default": {
       "defect": "Include identifier zero in the default bitmap.",
       "mutate": [{"file": "rust/crates/format/src/segment_bitmap/chunks.rs", "find": "fn default() -> Self { Self::with_capacity(0) }", "replace": "fn default() -> Self { let mut out = Self::with_capacity(1); out.held.push(Chunk::Word { word: 0, bits: 1 }); out }"}],
