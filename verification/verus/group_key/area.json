@@ -1,5 +1,5 @@
 {
-  "summary": "The key of a group in the native typed profile. A key keeps its values and the bytes of the one form of each, and every map of groups is ordered by those bytes, whose order is lawful whatever the values are. Two keys of one query have the same bytes exactly where they are one group: null with null, a number at every scale, every NaN, the two zeros apart, and other values where nothing tells them apart. A distinct count takes two values for one by the same bytes. Premise, stated and left open: each map in a value was built by the order of its names. NOT proved: that the values which a key keeps are the given ones with one NaN (`Value::canonical`).",
+  "summary": "The key of a group in the native typed profile. Each held column satisfies the presentation function's contract for that input column. The bytes depend only on the inputs, even when two keys use different presentation functions. Every map of groups is ordered by those bytes, whose order is lawful whatever the values are. Two keys of one query have the same bytes exactly where they are one group: null with null, a number at every scale, every NaN, the two zeros apart, and other values where nothing tells them apart. A distinct count takes two values for one by the same bytes. Premise, stated and left open: each map in a value was built by the order of its names. The production presentation function `Value::canonical` and its NaN normalization remain outside this proof.",
   "caller_sources": [
     "rust/crates/read/src/query.rs",
     "rust/crates/read/src/query/tuple_expr.rs",
@@ -21,7 +21,7 @@
   "required_functions": {
     "proof::group_key::distinct_bytes": "rust/crates/read/src/query/tuple_expr/group_key.rs",
     "proof::group_key::key_bytes": "rust/crates/read/src/query/tuple_expr/group_key.rs",
-    "proof::group_key::group_key": "rust/crates/read/src/query/tuple_expr/group_key.rs",
+    "proof::group_key::group_key_with": "rust/crates/read/src/query/tuple_expr/group_key.rs",
     "proof::group_key::whole_key": "rust/crates/read/src/query/tuple_expr/group_key.rs",
     "proof::laws::one_form": "verification/verus/group_key/laws.rs",
     "proof::laws::one_group_is_said_once": "verification/verus/group_key/laws.rs",
@@ -75,8 +75,25 @@
       "expect": [
         {
           "file": "rust/crates/read/src/query/tuple_expr/group_key.rs",
-          "function": "group_key",
+          "function": "group_key_with",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_column_loses_its_value": {
+      "defect": "The key has the right bytes and column count but stores null in place of each presented value.",
+      "mutate": [
+        {
+          "file": "rust/crates/read/src/query/tuple_expr/group_key.rs",
+          "find": "held.push(shown);",
+          "replace": "held.push(Value::Null);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read/src/query/tuple_expr/group_key.rs",
+          "function": "group_key_with",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     },

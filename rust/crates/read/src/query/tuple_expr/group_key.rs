@@ -133,21 +133,37 @@ fn key_bytes(values: &[Value]) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
-/// The key of a group with these values. It keeps them with one NaN, and each number as it is written. Only a key that no
-/// memory holds has no answer.
+/// The key keeps one NaN and each number as it is written.
+#[cfg(not(typed_area))]
+pub fn group_key(values: Vec<Value>) -> Option<GroupKey> { group_key_with(values, Value::canonical) }
+
+/// The input determines the bytes independently of how the answer presents each column.
 #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
-    requires all_sound(values@),
-    ensures out matches Some(key) ==> names(key.name(), values@) && key.thing().len() == values.len(),
+    requires
+        all_sound(values@),
+        forall|v: Value| #[trigger] present.requires((v,)),
+    ensures out matches Some(key) ==> (
+        names(key.name(), values@) && key.thing().len() == values.len()
+        && (forall|i: int| 0 <= i < values.len() ==> #[trigger] present.ensures((values@[i],), key.thing()@[i]))
+    ),
 ))]
-pub fn group_key(values: Vec<Value>) -> Option<GroupKey> {
+pub(crate) fn group_key_with<F: Fn(Value) -> Value>(values: Vec<Value>, present: F) -> Option<GroupKey> {
     let bytes = key_bytes(values.as_slice())?;
     let mut held: Vec<Value> = Vec::with_capacity(values.len());
     #[cfg(all(verus_keep_ghost, typed_area))]
     proof_decl! { let ghost all = values@; }
     #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(iter =>
-        invariant iter.seq() == all, held.len() == iter.index@,
+        invariant
+            iter.seq() == all, held.len() == iter.index@,
+            forall|v: Value| #[trigger] present.requires((v,)),
+            forall|i: int| 0 <= i < held.len() ==> #[trigger] present.ensures((all[i],), held@[i]),
     ))]
-    for value in values { held.push(value.canonical()); }
+    for value in values {
+        let shown = present(value);
+        #[cfg(all(verus_keep_ghost, typed_area))]
+        proof! { assert(present.ensures((value,), shown)); }
+        held.push(shown);
+    }
     Some(Shown::new(held, bytes))
 }
 
@@ -184,6 +200,15 @@ mod tests {
     use super::*;
     use rtdb_schema::model::F64;
     use crate::query::tuple_expr::compare_values;
+
+    #[test]
+    fn a_key_keeps_canonical_nan_and_signed_zero_in_column_order() {
+        let nan = Value::Float64(F64(f64::from_bits(0xfff0_0000_0000_0001)));
+        let key = group_key(vec![nan, Value::Float64(F64(-0.0))]).unwrap();
+        let [Value::Float64(first), Value::Float64(second)] = key.held().as_slice() else { panic!() };
+        assert_eq!(first.bits(), 0x7ff8_0000_0000_0000);
+        assert_eq!(second.bits(), (-0.0f64).to_bits());
+    }
 
     #[test]
     fn a_key_is_found_by_every_form_of_its_numbers_and_by_no_other_value() {

@@ -61,14 +61,19 @@ pub(crate) proof fn one_group_is_said_once(p: Said, q: Said, x: Value, y: Value)
 }
 
 /// GROUP-KEY-2. Two keys of one query are the same bytes exactly where each column stands in one group.
-pub(crate) fn equal_keys_are_one_group(one: Vec<Value>, other: Vec<Value>) -> (out: Option<(GroupKey, GroupKey)>)
-    requires all_sound(one@), all_sound(other@), one.len() == other.len(),
+pub(crate) fn equal_keys_are_one_group<F: Fn(Value) -> Value, G: Fn(Value) -> Value>(
+    one: Vec<Value>, other: Vec<Value>, show_left: F, show_right: G,
+) -> (out: Option<(GroupKey, GroupKey)>)
+    requires
+        all_sound(one@), all_sound(other@), one.len() == other.len(),
+        forall|v: Value| #[trigger] show_left.requires((v,)),
+        forall|v: Value| #[trigger] show_right.requires((v,)),
     ensures out matches Some((left, right)) ==>
         ((left.name() == right.name()) <==> forall|i: int| 0 <= i < one.len() ==> same_group(#[trigger] one@[i], other@[i])),
 {
     let ghost (xs, ys) = (one@, other@);
-    let left = group_key(one)?;
-    let right = group_key(other)?;
+    let left = group_key_with(one, show_left)?;
+    let right = group_key_with(other, show_right)?;
     proof {
         let p = choose|p: Seq<Said>| #[trigger] all_said_of(p, xs) && left.name() == list_code(p, p.len());
         let q = choose|q: Seq<Said>| #[trigger] all_said_of(q, ys) && right.name() == list_code(q, q.len());

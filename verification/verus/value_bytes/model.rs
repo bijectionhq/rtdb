@@ -79,10 +79,4 @@ pub enum Value {
     Geometry(Vec<u8>),
 }
 
-impl Value {
-    /// The value with one NaN, as an answer shows it. No contract speaks of it, and this body never answers.
-    #[verifier::exec_allows_no_decreases_clause]
-    pub(crate) fn canonical(self) -> Self { loop {} }
-}
-
 }
