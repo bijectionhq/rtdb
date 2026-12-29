@@ -1779,8 +1779,12 @@ impl Committed {
     /// Load the catalog leaves the entry at `lsn` folds before stepping them.
     /// A root publication prepares its own checkpoint after checking the cut and predecessor.
     async fn make_resident(&mut self, lsn: Lsn, entry: &Entry<Record>) -> Result<()> {
-        self.prepared_census = None;
-        self.prepared_census = self.prepare_census(lsn, entry).await?;
+        let already_prepared = self.prepared_census.as_ref()
+            .is_some_and(|prepared| prepared.predecessor == self.head && prepared.sections == entry.sections);
+        if !already_prepared {
+            self.prepared_census = None;
+            self.prepared_census = self.prepare_census(lsn, entry).await?;
+        }
         // A covered event needs no preparation. Loading its leaves would replace the opened catalog.
         if let Some(event) = rtdb_fold_persisted::catalog::roots::catalog_event(&entry.sections)?
             && !self.rooted_catalog(lsn)
@@ -1820,7 +1824,7 @@ impl Committed {
         let snapshot = sections.decode_section::<CensusSnapshot>()?;
         let head = self.transactions.head();
         let kind = census_kind_for(head, entry, restore.is_some(), mask.is_some(), snapshot.is_some());
-        let Some(census) = self.load_prepared_census(head, version, sections, kind, restore, mask, snapshot.as_ref()).await? else {
+        let Some(census) = self.load_prepared_census(head, lsn, version, entry, kind, restore, mask, snapshot.as_ref()).await? else {
             return Ok(None);
         };
         Ok(Some(PreparedCensus { predecessor: self.head, version, sections: sections.clone(), fold: census }))
@@ -1828,18 +1832,19 @@ impl Committed {
 
     #[allow(clippy::too_many_arguments)]
     async fn load_prepared_census(
-        &self, head: &HeadState, version: Version, sections: &rtdb_history::Entry,
+        &self, head: &HeadState, lsn: Lsn, version: Version, entry: &Entry<Record>,
         kind: replay_step::CensusTransitionKind,
         restore: Option<rtdb_history::lineage::Restored>,
         mask: Option<rtdb_fold_persisted::history::lineage_mask::LineageMask>,
         snapshot: Option<&rtdb_fold_persisted::sections::CensusSnapshot>,
     ) -> Result<Option<CensusTransition>> {
+        let sections = &entry.sections;
         match kind {
             replay_step::CensusTransitionKind::None => Ok(None),
             replay_step::CensusTransitionKind::Birth =>
                 Ok(Some(CensusTransition::Census(head.load_birth_census(snapshot.ok_or_else(missing_census_snapshot)?).await?))),
             replay_step::CensusTransitionKind::Restore =>
-                Ok(Some(self.prepare_restore_census(head, version, restore.ok_or_else(missing_census_snapshot)?, snapshot).await?)),
+                Ok(Some(self.prepare_restore_census(head, lsn, version, entry, restore.ok_or_else(missing_census_snapshot)?, snapshot).await?)),
             replay_step::CensusTransitionKind::LineageMask =>
                 Ok(Some(self.prepare_lineage_mask_census(head, version, sections, mask.ok_or_else(missing_census_snapshot)?, snapshot).await?)),
             replay_step::CensusTransitionKind::Invalid => Err(invalid("A census snapshot must accompany one control transition")),
@@ -1847,7 +1852,7 @@ impl Committed {
     }
 
     async fn prepare_restore_census(
-        &self, head: &HeadState, version: Version, restore: rtdb_history::lineage::Restored,
+        &self, head: &HeadState, lsn: Lsn, version: Version, entry: &Entry<Record>, restore: rtdb_history::lineage::Restored,
         snapshot: Option<&rtdb_fold_persisted::sections::CensusSnapshot>,
     ) -> Result<CensusTransition> {
         let rtdb_history::lineage::Restored { cap, marker_commit_micros, position, at, root, scope_change, previous_marker } = restore;
@@ -1860,6 +1865,9 @@ impl Committed {
                 return Err(Anomaly::from_code(rtdb_fold_persisted::errors::MOMENT_REGRESSED, "The restore marker lies below the predecessor's census moment"));
             }
             replay_step::RestoreMarkerOrder::Valid => {}
+        }
+        if let Some(scope) = &scope_change {
+            self.check_restore_scope(scope, entry, position, at, cap, lsn)?;
         }
         let restore = Restore {
             position: position.0, cap: Timestamp(cap), marker_commit: Some(Timestamp(marker_commit_micros)), at: version.0, through: at.0, root,
