@@ -10,6 +10,7 @@
     "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs",
     "rust/crates/adapter-feeds/src/feeds/feed.rs",
     "rust/crates/adapter-feeds/src/retained_batches.rs",
+    "rust/crates/adapter-feeds/src/stored_event.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/seek.rs",
     "rust/crates/fold-persisted/src/history/address_history.rs",
     "rust/crates/fold-persisted/src/history/named_line.rs",

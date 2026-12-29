@@ -340,6 +340,8 @@ fn a_binary_identity_survives_an_invalid_put_and_a_delete() {
 
 #[test]
 fn a_retained_window_uses_the_written_version_even_when_commit_times_tie() {
+    use crate::line_point::recorded_version;
+
     assert_eq!(retained_upper(7, 7, 9), None);
     assert_eq!(retained_upper(7, 9, 7), None);
     assert_eq!(retained_upper(7, 8, 9), Some(8));

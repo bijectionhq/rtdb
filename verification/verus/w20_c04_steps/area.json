@@ -4,7 +4,8 @@
     "rust/crates/sql/src/expression/sum_step.rs",
     "rust/crates/sql/src/expression.rs",
     "rust/crates/blob/src/read_lease.rs",
-    "rust/crates/adapter-feeds/src/retained_batches.rs"
+    "rust/crates/adapter-feeds/src/retained_batches.rs",
+    "rust/crates/adapter-feeds/src/stored_event.rs"
   ],
   "flags": [
     "--edition",
