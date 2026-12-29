@@ -81,6 +81,7 @@ proof fn numbers_end(a: Seq<u32>, b: Seq<u32>, upto: nat, x: Seq<u8>, y: Seq<u8>
     ensures x == y, forall|i: int| 0 <= i < upto ==> #[trigger] a[i] == b[i],
     decreases upto,
 {
+    reveal(numbers_code);
     if upto == 0 {
         assert(Seq::<u8>::empty() + x =~= x);
         assert(Seq::<u8>::empty() + y =~= y);
@@ -167,6 +168,7 @@ pub(crate) proof fn values_end(a: Seq<Said>, b: Seq<Said>, upto: nat, x: Seq<u8>
     ensures x == y, forall|i: int| 0 <= i < upto ==> #[trigger] a[i] == b[i],
     decreases a, upto,
 {
+    reveal(list_code);
     if upto == 0 {
         assert(Seq::<u8>::empty() + x =~= x);
         assert(Seq::<u8>::empty() + y =~= y);
@@ -190,6 +192,7 @@ proof fn fields_end(a: Seq<(Seq<u8>, Said)>, b: Seq<(Seq<u8>, Said)>, upto: nat,
     ensures x == y, forall|i: int| 0 <= i < upto ==> #[trigger] a[i] == b[i],
     decreases a, upto,
 {
+    reveal(fields_code);
     if upto == 0 {
         assert(Seq::<u8>::empty() + x =~= x);
         assert(Seq::<u8>::empty() + y =~= y);

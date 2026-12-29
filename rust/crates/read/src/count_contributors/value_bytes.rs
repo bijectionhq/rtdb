@@ -112,6 +112,7 @@ pub open spec fn code(said: Said) -> Seq<u8>
 }
 
 /// The bytes of the first `upto` numbers.
+#[verifier::opaque]
 pub open spec fn numbers_code(numbers: Seq<u32>, upto: nat) -> Seq<u8>
     decreases upto,
 {
@@ -119,6 +120,7 @@ pub open spec fn numbers_code(numbers: Seq<u32>, upto: nat) -> Seq<u8>
 }
 
 /// The bytes of the first `upto` values of a list.
+#[verifier::opaque]
 pub open spec fn list_code(parts: Seq<Said>, upto: nat) -> Seq<u8>
     decreases parts, upto,
 {
@@ -127,6 +129,7 @@ pub open spec fn list_code(parts: Seq<Said>, upto: nat) -> Seq<u8>
 }
 
 /// The bytes of the first `upto` named values.
+#[verifier::opaque]
 pub open spec fn fields_code(parts: Seq<(Seq<u8>, Said)>, upto: nat) -> Seq<u8>
     decreases parts, upto,
 {
@@ -355,6 +358,7 @@ pub(crate) proof fn list_code_kept(one: Seq<Said>, other: Seq<Said>, upto: nat)
     ensures list_code(one, upto) == list_code(other, upto),
     decreases upto,
 {
+    reveal(list_code);
     if upto > 0 {
         list_code_kept(one, other, (upto - 1) as nat);
         assert(one[upto - 1] == other[upto - 1]);
@@ -366,6 +370,7 @@ proof fn fields_code_kept(one: Seq<(Seq<u8>, Said)>, other: Seq<(Seq<u8>, Said)>
     ensures fields_code(one, upto) == fields_code(other, upto),
     decreases upto,
 {
+    reveal(fields_code);
     if upto > 0 {
         fields_code_kept(one, other, (upto - 1) as nat);
         assert(one[upto - 1] == other[upto - 1]);
@@ -565,6 +570,7 @@ proof fn numbers_take(numbers: Seq<u32>, upto: nat)
     ensures numbers_code(numbers, upto).len() == 4 * upto,
     decreases upto,
 {
+    reveal(numbers_code);
     if upto > 0 { numbers_take(numbers, (upto - 1) as nat); }
 }
 
@@ -598,6 +604,7 @@ proof fn list_code_grows(parts: Seq<Said>, from: nat, to: nat)
     ensures list_code(parts, from).len() <= list_code(parts, to).len(),
     decreases to,
 {
+    reveal(list_code);
     if from < to { list_code_grows(parts, from, (to - 1) as nat); }
 }
 
@@ -606,6 +613,7 @@ proof fn fields_code_grows(parts: Seq<(Seq<u8>, Said)>, from: nat, to: nat)
     ensures fields_code(parts, from).len() <= fields_code(parts, to).len(),
     decreases to,
 {
+    reveal(fields_code);
     if from < to { fields_code_grows(parts, from, (to - 1) as nat); }
 }
 
@@ -638,7 +646,7 @@ proof fn room_for_the_next(used: nat, value: Value, items: Vec<Value>, parts: Se
     list_code_grows(all, at + 1, all.len());
     let next = all[at as int];
     assert(means(next, items[at as int], one_nan) && formed(next) && within(next, nesting));
-    assert(list_code(all, at + 1) == list_code(all, at) + code(next));
+    assert(list_code(all, at + 1) == list_code(all, at) + code(next)) by { reveal(list_code); }
 }
 
 /// Where a struct has room, so have its named values behind its tag.
@@ -717,7 +725,9 @@ proof fn room_for_the_next_name(
     fields_code_grows(whole, at + 1, whole.len());
     let next = whole[at as int];
     assert(read_at(next, all[at as int], one_nan) && formed(next.1) && within(next.1, nesting));
-    assert(fields_code(whole, at + 1) == fields_code(whole, at) + (block(next.0) + code(next.1)));
+    assert(fields_code(whole, at + 1) == fields_code(whole, at) + (block(next.0) + code(next.1))) by {
+        reveal(fields_code);
+    }
 }
 }
 
@@ -832,7 +842,10 @@ fn put_vector(frame: &mut Frame, items: &[F32], one_nan: bool) -> Option<()> {
         let ghost count = counted(items@.len());
     }
     #[cfg(all(verus_keep_ghost, typed_area))]
-    proof! { assert(count + numbers_code(numbers, 0) =~= count); }
+    proof! {
+        assert(numbers_code(numbers, 0) == Seq::<u8>::empty()) by { reveal(numbers_code); }
+        assert(count + numbers_code(numbers, 0) =~= count);
+    }
     let mut at: usize = 0;
     #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(
         invariant
@@ -856,6 +869,7 @@ fn put_vector(frame: &mut Frame, items: &[F32], one_nan: bool) -> Option<()> {
         proof! {
             let (written, next) = (numbers_code(numbers, at as nat), big_endian::bytes32(numbers[at as int]));
             adds_both(tagged, between, *frame, count + written, next);
+            assert(numbers_code(numbers, (at + 1) as nat) == written + next) by { reveal(numbers_code); }
             assert((count + written) + next =~= count + numbers_code(numbers, (at + 1) as nat));
         }
         at += 1;
@@ -1003,7 +1017,7 @@ pub(super) fn put_value(frame: &mut Frame, value: &Value, nesting: usize, one_na
             }
             #[cfg(all(verus_keep_ghost, typed_area))]
             proof! {
-                assert(count + list_code(parts, 0) =~= count);
+                assert(count + list_code(parts, 0) =~= count) by { reveal(list_code); }
                 assert(decreases_to!(*value => *items));
             }
             let mut at: usize = 0;
@@ -1046,7 +1060,9 @@ pub(super) fn put_value(frame: &mut Frame, value: &Value, nesting: usize, one_na
                     list_code_kept(parts, longer, at as nat);
                     let written = list_code(parts, at as nat);
                     adds_both(tagged, between, *frame, count + written, code(said));
-                    assert((count + written) + code(said) =~= count + list_code(longer, (at + 1) as nat));
+                    assert((count + written) + code(said) =~= count + list_code(longer, (at + 1) as nat)) by {
+                        reveal(list_code);
+                    }
                     assert forall|i: int| 0 <= i < longer.len() implies
                         means(#[trigger] longer[i], items[i], one_nan) && formed(longer[i]) && within(longer[i], inner as nat) by {
                         if i < at { assert(longer[i] == parts[i]); }
@@ -1110,7 +1126,7 @@ fn put_fields(frame: &mut Frame, fields: &BTreeMap<String, Value>, nesting: usiz
     proof! {
         names_walk(all, *fields);
         assert(before.used() + 8 <= u64::MAX);
-        assert(count + fields_code(parts, 0) =~= count);
+        assert(count + fields_code(parts, 0) =~= count) by { reveal(fields_code); }
     }
     #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(iter =>
         invariant
@@ -1160,7 +1176,7 @@ fn put_fields(frame: &mut Frame, fields: &BTreeMap<String, Value>, nesting: usiz
             fields_code_kept(parts, longer, parts.len());
             adds_both(started, named, *frame, block(text@), code(said));
             adds_both(before, started, *frame, count + written, next);
-            assert((count + written) + next =~= count + fields_code(longer, longer.len()));
+            assert((count + written) + next =~= count + fields_code(longer, longer.len())) by { reveal(fields_code); }
             assert forall|i: int| 0 <= i < longer.len() implies {
                 &&& read_at(#[trigger] longer[i], all[i], one_nan)
                 &&& longer[i].0.len() <= u64::MAX

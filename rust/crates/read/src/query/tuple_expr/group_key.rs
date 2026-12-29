@@ -101,7 +101,7 @@ fn key_bytes(values: &[Value]) -> Option<Vec<u8>> {
     #[cfg(all(verus_keep_ghost, typed_area))]
     proof_decl! { let ghost mut parts: Seq<Said> = Seq::empty(); }
     #[cfg(all(verus_keep_ghost, typed_area))]
-    proof! { assert(bytes@ =~= list_code(parts, 0)); }
+    proof! { assert(bytes@ =~= list_code(parts, 0)) by { reveal(list_code); } }
     let mut at: usize = 0;
     #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(
         invariant
@@ -123,7 +123,7 @@ fn key_bytes(values: &[Value]) -> Option<Vec<u8>> {
             let said = choose|said: Said| #[trigger] said_of(said, values@[at as int]) && piece@ == code(said);
             let longer = parts.push(said);
             list_code_kept(parts, longer, at as nat);
-            assert(bytes@ =~= list_code(longer, (at + 1) as nat));
+            assert(bytes@ =~= list_code(longer, (at + 1) as nat)) by { reveal(list_code); }
             assert forall|i: int| 0 <= i < longer.len() implies said_of(#[trigger] longer[i], values@[i]) by {
                 if i < at { assert(longer[i] == parts[i]); }
             }
@@ -181,7 +181,7 @@ pub fn whole_key() -> GroupKey {
     #[cfg(all(verus_keep_ghost, typed_area))]
     proof! {
         assert(all_said_of(Seq::<Said>::empty(), Seq::empty()));
-        assert(bytes@ =~= list_code(Seq::<Said>::empty(), 0));
+        assert(bytes@ =~= list_code(Seq::<Said>::empty(), 0)) by { reveal(list_code); }
     }
     Shown::new(Vec::new(), bytes)
 }
