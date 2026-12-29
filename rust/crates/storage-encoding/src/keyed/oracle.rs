@@ -8865,3 +8865,121 @@ pub(super) fn eligible_tail(page: SlotHits, last: SlotHit, count: usize, after: 
         },
     }
 }
+
+// Loading a sparse fixture leaves previously populated keys alone at missing slots.
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    ensures forall|k: u32| #[trigger] final(map).held(k)
+        == (if k == key && value is Some { value } else { old(map).held(k) }),
+))]
+pub(super) fn seed_row<M: Edited<u32, u32>>(map: &mut M, key: u32, value: Option<u32>) {
+    if let Some(v) = value { map.set(key, v); }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    ensures forall|k: u32| #[trigger] final(set).has(k)
+        == (old(set).has(k) || (k == key && value is Some)),
+))]
+pub(super) fn seed_member<S: Members<u32>>(set: &mut S, key: u32, value: Option<u32>) {
+    if value.is_some() { set.enter(key); }
+}
+
+// The model permutes lookup keys. The adapters instead displace and reinstall entries.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if key == left { right } else if key == right { left } else { key }),
+))]
+pub(super) fn swap_key(key: u32, left: u32, right: u32) -> u32 {
+    if key == right { left } else if key == left { right } else { key }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (old(map).held(left), old(map).held(right)),
+        forall|k: u32| #[trigger] final(map).held(k) ==
+            (if k == left { out.1 } else if k == right { out.0 } else { old(map).held(k) }),
+))]
+pub(super) fn swap_rows<M: Rows<u32, u32>>(map: &mut M, left: u32, right: u32) -> (Option<u32>, Option<u32>) {
+    let a = map.take(&left);
+    let b = if left == right { a } else { map.take(&right) };
+    seed_row(map, left, b);
+    seed_row(map, right, a);
+    (a, b)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (old(set).has(left), old(set).has(right)),
+        forall|k: u32| #[trigger] final(set).has(k) ==
+            (if k == left { out.1 } else if k == right { out.0 } else { old(set).has(k) }),
+))]
+pub(super) fn swap_members<S: Members<u32>>(set: &mut S, left: u32, right: u32) -> (bool, bool) {
+    let (a, b) = leave_pair(set, &left, &right);
+    if a { set.enter(right); }
+    if b { set.enter(left); }
+    (a, if left == right { a } else { b })
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (prior == expected && local == (indexed(expected.0), indexed(expected.1)) && shared == local),
+))]
+pub(super) fn swap_displaced(
+    expected: (Option<u32>, Option<u32>), prior: (Option<u32>, Option<u32>), local: (bool, bool), shared: (bool, bool),
+) -> bool {
+    prior == expected && local == shared && local == (odd_payload(prior.0).is_some(), odd_payload(prior.1).is_some())
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (same_map == (prior.0 == prior.1) && same_local == (indexed(prior.0) == indexed(prior.1))
+        && same_shared == same_local),
+))]
+pub(super) fn swap_snapshot(
+    prior: (Option<u32>, Option<u32>), same_map: bool, same_local: bool, same_shared: bool,
+) -> bool {
+    same_map == (prior.0 == prior.1) && same_local == same_shared
+        && same_shared == (odd_payload(prior.0).is_some() == odd_payload(prior.1).is_some())
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (before == after && after.1 == shared && after.1 <= after.0),
+))]
+pub(super) fn swap_sizes(before: (usize, usize), after: (usize, usize), shared: usize) -> bool {
+    before == after && shared == before.1 && shared <= after.0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (map.held(key) == saved.held(if key == left { right } else if key == right { left } else { key })),
+))]
+pub(super) fn swap_lookup<M: Tables<u32, u32>, N: Tables<u32, u32>>(
+    map: &M, saved: &N, key: u32, left: u32, right: u32,
+) -> bool {
+    read_value(map, key) == read_value(saved, swap_key(key, left, right))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match hit {
+        Some((k, v)) => k == key && value == Some(v) && v % 2 == 1 && member == Some(key),
+        None => !indexed(value) && (member is Some ==> member->Some_0 > key),
+    }),
+))]
+pub(super) fn swap_ceiling(key: u32, value: Option<u32>, hit: SlotHit, member: Option<u32>) -> bool {
+    hit == replacement(key, odd_payload(value)) && match member {
+        Some(k) => if hit.is_some() { k == key } else { k > key },
+        None => hit.is_none(),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match row {
+        Some((k, v)) => local == Some(k) && shared == local && v % 2 == 1,
+        None => local is None && shared is None,
+    }),
+))]
+pub(super) fn swap_rank(row: SlotHit, local: Option<u32>, shared: Option<u32>) -> bool {
+    transfer_rank(row, local, shared) && match row { Some((_, v)) => index_member(v), None => true }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (undo == (prior.1, prior.0) && restored == (true, true, true)),
+))]
+pub(super) fn swap_restored(
+    prior: (Option<u32>, Option<u32>), undo: (Option<u32>, Option<u32>), restored: (bool, bool, bool),
+) -> bool {
+    undo.0 == prior.1 && undo.1 == prior.0 && restored.0 && restored.1 && restored.2
+}

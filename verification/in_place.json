@@ -154759,6 +154759,18 @@
         "rtdb_storage_encoding::keyed::oracle::second_instant_rank": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::eligible_head": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::eligible_tail": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::seed_row": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::seed_member": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::swap_key": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::swap_rows": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::swap_members": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::swap_displaced": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::swap_snapshot": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::swap_sizes": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::swap_lookup": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::swap_ceiling": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::swap_rank": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::swap_restored": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::restore_value": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::temporary_write": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::temporary_take": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -162677,6 +162689,90 @@
           "find": "pub(super) fn eligible_tail(page: SlotHits, last: SlotHit, count: usize, after: Option<u32>) -> bool {\n    match last {\n        None => count == 0 && page == (None, None, None),\n        Some((k, _)) => in_range(k, after, None) && match count {\n            1 => page.0 == last,\n            2 => page.1 == last,\n            3 => page.2 == last,\n            _ => false,\n        },\n    }\n}",
           "replace": "pub(super) fn eligible_tail(page: SlotHits, last: SlotHit, count: usize, after: Option<u32>) -> bool {\n    match last {\n        None => count == 0 && page == (None, None, None),\n        Some((k, _)) => in_range(k, after, None) && match count {\n            1 => page.0 == last,\n            2 => page.0 == last,\n            3 => page.2 == last,\n            _ => false,\n        },\n    }\n}",
           "defect": "Uses the first row as the tail of a two-row page."
+        },
+        "keyed_oracle_seed_row": {
+          "function": "rtdb_storage_encoding::keyed::oracle::seed_row",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn seed_row<M: Edited<u32, u32>>(map: &mut M, key: u32, value: Option<u32>) {\n    if let Some(v) = value { map.set(key, v); }\n}",
+          "replace": "pub(super) fn seed_row<M: Edited<u32, u32>>(map: &mut M, key: u32, value: Option<u32>) {\n    if let Some(v) = value { map.set(v, key); }\n}",
+          "defect": "Transposes the key and payload during sparse loading."
+        },
+        "keyed_oracle_seed_member": {
+          "function": "rtdb_storage_encoding::keyed::oracle::seed_member",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn seed_member<S: Members<u32>>(set: &mut S, key: u32, value: Option<u32>) {\n    if value.is_some() { set.enter(key); }\n}",
+          "replace": "pub(super) fn seed_member<S: Members<u32>>(set: &mut S, key: u32, value: Option<u32>) {\n    if value.is_none() { set.enter(key); }\n}",
+          "defect": "Adds absent slots instead of populated ones."
+        },
+        "keyed_oracle_swap_key": {
+          "function": "rtdb_storage_encoding::keyed::oracle::swap_key",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn swap_key(key: u32, left: u32, right: u32) -> u32 {\n    if key == right { left } else if key == left { right } else { key }\n}",
+          "replace": "pub(super) fn swap_key(key: u32, left: u32, right: u32) -> u32 {\n    if key == right { right } else if key == left { right } else { key }\n}",
+          "defect": "Leaves the right lookup at its old key."
+        },
+        "keyed_oracle_swap_rows": {
+          "function": "rtdb_storage_encoding::keyed::oracle::swap_rows",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn swap_rows<M: Rows<u32, u32>>(map: &mut M, left: u32, right: u32) -> (Option<u32>, Option<u32>) {\n    let a = map.take(&left);\n    let b = if left == right { a } else { map.take(&right) };\n    seed_row(map, left, b);\n    seed_row(map, right, a);\n    (a, b)\n}",
+          "replace": "pub(super) fn swap_rows<M: Rows<u32, u32>>(map: &mut M, left: u32, right: u32) -> (Option<u32>, Option<u32>) {\n    let a = map.take(&left);\n    let b = if left == right { a } else { map.take(&right) };\n    seed_row(map, left, a);\n    seed_row(map, right, a);\n    (a, b)\n}",
+          "defect": "Restores the original left payload instead of moving the right one."
+        },
+        "keyed_oracle_swap_members": {
+          "function": "rtdb_storage_encoding::keyed::oracle::swap_members",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn swap_members<S: Members<u32>>(set: &mut S, left: u32, right: u32) -> (bool, bool) {\n    let (a, b) = leave_pair(set, &left, &right);\n    if a { set.enter(right); }\n    if b { set.enter(left); }\n    (a, if left == right { a } else { b })\n}",
+          "replace": "pub(super) fn swap_members<S: Members<u32>>(set: &mut S, left: u32, right: u32) -> (bool, bool) {\n    let (a, b) = leave_pair(set, &left, &right);\n    if a { set.enter(left); }\n    if b { set.enter(left); }\n    (a, if left == right { a } else { b })\n}",
+          "defect": "Reinstalls the left member on the wrong side."
+        },
+        "keyed_oracle_swap_displaced": {
+          "function": "rtdb_storage_encoding::keyed::oracle::swap_displaced",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn swap_displaced(\n    expected: (Option<u32>, Option<u32>), prior: (Option<u32>, Option<u32>), local: (bool, bool), shared: (bool, bool),\n) -> bool {\n    prior == expected && local == shared && local == (odd_payload(prior.0).is_some(), odd_payload(prior.1).is_some())\n}",
+          "replace": "pub(super) fn swap_displaced(\n    expected: (Option<u32>, Option<u32>), prior: (Option<u32>, Option<u32>), local: (bool, bool), shared: (bool, bool),\n) -> bool {\n    prior == expected && local == shared && local == (odd_payload(prior.0).is_some(), odd_payload(prior.0).is_some())\n}",
+          "defect": "Uses the left payload for both membership flags."
+        },
+        "keyed_oracle_swap_snapshot": {
+          "function": "rtdb_storage_encoding::keyed::oracle::swap_snapshot",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn swap_snapshot(\n    prior: (Option<u32>, Option<u32>), same_map: bool, same_local: bool, same_shared: bool,\n) -> bool {\n    same_map == (prior.0 == prior.1) && same_local == same_shared\n        && same_shared == (odd_payload(prior.0).is_some() == odd_payload(prior.1).is_some())\n}",
+          "replace": "pub(super) fn swap_snapshot(\n    prior: (Option<u32>, Option<u32>), same_map: bool, same_local: bool, same_shared: bool,\n) -> bool {\n    same_map == (prior.0 != prior.1) && same_local == same_shared\n        && same_shared == (odd_payload(prior.0).is_some() == odd_payload(prior.1).is_some())\n}",
+          "defect": "Reports equal payloads as a map change."
+        },
+        "keyed_oracle_swap_sizes": {
+          "function": "rtdb_storage_encoding::keyed::oracle::swap_sizes",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn swap_sizes(before: (usize, usize), after: (usize, usize), shared: usize) -> bool {\n    before == after && shared == before.1 && shared <= after.0\n}",
+          "replace": "pub(super) fn swap_sizes(before: (usize, usize), after: (usize, usize), shared: usize) -> bool {\n    before == after && shared == before.1 && shared < after.0\n}",
+          "defect": "Rejects maps whose entire key set is indexed."
+        },
+        "keyed_oracle_swap_lookup": {
+          "function": "rtdb_storage_encoding::keyed::oracle::swap_lookup",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn swap_lookup<M: Tables<u32, u32>, N: Tables<u32, u32>>(\n    map: &M, saved: &N, key: u32, left: u32, right: u32,\n) -> bool {\n    read_value(map, key) == read_value(saved, swap_key(key, left, right))\n}",
+          "replace": "pub(super) fn swap_lookup<M: Tables<u32, u32>, N: Tables<u32, u32>>(\n    map: &M, saved: &N, key: u32, left: u32, right: u32,\n) -> bool {\n    read_value(map, key) == read_value(saved, swap_key(key, left, left))\n}",
+          "defect": "Compares the new entry with its old self even across distinct keys."
+        },
+        "keyed_oracle_swap_ceiling": {
+          "function": "rtdb_storage_encoding::keyed::oracle::swap_ceiling",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn swap_ceiling(key: u32, value: Option<u32>, hit: SlotHit, member: Option<u32>) -> bool {\n    hit == replacement(key, odd_payload(value)) && match member {\n        Some(k) => if hit.is_some() { k == key } else { k > key },\n        None => hit.is_none(),\n    }\n}",
+          "replace": "pub(super) fn swap_ceiling(key: u32, value: Option<u32>, hit: SlotHit, member: Option<u32>) -> bool {\n    hit == replacement(key, odd_payload(value)) && match member {\n        Some(k) => if hit.is_some() { k == key } else { k >= key },\n        None => hit.is_none(),\n    }\n}",
+          "defect": "Accepts a stale index entry at an unindexed key."
+        },
+        "keyed_oracle_swap_rank": {
+          "function": "rtdb_storage_encoding::keyed::oracle::swap_rank",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn swap_rank(row: SlotHit, local: Option<u32>, shared: Option<u32>) -> bool {\n    transfer_rank(row, local, shared) && match row { Some((_, v)) => index_member(v), None => true }\n}",
+          "replace": "pub(super) fn swap_rank(row: SlotHit, local: Option<u32>, shared: Option<u32>) -> bool {\n    transfer_rank(row, local, shared) && match row { Some((_, v)) => !index_member(v), None => true }\n}",
+          "defect": "Accepts even payloads in the odd index."
+        },
+        "keyed_oracle_swap_restored": {
+          "function": "rtdb_storage_encoding::keyed::oracle::swap_restored",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn swap_restored(\n    prior: (Option<u32>, Option<u32>), undo: (Option<u32>, Option<u32>), restored: (bool, bool, bool),\n) -> bool {\n    undo.0 == prior.1 && undo.1 == prior.0 && restored.0 && restored.1 && restored.2\n}",
+          "replace": "pub(super) fn swap_restored(\n    prior: (Option<u32>, Option<u32>), undo: (Option<u32>, Option<u32>), restored: (bool, bool, bool),\n) -> bool {\n    undo.0 == prior.0 && undo.1 == prior.0 && restored.0 && restored.1 && restored.2\n}",
+          "defect": "Checks the reverse displacement against the wrong endpoint."
         },
         "keyed_oracle_restore_value": {
           "function": "rtdb_storage_encoding::keyed::oracle::restore_value",

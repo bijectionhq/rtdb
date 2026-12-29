@@ -1400,6 +1400,61 @@ mod tests {
     }
 
     #[test]
+    fn swapping_rows_permutes_the_odd_index_and_reverses_exactly() {
+        assert!(!oracle::swap_displaced((Some(7), None), (Some(7), None), (false, true), (false, true)));
+        assert!(!oracle::swap_snapshot((Some(7), Some(9)), false, false, false));
+        assert!(!oracle::swap_sizes((2, 1), (2, 1), 2));
+        assert!(!oracle::swap_ceiling(1, Some(8), None, Some(1)));
+        assert!(!oracle::swap_rank(Some((1, 8)), Some(1), Some(1)));
+        assert!(!oracle::swap_restored((None, Some(7)), (None, Some(7)), (true, true, true)));
+        for rows in oracle::slot_cases() {
+            let mut saved = imbl::OrdMap::<u32, u32>::new();
+            let mut members = BTreeSet::<u32>::new();
+            let (mut index, empty) = oracle::new_group::<u32, imbl::OrdSet<u32>>();
+            assert!(empty);
+            for key in oracle::slot_keys() {
+                let value = oracle::slot_value(rows, key);
+                oracle::seed_row(&mut saved, key, value);
+                oracle::seed_member(&mut members, key, oracle::odd_payload(value));
+                oracle::seed_member(&mut index, key, oracle::odd_payload(value));
+            }
+            for left in oracle::slot_keys() {
+                for right in oracle::slot_keys() {
+                    let (mut map, mut local, mut shared) = (saved.clone(), members.clone(), index.clone());
+                    let prior = oracle::swap_rows(&mut map, left, right);
+                    let a = oracle::swap_members(&mut local, left, right);
+                    let b = oracle::swap_members(&mut shared, left, right);
+                    let expected = (oracle::slot_value(rows, left), oracle::slot_value(rows, right));
+                    assert!(oracle::swap_displaced(expected, prior, a, b));
+                    assert!(oracle::swap_snapshot(prior, map == saved, local == members, shared == index));
+                    assert!(oracle::swap_sizes((saved.len(), index.len()), (map.len(), local.len()), shared.len()));
+                    assert!(oracle::index_extent(&local, &shared, (local.len(), shared.len()), members.len()));
+                    let tree: BTreeMap<_, _> = map.iter().map(oracle::copy_row).collect();
+                    for (rank, key) in oracle::slot_keys().into_iter().enumerate() {
+                        let value = oracle::slot_value(rows, oracle::swap_key(key, left, right));
+                        assert!(oracle::swap_lookup(&tree, &saved, key, left, right));
+                        assert!(oracle::indexed_probe(&map, &local, key, value, shared.contains(&key)));
+                        let after = oracle::singleton_start(key);
+                        let hit = tree.first_where(after.as_ref(), Some(&key), |k, _| local.holds(k));
+                        assert!(oracle::swap_ceiling(
+                            key, value, oracle::copy_hit(hit), shared.iter().nth(local.range(..key).count()).copied(),
+                        ));
+                        let row = tree.iter().filter(|(_, v)| oracle::index_member(**v)).nth(rank);
+                        assert!(oracle::swap_rank(
+                            oracle::copy_hit(row), local.iter().nth(rank).copied(), shared.iter().nth(rank).copied(),
+                        ));
+                    }
+                    let undo = oracle::swap_rows(&mut map, left, right);
+                    let a = oracle::swap_members(&mut local, left, right);
+                    let b = oracle::swap_members(&mut shared, left, right);
+                    assert!(oracle::swap_displaced((expected.1, expected.0), undo, a, b));
+                    assert!(oracle::swap_restored(prior, undo, (map == saved, local == members, shared == index)));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn moving_a_row_keeps_both_membership_indexes_in_step() {
         assert!(!oracle::transfer_prefix(0, 1, 0, (true, true, true), 1, 1));
         assert!(!oracle::prefix_maximum(0, Some((1, 7)), Some(1), Some(1)));
@@ -1498,9 +1553,7 @@ mod tests {
         for rows in oracle::slot_cases() {
             let mut saved = imbl::OrdMap::<u32, u32>::new();
             for key in oracle::slot_keys() {
-                if let Some(value) = oracle::slot_value(rows, key) {
-                    saved.insert(key, value);
-                }
+                oracle::seed_row(&mut saved, key, oracle::slot_value(rows, key));
             }
             for key in oracle::slot_keys() {
                 let mut live = saved.clone();
@@ -1597,10 +1650,9 @@ mod tests {
                 saved.contains(&0), saved.contains(&1), saved.contains(&u32::MAX),
             )));
             for key in oracle::slot_keys() {
-                if oracle::slot_present(rows, key) {
-                    tree.insert(key);
-                    saved.insert(key);
-                }
+                let value = oracle::slot_value(rows, key);
+                oracle::seed_member(&mut tree, key, value);
+                oracle::seed_member(&mut saved, key, value);
             }
             let mut cursor = saved.iter().copied();
             assert!(oracle::slot_set_ends(rows, cursor.next(), cursor.next_back(), cursor.next()));
