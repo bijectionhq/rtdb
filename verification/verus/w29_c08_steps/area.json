@@ -14,6 +14,11 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::an_interval_with_an_instant_starts_with_one": "verification/verus/w29_c08_steps/laws.rs",
+    "proof::laws::the_parts_of_a_spelling_are_distinct": "verification/verus/w29_c08_steps/laws.rs",
+    "proof::laws::a_marker_inside_a_coefficient_is_refused": "verification/verus/w29_c08_steps/laws.rs",
+    "proof::laws::an_empty_coefficient_is_refused": "verification/verus/w29_c08_steps/laws.rs",
+    "proof::laws::a_whole_digit_leaves_the_fraction": "verification/verus/w29_c08_steps/laws.rs",
     "proof::row_iid_step::is_whole_key": "rust/crates/crypto/src/row_iid_step.rs",
     "proof::resolver_w29_step::next_position": "rust/crates/resolve/src/resolver_w29_step.rs",
     "proof::resolver_w29_step::holds_no_instant": "rust/crates/resolve/src/resolver_w29_step.rs",
@@ -28,6 +33,31 @@
     "proof::decimal_text_w29_step::fraction_digits": "rust/crates/storage-encoding/src/decimal_text_w29_step.rs"
   },
   "controls": {
+    "interval_includes_exclusive_end": {
+      "defect": "An instant at the exclusive end counts as evidence of a nonempty interval.",
+      "mutate": [{"file":"verification/verus/w29_c08_steps/laws.rs","find":"from <= at, below(at, to)","replace":"from <= at, at <= to"}],
+      "expect": [{"file":"verification/verus/w29_c08_steps/laws.rs","function":"an_interval_with_an_instant_starts_with_one","category":"postcondition not satisfied"}]
+    },
+    "digit_range_starts_at_plus": {
+      "defect": "The digit range overlaps the leading sign.",
+      "mutate": [{"file":"verification/verus/w29_c08_steps/laws.rs","find":"digit(byte as int, 48)","replace":"digit(byte as int, 43)"}],
+      "expect": [{"file":"verification/verus/w29_c08_steps/laws.rs","function":"the_parts_of_a_spelling_are_distinct","category":"postcondition not satisfied"}]
+    },
+    "marker_invalidates_valid_prefix": {
+      "defect": "The parser rejects even the coefficient ending immediately before the marker.",
+      "mutate": [{"file":"verification/verus/w29_c08_steps/laws.rs","find":"fraction_of(read(bytes, bytes.len() as int))","replace":"fraction_of(read(bytes, at))"}],
+      "expect": [{"file":"verification/verus/w29_c08_steps/laws.rs","function":"a_marker_inside_a_coefficient_is_refused","category":"postcondition not satisfied"}]
+    },
+    "empty_coefficient_has_scale": {
+      "defect": "A coefficient without digits yields a scale.",
+      "mutate": [{"file":"verification/verus/w29_c08_steps/laws.rs","find":"fraction_of(read(bytes, 0)) is None","replace":"fraction_of(read(bytes, 0)) is Some"}],
+      "expect": [{"file":"verification/verus/w29_c08_steps/laws.rs","function":"an_empty_coefficient_is_refused","category":"postcondition not satisfied"}]
+    },
+    "whole_digit_increases_scale": {
+      "defect": "A digit before the decimal point contributes to the fraction length.",
+      "mutate": [{"file":"verification/verus/w29_c08_steps/laws.rs","find":"state.fraction == read(bytes, count)->0.fraction","replace":"state.fraction == read(bytes, count)->0.fraction + 1"}],
+      "expect": [{"file":"verification/verus/w29_c08_steps/laws.rs","function":"a_whole_digit_leaves_the_fraction","category":"postcondition not satisfied"}]
+    },
     "w29_c08_row_iid_is_whole_key": {
       "defect": "Takes a snapshot that opens to a shorter key.",
       "mutate": [

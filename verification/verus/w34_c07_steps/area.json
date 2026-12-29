@@ -15,6 +15,10 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::a_file_that_moves_leaves_no_name_behind": "verification/verus/w34_c07_steps/laws.rs",
+    "proof::laws::a_leaf_that_names_a_file_stays": "verification/verus/w34_c07_steps/laws.rs",
+    "proof::laws::the_order_of_reports_is_no_matter": "verification/verus/w34_c07_steps/laws.rs",
+    "proof::laws::a_report_never_lowers_the_charge": "verification/verus/w34_c07_steps/laws.rs",
     "proof::due_queue_w34_step::marks_claim": "rust/crates/cell/src/maintenance/due_queue/due_queue_w34_step.rs",
     "proof::publish_w34_step::course": "rust/crates/catalog/src/publish/publish_w34_step.rs",
     "proof::publish_w34_step::changes_partition": "rust/crates/catalog/src/publish/publish_w34_step.rs",
@@ -26,6 +30,26 @@
     "proof::fuse_w34_step::charged": "rust/crates/query/src/sections/query/fuse/fuse_w34_step.rs"
   },
   "controls": {
+    "move_keeps_old_name": {
+      "defect": "The old partition still names the file after the move.",
+      "mutate": [{"file":"verification/verus/w34_c07_steps/laws.rs","find":"edited(false, empty)","replace":"edited(true, empty)"}],
+      "expect": [{"file":"verification/verus/w34_c07_steps/laws.rs","function":"a_file_that_moves_leaves_no_name_behind","category":"postcondition not satisfied"}]
+    },
+    "empty_leaf_ignores_name": {
+      "defect": "The leaf is removed even when it still names a file.",
+      "mutate": [{"file":"verification/verus/w34_c07_steps/laws.rs","find":"edited(named, empty)","replace":"edited(false, empty)"}],
+      "expect": [{"file":"verification/verus/w34_c07_steps/laws.rs","function":"a_leaf_that_names_a_file_stays","category":"postcondition not satisfied"}]
+    },
+    "reordered_reports_repeat_first_size": {
+      "defect": "Reversing the reports counts the same size twice.",
+      "mutate": [{"file":"verification/verus/w34_c07_steps/laws.rs","find":"sum_of(bytes, Some(one))","replace":"sum_of(bytes, Some(other))"}],
+      "expect": [{"file":"verification/verus/w34_c07_steps/laws.rs","function":"the_order_of_reports_is_no_matter","category":"postcondition not satisfied"}]
+    },
+    "report_resets_held_bytes": {
+      "defect": "A new report discards the accumulated charge.",
+      "mutate": [{"file":"verification/verus/w34_c07_steps/laws.rs","find":"sum_of(held, more)","replace":"sum_of(0, more)"}],
+      "expect": [{"file":"verification/verus/w34_c07_steps/laws.rs","function":"a_report_never_lowers_the_charge","category":"postcondition not satisfied"}]
+    },
     "fusion_scope_charge": {
       "defect": "Accept a component that disagrees on the final scope check.",
       "mutate": [

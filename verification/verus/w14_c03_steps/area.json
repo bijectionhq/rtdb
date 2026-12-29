@@ -23,6 +23,12 @@
     "proof::laws::dictionary_then_batch": "verification/verus/w14_c03_steps/laws.rs",
     "proof::laws::two_cells_are_funded": "verification/verus/w14_c03_steps/laws.rs",
     "proof::laws::stored_page_estimates": "verification/verus/w14_c03_steps/laws.rs",
+    "proof::laws::views_without_a_gap_add_up": "verification/verus/w14_c03_steps/laws.rs",
+    "proof::laws::a_hidden_row_names_the_first_leg": "verification/verus/w14_c03_steps/laws.rs",
+    "proof::laws::touching_spans_add_up": "verification/verus/w14_c03_steps/laws.rs",
+    "proof::laws::held_bytes_shorten_a_frame": "verification/verus/w14_c03_steps/laws.rs",
+    "proof::laws::a_copy_pays_for_the_first_growth": "verification/verus/w14_c03_steps/laws.rs",
+    "proof::laws::one_publication_names_one_root": "verification/verus/w14_c03_steps/laws.rs",
     "proof::store_step::page_limit": "rust/crates/blob/src/store/store_step.rs",
     "proof::rows_only_step::hides_rows": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
     "proof::rows_only_step::rows_agree": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
@@ -94,6 +100,36 @@
     "proof::fork_step::published_here": "rust/crates/writer/src/pipeline/fork/fork_step.rs"
   },
   "controls": {
+    "second_view_restarts_at_first_offset": {
+      "defect": "The second view overlaps the first instead of following it.",
+      "mutate": [{"file":"verification/verus/w14_c03_steps/laws.rs","find":"placed(middle, right)","replace":"placed(start, right)"}],
+      "expect": [{"file":"verification/verus/w14_c03_steps/laws.rs","function":"views_without_a_gap_add_up","category":"postcondition not satisfied"}]
+    },
+    "hidden_row_accepts_both_legs": {
+      "defect": "A hidden row may name either leg regardless of which comes first.",
+      "mutate": [{"file":"verification/verus/w14_c03_steps/laws.rs","find":"!rows_only_step::hidden_well(false, named, !first)","replace":"rows_only_step::hidden_well(false, named, !first)"}],
+      "expect": [{"file":"verification/verus/w14_c03_steps/laws.rs","function":"a_hidden_row_names_the_first_leg","category":"postcondition not satisfied"}]
+    },
+    "second_span_discards_first_charge": {
+      "defect": "The second span starts with the original descriptor count.",
+      "mutate": [{"file":"verification/verus/w14_c03_steps/laws.rs","find":"grown(between, middle, end)","replace":"grown(held, middle, end)"}],
+      "expect": [{"file":"verification/verus/w14_c03_steps/laws.rs","function":"touching_spans_add_up","category":"postcondition not satisfied"}]
+    },
+    "frame_forgets_held_bytes": {
+      "defect": "The frame counts only the most recent bytes toward completion.",
+      "mutate": [{"file":"verification/verus/w14_c03_steps/laws.rs","find":"missing(end, (held + more) as usize)","replace":"missing(end, more)"}],
+      "expect": [{"file":"verification/verus/w14_c03_steps/laws.rs","function":"held_bytes_shorten_a_frame","category":"postcondition not satisfied"}]
+    },
+    "copy_omits_fixed_charge": {
+      "defect": "The first growth must be funded by fields and rows alone.",
+      "mutate": [{"file":"verification/verus/w14_c03_steps/laws.rs","find":"rows_only_step::base_charge_spec(field as nat, rows as nat)","replace":"8 * field + 64 * rows"}],
+      "expect": [{"file":"verification/verus/w14_c03_steps/laws.rs","function":"a_copy_pays_for_the_first_growth","category":"postcondition not satisfied"}]
+    },
+    "second_publication_checks_only_position": {
+      "defect": "The right publication can supply a different root at the same position.",
+      "mutate": [{"file":"verification/verus/w14_c03_steps/laws.rs","find":"fork_step::names_same_root(right, right_root, at, root)","replace":"right == at"}],
+      "expect": [{"file":"verification/verus/w14_c03_steps/laws.rs","function":"one_publication_names_one_root","category":"postcondition not satisfied"}]
+    },
     "stored_copy_drops_the_field_charge": {
       "defect": "The stored page charges for cells alone and loses its descriptors.",
       "mutate": [{
