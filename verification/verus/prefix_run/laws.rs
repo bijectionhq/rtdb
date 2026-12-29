@@ -1,18 +1,27 @@
-//! Which records of a held segment a new writer asks the archive for.
+//! A gap in the requested prefix prevents the writer from treating the prefix as archived.
 
-use crate::prefix_run::covered_through;
+use crate::archive_prefix::archive_range;
+use crate::coord::Lsn;
+use crate::kept::{Entry, accounted, first_missing};
 use vstd::prelude::*;
 
 verus! {
 
-fn every_covered_record_is_asked_for(base: u64, end: u64, opened: u64, at: Ghost<u64>) -> (out: Option<u64>)
+fn a_gap_stops_the_prefix(packs: &[Entry], retired: Lsn, birth: Lsn, through: Lsn, at: Ghost<u64>) -> (out: Option<Lsn>)
     requires
-        base <= at@ <= end,
-        at@ <= opened,
+        birth.0 <= at@ <= through.0,
+        !accounted(packs@, retired.0, at@),
     ensures
-        out matches Some(last) && at@ <= last,
+        out matches Some(gap) && birth.0 <= gap.0 <= at@,
 {
-    covered_through(base, end, opened)
+    first_missing(packs, retired, archive_range(birth, through))
+}
+
+fn a_complete_prefix_covers_the_endpoint(packs: &[Entry], retired: Lsn, birth: Lsn, through: Lsn) -> (out: Option<Lsn>)
+    requires birth.0 <= through.0,
+    ensures out is None ==> accounted(packs@, retired.0, through.0),
+{
+    first_missing(packs, retired, archive_range(birth, through))
 }
 
 }

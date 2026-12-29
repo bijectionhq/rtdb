@@ -1,5 +1,8 @@
 {
-  "summary": "In which order the packs of a segment reach the archive. A pack is named only after it is stored under durable keys, each one begins where the one before ended, and the archive settles the segment only by a first missing record before which every record is named.",
+  "summary": "An evicted packet remains owed through its last record. A retry can skip a packet only when retirement or an indexed pack covers every record. Publication advances the archive frontier and discharges the packet.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/kept_packets.rs"
+  ],
   "flags": [
     "--edition",
     "2024",
@@ -7,28 +10,138 @@
     "--triggers-mode",
     "silent"
   ],
-  "caller_sources": [
-    "rust/crates/writer/src/pipeline/cut_evidence.rs"
-  ],
   "required_functions": {
-    "proof::keep_run::begin": "rust/crates/writer/src/pipeline/cut_evidence/keep_run.rs",
-    "proof::keep_run::KeepRun::step": "rust/crates/writer/src/pipeline/cut_evidence/keep_run.rs",
-    "proof::laws::a_closed_segment_is_whole": "verification/verus/keep_run/laws.rs"
+    "proof::kept_packets_step::contains": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+    "proof::kept_packets_step::covered": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+    "proof::kept_packets_step::needs_index": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+    "proof::kept_packets_step::forgettable": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+    "proof::kept_packets_step::retain_commit": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+    "proof::kept_packets_step::owed_through": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+    "proof::kept_packets_step::archive_frontier": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+    "proof::kept_packets_step::close_pack": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+    "proof::kept_packets_step::continues": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+    "proof::kept_packets_step::full": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+    "proof::kept_packets_step::needs_full_pack": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+    "proof::laws::a_skipped_packet_is_accounted_for": "verification/verus/keep_run/laws.rs",
+    "proof::laws::eviction_preserves_an_owed_proof": "verification/verus/keep_run/laws.rs",
+    "proof::laws::publication_discharges_the_packet": "verification/verus/keep_run/laws.rs"
   },
   "controls": {
-    "an_open_segment_is_whole": {
-      "defect": "The law is asked of a segment that may still miss its last pack.",
+    "partial_pack": {
+      "defect": "An indexed pack containing only the start is accepted for the whole packet.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "find": "contains(start, end, first) && contains(start, end, last)",
+          "replace": "contains(start, end, first)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "function": "covered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retire_next_packet": {
+      "defect": "A packet ending immediately after the retirement mark is skipped.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "find": "!indexed && retired < last",
+          "replace": "!indexed && retired.saturating_add(1) < last"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "function": "needs_index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "eviction_drops_proof": {
+      "defect": "Evicting frames also drops the proof before archiving.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "find": "held || !forgettable(last, archived)",
+          "replace": "held"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "function": "retain_commit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "omit_last_packet": {
+      "defect": "A packet ending exactly at the requested frontier is left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "find": "last <= through && !forgettable(last, archived)",
+          "replace": "last < through && !forgettable(last, archived)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "function": "owed_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cross_gap": {
+      "defect": "A pack stays open across a gap in its records.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "find": "!continues(last, first) || full(records, bytes)",
+          "replace": "full(records, bytes)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "function": "close_pack",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forget_publication": {
+      "defect": "The archive frontier ignores a new publication.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "find": "if through > archived { through } else { archived }",
+          "replace": "archived"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "function": "archive_frontier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skip_unindexed_tail": {
+      "defect": "The retry asks only whether the first record has been retired.",
       "mutate": [
         {
           "file": "verification/verus/keep_run/laws.rs",
-          "find": "        forall|missing: Option<u64>| #[trigger] settled(missing) ==> (missing matches Some(first) ==> through < first),\n",
-          "replace": ""
+          "find": "needs_index(last, retired, covered(first, last, start, end))",
+          "replace": "needs_index(first, retired, covered(first, last, start, end))"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/keep_run/laws.rs",
-          "function": "a_closed_segment_is_whole",
+          "function": "a_skipped_packet_is_accounted_for",
           "category": "postcondition not satisfied"
         }
       ]

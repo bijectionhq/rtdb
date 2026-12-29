@@ -1,16 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
-extern crate self as rtdb_effects;
-
-#[path = "../../../rust/crates/run-plan/src/contract.rs"]
-pub mod contract;
-pub mod plan {
-    pub use crate::contract;
-    pub use crate::contract::{Next, Plan};
-}
-
-#[path = "../../../rust/crates/writer/src/pipeline/cut_evidence/keep_run.rs"]
-mod keep_run;
+#[path = "../../../rust/crates/writer/src/pipeline/kept_packets_step.rs"]
+mod kept_packets_step;
 
 mod laws;
 

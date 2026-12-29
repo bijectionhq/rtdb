@@ -1,19 +1,29 @@
-//! What "kept" means for a segment that takes no more records.
+//! A retry may skip an owed packet only when the archive accounts for every record in it.
 
-use crate::keep_run::*;
+use crate::kept_packets_step::{archive_frontier, covered, holds, needs_index, owed_through, retain_commit};
 use vstd::prelude::*;
 
 verus! {
 
-/// A closed segment owes a pack for every missing record. So a run that ends well leaves each of its records in the archive.
-proof fn a_closed_segment_is_whole<E>(base: u64, through: u64, end: Result<(), Refusal<E>>)
-    requires
-        end is Ok,
-        true_of((base, through), end),
-        forall|missing: Option<u64>| #[trigger] settled(missing) ==> (missing matches Some(first) ==> through < first),
-    ensures
-        forall|at: u64| base <= at <= through ==> #[trigger] named(at),
+fn a_skipped_packet_is_accounted_for(
+    first: u64, last: u64, retired: u64, start: u64, end: u64, at: Ghost<u64>,
+) -> (needed: bool)
+    requires first <= at@ <= last,
+    ensures !needed ==> at@ <= retired || holds(start, end, at@),
 {
+    needs_index(last, retired, covered(first, last, start, end))
+}
+
+fn eviction_preserves_an_owed_proof(last: u64, archived: u64, through: u64) -> (kept: bool)
+    ensures archived < last <= through ==> kept,
+{
+    owed_through(last, archived, through) && retain_commit(false, last, archived)
+}
+
+fn publication_discharges_the_packet(last: u64, archived: u64, through: u64) -> (owed: bool)
+    ensures !owed,
+{
+    owed_through(last, archive_frontier(archived, last), through)
 }
 
 }

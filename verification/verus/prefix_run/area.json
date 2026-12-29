@@ -1,5 +1,11 @@
 {
-  "summary": "What a new writer adds to the archive's index before it serves. Each record that the opened root covers in a segment that is still held is indexed there, or the writer does not open.",
+  "summary": "A writer looking for missing packets from birth through a requested end must stop no later than any unaccounted position, including the end itself.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/cut_evidence.rs",
+    "rust/crates/reclaim-ledger/src/seal_archive.rs",
+    "rust/crates/writer/src/pipeline/flush.rs",
+    "rust/crates/writer/src/pipeline/park.rs"
+  ],
   "flags": [
     "--edition",
     "2024",
@@ -7,29 +13,77 @@
     "--triggers-mode",
     "silent"
   ],
-  "caller_sources": [
-    "rust/crates/writer/src/pipeline/cut_evidence.rs"
-  ],
   "required_functions": {
-    "proof::prefix_run::begin": "rust/crates/writer/src/pipeline/cut_evidence/prefix_run.rs",
-    "proof::prefix_run::PrefixRun::step": "rust/crates/writer/src/pipeline/cut_evidence/prefix_run.rs",
-    "proof::prefix_run::covered_through": "rust/crates/writer/src/pipeline/cut_evidence/prefix_run.rs",
-    "proof::laws::every_covered_record_is_asked_for": "verification/verus/prefix_run/laws.rs"
+    "proof::archive_prefix::archive_range": "rust/crates/writer/src/pipeline/cut_evidence/archive_prefix.rs",
+    "proof::kept::first_missing": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
+    "proof::laws::a_gap_stops_the_prefix": "verification/verus/prefix_run/laws.rs",
+    "proof::laws::a_complete_prefix_covers_the_endpoint": "verification/verus/prefix_run/laws.rs"
   },
   "controls": {
-    "a_record_past_the_root_is_asked_for": {
-      "defect": "The law is asked of a record that the root does not cover.",
+    "skip_birth": {
+      "defect": "The search starts at the end of the prefix and skips earlier gaps.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/archive_prefix.rs",
+          "find": "PackRange { first: base, last: through }",
+          "replace": "PackRange { first: through, last: through }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/archive_prefix.rs",
+          "function": "archive_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_singleton": {
+      "defect": "A one-record prefix is treated as empty even when its only packet is missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
+          "find": "if range.first.0 > range.last.0 || range.last.0 <= retired.0",
+          "replace": "if range.first.0 >= range.last.0 || range.last.0 <= retired.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
+          "function": "first_missing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "gap_after_request": {
+      "defect": "The search must report a gap even beyond the requested end.",
       "mutate": [
         {
           "file": "verification/verus/prefix_run/laws.rs",
-          "find": "        at@ <= opened,\n",
+          "find": "birth.0 <= at@ <= through.0,",
+          "replace": "birth.0 <= at@,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/prefix_run/laws.rs",
+          "function": "a_gap_stops_the_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_range_covers_end": {
+      "defect": "An empty search is taken as evidence for its endpoint.",
+      "mutate": [
+        {
+          "file": "verification/verus/prefix_run/laws.rs",
+          "find": "    requires birth.0 <= through.0,\n",
           "replace": ""
         }
       ],
       "expect": [
         {
           "file": "verification/verus/prefix_run/laws.rs",
-          "function": "every_covered_record_is_asked_for",
+          "function": "a_complete_prefix_covers_the_endpoint",
           "category": "postcondition not satisfied"
         }
       ]

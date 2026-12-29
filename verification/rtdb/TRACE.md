@@ -1183,7 +1183,7 @@ The table says what is registered. A run record says what passed.
 | [`join_push`](../verus/join_push/area.json) | 13 | 14 | `rust/crates/plan/src/join_push.rs` |
 | [`join_sides`](../verus/join_sides/area.json) | 8 | 10 | `rust/crates/query-operators/src/join_sides.rs` |
 | [`junction`](../verus/junction/area.json) | 1 | 3 | `rust/crates/lang/src/junction.rs` |
-| [`keep_run`](../verus/keep_run/area.json) | 3 | 1 | `rust/crates/writer/src/pipeline/cut_evidence/keep_run.rs` |
+| [`keep_run`](../verus/keep_run/area.json) | 14 | 7 | `rust/crates/writer/src/pipeline/kept_packets_step.rs` |
 | [`kek_rotation`](../verus/kek_rotation/area.json) | 6 | 4 | `rust/crates/cell/src/control/kek_rotation.rs` |
 | [`kek_run`](../verus/kek_run/area.json) | 3 | 6 | `rust/crates/keys/src/kek_run.rs` |
 | [`kept_arm`](../verus/kept_arm/area.json) | 4 | 3 | `rust/crates/tx/src/family/request/kept_arm.rs` |
@@ -1403,7 +1403,7 @@ The table says what is registered. A run record says what passed.
 | [`pool_role`](../verus/pool_role/area.json) | 8 | 7 | `rust/crates/identity-records/src/pool_role.rs` |
 | [`position_holder`](../verus/position_holder/area.json) | 2 | 3 | `rust/crates/fold-core/src/ancestry.rs` |
 | [`predecessor_step`](../verus/predecessor_step/area.json) | 16 | 19 | `rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs` |
-| [`prefix_run`](../verus/prefix_run/area.json) | 4 | 1 | `rust/crates/writer/src/pipeline/cut_evidence/prefix_run.rs` |
+| [`prefix_run`](../verus/prefix_run/area.json) | 4 | 4 | `rust/crates/reclaim-ledger/src/seal_archive/kept.rs`, `rust/crates/writer/src/pipeline/cut_evidence/archive_prefix.rs` |
 | [`primary_walk`](../verus/primary_walk/area.json) | 161 | 96 | `rust/crates/fold-persisted/src/header_range.rs`, `rust/crates/fold-persisted/src/persisted/read_set/live_runs.rs`, `rust/crates/fold-persisted/src/persisted/read_set/nomination.rs`, `rust/crates/fold-persisted/src/persisted/read_set/waiting.rs`, `rust/crates/fold-persisted/src/persisted/read_set/walk.rs`, `rust/crates/format/src/key_bound.rs`, `rust/crates/query/src/sections/key_walk.rs`, `rust/crates/scalar/src/lex.rs`, `rust/crates/storage-encoding/src/index_key/bound.rs`, `rust/crates/storage-encoding/src/key_span.rs`, `rust/crates/storage-encoding/src/near_list.rs`, `rust/crates/storage-encoding/src/primary_order.rs` |
 | [`privilege_words`](../verus/privilege_words/area.json) | 4 | 7 | `rust/crates/lang/src/privilege_words.rs` |
 | [`probe_rows`](../verus/probe_rows/area.json) | 15 | 17 | `rust/crates/columnar/src/join_growth.rs`, `rust/crates/columnar/src/probe_rows.rs` |

@@ -4974,6 +4974,8 @@ rust/crates/history/src/basis.rs	restore_pages	verus	keep	r-w1-log-link	Caller a
 rust/crates/history/src/basis.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
 rust/crates/history/src/basis.rs	time_search	verus	keep	r-w2-fold	A read as of an instant takes the last version that the instant has seen, and a time bound the first that reaches it	design	active
 rust/crates/history/src/basis.rs	time_span	verus	keep	r-w2-fold	A time falls in one stretch of versions that no restore undid, or names the restore that undid them	design	active
+rust/crates/reclaim-ledger/src/seal_archive.rs	prefix_run	verus	keep	r-w1-core	The first gap in the requested archive prefix (prefix_run)	inferred	active
+rust/crates/reclaim-ledger/src/seal_archive/kept.rs	prefix_run	verus	keep	r-w1-core	The first gap in the requested archive prefix (prefix_run)	design	active
 rust/crates/run-plan/src/contract.rs	abandon_run	verus	keep	r-w1-core	A publication's parts are released once, and a failure after that is told as open (abandon_run)	design	active
 rust/crates/run-plan/src/contract.rs	absorbed_sketches	verus	keep	r-w1-core	The column sketches of an erase rewrite are those of every output, each joined once, for the writer and every replay (absorbed_sketches)	design	active
 rust/crates/run-plan/src/contract.rs	adopt_run	verus	retire	r-w1-core	Retired with the adopt_run area	design	retired
@@ -5004,7 +5006,6 @@ rust/crates/run-plan/src/contract.rs	give_up_run	verus	keep	r-w1-core	How a rest
 rust/crates/run-plan/src/contract.rs	hot_run	verus	retire	r-w1-core	Retired with the hot_run area	design	retired
 rust/crates/run-plan/src/contract.rs	id_claim	verus	keep	r-w1-core	At most one of a birth and an import from a lost region writes anything under an id (id_claim)	inferred	active
 rust/crates/run-plan/src/contract.rs	import_run	verus	keep	r-w1-core	A source of a lost region is bound only to a free id that is held for it, and an id that is used is given back (import_run)	design	active
-rust/crates/run-plan/src/contract.rs	keep_run	verus	keep	r-w1-core	In which order the packs of a segment reach the archive (keep_run)	design	active
 rust/crates/run-plan/src/contract.rs	kek_run	verus	keep	r-w1-core	A pool's key wraps only when both regions hold it (kek_run)	design	active
 rust/crates/run-plan/src/contract.rs	lease_edit_run	verus	keep	r-w1-core	The first segment of a lease row follows its hint, and a lost change of the row is not told as made (lease_edit_run)	design	active
 rust/crates/run-plan/src/contract.rs	lease_run	verus	keep	r-w1-core	A key is served under a lease that began before it was read (lease_run)	design	active
@@ -5021,7 +5022,6 @@ rust/crates/run-plan/src/contract.rs	park_run	verus	keep	r-w1-core	A park gives 
 rust/crates/run-plan/src/contract.rs	parked_drop_run	verus	retire	r-w1-core	Retired with the parked_drop_run area	design	retired
 rust/crates/run-plan/src/contract.rs	place_run	verus	retire	r-w1-core	Retired with the place_run area	design	retired
 rust/crates/run-plan/src/contract.rs	plan_driver	verus	keep	r-w1-core	A run of a plan ends as its goal allows when the port answers truthfully, and it ends (plan_driver)	design	active
-rust/crates/run-plan/src/contract.rs	prefix_run	verus	keep	r-w1-core	What a new writer adds to the archive's index (prefix_run)	design	active
 rust/crates/run-plan/src/contract.rs	publish_run	verus	keep	r-w1-core	A publication is decided once, and its caller hears that nothing was applied only when that is known (publish_run)	design	active
 rust/crates/run-plan/src/contract.rs	release_row_run	verus	retire	r-w1-core	Retired with the release_row_run area	design	retired
 rust/crates/run-plan/src/contract.rs	release_run	verus	keep	r-w1-core	A source of a lost region is freed only from a replacement whose id is spent and that the witness does not name (release_run)	design	active
@@ -11813,10 +11813,9 @@ rust/crates/writer/src/pipeline/cut_evidence.rs	evidence_run	verus	keep	r-w1-cor
 rust/crates/writer/src/pipeline/cut_evidence.rs	fold	verus	keep	r-w2-fold	RTDB.Recovery.Cover cut evidence input	design	active
 rust/crates/writer/src/pipeline/cut_evidence.rs	holder_step	verus	keep	r-w1-core	Whom an inherited position is named after (holder_step)	design	active
 rust/crates/writer/src/pipeline/cut_evidence.rs	home_step	verus	keep	r-w1-core	What a page from the retained log may say (home_step)	design	active
-rust/crates/writer/src/pipeline/cut_evidence.rs	keep_run	verus	keep	r-w1-core	In which order the packs of a segment reach the archive (keep_run)	design	active
 rust/crates/writer/src/pipeline/cut_evidence.rs	own_birth	verus	keep	r-w1-core	Where a database's own history begins, and what its birth record says of an older cut (own_birth)	design	active
 rust/crates/writer/src/pipeline/cut_evidence.rs	position_holder	verus	keep	r-w1-core	Which database wrote a position of a history that crosses births, so that a status of an inherited erase names its issuer	design	active
-rust/crates/writer/src/pipeline/cut_evidence.rs	prefix_run	verus	keep	r-w1-core	What a new writer adds to the archive's index (prefix_run)	design	active
+rust/crates/writer/src/pipeline/cut_evidence.rs	prefix_run	verus	keep	r-w1-core	The first gap in the requested archive prefix (prefix_run)	design	active
 rust/crates/writer/src/pipeline/cut_evidence.rs	reclaim_kernel	verus	retire	r-w3-reclaim	No longer an input of reclaim_kernel	design	retired
 rust/crates/writer/src/pipeline/cut_evidence.rs	retained_watch_ack	verus	keep	r-w2-fold	Caller input for retained_watch_ack Verus contract: the evidence calls ask packs::archived with the first position the archive lacks, and the stand names the fenced segments	design	active
 rust/crates/writer/src/pipeline/cut_evidence.rs	seal_index	verus	keep	r-w1-core	The writer checks every record of the segment prefix before skipping stored packs	design	active
@@ -11826,25 +11825,24 @@ rust/crates/writer/src/pipeline/cut_evidence.rs	w29_c07_steps	verus	keep	r-w1-co
 rust/crates/writer/src/pipeline/cut_evidence.rs	w30_c10_steps	verus	keep	r-w1-core	W30-C10: Pure decisions for the evidence of a cut. (w30_c10_steps)	inferred	active
 rust/crates/writer/src/pipeline/cut_evidence.rs	w9_we_steps	verus	keep	r-w1-core	W9-WE-1..7: pure verified decision steps and state machines for effects (guidance, deterministic), erasure (passes/erasure/plan, passes/erasure), and writer (pipeline/cut_evidence, pipeline/writer/decisions, pipeline/writer/submission) (w9_we_steps)	inferred	active
 rust/crates/writer/src/pipeline/cut_evidence.rs	whole_walk	verus	keep	r-w1-core	A walk over every page of a listing or every position of a span: nothing skipped, nothing twice, and a real end (whole_walk)	inferred	active
+rust/crates/writer/src/pipeline/cut_evidence/archive_prefix.rs	prefix_run	verus	keep	r-w1-core	The first gap in the requested archive prefix (prefix_run)	design	active
 rust/crates/writer/src/pipeline/cut_evidence/archive_prefix.rs	seal_index	verus	keep	r-w1-core	The inclusive range from the segment base through the requested record	design	active
 rust/crates/writer/src/pipeline/cut_evidence/birth_place.rs	w29_c07_steps	verus	keep	r-w1-core	W29-C07: Pure decisions for historical cuts, birth evidence, filtered fork births, encounter covers and disposal records. (w29_c07_steps)	design	active
+rust/crates/writer/src/pipeline/cut_evidence/birth_place.rs	w30_c10_steps	verus	keep	r-w1-core	W30-C10: Pure decisions for the evidence of a cut. (w30_c10_steps)	design	active
 rust/crates/writer/src/pipeline/cut_evidence/birth_run.rs	birth_run	verus	keep	r-w1-core	Whether the segment that can hold a birth may lose its keys (birth_run)	design	active
 rust/crates/writer/src/pipeline/cut_evidence/births_run.rs	births_run	verus	keep	r-w1-core	Which births prove an ancestry (births_run)	design	active
-rust/crates/writer/src/pipeline/cut_evidence/birth_place.rs	w30_c10_steps	verus	keep	r-w1-core	W30-C10: Pure decisions for the evidence of a cut. (w30_c10_steps)	design	active
-rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs	w30_c10_steps	verus	keep	r-w1-core	W30-C10: Pure decisions for the evidence of a cut. (w30_c10_steps)	design	active
-rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs	w30_c10_steps	verus	keep	r-w1-core	W30-C10: Pure decisions for the evidence of a cut. (w30_c10_steps)	design	active
 rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs	evidence_run	verus	keep	r-w1-core	Where the evidence of a committed record is looked for, and what is said of it (evidence_run)	design	active
+rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs	w30_c10_steps	verus	keep	r-w1-core	W30-C10: Pure decisions for the evidence of a cut. (w30_c10_steps)	design	active
 rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs	w9_we_steps	verus	keep	r-w1-core	W9-WE-1..7: pure verified decision steps and state machines for effects (guidance, deterministic), erasure (passes/erasure/plan, passes/erasure), and writer (pipeline/cut_evidence, pipeline/writer/decisions, pipeline/writer/submission) (w9_we_steps)	design	active
 rust/crates/writer/src/pipeline/cut_evidence/holder_step.rs	holder_step	verus	keep	r-w1-core	Whom an inherited position is named after (holder_step)	design	active
 rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	home_step	verus	keep	r-w1-core	What a page from the retained log may say (home_step)	design	active
 rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	w22_c18_steps	verus	keep	r-w1-core	W22-C18: Pure decisions for purge settlement, Home archive search, JSON input, document writes, relayed orders and register bindings. (w22_c18_steps)	inferred	active
 rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs	w22_c18_steps	verus	keep	r-w1-core	W22-C18: Pure decisions for purge settlement, Home archive search, JSON input, document writes, relayed orders and register bindings. (w22_c18_steps)	design	active
 rust/crates/writer/src/pipeline/cut_evidence/home_step.rs	home_step	verus	keep	r-w1-core	A retained page preserves its full contents or the exact keeper refusal when no batch is available in RTDB.Reclaim.SegmentArchive. (home_step)	design	active
-rust/crates/writer/src/pipeline/cut_evidence/keep_run.rs	keep_run	verus	keep	r-w1-core	In which order the packs of a segment reach the archive (keep_run)	design	active
 rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs	birth_run	verus	keep	r-w1-core	Whether the segment that can hold a birth may lose its keys (birth_run)	design	active
 rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs	own_birth	verus	keep	r-w1-core	Where a database's own history begins, and what its birth record says of an older cut (own_birth)	design	active
+rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs	w30_c10_steps	verus	keep	r-w1-core	W30-C10: Pure decisions for the evidence of a cut. (w30_c10_steps)	design	active
 rust/crates/writer/src/pipeline/cut_evidence/packs.rs	retained_watch_ack	verus	keep	r-w2-fold	Admission under the evidence quota and reserve for effective erasure (evidence_has_room, takes_reserve, spent_past_limit).	design	active
-rust/crates/writer/src/pipeline/cut_evidence/prefix_run.rs	prefix_run	verus	keep	r-w1-core	What a new writer adds to the archive's index (prefix_run)	design	active
 rust/crates/writer/src/pipeline/cut_evidence/shown_run.rs	shown_run	verus	keep	r-w1-core	Which evidence shows that a record committed (shown_run)	design	active
 rust/crates/writer/src/pipeline/erasure.rs	coord_engine_steps	verus	keep	r-w1-core	COORD-ENGINE-STEPS-1..8: pure verified publish_record, registry, membership, writer-erasure and row-deadlines decision steps (coord_engine_steps)	inferred	active
 rust/crates/writer/src/pipeline/erasure.rs	cover_step	verus	keep	r-w1-core	who runs the erase job that a new root owes	design	active
@@ -11886,6 +11884,7 @@ rust/crates/writer/src/pipeline/flush.rs	fold	verus	keep	r-w2-fold	RTDB.Recovery
 rust/crates/writer/src/pipeline/flush.rs	idle_root	verus	keep	r-w1-core	The root that a writer with nothing to flush cuts (idle_root)	inferred	active
 rust/crates/writer/src/pipeline/flush.rs	own_cut	verus	keep	r-w2-fold	Caller selects the completed transaction for own cut emission	design	active
 rust/crates/writer/src/pipeline/flush.rs	page_reach	verus	keep	r-w3-reclaim	Root cutting propagates pending sketch allocation failure	design	active
+rust/crates/writer/src/pipeline/flush.rs	prefix_run	verus	keep	r-w1-core	The first gap in the requested archive prefix (prefix_run)	design	active
 rust/crates/writer/src/pipeline/flush.rs	publication_rule	verus	keep	r-w5-compaction	RTDB.Repr.Catalog (publication_rule)	inferred	active
 rust/crates/writer/src/pipeline/flush.rs	reclaim_kernel	verus	retire	r-w3-reclaim	No longer an input of reclaim_kernel	design	retired
 rust/crates/writer/src/pipeline/flush.rs	restore_spans	verus	keep	r-w1-core	No log record a restore still needs is let go before the head holds its evidence, across writer replacement and checkpoint recovery [N-T, A9]	design	active
@@ -11952,8 +11951,10 @@ rust/crates/writer/src/pipeline/fresh/fresh_w29_step.rs	w29_c16_steps	verus	keep
 rust/crates/writer/src/pipeline/grant.rs	scope_verdict	verus	keep	r-w1-core	RTDB.Writer.Suspension.scopeDecision and SuspensionKind.admits: a retired or stale epoch never passes, and a suspension blocks every call but an erasure and preserves its scope and optional fence in the refusal (scope_verdict)	inferred	active
 rust/crates/writer/src/pipeline/kept_evidence.rs	kept_stock	verus	keep	r-w1-core	An archive scan covers both observed floors and a later raise requires another scan (kept_stock)	design	active
 rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs	kept_stock	verus	keep	r-w1-core	An archive scan covers both observed floors and a later raise requires another scan (kept_stock)	design	active
+rust/crates/writer/src/pipeline/kept_packets.rs	keep_run	verus	keep	r-w1-core	Packet retention, archive retries and publication (keep_run)	design	active
 rust/crates/writer/src/pipeline/kept_packets.rs	retained_watch_ack	verus	keep	r-w2-fold	The archive groups consecutive owed packets and drops evicted packets only after archiving.	design	active
 rust/crates/writer/src/pipeline/kept_packets.rs	w24_c12_steps	verus	keep	r-w1-core	W24-C12: Pure decisions for pool bindings, kept packets, key homes, deadline reads, transaction scans and grant edits. (w24_c12_steps)	design	active
+rust/crates/writer/src/pipeline/kept_packets_step.rs	keep_run	verus	keep	r-w1-core	Packet retention, archive retries and publication (keep_run)	design	active
 rust/crates/writer/src/pipeline/kept_packets_step.rs	retained_watch_ack	verus	keep	r-w2-fold	A commit stays owed through archiving even after eviction. Packs close at a gap, either capacity limit or the last packet.	design	active
 rust/crates/writer/src/pipeline/kept_packets_step.rs	w24_c12_steps	verus	keep	r-w1-core	W24-C12: Pure decisions for pool bindings, kept packets, key homes, deadline reads, transaction scans and grant edits. (w24_c12_steps)	design	active
 rust/crates/writer/src/pipeline/lineage_masks.rs	coord_engine_steps	verus	keep	r-w1-core	COORD-ENGINE-STEPS-1..8: pure verified publish_record, registry, membership, writer-erasure and row-deadlines decision steps (coord_engine_steps)	inferred	active
@@ -11968,6 +11969,7 @@ rust/crates/writer/src/pipeline/log_pressure/log_pressure_w33_step.rs	w33_c01_st
 rust/crates/writer/src/pipeline/log_pressure/relief_step.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from eight facts of the load (log_relief)	design	active
 rust/crates/writer/src/pipeline/log_pressure/relief_step.rs	w33_c01_steps	verus	keep	r-w1-core	W33-C01: Pure decisions for the opening, the erases and the upkeep of an embedded database, and for the measure of evidence among the steps that release a log. (w33_c01_steps)	design	active
 rust/crates/writer/src/pipeline/park.rs	erase_mark	verus	keep	r-w10-system	Park on the root cut at the applied end after checking the masking mark through its version (RTDB.System.Compose.EraseMark)	design	active
+rust/crates/writer/src/pipeline/park.rs	prefix_run	verus	keep	r-w1-core	The first gap in the requested archive prefix (prefix_run)	design	active
 rust/crates/writer/src/pipeline/park.rs	reclaim_kernel	verus	retire	r-w3-reclaim	No longer an input of reclaim_kernel	design	retired
 rust/crates/writer/src/pipeline/park.rs	restore_spans	verus	keep	r-w1-core	No log record a restore still needs is let go before the head holds its evidence, across writer replacement and checkpoint recovery [N-T, A9]	design	active
 rust/crates/writer/src/pipeline/park.rs	retained_watch_ack	verus	merge	r-w2-fold	fold	inferred	active
@@ -16205,12 +16207,12 @@ verification/verus/junction/area.json	-	verus	keep	r-w4-query	RTDB.Query.Aggrega
 verification/verus/junction/area.json	junction	verus	keep	r-w4-query	RTDB.Query.Aggregates junction, junctionFold_none_iff, every_all, any_any, junctionFold_perm, reduceTyped_refuses_iff (link junction)	design	active
 verification/verus/junction/proof.rs	-	verus	keep	r-w4-query	RTDB.Query.Aggregates junction, junctionFold_none_iff, every_all, any_any, junctionFold_perm, reduceTyped_refuses_iff (link junction)	design	active
 verification/verus/junction/proof.rs	junction	verus	keep	r-w4-query	RTDB.Query.Aggregates junction, junctionFold_none_iff, every_all, any_any, junctionFold_perm, reduceTyped_refuses_iff (link junction)	design	active
-verification/verus/keep_run/area.json	-	verus	keep	r-w1-core	In which order the packs of a segment reach the archive (keep_run)	design	active
-verification/verus/keep_run/area.json	keep_run	verus	keep	r-w1-core	In which order the packs of a segment reach the archive (keep_run)	design	active
-verification/verus/keep_run/laws.rs	-	verus	keep	r-w1-core	In which order the packs of a segment reach the archive (keep_run)	design	active
-verification/verus/keep_run/laws.rs	keep_run	verus	keep	r-w1-core	In which order the packs of a segment reach the archive (keep_run)	design	active
-verification/verus/keep_run/proof.rs	-	verus	keep	r-w1-core	In which order the packs of a segment reach the archive (keep_run)	design	active
-verification/verus/keep_run/proof.rs	keep_run	verus	keep	r-w1-core	In which order the packs of a segment reach the archive (keep_run)	design	active
+verification/verus/keep_run/area.json	-	verus	keep	r-w1-core	Packet retention, archive retries and publication (keep_run)	design	active
+verification/verus/keep_run/area.json	keep_run	verus	keep	r-w1-core	Packet retention, archive retries and publication (keep_run)	design	active
+verification/verus/keep_run/laws.rs	-	verus	keep	r-w1-core	Packet retention, archive retries and publication (keep_run)	design	active
+verification/verus/keep_run/laws.rs	keep_run	verus	keep	r-w1-core	Packet retention, archive retries and publication (keep_run)	design	active
+verification/verus/keep_run/proof.rs	-	verus	keep	r-w1-core	Packet retention, archive retries and publication (keep_run)	design	active
+verification/verus/keep_run/proof.rs	keep_run	verus	keep	r-w1-core	Packet retention, archive retries and publication (keep_run)	design	active
 verification/verus/kek_rotation/area.json	-	verus	keep	r-w1-core	What a request to replace a KEK generation may do and which answer settles its order	design	active
 verification/verus/kek_rotation/area.json	kek_rotation	verus	keep	r-w1-core	What a request to replace a KEK generation may do and which answer settles its order	design	active
 verification/verus/kek_rotation/laws.rs	-	verus	keep	r-w1-core	What a request to replace a KEK generation may do and which answer settles its order	design	active
@@ -17539,12 +17541,12 @@ verification/verus/predecessor_step/laws.rs	-	verus	keep	r-w1-core	Predecessor r
 verification/verus/predecessor_step/laws.rs	predecessor_step	verus	keep	r-w1-core	Predecessor reads for guard expiry windows, bounded index seeks, later edits and closed units (predecessor_step)	design	active
 verification/verus/predecessor_step/proof.rs	-	verus	keep	r-w1-core	Predecessor reads for guard expiry windows, bounded index seeks, later edits and closed units (predecessor_step)	design	active
 verification/verus/predecessor_step/proof.rs	predecessor_step	verus	keep	r-w1-core	Predecessor reads for guard expiry windows, bounded index seeks, later edits and closed units (predecessor_step)	design	active
-verification/verus/prefix_run/area.json	-	verus	keep	r-w1-core	What a new writer adds to the archive's index (prefix_run)	design	active
-verification/verus/prefix_run/area.json	prefix_run	verus	keep	r-w1-core	What a new writer adds to the archive's index (prefix_run)	design	active
-verification/verus/prefix_run/laws.rs	-	verus	keep	r-w1-core	What a new writer adds to the archive's index (prefix_run)	design	active
-verification/verus/prefix_run/laws.rs	prefix_run	verus	keep	r-w1-core	What a new writer adds to the archive's index (prefix_run)	design	active
-verification/verus/prefix_run/proof.rs	-	verus	keep	r-w1-core	What a new writer adds to the archive's index (prefix_run)	design	active
-verification/verus/prefix_run/proof.rs	prefix_run	verus	keep	r-w1-core	What a new writer adds to the archive's index (prefix_run)	design	active
+verification/verus/prefix_run/area.json	-	verus	keep	r-w1-core	The first gap in the requested archive prefix (prefix_run)	design	active
+verification/verus/prefix_run/area.json	prefix_run	verus	keep	r-w1-core	The first gap in the requested archive prefix (prefix_run)	design	active
+verification/verus/prefix_run/laws.rs	-	verus	keep	r-w1-core	The first gap in the requested archive prefix (prefix_run)	design	active
+verification/verus/prefix_run/laws.rs	prefix_run	verus	keep	r-w1-core	The first gap in the requested archive prefix (prefix_run)	design	active
+verification/verus/prefix_run/proof.rs	-	verus	keep	r-w1-core	The first gap in the requested archive prefix (prefix_run)	design	active
+verification/verus/prefix_run/proof.rs	prefix_run	verus	keep	r-w1-core	The first gap in the requested archive prefix (prefix_run)	design	active
 verification/verus/primary_walk/area.json	-	verus	keep	r-w4-query	RTDB.Read.VisibleWindow (primary_at_closure), RTDB.Query.RangeObservation (continuation_eq): PRIMARY-WALK-1..27, a primary page misses no stored key it calls settled, a seek and a point read report every key they pass, a page without a continuation is the last, and a chain delivers each slice once	design	active
 verification/verus/primary_walk/area.json	primary_walk	verus	keep	r-w4-query	RTDB.Read.VisibleWindow (primary_at_closure), RTDB.Query.RangeObservation (continuation_eq): PRIMARY-WALK-1..27, a primary page misses no stored key it calls settled, a seek and a point read report every key they pass, a page without a continuation is the last, and a chain delivers each slice once	design	active
 verification/verus/primary_walk/laws.rs	-	verus	keep	r-w4-query	RTDB.Read.VisibleWindow (primary_at_closure), RTDB.Query.RangeObservation (continuation_eq): PRIMARY-WALK-1..27, a primary page misses no stored key it calls settled, a seek and a point read report every key they pass, a page without a continuation is the last, and a chain delivers each slice once	design	active
