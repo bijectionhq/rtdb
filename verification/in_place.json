@@ -136688,6 +136688,45 @@
         "rtdb_reclaim_ledger::collection::staged_payload::unit_order::canonical": "rust/crates/reclaim-ledger/src/collection/staged_payload/unit_order.rs",
         "rtdb_reclaim_ledger::collection::validation::before": "rust/crates/reclaim-ledger/src/collection/validation.rs",
         "rtdb_reclaim_ledger::collection::validation::words": "rust/crates/reclaim-ledger/src/collection/validation.rs",
+        "rtdb_reclaim_ledger::collection::boundary::max_entry": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+        "rtdb_reclaim_ledger::collection::boundary::kept_by_cuts": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+        "rtdb_reclaim_ledger::collection::boundary::newest_decides": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+        "rtdb_reclaim_ledger::collection::boundary::extended": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+        "rtdb_reclaim_ledger::collection::register::RootRegister::selected": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+        "rtdb_reclaim_ledger::collection::register::RootRegister::removable": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+        "rtdb_reclaim_ledger::collection::register::RootRegister::position_of": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+        "rtdb_reclaim_ledger::collection::register::RootRegister::publication_occupies": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+        "rtdb_reclaim_ledger::collection::register::RootRegister::winner_record": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+        "rtdb_reclaim_ledger::collection::register::RootRegister::read_position": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+        "rtdb_reclaim_ledger::collection::register::RootRegister::same_winner": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+        "rtdb_reclaim_ledger::collection::register::RootRegister::same_pending": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+        "rtdb_reclaim_ledger::collection::register::RootRegister::same_holds": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+        "rtdb_reclaim_ledger::collection::register::RootRegister::seal_at": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+        "rtdb_reclaim_ledger::collection::register::RootRegister::resume_input": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+        "rtdb_reclaim_ledger::collection::register::RootRegister::resume_result": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+        "rtdb_reclaim_ledger::collection::register::RootRegister::resume_step": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+        "rtdb_reclaim_ledger::collection::register::RootRegister::removed": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+        "rtdb_reclaim_ledger::collection::register::RootRegister::stage_consistent": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+        "rtdb_reclaim_ledger::collection::register::RootRegister::promotion_consistent": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+        "rtdb_reclaim_ledger::collection::register::RootRegister::may_retry": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+        "rtdb_reclaim_ledger::collection::register::RootRegister::retry_preserves": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+        "rtdb_reclaim_ledger::collection::winners::found": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+        "rtdb_reclaim_ledger::collection::winners::extend": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+        "rtdb_reclaim_ledger::collection::winners::canonical": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+        "rtdb_reclaim_ledger::collection::winners::included": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+        "rtdb_reclaim_ledger::collection::winners::last_peak": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+        "rtdb_reclaim_ledger::collection::winners::same_greatest": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+        "rtdb_reclaim_ledger::collection::winners::crowned": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+        "rtdb_reclaim_ledger::collection::winners::retained": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+        "rtdb_reclaim_ledger::collection::winners::sourced": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+        "rtdb_reclaim_ledger::collection::winners::advance": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+        "rtdb_reclaim_ledger::collection::winners::decide": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+        "rtdb_reclaim_ledger::collection::winners::finish": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+        "rtdb_reclaim_ledger::collection::winners::answered": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+        "rtdb_reclaim_ledger::collection::winners::independent": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+        "rtdb_reclaim_ledger::collection::winners::repeat": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+        "rtdb_reclaim_ledger::collection::winners::superseded": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+        "rtdb_reclaim_ledger::collection::winners::least_positions": "rust/crates/reclaim-ledger/src/collection/winners.rs",
         "rtdb_reclaim_ledger::collection::winners::available": "rust/crates/reclaim-ledger/src/collection/winners.rs",
         "rtdb_reclaim_ledger::collection::winners::request": "rust/crates/reclaim-ledger/src/collection/winners.rs",
         "rtdb_reclaim_ledger::collection::winners::retain": "rust/crates/reclaim-ledger/src/collection/winners.rs",
@@ -137886,6 +137925,279 @@
           "find": "(root.0, a, b, c, d)",
           "replace": "(root.0, a, b, d, c)",
           "defect": "Swaps the last two words of a root digest."
+        },
+        "boundary_max_entry_strict_maximum": {
+          "function": "rtdb_reclaim_ledger::collection::boundary::max_entry",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "(#[trigger] s[i]).root.0 <= s[k].root.0,",
+          "replace": "(#[trigger] s[i]).root.0 < s[k].root.0,",
+          "defect": "Demand that the maximum exceed even itself."
+        },
+        "boundary_kept_by_cuts_reversed_cuts": {
+          "function": "rtdb_reclaim_ledger::collection::boundary::kept_by_cuts",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "ensures reaches(old, new) == cuts_kept(positions(old), positions(new)),",
+          "replace": "ensures reaches(old, new) == cuts_kept(positions(new), positions(old)),",
+          "defect": "Check preservation from the new cuts back to the old cuts."
+        },
+        "boundary_newest_decides_consult_old": {
+          "function": "rtdb_reclaim_ledger::collection::boundary::newest_decides",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "ensures answers(new, held) == reaches(old, new),",
+          "replace": "ensures answers(old, held) == reaches(old, new),",
+          "defect": "Consult the old register when deciding whether the newest cut survives."
+        },
+        "boundary_extended_reverse_extension": {
+          "function": "rtdb_reclaim_ledger::collection::boundary::extended",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "ensures reaches(old, new),",
+          "replace": "ensures reaches(new, old),",
+          "defect": "Require the original prefix to cover every appended cut."
+        },
+        "boundary_selected_empty_slot": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::selected",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "ensures self.occupant(at) == Some(self.covered@[i].root),",
+          "replace": "ensures self.occupant(at) == None,",
+          "defect": "Report the first matching slot as empty."
+        },
+        "boundary_removable_skip_removal": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::removable",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "ensures self.unstage(root) == self.pending@.remove(i),",
+          "replace": "ensures self.unstage(root) == self.pending@,",
+          "defect": "Leave the first pending match in place."
+        },
+        "boundary_position_of_wrong_root": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::position_of",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "ensures self.occupant(self.covered@[i].root.0) == Some(self.covered@[i].root),",
+          "replace": "ensures self.occupant(self.covered@[i].root.0) != Some(self.covered@[i].root),",
+          "defect": "Disown the root stored at its own position."
+        },
+        "boundary_publication_occupies_any_occupant": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::publication_occupies",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "ensures self.lookup(root).is_some() == (self.occupant(root.0) == Some(root)),",
+          "replace": "ensures self.lookup(root).is_some() == self.occupant(root.0).is_some(),",
+          "defect": "Accept a different root occupying the same position as a publication match."
+        },
+        "boundary_winner_record_ignore_hit": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::winner_record",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "ensures self.occupant(at) == match coverage::lookup(self.covered@, at) {\n            Some(record) => Some(record.root),",
+          "replace": "ensures self.occupant(at) == match coverage::lookup(self.covered@, at) {\n            Some(_) => None,",
+          "defect": "Discard the root returned by a successful coverage lookup."
+        },
+        "boundary_read_position_empty_coverage": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::read_position",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "ensures self.lookup(root) == super::register::reading(coverage::lookup(self.covered@, root.0), root),",
+          "replace": "ensures self.lookup(root) == super::register::reading(None, root),",
+          "defect": "Read every publication as though its position were absent."
+        },
+        "boundary_same_winner_divergent_slots": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::same_winner",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "ensures self.occupant(at) == other.occupant(at),",
+          "replace": "ensures self.occupant(at) != other.occupant(at),",
+          "defect": "Assign different occupants to identical coverage snapshots."
+        },
+        "boundary_same_pending_different_counts": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::same_pending",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "ensures self.pending@ == other.pending@,",
+          "replace": "ensures self.pending@.len() != other.pending@.len(),",
+          "defect": "Give identical pending sets different cardinalities."
+        },
+        "boundary_same_holds_forget_staging": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::same_holds",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "ensures other.settled_holds(required, newest, staging),",
+          "replace": "ensures other.settled_holds(required, newest, None),",
+          "defect": "Drop the staging exception when transferring settled holds."
+        },
+        "boundary_seal_at_discard_seal": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::seal_at",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "ensures self.installed(at) == match coverage::lookup(self.covered@, at) {\n            Some(record) => record.installed(),",
+          "replace": "ensures self.installed(at) == match coverage::lookup(self.covered@, at) {\n            Some(_) => None,",
+          "defect": "Treat a covered seal as uninstalled."
+        },
+        "boundary_resume_input_reject_ordered": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::resume_input",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "ensures self.resumable(*history),",
+          "replace": "ensures !self.resumable(*history),",
+          "defect": "Reject an ordered history with a consistent register."
+        },
+        "boundary_resume_result_change_publications": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::resume_result",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "next.publications@ == prior.publications@,",
+          "replace": "next.publications@ != prior.publications@,",
+          "defect": "Change the publication list while restoring coverage."
+        },
+        "boundary_resume_step_stale_prefix": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::resume_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "ensures self.resumed(prior, after, n + 1),",
+          "replace": "ensures self.resumed(prior, after, n),",
+          "defect": "Omit the just processed entry from the recovered prefix."
+        },
+        "boundary_removed_retain_root": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::removed",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "!self.unstage(root).contains(root),",
+          "replace": "self.unstage(root).contains(root),",
+          "defect": "Keep the removed root pending."
+        },
+        "boundary_stage_consistent_withhold_winner": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::stage_consistent",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "next.withheld(root) == (self.occupant(root.0) != Some(root)),",
+          "replace": "next.withheld(root) == (self.occupant(root.0) == Some(root)),",
+          "defect": "Withhold only the root that already occupies the position."
+        },
+        "boundary_promotion_consistent_withhold_answer": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::promotion_consistent",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "!next.withheld(self.answer(record.root)),",
+          "replace": "next.withheld(self.answer(record.root)),",
+          "defect": "Keep the winning root pending after promotion."
+        },
+        "boundary_may_retry_withhold_success": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::may_retry",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "next.withheld(record.root) == (self.answer(record.root) != record.root),",
+          "replace": "next.withheld(record.root) == (self.answer(record.root) == record.root),",
+          "defect": "Keep a successful retry pending and release the loser."
+        },
+        "boundary_retry_preserves_change_pending": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::retry_preserves",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "next.pending@ == self.pending@, next.covered@ == self.covered@,",
+          "replace": "next.pending@ != self.pending@, next.covered@ == self.covered@,",
+          "defect": "Change pending roots on a repeated promotion."
+        },
+        "winners_found_drops_match": {
+          "function": "rtdb_reclaim_ledger::collection::winners::found",
+          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+          "find": "ensures lookup(s, at) == Some(s[i]),",
+          "replace": "ensures lookup(s, at) == None,",
+          "defect": "Report a miss at a position occupied by the indexed record."
+        },
+        "winners_extend_skips_append": {
+          "function": "rtdb_reclaim_ledger::collection::winners::extend",
+          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+          "find": "if p == record.root.0 { Some(record) } else { lookup(s, p) },",
+          "replace": "if p == record.root.0 { None } else { lookup(s, p) },",
+          "defect": "Leave the appended position empty."
+        },
+        "winners_canonical_different_lengths": {
+          "function": "rtdb_reclaim_ledger::collection::winners::canonical",
+          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+          "find": "ensures a == b,",
+          "replace": "ensures a.len() != b.len(),",
+          "defect": "Give equivalent ordered registers different lengths."
+        },
+        "winners_included_strict_bound": {
+          "function": "rtdb_reclaim_ledger::collection::winners::included",
+          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+          "find": "ensures a.len() <= b.len(),",
+          "replace": "ensures a.len() < b.len(),",
+          "defect": "Exclude equal lengths from the inclusion bound."
+        },
+        "winners_last_peak_excludes_limit": {
+          "function": "rtdb_reclaim_ledger::collection::winners::last_peak",
+          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+          "find": "ensures greatest(prior, all, replay, at) == (limit == Some(at)),",
+          "replace": "ensures greatest(prior, all, replay, at) == (limit != Some(at)),",
+          "defect": "Classify every position except the recorded limit as greatest."
+        },
+        "winners_same_greatest_loses_peak": {
+          "function": "rtdb_reclaim_ledger::collection::winners::same_greatest",
+          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+          "find": "ensures forall|p: u64| #[trigger] greatest(a, x, left, p) == #[trigger] greatest(b, y, right, p),",
+          "replace": "ensures forall|p: u64| #[trigger] greatest(a, x, left, p) != #[trigger] greatest(b, y, right, p),",
+          "defect": "Disagree on peak membership for identical winner maps."
+        },
+        "winners_crowned_strict_successor": {
+          "function": "rtdb_reclaim_ledger::collection::winners::crowned",
+          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+          "find": "ensures top >= at, greatest(prior, all, replay, top),",
+          "replace": "ensures top > at, greatest(prior, all, replay, top),",
+          "defect": "Require a later winner even when the starting position is greatest."
+        },
+        "winners_retained_reversed_coverage": {
+          "function": "rtdb_reclaim_ledger::collection::winners::retained",
+          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+          "find": "ensures reaches(prior, out),",
+          "replace": "ensures reaches(out, prior),",
+          "defect": "Require old entries to cover a newer replayed root."
+        },
+        "winners_sourced_both_sources": {
+          "function": "rtdb_reclaim_ledger::collection::winners::sourced",
+          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+          "find": "prior.contains(#[trigger] out[i]) || replayed(replay, out[i]),",
+          "replace": "prior.contains(#[trigger] out[i]) && replayed(replay, out[i]),",
+          "defect": "Require each retained entry to originate in both inputs."
+        },
+        "winners_advance_closed_gap": {
+          "function": "rtdb_reclaim_ledger::collection::winners::advance",
+          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+          "find": "cut <= p < at ==> #[trigger] lookup(s, p) is None,",
+          "replace": "cut <= p <= at ==> #[trigger] lookup(s, p) is None,",
+          "defect": "Include the current position in the empty gap."
+        },
+        "winners_decide_stale_cut": {
+          "function": "rtdb_reclaim_ledger::collection::winners::decide",
+          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+          "find": "ensures decided(prior, all, replay, wanted, next, later, at + 1),",
+          "replace": "ensures decided(prior, all, replay, wanted, next, later, at),",
+          "defect": "Keep the decision boundary before the processed winner."
+        },
+        "winners_finish_drops_aside": {
+          "function": "rtdb_reclaim_ledger::collection::winners::finish",
+          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+          "find": "ensures selects(prior, all, replay, wanted, result),",
+          "replace": "ensures selects(prior, all, replay, wanted, out),",
+          "defect": "Treat the output before appending the reserved winner as complete."
+        },
+        "winners_answered_prior_only": {
+          "function": "rtdb_reclaim_ledger::collection::winners::answered",
+          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+          "find": "ensures lookup(out, p) == winner(prior, all, history, p),",
+          "replace": "ensures lookup(out, p) == lookup(prior, p),",
+          "defect": "Answer a requested position from the old register alone."
+        },
+        "winners_independent_divergent_outputs": {
+          "function": "rtdb_reclaim_ledger::collection::winners::independent",
+          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+          "find": "ensures x == y,",
+          "replace": "ensures x != y,",
+          "defect": "Require different selections for observationally equivalent histories."
+        },
+        "winners_repeat_changes_size": {
+          "function": "rtdb_reclaim_ledger::collection::winners::repeat",
+          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+          "find": "ensures twice == book.covered@,",
+          "replace": "ensures twice.len() != book.covered@.len(),",
+          "defect": "Change the number of entries when repeating a selection."
+        },
+        "winners_superseded_keeps_early": {
+          "function": "rtdb_reclaim_ledger::collection::winners::superseded",
+          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+          "find": "ensures second == direct,",
+          "replace": "ensures second == first,",
+          "defect": "Preserve the early selection despite a changed request set."
+        },
+        "winners_least_positions_strict_minimum": {
+          "function": "rtdb_reclaim_ledger::collection::winners::least_positions",
+          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+          "find": "records.len() <= other.len(),",
+          "replace": "records.len() < other.len(),",
+          "defect": "Rule out an equally small list of positions."
         },
         "catalog_entry_is_never_available": {
           "function": "rtdb_reclaim_ledger::collection::winners::available",
