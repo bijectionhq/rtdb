@@ -80838,6 +80838,258 @@
         "rust/crates/history/src/section_family.rs"
       ],
       "controls": {
+        "history_report_seal_tie": {
+          "function": "rtdb_history::attachment::due::report_step::is_below",
+          "file": "rust/crates/history/src/attachment/due/report_step.rs",
+          "find": "(Some(lsn), Some(other)) => lsn < other,",
+          "replace": "(Some(lsn), Some(other)) => lsn <= other,",
+          "defect": "Orders a sealed report below itself."
+        },
+        "history_report_ignores_new_seal": {
+          "function": "rtdb_history::attachment::due::report_step::report_step",
+          "file": "rust/crates/history/src/attachment/due/report_step.rs",
+          "find": "else if is_below(held_rank, held_sealed, rank, sealed) {\n        ReportStep::Replace",
+          "replace": "else if is_below(held_rank, held_sealed, rank, sealed) {\n        ReportStep::Keep",
+          "defect": "Keeps the old report when a newer seal arrives."
+        },
+        "history_tenure_ignores_epoch": {
+          "function": "rtdb_history::attachment::placement::AttachmentGeneration::continues",
+          "file": "rust/crates/history/src/attachment/placement.rs",
+          "find": "self.writer_epoch == earlier.writer_epoch && self.database.same(earlier.database)",
+          "replace": "self.database.same(earlier.database)",
+          "defect": "Continues an attachment across writer epochs."
+        },
+        "history_replica_exact_as_minimum": {
+          "function": "rtdb_history::attachment::read_bound::ReadConsistency::of",
+          "file": "rust/crates/history/src/attachment/read_bound.rs",
+          "find": "(None, Some(at)) => Self::Bounded(ReplicaRead(ReplicaCut::Exact(at)))",
+          "replace": "(None, Some(at)) => Self::Bounded(ReplicaRead(ReplicaCut::AtLeast(at)))",
+          "defect": "Lets a replica answer an exact request at a later position."
+        },
+        "history_replica_loses_certificate": {
+          "function": "rtdb_history::attachment::read_bound::ReplicaRead::from_read_index",
+          "file": "rust/crates/history/src/attachment/read_bound.rs",
+          "find": "Self(ReplicaCut::Certified(basis))",
+          "replace": "Self(ReplicaCut::Exact(basis.position()))",
+          "defect": "Drops the database identity from the certified cut."
+        },
+        "history_replica_zero_cut": {
+          "function": "rtdb_history::attachment::read_bound::ReplicaRead::cut",
+          "file": "rust/crates/history/src/attachment/read_bound.rs",
+          "find": "fn cut(&self) -> ReplicaCut { self.0 }",
+          "replace": "fn cut(&self) -> ReplicaCut { ReplicaCut::AtLeast(0) }",
+          "defect": "Reports a zero minimum regardless of the stored cut."
+        },
+        "history_replica_skips_certified_wait": {
+          "function": "rtdb_history::attachment::read_bound::ReplicaRead::applied_through",
+          "file": "rust/crates/history/src/attachment/read_bound.rs",
+          "find": "ReplicaCut::Certified(basis) => basis.position(),",
+          "replace": "ReplicaCut::Certified(_) => 0,",
+          "defect": "Allows a replica to answer before applying the certified version."
+        },
+        "history_selector_latest_confirms": {
+          "function": "rtdb_history::attachment::read_selector::ReadSelector::latest",
+          "file": "rust/crates/history/src/attachment/read_selector.rs",
+          "find": "fn latest() -> Self {\n        Self { floor: None, point: ReadPoint::Head, cap: None }",
+          "replace": "fn latest() -> Self {\n        Self { floor: None, point: ReadPoint::Linearizable, cap: None }",
+          "defect": "Requires writer confirmation for a latest read."
+        },
+        "history_selector_unconfirmed_head": {
+          "function": "rtdb_history::attachment::read_selector::ReadSelector::linearizable",
+          "file": "rust/crates/history/src/attachment/read_selector.rs",
+          "find": "fn linearizable() -> Self {\n        Self { floor: None, point: ReadPoint::Linearizable, cap: None }",
+          "replace": "fn linearizable() -> Self {\n        Self { floor: None, point: ReadPoint::Head, cap: None }",
+          "defect": "Uses the held head for a linearizable read."
+        },
+        "history_selector_pins_minimum": {
+          "function": "rtdb_history::attachment::read_selector::ReadSelector::at_least",
+          "file": "rust/crates/history/src/attachment/read_selector.rs",
+          "find": "Self { floor: Some(floor), point: ReadPoint::Head, cap: None }",
+          "replace": "Self { floor: Some(floor), point: ReadPoint::Exact(floor), cap: None }",
+          "defect": "Pins a minimum read to its floor."
+        },
+        "history_selector_exact_as_floor": {
+          "function": "rtdb_history::attachment::read_selector::ReadSelector::exact",
+          "file": "rust/crates/history/src/attachment/read_selector.rs",
+          "find": "Self { floor: None, point: ReadPoint::Exact(basis), cap: None }",
+          "replace": "Self { floor: Some(basis), point: ReadPoint::Head, cap: None }",
+          "defect": "Treats an exact basis as a lower bound."
+        },
+        "history_selector_spurious_cap": {
+          "function": "rtdb_history::attachment::read_selector::ReadSelector::as_of",
+          "file": "rust/crates/history/src/attachment/read_selector.rs",
+          "find": "Self { floor: None, point: ReadPoint::AsOf(time), cap: None }",
+          "replace": "Self { floor: None, point: ReadPoint::AsOf(time), cap: Some(time) }",
+          "defect": "Adds a cap to an uncapped historical read."
+        },
+        "history_selector_floor_clears_cap": {
+          "function": "rtdb_history::attachment::read_selector::ReadSelector::with_floor",
+          "file": "rust/crates/history/src/attachment/read_selector.rs",
+          "find": "Self { floor, point: self.point, cap: self.cap }",
+          "replace": "Self { floor, point: self.point, cap: None }",
+          "defect": "Clears the time cap when changing the floor."
+        },
+        "history_selector_head_is_linearizable": {
+          "function": "rtdb_history::attachment::read_selector::ReadSelector::is_linearizable",
+          "file": "rust/crates/history/src/attachment/read_selector.rs",
+          "find": "matches!(self.point, ReadPoint::Linearizable)",
+          "replace": "matches!(self.point, ReadPoint::Linearizable | ReadPoint::Head)",
+          "defect": "Classifies an unconfirmed head as linearizable."
+        },
+        "history_selector_floor_is_exact": {
+          "function": "rtdb_history::attachment::read_selector::ReadSelector::exact_basis",
+          "file": "rust/crates/history/src/attachment/read_selector.rs",
+          "find": "ReadPoint::Exact(basis) => Some(basis),\n            _ => None,",
+          "replace": "ReadPoint::Exact(basis) => Some(basis),\n            _ => self.floor,",
+          "defect": "Returns a floor as an exact basis on a nonexact read."
+        },
+        "history_selector_weaker_basis": {
+          "function": "rtdb_history::attachment::read_selector::ReadSelector::required_basis",
+          "file": "rust/crates/history/src/attachment/read_selector.rs",
+          "find": "if exact.position() >= floor.position() { exact } else { floor }",
+          "replace": "if exact.position() <= floor.position() { exact } else { floor }",
+          "defect": "Requires only the lower of the exact and floor positions."
+        },
+        "history_search_far_repeats_first": {
+          "function": "rtdb_history::basis::time_search::Candidates::far",
+          "file": "rust/crates/history/src/basis/time_search.rs",
+          "find": "Some(self.first + step)",
+          "replace": "Some(self.first)",
+          "defect": "Probes the already seen lower endpoint again."
+        },
+        "history_search_excludes_last": {
+          "function": "rtdb_history::basis::time_search::Candidates::holds",
+          "file": "rust/crates/history/src/basis/time_search.rs",
+          "find": "self.first <= version && version <= self.last",
+          "replace": "self.first <= version && version < self.last",
+          "defect": "Excludes the final candidate from the closed interval."
+        },
+        "history_search_relative_midpoint": {
+          "function": "rtdb_history::basis::time_search::Candidates::middle",
+          "file": "rust/crates/history/src/basis/time_search.rs",
+          "find": "self.first + (self.last - self.first) / 2",
+          "replace": "(self.last - self.first) / 2",
+          "defect": "Uses the midpoint offset as an absolute version."
+        },
+        "history_search_first_returns_hint": {
+          "function": "rtdb_history::basis::time_search::FirstReached::answer",
+          "file": "rust/crates/history/src/basis/time_search.rs",
+          "find": "match self.found { Some(at) => Some(Version(at)), None => None }\n    }",
+          "replace": "match self.found { Some(at) => Some(Version(at)), None => Some(Version(self.hint)) }\n    }",
+          "defect": "Returns the hint when no version reaches the requested time."
+        },
+        "history_search_first_assumes_hint": {
+          "function": "rtdb_history::basis::time_search::FirstReached::begin",
+          "file": "rust/crates/history/src/basis/time_search.rs",
+          "find": "open: Some(Candidates { first: first.0, last: last.0 }), found: None",
+          "replace": "open: Some(Candidates { first: first.0, last: last.0 }), found: Some(hint)",
+          "defect": "Records an unchecked hint as a version known to reach the requested time."
+        },
+        "history_search_first_probes_outside": {
+          "function": "rtdb_history::basis::time_search::FirstReached::next",
+          "file": "rust/crates/history/src/basis/time_search.rs",
+          "find": "if open.holds(self.hint) { return Some(Version(self.hint)); }",
+          "replace": "if !open.holds(self.hint) { return Some(Version(self.hint)); }",
+          "defect": "Probes a hint outside the remaining interval."
+        },
+        "history_search_first_retries_miss": {
+          "function": "rtdb_history::basis::time_search::FirstReached::told",
+          "file": "rust/crates/history/src/basis/time_search.rs",
+          "find": "Some(Candidates { first: at.0 + 1, last: open.last })",
+          "replace": "Some(Candidates { first: at.0, last: open.last })",
+          "defect": "Keeps the failed probe and can leave the search interval unchanged."
+        },
+        "history_search_last_returns_genesis": {
+          "function": "rtdb_history::basis::time_search::LastSeen::answer",
+          "file": "rust/crates/history/src/basis/time_search.rs",
+          "find": "Version(self.left.first)",
+          "replace": "Version(0)",
+          "defect": "Returns genesis even when the last visible version is later."
+        },
+        "history_search_last_future_head": {
+          "function": "rtdb_history::basis::time_search::LastSeen::begin",
+          "file": "rust/crates/history/src/basis/time_search.rs",
+          "find": "match head_time { Some(time) => time.0 <= asked.0, None => true }",
+          "replace": "match head_time { Some(time) => time.0 >= asked.0, None => true }",
+          "defect": "Accepts a head recorded after the requested instant."
+        },
+        "history_search_last_extra_probe": {
+          "function": "rtdb_history::basis::time_search::LastSeen::next",
+          "file": "rust/crates/history/src/basis/time_search.rs",
+          "find": "match self.left.far() { Some(at) => Some(Version(at)), None => None }",
+          "replace": "match self.left.far() { Some(at) => Some(Version(at)), None => Some(Version(self.left.first)) }",
+          "defect": "Requests another probe after the search has finished."
+        },
+        "history_search_last_keeps_miss": {
+          "function": "rtdb_history::basis::time_search::LastSeen::told",
+          "file": "rust/crates/history/src/basis/time_search.rs",
+          "find": "last: if at.0 == 0 { 0 } else { at.0 - 1 }",
+          "replace": "last: at.0",
+          "defect": "Retains the unseen upper endpoint and can stall the search."
+        },
+        "history_charge_fence_without_arm": {
+          "function": "rtdb_history::pin_charge::arm_fence_active",
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "find": "    has_arm && past\n}",
+          "replace": "    has_arm || past\n}",
+          "defect": "Activates a past fence without an arming."
+        },
+        "history_charge_counts_unbilled": {
+          "function": "rtdb_history::pin_charge::count_step",
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "find": "if selected && charged { count + 1 } else { count }",
+          "replace": "if selected || charged { count + 1 } else { count }",
+          "defect": "Counts a selected member even when it incurs no charge."
+        },
+        "history_charge_end_on_boundary": {
+          "function": "rtdb_history::pin_charge::earliest_end",
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "find": "if passed < i64::MAX { passed + 1 } else { passed }",
+          "replace": "passed",
+          "defect": "Returns the refusal boundary itself when no witness advances it."
+        },
+        "history_charge_notice_too_late": {
+          "function": "rtdb_history::pin_charge::enrollment_notice_valid",
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "find": "    bounds_valid && notice_ok && before_warn\n}",
+          "replace": "    bounds_valid && (notice_ok || before_warn)\n}",
+          "defect": "Accepts valid notice even after the warning."
+        },
+        "history_charge_rejects_full": {
+          "function": "rtdb_history::pin_charge::fits_capacity",
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "find": "    count <= limit\n}",
+          "replace": "    count < limit\n}",
+          "defect": "Rejects a count equal to the inclusive capacity."
+        },
+        "history_charge_phantom_slot": {
+          "function": "rtdb_history::pin_charge::free_slots",
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "find": "if used < limit { limit - used } else { 0 }",
+          "replace": "if used < limit { limit - used } else { 1 }",
+          "defect": "Offers a slot after the limit is reached."
+        },
+        "history_charge_missing_schema": {
+          "function": "rtdb_history::pin_charge::schema_id_matches",
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "find": "            same\n        }\n        None => false,",
+          "replace": "            same\n        }\n        None => true,",
+          "defect": "Accepts an absent schema digest as a match."
+        },
+        "history_charge_expiry_tie": {
+          "function": "rtdb_history::pin_charge::window_early",
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "find": "    expires <= time\n}",
+          "replace": "    expires < time\n}",
+          "defect": "Misses an expiry exactly at the pinned cut."
+        },
+        "history_charge_warning_tie": {
+          "function": "rtdb_history::pin_charge::window_warns_after",
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "find": "    now < warn_at\n}",
+          "replace": "    now <= warn_at\n}",
+          "defect": "Allows enrollment at the warning instant."
+        },
         "history_merge_forgets_receipt": {
           "function": "rtdb_history::change_positions::positions_step::deliver",
           "file": "rust/crates/history/src/change_positions/positions_step.rs",
