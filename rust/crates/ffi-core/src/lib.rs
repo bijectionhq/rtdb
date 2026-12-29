@@ -445,7 +445,8 @@ unsafe extern "C" fn write_rows<L: Library>(
     unsafe {
         call::<L>(error, |handles| {
             let write = handles.write(write)?;
-            let rows = arrow::import_rows(input(array)?, input(schema)?, write.durable().memory())?;
+            // SAFETY: the caller lends a matching pair through the write, which copies the rows.
+            let rows = arrow::RowInput::Borrowed(input(array)?, input(schema)?).import(write.durable().memory())?;
             rows.write_to(&write, bytes(table).and_then(text)?)
         })
     }

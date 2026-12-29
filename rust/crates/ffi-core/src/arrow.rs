@@ -757,108 +757,116 @@ pub(crate) fn read_parameter_types(schema: ForeignSchema<'_>, memory: &Arc<Memor
     Ok(ParameterTypes { types, _reservation: reservation })
 }
 
-/// Takes ownership of both structures by replacing them with released ones, and keeps the buffers of the producer.
-///
-/// # Safety
-/// Both structures must satisfy the C Data Interface and the schema must describe the array.
-/// The producer keeps the buffers readable until the array is released.
-#[cfg(feature = "ephemeral")]
-#[allow(unsafe_code)]
-pub(crate) unsafe fn import_retained_arguments(array: &mut FFI_ArrowArray, schema: &mut FFI_ArrowSchema, memory: &Arc<MemoryBudget>) -> Result<BoundArguments> {
-    require_live_inputs(array, schema)?;
-    // SAFETY: the producer lends the live schema tree until ownership transfers.
-    let view = unsafe { ForeignSchema::borrow(schema) };
-    let charge = charge_schema(view, memory)?;
-    let CheckedRows { schema, rows, charge } = {
-        let array = std::mem::replace(array, FFI_ArrowArray::empty());
-        let schema = std::mem::replace(schema, FFI_ArrowSchema::empty());
-        // SAFETY: the header moved, but its tree remains live until this owner releases it.
-        let view = unsafe { ForeignSchema::borrow(&schema) };
-        // SAFETY: we own both release callbacks. Arrow keeps the array alive
-        // through its buffers, and the schema stays live through conversion.
-        unsafe { checked_rows(array, view, charge) }?
-    };
-    let arguments = ReadableSqlArgumentSchema::admit(Arc::clone(&schema), rows.columns(), memory)?;
-    let options = RecordBatchOptions::new().with_row_count(Some(rows.len()));
-    let reservation = memory.reserve(declared_foreign_buffer_bytes(rows.columns())?)?;
-    let batch = RecordBatch::try_new_with_options(schema, rows.columns().to_vec(), &options).map_err(arrow_error)?;
-    let batch = FundedBatch::admit_transport(batch, reservation, None)?;
-    drop(rows);
-    Ok(BoundArguments { arguments: arguments.bind(batch)?, _reservation: charge })
+pub(crate) enum RowInput<'a, 's> {
+    Borrowed(&'a FFI_ArrowArray, &'s FFI_ArrowSchema),
+    #[cfg(feature = "ephemeral")]
+    Retained(&'a mut FFI_ArrowArray, &'s mut FFI_ArrowSchema),
 }
 
-struct CheckedRows { schema: Arc<Schema>, rows: StructArray, charge: Arc<MemoryReservation> }
+enum Producer<'a> {
+    Borrowed { _array: &'a FFI_ArrowArray },
+    #[cfg(feature = "ephemeral")]
+    Retained,
+}
 
 /// Arrow's StructArray carries no lifetime for the buffers behind a borrowed header.
-/// Keep it private and expose only operations that copy before the producer borrow ends.
+/// Keep its views private and record how they may leave the call.
 pub(crate) struct ImportedRows<'a> {
-    checked: CheckedRows,
-    _producer: &'a FFI_ArrowArray,
+    schema: Arc<Schema>,
+    rows: StructArray,
+    charge: Arc<MemoryReservation>,
+    producer: Producer<'a>,
 }
 
-impl ImportedRows<'_> {
-    pub(crate) fn write_to(self, write: &crate::durable::Write, table: &str) -> crate::fault::Answer<()> {
-        let CheckedRows { schema, rows, charge: _charge } = self.checked;
-        write.rows(table, &schema, rows)
+impl<'a> RowInput<'a, '_> {
+    /// # Safety
+    /// Both headers must be initialized. If either is released, only release fields are read.
+    /// For a live pair the schema must describe the array and both must satisfy the C Data Interface.
+    /// The producer keeps borrowed buffers live and immutable for `'a`, and transferred
+    /// buffers live and immutable until release, which may occur on another thread.
+    /// The schema tree must remain readable through conversion.
+    #[allow(unsafe_code)]
+    pub(crate) unsafe fn import(self, memory: &Arc<MemoryBudget>) -> Result<ImportedRows<'a>> {
+        let (array, schema) = match &self {
+            Self::Borrowed(array, schema) => (*array, *schema),
+            #[cfg(feature = "ephemeral")]
+            Self::Retained(array, schema) => (&**array, &**schema),
+        };
+        if array.release().is_none() || schema.release().is_none() {
+            return Err(super::invalid("Arrow bind inputs have already been released"));
+        }
+        // SAFETY: both modes lend the live schema tree immutably before any transfer.
+        let view = unsafe { ForeignSchema::borrow(schema) };
+        let charge = charge_schema(view, memory)?;
+
+        #[cfg(feature = "ephemeral")]
+        let owned_schema;
+        let (array, schema, producer) = match self {
+            Self::Borrowed(array, schema) => {
+                let header = borrowed_header(array);
+                // SAFETY: the initialized repr(C) copy has no callback or private owner.
+                // Producer keeps the original borrowed through the last use of the views.
+                let borrowed = unsafe { std::ptr::from_ref(&header).cast::<FFI_ArrowArray>().read() };
+                (borrowed, schema, Producer::Borrowed { _array: array })
+            }
+            #[cfg(feature = "ephemeral")]
+            Self::Retained(array, schema) => {
+                let array = std::mem::replace(array, FFI_ArrowArray::empty());
+                owned_schema = std::mem::replace(schema, FFI_ArrowSchema::empty());
+                (array, &owned_schema, Producer::Retained)
+            }
+        };
+        // SAFETY: the same tree is still live, either borrowed or now owned locally.
+        let schema = unsafe { ForeignSchema::borrow(schema) };
+        let schema = Arc::new(import_foreign_schema(schema)?);
+        // SAFETY: the schema describes this array. Its buffers remain live through
+        // the producer borrow or the release callback transferred to Arrow.
+        let imported = unsafe { from_ffi_and_data_type(array, DataType::Struct(schema.fields().clone())) }.map_err(arrow_error)?;
+        let rows = checked_rows(imported)?;
+        Ok(ImportedRows { schema, rows, charge, producer })
     }
-
-    /// Copies every foreign buffer on the schema's budget, including for zero-row binds.
-    #[cfg(feature = "ephemeral")]
-    pub(crate) fn copy_arguments(self) -> Result<BoundArguments> {
-        let CheckedRows { schema, rows, charge } = self.checked;
-        let memory = charge.budget();
-        let arguments = ReadableSqlArgumentSchema::admit(Arc::clone(&schema), rows.columns(), memory)?;
-        let columns = rows.columns().iter().map(|column| {
-            let mut owners = Vec::new();
-            let data = copy_foreign_data_funded(column.to_data(), memory, &mut owners)?;
-            Ok(FundedColumn::from_funded_copies(make_array(data), owners))
-        }).collect::<Result<Vec<_>>>()?;
-        let batch = FundedBatch::from_columns(schema, columns, rows.len())?;
-        drop(rows);
-        Ok(BoundArguments { arguments: arguments.bind(batch)?, _reservation: charge })
-    }
 }
 
-/// Reads both structures and leaves them with their caller.
-///
-/// # Safety
-/// The schema must describe the array and both must satisfy the C Data Interface.
-/// The producer must keep the array tree and its buffers live and immutable for `'a`.
-/// The schema tree is borrowed only during conversion.
-#[allow(unsafe_code)]
-pub(crate) unsafe fn import_rows<'a>(array: &'a FFI_ArrowArray, schema: &FFI_ArrowSchema, memory: &Arc<MemoryBudget>) -> Result<ImportedRows<'a>> {
-    require_live_inputs(array, schema)?;
-    // SAFETY: the producer lends the same live, immutable tree through reservation and conversion.
-    let schema = unsafe { ForeignSchema::borrow(schema) };
-    let charge = charge_schema(schema, memory)?;
-    let header = borrowed_header(array);
-    // SAFETY: both repr(C) types have the ArrowArray layout. The initialized
-    // header has no release callback or private owner. The caller keeps all
-    // referenced storage live until the imported rows and their views drop.
-    let borrowed = unsafe { std::ptr::from_ref(&header).cast::<FFI_ArrowArray>().read() };
-    // SAFETY: the producer lends matching inputs. ImportedRows keeps the array
-    // borrowed until the last view is dropped or copied into independent storage.
-    let checked = unsafe { checked_rows(borrowed, schema, charge) }?;
-    Ok(ImportedRows { checked, _producer: array })
-}
-
-fn require_live_inputs(array: &FFI_ArrowArray, schema: &FFI_ArrowSchema) -> Result<()> {
-    if array.release().is_none() || schema.release().is_none() { return Err(super::invalid("Arrow bind inputs have already been released")); }
-    Ok(())
-}
-
-/// # Safety
-/// The live C Data array matches the schema and stays readable until its last buffer is dropped.
-#[allow(unsafe_code)]
-unsafe fn checked_rows(array: FFI_ArrowArray, schema: ForeignSchema<'_>, charge: Arc<MemoryReservation>) -> Result<CheckedRows> {
-    let native_schema = Arc::new(import_foreign_schema(schema)?);
-    // SAFETY: the caller's contract. The schema describes the array.
-    let imported = unsafe { from_ffi_and_data_type(array, DataType::Struct(native_schema.fields().clone())) }.map_err(arrow_error)?;
+#[forbid(unsafe_code)]
+fn checked_rows(imported: ArrayData) -> Result<StructArray> {
     let imported = normalize_foreign_rows(imported)?;
     imported.validate_full().map_err(arrow_error)?;
     let rows = StructArray::from(imported);
     if rows.null_count() > 0 { return Err(super::invalid("The bound record batch may not contain null rows")); }
-    Ok(CheckedRows { schema: native_schema, rows, charge })
+    Ok(rows)
+}
+
+#[forbid(unsafe_code)]
+impl ImportedRows<'_> {
+    pub(crate) fn write_to(self, write: &crate::durable::Write, table: &str) -> crate::fault::Answer<()> {
+        let Self { schema, rows, charge: _charge, producer: _producer } = self;
+        write.rows(table, &schema, rows)
+    }
+
+    #[cfg(feature = "ephemeral")]
+    pub(crate) fn into_arguments(self) -> Result<BoundArguments> {
+        let Self { schema, rows, charge, producer } = self;
+        let memory = charge.budget();
+        let arguments = ReadableSqlArgumentSchema::admit(Arc::clone(&schema), rows.columns(), memory)?;
+        let batch = match producer {
+            Producer::Borrowed { .. } => {
+                let columns = rows.columns().iter().map(|column| {
+                    let mut owners = Vec::new();
+                    let data = copy_foreign_data_funded(column.to_data(), memory, &mut owners)?;
+                    Ok(FundedColumn::from_funded_copies(make_array(data), owners))
+                }).collect::<Result<Vec<_>>>()?;
+                FundedBatch::from_columns(schema, columns, rows.len())?
+            }
+            Producer::Retained => {
+                let options = RecordBatchOptions::new().with_row_count(Some(rows.len()));
+                let reservation = memory.reserve(declared_foreign_buffer_bytes(rows.columns())?)?;
+                let batch = RecordBatch::try_new_with_options(schema, rows.columns().to_vec(), &options).map_err(arrow_error)?;
+                FundedBatch::admit_transport(batch, reservation, None)?
+            }
+        };
+        drop(rows);
+        Ok(BoundArguments { arguments: arguments.bind(batch)?, _reservation: charge })
+    }
 }
 
 fn normalize_foreign_rows(data: ArrayData) -> Result<ArrayData> {
@@ -1391,11 +1399,13 @@ fn c_data_import_funds_copied_and_retained_buffers_and_releases_on_drop() {
         let owned = FundedBatch::admit_raw(source.clone(), &export_memory).unwrap();
         let (mut c_array, mut c_schema) = export_batch(owned, &export_memory).unwrap();
 
-        let bound = if retain {
-            unsafe { import_retained_arguments(&mut c_array, &mut c_schema, &import_memory) }.unwrap()
+        let input = if retain {
+            RowInput::Retained(&mut c_array, &mut c_schema)
         } else {
-            unsafe { import_rows(&c_array, &c_schema, &import_memory) }.unwrap().copy_arguments().unwrap()
+            RowInput::Borrowed(&c_array, &c_schema)
         };
+        // SAFETY: the pair comes from one live export and owns its buffers through release.
+        let bound = unsafe { input.import(&import_memory) }.unwrap().into_arguments().unwrap();
         assert_eq!((c_array.release().is_none(), c_schema.release().is_none()), (retain, retain));
         drop((c_array, c_schema));
         assert_eq!(bound.arguments.single_page().unwrap().as_record_batch().schema_ref(), &schema);

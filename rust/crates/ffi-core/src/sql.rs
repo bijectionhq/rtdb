@@ -178,13 +178,16 @@ where BindInputs: From<(A, S)> {
     // Mutable slots are exclusive and the producer keeps transferred storage live
     // and immutable until release.
     unsafe {
-        call::<crate::RtdbAbi>(error, |handles| bind(handles, statement, |memory| match BindInputs::from((array, schema)) {
-            BindInputs::Borrowed(array, schema) => arrow::import_rows(input(array)?, input(schema)?, memory)?.copy_arguments(),
-            BindInputs::Retained(array, schema) => {
-                let array = output(array)?.assume_init_mut();
-                let schema = output(schema)?.assume_init_mut();
-                arrow::import_retained_arguments(array, schema, memory)
-            }
+        call::<crate::RtdbAbi>(error, |handles| bind(handles, statement, |memory| {
+            let rows = match BindInputs::from((array, schema)) {
+                BindInputs::Borrowed(array, schema) => arrow::RowInput::Borrowed(input(array)?, input(schema)?),
+                BindInputs::Retained(array, schema) => {
+                    let array = output(array)?.assume_init_mut();
+                    let schema = output(schema)?.assume_init_mut();
+                    arrow::RowInput::Retained(array, schema)
+                }
+            };
+            rows.import(memory)?.into_arguments()
         }))
     }
 }
