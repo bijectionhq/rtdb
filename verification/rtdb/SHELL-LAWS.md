@@ -439,6 +439,13 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Thread CPU time and core dumps through rustix
+
+After `bdefa18474`, the `host-effects` shell follows the current thread's CPU clock through the checked seconds and nanoseconds conversions into the returned duration.
+The read and both conversions must propagate failures with `THREAD_CPU`.
+The `plaintext-egress` shell requires zero soft and hard core limits on Unix and `NotDumpable` on Linux.
+Each operation must propagate its error before `disable` can report success.
+
 ## Sealed reads from database standing
 
 The `sealed-changes` shell checks that the database still belongs to the pool and that its standing records a seal with a retained root.

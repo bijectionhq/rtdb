@@ -100,7 +100,7 @@
         "rust/crates/effects/src/system.rs"
       ],
       "require": {
-        "the current thread clock reports failed reads": "libc::clock_gettime\\(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts\\) \\};\\s*if status != 0 \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::THREAD_CPU,",
+        "the current thread clock reports failed reads": "impl CpuMeter for ThreadCpu \\{\\s*fn thread_cpu\\(&self\\) -> Result<Duration> \\{\\s*use rustix::time::\\{ClockId, DynamicClockId, clock_gettime_dynamic\\};\\s*let ts = clock_gettime_dynamic\\(DynamicClockId::Known\\(ClockId::ThreadCPUTime\\)\\)\\.map_err\\(\\|_\\| \\{\\s*Anomaly::from_code\\(crate::errors::THREAD_CPU, \"[^\"\\n]+\"\\)\\s*\\}\\)\\?;\\s*let secs = u64::try_from\\(ts\\.tv_sec\\)\\.map_err\\(\\|_\\| \\{\\s*Anomaly::from_code\\(crate::errors::THREAD_CPU, \"[^\"\\n]+\"\\)\\s*\\}\\)\\?;\\s*let nanos = u32::try_from\\(ts\\.tv_nsec\\)\\.map_err\\(\\|_\\| \\{\\s*Anomaly::from_code\\(crate::errors::THREAD_CPU, \"[^\"\\n]+\"\\)\\s*\\}\\)\\?;\\s*Ok\\(Duration::new\\(secs, nanos\\)\\)\\s*\\}\\s*\\}",
         "one host supplies the timeline wall time and entropy": "Effects::new\\(\\s*Arc::clone\\(&host\\) as Arc<dyn Monotonic>,\\s*Arc::clone\\(&host\\) as Arc<dyn WallClock>,\\s*host as Arc<dyn Entropy>,\\s*cpu,\\s*\\)",
         "the monotonic port opens the host": "pub fn monotonic\\(\\) -> Arc<dyn Monotonic> \\{\\s*Arc::new\\(Host::new\\(\\)\\)\\s*\\}",
         "the entropy port opens the host": "pub fn entropy\\(\\) -> Arc<dyn Entropy> \\{\\s*Arc::new\\(Host::new\\(\\)\\)\\s*\\}",
