@@ -7,12 +7,13 @@ verus! {
 
 /// The stored projection agrees with disclosure of the logical operation.
 /// A delete carrying its own units is unchanged, even for a restricted reader.
-fn stored_disclosure<T, A>(op: EventOp, every_row: bool, mut held: T, mut admission: Option<A>, delete: T) {
-    let ghost before = (held, admission);
+fn stored_disclosure<T>(op: EventOp, every_row: bool, mut held: T, delete: T) {
+    let ghost before = held;
     let shown = crate::read_op::told(op, every_row);
-    crate::read_op::disclose(op, every_row, &mut held, &mut admission, delete);
-    assert(shown != op ==> shown is Delete && held == delete && admission is None);
-    assert(shown == op ==> held == before.0 && admission == before.1);
+    crate::read_op::disclose(op, every_row, &mut held, delete);
+    assert((shown != op) <==> (op is Redacted && !every_row));
+    assert(shown != op ==> shown is Delete && held == delete);
+    assert(shown == op ==> held == before);
 }
 
 /// A malformed stored attachment cannot leave a put visible even when the ledger has no exact coordinate.

@@ -1267,7 +1267,7 @@ The table says what is registered. A run record says what passed.
 | [`mark_register`](../verus/mark_register/area.json) | 6 | 6 | `rust/crates/erase-ledger/src/masking_mark/register_step.rs` |
 | [`mark_run`](../verus/mark_run/area.json) | 4 | 7 | `rust/crates/restore-plan/src/mark_run.rs` |
 | [`mask_join`](../verus/mask_join/area.json) | 15 | 17 | `rust/crates/fold-core/src/erasure/join_step.rs` |
-| [`masked_row`](../verus/masked_row/area.json) | 25 | 21 | `rust/crates/fold-core/src/erasure/mask_step.rs`, `rust/crates/fold-persisted/src/erasure/event_step.rs`, `rust/crates/fold-persisted/src/erasure/read_op.rs`, `rust/crates/fold-persisted/src/live/state/masked_row.rs`, `rust/crates/fold-persisted/src/unread_cell/evidence.rs` |
+| [`masked_row`](../verus/masked_row/area.json) | 26 | 27 | `rust/crates/fold-core/src/erasure/mask_step.rs`, `rust/crates/fold-persisted/src/erasure/event_step.rs`, `rust/crates/fold-persisted/src/erasure/read_op.rs`, `rust/crates/fold-persisted/src/live/state/masked_row.rs`, `rust/crates/fold-persisted/src/unread_cell/evidence.rs` |
 | [`media_step`](../verus/media_step/area.json) | 4 | 4 | `rust/crates/keys/src/bucket/media_step.rs` |
 | [`member_due`](../verus/member_due/area.json) | 7 | 9 | `rust/crates/erasure/src/passes/erasure/member_due.rs` |
 | [`member_end`](../verus/member_end/area.json) | 3 | 3 | `rust/crates/cell-registers/src/records/member_end_step.rs` |
@@ -1389,7 +1389,7 @@ The table says what is registered. A run record says what passed.
 | [`plan_parameters`](../verus/plan_parameters/area.json) | 9 | 9 | `rust/crates/plan/src/parameter_step.rs`, `rust/crates/plan/src/patch_step.rs` |
 | [`plan_properties`](../verus/plan_properties/area.json) | 39 | 39 | `rust/crates/plan/src/section_access.rs`, `rust/crates/typed-plan/src/algebra/properties.rs`, `rust/crates/typed-plan/src/planning/checked.rs`, `rust/crates/typed-plan/src/planning/scope_admitted.rs` |
 | [`point_announcement`](../verus/point_announcement/area.json) | 6 | 4 | `rust/crates/gc/src/announcement.rs` |
-| [`point_cell`](../verus/point_cell/area.json) | 9 | 17 | `rust/crates/fold-core/src/temporal/repr/cell_step.rs`, `rust/crates/fold-core/src/temporal/repr/steps.rs` |
+| [`point_cell`](../verus/point_cell/area.json) | 13 | 17 | `rust/crates/fold-core/src/temporal/repr/cell_step.rs`, `rust/crates/fold-core/src/temporal/repr/steps.rs` |
 | [`point_evidence`](../verus/point_evidence/area.json) | 14 | 11 | `rust/crates/fold-persisted/src/persisted/point_evidence.rs` |
 | [`point_withdrawal`](../verus/point_withdrawal/area.json) | 13 | 10 | `rust/crates/gc/src/withdrawal.rs` |
 | [`pole_angles`](../verus/pole_angles/area.json) | 5 | 5 | `rust/crates/geometry/src/topology/poles.rs` |

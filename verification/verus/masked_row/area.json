@@ -19,6 +19,7 @@
     "proof::laws::stored_disclosure": "verification/verus/masked_row/laws.rs",
     "proof::laws::stored_attachment": "verification/verus/masked_row/laws.rs",
     "proof::mask_step::Slot::for_version": "rust/crates/fold-core/src/erasure/mask_step.rs",
+    "proof::mask_step::EventMask::of": "rust/crates/fold-core/src/erasure/mask_step.rs",
     "proof::laws::version_slot_reaches_reader": "verification/verus/masked_row/laws.rs",
     "proof::evidence::recover": "rust/crates/fold-persisted/src/unread_cell/evidence.rs",
     "proof::evidence::projected": "rust/crates/fold-persisted/src/unread_cell/evidence.rs",
@@ -38,6 +39,36 @@
     "proof::laws::a_masked_read_discloses_only_the_permitted_operation": "verification/verus/masked_row/laws.rs"
   },
   "controls": {
+    "stored_reader_assumes_full_access": {
+      "defect": "The stored projection exposes a redaction to a restricted reader while the logical projection shows a delete.",
+      "mutate": [{"file": "verification/verus/masked_row/laws.rs", "find": "crate::read_op::disclose(op, every_row, &mut held, delete);", "replace": "crate::read_op::disclose(op, true, &mut held, delete);"}],
+      "expect": [{"file": "verification/verus/masked_row/laws.rs", "function": "stored_disclosure", "category": "assertion failed"}]
+    },
+    "stored_reader_ignores_attachment_closure": {
+      "defect": "An unreadable attachment leaves a put visible when there is no coordinate mask.",
+      "mutate": [{"file": "verification/verus/masked_row/laws.rs", "find": "EventMask::of(EventOp::Put, slot, closed)", "replace": "EventMask::of(EventOp::Put, slot, false)"}],
+      "expect": [{"file": "verification/verus/masked_row/laws.rs", "function": "stored_attachment", "category": "assertion failed"}]
+    },
+    "masked_delete_reopens_units": {
+      "defect": "A closed unit triggers a lookup even for an already masked delete.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/erasure/event_step.rs", "find": "    !masked && closures\n}", "replace": "    closures\n}"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/erasure/event_step.rs", "function": "opens_delete", "category": "postcondition not satisfied"}]
+    },
+    "whole_erase_loses_its_marker": {
+      "defect": "A whole-row mask removes the erase marker that stops older versions from resurfacing.",
+      "mutate": [{"file": "rust/crates/fold-core/src/erasure/mask_step.rs", "find": "(EventOp::Erase, _) => EventMask::Retain,", "replace": "(EventOp::Erase, _) => EventMask::Erase,"}],
+      "expect": [{"file": "rust/crates/fold-core/src/erasure/mask_step.rs", "function": "of", "category": "postcondition not satisfied"}]
+    },
+    "receipt_uses_maximum_version": {
+      "defect": "The receipt resolves its attachments at the maximum version instead of the recorded decision.",
+      "mutate": [{"file": "verification/verus/masked_row/laws.rs", "find": "crate::event_step::seen_of(receipt, recorded)", "replace": "crate::event_step::seen_of(receipt, u64::MAX)"}],
+      "expect": [{"file": "verification/verus/masked_row/laws.rs", "function": "receipt_attachments", "category": "assertion failed"}]
+    },
+    "restricted_projection_bypassed": {
+      "defect": "The masked reader returns the stored redaction without applying the reader's access.",
+      "mutate": [{"file": "verification/verus/masked_row/laws.rs", "find": "let shown = crate::read_op::told(held, every_row);", "replace": "let shown = held;"}],
+      "expect": [{"file": "verification/verus/masked_row/laws.rs", "function": "a_masked_read_discloses_only_the_permitted_operation", "category": "assertion failed"}]
+    },
     "fold_feed_name": {
       "defect": "A recovered row name is lost when a redacted put has no recorded name.",
       "mutate": [
