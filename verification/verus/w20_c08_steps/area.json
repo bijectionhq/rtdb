@@ -93,6 +93,71 @@
     "proof::turns_step::lapse_group": "rust/crates/writer/src/pipeline/turns/turns_step.rs"
   },
   "controls": {
+    "w20_c08_seat_expects_record": {
+      "defect": "Use the expectation for an unnamed seat when the seat is named.",
+      "mutate": [{"file": "verification/verus/w20_c08_steps/laws.rs", "find": "expected::<T>(true, None)", "replace": "expected::<T>(false, None)"}],
+      "expect": [{"file": "verification/verus/w20_c08_steps/laws.rs", "function": "a_seat_touches_no_record", "category": "postcondition not satisfied"}]
+    },
+    "w20_c08_reverse_roster": {
+      "defect": "Look up a seat write in the opposite pool.",
+      "mutate": [{"file": "verification/verus/w20_c08_steps/laws.rs", "find": "place(control_pool) is Roster", "replace": "place(!control_pool) is Roster"}],
+      "expect": [{"file": "verification/verus/w20_c08_steps/laws.rs", "function": "a_write_is_found_where_it_was_made", "category": "postcondition not satisfied"}]
+    },
+    "w20_c08_allow_all_null": {
+      "defect": "Count an all-null list as containing a value.",
+      "mutate": [{"file": "verification/verus/w20_c08_steps/laws.rs", "find": "requires nulls < len", "replace": "requires nulls <= len"}],
+      "expect": [{"file": "verification/verus/w20_c08_steps/laws.rs", "function": "a_value_is_always_seen", "category": "postcondition not satisfied"}]
+    },
+    "w20_c08_exact_page_short": {
+      "defect": "Require spare space even for a page-aligned read.",
+      "mutate": [{"file": "verification/verus/w20_c08_steps/laws.rs", "find": "bytes <= paged_step::paged(bytes)", "replace": "bytes < paged_step::paged(bytes)"}],
+      "expect": [{"file": "verification/verus/w20_c08_steps/laws.rs", "function": "pages_cover_what_they_are_read_for", "category": "postcondition not satisfied"}]
+    },
+    "w20_c08_strict_read_cost": {
+      "defect": "Require a cost increase for reads sharing a page count.",
+      "mutate": [{"file": "verification/verus/w20_c08_steps/laws.rs", "find": "paged_step::paged(one)) <= paged_step::capped", "replace": "paged_step::paged(one)) < paged_step::capped"}],
+      "expect": [{"file": "verification/verus/w20_c08_steps/laws.rs", "function": "a_longer_read_costs_no_less", "category": "postcondition not satisfied"}]
+    },
+    "w20_c08_page_equal_searches": {
+      "defect": "Select paged search when searches equal the run length.",
+      "mutate": [{"file": "verification/verus/w20_c08_steps/laws.rs", "find": "searches < length", "replace": "searches <= length"}],
+      "expect": [{"file": "verification/verus/w20_c08_steps/laws.rs", "function": "searches_pay_for_pages", "category": "postcondition not satisfied"}]
+    },
+    "w20_c08_foreign_conflict": {
+      "defect": "Apply the local conflict guarantee to a foreign succession.",
+      "mutate": [{"file": "verification/verus/w20_c08_steps/laws.rs", "find": "origin(true, succession, predecessor, position)", "replace": "origin(false, succession, predecessor, position)"}],
+      "expect": [{"file": "verification/verus/w20_c08_steps/laws.rs", "function": "own_conflicts_name_no_successor", "category": "postcondition not satisfied"}]
+    },
+    "w20_c08_disable_limited": {
+      "defect": "Ignore the limit when deciding whether to disable turns.",
+      "mutate": [{"file": "verification/verus/w20_c08_steps/laws.rs", "find": "turns_step::disables_turns(fixed, limited)", "replace": "turns_step::disables_turns(fixed, false)"}],
+      "expect": [{"file": "verification/verus/w20_c08_steps/laws.rs", "function": "policy_selects_the_supplied_ticket", "category": "assertion failed"}]
+    },
+    "w20_c08_exclude_fence": {
+      "defect": "Exclude the marker itself from the restore fence.",
+      "mutate": [{"file": "verification/verus/w20_c08_steps/laws.rs", "find": "TicketStatus::Restored(mark) <==> sequence <= at", "replace": "TicketStatus::Restored(mark) <==> sequence < at"}],
+      "expect": [{"file": "verification/verus/w20_c08_steps/laws.rs", "function": "local_fences_are_inclusive", "category": "assertion failed"}]
+    },
+    "w20_c08_lose_succession": {
+      "defect": "Discard the supplied succession before judging a foreign ticket.",
+      "mutate": [{"file": "verification/verus/w20_c08_steps/laws.rs", "find": "Foreign(succession)", "replace": "Foreign(None)"}],
+      "expect": [{"file": "verification/verus/w20_c08_steps/laws.rs", "function": "a_foreign_ticket_keeps_its_succession", "category": "assertion failed"}]
+    },
+    "w20_c08_erase_local_span": {
+      "defect": "Use ordinary page bounds for an erase.",
+      "mutate": [{"file": "verification/verus/w20_c08_steps/laws.rs", "find": "metadata_step::bears_on(true, from, to)", "replace": "metadata_step::bears_on(false, from, to)"}],
+      "expect": [{"file": "verification/verus/w20_c08_steps/laws.rs", "function": "an_erase_shows_in_its_bounds", "category": "postcondition not satisfied"}]
+    },
+    "w20_c08_admit_earlier_id": {
+      "defect": "Admit earlier identifiers into a singleton row range.",
+      "mutate": [{"file": "verification/verus/w20_c08_steps/laws.rs", "find": "iid) <==> iid == row", "replace": "iid) <==> iid <= row"}],
+      "expect": [{"file": "verification/verus/w20_c08_steps/laws.rs", "function": "the_ids_of_one_row_hold_it_alone", "category": "postcondition not satisfied"}]
+    },
+    "w20_c08_inner_absence": {
+      "defect": "Use inner unnest for the absent row of an empty outer input.",
+      "mutate": [{"file": "verification/verus/w20_c08_steps/laws.rs", "find": "output(count, true) is Absent", "replace": "output(count, false) is Absent"}],
+      "expect": [{"file": "verification/verus/w20_c08_steps/laws.rs", "function": "an_outer_unnest_keeps_what_an_inner_one_drops", "category": "postcondition not satisfied"}]
+    },
     "w20_c08_control_members_standing_place": {
       "defect": "Looks for a control member in a record of its own.",
       "mutate": [

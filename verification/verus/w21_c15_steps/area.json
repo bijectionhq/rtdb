@@ -75,6 +75,66 @@
     "proof::asked_dues_step::pool_holds": "rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs"
   },
   "controls": {
+    "w21_c15_omit_wide_decimal": {
+      "defect": "Exclude 32-byte decimal coefficients from supported wire widths.",
+      "mutate": [{"file": "verification/verus/w21_c15_steps/laws.rs", "find": "bits / 8 == 16 || bits / 8 == 32", "replace": "bits / 8 == 16"}],
+      "expect": [{"file": "verification/verus/w21_c15_steps/laws.rs", "function": "ipc_width_is_an_integral_number_of_coefficient_bytes", "category": "assertion failed"}]
+    },
+    "w21_c15_nest_at_limit": {
+      "defect": "Allow another child at the deepest admitted level.",
+      "mutate": [{"file": "verification/verus/w21_c15_steps/laws.rs", "find": "child is Some <==> admitted && depth != 64", "replace": "child is Some <==> admitted"}],
+      "expect": [{"file": "verification/verus/w21_c15_steps/laws.rs", "function": "nesting_stops_at_the_first_excess_level", "category": "assertion failed"}]
+    },
+    "w21_c15_release_control": {
+      "defect": "Require release for control, missing and refusal events.",
+      "mutate": [{"file": "verification/verus/w21_c15_steps/laws.rs", "find": "event is Control ==> !release", "replace": "event is Control ==> release"}],
+      "expect": [{"file": "verification/verus/w21_c15_steps/laws.rs", "function": "observations_never_bypass_release", "category": "assertion failed"}]
+    },
+    "w21_c15_scientific_early": {
+      "defect": "Force scientific notation at five padding digits.",
+      "mutate": [{"file": "verification/verus/w21_c15_steps/laws.rs", "find": "requires scale - length > 5", "replace": "requires scale - length >= 5"}],
+      "expect": [{"file": "verification/verus/w21_c15_steps/laws.rs", "function": "a_long_padding_run_is_always_scientific", "category": "assertion failed"}]
+    },
+    "w21_c15_short_padding": {
+      "defect": "Exclude the last ordinary fraction at the padding limit.",
+      "mutate": [{"file": "verification/verus/w21_c15_steps/laws.rs", "find": "ensures scale - length <= 5", "replace": "ensures scale - length < 5"}],
+      "expect": [{"file": "verification/verus/w21_c15_steps/laws.rs", "function": "ordinary_fraction_has_bounded_padding", "category": "postcondition not satisfied"}]
+    },
+    "w21_c15_expose_released": {
+      "defect": "Project a released page as an unguarded reply.",
+      "mutate": [{"file": "verification/verus/w21_c15_steps/laws.rs", "find": "Frame::<T>::Released) is None", "replace": "Frame::<T>::Released) is Some"}],
+      "expect": [{"file": "verification/verus/w21_c15_steps/laws.rs", "function": "a_released_page_never_projects_as_a_control", "category": "postcondition not satisfied"}]
+    },
+    "w21_c15_reverse_birth": {
+      "defect": "Keep the endpoints in the same order when switching perspectives.",
+      "mutate": [{"file": "verification/verus/w21_c15_steps/laws.rs", "find": "edge(child, parent, readings_step::Relative::Parent)", "replace": "edge(parent, child, readings_step::Relative::Parent)"}],
+      "expect": [{"file": "verification/verus/w21_c15_steps/laws.rs", "function": "either_end_reports_the_same_birth", "category": "postcondition not satisfied"}]
+    },
+    "w21_c15_stale_reading": {
+      "defect": "Return the previous reading after a replacement.",
+      "mutate": [{"file": "verification/verus/w21_c15_steps/laws.rs", "find": "reading(Some(Some(second))) == Some(second)", "replace": "reading(Some(Some(second))) == Some(first)"}],
+      "expect": [{"file": "verification/verus/w21_c15_steps/laws.rs", "function": "replacing_a_reading_keeps_the_slot_visited", "category": "postcondition not satisfied"}]
+    },
+    "w21_c15_local_as_remote": {
+      "defect": "Send a full local batch through the remote route.",
+      "mutate": [{"file": "verification/verus/w21_c15_steps/laws.rs", "find": "remote_request_spec(false, limit, limit)", "replace": "remote_request_spec(true, limit, limit)"}],
+      "expect": [{"file": "verification/verus/w21_c15_steps/laws.rs", "function": "remote_work_is_bounded_even_at_the_edges", "category": "postcondition not satisfied"}]
+    },
+    "w21_c15_ignore_route": {
+      "defect": "Allow an already routed due to end locally.",
+      "mutate": [{"file": "verification/verus/w21_c15_steps/laws.rs", "find": "== (!routed && local)", "replace": "== local"}],
+      "expect": [{"file": "verification/verus/w21_c15_steps/laws.rs", "function": "live_dues_cannot_skip_their_route_or_founder", "category": "postcondition not satisfied"}]
+    },
+    "w21_c15_review_without_birth": {
+      "defect": "Permit review without a terminal observation.",
+      "mutate": [{"file": "verification/verus/w21_c15_steps/laws.rs", "find": "!asked_dues_step::may_review(asked_dues_step::Review::WithoutBirth(None))", "replace": "asked_dues_step::may_review(asked_dues_step::Review::WithoutBirth(None))"}],
+      "expect": [{"file": "verification/verus/w21_c15_steps/laws.rs", "function": "only_covered_work_can_skip_an_unresolved_review", "category": "postcondition not satisfied"}]
+    },
+    "w21_c15_assume_ownership": {
+      "defect": "Treat a foreign terminal observation as local evidence of disposal.",
+      "mutate": [{"file": "verification/verus/w21_c15_steps/laws.rs", "find": "asked_dues_step::ended(own, terminal)", "replace": "asked_dues_step::ended(true, terminal)"}],
+      "expect": [{"file": "verification/verus/w21_c15_steps/laws.rs", "function": "disposal_requires_a_local_terminal_observation", "category": "postcondition not satisfied"}]
+    },
     "decimal_depth_excludes_leaf": {
       "defect": "The deepest permitted leaf is refused.",
       "mutate": [

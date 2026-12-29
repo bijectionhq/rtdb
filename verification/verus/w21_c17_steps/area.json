@@ -78,6 +78,66 @@
     "proof::laws::a_source_only_place_stays_covered_until_it_leaves": "verification/verus/w21_c17_steps/laws.rs"
   },
   "controls": {
+    "w21_c17_finish_full": {
+      "defect": "Finish at an exactly full page.",
+      "mutate": [{"file": "verification/verus/w21_c17_steps/laws.rs", "find": "boundary(size, size)) == Some(false)", "replace": "boundary(size, size)) == Some(true)"}],
+      "expect": [{"file": "verification/verus/w21_c17_steps/laws.rs", "function": "full_pages_advance_without_finishing", "category": "postcondition not satisfied"}]
+    },
+    "w21_c17_finish_unapplied": {
+      "defect": "Settle a short page before application.",
+      "mutate": [{"file": "verification/verus/w21_c17_steps/laws.rs", "find": "settled(applied, bound_seed_step::boundary(rows, limit))", "replace": "settled(true, bound_seed_step::boundary(rows, limit))"}],
+      "expect": [{"file": "verification/verus/w21_c17_steps/laws.rs", "function": "only_applied_short_pages_finish", "category": "postcondition not satisfied"}]
+    },
+    "w21_c17_underfund_fields": {
+      "defect": "Omit the value bytes when reserving workspace.",
+      "mutate": [{"file": "verification/verus/w21_c17_steps/laws.rs", "find": "4 * (held as int + name as int + value as int)", "replace": "4 * (held as int + name as int)"}],
+      "expect": [{"file": "verification/verus/w21_c17_steps/laws.rs", "function": "a_workspace_that_fits_also_funds_its_fields", "category": "postcondition not satisfied"}]
+    },
+    "w21_c17_shrink_overflow": {
+      "defect": "Carry an overflow guarantee to a smaller schema.",
+      "mutate": [{"file": "verification/verus/w21_c17_steps/laws.rs", "find": "requires small <= large", "replace": "requires small >= large"}],
+      "expect": [{"file": "verification/verus/w21_c17_steps/laws.rs", "function": "a_larger_schema_cannot_restore_an_overflow", "category": "postcondition not satisfied"}]
+    },
+    "w21_c17_consume_strict_tie": {
+      "defect": "Consume an equal timestamp in a forward as-of join.",
+      "mutate": [{"file": "verification/verus/w21_c17_steps/laws.rs", "find": "!temporal_join_step::consumed(t, t, true)", "replace": "temporal_join_step::consumed(t, t, true)"}],
+      "expect": [{"file": "verification/verus/w21_c17_steps/laws.rs", "function": "an_exclusive_end_and_an_asof_tie", "category": "postcondition not satisfied"}]
+    },
+    "w21_c17_nearest_successor": {
+      "defect": "Prefer the successor on a distance tie.",
+      "mutate": [{"file": "verification/verus/w21_c17_steps/laws.rs", "find": "closest((a, distance), (b, distance)) == a", "replace": "closest((a, distance), (b, distance)) == b"}],
+      "expect": [{"file": "verification/verus/w21_c17_steps/laws.rs", "function": "nearest_keeps_the_predecessor_at_equal_distance", "category": "postcondition not satisfied"}]
+    },
+    "w21_c17_drop_metadata": {
+      "defect": "Treat every lendable child as free of metadata.",
+      "mutate": [{"file": "verification/verus/w21_c17_steps/laws.rs", "find": "layout_step::nested_child(metadata, lendable)", "replace": "layout_step::nested_child(0, lendable)"}],
+      "expect": [{"file": "verification/verus/w21_c17_steps/laws.rs", "function": "captured_only_through_a_list_preserves_metadata", "category": "postcondition not satisfied"}]
+    },
+    "w21_c17_reverse_nullability": {
+      "defect": "Reverse the declared and actual nullability of a nested list.",
+      "mutate": [{"file": "verification/verus/w21_c17_steps/laws.rs", "find": "ensures layout_step::compatible(parent, values)", "replace": "ensures layout_step::compatible(values, parent)"}],
+      "expect": [{"file": "verification/verus/w21_c17_steps/laws.rs", "function": "list_nullability_is_transitive", "category": "postcondition not satisfied"}]
+    },
+    "w21_c17_include_erase": {
+      "defect": "Include the applying erase version in the published sample.",
+      "mutate": [{"file": "verification/verus/w21_c17_steps/laws.rs", "find": "through < at->0", "replace": "through <= at->0"}],
+      "expect": [{"file": "verification/verus/w21_c17_steps/laws.rs", "function": "published_counts_precede_the_written_erase", "category": "assertion failed"}]
+    },
+    "w21_c17_empty_non_source": {
+      "defect": "Grant the source exemption to a label-free non-source place.",
+      "mutate": [{"file": "verification/verus/w21_c17_steps/laws.rs", "find": "text_erase_step::valid_place(labels, source)", "replace": "text_erase_step::valid_place(labels, true)"}],
+      "expect": [{"file": "verification/verus/w21_c17_steps/laws.rs", "function": "an_admitted_source_has_a_named_place", "category": "assertion failed"}]
+    },
+    "w21_c17_echo_revision": {
+      "defect": "Check the reader revision against itself.",
+      "mutate": [{"file": "verification/verus/w21_c17_steps/laws.rs", "find": "text_erase_step::encoded_revision(written)", "replace": "text_erase_step::encoded_revision(expected)"}],
+      "expect": [{"file": "verification/verus/w21_c17_steps/laws.rs", "function": "a_wire_revision_identifies_its_reader", "category": "postcondition not satisfied"}]
+    },
+    "w21_c17_retain_departure": {
+      "defect": "Keep the source-only place after departure.",
+      "mutate": [{"file": "verification/verus/w21_c17_steps/laws.rs", "find": "text_erase_step::retains(leaves)", "replace": "text_erase_step::retains(false)"}],
+      "expect": [{"file": "verification/verus/w21_c17_steps/laws.rs", "function": "a_source_only_place_stays_covered_until_it_leaves", "category": "postcondition not satisfied"}]
+    },
     "native_key_image": {
       "defect": "Drops the writing basis and interval from a fully identified key.",
       "mutate": [
