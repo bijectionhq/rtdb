@@ -8389,6 +8389,223 @@
           "replace": "pub fn verb_appended_nothing(after_handoff: bool, is_repeatable: bool) -> bool {\n    is_repeatable\n}",
           "defect": "verb_appended_nothing ignores after_handoff."
         },
+        "w12_interval_tree_balanced_skips_refresh": {
+          "function": "rtdb_adapter_services::protocol::interests::interval_tree::balanced",
+          "file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs",
+          "find": "    settled(by, out)",
+          "replace": "    out",
+          "defect": "Leave the cached end stale when no rotation is needed."
+        },
+        "w12_interval_tree_copied_opens_bound": {
+          "function": "rtdb_adapter_services::protocol::interests::interval_tree::copied",
+          "file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs",
+          "find": "Some(at) => Some(Arc::clone(at))",
+          "replace": "Some(_) => None",
+          "defect": "Turn a finite endpoint into an open bound."
+        },
+        "w12_interval_tree_first_taken_loses_successors": {
+          "function": "rtdb_adapter_services::protocol::interests::interval_tree::first_taken",
+          "file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs",
+          "find": "let right = node.right.take();\n        return (node, right);",
+          "replace": "let right = node.left.take();\n        return (node, right);",
+          "defect": "Discard the minimum node’s right subtree when extracting it."
+        },
+        "w12_interval_tree_furthest_ignores_child": {
+          "function": "rtdb_adapter_services::protocol::interests::interval_tree::furthest",
+          "file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs",
+          "find": "Further::Child => &node.most,",
+          "replace": "Further::Child => end,",
+          "defect": "Keep the parent endpoint when the child extends further."
+        },
+        "w12_interval_tree_height_empty_is_leaf": {
+          "function": "rtdb_adapter_services::protocol::interests::interval_tree::height",
+          "file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs",
+          "find": "match tree { None => 0, Some(node) => node.height }",
+          "replace": "match tree { None => 1, Some(node) => node.height }",
+          "defect": "Give an empty tree the height of a leaf."
+        },
+        "w12_interval_tree_insert_caches_start": {
+          "function": "rtdb_adapter_services::protocol::interests::interval_tree::insert",
+          "file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs",
+          "find": "most: copied(&entry.through)",
+          "replace": "most: copied(&entry.after)",
+          "defect": "Use the start as the maximum endpoint of a new leaf."
+        },
+        "w12_interval_tree_probe_misses_current": {
+          "function": "rtdb_adapter_services::protocol::interests::interval_tree::probe",
+          "file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs",
+          "find": "if takes.here { found.push(node.entry.id); }",
+          "replace": "if !takes.here { found.push(node.entry.id); }",
+          "defect": "Report the current interval only when it misses the key."
+        },
+        "w12_interval_tree_remove_loses_left": {
+          "function": "rtdb_adapter_services::protocol::interests::interval_tree::remove",
+          "file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs",
+          "find": "return left;",
+          "replace": "return None;",
+          "defect": "Discard the left subtree when deleting a node without a right child."
+        },
+        "w12_interval_tree_settled_omits_right": {
+          "function": "rtdb_adapter_services::protocol::interests::interval_tree::settled",
+          "file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs",
+          "find": "furthest(by, furthest(by, &out.entry.through, &out.left), &out.right)",
+          "replace": "furthest(by, &out.entry.through, &out.left)",
+          "defect": "Ignore the right subtree when recomputing the maximum endpoint."
+        },
+        "w12_interval_tree_turned_left_drops_middle": {
+          "function": "rtdb_adapter_services::protocol::interests::interval_tree::turned_left",
+          "file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs",
+          "find": "low.right = high.left.take();",
+          "replace": "low.right = None;",
+          "defect": "Lose the promoted node’s left subtree during a left rotation."
+        },
+        "w12_interval_tree_turned_right_drops_middle": {
+          "function": "rtdb_adapter_services::protocol::interests::interval_tree::turned_right",
+          "file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs",
+          "find": "high.left = low.right.take();",
+          "replace": "high.left = None;",
+          "defect": "Lose the promoted node’s right subtree during a right rotation."
+        },
+        "w12_posting_step_concerned_wrong_family": {
+          "function": "rtdb_adapter_services::protocol::interests::posting_step::concerned",
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "find": "table.families.get(family)",
+          "replace": "table.families.get(place)",
+          "defect": "Look up family interests using the individual place key."
+        },
+        "w12_posting_step_delist_wrong_id": {
+          "function": "rtdb_adapter_services::protocol::interests::posting_step::delist",
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "find": "withdraw(&mut table.every, shape, id);",
+          "replace": "withdraw(&mut table.every, shape, 0);",
+          "defect": "Withdraw interest zero from every place even when another ID was requested."
+        },
+        "w12_posting_step_enlist_misfiles_families": {
+          "function": "rtdb_adapter_services::protocol::interests::posting_step::enlist",
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "find": "post_each(&mut table.families, &to.families, shape, id);",
+          "replace": "post_each(&mut table.places, &to.families, shape, id);",
+          "defect": "File family destinations as individual places."
+        },
+        "w12_posting_step_file_erases_existing": {
+          "function": "rtdb_adapter_services::protocol::interests::posting_step::file",
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "find": "Some(ids) => { ids.insert(id); }",
+          "replace": "Some(ids) => { ids.remove(&id); }",
+          "defect": "Remove the requested ID when the key already has a posting set."
+        },
+        "w12_posting_step_file_each_repeats_first": {
+          "function": "rtdb_adapter_services::protocol::interests::posting_step::file_each",
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "find": "file(shelf, keys[at].copy(), id);",
+          "replace": "file(shelf, keys[0].copy(), id);",
+          "defect": "File every posting under the first key."
+        },
+        "w12_posting_step_hear_residual_only": {
+          "function": "rtdb_adapter_services::protocol::interests::posting_step::hear",
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "find": "None => tell(found, &p.all),",
+          "replace": "None => tell(found, &p.residual),",
+          "defect": "Return only residual interests when the row is unknown."
+        },
+        "w12_posting_step_only_places_ignores_families": {
+          "function": "rtdb_adapter_services::protocol::interests::posting_step::only_places",
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "find": "table.every.all.is_empty() && table.families.is_empty()",
+          "replace": "table.every.all.is_empty()",
+          "defect": "Allow a place-only scan despite family interests."
+        },
+        "w12_posting_step_post_omits_residual": {
+          "function": "rtdb_adapter_services::protocol::interests::posting_step::post",
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "find": "Shape::Residual => { p.residual.insert(id); }",
+          "replace": "Shape::Residual => { p.residual.remove(&id); }",
+          "defect": "Remove a residual interest from its filter set while posting it."
+        },
+        "w12_posting_step_post_each_wrong_id": {
+          "function": "rtdb_adapter_services::protocol::interests::posting_step::post_each",
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "find": "post(&mut postings, shape, id);",
+          "replace": "post(&mut postings, shape, 0);",
+          "defect": "Post interest zero at every destination regardless of the requested ID."
+        },
+        "w12_posting_step_probe_ranges_first_tree": {
+          "function": "rtdb_adapter_services::protocol::interests::posting_step::probe_ranges",
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "find": "interval_tree::probe(&ranges[at].0, &ranges[at].1, &position, &mut found.ids);",
+          "replace": "interval_tree::probe(&ranges[0].0, &ranges[0].1, &position, &mut found.ids);",
+          "defect": "Probe the first interval tree for positions computed under later orders."
+        },
+        "w12_posting_step_probe_values_first_shelf": {
+          "function": "rtdb_adapter_services::protocol::interests::posting_step::probe_values",
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "find": "tell_named(&shelves[at].1, &values, found);",
+          "replace": "tell_named(&shelves[0].1, &values, found);",
+          "defect": "Look up every column group’s values in the first shelf."
+        },
+        "w12_posting_step_select_misses_residual": {
+          "function": "rtdb_adapter_services::protocol::interests::posting_step::select",
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "find": "tell(found, &p.residual);",
+          "replace": "if p.residual.is_empty() { tell(found, &p.residual); }",
+          "defect": "Skip nonempty residual sets when selecting a known row."
+        },
+        "w12_posting_step_strike_reinserts": {
+          "function": "rtdb_adapter_services::protocol::interests::posting_step::strike",
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "find": "ids.remove(&id);",
+          "replace": "ids.insert(id);",
+          "defect": "Insert the ID that should have been removed from the key."
+        },
+        "w12_posting_step_strike_each_wrong_id": {
+          "function": "rtdb_adapter_services::protocol::interests::posting_step::strike_each",
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "find": "strike(shelf, &keys[at], id);",
+          "replace": "strike(shelf, &keys[at], 0);",
+          "defect": "Remove interest zero from every key even when it should survive."
+        },
+        "w12_posting_step_taken_wrong_heading": {
+          "function": "rtdb_adapter_services::protocol::interests::posting_step::taken",
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "find": "if items[at].0.agrees(key) {",
+          "replace": "if !items[at].0.agrees(key) {",
+          "defect": "Extract an item whose heading differs from the requested one."
+        },
+        "w12_posting_step_tell_drops_first_set": {
+          "function": "rtdb_adapter_services::protocol::interests::posting_step::tell",
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "find": "found.sets.push(ids);",
+          "replace": "if !found.sets.is_empty() { found.sets.push(ids); }",
+          "defect": "Discard the first set of matching interests."
+        },
+        "w12_posting_step_tell_named_skips_after_range": {
+          "function": "rtdb_adapter_services::protocol::interests::posting_step::tell_named",
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "find": "if let Some(ids) = shelf.get(key) { tell(found, ids); }",
+          "replace": "if let Some(ids) = shelf.get(key) { if found.ids.is_empty() { tell(found, ids); } }",
+          "defect": "Suppress named matches when individual IDs have already been found."
+        },
+        "w12_posting_step_unlisted_ignores_places": {
+          "function": "rtdb_adapter_services::protocol::interests::posting_step::unlisted",
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "find": "only_places(table) && table.places.is_empty()",
+          "replace": "only_places(table)",
+          "defect": "Treat a table with individual place interests as empty."
+        },
+        "w12_posting_step_withdraw_retains_id": {
+          "function": "rtdb_adapter_services::protocol::interests::posting_step::withdraw",
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "find": "p.all.remove(&id);",
+          "replace": "p.all.insert(id);",
+          "defect": "Keep the withdrawn ID in the set of all interests."
+        },
+        "w12_posting_step_withdraw_each_drops_survivors": {
+          "function": "rtdb_adapter_services::protocol::interests::posting_step::withdraw_each",
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "find": "if !postings.all.is_empty() {",
+          "replace": "if postings.all.is_empty() {",
+          "defect": "Reinsert only empty destinations and discard surviving interests."
+        },
         "w12_interval_tree_lies_returns_none": {
           "function": "rtdb_adapter_services::protocol::interests::interval_tree::lies",
           "file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs",
