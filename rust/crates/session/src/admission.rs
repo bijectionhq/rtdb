@@ -130,10 +130,8 @@ impl ServiceAdmission {
         if !target.access.admits(principal.tenant_member()) {
             return Err(catalog_not_admitted());
         }
-        let authority = if let Some(capability) = principal.role_session() {
-            if capability.cell() != &target.cell {
-                return Err(catalog_not_admitted());
-            }
+        let scoped = principal.role_session().map(|capability| (capability, capability.cell() == &target.cell));
+        let authority = if let Some(capability) = admission_step::replica_capability(scoped).map_err(|()| catalog_not_admitted())? {
             capability.authorize_database(
                 target.pool.as_str(), target.id, &target.birth_key, target.access.explicit_ceilings(), RightSet::only(Right::Read),
                 WallTime::from_micros(self.node.now().0),

@@ -272,10 +272,10 @@ impl SubmittingMachine {
         self.last_retry_after = reply.retry_after();
         let hint = self.last_retry_after.map(|floor| (floor.as_nanos(), floor));
         let (ns, wait) = self.budget.delay(self.backoff(), hint);
-        if !self.budget.allows(now, ns) {
-            return RetryAction::Stop(self.finish_budget_lapsed());
+        match client_step::retry_wait(self.budget.allows(now, ns), wait) {
+            Some(delay) => RetryAction::Wait(delay),
+            None => RetryAction::Stop(self.finish_budget_lapsed()),
         }
-        RetryAction::Wait(wait)
     }
 
     fn finish_cancelled(&self) -> Anomaly { self.finish(false) }
@@ -284,13 +284,12 @@ impl SubmittingMachine {
 
     fn finish(&self, lapsed: bool) -> Anomaly {
         let end = client_step::ending(matches!(self.standing, Standing::InDoubt), lapsed);
-        let (code, message) = match end {
-            Ending::Cancelled => (COMMIT_CANCELLED, "Statement cancelled before the write was sent; not applied"),
-            Ending::Lapsed => (COMMIT_DEADLINE_EXCEEDED, "Statement budget exhausted before the write was decided; not applied"),
-            Ending::CancelledInDoubt =>
-                (COMMIT_COMPLETION_UNKNOWN, "Statement cancelled while the write outcome was unknown; completion unknown"),
-            Ending::LapsedInDoubt =>
-                (COMMIT_COMPLETION_UNKNOWN, "Statement budget exhausted while the write outcome was unknown; completion unknown"),
+        let code = client_step::ending_code(end, COMMIT_CANCELLED, COMMIT_DEADLINE_EXCEEDED, COMMIT_COMPLETION_UNKNOWN);
+        let message = match end {
+            Ending::Cancelled => "Statement cancelled before the write was sent; not applied",
+            Ending::Lapsed => "Statement budget exhausted before the write was decided; not applied",
+            Ending::CancelledInDoubt => "Statement cancelled while the write outcome was unknown; completion unknown",
+            Ending::LapsedInDoubt => "Statement budget exhausted while the write outcome was unknown; completion unknown",
         };
         let error = Anomaly::from_code(code, message);
         match client_step::retry_hint(end, self.last_retry_after) {

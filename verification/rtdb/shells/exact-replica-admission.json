@@ -3,8 +3,8 @@
     {
       "paths": ["rust/crates/session/src/admission.rs"],
       "require": {
-        "exact replica admission proves tenant membership before checking rights": "if !target\\.access\\.admits\\(principal\\.tenant_member\\(\\)\\) \\{\\s*return Err\\(catalog_not_admitted\\(\\)\\);\\s*\\}\\s*let authority = if let Some\\(capability\\)",
-        "exact replica capability admission shares the cell pool and birth decision": "if capability\\.cell\\(\\) != &target\\.cell \\{\\s*return Err\\(catalog_not_admitted\\(\\)\\);\\s*\\}\\s*capability\\.authorize_database\\(\\s*target\\.pool\\.as_str\\(\\), target\\.id, &target\\.birth_key, target\\.access\\.explicit_ceilings\\(\\), RightSet::only\\(Right::Read\\)"
+        "exact replica admission proves tenant membership before checking rights": "if !target\\.access\\.admits\\(principal\\.tenant_member\\(\\)\\) \\{\\s*return Err\\(catalog_not_admitted\\(\\)\\);\\s*\\}\\s*let scoped = principal\\.role_session\\(\\)\\.map",
+        "exact replica capability admission shares the cell pool and birth decision": "let scoped = principal\\.role_session\\(\\)\\.map\\(\\|capability\\| \\(capability, capability\\.cell\\(\\) == &target\\.cell\\)\\);\\s*let authority = if let Some\\(capability\\) = admission_step::replica_capability\\(scoped\\)\\.map_err\\(\\|\\(\\)\\| catalog_not_admitted\\(\\)\\)\\? \\{\\s*capability\\.authorize_database\\(\\s*target\\.pool\\.as_str\\(\\), target\\.id, &target\\.birth_key, target\\.access\\.explicit_ceilings\\(\\), RightSet::only\\(Right::Read\\)"
       }
     },
     {

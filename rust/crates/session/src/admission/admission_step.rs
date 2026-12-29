@@ -99,3 +99,22 @@ pub(super) fn release_receipt<T, E>(receipt: T, checked: Result<(), E>) -> Resul
         Err(reason) => Err(reason),
     }
 }
+
+/// Only a principal without a capability may use configured access.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match scoped {
+        None => out == Ok(None),
+        Some((capability, same_cell)) => if same_cell {
+            out == Ok(Some(capability))
+        } else {
+            out == Err(())
+        },
+    },
+))]
+pub(super) fn replica_capability<T>(scoped: Option<(T, bool)>) -> Result<Option<T>, ()> {
+    match scoped {
+        None => Ok(None),
+        Some((capability, true)) => Ok(Some(capability)),
+        Some((_, false)) => Err(()),
+    }
+}

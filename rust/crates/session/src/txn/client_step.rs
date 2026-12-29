@@ -115,3 +115,24 @@ pub(super) fn wait_floor_ns(hint: Option<u128>) -> u128 {
         None => 0,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    allowed ==> out == Some(wait),
+    !allowed ==> out is None,
+))]
+pub(super) fn retry_wait<T>(allowed: bool, wait: T) -> Option<T> {
+    if allowed { Some(wait) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    end is Cancelled ==> out == cancelled,
+    end is Lapsed ==> out == deadline,
+    unknown(end) ==> out == uncertain,
+))]
+pub(super) fn ending_code<T>(end: Ending, cancelled: T, deadline: T, uncertain: T) -> T {
+    match end {
+        Ending::Cancelled => cancelled,
+        Ending::Lapsed => deadline,
+        Ending::CancelledInDoubt | Ending::LapsedInDoubt => uncertain,
+    }
+}

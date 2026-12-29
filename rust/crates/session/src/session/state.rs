@@ -284,7 +284,9 @@ impl SessionState {
     /// [`Self::end_unit`] or a commit, a failure and a rollback also put back what its statements set before the
     /// transaction itself opened.
     pub fn begin_unit(&mut self) {
-        if !self.txn.is_open() { self.unit.get_or_insert_with(|| Arc::clone(&self.settings)); }
+        if session_state_step::start_unit(self.txn.is_open(), self.unit.is_some()) {
+            self.unit = Some(Arc::clone(&self.settings));
+        }
     }
     /// Ends the implicit transaction and keeps what stands. One that is still open keeps its own way back.
     pub fn end_unit(&mut self) { self.unit = None; }
@@ -497,10 +499,12 @@ impl SessionState {
     pub fn finish_opening(&mut self) { self.initial = Arc::clone(&self.settings); }
     /// Replaces every setting at once. A transaction may refuse another clock, and another zone where `named_zone`.
     fn replace_all(&mut self, next: SessionSettings, named_zone: bool) -> Result<()> {
-        if next.clock() != self.clock() && self.txn.is_open() {
-            return Err(Anomaly::from_code(crate::errors::CLOCK_TIME_IN_TRANSACTION, "SET CLOCK_TIME requires an idle session"));
+        use session_state_step::SettingsChange;
+        match session_state_step::settings_change(next.clock() != self.clock(), self.txn.is_open(), named_zone) {
+            SettingsChange::RefuseClock => Err(Anomaly::from_code(crate::errors::CLOCK_TIME_IN_TRANSACTION, "SET CLOCK_TIME requires an idle session")),
+            SettingsChange::CheckZone => self.replace_zoned(next),
+            SettingsChange::Apply => self.replace_settings(next),
         }
-        if named_zone { self.replace_zoned(next) } else { self.replace_settings(next) }
     }
     /// Replaces the settings by some that name their time zone, which an open transaction then follows.
     fn replace_zoned(&mut self, next: SessionSettings) -> Result<()> {
@@ -530,19 +534,16 @@ impl SessionState {
     /// Only an idle session has a portable image (Pass N §3.4).
     pub fn image(&self) -> Result<SessionImage> {
         self.ensure_open()?;
-        if self.txn.is_open() {
-            return Err(Anomaly::from_code(IMAGE_REQUIRES_IDLE, "A session image can only be taken of an idle session"));
-        }
+        session_state_step::image_gate(self.txn.is_open()).map_err(|()| {
+            Anomaly::from_code(IMAGE_REQUIRES_IDLE, "A session image can only be taken of an idle session")
+        })?;
         let prepared = self.sql_preparations.iter().map(|(name, statement)| {
             (name.clone(), statement.image().clone())
         }).collect();
         Ok(SessionImage {
             settings: self.settings().clone(),
-            read_floor: if self.service.require_progress_authority().is_ok() {
-                self.read_floor.as_ref().map_or_else(ReadFloor::default, |floor| floor.value.clone())
-            } else {
-                ReadFloor::default()
-            },
+            read_floor: session_state_step::portable_floor(self.service.require_progress_authority().is_ok(), self.read_floor.as_ref())
+                .map_or_else(ReadFloor::default, |floor| floor.value.clone()),
             prepared,
         })
     }
@@ -560,9 +561,9 @@ impl SessionState {
     /// Restored settings stay bound to the session's own database.
     pub fn restore(&mut self, image: SessionImage) -> Result<()> {
         self.ensure_open()?;
-        if self.txn.is_open() {
-            return Err(Anomaly::from_code(IMAGE_REQUIRES_IDLE, "A session image can only be restored into an idle session"));
-        }
+        session_state_step::image_gate(self.txn.is_open()).map_err(|()| {
+            Anomaly::from_code(IMAGE_REQUIRES_IDLE, "A session image can only be restored into an idle session")
+        })?;
         let SessionImage { settings, mut read_floor, prepared } = image;
         if !read_floor.is_empty() {
             self.service.require_progress_authority()?;
@@ -1331,7 +1332,7 @@ fn classify_looked_up_key(looked: std::result::Result<Option<TransactionResult>,
 }
 
 fn check_capture_not_undone(capture: &Option<QueryCapture<Database>>, await_floor: Option<Cut>) -> Result<()> {
-    if let (Some(capture), Some(floor)) = (capture, await_floor)
+    if let Some((capture, floor)) = session_state_step::capture_check(capture.as_ref(), await_floor)
         && let FloorHeld::Undone(undone) = capture.floor_held(floor)
     {
         return Err(undone);

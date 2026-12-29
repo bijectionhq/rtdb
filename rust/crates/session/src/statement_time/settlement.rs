@@ -35,3 +35,28 @@ pub(super) fn settle<T, E>(result: Result<T, E>, elapsed: bool) -> Settlement<T,
 pub(super) fn check_deadline(lapsed: bool) -> Result<(), ()> {
     if lapsed { Err(()) } else { Ok(()) }
 }
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum DeadlineAction<T> {
+    Unbounded,
+    Race(T),
+    Cancel,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match deadline {
+        None => out is Unbounded,
+        Some((end, expired)) => if expired {
+            out is Cancel
+        } else {
+            out == DeadlineAction::Race(end)
+        },
+    },
+))]
+pub(super) fn deadline_action<T>(deadline: Option<(T, bool)>) -> DeadlineAction<T> {
+    match deadline {
+        None => DeadlineAction::Unbounded,
+        Some((_, true)) => DeadlineAction::Cancel,
+        Some((end, false)) => DeadlineAction::Race(end),
+    }
+}

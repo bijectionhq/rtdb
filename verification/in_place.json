@@ -148547,6 +148547,15 @@
         "rust/crates/session/src/statement_time/limit.rs"
       ],
       "required": {
+        "rtdb_session::session::state::session_state_step::start_unit": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::session::state::session_state_step::settings_change": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::session::state::session_state_step::image_gate": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::session::state::session_state_step::portable_floor": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::session::state::session_state_step::capture_check": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::txn::client_step::retry_wait": "rust/crates/session/src/txn/client_step.rs",
+        "rtdb_session::txn::client_step::ending_code": "rust/crates/session/src/txn/client_step.rs",
+        "rtdb_session::admission::admission_step::replica_capability": "rust/crates/session/src/admission/admission_step.rs",
+        "rtdb_session::statement_time::settlement::deadline_action": "rust/crates/session/src/statement_time/settlement.rs",
         "rtdb_session::session::state::session_state_step::unresolved_key": "rust/crates/session/src/session/state/session_state_step.rs",
         "rtdb_session::session::state::session_state_step::read_floor": "rust/crates/session/src/session/state/session_state_step.rs",
         "rtdb_session::session::state::session_state_step::setting_or": "rust/crates/session/src/session/state/session_state_step.rs",
@@ -148966,6 +148975,69 @@
           "find": "WritePath::Session, WriteUse::unknown()",
           "replace": "WritePath::Session, WriteUse { erases: false, writes: true, reads: false }",
           "defect": "Open a transaction without read authority."
+        },
+        "session_start_unit_defect": {
+          "function": "rtdb_session::session::state::session_state_step::start_unit",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "    !txn_open && !has_baseline",
+          "replace": "    !txn_open",
+          "defect": "Overwrite the rollback baseline when an implicit unit continues."
+        },
+        "session_settings_change_defect": {
+          "function": "rtdb_session::session::state::session_state_step::settings_change",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "    if clock_changes && txn_open {",
+          "replace": "    if clock_changes && txn_open && !named_zone {",
+          "defect": "Let a named zone hide a forbidden clock change."
+        },
+        "session_image_gate_defect": {
+          "function": "rtdb_session::session::state::session_state_step::image_gate",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "if txn_open { Err(()) } else { Ok(()) }",
+          "replace": "if txn_open { Ok(()) } else { Err(()) }",
+          "defect": "Allow image transfer during a transaction and reject idle sessions."
+        },
+        "session_portable_floor_defect": {
+          "function": "rtdb_session::session::state::session_state_step::portable_floor",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "if authorized { held } else { None }",
+          "replace": "if authorized { None } else { held }",
+          "defect": "Expose held progress to a reader without progress authority."
+        },
+        "session_capture_check_defect": {
+          "function": "rtdb_session::session::state::session_state_step::capture_check",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "(Some(c), Some(f)) => Some((c, f)),",
+          "replace": "(Some(_), Some(_)) => None,",
+          "defect": "Skip validation even when both the capture and awaited floor are present."
+        },
+        "session_retry_wait_defect": {
+          "function": "rtdb_session::txn::client_step::retry_wait",
+          "file": "rust/crates/session/src/txn/client_step.rs",
+          "find": "if allowed { Some(wait) } else { None }",
+          "replace": "if allowed { None } else { Some(wait) }",
+          "defect": "Schedule a retry beyond the permitted budget."
+        },
+        "session_ending_code_defect": {
+          "function": "rtdb_session::txn::client_step::ending_code",
+          "file": "rust/crates/session/src/txn/client_step.rs",
+          "find": "Ending::CancelledInDoubt | Ending::LapsedInDoubt => uncertain,",
+          "replace": "Ending::CancelledInDoubt | Ending::LapsedInDoubt => deadline,",
+          "defect": "Report a potentially applied write as a clean deadline failure."
+        },
+        "session_replica_capability_defect": {
+          "function": "rtdb_session::admission::admission_step::replica_capability",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "Some((_, false)) => Err(()),",
+          "replace": "Some((_, false)) => Ok(None),",
+          "defect": "Fall back to configured access for a capability from another cell."
+        },
+        "session_deadline_action_defect": {
+          "function": "rtdb_session::statement_time::settlement::deadline_action",
+          "file": "rust/crates/session/src/statement_time/settlement.rs",
+          "find": "Some((_, true)) => DeadlineAction::Cancel,",
+          "replace": "Some((_, true)) => DeadlineAction::Unbounded,",
+          "defect": "Let an already expired statement run without cancellation."
         },
         "session_check_deadline_defect": {
           "function": "rtdb_session::statement_time::settlement::check_deadline",

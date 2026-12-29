@@ -528,3 +528,61 @@ pub(super) fn setting_or<'a>(supplied: Option<&'a str>, default_value: &'a str) 
 pub(super) fn reported_read_only(txn_open: bool, current: bool, next: bool) -> bool {
     if txn_open { current } else { next }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> !txn_open && !has_baseline,
+))]
+pub(super) fn start_unit(txn_open: bool, has_baseline: bool) -> bool {
+    !txn_open && !has_baseline
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) enum SettingsChange {
+    RefuseClock,
+    CheckZone,
+    Apply,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is RefuseClock <==> clock_changes && txn_open,
+    out is CheckZone <==> named_zone && !(clock_changes && txn_open),
+    out is Apply <==> !named_zone && !(clock_changes && txn_open),
+))]
+pub(super) fn settings_change(clock_changes: bool, txn_open: bool, named_zone: bool) -> SettingsChange {
+    if clock_changes && txn_open {
+        SettingsChange::RefuseClock
+    } else if named_zone {
+        SettingsChange::CheckZone
+    } else {
+        SettingsChange::Apply
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ok <==> !txn_open,
+    out is Err <==> txn_open,
+))]
+pub(super) fn image_gate(txn_open: bool) -> Result<(), ()> {
+    if txn_open { Err(()) } else { Ok(()) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    authorized ==> out == held,
+    !authorized ==> out is None,
+))]
+pub(super) fn portable_floor<T>(authorized: bool, held: Option<T>) -> Option<T> {
+    if authorized { held } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match (capture, floor) {
+        (Some(c), Some(f)) => out == Some((c, f)),
+        _ => out is None,
+    },
+))]
+pub(super) fn capture_check<C, F>(capture: Option<C>, floor: Option<F>) -> Option<(C, F)> {
+    match (capture, floor) {
+        (Some(c), Some(f)) => Some((c, f)),
+        _ => None,
+    }
+}

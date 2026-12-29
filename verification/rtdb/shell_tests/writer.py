@@ -1413,8 +1413,8 @@ class WriterShellTests(ShellCase):
             ("each name that SHOW answers from the progress of a database is read as such",
              '        "latest_completed_txs" => Shown::LatestCompleted,\n', ""),
             ("portable session state protects the private progress floor",
-             "read_floor: if self.service.require_progress_authority().is_ok() {",
-             "read_floor: if true {"),
+             "session_state_step::portable_floor(self.service.require_progress_authority().is_ok(),",
+             "session_state_step::portable_floor(true,"),
         ):
             self.check_rejected_replacements("scoped-progress", law, original, (mutant,))
 

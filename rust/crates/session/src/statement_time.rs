@@ -45,14 +45,17 @@ impl StatementTime {
 
     /// Runs one step of the statement to its end, and says whether the time ran out before that.
     pub async fn run<T>(&self, step: impl Future<Output = T>) -> (T, bool) {
-        let Some(end) = self.limit.end() else { return (step.await, false) };
+        use settlement::DeadlineAction;
+        let deadline = self.limit.end().map(|end| (end, self.lapsed()));
         let mut step = std::pin::pin!(step);
-        if !self.lapsed() {
-            tokio::select! {
+        match settlement::deadline_action(deadline) {
+            DeadlineAction::Unbounded => return (step.await, false),
+            DeadlineAction::Cancel => {}
+            DeadlineAction::Race(end) => tokio::select! {
                 biased;
                 () = self.monotonic.sleep_until(end) => {}
                 done = &mut step => return (done, false),
-            }
+            },
         }
         self.work.cancel();
         (step.await, true)

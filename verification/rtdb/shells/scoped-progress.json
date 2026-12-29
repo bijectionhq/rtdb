@@ -25,7 +25,7 @@
     {
       "paths": ["rust/crates/session/src/session/state.rs"],
       "require": {
-        "portable session state protects the private progress floor": "read_floor: if self\\.service\\.require_progress_authority\\(\\)\\.is_ok\\(\\) \\{[\\s\\S]+?\\} else \\{\\s*ReadFloor::default\\(\\)\\s*\\},[\\s\\S]+?let SessionImage \\{ settings, mut read_floor, prepared \\} = image;\\s*if !read_floor\\.is_empty\\(\\) \\{\\s*self\\.service\\.require_progress_authority\\(\\)\\?;"
+        "portable session state protects the private progress floor": "read_floor: session_state_step::portable_floor\\(self\\.service\\.require_progress_authority\\(\\)\\.is_ok\\(\\), self\\.read_floor\\.as_ref\\(\\)\\)\\s*\\.map_or_else\\(ReadFloor::default, \\|floor\\| floor\\.value\\.clone\\(\\)\\),[\\s\\S]+?let SessionImage \\{ settings, mut read_floor, prepared \\} = image;\\s*if !read_floor\\.is_empty\\(\\) \\{\\s*self\\.service\\.require_progress_authority\\(\\)\\?;"
       }
     }
   ]
