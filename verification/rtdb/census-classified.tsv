@@ -13258,6 +13258,9 @@ rust/crates/fold-core/src/temporal/time_map.rs	receipts_columns	shell	materializ
 rust/crates/fold-core/src/temporal/time_map.rs	receipts_table	shell	constructs the fixed receipt table reference
 rust/crates/fold-persisted/src/catalog/decision.rs	from	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/catalog/decision.rs	into_table	shell	returns the table decision or translates the catalog refusal variant into its typed anomaly
+rust/crates/fold-persisted/src/catalog/inventory.rs	base_inventory	shell	Registers the fixed schema families with SchemaInventory and asserts uniqueness at registration.
+rust/crates/fold-persisted/src/catalog/inventory.rs	with_owner_counter_edit	shell	Clones the head, runs edit admission and folds owner counters at its captured system time and version.
+rust/crates/fold-persisted/src/catalog/inventory.rs	with_set_globals	shell	Clones the head, runs SetGlobals admission and folds the record at the captured version.
 rust/crates/fold-persisted/src/catalog/pages.rs	absorbed_sketches	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
 rust/crates/fold-persisted/src/catalog/pages.rs	admitted	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
 rust/crates/fold-persisted/src/catalog/pages.rs	changes_to	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
@@ -13309,6 +13312,7 @@ rust/crates/fold-persisted/src/catalog/pages.rs	with_fork_file	shell	thin catalo
 rust/crates/fold-persisted/src/catalog/pages.rs	with_table_catalog	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
 rust/crates/fold-persisted/src/catalog/pages.rs	without_absorbed_sketches	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
 rust/crates/fold-persisted/src/catalog/pages.rs	write_census_snapshot	shell	gives back what `write_snapshot` answers for its own arguments and fields
+rust/crates/fold-persisted/src/catalog/pages/cache_key.rs	new	shell	Combines the page and lineage with the head codec’s runtime type id.
 rust/crates/fold-persisted/src/catalog/pages/census_pages.rs	branch	shell	gives back what `record` answers for its own arguments and fields
 rust/crates/fold-persisted/src/catalog/pages/census_pages.rs	changes	shell	walks two trees together; census_pages_step::is_new_child decides which children were added
 rust/crates/fold-persisted/src/catalog/pages/census_pages.rs	checked	shell	refuses an empty branch; the order and the names of its children are for `require_directory`; open callees: require_directory (catalog/pages.rs)
@@ -13370,6 +13374,7 @@ rust/crates/fold-persisted/src/catalog/pages/publication_view.rs	check_bounds	sh
 rust/crates/fold-persisted/src/catalog/pages/publication_view.rs	decide	shell	orders bound, catalog, drop and grant checks and propagates publication refusals
 rust/crates/fold-persisted/src/catalog/pages/publication_view.rs	drops_only_dead	shell	looks up the published table only for a claimed drop and passes its horizon evidence to permits_drop
 rust/crates/fold-persisted/src/catalog/pages/publication_view.rs	granted	shell	projects ledger and input erase evidence into catalog grants and restricts receipts
+rust/crates/fold-persisted/src/catalog/pages/read.rs	ageing	shell	Drives turn_over at half the configured page lifetime while the weak cache reference upgrades. The page_age step selects evictions.
 rust/crates/fold-persisted/src/catalog/pages/read.rs	cache_key	shell	gives back what `new`, `name` answer for its own arguments and fields
 rust/crates/fold-persisted/src/catalog/pages/read.rs	default	shell	makes an empty cache
 rust/crates/fold-persisted/src/catalog/pages/read.rs	evict	shell	takes one page out of the maps and the count
@@ -15245,6 +15250,7 @@ rust/crates/fold-persisted/src/persisted/cold_manifests.rs	select_cold_manifests
 rust/crates/fold-persisted/src/persisted/cold_manifests.rs	tally	shell	tallied of the verified cold_manifests_step decides; does nothing for a read without counters
 rust/crates/fold-persisted/src/persisted/history.rs	basis_retired	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/persisted/open_basis.rs	batch_time	shell	Translates missing time into a retention refusal and preserves read failures.
+rust/crates/fold-persisted/src/persisted/open_basis.rs	batch_written_at	shell	Passes the surviving version lookup and head version to asked::written_at.
 rust/crates/fold-persisted/src/persisted/open_basis.rs	data_time	shell	Consults trailing time at the head and reads the surviving batch otherwise.
 rust/crates/fold-persisted/src/persisted/open_basis.rs	first_surviving_version_at_or_after	shell	Reads the observed prefix and records the crossing hint returned by History.
 rust/crates/fold-persisted/src/persisted/open_basis.rs	new	shell	Captures the restore links at or below the observed version.
@@ -15373,6 +15379,7 @@ rust/crates/fold-persisted/src/persisted/page_reader.rs	page_decodes	shell	gives
 rust/crates/fold-persisted/src/persisted/page_reader.rs	page_holds_erased_row	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	page_rows	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	pages_of_puts	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	parquet_open	shell	Reports the optional Parquet handle’s presence to format_probe_action, with no handle in builds without Parquet.
 rust/crates/fold-persisted/src/persisted/page_reader.rs	point_cancelled	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/persisted/page_reader.rs	point_directory_cache_fingerprint	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	probe_file_size	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
@@ -16234,6 +16241,7 @@ rust/crates/fold-persisted/src/sections/addresses.rs	from_positioned	shell	refus
 rust/crates/fold-persisted/src/sections/addresses.rs	from_proto	shell	checks the envelope, delegates layout selection and validates the decoded routes
 rust/crates/fold-persisted/src/sections/addresses.rs	from_writer	shell	gives back what `from_positioned` answers for its own arguments and fields
 rust/crates/fold-persisted/src/sections/addresses.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/sections/addresses.rs	keyed_row	shell	Reads the row recorded under the supplied receipt.
 rust/crates/fold-persisted/src/sections/addresses.rs	keyed_rows	shell	joins each retained point route to its signed table
 rust/crates/fold-persisted/src/sections/addresses.rs	local_slots	shell	gives the slots of a local commit, and none of a routed one
 rust/crates/fold-persisted/src/sections/addresses.rs	local_writer_slots	shell	partitions local slots at the ledger and writer boundaries
@@ -16259,6 +16267,7 @@ rust/crates/fold-persisted/src/sections/rows.rs	encode	shell	puts each value in 
 rust/crates/fold-persisted/src/sections/rows.rs	try_decode	shell	hands the bytes to the decoder and names its error; the decoder decides what is refused
 rust/crates/fold-persisted/src/sections/rows.rs	try_from	shell	Parses each name in the order batch_fields returns and maps MissingRecord to INVALID_SECTION.
 rust/crates/fold-persisted/src/sections/text_erase.rs	check_labels	shell	Applies valid_sample and valid_term to each label’s published intervals and live terms.
+rust/crates/fold-persisted/src/sections/text_erase.rs	covers	shell	Looks up the section and place and passes the optional label count to covers_section.
 rust/crates/fold-persisted/src/sections/text_erase.rs	covers_place	shell	looks up the table and passes optional set membership to covers_place
 rust/crates/fold-persisted/src/sections/text_erase.rs	decode_frame	shell	decodes the required cut and canonical ordered maps under the text statistics shell rule
 rust/crates/fold-persisted/src/sections/text_erase.rs	encode	shell	encodes the required database, timed cut and revision with canonical ordered maps
@@ -16278,6 +16287,7 @@ rust/crates/fold-persisted/src/sections/text_writes.rs	invalid	shell	puts one fi
 rust/crates/fold-persisted/src/sections/text_writes.rs	new	shell	admits_cut, has_evidence, has_entries and admits_places decide; refuses or builds the section
 rust/crates/fold-persisted/src/sections/text_writes.rs	seed_goes_on	shell	history::goes_on decides; asks it for the baseline of a seed
 rust/crates/fold-persisted/src/sections/text_writes.rs	try_decode	shell	decodes the message and passes it to decode_frame
+rust/crates/fold-persisted/src/snapshot/drops.rs	at	shell	Pairs the result of shown_definition on the requested table line and instant with the snapshot cut, propagating missing inputs.
 rust/crates/fold-persisted/src/snapshot/hold.rs	memo	shell	makes each value once under the lock and stores it under the type id by which it is read back
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	admits_event_position	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	admits_index_version	shell	ReadCaps::admits decides
@@ -16306,6 +16316,7 @@ rust/crates/fold-persisted/src/snapshot/snapshot.rs	index_declarations	shell	giv
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	index_overlays	shell	Feeds each private row count or staged table count, log position and generation to snapshot_step and retains missing index projections.
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	inherited_cold_cap	shell	gives back what `inherited_file_cap` answers for its own arguments and fields
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	iter_segments	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
+rust/crates/fold-persisted/src/snapshot/snapshot.rs	label_column	shell	Borrows the label column string from the captured table map.
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	layers	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	left_rows	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	masked_by	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
@@ -16330,9 +16341,11 @@ rust/crates/fold-persisted/src/snapshot/snapshot.rs	row_iids	shell	gives back wh
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	schema_allocation_bound	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	schema_sources_bound	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	segments	shell	gives back what `iter_segments` answers for its own arguments and fields
+rust/crates/fold-persisted/src/snapshot/snapshot.rs	shown_rows	shell	Forwards the captured drop history, table and instant to ShownRows::at.
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	stage_coalesced_writes	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	stage_single_write	shell	Checks same_tx_basis before staging the segments and hands the metadata to record_staged_write_meta.
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	staged_batch	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
+rust/crates/fold-persisted/src/snapshot/snapshot.rs	table_entry	shell	Forwards the table lookup to the captured table catalog.
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	table_index_declarations	shell	gives back what `table_index_declarations` answers for its own arguments and fields
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	table_names	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	table_schema_allocation_bound	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
