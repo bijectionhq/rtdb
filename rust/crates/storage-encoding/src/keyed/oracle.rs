@@ -1108,6 +1108,7 @@ verus! {
             } else if op == 5 { None } else { Some(step) }
     }
 
+    #[verifier::opaque]
     pub(super) open spec fn shared_before(end: nat, key: u32) -> Option<u32>
         decreases end,
     {
@@ -2164,6 +2165,8 @@ pub(super) fn pair_searches(
 fn shared_value(end: u32, key: u32) -> Option<u32> {
     let mut held = None;
     let mut step = 0u32;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(shared_before(0, key) == None) by { reveal(shared_before); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             step <= end,
@@ -2172,6 +2175,11 @@ fn shared_value(end: u32, key: u32) -> Option<u32> {
         decreases end - step,
     ))]
     while step < end {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(shared_before((step + 1) as nat, key)
+                == (if (step * 7) % 24 == key { scheduled_write(step, held) } else { held })) by { reveal(shared_before); }
+        }
         if map_key(step) == key {
             held = scheduled_value(step, held);
         }

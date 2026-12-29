@@ -38,6 +38,7 @@ verus! {
         pub closed spec fn directory(&self) -> Seq<Vec<Chunk>> { self.pages@ }
     }
 
+    #[verifier::opaque]
     pub open spec fn chunks_from(pages: Seq<Vec<Chunk>>, at: nat) -> nat
         decreases pages.len() - at,
     {
@@ -45,6 +46,7 @@ verus! {
         else { pages[at as int]@.len() + chunks_from(pages, at + 1) }
     }
 
+    #[verifier::opaque]
     pub open spec fn bytes_from(page: Seq<Chunk>, at: nat) -> nat
         decreases page.len() - at,
     {
@@ -52,6 +54,7 @@ verus! {
         else { page[at as int].length as nat + bytes_from(page, at + 1) }
     }
 
+    #[verifier::opaque]
     pub open spec fn page_bytes_from(pages: Seq<Vec<Chunk>>, at: nat) -> nat
         decreases pages.len() - at,
     {
@@ -84,9 +87,16 @@ impl PageLayout {
             decreases self.pages@.len() - at,
         ))]
         while at < self.pages.len() {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(chunks_from(self.pages@, at as nat)
+                    == self.pages@[at as int]@.len() + chunks_from(self.pages@, at as nat + 1)) by { reveal(chunks_from); }
+            }
             count += self.pages[at].len();
             at += 1;
         }
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(chunks_from(self.pages@, at as nat) == 0) by { reveal(chunks_from); } }
         count
     }
 
@@ -109,6 +119,11 @@ impl PageLayout {
         while at < self.pages.len() {
             let page = &self.pages[at];
             let mut chunk = 0;
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(page_bytes_from(self.pages@, at as nat)
+                    == bytes_from(page@, 0) + page_bytes_from(self.pages@, at as nat + 1)) by { reveal(page_bytes_from); }
+            }
             #[cfg_attr(verus_keep_ghost, verus_spec(
                 invariant
                     at < self.pages@.len(),
@@ -120,11 +135,20 @@ impl PageLayout {
                 decreases page@.len() - chunk,
             ))]
             while chunk < page.len() {
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert(bytes_from(page@, chunk as nat)
+                        == page@[chunk as int].length as nat + bytes_from(page@, chunk as nat + 1)) by { reveal(bytes_from); }
+                }
                 bytes += page[chunk].length as u64;
                 chunk += 1;
             }
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(bytes_from(page@, chunk as nat) == 0) by { reveal(bytes_from); } }
             at += 1;
         }
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(page_bytes_from(self.pages@, at as nat) == 0) by { reveal(page_bytes_from); } }
         bytes
     }
 }
