@@ -40,6 +40,71 @@
   "proof::laws::one_more_closing_keeps_it": "verification/verus/swap_or_mark/laws.rs"
  },
  "controls": {
+  "send_restarts_on_answer": {
+   "defect": "The sender announces again on every answer and never decreases its remaining work.",
+   "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/swap/send_run.rs", "find": "self.on(answer)", "replace": "begin::<F>()"}],
+   "expect": [{"file": "rust/crates/erasure/src/passes/erasure/swap/send_run.rs", "function": "step", "category": "postcondition not satisfied"}]
+  },
+  "disposal_restarts_on_answer": {
+   "defect": "Every answer sends the disposal back to its first settlement.",
+   "mutate": [{"file": "rust/crates/gc/src/end_run.rs", "find": "self.on(answer)", "replace": "begin::<L, W, F>(false)"}],
+   "expect": [{"file": "rust/crates/gc/src/end_run.rs", "function": "step", "category": "postcondition not satisfied"}]
+  },
+  "initial_intents_survive": {
+   "defect": "An idle attempt can already have a stored intent when the issuer begins.",
+   "mutate": [{"file": "verification/verus/swap_or_mark/laws.rs", "find": "&&& forall|n: nat| !(#[trigger] (w.shared.stored)(n))", "replace": "&&& forall|n: nat| #[trigger] (w.shared.stored)(n) ==> (w.shared.retired)(n)"}],
+   "expect": [{"file": "verification/verus/swap_or_mark/laws.rs", "function": "a_new_issuer_is_sound", "category": "postcondition not satisfied"}]
+  },
+  "unmarked_deletion_excludes_swaps": {
+   "defect": "A deletion that left the erases open is taken to exclude every sender.",
+   "mutate": [{"file": "verification/verus/swap_or_mark/laws.rs", "find": "(w.passes)(d) == (Pass::Deletes { marks: true }),", "replace": "(w.passes)(d) is Deletes,"}],
+   "expect": [{"file": "verification/verus/swap_or_mark/laws.rs", "function": "no_swap_lands_after_the_disposal", "category": "postcondition not satisfied"}]
+  },
+  "quiet_cannot_begin": {
+   "defect": "A transition without new senders cannot eliminate the last possible swap.",
+   "mutate": [{"file": "verification/verus/swap_or_mark/laws.rs", "find": "quiet(w) ==> quiet(next),", "replace": "quiet(w) <==> quiet(next),"}],
+   "expect": [{"file": "verification/verus/swap_or_mark/laws.rs", "function": "no_new_sender", "category": "postcondition not satisfied"}]
+  },
+  "listing_already_closes_senders": {
+   "defect": "Listing the intents alone closes every sender before the keyrings are visited.",
+   "mutate": [{"file": "verification/verus/swap_or_mark/laws.rs", "find": "ensures sound(intents_listed(w, d)),", "replace": "ensures sound(intents_listed(w, d)), senders_in(w.attempts, intents_listed(w, d).shared.closed),"}],
+   "expect": [{"file": "verification/verus/swap_or_mark/laws.rs", "function": "a_listing_of_the_intents_keeps_it", "category": "postcondition not satisfied"}]
+  },
+  "closure_stops_the_attempt": {
+   "defect": "Closing an intent requires the attempt itself to stop sending.",
+   "mutate": [{"file": "verification/verus/swap_or_mark/laws.rs", "find": "intent_closed(w, n).attempts == w.attempts,", "replace": "intent_closed(w, n).attempts == w.attempts, !((intent_closed(w, n).attempts)(n) is Sends),"}],
+   "expect": [{"file": "verification/verus/swap_or_mark/laws.rs", "function": "a_closed_intent_keeps_it", "category": "postcondition not satisfied"}]
+  },
+  "failed_close_allows_deletion": {
+   "defect": "A negative closing answer still takes the final pass to deletion.",
+   "mutate": [{"file": "verification/verus/swap_or_mark/laws.rs", "find": "(pass_moves(w, d, end_run::Told::Closed(true), true).passes)(d) is Deletes", "replace": "(pass_moves(w, d, end_run::Told::Closed(false), true).passes)(d) is Deletes"}],
+   "expect": [{"file": "verification/verus/swap_or_mark/laws.rs", "function": "a_pass_ends_without_the_attempts", "category": "postcondition not satisfied"}]
+  },
+  "closed_sender_lands": {
+   "defect": "A sender can bring back a reader after its intent has been closed.",
+   "mutate": [{"file": "verification/verus/swap_or_mark/laws.rs", "find": "(w.attempts)(n) is Sends,\n        !(w.shared.closed)(n),", "replace": "(w.attempts)(n) is Sends,"}],
+   "expect": [{"file": "verification/verus/swap_or_mark/laws.rs", "function": "a_swap_that_lands_keeps_it", "category": "assertion failed"}]
+  },
+  "retirement_reversed": {
+   "defect": "Retiring an erase reopens it while a disposal may already depend on its retirement.",
+   "mutate": [{"file": "verification/verus/swap_or_mark/laws.rs", "find": "ensures sound(World { shared: Shared { retired: put(w.shared.retired, n, true), ..w.shared }, ..w }),", "replace": "ensures sound(World { shared: Shared { retired: put(w.shared.retired, n, false), ..w.shared }, ..w }),"}],
+   "expect": [{"file": "verification/verus/swap_or_mark/laws.rs", "function": "an_erase_that_retires_keeps_it", "category": "postcondition not satisfied"}]
+  },
+  "last_reader_remains": {
+   "defect": "The last relative leaves but its reader remains live.",
+   "mutate": [{"file": "verification/verus/swap_or_mark/laws.rs", "find": "ensures sound(World { shared: Shared { reader: false, alone: w.shared.alone || last, ..w.shared }, ..w }),", "replace": "ensures sound(World { shared: Shared { reader: w.shared.reader, alone: w.shared.alone || last, ..w.shared }, ..w }),"}],
+   "expect": [{"file": "verification/verus/swap_or_mark/laws.rs", "function": "a_reader_that_leaves_keeps_it", "category": "postcondition not satisfied"}]
+  },
+  "receipt_count_echoes_requirement": {
+   "defect": "The caller supplies the requested count in place of the actual receipt count.",
+   "mutate": [{"file": "verification/verus/swap_or_mark/laws.rs", "find": "closing_step::closure_barrier(required, received, failure)", "replace": "closing_step::closure_barrier(required, required, failure)"}],
+   "expect": [{"file": "verification/verus/swap_or_mark/laws.rs", "function": "confirmation_requires_every_receipt", "category": "assertion failed"}]
+  },
+  "open_result_certifies_closure": {
+   "defect": "An incomplete closing round certifies all listed intents as closed.",
+   "mutate": [{"file": "verification/verus/swap_or_mark/laws.rs", "find": "ensures all == Ok::<bool, ()>(true) ==> forall|n: nat|", "replace": "ensures all is Ok ==> forall|n: nat|"}],
+   "expect": [{"file": "verification/verus/swap_or_mark/laws.rs", "function": "what_is_called_closed_is_closed", "category": "postcondition not satisfied"}]
+  },
   "an_attempt_asks_before_its_intent_stands": {
    "defect": "The contract and the steps of an attempt ask whether the erases ended first, and store the intent after that.",
    "mutate": [
