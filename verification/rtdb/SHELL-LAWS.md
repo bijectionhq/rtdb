@@ -482,6 +482,8 @@ The writer looks up the first physical record in its retained packets or the dat
 The archive checks the packet owner, log proof and genesis header.
 The loss path compares the imported image with the birth packet’s placement, predecessor, digest, version and time.
 An exact cut uses the frame at the target’s log position and seals its opening with that same packet.
+The scoped marker check follows the recorded time and proof from the exact cut into the restore section encoded beside the census.
+Its controls include discarding the scope during encoding and writing the census in place of the restore.
 
 ## Receipt refresh and replay failures
 

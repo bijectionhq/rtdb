@@ -4640,6 +4640,18 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_scoped_restore_encodes_the_checked_cut(self):
+        law = "the scoped marker records the checked cut proof"
+        for original, mutant in (
+            ("(self.recorded, self.proof) = history.exact_restore_cut(*to).await?;",
+             "(self.recorded, _) = history.exact_restore_cut(*to).await?;"),
+            ("cut_time_micros: recorded.map(|time| time.0)", "cut_time_micros: None"),
+            ("proof: Some(proof.ok_or_else(invalid_restore)?)", "proof: None"),
+            ("scope_change: restore.scope_change.clone()", "scope_change: None"),
+            ("Framed::encode(&restored_section)?", "Framed::encode(&census_section)?"),
+        ):
+            self.check_rejected_replacements("inherited-restore", law, original, (mutant,))
+
     def test_restore_order(self):
         for shell, law, original, mutants in (
             ('restore-order', 'an awake restore appends its marker only where the order goes back, with the ordered cut',

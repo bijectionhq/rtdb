@@ -332,7 +332,8 @@ impl Forks<'_> {
     ) -> Result<rtdb_history::Entry> {
         let (position, at_version) = (restore.position, Version(restore.at));
         let restored_section = rtdb_history::lineage::Restored {
-            cap: restore.cap.0, position: Version(position), at: rtdb_storage_encoding::coord::Lsn(restore.through), root: restore.root, scope_change: None,
+            cap: restore.cap.0, position: Version(position), at: rtdb_storage_encoding::coord::Lsn(restore.through), root: restore.root,
+            scope_change: restore.scope_change.clone(),
             marker_commit_micros: time.0,
             previous_marker: restore.previous_marker.map(Version),
         };

@@ -5070,6 +5070,37 @@ async fn an_erase_settles_only_after_the_answers_of_a_released_lost_predecessor_
 }
 
 #[tokio::test]
+async fn a_scoped_restore_retry_reads_the_checked_cut_from_the_same_marker() {
+    use rtdb_history::lineage::restore::{RestoreCutProof, RestoreScopeChange};
+    use rtdb_storage_encoding::coord::TerminalCut;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let kept = writer.apply_transaction(&put(1, 1, "kept")).await.unwrap();
+    writer.apply_transaction(&put(2, 2, "undone")).await.unwrap();
+    let predecessor_epoch = writer.authority().unwrap().epoch.0;
+    writer.flush_writer().park().await.unwrap();
+    drop(writer);
+    let mut writer = cell.writer(DATABASE, 2).await;
+    let scope = RestoreScopeChange {
+        database: DATABASE.into_bytes(), retry_digest: [7; 32], predecessor_epoch,
+        successor_epoch: writer.authority().unwrap().epoch.0,
+        pool: writer.options.place.pool.name.as_str().into(), cell: writer.options.place.cell.as_str().into(),
+        cut_time_micros: None, proof: None,
+    };
+    let to = TerminalCut { position: kept.basis.position(), time_micros: Some(kept.system_time.0) };
+    let first = writer.forks().restore_cut(to, scope.clone()).await.unwrap();
+    let retry = writer.forks().restore_cut(to, scope.clone()).await.unwrap();
+    assert_eq!(retry.marker, first.marker);
+    assert_eq!(retry.sealed_restore, first.sealed_restore);
+    let mut recorded = retry.restore.scope_change.unwrap();
+    assert!(matches!(recorded.proof.take(), Some(RestoreCutProof::Exact(_))));
+    assert_eq!(recorded.cut_time_micros.take(), to.time_micros);
+    assert_eq!(recorded, scope);
+}
+
+#[tokio::test]
 async fn a_released_loss_is_collected_when_its_last_child_leaves_the_lineage() {
     use rtdb_history::lineage::restore::RestoreScopeChange;
     use rtdb_storage_encoding::coord::TerminalCut;
