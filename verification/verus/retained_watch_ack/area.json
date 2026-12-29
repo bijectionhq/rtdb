@@ -251,6 +251,8 @@
     "proof::separates": "verification/verus/retained_watch_ack/proof.rs",
     "proof::endpoints": "verification/verus/retained_watch_ack/proof.rs",
     "proof::staged_publication": "verification/verus/retained_watch_ack/proof.rs",
+    "proof::installed_is_acknowledged": "verification/verus/retained_watch_ack/proof.rs",
+    "proof::answered_is_judged": "verification/verus/retained_watch_ack/proof.rs",
     "proof::phase::Phase::serving_epoch": "rust/crates/writer/src/pipeline/seat/phase.rs",
     "proof::phase::Phase::opened_seat": "rust/crates/writer/src/pipeline/seat/phase.rs",
     "proof::phase::Phase::take": "rust/crates/writer/src/pipeline/seat/phase.rs",
@@ -279,6 +281,26 @@
     "proof::publish_order::HeldNow::from_position": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs"
   },
   "controls": {
+    "install_every_row_at_the_group_end": {
+      "mutate": [{"file": "verification/verus/retained_watch_ack/proof.rs", "find": "&&& row.at == record.0", "replace": "&&& row.at == observed"}],
+      "expect": [{"file": "verification/verus/retained_watch_ack/proof.rs", "function": "installed_is_acknowledged", "category": "assertion failed"}]
+    },
+    "seal_every_entry_with_the_tail_digest": {
+      "mutate": [{"file": "verification/verus/retained_watch_ack/proof.rs", "find": "&&& (sealed@)(*row.entry, record.1)", "replace": "&&& (sealed@)(*row.entry, tail)"}],
+      "expect": [{"file": "verification/verus/retained_watch_ack/proof.rs", "function": "installed_is_acknowledged", "category": "assertion failed"}]
+    },
+    "authorize_from_the_group_instead_of_the_current_writer": {
+      "mutate": [{"file": "verification/verus/retained_watch_ack/proof.rs", "find": "owned.installed().authorized(current)", "replace": "owned.installed().authorized(Some(group.epoch()))"}],
+      "expect": [{"file": "verification/verus/retained_watch_ack/proof.rs", "function": "answered_is_judged", "category": "postcondition not satisfied"}]
+    },
+    "reuse_the_current_epoch_after_withdrawal": {
+      "mutate": [{"file": "verification/verus/retained_watch_ack/proof.rs", "find": "let Some(end) = confirmed.acknowledge(serving, acknowledged)", "replace": "let Some(end) = confirmed.acknowledge(current, acknowledged)"}],
+      "expect": [{"file": "verification/verus/retained_watch_ack/proof.rs", "function": "answered_is_judged", "category": "postcondition not satisfied"}]
+    },
+    "withhold_every_original_answer": {
+      "mutate": [{"file": "verification/verus/retained_watch_ack/proof.rs", "find": "let answer = Answer::acknowledged(&released, receipt);", "replace": "let answer = None::<Answer>;"}],
+      "expect": [{"file": "verification/verus/retained_watch_ack/proof.rs", "function": "answered_is_judged", "category": "postcondition not satisfied"}]
+    },
     "refuse_a_possibly_held_batch": {
       "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs", "find": "matches!(self.write_state().effect(), OutcomeEffect::NotApplied)", "replace": "matches!(self.write_state().effect(), OutcomeEffect::MayHaveApplied)"}],
       "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs", "function": "is_definite", "category": "postcondition not satisfied"}]
@@ -846,6 +868,11 @@
         {
           "file": "verification/verus/retained_watch_ack/proof.rs",
           "function": "staged_publication",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "function": "installed_is_acknowledged",
           "category": "assertion failed"
         },
         {

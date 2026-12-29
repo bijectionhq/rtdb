@@ -845,6 +845,99 @@ fn staged_publication<R, Read: Fn(&R) -> (Lsn, [u8; 32]), I: Fn(&InFlight) -> ap
     }
 }
 
+/// Each installed write comes from the decision matched to the entry at its own settled position.
+/// The encoder supplies the relation between an entry and the digest of its sealed bytes.
+fn installed_is_acknowledged<R, Read, I, Matches>(
+    cut: Cut, observed: Lsn, frames: Vec<Frame<Append>>, tail: [u8; 32],
+    settled: &[R], read: Read, model: Ghost<spec_fn(R) -> (Lsn, [u8; 32])>,
+    q: &PendingQueue, inspect: I, obs: Ghost<promotion::Observation>,
+    matches: Matches, same: Ghost<spec_fn(StagedBatch, Entry<Record>) -> bool>,
+    sealed: Ghost<spec_fn(Entry<Record>, [u8; 32]) -> bool>,
+)
+    where
+        Read: Fn(&R) -> (Lsn, [u8; 32]), I: Fn(&InFlight) -> applied::Opening<'_> + Copy,
+        Matches: Fn(&StagedFrame<'_>) -> bool,
+    requires
+        order::ordered(q@), obs@.describes(inspect), acknowledged::reads(settled@, read, model@),
+        forall|row: StagedFrame| #[trigger] call_requires(matches, (&row,)),
+        forall|row: StagedFrame, yes: bool| #[trigger] call_ensures(matches, (&row,), yes)
+            ==> yes == (same@)(*row.batch, *row.entry),
+        forall|i: int| 0 <= i < frames@.len() ==> (sealed@)((#[trigger] frames@[i]).write.opened().2, frames@[i].digest),
+{
+    let acknowledged = pipeline::bind_settled(cut, observed, frames, tail, settled, read);
+    let Some(batch) = acknowledged else { return; };
+    let (_, mut records, _) = batch.into_parts();
+    assert(records@ == frames@);
+    let Some(rows) = promotion::pair(q, records.as_mut_slice(), inspect) else { return; };
+    assert(staged::matches_frames(rows@, matches, same@));
+    let installed = staged::bound(rows.as_slice(), matches);
+    let Some(installed) = installed else { return; };
+    let writes = installed.as_slice();
+    assert(writes@.len() == frames@.len() == settled@.len());
+    assert forall|i: int| 0 <= i < writes@.len() implies {
+        let row = rows@[i];
+        let record = (model@)(settled@[i]);
+        &&& record.0.0 + writes@.len() == observed.0 + i + 1
+        &&& row.at == record.0
+        &&& (sealed@)(*row.entry, record.1)
+        &&& (same@)(*row.batch, *row.entry)
+        &&& *(#[trigger] writes@[i]) == *row.batch.staged()
+        &&& judged::staged_from(row.batch.record(), row.batch.staged())
+    } by {
+        assert(obs@.paired(q@[i], frames@[i], rows@[i]));
+        assert((model@)(settled@[i]) == (frames@[i].write.opened().0, frames@[i].digest));
+        assert(*writes@[i] == *rows@[i].batch.staged());
+    }
+}
+
+/// Follow a settled group through both seat observations to the original receipt at its own position.
+fn answered_is_judged<R, Read: Fn(&R) -> (Lsn, [u8; 32])>(
+    cut: Cut, head: Lsn, frames: Vec<Frame<Append>>, tail: [u8; 32],
+    settled: &[R], read: Read, model: Ghost<spec_fn(R) -> (Lsn, [u8; 32])>,
+    first: publish_order::HeldNow, current: Option<WriterEpoch>, second: publish_order::HeldNow,
+    serving: Option<WriterEpoch>, acknowledged: Lsn, receipt: receipt::Receipt,
+) -> (out: Option<Answer>)
+    requires acknowledged::reads(settled@, read, model@),
+    ensures
+        out.is_some() == (
+            stamped(cut, head, frames@) && sealed_as(frames@, settled@, model@)
+            && first.owner() == cut.database && first.tenure() == cut.epoch && first.at() == head
+            && second.owner() == cut.database && second.tenure() == cut.epoch && second.at() == head
+            && current == Some(cut.epoch) && serving == Some(cut.epoch) && acknowledged.0 <= head.0
+            && !receipt.request_local() && receipt.basis.database == cut.database
+            && head.0 - frames@.len() < receipt.basis.version.0 - cut.offset <= head.0
+        ),
+        out matches Some(answer) ==> {
+            let i = receipt.basis.version.0 - cut.offset - (head.0 - frames@.len()) - 1;
+            &&& answer.receipt_value() == receipt
+            &&& 0 <= i < frames@.len()
+            &&& frames@[i].write.opened().1 == receipt.basis.version
+            &&& model@(settled@[i]) == (frames@[i].write.opened().0, frames@[i].digest)
+        },
+{
+    let ghost offset = cut.offset;
+    let Some(batch) = pipeline::bind_settled(cut, head, frames, tail, settled, read) else { return None; };
+    let group = batch.settled();
+    let Some(owned) = publish_order::owned(&group, first) else { return None; };
+    let Some(authorized) = owned.installed().authorized(current) else { return None; };
+    let Some(renewed) = publish_order::owned(&group, second) else { return None; };
+    let Some(confirmed) = authorized.confirmed(renewed) else { assert(false); return None; };
+    let Some(end) = confirmed.acknowledge(serving, acknowledged) else { return None; };
+    let Some(released) = confirmed.released(end) else { assert(false); return None; };
+    let ghost version = receipt.basis.version.0;
+    let answer = Answer::acknowledged(&released, receipt);
+    proof {
+        if answer.is_some() {
+            let i = version - offset - (head.0 - frames@.len()) - 1;
+            assert(0 <= i < frames@.len());
+            assert(frames@[i].write.opened().0.0 + frames@.len() == head.0 + i + 1);
+            assert(pipeline::placed(frames@[i].write, offset));
+            assert(model@(settled@[i]) == (frames@[i].write.opened().0, frames@[i].digest));
+        }
+    }
+    answer
+}
+
 /// Through a requested cut, every unarchived commit stays in the queue even after its frames leave memory.
 fn unarchived_commits_stay_owed(held: bool, last: u64, archived: u64, through: u64) -> (owed: bool)
     ensures owed == (archived < last <= through),
