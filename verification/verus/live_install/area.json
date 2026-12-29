@@ -437,12 +437,12 @@
       ]
     },
     "new_groups_omit_empty_input": {
-      "defect": "Denies that the empty table grouping covers an empty write set.",
+      "defect": "An empty grouping starts with a write bucket that has no corresponding table.",
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/live/install.rs",
-          "find": "ensures out.groups(Seq::empty())",
-          "replace": "ensures !out.groups(Seq::empty())"
+          "find": "        Self { tables: Vec::new(), writes: Vec::new() }",
+          "replace": "        let mut writes = Vec::new();\n        writes.push(Vec::new());\n        Self { tables: Vec::new(), writes }"
         }
       ],
       "expect": [

@@ -13368,10 +13368,13 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] The 13 adapters of `keyed::believed` answer for contracts that hold of every key and every map. `BTreeMap::get` and the three methods of `BTreeSet` need a lawful order and `btree_map_inv` or `btree_set_inv` in the traits, and so in their callers in `erase-ledger`, `reclaim-ledger`, `tx`, `fold-core` and `fold-persisted`.
     The other nine, `first_where` and those of `imbl`, call code for which `vstd` states nothing. They need a contract that we assume of the library, or a collection of our own.
   - [ ] No law says yet what a clone of `Address` or of `SectionKey` keeps. Both hold more than bytes and belong to the callers of `rtdb-storage-encoding`.
-  - [ ] Four Verus areas that mount `keyed.rs` or run beside it fail for code of other crates.
+  - [ ] Recheck four Verus areas that mount `keyed.rs` or run beside it.
     The baseline of `w16_c04_steps` fails at `replica_scope` of `native-api`, whose `==` on `&str` and `&[u8]` shows no equal views.
-    `w10_ffcv_steps` calls `seek_versions_mode` of `fold-persisted` with an argument that is gone.
-    The baselines of `live_install` and `read_pieces` pass. The control `new_groups_omit_empty_input` also breaks an invariant of `install`, and `unread_changes_are_retired` does not compile.
+    `w10_ffcv_steps` now calls the single-argument `seek_versions_mode` for both index and ordinary tables.
+    The baselines of `live_install` and `read_pieces` passed before the control edits.
+    Check that `new_groups_omit_empty_input` breaks the postcondition of `ByTable::new` alone when it adds an unmatched write bucket.
+    Check that `unread_changes_are_retired` constructs the mounted `database::Version` and breaks the postcondition of `changes`.
+    These three repairs were reviewed by reading only.
   - [ ] Run `cargo test --locked -p rtdb-fold-persisted live::install`.
 - **fix(adapter-services): a hosted caller is compared with the audience of a birth again, and a query is refused by its size before it is decoded (2026-12-28, by reading).** `0a3eb5ae2d` replaced `binding.access.admits(Some(member))` with `is_allowed()` in `reaches_born` and `account_acts`, as it did for label access. `AttachmentAccess` has no such method, so the crate could not compile there. `48b818d6ff` renamed the read route to QUERY and gave it `checked_codec()`, which copies and decodes a frame before its byte limit is asked. QUERY has `read_codec()` again.
   Two laws of `lifecycle-receipts` and one of `read-consistency` hold with that. The law on who ends a suspension no longer names `Custody::Managed`, which `ec7d5c86a8` retired. Three planted errors are new: two drop the audience, and one makes every account an operator.

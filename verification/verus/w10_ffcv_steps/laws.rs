@@ -459,9 +459,9 @@ fn reader_state_machine_invariants_hold(n: usize, cap: usize, key: usize) {
     assert(esqm2 is UnrestrictedClosed);
     let esqm3 = reader_step::effective_seek_query_mode(false, false, true, false);
     assert(esqm3 is None);
-    let svm0 = reader_step::seek_versions_mode(true, false);
+    let svm0 = reader_step::seek_versions_mode(true);
     assert(svm0 is VisibleAt);
-    let svm1 = reader_step::seek_versions_mode(false, false);
+    let svm1 = reader_step::seek_versions_mode(false);
     assert(svm1 is VisibleAll);
     let picv0 = reader_step::plain_iid_chunk_valid(true, true);
     assert(picv0);
