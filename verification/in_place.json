@@ -139776,6 +139776,9 @@
       ]
     },
     "rust/crates/tx": {
+      "features": [
+        "test-support"
+      ],
       "areas_only": [
         "rust/crates/tx/src/family/column_types.rs",
         "rust/crates/tx/src/family/kept_fields.rs",
@@ -140815,6 +140818,7 @@
         "rtdb_tx::unexplained::unexplained_step::increment": "rust/crates/tx/src/unexplained_step.rs",
         "rtdb_tx::unexplained::unexplained_step::reportable": "rust/crates/tx/src/unexplained_step.rs",
         "rtdb_tx::unexplained::unexplained_step::tally": "rust/crates/tx/src/unexplained_step.rs",
+        "rtdb_tx::record_codec::fixture_step::salt": "rust/crates/tx/src/record_codec/fixture_step.rs",
         "rtdb_tx::record_codec::codec_step::witness_row": "rust/crates/tx/src/record_codec/codec_step.rs",
         "rtdb_tx::record_codec::codec_step::coordinate_reader": "rust/crates/tx/src/record_codec/codec_step.rs",
         "rtdb_tx::record_codec::codec_step::ordered_window": "rust/crates/tx/src/record_codec/codec_step.rs",
@@ -145512,6 +145516,13 @@
           "find": "pub(super) fn extension_kind<T>(frame: bool, record: bool, frame_kind: T, record_kind: T) -> Option<T> {\n    if frame { Some(frame_kind) } else if record { Some(record_kind) } else { None }\n}",
           "replace": "pub(super) fn extension_kind<T>(frame: bool, record: bool, frame_kind: T, record_kind: T) -> Option<T> {\n    if frame { Some(record_kind) } else if record { Some(frame_kind) } else { None }\n}",
           "defect": "Swaps frame and record extension refusals."
+        },
+        "tx_fixture_salt_drops_position": {
+          "function": "rtdb_tx::record_codec::fixture_step::salt",
+          "file": "rust/crates/tx/src/record_codec/fixture_step.rs",
+          "find": "let word = big_endian::encode(position);",
+          "replace": "let word = big_endian::encode(0);",
+          "defect": "Uses the position-zero salt at every position in the plain record fixture."
         },
         "tx_witness_row_breaks_postcondition": {
           "function": "rtdb_tx::record_codec::codec_step::witness_row",

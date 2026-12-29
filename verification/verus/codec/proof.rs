@@ -27,7 +27,8 @@ mod placement;
 #[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 mod big_endian;
 
-
+#[path = "../../../rust/crates/tx/src/record_codec/fixture_step.rs"]
+mod fixture_step;
 
 #[path = "../../../rust/crates/tx/src/replay/birth.rs"]
 mod birth;

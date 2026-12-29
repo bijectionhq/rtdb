@@ -9,6 +9,7 @@
     "rust/crates/history/src/identity/mod.rs",
     "rust/crates/writer/src/pipeline/seat.rs",
     "rust/crates/tx/src/log_entry.rs",
+    "rust/crates/tx/src/record_codec.rs",
     "rust/crates/tx/src/replay.rs",
     "rust/crates/writer/src/pipeline/restore.rs",
     "rust/crates/writer/src/pipeline/fork/import.rs",
@@ -65,7 +66,8 @@
     "proof::statement::AdmittedDigest::admits": "rust/crates/domain/src/birth_terms/statement.rs",
     "proof::statement::AdmittedTerms::fork": "rust/crates/domain/src/birth_terms/statement.rs",
     "proof::laws::fork_terms": "verification/verus/codec/laws.rs",
-    "proof::read_back::sections_open": "verification/verus/codec/read_back.rs"
+    "proof::read_back::sections_open": "verification/verus/codec/read_back.rs",
+    "proof::fixture_step::salt": "rust/crates/tx/src/record_codec/fixture_step.rs"
   },
   "controls": {
     "opened_sections_are_none": {
@@ -983,6 +985,23 @@
         {
           "file": "rust/crates/tx/src/replay/birth.rs",
           "function": "root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fixture_drops_position": {
+      "defect": "Uses the position-zero salt at every position in the plain record fixture.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/record_codec/fixture_step.rs",
+          "find": "let word = big_endian::encode(position);",
+          "replace": "let word = big_endian::encode(0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/record_codec/fixture_step.rs",
+          "function": "salt",
           "category": "postcondition not satisfied"
         }
       ]

@@ -27,6 +27,10 @@ use zeroize::Zeroizing;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod codec_step;
+#[cfg(any(test, feature = "test-support"))]
+#[allow(clippy::indexing_slicing, reason = "The loop stays inside the eight-byte position prefix.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fixture_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod record_frame;
@@ -483,12 +487,6 @@ pub mod fixture {
     pub struct PlainRecords(Mutex<BTreeSet<Lsn>>);
 
     impl PlainRecords {
-        fn salt(at: Lsn) -> [u8; 32] {
-            let mut salt = [0x5a; 32];
-            salt[..8].copy_from_slice(&at.0.to_be_bytes());
-            salt
-        }
-
         fn erased(&self, at: Lsn) -> bool { self.0.lock().unwrap().contains(&at) }
     }
 
@@ -497,7 +495,7 @@ pub mod fixture {
         async fn seal(
             &self, at: Lsn, _: FrameAddress, header: SealHeader<'_>, plain: &[u8],
         ) -> Result<(FrameOpening, Bytes, Option<RestoredRecordOpening>)> {
-            let salt = Self::salt(at);
+            let salt = fixture_step::salt(at.0);
             let digest = frame_header::hiding_digest(&salt, plain);
             let (header, restored) = match header {
                 SealHeader::Continuing(encode) | SealHeader::Genesis { encode } => (encode(digest)?, None),
@@ -514,7 +512,7 @@ pub mod fixture {
             &self, at: Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8], _: &dyn RecordFacts, _: OpeningPurpose,
         ) -> Result<Option<Bytes>> {
             if self.erased(at) { return Ok(None); }
-            if opening.commitment()? != *commit || !frame_header::verify_record_opening(opening, &Self::salt(at), sealed) {
+            if opening.commitment()? != *commit || !frame_header::verify_record_opening(opening, &fixture_step::salt(at.0), sealed) {
                 return Err(Anomaly::from_code(rtdb_frame_evidence::errors::PLAIN_COMMITMENT, "The record is not the committed one"));
             }
             Ok(Some(Bytes::copy_from_slice(sealed)))

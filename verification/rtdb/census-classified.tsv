@@ -31618,6 +31618,7 @@ rust/crates/tx/src/record_codec.rs	charge	shell	Charges the stored body length t
 rust/crates/tx/src/record_codec.rs	compress	shell	Calls the level-one compressor and maps its error to the compression anomaly.
 rust/crates/tx/src/record_codec.rs	coordinates	shell	Dispatches the coordinate_reader result to the idle refusal, protection provider or header decoder.
 rust/crates/tx/src/record_codec.rs	corrupted	shell	Attaches the supplied reason to the log corruption anomaly.
+rust/crates/tx/src/record_codec.rs	erased	shell	Locks the plain record fixture's set of punctured positions and returns its membership result for the supplied LSN.
 rust/crates/tx/src/record_codec.rs	frame_digest	shell	Decodes the stored frame and reads its header digest.
 rust/crates/tx/src/record_codec.rs	frame_payload	shell	Uses within_room for both size limits and try_compression before record_frame encodes the witnesses and body.
 rust/crates/tx/src/record_codec.rs	from_anomaly	shell	Projects the two unsupported-extension codes into extension_kind.
