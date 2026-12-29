@@ -769,3 +769,128 @@ pub(super) fn fill_missing(held: Option<u32>, value: u32) -> Option<u32> {
     assert!(held.is_none());
     Some(value)
 }
+
+// The scan fixture has consecutive keys 1 through 4 and accepts keys from 3 onward.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires 0 <= lo <= 4, 0 <= hi <= 4,
+    ensures out == (if lo >= hi { 0int } else if lo < 3 && hi >= 3 { 3 - lo } else { hi - lo }),
+))]
+pub(super) fn visit_count(lo: i32, hi: i32) -> usize {
+    if hi <= lo { return 0; }
+    let last = if lo < 3 && hi > 3 { 3 } else { hi };
+    (last - lo) as usize
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires 0 <= lo <= 4, 0 <= hi <= 4,
+    ensures out == (if lo < 3 && hi >= 3 { Some((3i32, 30i32)) }
+        else if lo == 3 && hi == 4 { Some((4i32, 40i32)) } else { None }),
+))]
+pub(super) fn threshold_hit(lo: i32, hi: i32) -> Option<(i32, i32)> {
+    if hi < 3 || lo >= hi { None }
+    else if lo < 3 { Some((3, 30)) }
+    else { Some((4, 40)) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires 0 <= lo <= 4, visits@.len() <= 4,
+    ensures out == (forall|i: int| 0 <= i < visits@.len() ==> #[trigger] visits@[i] == lo + i + 1),
+))]
+pub(super) fn consecutive_visits(lo: i32, visits: &[i32]) -> bool {
+    let mut at = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            0 <= lo <= 4, at <= visits@.len() <= 4,
+            forall|i: int| 0 <= i < at ==> #[trigger] visits@[i] == lo + i + 1,
+        decreases visits@.len() - at,
+    ))]
+    while at < visits.len() {
+        if visits[at] != lo + at as i32 + 1 { return false; }
+        at += 1;
+    }
+    true
+}
+
+// The timestamp fixture contains exactly the two extrema and zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if after is None { Some(i64::MIN) }
+        else if after->Some_0 < 0 && through >= 0 { Some(0i64) }
+        else if after->Some_0 < i64::MAX && through == i64::MAX { Some(i64::MAX) }
+        else { None }),
+))]
+pub(super) fn first_time(after: Option<i64>, through: i64) -> Option<i64> {
+    match after {
+        None => Some(i64::MIN),
+        Some(t) if t < 0 && through >= 0 => Some(0),
+        Some(t) if t < through && through == i64::MAX => Some(i64::MAX),
+        Some(_) => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (displaced == prior && current == Some(value)),
+))]
+pub(super) fn agrees_replace(prior: Option<u32>, displaced: Option<u32>, current: Option<u32>, value: u32) -> bool {
+    displaced == prior && current == Some(value)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match prior {
+        Some(v) => result == Err(v) && current == Some(v),
+        None => result == Ok(()) && current == Some(value),
+    },
+))]
+pub(super) fn agrees_insert(prior: Option<u32>, result: Result<(), u32>, current: Option<u32>, value: u32) -> bool {
+    let expected = match prior { Some(v) => v, None => value };
+    result == insert_result(prior) && current == Some(expected)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (observed.0 == prior && observed.1 is None),
+))]
+pub(super) fn agrees_take(prior: Option<u32>, observed: (Option<u32>, Option<u32>)) -> bool {
+    observed.0 == prior && observed.1.is_none()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (after == before && before.0 == Some(value) && before.1 is None),
+))]
+pub(super) fn preserves_selected(
+    before: (Option<u32>, Option<u32>), after: (Option<u32>, Option<u32>), value: u32,
+) -> bool {
+    before == after && after == (Some(value), None)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (current == !removing && changed == (prior != current)),
+))]
+pub(super) fn agrees_membership(prior: bool, removing: bool, changed: bool, current: bool) -> bool {
+    changed == membership_changes(prior, removing) && current != removing
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!old(set).has(first), !old(set).has(second) && first != second),
+        forall|other: T| #[trigger] final(set).has(other)
+            == (old(set).has(other) || other == first || other == second),
+))]
+pub(super) fn enter_pair<T, S: Members<T>>(set: &mut S, first: T, second: T) -> (bool, bool) {
+    let added = set.enter(first);
+    (added, set.enter(second))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 == old(set).has(*item),
+        out.1 == (forall|other: T| other != *item ==> !#[trigger] old(set).has(other)),
+        forall|other: T| #[trigger] final(set).has(other) == (old(set).has(other) && other != *item),
+))]
+pub(super) fn leave_and_check_empty<T, S: Members<T> + EmptyGroup<T>>(set: &mut S, item: &T) -> (bool, bool) {
+    let removed = set.leave(item);
+    (removed, set.is_none())
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (model@.contains(item) && observed),
+))]
+pub(super) fn kept_sentinel(model: &[u32], item: u32, observed: bool) -> bool {
+    observed && contains(model, item)
+}

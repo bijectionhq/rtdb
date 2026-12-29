@@ -133516,6 +133516,18 @@
         "rtdb_storage_encoding::keyed::oracle::only_selected": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::isolated_removal": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::borrowed_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::visit_count": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::threshold_hit": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::consecutive_visits": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::first_time": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::agrees_replace": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::agrees_insert": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::agrees_take": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::preserves_selected": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::agrees_membership": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::enter_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::leave_and_check_empty": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::kept_sentinel": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::fill_missing": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::new_group": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::set_enter": "rust/crates/storage-encoding/src/keyed.rs",
@@ -136400,6 +136412,90 @@
           "find": "let second = match map.get(other)",
           "replace": "let second = match map.get(selected)",
           "defect": "Looks up the selected borrowed key twice."
+        },
+        "keyed_oracle_visit_count": {
+          "function": "rtdb_storage_encoding::keyed::oracle::visit_count",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "lo < 3 && hi > 3",
+          "replace": "lo < 3 && hi > 4",
+          "defect": "Counts visits beyond the first passing key."
+        },
+        "keyed_oracle_threshold_hit": {
+          "function": "rtdb_storage_encoding::keyed::oracle::threshold_hit",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if hi < 3 || lo >= hi",
+          "replace": "if hi <= 3 || lo >= hi",
+          "defect": "Rejects the first passing key at the inclusive upper cut."
+        },
+        "keyed_oracle_consecutive_visits": {
+          "function": "rtdb_storage_encoding::keyed::oracle::consecutive_visits",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if visits[at] != lo + at as i32 + 1 { return false; }",
+          "replace": "if visits[at] != lo + at as i32 + 1 { return true; }",
+          "defect": "Accepts a skipped or repeated key in the scan trace."
+        },
+        "keyed_oracle_first_time": {
+          "function": "rtdb_storage_encoding::keyed::oracle::first_time",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "Some(t) if t < 0 && through >= 0",
+          "replace": "Some(t) if t <= 0 && through >= 0",
+          "defect": "Returns zero again when the lower cut excludes zero."
+        },
+        "keyed_oracle_agrees_replace": {
+          "function": "rtdb_storage_encoding::keyed::oracle::agrees_replace",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    displaced == prior && current == Some(value)",
+          "replace": "    displaced == prior || current == Some(value)",
+          "defect": "Accepts a replacement that returned the wrong displaced value."
+        },
+        "keyed_oracle_agrees_insert": {
+          "function": "rtdb_storage_encoding::keyed::oracle::agrees_insert",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "result == insert_result(prior) && current == Some(expected)",
+          "replace": "result == insert_result(prior) && current == Some(value)",
+          "defect": "Requires a refused insert to overwrite the old value."
+        },
+        "keyed_oracle_agrees_take": {
+          "function": "rtdb_storage_encoding::keyed::oracle::agrees_take",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "observed.0 == prior && observed.1.is_none()",
+          "replace": "observed.0 == prior && observed.1.is_some()",
+          "defect": "Accepts a removal that leaves the entry present."
+        },
+        "keyed_oracle_preserves_selected": {
+          "function": "rtdb_storage_encoding::keyed::oracle::preserves_selected",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "before == after && after == (Some(value), None)",
+          "replace": "before == after && after.0 == Some(value)",
+          "defect": "Ignores an unrelated borrowed key present before and after refusal."
+        },
+        "keyed_oracle_agrees_membership": {
+          "function": "rtdb_storage_encoding::keyed::oracle::agrees_membership",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "changed == membership_changes(prior, removing) && current != removing",
+          "replace": "changed == membership_changes(prior, removing) && current == removing",
+          "defect": "Expects a removed member to remain present."
+        },
+        "keyed_oracle_enter_pair": {
+          "function": "rtdb_storage_encoding::keyed::oracle::enter_pair",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "(added, set.enter(second))",
+          "replace": "(!added, set.enter(second))",
+          "defect": "Reverses the novelty of the first insertion."
+        },
+        "keyed_oracle_leave_and_check_empty": {
+          "function": "rtdb_storage_encoding::keyed::oracle::leave_and_check_empty",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "(removed, set.is_none())",
+          "replace": "(removed, !set.is_none())",
+          "defect": "Reports a group as nonempty after its last member leaves."
+        },
+        "keyed_oracle_kept_sentinel": {
+          "function": "rtdb_storage_encoding::keyed::oracle::kept_sentinel",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "observed && contains(model, item)",
+          "replace": "observed || contains(model, item)",
+          "defect": "Accepts a sentinel lost by one of the two collections."
         },
         "keyed_oracle_fill_missing": {
           "function": "rtdb_storage_encoding::keyed::oracle::fill_missing",
