@@ -7,7 +7,7 @@
 //! After a stop nothing is read, waited for or served anew.
 //!
 //! `verification/verus/due_director` covers those counts and the grant decisions for each held or pending shard.
-//! [`review`] traverses the collections outside that proof and the step checks again that a shard is free before serving it.
+//! [`review`] bounds revocations by the held workers. The step checks again that a shard is free before serving it.
 //! `verification/tla/Director` checks that an owned shard keeps being served and that a stop drains.
 
 #![allow(unexpected_cfgs)]
@@ -21,7 +21,7 @@ use vstd::{
     laws_eq::obeys_eq_spec_properties,
     multiset::Multiset,
     prelude::*,
-    std_specs::{btree::*, cmp::{OrdSpec, PartialEqSpec, PartialOrdSpec}},
+    std_specs::{btree::*, cmp::{OrdSpec, PartialEqSpec, PartialOrdSpec}, iter::IteratorSpec},
 };
 
 /// The wait for a node slot.
@@ -295,24 +295,108 @@ fn refresh_pending(split: &mut bool, listed: Option<bool>) -> bool {
 /// Takes up the shards that this node owns now, and answers the held ones whose grant they do not match any more.
 ///
 /// A pending shard keeps its place and takes the split bit that was read. A new or returning one goes behind it.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(verus_keep_ghost, verifier::external_body)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out@.len() <= held.len(),
+        named::<K>() && btree_map_inv(held) ==>
+            forall|i: int| 0 <= i < out@.len() ==> has(held@, #[trigger] out@[i]),
+))]
 pub(super) fn review<K: Ord + Clone, H>(
     held: &BTreeMap<K, bool>, pending: &mut VecDeque<(K, bool)>, hints: &mut BTreeMap<K, H>, listed: Vec<(K, bool)>,
 ) -> Vec<K> {
-    // As many entries as a node has slots are worth keeping room for.
-    const ROOM: usize = 64;
-    let mut owned: BTreeMap<K, bool> = listed.into_iter().collect();
+    let mut owned = BTreeMap::new();
+    let mut grants = listed.into_iter();
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant IteratorSpec::decrease(&grants) is Some,
+        decreases IteratorSpec::decrease(&grants)->Some_0,
+    ))]
+    while let Some((shard, split)) = grants.next() {
+        owned.insert(shard, split);
+    }
+
     let mut revoked = Vec::new();
-    for (shard, split) in held {
+    let mut workers = held.iter();
+    let mut left = held.len();
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            revoked@.len() + left <= held.len(),
+            named::<K>() && btree_map_inv(held) ==> {
+                &&& forall|i: int| 0 <= i < revoked@.len() ==> has(held@, #[trigger] revoked@[i])
+                &&& forall|i: int| 0 <= i < workers.remaining().len() ==>
+                    #[trigger] held@.contains_key(*workers.remaining()[i].0)
+            },
+        ensures
+            revoked@.len() <= held.len(),
+            named::<K>() && btree_map_inv(held) ==>
+                forall|i: int| 0 <= i < revoked@.len() ==> has(held@, #[trigger] revoked@[i]),
+        decreases left,
+    ))]
+    while left != 0 {
+        left -= 1;
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost rest = workers.remaining(); }
+        let Some((shard, split)) = workers.next() else { break };
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if named::<K>() && btree_map_inv(held) {
+                assert(shard == rest[0].0);
+                assert(held@.contains_key(*rest[0].0));
+                assert(held@.contains_key(*shard));
+                assert forall|i: int| 0 <= i < workers.remaining().len() implies
+                    #[trigger] held@.contains_key(*workers.remaining()[i].0) by {
+                    assert(workers.remaining()[i] == rest[i + 1]);
+                    assert(held@.contains_key(*rest[i + 1].0));
+                }
+            }
+        }
         if revokes_worker(*split, owned.remove(shard)) {
             revoked.push(shard.clone());
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                if named::<K>() && btree_map_inv(held) {
+                    comparison::<K>();
+                    let name = revoked@.last();
+                    assert(cloned(*shard, name));
+                    assert(same(*shard, name));
+                    assert(same(name, *shard));
+                    assert(has(held@, name));
+                }
+            }
         }
     }
-    hints.retain(|shard, _| owned.contains_key(shard));
-    pending.retain_mut(|(shard, split)| refresh_pending(split, owned.remove(shard)));
-    pending.extend(owned);
-    pending.shrink_to(pending.len().max(ROOM).saturating_mul(2));
+
+    let mut stale = Vec::new();
+    let mut saved = hints.keys();
+    let mut left = hints.len();
+    #[cfg_attr(verus_keep_ghost, verus_spec(decreases left,))]
+    while left != 0 {
+        left -= 1;
+        let Some(shard) = saved.next() else { break };
+        if !owned.contains_key(shard) {
+            stale.push(shard.clone());
+        }
+    }
+    #[cfg_attr(verus_keep_ghost, verus_spec(decreases stale.len(),))]
+    while let Some(shard) = stale.pop() {
+        hints.remove(&shard);
+    }
+
+    let mut queue = VecDeque::with_capacity(owned.len());
+    #[cfg_attr(verus_keep_ghost, verus_spec(decreases pending.len(),))]
+    while let Some((shard, mut split)) = pending.pop_front() {
+        if refresh_pending(&mut split, owned.remove(&shard)) {
+            queue.push_back((shard, split));
+        }
+    }
+    let mut newcomers = owned.iter();
+    let mut left = owned.len();
+    #[cfg_attr(verus_keep_ghost, verus_spec(decreases left,))]
+    while left != 0 {
+        left -= 1;
+        let Some((shard, split)) = newcomers.next() else { break };
+        queue.push_back((shard.clone(), *split));
+    }
+    *pending = queue;
     revoked
 }
 

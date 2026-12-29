@@ -19116,6 +19116,7 @@
         "rtdb_cell::dues::due_runner::director::nothing_runs_at_first": "rust/crates/cell/src/dues/due_runner/director.rs",
         "rtdb_cell::dues::due_runner::director::one_of_each": "rust/crates/cell/src/dues/due_runner/director.rs",
         "rtdb_cell::dues::due_runner::director::refresh_pending": "rust/crates/cell/src/dues/due_runner/director.rs",
+        "rtdb_cell::dues::due_runner::director::review": "rust/crates/cell/src/dues/due_runner/director.rs",
         "rtdb_cell::dues::due_runner::director::revokes_worker": "rust/crates/cell/src/dues/due_runner/director.rs",
         "rtdb_cell::dues::due_runner::director::starts": "rust/crates/cell/src/dues/due_runner/director.rs",
         "rtdb_cell::dues::due_runner::firing::firing_step::clocks_apart": "rust/crates/cell/src/dues/due_runner/firing/firing_step.rs",
@@ -21050,6 +21051,13 @@
           "find": "            *split = current;",
           "replace": "            *split = *split || current;",
           "defect": "A queued shard keeps permission to split after the directory withdraws it."
+        },
+        "cell_due_review_excess_revocation": {
+          "function": "rtdb_cell::dues::due_runner::director::review",
+          "file": "rust/crates/cell/src/dues/due_runner/director.rs",
+          "find": "    *pending = queue;\n    revoked",
+          "replace": "    *pending = queue;\n    if let Some((shard, _)) = pending.pop_front() { revoked.push(shard); }\n    revoked",
+          "defect": "Revokes a queued shard that has no worker."
         },
         "cell_due_review_intervals": {
           "function": "rtdb_cell::dues::due_runner::ranges::ranges_step::review_intervals",

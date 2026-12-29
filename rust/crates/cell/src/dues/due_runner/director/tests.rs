@@ -60,6 +60,25 @@ fn a_changed_split_grant_revokes_a_worker_but_preserves_a_pending_place() {
 }
 
 #[test]
+fn repeated_grants_use_the_last_split_and_never_queue_a_held_shard() {
+    let held = BTreeMap::from([("a", false), ("b", true), ("c", true)]);
+    let mut pending = VecDeque::from([("z", true), ("y", false)]);
+    let mut hints = BTreeMap::from([("a", 1), ("new", 2), ("gone", 3), ("z", 4)]);
+    let listed = vec![
+        ("a", false), ("z", true), ("b", false), ("new", true), ("y", true),
+        ("b", true), ("a", true), ("new", false), ("z", false),
+    ];
+
+    assert_eq!(review(&held, &mut pending, &mut hints, listed), ["a", "c"]);
+    assert_eq!(pending, VecDeque::from([("z", false), ("y", true), ("new", false)]));
+    assert_eq!(hints, BTreeMap::from([("new", 2), ("z", 4)]));
+
+    assert_eq!(review(&held, &mut pending, &mut hints, Vec::new()), ["a", "b", "c"]);
+    assert!(pending.is_empty());
+    assert!(hints.is_empty());
+}
+
+#[test]
 fn a_revoked_worker_keeps_its_shard_until_it_returns() {
     let (desk, _) = told(Director::new(), [DirectorNews::Review, listed(&["a"]), DirectorNews::Admitted(())]);
     let (desk, starts) = told(desk, [DirectorNews::Review, listed(&[]), DirectorNews::Review, listed(&["a"])]);
