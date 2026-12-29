@@ -5,6 +5,19 @@ use vstd::prelude::*;
 
 verus! {
 
+fn a_roll_cannot_restore_a_spent_retry(ends: &[Ended], stopped: bool) {
+    let first = crate::burst_step::retry_step(ends, false, false, false);
+    assert(first == Some(true) <==> none_held(ends@));
+    if let Some(spent) = first {
+        let rolled = crate::burst_step::retry_step(ends, true, spent, stopped);
+        assert(rolled is Some <==> !stopped);
+        if let Some(after) = rolled {
+            let again = crate::burst_step::retry_step(ends, false, after, false);
+            assert(again is None);
+        }
+    }
+}
+
 /// A group that is sent again is one of a row of groups that no member holds, so no write is applied twice by it.
 proof fn a_row_that_goes_again_is_held_nowhere(ends: Seq<Ended>, rolled: bool, resent: bool, stopped: bool)
     requires retry_allowed(ends, rolled, resent, stopped),

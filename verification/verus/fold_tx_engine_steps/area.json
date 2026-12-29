@@ -14,6 +14,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::a_parked_publication_has_one_masked_prefix": "verification/verus/fold_tx_engine_steps/laws.rs",
     "proof::roots_step::empty_birth_lineage": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
     "proof::roots_step::mark_kind_valid": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
     "proof::roots_step::bare_tag_kind": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
@@ -121,6 +122,33 @@
     "proof::replay_step::decode_anchor": "rust/crates/tx/src/replay/replay_step.rs"
   },
   "controls": {
+    "parked_contract_accepts_an_earlier_publication": {
+      "defect": "The parked check and its contract accept a publication behind the image, so they can disagree on which masks fit.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "find": "is_own_root && publish_through != image_through,",
+          "replace": "is_own_root && publish_through > image_through,"
+        },
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "find": "is_own_root && publish_through == image_through,",
+          "replace": "is_own_root && publish_through <= image_through,"
+        },
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "find": "} else if publish_through != image_through {",
+          "replace": "} else if publish_through > image_through {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold_tx_engine_steps/laws.rs",
+          "function": "a_parked_publication_has_one_masked_prefix",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "prefetch_free_empty_extent": {
       "defect": "An empty extent consumes no in-flight capacity.",
       "mutate": [

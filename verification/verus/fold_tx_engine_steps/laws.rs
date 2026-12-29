@@ -9,6 +9,15 @@ use vstd::prelude::*;
 
 verus! {
 
+fn a_parked_publication_has_one_masked_prefix(
+    checkpoint: bool, own: bool, published: u64, image: u64, marked: u64,
+) {
+    let check = parked_publication_valid(checkpoint, own, published, image);
+    let at_image = root_position_valid(marked, image);
+    let at_publication = root_position_valid(marked, published);
+    assert(check is Valid ==> checkpoint && own && image == published && at_image == at_publication);
+}
+
 /// An own root never accepts a birth-only basis, and an empty/imported birth never accepts a fork basis.
 proof fn cut_basis_pairing_is_exclusive(root_kind: RootKindTag, basis_kind: BasisKindTag)
     ensures

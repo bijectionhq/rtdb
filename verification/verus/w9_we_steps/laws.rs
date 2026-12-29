@@ -16,6 +16,12 @@ use vstd::prelude::*;
 
 verus! {
 
+fn own_cut_evidence_requires_an_applied_position(version: u64, birth: u64, at: u64, head: u64) {
+    let inherited = born_above_version(version, birth);
+    let applied = within_head(at, head);
+    assert(!inherited && applied <==> birth <= version && at <= head);
+}
+
 fn receipt_cutoffs_and_shared_sources(recorded: u64, below: u64, prior: u64, source: u64, through: u64) {
     let ordinary = precedes_erase(recorded, below);
     let withheld = withheld_receipt(recorded, below);

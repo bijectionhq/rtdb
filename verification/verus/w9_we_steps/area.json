@@ -19,6 +19,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::own_cut_evidence_requires_an_applied_position": "verification/verus/w9_we_steps/laws.rs",
     "proof::successors_step::puncture_error": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
     "proof::successors_step::sealed_name": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
     "proof::successors_step::data_binding": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
@@ -119,6 +120,28 @@
     "proof::evidence_step::unknown_predecessor": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs"
   },
   "controls": {
+    "future_cut_treated_as_applied": {
+      "defect": "The head test and its contract agree to admit records beyond the applied prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "find": "within == (at <= head),",
+          "replace": "within == (at >= head),"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "find": "    at <= head\n}",
+          "replace": "    at >= head\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w9_we_steps/laws.rs",
+          "function": "own_cut_evidence_requires_an_applied_position",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "fold_puncture_error": {
       "defect": "An authoritative absence is reported as a puncture.",
       "mutate": [

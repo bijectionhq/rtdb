@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::a_roll_cannot_restore_a_spent_retry": "verification/verus/burst_step/laws.rs",
     "proof::burst_step::SendGate::after_landing": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
     "proof::burst_step::may_send": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
     "proof::burst_step::write_state": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
@@ -41,6 +42,28 @@
     "proof::burst_step::has_room": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs"
   },
   "controls": {
+    "roll_contract_replenishes_retry": {
+      "defect": "The retry contract and implementation both grant a second ordinary resend after a roll.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
+          "find": "Some(resent || !rolled)",
+          "replace": "Some(!rolled)"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
+          "find": "Some(if rolled { resent } else { true })",
+          "replace": "Some(!rolled)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/burst_step/laws.rs",
+          "function": "a_roll_cannot_restore_a_spent_retry",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_refused_claim_goes_after_one_landing": {
       "defect": "A refused claim is tried again while older groups are in flight.",
       "mutate": [
