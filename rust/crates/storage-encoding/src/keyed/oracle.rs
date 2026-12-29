@@ -2542,3 +2542,181 @@ pub(super) fn cleared_selection(selected: bool, other: bool) -> bool {
 pub(super) fn repeated_member(repeated: bool, present: bool, empty: bool) -> bool {
     repeated && present && !empty
 }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn map_slot(entries: Seq<(u32, u32)>, at: int) -> bool {
+        entries[at].0 < 24 && forall|i: int| 0 <= i < at ==> (#[trigger] entries[i]).0 != entries[at].0
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires at < entries@.len(),
+    ensures out == map_slot(entries@, at as int),
+))]
+fn fresh_map_key(entries: &[(u32, u32)], at: usize) -> bool {
+    let key = entries[at].0;
+    if key >= 24 { return false; }
+    let mut prior = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant prior <= at, at < entries@.len(), key == entries@[at as int].0, key < 24,
+            forall|i: int| 0 <= i < prior ==> (#[trigger] entries@[i]).0 != key,
+        decreases at - prior,
+    ))]
+    while prior < at {
+        if entries[prior].0 == key { return false; }
+        prior += 1;
+    }
+    true
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is None ==> forall|i: int| 0 <= i < entries@.len() ==> #[trigger] map_slot(entries@, i),
+        out matches Some(at) ==> at < entries@.len() && !map_slot(entries@, at as int)
+            && (forall|i: int| 0 <= i < at ==> #[trigger] map_slot(entries@, i)),
+))]
+pub(super) fn invalid_map_slot(entries: &[(u32, u32)]) -> Option<usize> {
+    let mut at = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant at <= entries@.len(),
+            forall|i: int| 0 <= i < at ==> #[trigger] map_slot(entries@, i),
+        decreases entries@.len() - at,
+    ))]
+    while at < entries.len() {
+        if !fresh_map_key(entries, at) { return Some(at); }
+        at += 1;
+    }
+    None
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (size == entries@.len() && size <= 24
+        && (forall|i: int| 0 <= i < entries@.len() ==> #[trigger] map_slot(entries@, i))),
+))]
+pub(super) fn map_model(entries: &[(u32, u32)], size: usize) -> bool {
+    map_cardinality(entries, size) && invalid_map_slot(entries).is_none()
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn set_slot(items: Seq<u32>, at: int) -> bool {
+        items[at] < 12 && forall|i: int| 0 <= i < at ==> (#[trigger] items[i]) != items[at]
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires at < items@.len(),
+    ensures out == set_slot(items@, at as int),
+))]
+fn fresh_set_item(items: &[u32], at: usize) -> bool {
+    let item = items[at];
+    if item >= 12 { return false; }
+    let mut prior = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant prior <= at, at < items@.len(), item == items@[at as int], item < 12,
+            forall|i: int| 0 <= i < prior ==> (#[trigger] items@[i]) != item,
+        decreases at - prior,
+    ))]
+    while prior < at {
+        if items[prior] == item { return false; }
+        prior += 1;
+    }
+    true
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is None ==> forall|i: int| 0 <= i < items@.len() ==> #[trigger] set_slot(items@, i),
+        out matches Some(at) ==> at < items@.len() && !set_slot(items@, at as int)
+            && (forall|i: int| 0 <= i < at ==> #[trigger] set_slot(items@, i)),
+))]
+pub(super) fn invalid_set_slot(items: &[u32]) -> Option<usize> {
+    let mut at = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant at <= items@.len(),
+            forall|i: int| 0 <= i < at ==> #[trigger] set_slot(items@, i),
+        decreases items@.len() - at,
+    ))]
+    while at < items.len() {
+        if !fresh_set_item(items, at) { return Some(at); }
+        at += 1;
+    }
+    None
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (size == items@.len() && size <= 12 && items@.contains(11u32)
+        && (forall|i: int| 0 <= i < items@.len() ==> #[trigger] set_slot(items@, i))),
+))]
+pub(super) fn set_model(items: &[u32], size: usize) -> bool {
+    set_cardinality(items, size) && invalid_set_slot(items).is_none()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires index < 11,
+    ensures out is None ==> forall|k: u32| k < 24 ==> #[trigger] map.held(k) == shared_before((index * 16) as nat, k),
+        out matches Some(key) ==> key < 24 && map.held(key) != shared_before((index * 16) as nat, key)
+            && (forall|k: u32| k < key ==> #[trigger] map.held(k) == shared_before((index * 16) as nat, k)),
+))]
+pub(super) fn shared_history_failure<M: Tables<u32, u32>>(map: &M, index: usize) -> Option<u32> {
+    let probes = map_probes();
+    let mut key = probes.start;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant index < 11, key <= probes.end, probes.end == 24,
+            forall|k: u32| k < key ==> #[trigger] map.held(k) == shared_before((index * 16) as nat, k),
+        decreases 24 - key,
+    ))]
+    while key < probes.end {
+        if !shared_history_key(map, index, key) { return Some(key); }
+        key += 1;
+    }
+    None
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires index < 6,
+    ensures out is None ==> forall|k: u32| k < 24 ==> #[trigger] map.held(k) == last_visit(index * 16, (k * 7) % 24, 24),
+        out matches Some(key) ==> key < 24 && map.held(key) != last_visit(index * 16, (key * 7) % 24, 24)
+            && (forall|k: u32| k < key ==> #[trigger] map.held(k) == last_visit(index * 16, (k * 7) % 24, 24)),
+))]
+pub(super) fn standard_history_failure<M: Tables<u32, u32>>(map: &M, index: usize) -> Option<u32> {
+    let probes = map_probes();
+    let mut key = probes.start;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant index < 6, key <= probes.end, probes.end == 24,
+            forall|k: u32| k < key ==> #[trigger] map.held(k) == last_visit(index * 16, (k * 7) % 24, 24),
+        decreases 24 - key,
+    ))]
+    while key < probes.end {
+        if !standard_history_key(map, index, key) { return Some(key); }
+        key += 1;
+    }
+    None
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (size == 1 && selected && !other),
+))]
+pub(super) fn borrowed_singleton(size: usize, selected: bool, other: bool) -> bool {
+    size == 1 && only_selected(selected, other)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (size == 0 && !selected && !other),
+))]
+pub(super) fn borrowed_empty(size: usize, selected: bool, other: bool) -> bool {
+    size == 0 && cleared_selection(selected, other)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (size == 2 && !removed && sibling && retained && !absent),
+))]
+pub(super) fn borrowed_pair_fork(size: usize, removed: bool, sibling: bool, retained: bool, absent: bool) -> bool {
+    size == 2 && pair_after_removal(removed, sibling, retained, absent)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (size == 1 && !removed && !sibling && retained && !absent),
+))]
+pub(super) fn borrowed_last_pair(size: usize, removed: bool, sibling: bool, retained: bool, absent: bool) -> bool {
+    size == 1 && remaining_pair(removed, sibling, retained, absent)
+}

@@ -262,6 +262,18 @@
     "proof::keyed::oracle::miss_exhausts_range": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::hit_agrees_with_lookup": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::remaining_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::fresh_map_key": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::invalid_map_slot": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::map_model": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::fresh_set_item": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::invalid_set_slot": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::set_model": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::shared_history_failure": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::standard_history_failure": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::borrowed_singleton": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::borrowed_empty": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::borrowed_pair_fork": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::borrowed_last_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::replay_table": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::range_observation": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::duplicate_minima": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -277,6 +289,66 @@
     "proof::keyed::oracle::pair_searches": "rust/crates/storage-encoding/src/keyed/oracle.rs"
   },
   "controls": {
+    "oracle_fresh_map_key": {
+      "defect": "Accepts a repeated map key.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "if entries[prior].0 == key { return false; }", "replace": "if entries[prior].0 == key { return true; }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "fresh_map_key", "category": "postcondition not satisfied"}]
+    },
+    "oracle_invalid_map_slot": {
+      "defect": "Conceals the first invalid map slot.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "if !fresh_map_key(entries, at) { return Some(at); }", "replace": "if !fresh_map_key(entries, at) { return None; }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "invalid_map_slot", "category": "postcondition not satisfied"}]
+    },
+    "oracle_map_model": {
+      "defect": "Accepts a malformed map model of the right size.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "map_cardinality(entries, size) && invalid_map_slot(entries).is_none()", "replace": "map_cardinality(entries, size)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "map_model", "category": "postcondition not satisfied"}]
+    },
+    "oracle_fresh_set_item": {
+      "defect": "Accepts a repeated set item.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "if items[prior] == item { return false; }", "replace": "if items[prior] == item { return true; }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "fresh_set_item", "category": "postcondition not satisfied"}]
+    },
+    "oracle_invalid_set_slot": {
+      "defect": "Conceals the first invalid set slot.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "if !fresh_set_item(items, at) { return Some(at); }", "replace": "if !fresh_set_item(items, at) { return None; }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "invalid_set_slot", "category": "postcondition not satisfied"}]
+    },
+    "oracle_set_model": {
+      "defect": "Accepts a malformed set model of the right size.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "set_cardinality(items, size) && invalid_set_slot(items).is_none()", "replace": "set_cardinality(items, size)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "set_model", "category": "postcondition not satisfied"}]
+    },
+    "oracle_shared_history_failure": {
+      "defect": "Hides a stale key in a shared map snapshot.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "if !shared_history_key(map, index, key) { return Some(key); }", "replace": "if !shared_history_key(map, index, key) { return None; }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "shared_history_failure", "category": "postcondition not satisfied"}]
+    },
+    "oracle_standard_history_failure": {
+      "defect": "Hides a stale key in a standard map snapshot.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "if !standard_history_key(map, index, key) { return Some(key); }", "replace": "if !standard_history_key(map, index, key) { return None; }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "standard_history_failure", "category": "postcondition not satisfied"}]
+    },
+    "oracle_borrowed_singleton": {
+      "defect": "Ignores unprobed members when exactly 1 should remain.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "size == 1 && only_selected(selected, other)", "replace": "only_selected(selected, other)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "borrowed_singleton", "category": "postcondition not satisfied"}]
+    },
+    "oracle_borrowed_empty": {
+      "defect": "Ignores unprobed members when exactly 0 should remain.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "size == 0 && cleared_selection(selected, other)", "replace": "cleared_selection(selected, other)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "borrowed_empty", "category": "postcondition not satisfied"}]
+    },
+    "oracle_borrowed_pair_fork": {
+      "defect": "Ignores unprobed members when exactly 2 should remain.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "size == 2 && pair_after_removal(removed, sibling, retained, absent)", "replace": "pair_after_removal(removed, sibling, retained, absent)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "borrowed_pair_fork", "category": "postcondition not satisfied"}]
+    },
+    "oracle_borrowed_last_pair": {
+      "defect": "Ignores unprobed members when exactly 1 should remain.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "size == 1 && remaining_pair(removed, sibling, retained, absent)", "replace": "remaining_pair(removed, sibling, retained, absent)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "borrowed_last_pair", "category": "postcondition not satisfied"}]
+    },
     "oracle_replay_table": {
       "defect": "Accepts a report whose expected value disagrees with the list.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "    (model == expected && replay_lookup(map, key, expected, reported), model)", "replace": "    (model != expected && replay_lookup(map, key, expected, reported), model)"}],

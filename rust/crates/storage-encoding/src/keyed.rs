@@ -650,7 +650,10 @@ mod tests {
 
     #[test]
     fn list_lookup_keeps_the_first_hit_and_range_search_takes_the_least_pair() {
+        assert_eq!(oracle::invalid_map_slot(&[(1, 2), (24, 4)]), Some(1));
+        assert!(!oracle::map_model(&[(1, 2), (1, 3)], 2));
         let mut plain = vec![(7, 9), (3, 8), (7, 5), (1, 3)];
+        assert_eq!(oracle::invalid_map_slot(&plain), Some(2));
         let (lookup, least, odd) = oracle::lookup_and_minima(&plain, 7, Some(1));
         assert_eq!(lookup, Some(9));
         assert!(oracle::duplicate_minima(7, lookup, least, odd));
@@ -702,6 +705,7 @@ mod tests {
     #[test]
     fn a_shared_map_is_a_map() {
         let (mut map, mut plain) = (imbl::OrdMap::<u32, u32>::default(), Vec::new());
+        assert_eq!(oracle::shared_history_failure(&map, 1), Some(0));
         assert!(!oracle::shared_snapshot_key(&map, 1, 0));
         let mut before = Vec::new();
         agrees_table(&map, &plain);
@@ -734,6 +738,7 @@ mod tests {
             let expected = oracle::scheduled_value(step, held);
             let (matches, written) = oracle::check_written(&plain, key, prior.len(), map.len(), held, expected);
             assert!(matches, "{step} written={written:?} expected={expected:?}");
+            assert!(oracle::map_model(&plain, map.len()), "{step}");
             let failure = oracle::transition_failure(&map, &prior, &plain, key, written);
             if let Some((probe, previous, model, actual)) = failure {
                 assert!(oracle::replay_edit(&map, failure, key, written));
@@ -753,10 +758,8 @@ mod tests {
         assert!(oracle::complete_map_history(oracle::shared_map_steps().end, before.len()));
         for (index, (map, plain)) in before.iter().enumerate() {
             let end = oracle::map_snapshot_end(index);
-            for key in oracle::map_probes() {
-                assert!(oracle::shared_history_key(map, index, key), "{end} {key}");
-            }
-            assert!(oracle::map_cardinality(plain, map.len()));
+            assert_eq!(oracle::shared_history_failure(map, index), None, "{end}");
+            assert!(oracle::map_model(plain, map.len()));
             agrees_table(map, plain);
         }
     }
@@ -793,6 +796,7 @@ mod tests {
     fn a_standard_map_is_a_map() {
         let (mut map, mut plain) = (BTreeMap::<u32, u32>::default(), Vec::new());
         let mut before = Vec::new();
+        assert_eq!(oracle::standard_history_failure(&map, 1), Some(0));
         let stale = [(7, 9), (3, 8)];
         assert!(!oracle::lookup_witness(Some((3, Some(8), Some(8)))));
         assert!(!oracle::edit_witness(Some((7, Some(9), Some(9), Some(9))), 3, None));
@@ -818,16 +822,15 @@ mod tests {
             assert!(oracle::standard_edit(&map, step, key, displaced, map.len()), "{step} {displaced:?}");
             let (matches, prior) = oracle::record_displacement(&map, &mut plain, key, displaced, step);
             assert!(matches, "{step} prior={prior:?} displaced={displaced:?}");
+            assert!(oracle::map_model(&plain, map.len()), "{step}");
             agrees_ascending(&map, &plain);
         }
         assert!(oracle::complete_map_history(oracle::standard_map_steps().end, before.len()));
         for (index, (map, plain)) in before.iter().enumerate() {
             let end = oracle::map_snapshot_end(index);
-            assert!(oracle::map_cardinality(plain, map.len()));
+            assert!(oracle::map_model(plain, map.len()));
             assert!(oracle::standard_size(end, map.len()), "{end}");
-            for key in oracle::map_probes() {
-                assert!(oracle::standard_history_key(map, index, key), "{end} {key}");
-            }
+            assert_eq!(oracle::standard_history_failure(map, index), None, "{end}");
             agrees_ascending(map, plain);
         }
     }
@@ -850,6 +853,8 @@ mod tests {
         holds: impl Fn(&S, u32) -> bool, size: impl Fn(&S) -> usize,
     ) {
         let (mut set, mut plain) = (S::default(), Vec::<u32>::new());
+        assert_eq!(oracle::invalid_set_slot(&[11, 0, 0, 12]), Some(2));
+        assert!(!oracle::set_model(&[11, 12], 2));
         assert!(oracle::seed_sentinel(&mut set, &mut plain));
         assert!(!oracle::record_set_step(&mut plain.clone(), 0, true, false, true));
         assert!(!oracle::record_set_step(&mut plain.clone(), 0, false, false, false));
@@ -865,7 +870,7 @@ mod tests {
             assert!(oracle::record_set_step(
                 &mut plain, step, changed, holds(&set, item), holds(&set, 11),
             ), "{step}");
-            assert!(oracle::set_cardinality(&plain, size(&set)));
+            assert!(oracle::set_model(&plain, size(&set)));
             for probe in oracle::set_probes() {
                 let actual = holds(&set, probe);
                 assert!(oracle::scheduled_probe(&prior, &plain, probe, step, actual),
@@ -875,7 +880,7 @@ mod tests {
         assert!(oracle::complete_set_history(oracle::set_steps().end, before.len()));
         for (index, (set, plain)) in before.into_iter().enumerate() {
             let end = oracle::set_snapshot_end(index);
-            assert!(oracle::set_cardinality(&plain, size(&set)));
+            assert!(oracle::set_model(&plain, size(&set)));
             for item in oracle::set_probes() {
                 assert!(oracle::set_history_item(&plain, index, item, holds(&set, item)), "{end} {item}");
             }
@@ -883,7 +888,10 @@ mod tests {
     }
 
     /// The sets that take a borrowed item, alone or behind a number, hold what the plain list holds.
-    fn a_borrowed_item_is_the_item<S, Pairs>(holds: impl Fn(&S, &String) -> bool, pair_holds: impl Fn(&Pairs, u8, &String) -> bool)
+    fn a_borrowed_item_is_the_item<S, Pairs>(
+        holds: impl Fn(&S, &String) -> bool, size: impl Fn(&S) -> usize,
+        pair_holds: impl Fn(&Pairs, u8, &String) -> bool, pair_size: impl Fn(&Pairs) -> usize,
+    )
     where
         S: for<'t> Members<&'t String> + Default,
         Pairs: for<'t> Members<(u8, &'t String)> + Default,
@@ -891,33 +899,42 @@ mod tests {
         let (mut set, mut pairs) = (S::default(), Pairs::default());
         let (one, other) = (String::from("one"), String::from("other"));
         assert!(oracle::check_duplicate(&mut set, &one));
-        assert!(oracle::only_selected(holds(&set, &one), holds(&set, &other)));
+        assert!(oracle::borrowed_singleton(size(&set), holds(&set, &one), holds(&set, &other)));
         assert!(oracle::remove_selected(&mut set, &&other, &&one));
-        assert!(oracle::cleared_selection(holds(&set, &one), holds(&set, &other)));
+        assert!(oracle::borrowed_empty(size(&set), holds(&set, &one), holds(&set, &other)));
         assert!(oracle::reinsert_removed(&mut set, &one));
-        assert!(oracle::cleared_selection(holds(&set, &one), holds(&set, &other)));
+        assert!(oracle::borrowed_empty(size(&set), holds(&set, &one), holds(&set, &other)));
         assert!(oracle::seed_three(&mut pairs, (1, &one), (2, &one), (1, &other)));
         let equal = one.clone();
         assert!(oracle::remove_existing(&mut pairs, (1, &equal)));
-        assert!(oracle::pair_after_removal(
+        assert!(oracle::borrowed_pair_fork(
+            pair_size(&pairs),
             pair_holds(&pairs, 1, &one), pair_holds(&pairs, 2, &one),
             pair_holds(&pairs, 1, &other), pair_holds(&pairs, 2, &other),
         ));
         assert!(oracle::remove_once(&mut pairs, &(2, &equal), &(2, &one)));
-        assert!(oracle::remaining_pair(
+        assert!(oracle::borrowed_last_pair(
+            pair_size(&pairs),
             pair_holds(&pairs, 1, &one), pair_holds(&pairs, 2, &one),
             pair_holds(&pairs, 1, &other), pair_holds(&pairs, 2, &other),
         ));
         assert!(oracle::finish_pairs(&mut pairs, (2, &other), (1, &other)));
+        assert_eq!(pair_size(&pairs), 0);
     }
 
     #[test]
     fn a_borrowed_item_is_the_item_in_both_sets() {
+        assert!(!oracle::borrowed_singleton(2, true, false));
+        assert!(!oracle::borrowed_empty(1, false, false));
+        assert!(!oracle::borrowed_pair_fork(3, false, true, true, false));
+        assert!(!oracle::borrowed_last_pair(2, false, false, true, false));
         a_borrowed_item_is_the_item::<imbl::OrdSet<String>, imbl::OrdSet<(u8, String)>>(
-            |set, item| set.contains(item), |pairs, number, item| pairs.contains(&(number, item.clone())),
+            |set, item| set.contains(item), |set| set.len(),
+            |pairs, number, item| pairs.contains(&(number, item.clone())), |pairs| pairs.len(),
         );
         a_borrowed_item_is_the_item::<BTreeSet<String>, BTreeSet<(u8, String)>>(
-            |set, item| Asked::holds(set, &item), |pairs, number, item| Asked::holds(pairs, &(number, item)),
+            |set, item| Asked::holds(set, &item), |set| set.len(),
+            |pairs, number, item| Asked::holds(pairs, &(number, item)), |pairs| pairs.len(),
         );
         let (mut group, empty) = oracle::new_group::<&String, imbl::OrdSet<String>>();
         assert!(empty);

@@ -140924,6 +140924,18 @@
         "rtdb_storage_encoding::keyed::oracle::set_history_item": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::first_group_member": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::pair_after_removal": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::fresh_map_key": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::invalid_map_slot": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::map_model": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::fresh_set_item": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::invalid_set_slot": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::set_model": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::shared_history_failure": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::standard_history_failure": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::borrowed_singleton": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::borrowed_empty": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::borrowed_pair_fork": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::borrowed_last_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::replay_table": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::range_observation": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::duplicate_minima": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -144698,6 +144710,90 @@
           "find": "isolated_removal(removed, same_suffix, same_prefix) && !unseeded",
           "replace": "isolated_removal(removed, same_suffix, same_prefix) && unseeded",
           "defect": "Requires the unseeded pair to appear after removal."
+        },
+        "keyed_oracle_fresh_map_key": {
+          "function": "rtdb_storage_encoding::keyed::oracle::fresh_map_key",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if entries[prior].0 == key { return false; }",
+          "replace": "if entries[prior].0 == key { return true; }",
+          "defect": "Accepts a repeated map key."
+        },
+        "keyed_oracle_invalid_map_slot": {
+          "function": "rtdb_storage_encoding::keyed::oracle::invalid_map_slot",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if !fresh_map_key(entries, at) { return Some(at); }",
+          "replace": "if !fresh_map_key(entries, at) { return None; }",
+          "defect": "Conceals the first invalid map slot."
+        },
+        "keyed_oracle_map_model": {
+          "function": "rtdb_storage_encoding::keyed::oracle::map_model",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "map_cardinality(entries, size) && invalid_map_slot(entries).is_none()",
+          "replace": "map_cardinality(entries, size)",
+          "defect": "Accepts a malformed map model of the right size."
+        },
+        "keyed_oracle_fresh_set_item": {
+          "function": "rtdb_storage_encoding::keyed::oracle::fresh_set_item",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if items[prior] == item { return false; }",
+          "replace": "if items[prior] == item { return true; }",
+          "defect": "Accepts a repeated set item."
+        },
+        "keyed_oracle_invalid_set_slot": {
+          "function": "rtdb_storage_encoding::keyed::oracle::invalid_set_slot",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if !fresh_set_item(items, at) { return Some(at); }",
+          "replace": "if !fresh_set_item(items, at) { return None; }",
+          "defect": "Conceals the first invalid set slot."
+        },
+        "keyed_oracle_set_model": {
+          "function": "rtdb_storage_encoding::keyed::oracle::set_model",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "set_cardinality(items, size) && invalid_set_slot(items).is_none()",
+          "replace": "set_cardinality(items, size)",
+          "defect": "Accepts a malformed set model of the right size."
+        },
+        "keyed_oracle_shared_history_failure": {
+          "function": "rtdb_storage_encoding::keyed::oracle::shared_history_failure",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if !shared_history_key(map, index, key) { return Some(key); }",
+          "replace": "if !shared_history_key(map, index, key) { return None; }",
+          "defect": "Hides a stale key in a shared map snapshot."
+        },
+        "keyed_oracle_standard_history_failure": {
+          "function": "rtdb_storage_encoding::keyed::oracle::standard_history_failure",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if !standard_history_key(map, index, key) { return Some(key); }",
+          "replace": "if !standard_history_key(map, index, key) { return None; }",
+          "defect": "Hides a stale key in a standard map snapshot."
+        },
+        "keyed_oracle_borrowed_singleton": {
+          "function": "rtdb_storage_encoding::keyed::oracle::borrowed_singleton",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "size == 1 && only_selected(selected, other)",
+          "replace": "only_selected(selected, other)",
+          "defect": "Ignores unprobed members when exactly 1 should remain."
+        },
+        "keyed_oracle_borrowed_empty": {
+          "function": "rtdb_storage_encoding::keyed::oracle::borrowed_empty",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "size == 0 && cleared_selection(selected, other)",
+          "replace": "cleared_selection(selected, other)",
+          "defect": "Ignores unprobed members when exactly 0 should remain."
+        },
+        "keyed_oracle_borrowed_pair_fork": {
+          "function": "rtdb_storage_encoding::keyed::oracle::borrowed_pair_fork",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "size == 2 && pair_after_removal(removed, sibling, retained, absent)",
+          "replace": "pair_after_removal(removed, sibling, retained, absent)",
+          "defect": "Ignores unprobed members when exactly 2 should remain."
+        },
+        "keyed_oracle_borrowed_last_pair": {
+          "function": "rtdb_storage_encoding::keyed::oracle::borrowed_last_pair",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "size == 1 && remaining_pair(removed, sibling, retained, absent)",
+          "replace": "remaining_pair(removed, sibling, retained, absent)",
+          "defect": "Ignores unprobed members when exactly 1 should remain."
         },
         "keyed_oracle_replay_table": {
           "function": "rtdb_storage_encoding::keyed::oracle::replay_table",
