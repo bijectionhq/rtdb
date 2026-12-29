@@ -49,3 +49,19 @@ pub(super) fn is_foreground(serves: Option<bool>) -> bool {
         None => false,
     }
 }
+
+/// Without a frame to recheck, the installed prefix must end exactly at the sampled tip.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> head == tip))]
+pub(super) fn tip_at_prefix(tip: u64, head: u64) -> bool { tip == head }
+
+#[cfg(test)]
+mod tip_tests {
+    use super::*;
+
+    #[test]
+    fn neither_a_regression_nor_a_new_commit_confirms_the_prefix() {
+        assert!(tip_at_prefix(8, 8));
+        assert!(!tip_at_prefix(7, 8));
+        assert!(!tip_at_prefix(9, 8));
+    }
+}

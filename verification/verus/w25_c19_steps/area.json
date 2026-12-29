@@ -41,7 +41,8 @@
     "proof::import_step::retry_birth": "rust/crates/writer/src/pipeline/fork/import_step.rs",
     "proof::import_step::suffix_record": "rust/crates/writer/src/pipeline/fork/import_step.rs",
     "proof::import_step::reaches_image": "rust/crates/writer/src/pipeline/fork/import_step.rs",
-    "proof::import_step::fold_within": "rust/crates/writer/src/pipeline/fork/import_step.rs"
+    "proof::import_step::fold_within": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+    "proof::stages_step::confirmed_group": "rust/crates/writer/src/pipeline/writer/stages_step.rs"
   },
   "controls": {
     "w25_c19_act_sends_fresh": {
@@ -533,6 +534,23 @@
         {
           "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
           "function": "fold_within",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stages_step_confirmed_group": {
+      "defect": "Confirms a batch of another tenure when its interval matches.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
+          "find": "sender == accepted && batch_confirms",
+          "replace": "sender == accepted || batch_confirms"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
+          "function": "confirmed_group",
           "category": "postcondition not satisfied"
         }
       ]

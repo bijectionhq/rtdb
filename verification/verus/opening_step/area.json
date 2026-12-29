@@ -17,7 +17,9 @@
     "proof::warm_prefix::reusable": "rust/crates/writer/src/pipeline/seat/warm_prefix.rs",
     "proof::laws::reuse_without_replay": "verification/verus/opening_step/laws.rs",
     "proof::opening_step::founder": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
-    "proof::opening_step::epoch_admitted": "rust/crates/writer/src/pipeline/seat/opening_step.rs"
+    "proof::opening_step::epoch_admitted": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+    "proof::opening_step::needs_suffix": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+    "proof::opening_step::preload_at_root": "rust/crates/writer/src/pipeline/seat/opening_step.rs"
   },
   "controls": {
     "reuse_without_a_comparable_root": {
@@ -208,6 +210,40 @@
         {
           "file": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
           "function": "epoch_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "opening_step_needs_suffix": {
+      "defect": "Leaves a reader behind the requested tip.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+          "find": "{ head < through }",
+          "replace": "{ head > through }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+          "function": "needs_suffix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "opening_step_preload_at_root": {
+      "defect": "Uses root ledgers despite an unreplayed suffix.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+          "find": "{ tip == root }",
+          "replace": "{ tip >= root }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+          "function": "preload_at_root",
           "category": "postcondition not satisfied"
         }
       ]

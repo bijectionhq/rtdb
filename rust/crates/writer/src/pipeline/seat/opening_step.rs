@@ -84,3 +84,26 @@ pub(super) fn founder(no_ancestors: bool, succeeds_loss: bool) -> bool {
 pub(super) fn epoch_admitted(replayed: u64, tenure: u64) -> bool {
     replayed <= tenure
 }
+
+/// Opening a reader may install a later root than the tip the reader originally sampled.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> !(through <= head)))]
+pub(super) fn needs_suffix(head: u64, through: u64) -> bool { head < through }
+
+/// Even one record beyond the root can introduce a new erase.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> root == tip))]
+pub(super) fn preload_at_root(tip: u64, root: u64) -> bool { tip == root }
+
+#[cfg(test)]
+mod suffix_tests {
+    use super::*;
+
+    #[test]
+    fn a_later_root_needs_no_rewind_and_a_later_record_blocks_preload() {
+        assert!(!needs_suffix(5, 4));
+        assert!(!needs_suffix(4, 4));
+        assert!(needs_suffix(4, 5));
+        assert!(preload_at_root(4, 4));
+        assert!(!preload_at_root(5, 4));
+        assert!(!preload_at_root(4, 5));
+    }
+}

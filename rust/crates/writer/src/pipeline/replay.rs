@@ -109,7 +109,7 @@ impl WriterCore {
         }
         // A prefix that applied no record stands on the installed root itself, so its position is enough.
         let tip = self.db_log.tip().await?;
-        Ok((tip == state.head).then(|| LogEnd::answered(self.db_log.database_id(), tip)))
+        Ok(evidence_step::tip_at_prefix(tip.0, state.head.0).then(|| LogEnd::answered(self.db_log.database_id(), tip)))
     }
 
     /// The evidence a serving writer holds under the lease of its hold, with no round.

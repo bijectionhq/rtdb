@@ -84,3 +84,23 @@ pub(crate) fn unappended<A, R>(checked: Result<A, R>) -> Option<A> {
         Err(_) => None,
     }
 }
+
+/// The sealing generation can roll, but the handoff must still belong to the sending tenure.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> !(sender != accepted || !batch_confirms),
+))]
+pub(super) fn confirmed_group(sender: u64, accepted: u64, batch_confirms: bool) -> bool {
+    sender == accepted && batch_confirms
+}
+
+#[cfg(test)]
+mod confirmation_tests {
+    use super::*;
+
+    #[test]
+    fn tenure_and_batch_must_both_confirm() {
+        assert!(confirmed_group(3, 3, true));
+        assert!(!confirmed_group(3, 4, true));
+        assert!(!confirmed_group(3, 3, false));
+    }
+}

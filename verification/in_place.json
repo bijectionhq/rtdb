@@ -158531,7 +158531,11 @@
         "rtdb_writer::home_log::home_log_step::received": "rust/crates/writer/src/home_log_step.rs",
         "rtdb_writer::pipeline::flush::drop_scope::ends_packet": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
         "rtdb_writer::pipeline::flush::drop_scope::within_limit": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
-        "rtdb_writer::pipeline::flush::drop_scope::parked_end": "rust/crates/writer/src/pipeline/flush/drop_scope.rs"
+        "rtdb_writer::pipeline::flush::drop_scope::parked_end": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+        "rtdb_writer::pipeline::writer::stages::stages_step::confirmed_group": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
+        "rtdb_writer::pipeline::seat::opening_step::needs_suffix": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+        "rtdb_writer::pipeline::seat::opening_step::preload_at_root": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+        "rtdb_writer::pipeline::replay::evidence_step::tip_at_prefix": "rust/crates/writer/src/pipeline/replay/evidence_step.rs"
       },
       "controls": {
         "submit_step_departed_epoch": {
@@ -163171,6 +163175,34 @@
           "find": "if through == 0 { None } else { Some(through) }",
           "replace": "if through > 0 { None } else { Some(through) }",
           "defect": "Retires an empty parked prefix."
+        },
+        "stages_step_confirmed_group": {
+          "function": "rtdb_writer::pipeline::writer::stages::stages_step::confirmed_group",
+          "file": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
+          "find": "sender == accepted && batch_confirms",
+          "replace": "sender == accepted || batch_confirms",
+          "defect": "Confirms a batch of another tenure when its interval matches."
+        },
+        "opening_step_needs_suffix": {
+          "function": "rtdb_writer::pipeline::seat::opening_step::needs_suffix",
+          "file": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+          "find": "{ head < through }",
+          "replace": "{ head > through }",
+          "defect": "Leaves a reader behind the requested tip."
+        },
+        "opening_step_preload_at_root": {
+          "function": "rtdb_writer::pipeline::seat::opening_step::preload_at_root",
+          "file": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+          "find": "{ tip == root }",
+          "replace": "{ tip >= root }",
+          "defect": "Uses root ledgers despite an unreplayed suffix."
+        },
+        "evidence_step_tip_at_prefix": {
+          "function": "rtdb_writer::pipeline::replay::evidence_step::tip_at_prefix",
+          "file": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
+          "find": "{ tip == head }",
+          "replace": "{ tip >= head }",
+          "defect": "Lets an unapplied commit confirm a stale prefix."
         }
       }
     },

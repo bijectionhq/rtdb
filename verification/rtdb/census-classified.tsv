@@ -37459,6 +37459,7 @@ rust/crates/writer/src/pipeline/fresh.rs	certify_leased_read_index	shell	admits 
 rust/crates/writer/src/pipeline/fresh.rs	certify_read_index	shell	admits the scope, confirms the cut and passes both witnesses to read_index_at
 rust/crates/writer/src/pipeline/fresh.rs	confirm_as_reader	shell	catches up to catch_up_target and words what reader_answer refuses
 rust/crates/writer/src/pipeline/fresh.rs	confirm_as_writer	shell	maps the verdict of confirm_step::confirm to an answer or a refusal
+rust/crates/writer/src/pipeline/fresh.rs	confirm_end	shell	Routes the read to writer or reader confirmation and settles the confirmed read before returning it.
 rust/crates/writer/src/pipeline/fresh.rs	confirm_fresh_read	shell	Requires a probe, awaits its cut and confirmation, then obtains ReceiptsNow from the current applied prefix or refuses
 rust/crates/writer/src/pipeline/fresh.rs	confirm_leased	shell	offers the lent head to confirm_step::leased
 rust/crates/writer/src/pipeline/fresh.rs	confirmed_head	shell	captures the confirmed prefix and requires a current erasure reading before returning its mark
@@ -37526,6 +37527,7 @@ rust/crates/writer/src/pipeline/replay.rs	applied_prefix	shell	passes the call o
 rust/crates/writer/src/pipeline/replay.rs	catch_up	shell	passes the call on with its own arguments; open callees: replay (this file)
 rust/crates/writer/src/pipeline/replay.rs	contradicts	shell	projects the two kinds; replay_w34_step::tells_other_history decides
 rust/crates/writer/src/pipeline/replay.rs	current_receipts	shell	gathers the evidence of the prefix; evidence_step::asks_log_end and ReceiptsNow decide
+rust/crates/writer/src/pipeline/replay.rs	end_at_prefix	shell	Rechecks the applied frame or uses tip_at_prefix for a root-only prefix.
 rust/crates/writer/src/pipeline/replay.rs	fail_regressed	shell	records the fault and withdraws the writer
 rust/crates/writer/src/pipeline/replay.rs	keep_replayed	shell	kept::kept decides
 rust/crates/writer/src/pipeline/replay.rs	leased_receipts	shell	gathers what a serving writer holds; ReceiptsNow::of_owner decides
@@ -37536,7 +37538,9 @@ rust/crates/writer/src/pipeline/replay.rs	rebase_writer	shell	rebases a writer w
 rust/crates/writer/src/pipeline/replay.rs	refresh	shell	passes the call on; refresh_as (open, this file) decides
 rust/crates/writer/src/pipeline/replay.rs	refresh_current	shell	passes the call on; refresh_as (open, this file) decides
 rust/crates/writer/src/pipeline/replay.rs	refresh_for_delivery	shell	evidence_step::follows_log and delivery decide
+rust/crates/writer/src/pipeline/replay.rs	refresh_log	shell	Replays, refreshes masks, withdraws a deposed writer via is_deposed and returns the receipt evidence.
 rust/crates/writer/src/pipeline/replay.rs	refresh_receipts	shell	passes the call on; refresh_as (open, this file) decides
+rust/crates/writer/src/pipeline/replay.rs	refresh_settled	shell	Uses the recovery phase to refuse an unsettled read before refreshing the log.
 rust/crates/writer/src/pipeline/replay.rs	refused_after_miss	shell	asks for evidence of the missed prefix and marks the refusal without it
 rust/crates/writer/src/pipeline/replay.rs	refused_tip	shell	kept::kept decides
 rust/crates/writer/src/pipeline/replay.rs	replay	shell	gives the unchanged tip of a serving writer, else takes the prefix out and passes it to replay_from
@@ -37607,6 +37611,9 @@ rust/crates/writer/src/pipeline/restore.rs	unwoken_fork_floor	shell	thin shell; 
 rust/crates/writer/src/pipeline/restore.rs	unwoken_version	shell	Projects the inherited version when unwoken_fork accepts the head.
 rust/crates/writer/src/pipeline/seat.rs	begin_parking	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	branch_prefix	shell	Uses take_reusable_prewarmed with matching masking and verifies the won branch for a prefix above the opening.
+rust/crates/writer/src/pipeline/seat.rs	installed_root	shell	Fetches the installed root and its parent image and translates missing log and image cases separately.
+rust/crates/writer/src/pipeline/seat.rs	open_leased	shell	Installs the read head, checks the current seat and replay evidence, then starts the writer and reopens maintenance.
+rust/crates/writer/src/pipeline/seat.rs	read_head	shell	Joins the prefix, limits, time fence and ledgers, with preload_at_root governing ledger reads.
 rust/crates/writer/src/pipeline/seat.rs	restore_time_fence	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	check_root_basis	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	fail	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
@@ -37642,6 +37649,7 @@ rust/crates/writer/src/pipeline/seat.rs	resume_history	shell	Resumes witnessed t
 rust/crates/writer/src/pipeline/seat.rs	resume_root_observations	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	serve	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	serving_mut	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
+rust/crates/writer/src/pipeline/seat.rs	stand_on_root	shell	Holds birth erases, installs the opening state and uses needs_suffix before catching up.
 rust/crates/writer/src/pipeline/seat.rs	take_reusable_prewarmed	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	unseat	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	unseated	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step

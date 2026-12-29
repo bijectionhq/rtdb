@@ -136,7 +136,8 @@
     "proof::diagnostics::Diagnostics::retry_after": "rust/crates/value/src/error/diagnostics.rs",
     "proof::diagnostics::Diagnostics::set_retry_after": "rust/crates/value/src/error/diagnostics.rs",
     "proof::diagnostics::Diagnostics::take_busy_code": "rust/crates/value/src/error/diagnostics.rs",
-    "proof::diagnostics::Diagnostics::set_busy_code": "rust/crates/value/src/error/diagnostics.rs"
+    "proof::diagnostics::Diagnostics::set_busy_code": "rust/crates/value/src/error/diagnostics.rs",
+    "proof::evidence_step::tip_at_prefix": "rust/crates/writer/src/pipeline/replay/evidence_step.rs"
   },
   "controls": {
     "missing_lookup_loses_uncertainty": {
@@ -2359,6 +2360,23 @@
         {
           "file": "rust/crates/value/src/error/diagnostics.rs",
           "function": "set_busy_code",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "evidence_step_tip_at_prefix": {
+      "defect": "Lets an unapplied commit confirm a stale prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
+          "find": "{ tip == head }",
+          "replace": "{ tip >= head }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
+          "function": "tip_at_prefix",
           "category": "postcondition not satisfied"
         }
       ]

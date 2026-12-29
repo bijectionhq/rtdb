@@ -467,7 +467,7 @@ impl WriterCore {
         self.seat.opening_root = Some(opening);
         self.install_committed(state);
         // The root can be newer than the end that was asked for before it was read.
-        if self.require_prefix()?.head < through { self.catch_up(through).await?; }
+        if opening_step::needs_suffix(self.require_prefix()?.head.0, through.0) { self.catch_up(through).await?; }
         Ok(())
     }
 }
@@ -662,7 +662,7 @@ impl SeatLifecycle<'_> {
         );
         let ledgers = async {
             // A record above the root can name an erase, so ledgers that are read beside the root serve only a log that ends there.
-            if lease.through != lease.root.through { return Ok(false); }
+            if !opening_step::preload_at_root(lease.through.0, lease.root.through.0) { return Ok(false); }
             self.preload_ledgers(lease.base.root()).await
         };
         let ((state, limits, restore_time_fence), ledgers_preloaded) = bijection_effects::join2(

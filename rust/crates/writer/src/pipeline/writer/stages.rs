@@ -36,7 +36,9 @@ pub(in crate::pipeline) struct Accepted {
 
 impl Accepted {
     pub(super) fn confirms(&self, writer: AppendAuthority, through: Lsn, count: usize) -> bool {
-        writer == self.tenure && self.batch.confirms(self.batch.settled().epoch(), through, count)
+        stages_step::confirmed_group(
+            writer.epoch.0, self.tenure.epoch.0, self.batch.confirms(self.batch.settled().epoch(), through, count),
+        )
     }
 }
 
