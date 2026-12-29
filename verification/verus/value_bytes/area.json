@@ -13,6 +13,31 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::value_bytes::field_present": "rust/crates/read/src/count_contributors/value_bytes.rs",
+    "proof::value_bytes::column_is_sound": "rust/crates/read/src/count_contributors/value_bytes.rs",
+    "proof::value_bytes::columns_map_inv": "rust/crates/read/src/count_contributors/value_bytes.rs",
+    "proof::value_bytes::struct_columns_sound": "rust/crates/read/src/count_contributors/value_bytes.rs",
+    "proof::value_bytes::adds_both": "rust/crates/read/src/count_contributors/value_bytes.rs",
+    "proof::value_bytes::adds_nothing": "rust/crates/read/src/count_contributors/value_bytes.rs",
+    "proof::value_bytes::tag_and_rest": "rust/crates/read/src/count_contributors/value_bytes.rs",
+    "proof::value_bytes::list_code_kept": "rust/crates/read/src/count_contributors/value_bytes.rs",
+    "proof::value_bytes::fields_code_kept": "rust/crates/read/src/count_contributors/value_bytes.rs",
+    "proof::value_bytes::names_walk": "rust/crates/read/src/count_contributors/value_bytes.rs",
+    "proof::value_bytes::one_text": "rust/crates/read/src/count_contributors/value_bytes.rs",
+    "proof::value_bytes::one_key": "rust/crates/read/src/count_contributors/value_bytes.rs",
+    "proof::value_bytes::listed_alike": "rust/crates/read/src/count_contributors/value_bytes.rs",
+    "proof::value_bytes::one_listing": "rust/crates/read/src/count_contributors/value_bytes.rs",
+    "proof::value_bytes::numbers_take": "rust/crates/read/src/count_contributors/value_bytes.rs",
+    "proof::value_bytes::what_a_value_needs": "rust/crates/read/src/count_contributors/value_bytes.rs",
+    "proof::value_bytes::list_code_grows": "rust/crates/read/src/count_contributors/value_bytes.rs",
+    "proof::value_bytes::fields_code_grows": "rust/crates/read/src/count_contributors/value_bytes.rs",
+    "proof::value_bytes::what_was_written_is_within": "rust/crates/read/src/count_contributors/value_bytes.rs",
+    "proof::laws::behind_one_byte": "verification/verus/value_bytes/laws.rs",
+    "proof::laws::a_block_ends": "verification/verus/value_bytes/laws.rs",
+    "proof::laws::numbers_end": "verification/verus/value_bytes/laws.rs",
+    "proof::laws::values_end": "verification/verus/value_bytes/laws.rs",
+    "proof::laws::fields_end": "verification/verus/value_bytes/laws.rs",
+    "proof::laws::equal_bytes_proof": "verification/verus/value_bytes/laws.rs",
     "proof::model::plain_components": "verification/verus/value_bytes/model.rs",
     "proof::model::F64::get": "verification/verus/value_bytes/model.rs",
     "proof::value_bytes::shown_columns": "rust/crates/read/src/count_contributors/value_bytes.rs",
@@ -42,6 +67,151 @@
     "proof::value_bytes::room_for_the_next_name": "rust/crates/read/src/count_contributors/value_bytes.rs"
   },
   "controls": {
+    "first_field_only": {
+      "defect": "Every requested column must appear first.",
+      "mutate": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "find": "ensures exists|i: int| 0 <= i < parts.len() && (#[trigger] parts[i]).0 == encode_utf8(name@),", "replace": "ensures exists|i: int| 0 <= i < parts.len() && i == 0 && (#[trigger] parts[i]).0 == encode_utf8(name@), exists|i: int| 0 <= i < parts.len() && (#[trigger] parts[i]).0 == encode_utf8(name@),"}],
+      "expect": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "function": "field_present", "category": "postcondition not satisfied"}]
+    },
+    "sound_column_is_null": {
+      "defect": "A sound column must contain null.",
+      "mutate": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "find": "ensures sound(of@[name]),", "replace": "ensures of@[name] == Value::Null, sound(of@[name]),"}],
+      "expect": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "function": "column_is_sound", "category": "postcondition not satisfied"}]
+    },
+    "sound_map_empty": {
+      "defect": "A sound column map must have no keys.",
+      "mutate": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "find": "ensures map_inv(of),", "replace": "ensures of@.dom().is_empty(), map_inv(of),"}],
+      "expect": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "function": "columns_map_inv", "category": "postcondition not satisfied"}]
+    },
+    "struct_needs_fields": {
+      "defect": "A sound struct must contain at least one field.",
+      "mutate": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "find": "ensures columns_sound(of),", "replace": "ensures !of@.dom().is_empty(), columns_sound(of),"}],
+      "expect": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "function": "struct_columns_sound", "category": "postcondition not satisfied"}]
+    },
+    "pieces_commute": {
+      "defect": "Swapping the two appended byte strings leaves the frame unchanged.",
+      "mutate": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "find": "ensures adds(before, after, one + other),", "replace": "ensures adds(before, after, other + one), adds(before, after, one + other),"}],
+      "expect": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "function": "adds_both", "category": "postcondition not satisfied"}]
+    },
+    "empty_append_charges_byte": {
+      "defect": "Leaving the frame unchanged counts as appending a zero byte.",
+      "mutate": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "find": "ensures adds(frame, frame, Seq::empty()),", "replace": "ensures adds(frame, frame, seq![0u8]), adds(frame, frame, Seq::empty()),"}],
+      "expect": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "function": "adds_nothing", "category": "postcondition not satisfied"}]
+    },
+    "omit_tag_from_write": {
+      "defect": "The payload alone counts as the complete tagged value.",
+      "mutate": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "find": "ensures wrote(before, after, value, one_nan),", "replace": "ensures wrote(tagged, after, value, one_nan), wrote(before, after, value, one_nan),"}],
+      "expect": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "function": "tag_and_rest", "category": "postcondition not satisfied"}]
+    },
+    "list_prefix_fixes_tail": {
+      "defect": "Equal list prefixes determine the bytes of both entire lists.",
+      "mutate": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "find": "ensures list_code(one, upto) == list_code(other, upto),", "replace": "ensures list_code(one, one.len()) == list_code(other, other.len()), list_code(one, upto) == list_code(other, upto),"}],
+      "expect": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "function": "list_code_kept", "category": "postcondition not satisfied"}]
+    },
+    "fields_prefix_fixes_count": {
+      "defect": "Equal field prefixes determine the total field count.",
+      "mutate": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "find": "ensures fields_code(one, upto) == fields_code(other, upto),", "replace": "ensures one.len() == other.len(), fields_code(one, upto) == fields_code(other, upto),"}],
+      "expect": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "function": "fields_code_kept", "category": "postcondition not satisfied"}]
+    },
+    "walk_needs_name": {
+      "defect": "An ordered map traversal must visit at least one name.",
+      "mutate": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "find": "ensures walks(all, of@),", "replace": "ensures all.len() > 0, walks(all, of@),"}],
+      "expect": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "function": "names_walk", "category": "postcondition not satisfied"}]
+    },
+    "utf8_one_byte_per_char": {
+      "defect": "Each character occupies exactly one UTF-8 byte.",
+      "mutate": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "find": "requires encode_utf8(a) == encode_utf8(b),\n    ensures a == b,", "replace": "requires encode_utf8(a) == encode_utf8(b),\n    ensures encode_utf8(a).len() == a.len(), a == b,"}],
+      "expect": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "function": "one_text", "category": "postcondition not satisfied"}]
+    },
+    "empty_key_forbidden": {
+      "defect": "Equal keys in an ordered map must have nonempty text.",
+      "mutate": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "find": "of@.contains_key(b), a@ == b@,\n    ensures a == b,", "replace": "of@.contains_key(b), a@ == b@,\n    ensures a@.len() > 0, a == b,"}],
+      "expect": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "function": "one_key", "category": "postcondition not satisfied"}]
+    },
+    "names_force_values": {
+      "defect": "Matching names in a sorted prefix also force the corresponding values to match.",
+      "mutate": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "find": "ensures forall|i: int| 0 <= i < upto ==> (#[trigger] a[i]).0 == b[i].0,", "replace": "ensures forall|i: int| 0 <= i < upto ==> (#[trigger] a[i]).1 == b[i].1, forall|i: int| 0 <= i < upto ==> (#[trigger] a[i]).0 == b[i].0,"}],
+      "expect": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "function": "listed_alike", "category": "postcondition not satisfied"}]
+    },
+    "names_force_entire_listing": {
+      "defect": "Two sorted listings of the same names must agree on every value.",
+      "mutate": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "find": "ensures a.len() == b.len(), forall|i: int| 0 <= i < a.len() ==> (#[trigger] a[i]).0 == b[i].0,", "replace": "ensures a == b, a.len() == b.len(), forall|i: int| 0 <= i < a.len() ==> (#[trigger] a[i]).0 == b[i].0,"}],
+      "expect": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "function": "one_listing", "category": "postcondition not satisfied"}]
+    },
+    "reading_has_payload": {
+      "defect": "Every value requires a payload after its tag, even null.",
+      "mutate": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "find": "ensures s == t,", "replace": "ensures code(s).len() > 1, s == t,"}],
+      "expect": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "function": "one_reading", "category": "postcondition not satisfied"}]
+    },
+    "unique_row_has_field": {
+      "defect": "A uniquely encoded row must have at least one field.",
+      "mutate": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "find": "ensures one == other,", "replace": "ensures one.len() > 0, one == other,"}],
+      "expect": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "function": "one_reading_of_fields", "category": "postcondition not satisfied"}]
+    },
+    "vector_needs_count_space": {
+      "defect": "Require the component stream to contain at least an eight-byte count even for an empty vector.",
+      "mutate": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "find": "ensures numbers_code(numbers, upto).len() == 4 * upto,", "replace": "ensures numbers_code(numbers, upto).len() >= 8, numbers_code(numbers, upto).len() == 4 * upto,"}],
+      "expect": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "function": "numbers_take", "category": "postcondition not satisfied"}]
+    },
+    "minimum_never_reached": {
+      "defect": "Every encoding exceeds its minimum byte count.",
+      "mutate": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "find": "ensures code(said).len() >= least(value),", "replace": "ensures code(said).len() > least(value),"}],
+      "expect": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "function": "what_a_value_needs", "category": "postcondition not satisfied"}]
+    },
+    "same_list_prefix_grows": {
+      "defect": "Require strict byte growth even for equal list endpoints.",
+      "mutate": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "find": "ensures list_code(parts, from).len() <= list_code(parts, to).len(),", "replace": "ensures list_code(parts, from).len() < list_code(parts, to).len(),"}],
+      "expect": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "function": "list_code_grows", "category": "postcondition not satisfied"}]
+    },
+    "same_field_prefix_grows": {
+      "defect": "Require strict byte growth even for equal field endpoints.",
+      "mutate": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "find": "ensures fields_code(parts, from).len() <= fields_code(parts, to).len(),", "replace": "ensures fields_code(parts, from).len() < fields_code(parts, to).len(),"}],
+      "expect": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "function": "fields_code_grows", "category": "postcondition not satisfied"}]
+    },
+    "written_at_depth_zero": {
+      "defect": "Every value that fits its nesting budget also fits at depth zero.",
+      "mutate": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "find": "ensures within(said, nesting),", "replace": "ensures within(said, 0), within(said, nesting),"}],
+      "expect": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "function": "what_was_written_is_within", "category": "postcondition not satisfied"}]
+    },
+    "list_header_extra_byte": {
+      "defect": "Reserve an extra header byte before the next list element even in an exact fit.",
+      "mutate": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "find": "ensures room(used + 9 + list_code(parts, parts.len()).len(), items[parts.len() as int], nesting, one_nan),", "replace": "ensures room(used + 10 + list_code(parts, parts.len()).len(), items[parts.len() as int], nesting, one_nan), room(used + 9 + list_code(parts, parts.len()).len(), items[parts.len() as int], nesting, one_nan),"}],
+      "expect": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "function": "room_for_the_next", "category": "postcondition not satisfied"}]
+    },
+    "single_byte_ends_frame": {
+      "defect": "A matching leading byte consumes the entire frame.",
+      "mutate": [{"file": "verification/verus/value_bytes/laws.rs", "find": "requires seq![a] + x == seq![b] + y,\n    ensures a == b, x == y,", "replace": "requires seq![a] + x == seq![b] + y,\n    ensures x.len() == 0, a == b, x == y,"}],
+      "expect": [{"file": "verification/verus/value_bytes/laws.rs", "function": "behind_one_byte", "category": "postcondition not satisfied"}]
+    },
+    "block_requires_payload": {
+      "defect": "A counted byte block must have a nonempty payload.",
+      "mutate": [{"file": "verification/verus/value_bytes/laws.rs", "find": "requires block(a) + x == block(b) + y, a.len() <= u64::MAX, b.len() <= u64::MAX,\n    ensures a == b, x == y,", "replace": "requires block(a) + x == block(b) + y, a.len() <= u64::MAX, b.len() <= u64::MAX,\n    ensures a.len() > 0, a == b, x == y,"}],
+      "expect": [{"file": "verification/verus/value_bytes/laws.rs", "function": "a_block_ends", "category": "postcondition not satisfied"}]
+    },
+    "component_prefix_fixes_vector": {
+      "defect": "Equal encoded component prefixes determine every component beyond the prefix.",
+      "mutate": [{"file": "verification/verus/value_bytes/laws.rs", "find": "requires numbers_code(a, upto) + x == numbers_code(b, upto) + y, upto <= a.len(), upto <= b.len(),\n    ensures x == y,", "replace": "requires numbers_code(a, upto) + x == numbers_code(b, upto) + y, upto <= a.len(), upto <= b.len(),\n    ensures a == b, x == y,"}],
+      "expect": [{"file": "verification/verus/value_bytes/laws.rs", "function": "numbers_end", "category": "postcondition not satisfied"}]
+    },
+    "value_prefix_fixes_length": {
+      "defect": "Matching encoded values up to the cut force equal list lengths.",
+      "mutate": [{"file": "verification/verus/value_bytes/laws.rs", "find": "list_code(a, upto) + x == list_code(b, upto) + y,\n    ensures x == y,", "replace": "list_code(a, upto) + x == list_code(b, upto) + y,\n    ensures a.len() == b.len(), x == y,"}],
+      "expect": [{"file": "verification/verus/value_bytes/laws.rs", "function": "values_end", "category": "postcondition not satisfied"}]
+    },
+    "field_prefix_exhausts_row": {
+      "defect": "A decoded field prefix must exhaust the row.",
+      "mutate": [{"file": "verification/verus/value_bytes/laws.rs", "find": "fields_code(a, upto) + x == fields_code(b, upto) + y,\n    ensures x == y,", "replace": "fields_code(a, upto) + x == fields_code(b, upto) + y,\n    ensures upto == a.len(), x == y,"}],
+      "expect": [{"file": "verification/verus/value_bytes/laws.rs", "function": "fields_end", "category": "postcondition not satisfied"}]
+    },
+    "canonical_rows_keep_nan_payloads": {
+      "defect": "Rows alike under NaN normalization must also agree with normalization disabled.",
+      "mutate": [{"file": "verification/verus/value_bytes/laws.rs", "find": "ensures one == other,", "replace": "ensures rows_alike(p, q, false), one == other,"}],
+      "expect": [{"file": "verification/verus/value_bytes/laws.rs", "function": "one_row_writing", "category": "postcondition not satisfied"}]
+    },
+    "equal_lengths_imply_alike": {
+      "defect": "Equal encoded lengths alone suffice to identify alike rows.",
+      "mutate": [{"file": "verification/verus/value_bytes/laws.rs", "find": "ensures left == right <==> rows_alike(one, other, true),", "replace": "ensures left.len() == right.len() ==> rows_alike(one, other, true), left == right <==> rows_alike(one, other, true),"}],
+      "expect": [{"file": "verification/verus/value_bytes/laws.rs", "function": "equal_bytes_proof", "category": "postcondition not satisfied"}]
+    },
     "vector_loses_its_components": {
       "defect": "The index receives an empty vector even when the stored vector has components.",
       "mutate": [
