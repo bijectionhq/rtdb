@@ -25,6 +25,7 @@ proof fn the_lowest_is_below_each(holds: Seq<u64>, n: int, j: int)
     ensures lowest(holds, n) is Some, lowest(holds, n)->0 <= holds[j],
     decreases n,
 {
+    reveal(lowest);
     if j < n - 1 {
         the_lowest_is_below_each(holds, n - 1, j);
     }
@@ -34,11 +35,13 @@ proof fn the_lowest_is_below_each(holds: Seq<u64>, n: int, j: int)
 pub fn a_raise_never_passes_a_hold(requested: u64, holds: &[u64]) {
     let mut clamp: Option<u64> = None;
     let mut i = 0;
+    assert(lowest(holds@, 0) == None) by { reveal(lowest); }
     while i < holds.len()
         invariant i <= holds.len(), clamp == lowest(holds@, i as int),
         decreases holds.len() - i,
     {
         if clamps_further(clamp, holds[i]) { clamp = Some(holds[i]); }
+        assert(clamp == lowest(holds@, i + 1)) by { reveal(lowest); }
         i += 1;
     }
     let end = raise_end(requested, clamp);

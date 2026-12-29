@@ -32,6 +32,7 @@ verus! {
             && #[trigger] call_ensures(cost, (&staged[i],), reply) ==> reply == items[i].2
     }
 
+    #[verifier::opaque]
     pub(crate) open spec fn bytes(items: Seq<Item>, n: int) -> int
         decreases n,
     {
@@ -54,7 +55,10 @@ verus! {
         ensures bytes(items, k) <= bytes(items, n),
         decreases n - k,
     {
-        if k < n { shorter(items, k, n - 1); }
+        if k < n {
+            shorter(items, k, n - 1);
+            assert(bytes(items, n) == bytes(items, n - 1) + items[n - 1].2) by { reveal(bytes); }
+        }
     }
 
     proof fn maximal(items: Seq<Item>, capacity: usize, limit: u64, n: int)
@@ -113,6 +117,10 @@ pub(crate) fn drain<Q, W, Stamp: Fn(&W) -> (Lsn, WriterEpoch), Cost: Fn(&Staged<
     let mut writes = Vec::with_capacity(size);
     let mut total = 0u64;
     let mut through = first;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|items: Seq<Item>| #[trigger] bytes(items, 0) == 0 by { reveal(bytes); }
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             forall|i: int| 0 <= i < old(staged)@.len() ==> #[trigger] call_requires(stamp, (&old(staged)@[i].write,)),
@@ -158,7 +166,7 @@ pub(crate) fn drain<Q, W, Stamp: Fn(&W) -> (Lsn, WriterEpoch), Cost: Fn(&Staged<
             let i = writes@.len() as int;
             assert(call_ensures(cost, (&old(staged)@[i],), estimate));
             assert forall|items: Seq<Item>| #[trigger] measured(old(staged)@, stamp, cost, items) implies
-                estimate == items[i].2 && bytes(items, i + 1) == total + estimate by {}
+                estimate == items[i].2 && bytes(items, i + 1) == total + estimate by { reveal(bytes); }
         }
         let Some(next) = total.checked_add(estimate) else { break; };
         if !writes.is_empty() && next > limit { break; }

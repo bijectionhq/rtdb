@@ -38,6 +38,7 @@ verus! {
         0 <= i < rows.len() && slot == rows[i].basis.version.0
     }
 
+    #[verifier::opaque]
     pub(crate) open spec fn lookup(rows: Seq<Receipt>, slot: int) -> Option<Receipt>
         decreases rows.len(),
     {
@@ -59,6 +60,7 @@ verus! {
                 lookup(rows, slot) == Some(rows[i]),
         decreases rows.len(),
     {
+        reveal(lookup);
         if rows.len() == 0 { return; }
         if slot <= rows[0].basis.version.0 {
             assert forall|i: int| #[trigger] hit(rows, slot, i) implies i == 0 by {}
@@ -153,6 +155,9 @@ pub(crate) fn slots(
     };
     #[cfg(verus_keep_ghost)]
     proof! {
+        if rows@.len() == 0 {
+            assert forall|slot: int| #[trigger] lookup(rows@, slot) == None by { reveal(lookup); }
+        }
         assert forall|i: int| valid && first + i > end implies
             #[trigger] lookup(rows@, first + i + offset) == None by {
             lookup_exact(rows@, first + offset, end + offset, first + i + offset);
@@ -173,6 +178,8 @@ impl Slots {
             out == requested_row(old(self).item(0), *requested),
     ))]
     pub(crate) fn answer(&mut self, requested: &RetryIdentity) -> Option<Receipt> {
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal(lookup); }
         if self.gap > 0 {
             self.gap -= 1;
             return None;

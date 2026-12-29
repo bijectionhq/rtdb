@@ -68,6 +68,7 @@ pub open spec fn collection_owed_spec(collected: u64, target: u64, effective: u6
 }
 
 /// The lowest of the first `n` holds.
+#[verifier::opaque]
 pub open spec fn lowest(holds: Seq<u64>, n: int) -> Option<u64>
     decreases n,
 {

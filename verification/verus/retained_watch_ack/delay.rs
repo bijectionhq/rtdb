@@ -52,6 +52,7 @@ proof fn recover_rows(a: Seq<Receipt>, b: Seq<Receipt>, floor: int)
     ensures a == b,
     decreases a.len() + b.len(),
 {
+    reveal(lookup);
     if a.len() > 0 {
         assert(lookup(a, a[0].basis.version.0 as int) == Some(a[0]));
         assert(lookup(b, a[0].basis.version.0 as int) == Some(a[0]));
@@ -103,6 +104,7 @@ proof fn quotient(a: Slots, b: Slots)
     }
     let (x, dx) = a.state();
     let (y, dy) = b.state();
+    reveal(lookup);
     if x.len() > 0 {
         assert(a.item(dx as int) == Some(x[0]));
         assert(b.item(dx as int) == Some(x[0]));
