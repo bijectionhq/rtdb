@@ -14925,7 +14925,8 @@ rust/crates/fold-persisted/src/meta/fold_meta.rs	contains_origin	shell	Supplies 
 rust/crates/fold-persisted/src/meta/fold_meta.rs	counts	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
 rust/crates/fold-persisted/src/meta/fold_meta.rs	dead_below	shell	gives back what `dead_below` answers for its own arguments and fields
 rust/crates/fold-persisted/src/meta/fold_meta.rs	declares_accelerators	shell	gives back what `declares_accelerators` answers for its own arguments and fields
-rust/crates/fold-persisted/src/history/limits.rs	default	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
+rust/crates/fold-persisted/src/history/limits.rs	default	shell	Constructs the fixed head caps with the history and series defaults.
+rust/crates/fold-persisted/src/history/limits.rs	require_limits	shell	Reads map sizes and settled pin occupancy, passes count_admits results to pin_limit and translates map_limit and pin_limit verdicts into typed refusals.
 rust/crates/fold-persisted/src/meta/fold_meta.rs	define	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
 rust/crates/fold-persisted/src/meta/fold_meta.rs	defined_after	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
 rust/crates/fold-persisted/src/meta/fold_meta.rs	defined_at	shell	gives back what `defined_at` answers for its own arguments and fields

@@ -237,6 +237,74 @@ pub fn register_limit_exceeded(count: usize, limit: usize) -> bool {
     count > limit
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum MapLimit {
+    Tables,
+    ScopedHolds,
+    CheckPins,
+}
+
+/// Tables take precedence over scoped holds when both maps exceed their caps.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Tables <==> (tables > table_cap),
+        out is ScopedHolds <==> (tables <= table_cap && holds > hold_cap),
+        out is CheckPins <==> (tables <= table_cap && holds <= hold_cap),
+))]
+pub fn map_limit(tables: usize, table_cap: usize, holds: usize, hold_cap: usize) -> MapLimit {
+    if register_limit_exceeded(tables, table_cap) {
+        MapLimit::Tables
+    } else if register_limit_exceeded(holds, hold_cap) {
+        MapLimit::ScopedHolds
+    } else {
+        MapLimit::CheckPins
+    }
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum PinLimit {
+    Read,
+    Durable,
+    System,
+    WithinBudget,
+}
+
+/// First refused class in the settled pin register.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Read <==> !read_ok,
+        out is Durable <==> (read_ok && !durable_ok),
+        out is System <==> (read_ok && durable_ok && !system_ok),
+        out is WithinBudget <==> (read_ok && durable_ok && system_ok),
+))]
+pub fn pin_limit(read_ok: bool, durable_ok: bool, system_ok: bool) -> PinLimit {
+    if !read_ok {
+        PinLimit::Read
+    } else if !durable_ok {
+        PinLimit::Durable
+    } else if !system_ok {
+        PinLimit::System
+    } else {
+        PinLimit::WithinBudget
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn head_limits_report_the_first_excess_and_accept_exact_caps() {
+    assert_eq!(map_limit(2, 1, 2, 1), MapLimit::Tables);
+    assert_eq!(map_limit(1, 1, 2, 1), MapLimit::ScopedHolds);
+    assert_eq!(map_limit(1, 1, 1, 1), MapLimit::CheckPins);
+    assert_eq!(pin_limit(false, false, false), PinLimit::Read);
+    assert_eq!(pin_limit(true, false, false), PinLimit::Durable);
+    assert_eq!(pin_limit(true, true, false), PinLimit::System);
+    assert_eq!(pin_limit(true, true, true), PinLimit::WithinBudget);
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> shared || (root && successor && position <= head),
 ))]

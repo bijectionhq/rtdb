@@ -56556,6 +56556,8 @@
         "rtdb_fold_persisted::fold_meta_step::definition_strictly_after": "rust/crates/fold-persisted/src/fold_meta_step.rs",
         "rtdb_fold_persisted::fold_meta_step::erase_after_birth": "rust/crates/fold-persisted/src/fold_meta_step.rs",
         "rtdb_fold_persisted::fold_meta_step::left_erase_effective": "rust/crates/fold-persisted/src/fold_meta_step.rs",
+        "rtdb_fold_persisted::fold_meta_step::map_limit": "rust/crates/fold-persisted/src/fold_meta_step.rs",
+        "rtdb_fold_persisted::fold_meta_step::pin_limit": "rust/crates/fold-persisted/src/fold_meta_step.rs",
         "rtdb_fold_persisted::fold_meta_step::register_limit_exceeded": "rust/crates/fold-persisted/src/fold_meta_step.rs",
         "rtdb_fold_persisted::fold_meta_step::rewrite_cap_first": "rust/crates/fold-persisted/src/fold_meta_step.rs",
         "rtdb_fold_persisted::fold_meta_step::same_erase_history_check": "rust/crates/fold-persisted/src/fold_meta_step.rs",
@@ -64044,6 +64046,20 @@
           "find": "    same_db && line_reached\n}",
           "replace": "    same_db || line_reached\n}",
           "defect": "Accepts definition from a foreign database."
+        },
+        "w10_fm_map_limit_priority": {
+          "function": "rtdb_fold_persisted::fold_meta_step::map_limit",
+          "file": "rust/crates/fold-persisted/src/fold_meta_step.rs",
+          "find": "if register_limit_exceeded(tables, table_cap) {",
+          "replace": "if register_limit_exceeded(tables, table_cap) && holds <= hold_cap {",
+          "defect": "Reports scoped holds first when both maps exceed their caps."
+        },
+        "w10_fm_pin_limit_priority": {
+          "function": "rtdb_fold_persisted::fold_meta_step::pin_limit",
+          "file": "rust/crates/fold-persisted/src/fold_meta_step.rs",
+          "find": "if !read_ok {",
+          "replace": "if !read_ok && durable_ok {",
+          "defect": "Reports durable pins first when both read and durable pins exceed their caps."
         },
         "w10_fm_reg_limit_ge": {
           "function": "rtdb_fold_persisted::fold_meta_step::register_limit_exceeded",

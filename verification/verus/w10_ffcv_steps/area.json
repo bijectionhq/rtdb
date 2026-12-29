@@ -9,6 +9,7 @@
     "rust/crates/ipc/src/nulls.rs",
     "rust/crates/columnar/src/documents/batch.rs",
     "rust/crates/storage-encoding/src/order.rs",
+    "rust/crates/fold-persisted/src/history/limits.rs",
     "rust/crates/fold-persisted/src/meta/fold_meta.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/reader.rs"
   ],
@@ -92,6 +93,8 @@
     "proof::fold_meta_step::definition_strictly_after": "rust/crates/fold-persisted/src/fold_meta_step.rs",
     "proof::fold_meta_step::erase_after_birth": "rust/crates/fold-persisted/src/fold_meta_step.rs",
     "proof::fold_meta_step::left_erase_effective": "rust/crates/fold-persisted/src/fold_meta_step.rs",
+    "proof::fold_meta_step::map_limit": "rust/crates/fold-persisted/src/fold_meta_step.rs",
+    "proof::fold_meta_step::pin_limit": "rust/crates/fold-persisted/src/fold_meta_step.rs",
     "proof::fold_meta_step::register_limit_exceeded": "rust/crates/fold-persisted/src/fold_meta_step.rs",
     "proof::fold_meta_step::same_erase_history_check": "rust/crates/fold-persisted/src/fold_meta_step.rs",
     "proof::fold_meta_step::sighting_decision": "rust/crates/fold-persisted/src/fold_meta_step.rs",
@@ -1230,6 +1233,40 @@
         {
           "file": "rust/crates/fold-persisted/src/fold_meta_step.rs",
           "function": "defined_reached_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_fm_map_limit_priority": {
+      "defect": "Reports scoped holds first when both maps exceed their caps.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/fold_meta_step.rs",
+          "find": "if register_limit_exceeded(tables, table_cap) {",
+          "replace": "if register_limit_exceeded(tables, table_cap) && holds <= hold_cap {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/fold_meta_step.rs",
+          "function": "map_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_fm_pin_limit_priority": {
+      "defect": "Reports durable pins first when both read and durable pins exceed their caps.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/fold_meta_step.rs",
+          "find": "if !read_ok {",
+          "replace": "if !read_ok && durable_ok {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/fold_meta_step.rs",
+          "function": "pin_limit",
           "category": "postcondition not satisfied"
         }
       ]

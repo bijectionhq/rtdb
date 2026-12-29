@@ -2,7 +2,7 @@
 
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::fold_meta_step;
+use crate::fold_meta_step::{self, MapLimit, PinLimit};
 use super::{Definitions, Retention};
 
 /// One cap per DbHead map (G20). Anything else that would grow with rows or batches is not held here at all.
@@ -30,23 +30,30 @@ impl Default for HeadLimits {
 /// Refuses once a register holds more than its cap allows (G20): every fold of a control record checks it
 /// after the record's effect, so a refusal leaves the previous head standing.
 pub(crate) fn require_limits(limits: &HeadLimits, definitions: &Definitions, retention: &Retention) -> Result<()> {
-    let full = [
-        ("tables", fold_meta_step::register_limit_exceeded(definitions.tables.len(), limits.tables)),
-        ("scoped-holds", fold_meta_step::register_limit_exceeded(retention.scoped.len(), limits.scoped_holds)),
-    ];
-    match full.into_iter().find(|(_, full)| *full) {
-        Some((map, _)) => Err(Anomaly::from_code(crate::errors::FOLD_META_FULL, format!("The database's {map} budget is full"))
-            .with_context("map", map.into())),
-        None => {
-            use rtdb_history::history_pin::{PinClass, PinOccupancy};
-            // Every record's own class was judged on admission; this is the register's backstop per class.
+    use rtdb_history::history_pin::{PinClass, PinOccupancy, class_refusal};
+    use rtdb_storage_encoding::budget::count_admits;
+
+    let map = match fold_meta_step::map_limit(
+        definitions.tables.len(), limits.tables, retention.scoped.len(), limits.scoped_holds,
+    ) {
+        MapLimit::Tables => "tables",
+        MapLimit::ScopedHolds => "scoped-holds",
+        MapLimit::CheckPins => {
             let held = PinOccupancy::after_settlement(retention.pins.values());
-            match [PinClass::Read, PinClass::Durable, PinClass::System].into_iter().find(|class| !rtdb_storage_encoding::budget::count_admits(0, held.of_class(*class), limits.pins.of(*class))) {
-                Some(class) => Err(rtdb_history::history_pin::class_refusal(class)),
-                None => Ok(()),
-            }
-        },
-    }
+            let fits = |class| count_admits(0, held.of_class(class), limits.pins.of(class));
+            let class = match fold_meta_step::pin_limit(
+                fits(PinClass::Read), fits(PinClass::Durable), fits(PinClass::System),
+            ) {
+                PinLimit::Read => PinClass::Read,
+                PinLimit::Durable => PinClass::Durable,
+                PinLimit::System => PinClass::System,
+                PinLimit::WithinBudget => return Ok(()),
+            };
+            return Err(class_refusal(class));
+        }
+    };
+    Err(Anomaly::from_code(crate::errors::FOLD_META_FULL, format!("The database's {map} budget is full"))
+        .with_context("map", map.into()))
 }
 
 /// A hold that names a row reached a fold with no catalog to key it by: no transaction's write carried it.
