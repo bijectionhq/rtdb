@@ -1724,26 +1724,18 @@ pub enum IntOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
 pub struct Int<'a> {
-    _tab: flatbuffers::Table<'a>,
-}
-
-impl<'a> flatbuffers::Follow<'a> for Int<'a> {
-    type Inner = Int<'a>;
-    /// # Safety
-    /// `loc` must point to a valid `Int` table in `buf`, including all reachable fields.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        Self {
-            // SAFETY: Follow requires a valid table and vtable at this location.
-            _tab: unsafe { flatbuffers::Table::new(buf, loc) },
-        }
-    }
+    _tab: super::WireTable<'a>,
 }
 
 impl<'a> Int<'a> {
     pub const VT_BITWIDTH: flatbuffers::VOffsetT = 4;
     pub const VT_IS_SIGNED: flatbuffers::VOffsetT = 6;
+
+    #[inline]
+    pub(super) fn required_index(table: flatbuffers::Table<'a>, slot: flatbuffers::VOffsetT) -> Self {
+        let _tab = super::WireTable::from(table).child(slot).expect("required index type");
+        Self { _tab }
+    }
 
     #[allow(unused_mut)]
     pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: flatbuffers::Allocator + 'bldr>(
@@ -1758,12 +1750,12 @@ impl<'a> Int<'a> {
 
     #[inline]
     pub fn bitWidth(&self) -> i32 {
-        super::scalar_bytes(&self._tab, Int::VT_BITWIDTH)
+        self._tab.scalar(Int::VT_BITWIDTH)
             .map_or(0, i32::from_le_bytes)
     }
     #[inline]
     pub fn is_signed(&self) -> bool {
-        super::scalar_bytes::<1>(&self._tab, Int::VT_IS_SIGNED)
+        self._tab.scalar::<1>(Int::VT_IS_SIGNED)
             .is_some_and(|[byte]| byte != 0)
     }
 }
@@ -3381,7 +3373,7 @@ pub enum DictionaryEncodingOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
 pub struct DictionaryEncoding<'a> {
-    _tab: flatbuffers::Table<'a>,
+    _tab: super::WireTable<'a>,
 }
 
 impl<'a> DictionaryEncoding<'a> {
@@ -3410,7 +3402,7 @@ impl<'a> DictionaryEncoding<'a> {
     /// DictionaryBatch messages
     #[inline]
     pub fn id(&self) -> i64 {
-        super::scalar_bytes(&self._tab, DictionaryEncoding::VT_ID)
+        self._tab.scalar(DictionaryEncoding::VT_ID)
             .map_or(0, i64::from_le_bytes)
     }
     /// The dictionary indices are constrained to be non-negative integers. If
@@ -3419,13 +3411,8 @@ impl<'a> DictionaryEncoding<'a> {
     /// recommended to prefer signed integer types over unsigned integer types
     /// and to avoid uint64 indices unless they are required by an application.
     #[inline]
-    #[allow(unsafe_code)]
     pub fn indexType(&self) -> Option<Int<'a>> {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<flatbuffers::ForwardsUOffset<Int>>(DictionaryEncoding::VT_INDEXTYPE, None)
-        }
+        self._tab.child(Self::VT_INDEXTYPE).map(|_tab| Int { _tab })
     }
     /// By default, dictionaries are not ordered, or the order does not have
     /// semantic meaning. In some statistical, applications, dictionary-encoding
@@ -3433,12 +3420,12 @@ impl<'a> DictionaryEncoding<'a> {
     /// preserve that metadata here
     #[inline]
     pub fn isOrdered(&self) -> bool {
-        super::scalar_bytes::<1>(&self._tab, DictionaryEncoding::VT_ISORDERED)
+        self._tab.scalar::<1>(DictionaryEncoding::VT_ISORDERED)
             .is_some_and(|[byte]| byte != 0)
     }
     #[inline]
     pub fn dictionaryKind(&self) -> DictionaryKind {
-        super::scalar_bytes(&self._tab, DictionaryEncoding::VT_DICTIONARYKIND)
+        self._tab.scalar(DictionaryEncoding::VT_DICTIONARYKIND)
             .map_or(DictionaryKind::DenseArray, |bytes| DictionaryKind(i16::from_le_bytes(bytes)))
     }
 }
@@ -3624,13 +3611,8 @@ impl<'a> Field<'a> {
     }
     /// Present only if the field is dictionary encoded.
     #[inline]
-    #[allow(unsafe_code)]
     pub fn dictionary(&self) -> Option<DictionaryEncoding<'a>> {
-        // SAFETY: Field verifies this optional offset and its DictionaryEncoding table.
-        let _tab = unsafe {
-            self._tab
-                .get::<flatbuffers::ForwardsUOffset<flatbuffers::Table<'a>>>(Field::VT_DICTIONARY, None)
-        }?;
+        let _tab = super::WireTable::from(self._tab).child(Self::VT_DICTIONARY)?;
         Some(DictionaryEncoding { _tab })
     }
     /// children apply only to nested data types like Struct, List and Union. For
@@ -3673,7 +3655,7 @@ macro_rules! type_accessor {
             }
             // Field has an optional type slot. Both tensor formats require it.
             let table: Option<flatbuffers::Table<'a>> = self.type_().into();
-            table.map(|_tab| $variant { _tab })
+            table.map(|table| $variant { _tab: table.into() })
         }
     };
 }

@@ -255,17 +255,8 @@ impl<'a> SparseTensorIndexCOO<'a> {
 
     /// The type of values in indicesBuffer
     #[inline]
-    #[allow(unsafe_code)]
     pub fn indicesType(&self) -> Int<'a> {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<flatbuffers::ForwardsUOffset<Int>>(
-                    SparseTensorIndexCOO::VT_INDICESTYPE,
-                    None,
-                )
-                .unwrap()
-        }
+        Int::required_index(self._tab, Self::VT_INDICESTYPE)
     }
     /// Non-negative byte offsets to advance one value cell along each dimension
     /// If omitted, default to row-major order (C-like).
@@ -440,14 +431,8 @@ impl<'a> SparseMatrixIndexCSX<'a> {
     }
     /// The type of values in indptrBuffer
     #[inline]
-    #[allow(unsafe_code)]
     pub fn indptrType(&self) -> Int<'a> {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<flatbuffers::ForwardsUOffset<Int>>(SparseMatrixIndexCSX::VT_INDPTRTYPE, None)
-                .unwrap()
-        }
+        Int::required_index(self._tab, Self::VT_INDPTRTYPE)
     }
     /// indptrBuffer stores the location and size of indptr array that
     /// represents the range of the rows.
@@ -478,17 +463,8 @@ impl<'a> SparseMatrixIndexCSX<'a> {
     }
     /// The type of values in indicesBuffer
     #[inline]
-    #[allow(unsafe_code)]
     pub fn indicesType(&self) -> Int<'a> {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<flatbuffers::ForwardsUOffset<Int>>(
-                    SparseMatrixIndexCSX::VT_INDICESTYPE,
-                    None,
-                )
-                .unwrap()
-        }
+        Int::required_index(self._tab, Self::VT_INDICESTYPE)
     }
     /// indicesBuffer stores the location and size of the array that
     /// contains the column indices of the corresponding non-zero values.
@@ -698,14 +674,8 @@ impl<'a> SparseTensorIndexCSF<'a> {
     /// ```
     /// The type of values in indptrBuffers
     #[inline]
-    #[allow(unsafe_code)]
     pub fn indptrType(&self) -> Int<'a> {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<flatbuffers::ForwardsUOffset<Int>>(SparseTensorIndexCSF::VT_INDPTRTYPE, None)
-                .unwrap()
-        }
+        Int::required_index(self._tab, Self::VT_INDPTRTYPE)
     }
     /// indptrBuffers stores the sparsity structure.
     /// Each two consecutive dimensions in a tensor correspond to a buffer in
@@ -728,17 +698,8 @@ impl<'a> SparseTensorIndexCSF<'a> {
     }
     /// The type of values in indicesBuffers
     #[inline]
-    #[allow(unsafe_code)]
     pub fn indicesType(&self) -> Int<'a> {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<flatbuffers::ForwardsUOffset<Int>>(
-                    SparseTensorIndexCSF::VT_INDICESTYPE,
-                    None,
-                )
-                .unwrap()
-        }
+        Int::required_index(self._tab, Self::VT_INDICESTYPE)
     }
     /// indicesBuffers stores values of nodes.
     /// Each tensor dimension corresponds to a buffer in indicesBuffers.

@@ -388,7 +388,7 @@ pub enum BodyCompressionOffset {}
 /// bodies. Intended for use with RecordBatch but could be used for other
 /// message types
 pub struct BodyCompression<'a> {
-    _tab: flatbuffers::Table<'a>,
+    _tab: super::WireTable<'a>,
 }
 
 impl<'a> BodyCompression<'a> {
@@ -410,13 +410,13 @@ impl<'a> BodyCompression<'a> {
     /// For LZ4_FRAME, each compressed buffer must consist of a single frame.
     #[inline]
     pub fn codec(&self) -> CompressionType {
-        super::scalar_bytes(&self._tab, BodyCompression::VT_CODEC)
+        self._tab.scalar(BodyCompression::VT_CODEC)
             .map_or(CompressionType::LZ4_FRAME, |bytes| CompressionType(i8::from_le_bytes(bytes)))
     }
     /// Indicates the way the record batch body was compressed
     #[inline]
     pub fn method(&self) -> BodyCompressionMethod {
-        super::scalar_bytes(&self._tab, BodyCompression::VT_METHOD)
+        self._tab.scalar(BodyCompression::VT_METHOD)
             .map_or(BodyCompressionMethod::BUFFER, |bytes| BodyCompressionMethod(i8::from_le_bytes(bytes)))
     }
 }
@@ -566,16 +566,8 @@ impl<'a> RecordBatch<'a> {
     }
     /// Optional compression of the message body
     #[inline]
-    #[allow(unsafe_code)]
     pub fn compression(&self) -> Option<BodyCompression<'a>> {
-        // SAFETY: RecordBatch verifies this optional offset and its BodyCompression table.
-        let _tab = unsafe {
-            self._tab
-                .get::<flatbuffers::ForwardsUOffset<flatbuffers::Table<'a>>>(
-                    RecordBatch::VT_COMPRESSION,
-                    None,
-                )
-        }?;
+        let _tab = super::WireTable::from(self._tab).child(Self::VT_COMPRESSION)?;
         Some(BodyCompression { _tab })
     }
     /// Some types such as Utf8View are represented using a variable number of buffers.

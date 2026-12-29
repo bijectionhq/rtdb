@@ -226,13 +226,14 @@ fn sparse_fiber_vector_slots_keep_pointer_index_and_axis_order_distinct() {
     let dim = crate::TensorDim::create(&mut builder, &crate::TensorDimArgs { size: 2, name: None });
     let shape = builder.create_vector(&[dim, dim]);
     let int = crate::Int::create(&mut builder, &crate::IntArgs { bitWidth: 32, is_signed: true });
+    let index = crate::Int::create(&mut builder, &crate::IntArgs { bitWidth: 16, is_signed: false });
     let pointers = builder.create_vector(&[crate::Buffer::new(0, 8)]);
     let indices = builder.create_vector(&[crate::Buffer::new(8, 4), crate::Buffer::new(16, 4)]);
     let axes = builder.create_vector(&[1_i32, 0]);
     let csf = crate::SparseTensorIndexCSF::create(&mut builder, &crate::SparseTensorIndexCSFArgs {
         indptrType: Some(int),
         indptrBuffers: Some(pointers),
-        indicesType: Some(int),
+        indicesType: Some(index),
         indicesBuffers: Some(indices),
         axisOrder: Some(axes),
     });
@@ -250,6 +251,11 @@ fn sparse_fiber_vector_slots_keep_pointer_index_and_axis_order_distinct() {
 
     let tensor = crate::root_as_sparse_tensor(builder.finished_data()).unwrap();
     let csf = tensor.sparseIndex_as_sparse_tensor_index_csf().unwrap();
+    assert_eq!(csf.indptrType(), tensor.type_as_int().unwrap());
+    assert_eq!(csf.indptrType().bitWidth(), 32);
+    assert!(csf.indptrType().is_signed());
+    assert_eq!(csf.indicesType().bitWidth(), 16);
+    assert!(!csf.indicesType().is_signed());
     assert_eq!(csf.indptrBuffers().get(0), &crate::Buffer::new(0, 8));
     assert_eq!(csf.indicesBuffers().get(1), &crate::Buffer::new(16, 4));
     assert!(csf.axisOrder().iter().eq([1, 0]));
@@ -327,9 +333,37 @@ fn field_verifies_dictionary_and_preserves_signed_values_and_unknown_kinds() {
     let decoded = field.dictionary().unwrap();
     assert_eq!(decoded.id(), args.id);
     assert_eq!(decoded.dictionaryKind(), args.dictionaryKind);
+    assert!(decoded.indexType().is_none());
     assert!(!decoded.isOrdered());
     let mut bytes = builder.finished_data().to_vec();
     let table = bytes.len() - encoding.value() as usize;
+    bytes[table..table + 4].copy_from_slice(&i32::MAX.to_le_bytes());
+    assert!(flatbuffers::root::<crate::Field>(&bytes).is_err());
+}
+
+#[test]
+fn dictionary_index_is_verified_independently_of_the_value_type() {
+    let mut builder = flatbuffers::FlatBufferBuilder::new();
+    let value = crate::Int::create(&mut builder, &crate::IntArgs { bitWidth: 64, is_signed: true });
+    let int = crate::Int::create(&mut builder, &crate::IntArgs { bitWidth: 8, is_signed: false });
+    let encoding = crate::DictionaryEncoding::create(&mut builder, &crate::DictionaryEncodingArgs {
+        indexType: Some(int),
+        ..Default::default()
+    });
+    let field = crate::Field::create(&mut builder, &crate::FieldArgs {
+        type_type: crate::Type::Int,
+        type_: Some(value.as_union_value()),
+        dictionary: Some(encoding),
+        ..Default::default()
+    });
+    builder.finish(field, None);
+    let mut bytes = builder.finished_data().to_vec();
+    let field = flatbuffers::root::<crate::Field>(&bytes).unwrap();
+    let index = field.dictionary().unwrap().indexType().unwrap();
+    assert_eq!(field.type_as_int().unwrap().bitWidth(), 64);
+    assert_eq!(index.bitWidth(), 8);
+    assert!(!index.is_signed());
+    let table = bytes.len() - int.value() as usize;
     bytes[table..table + 4].copy_from_slice(&i32::MAX.to_le_bytes());
     assert!(flatbuffers::root::<crate::Field>(&bytes).is_err());
 }

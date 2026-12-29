@@ -33,8 +33,9 @@ The generated modules omit unchecked root readers and constructors accepting arb
 Typed union accessors check the tag before wrapping the verified parent's raw union table in the module that owns the wrapper.
 Tables reached only through unions implement `Verifiable` for the parent's checks and omit the standalone unsafe `Follow` constructor.
 `RecordBatch` verifies and wraps its optional `BodyCompression` table, and `Field` does the same for `DictionaryEncoding`.
-Neither nested table exposes a standalone `Follow` constructor.
-`Int` still implements `Follow` because dictionary encodings and sparse indices refer to it directly.
+These nested tables and `Int` omit standalone `Follow` constructors.
+Their accessors use the FlatBuffers verifier to locate slots in the original buffer, preserving shared vtables on either side of the table.
+Dictionary and sparse index types follow the slot's little-endian forward offset with checked addition.
 Fields and both tensor formats share one mapping from type tags to wrappers.
 `MessageBuffer` follows a root without repeating verification only on the immutable bytes it verified at construction.
 Message, Schema and Decimal expose shared table references for locating fields.

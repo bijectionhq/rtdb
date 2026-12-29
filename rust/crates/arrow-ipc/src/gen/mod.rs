@@ -43,6 +43,48 @@ fn slot_tail<'a>(
     Some(&table.buf()[table.loc() + offset..])
 }
 
+/// A nested table whose fields can be read entirely through checked byte slices.
+/// Keep the original buffer because a shared vtable can precede the parent slot.
+#[derive(Clone, Copy, PartialEq)]
+struct WireTable<'a> {
+    buf: &'a [u8],
+    loc: usize,
+}
+
+impl<'a> From<flatbuffers::Table<'a>> for WireTable<'a> {
+    fn from(table: flatbuffers::Table<'a>) -> Self {
+        Self { buf: table.buf(), loc: table.loc() }
+    }
+}
+
+impl<'a> WireTable<'a> {
+    #[inline]
+    fn position(&self, slot: flatbuffers::VOffsetT) -> Option<usize> {
+        // The parent verified the schema. Ask FlatBuffers only for this slot's
+        // absolute position, without following a typed pointer or walking children.
+        let opts = flatbuffers::VerifierOptions::default();
+        let mut verifier = flatbuffers::Verifier::new(&opts, self.buf);
+        let mut table = verifier.visit_table(self.loc).expect("verified table");
+        let pos = table.deref(slot).expect("verified vtable entry");
+        table.finish();
+        pos
+    }
+
+    #[inline]
+    fn scalar<const N: usize>(&self, slot: flatbuffers::VOffsetT) -> Option<[u8; N]> {
+        let pos = self.position(slot)?;
+        Some(*self.buf[pos..].first_chunk().expect("verified scalar slot"))
+    }
+
+    #[inline]
+    fn child(&self, slot: flatbuffers::VOffsetT) -> Option<Self> {
+        let pos = self.position(slot)?;
+        let offset = u32::from_le_bytes(*self.buf[pos..].first_chunk().expect("verified table offset"));
+        let loc = pos.checked_add(offset as usize).expect("verified table position");
+        Some(Self { buf: self.buf, loc })
+    }
+}
+
 /// A vector slot starts with the same forward offset as a FlatBuffers root.
 /// Rebasing at that four-byte aligned word preserves alignment for these elements.
 /// SimpleToVerifyInSlice checks the whole range without walking the elements.

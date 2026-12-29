@@ -1275,6 +1275,8 @@ mod tests {
         let bytes = builder.finished_data();
         let tensor = crate::root_as_sparse_tensor(bytes).unwrap();
         let csx = tensor.sparseIndex_as_sparse_matrix_index_csx().unwrap();
+        assert_eq!(csx.indptrType(), tensor.type_as_int().unwrap());
+        assert_eq!(csx.indicesType(), csx.indptrType());
         assert_eq!(csx.indptrBuffer(), &pointers);
         assert_eq!(csx.indicesBuffer(), &indices);
         assert_eq!(tensor.data(), &data);
