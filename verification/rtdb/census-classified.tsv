@@ -18237,7 +18237,7 @@ rust/crates/geometry/src/extent.rs	absorb	shell	joins the latitudes, the pole, t
 rust/crates/geometry/src/extent.rs	add	shell	validates the geometry space and extends Cartesian or geographic extent state
 rust/crates/geometry/src/extent.rs	add_cartesian	shell	updates Cartesian min/max bounds over all positions of a geometry
 rust/crates/geometry/src/extent.rs	add_geographic	shell	holds a sole drawn band as a fixed point and joins the reach of any other member, with that of a held band
-rust/crates/geometry/src/extent.rs	band_candidates	shell	reads the latitudes of the bands that a geometry of this shape can be
+rust/crates/geometry/src/extent.rs	band_candidates	shell	Projects ring endpoints for cover_bands_step and box latitudes for band_of_rings.
 rust/crates/geometry/src/extent.rs	band_of_rings	shell	reads where the first and the last ring start and asks drawn_band which band they draw
 rust/crates/geometry/src/extent.rs	bounds	shell	reads the bounds that the longitudes rule names and applies seam_endpoint to both ends
 rust/crates/geometry/src/extent.rs	cartesian_box_geometry	shell	constructs an admissible Point, LineString, or Polygon from Cartesian bounds
@@ -18704,7 +18704,7 @@ rust/crates/geometry/src/predicates.rs	classify	shell	asks the proved rules of a
 rust/crates/geometry/src/predicates.rs	classify_box	shell	asks the proved rules of answers and places, and measures the sides they name
 rust/crates/geometry/src/predicates.rs	classify_circle	shell	asks the proved rules of answers and places, and measures the sides they name
 rust/crates/geometry/src/predicates.rs	closed	shell	writes the box that predicates_step chose
-rust/crates/geometry/src/predicates.rs	cover	shell	draws the shape that box_shape chose with the few vertices of the cover module
+rust/crates/geometry/src/predicates.rs	cover	shell	Draws the exact, padded or bounded geometry selected by cover_step.
 rust/crates/geometry/src/predicates.rs	covered_by	shell	passes the call to the exact topology
 rust/crates/geometry/src/predicates.rs	distance	shell	validates and passes the pair to the metric of its frame
 rust/crates/geometry/src/predicates.rs	distance_lower_bound	shell	measures the boxes by the metric of the frame; predicates_w35_step::apart, widest_parallel, measured_on and at_least_nothing decide

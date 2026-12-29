@@ -558,27 +558,22 @@ fn drawn_band(geometry: &Geometry, work: &mut GeometryWork) -> Result<Option<Ban
 /// The bands that a geometry of the shape of `geometry` can be, from where its
 /// rings start.
 fn band_candidates(geometry: &Geometry) -> [Option<Band>; 2] {
-    let band = |drawing: Drawing, (south, north): (f64, f64)| Some(Band { drawing, south, north });
     match &geometry.coords {
-        Coords::Collection(members) if members.len() == 2 => [band(Drawing::Box, (-90.0, 90.0)), None],
-        Coords::Polygons(polygons) => match polygons.as_slice() {
-            [rings] => [band_of_rings(rings).and_then(|latitudes| band(Drawing::Box, latitudes)), None],
-            _ => [None; 2],
-        },
+        Coords::Collection(members) if members.len() == 2 => {
+            [Some(Band { drawing: Drawing::Box, south: -90.0, north: 90.0 }), None]
+        }
+        Coords::Polygons(polygons) => {
+            let [rings] = polygons.as_slice() else { return [None; 2]; };
+            [band_of_rings(rings).map(|(south, north)| Band { drawing: Drawing::Box, south, north }), None]
+        }
         Coords::Lines(rings) if geometry.kind == Kind::Polygon => {
             let latitude = |ring: &Vec<Pos>| ring.first().map(|p| p[1]);
-            match rings.as_slice() {
-                [ring] => [
-                    latitude(ring).and_then(|south| band(Drawing::Cover, (south, 90.0))),
-                    latitude(ring).and_then(|north| band(Drawing::Cover, (-90.0, north))),
-                ],
-                [lower, upper] => match (latitude(lower), latitude(upper)) {
-                    (Some(south), Some(north)) if south < north => [band(Drawing::Cover, (south, north)), None],
-                    _ => [None; 2],
-                },
-                _ => [None; 2],
-            }
-        },
+            let (Some(first), Some(last)) = (rings.first().and_then(latitude), rings.last().and_then(latitude)) else {
+                return [None; 2];
+            };
+            let (a, b) = extent_step::cover_bands_step(rings.len(), first, last, first < last, (-90.0, 90.0));
+            [a, b].map(|bounds| bounds.map(|(south, north)| Band { drawing: Drawing::Cover, south, north }))
+        }
         _ => [None; 2],
     }
 }

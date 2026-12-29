@@ -25,7 +25,7 @@ mod predicates_w35_step;
 pub(crate) use predicates_step::valid_measure;
 #[cfg(verus_keep_ghost)]
 pub(crate) use predicates_step::valid_measure_spec;
-use predicates_step::{Band, BoxShape};
+use predicates_step::{Band, BoxShape, CoverDrawing};
 pub use places::Classification;
 pub use reach::{distance_reach, distance_slack, CoverPredicate, MAX_POINT_DISTANCE_METRES};
 use answers::{asked, nearest_edges, Asked, Edges};
@@ -146,21 +146,20 @@ impl BoxRegion {
     /// A geometry of few vertices that holds every position of the box: a polygon, whose sides may pass a little outside the
     /// box where [`geometry`](Self::geometry) follows them, a line along the equator or a meridian, or a point.
     pub fn cover(self) -> Geometry {
-        let (kind, coords) = match predicates_step::box_shape(self.south == self.north, self.one_meridian() || self.is_pole()) {
-            BoxShape::Point | BoxShape::Meridian => return self.geometry(),
-            BoxShape::Parallel if self.south == 0.0 => cover::equator(self.west, self.east),
-            BoxShape::Parallel => {
+        let shape = predicates_step::box_shape(self.south == self.north, self.one_meridian() || self.is_pole());
+        let round = predicates_step::goes_round(self.west == -180.0, self.east == 180.0);
+        let span = predicates_step::band(self.south > -90.0, self.north < 90.0);
+        let (kind, coords) = match predicates_step::cover_step(shape, self.south == 0.0, round, span) {
+            CoverDrawing::Exact => return self.geometry(),
+            CoverDrawing::Equator => cover::equator(self.west, self.east),
+            CoverDrawing::PadParallel => {
                 let south = (self.south - cover::LATITUDE_PADDING).max(-90.0);
                 let north = (self.north + cover::LATITUDE_PADDING).min(90.0);
                 return Self { south, north, ..self }.cover();
-            },
-            BoxShape::Area if predicates_step::goes_round(self.west == -180.0, self.east == 180.0) => {
-                match predicates_step::band(self.south > -90.0, self.north < 90.0) {
-                    Band::Everything => self.band(),
-                    _ => cover::band(self.south, self.north),
-                }
-            },
-            BoxShape::Area => cover::area([self.west, self.south, self.east, self.north]),
+            }
+            CoverDrawing::World => self.band(),
+            CoverDrawing::Band => cover::band(self.south, self.north),
+            CoverDrawing::Area => cover::area([self.west, self.south, self.east, self.north]),
         };
         Geometry::new(kind, coords, crate::GeometrySpace::wgs84_xy())
     }

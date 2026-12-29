@@ -49,6 +49,7 @@
     "proof::predicates_step::goes_round": "rust/crates/geometry/src/predicates/predicates_step.rs",
     "proof::predicates_step::box_shape": "rust/crates/geometry/src/predicates/predicates_step.rs",
     "proof::predicates_step::point_longitude": "rust/crates/geometry/src/predicates/predicates_step.rs",
+    "proof::predicates_step::cover_step": "rust/crates/geometry/src/predicates/predicates_step.rs",
     "proof::predicates_step::band": "rust/crates/geometry/src/predicates/predicates_step.rs",
     "proof::predicates_step::unbounded": "rust/crates/geometry/src/predicates/predicates_step.rs",
     "proof::predicates_step::same_place": "rust/crates/geometry/src/predicates/predicates_step.rs",
@@ -81,6 +82,40 @@
     "proof::generator_step::right_side": "rust/crates/geometry/src/generator/generator_step.rs"
   },
   "controls": {
+    "cover_loses_world": {
+      "defect": "The cover of the entire world is drawn as a bounded band.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "find": "Band::Everything => CoverDrawing::World,",
+          "replace": "Band::Everything => CoverDrawing::Band,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "function": "cover_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cover_flattens_curved_parallel": {
+      "defect": "A parallel away from the equator is drawn without latitude padding.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "find": "BoxShape::Parallel => CoverDrawing::PadParallel,",
+          "replace": "BoxShape::Parallel => CoverDrawing::Equator,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "function": "cover_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "adapter_erase_scope_present": {
       "defect": "Refuses a single-key erase as if its scope were empty.",
       "mutate": [

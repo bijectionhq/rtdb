@@ -110,6 +110,33 @@ pub(crate) fn drawn_band(rings: usize, west: bool, east: bool, hole_east: bool, 
     }
 }
 
+/// A single cover ring can bound either polar cap, in north-first search order.
+/// Two rings must delimit a nonempty interval from the shell to the hole.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == if rings == 1 { Some((first, poles.1)) }
+        else if rings == 2 && rises { Some((first, last)) } else { None },
+    out.1 == if rings == 1 { Some((poles.0, first)) } else { None },
+))]
+pub(crate) fn cover_bands_step<T: Copy>(
+    rings: usize, first: T, last: T, rises: bool, poles: (T, T),
+) -> (Option<(T, T)>, Option<(T, T)>) {
+    match rings {
+        1 => (Some((first, poles.1)), Some((poles.0, first))),
+        2 if rises => (Some((first, last)), None),
+        _ => (None, None),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn cover_rings_offer_both_caps_or_one_ordered_band() {
+    let poles = (-90, 90);
+    assert_eq!(cover_bands_step(1, 5, 5, false, poles), (Some((5, 90)), Some((-90, 5))));
+    assert_eq!(cover_bands_step(2, 5, 8, true, poles), (Some((5, 8)), None));
+    assert_eq!(cover_bands_step(2, 5, 5, false, poles), (None, None));
+    assert_eq!(cover_bands_step(3, 5, 8, true, poles), (None, None));
+}
+
 /// Each vertex can contribute a singleton and each edge can cross the seam once.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == if vertices + 2 * edges > usize::MAX { usize::MAX as int } else { vertices + 2 * edges },

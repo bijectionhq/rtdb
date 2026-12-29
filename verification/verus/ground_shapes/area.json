@@ -17,6 +17,7 @@
   ],
   "required_functions": {
     "proof::extent_step::arc_spans": "rust/crates/geometry/src/extent_step.rs",
+    "proof::extent_step::cover_bands_step": "rust/crates/geometry/src/extent_step.rs",
     "proof::extent_step::drawn_band": "rust/crates/geometry/src/extent_step.rs",
     "proof::extent_step::longitudes": "rust/crates/geometry/src/extent_step.rs",
     "proof::extent_step::merge": "rust/crates/geometry/src/extent_step.rs",
@@ -43,6 +44,40 @@
     "proof::surface_step::neighbours": "rust/crates/geometry/src/surface_step.rs"
   },
   "controls": {
+    "cover_accepts_reversed_rings": {
+      "defect": "A reversed or level pair of rings is taken for a band.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/extent_step.rs",
+          "find": "2 if rises => (Some((first, last)), None),",
+          "replace": "2 => (Some((first, last)), None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/extent_step.rs",
+          "function": "cover_bands_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cover_loses_southern_cap": {
+      "defect": "A single parallel is tried only as a boundary of a northern cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/extent_step.rs",
+          "find": "1 => (Some((first, poles.1)), Some((poles.0, first))),",
+          "replace": "1 => (Some((first, poles.1)), None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/extent_step.rs",
+          "function": "cover_bands_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "arc_both_poles": {
       "defect": "Loses the interval for a single pole.",
       "mutate": [

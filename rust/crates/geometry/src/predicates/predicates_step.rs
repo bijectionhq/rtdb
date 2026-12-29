@@ -96,6 +96,47 @@ pub(crate) fn band(southern_side: bool, northern_side: bool) -> Band {
     }
 }
 
+/// How to draw a cover without losing positions on a curved parallel.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum CoverDrawing {
+    Exact,
+    Equator,
+    PadParallel,
+    World,
+    Band,
+    Area,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Exact <==> (shape is Point || shape is Meridian),
+    out is Equator <==> (shape is Parallel && equator),
+    out is PadParallel <==> (shape is Parallel && !equator),
+    out is World <==> (shape is Area && round && span is Everything),
+    out is Band <==> (shape is Area && round && !(span is Everything)),
+    out is Area <==> (shape is Area && !round),
+))]
+pub(crate) fn cover_step(shape: BoxShape, equator: bool, round: bool, span: Band) -> CoverDrawing {
+    match shape {
+        BoxShape::Point | BoxShape::Meridian => CoverDrawing::Exact,
+        BoxShape::Parallel if equator => CoverDrawing::Equator,
+        BoxShape::Parallel => CoverDrawing::PadParallel,
+        BoxShape::Area if !round => CoverDrawing::Area,
+        BoxShape::Area => match span {
+            Band::Everything => CoverDrawing::World,
+            Band::Between | Band::ToTheNorthPole | Band::ToTheSouthPole => CoverDrawing::Band,
+        },
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_full_turn_distinguishes_the_world_from_a_cap_and_a_parallel() {
+    assert!(matches!(cover_step(BoxShape::Area, false, true, Band::Everything), CoverDrawing::World));
+    assert!(matches!(cover_step(BoxShape::Area, false, true, Band::ToTheNorthPole), CoverDrawing::Band));
+    assert!(matches!(cover_step(BoxShape::Parallel, true, true, Band::Between), CoverDrawing::Equator));
+    assert!(matches!(cover_step(BoxShape::Parallel, false, true, Band::Between), CoverDrawing::PadParallel));
+}
+
 /// Whether a box has no side that bounds it, so it holds every position.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> !(south || north || meridians),
