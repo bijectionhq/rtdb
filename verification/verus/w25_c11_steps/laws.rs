@@ -47,6 +47,8 @@ proof fn the_first_digit_is_zero_only_for_zero(value: u64)
         (digits(value, size(value))[0] == 48) == (value == 0),
     decreases value,
 {
+    reveal(size);
+    reveal(digits);
     if value < 16 {
         assert(size(value) == 1);
         assert(digits(value / 16, 0).len() == 0);
@@ -70,12 +72,14 @@ fn only_a_single_digit_can_start_with_zero(input: &[u8]) -> (out: Option<u64>)
         proof {
             the_first_digit_is_zero_only_for_zero(value);
             assert(folded(input@)[1] == digits(value, size(value))[0]);
-            assert(value == 0 && size(value) == 1);
+            assert(value == 0 && size(value) == 1) by { reveal(size); }
             assert(folded(input@)[0] == 48);
         }
     }
     proof {
         if input@.len() == 2 && input@[0] == 48 {
+            reveal(size);
+            reveal(digits);
             assert(size(0) == 1);
             assert(digits(0, 0).len() == 0);
             assert(digits(0, 1) =~= seq![48u8]);
@@ -94,6 +98,8 @@ fn either_case_names_the_same_digit(upper: u8) -> (out: (Option<u64>, Option<u64
     let lower = [48u8, upper + 32];
     proof {
         let value = (upper - 55) as u64;
+        reveal(size);
+        reveal(digits);
         assert(size(value) == 1);
         assert(digits(value / 16, 0).len() == 0);
         assert(digits(value, 1) =~= seq![(upper + 32) as u8]);

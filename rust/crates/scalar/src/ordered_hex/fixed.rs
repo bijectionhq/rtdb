@@ -14,6 +14,7 @@ verus! {
         48 <= byte <= 57 || 97 <= byte <= 102
     }
 
+    #[verifier::opaque]
     pub open spec fn digits(value: u64, size: int) -> Seq<u8>
         decreases size,
     {
@@ -21,6 +22,7 @@ verus! {
         else { digits(value / 16, size - 1).push(ascii((value % 16) as int)) }
     }
 
+    #[verifier::opaque]
     pub open spec fn extent(size: int) -> int
         decreases size,
     {
@@ -32,6 +34,7 @@ verus! {
         ensures extent(size) <= 18446744073709551616int,
         decreases 16 - size,
     {
+        reveal(extent);
         if size == 16 {
             assert(extent(16) == 18446744073709551616int) by (compute_only);
         } else {
@@ -45,6 +48,8 @@ verus! {
         ensures a == b,
         decreases size,
     {
+        reveal(extent);
+        reveal(digits);
         if size > 0 {
             let text = digits(a, size);
             assert(text.drop_last() =~= digits(a / 16, size - 1));
@@ -63,6 +68,7 @@ verus! {
             forall|i: int| 0 <= i < size ==> valid(#[trigger] digits(value, size)[i]),
         decreases size,
     {
+        reveal(digits);
         if size > 0 {
             spelling(value / 16, size - 1);
             let digit = ascii(value as int % 16);
@@ -79,9 +85,12 @@ verus! {
         requires digits(a, 16) == digits(b, 16),
         ensures a == b,
     {
+        reveal(extent);
         assert(extent(16) == 18446744073709551616int) by (compute_only);
         unique(a, b, 16);
     }
+
+    #[verifier::opaque]
     pub open spec fn hex(bytes: Seq<u8>) -> Seq<u8>
         decreases bytes.len(),
     {
@@ -95,6 +104,7 @@ verus! {
             forall|i: int| 0 <= i < 2 * bytes.len() ==> valid(#[trigger] hex(bytes)[i]),
         decreases bytes.len(),
     {
+        reveal(hex);
         if bytes.len() > 0 {
             width(bytes.drop_last());
             let n = 2 * bytes.len() - 2;
@@ -114,6 +124,7 @@ verus! {
         width(left);
         width(right);
         if left.len() > 0 {
+            reveal(hex);
             let text = hex(left);
             assert(text.drop_last().drop_last() =~= hex(left.drop_last()));
             assert(text.drop_last().drop_last() =~= hex(right.drop_last()));
@@ -188,6 +199,8 @@ pub fn text_len(bytes: &[u8]) -> usize {
 ))]
 pub fn append(out: &mut String, bytes: &[u8]) {
     let mut i = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(hex(bytes@.take(0)) == Seq::<u8>::empty()) by { reveal(hex); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= bytes.len(), encode_utf8(out@) == encode_utf8(old(out)@) + hex(bytes@.take(i as int)),
@@ -204,7 +217,7 @@ pub fn append(out: &mut String, bytes: &[u8]) {
             let part = bytes@.take(i as int);
             assert(part.drop_last() =~= bytes@.take(i as int - 1));
             assert(part.last() == byte);
-            assert(encode_utf8(out@) =~= encode_utf8(old(out)@) + hex(part));
+            assert(encode_utf8(out@) =~= encode_utf8(old(out)@) + hex(part)) by { reveal(hex); }
         }
     }
     #[cfg(verus_keep_ghost)]
@@ -242,13 +255,15 @@ pub fn encode(value: u64) -> [u8; 16] {
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(byte == ascii((rest % 16) as int));
-            assert(digits(rest, n as int + 1) == digits(rest / 16, n as int).push(byte));
+            assert(digits(rest, n as int + 1) == digits(rest / 16, n as int).push(byte)) by { reveal(digits); }
             assert(digits(value, 16) =~= digits(rest / 16, n as int)
                 + out@.update(n as int, byte).skip(n as int));
         }
         out[n] = byte;
         rest /= 16;
     }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(digits(rest, 0) + out@.skip(0) =~= out@) by { reveal(digits); } }
     out
 }
 
@@ -272,6 +287,11 @@ pub fn decode(text: &[u8]) -> Option<u64> {
 pub(super) fn decode_digits(text: &[u8]) -> Option<u64> {
     let mut value = 0u64;
     let mut i = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(extent(0) == 1) by { reveal(extent); }
+        assert(text@.take(0) =~= digits(0, 0)) by { reveal(digits); }
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= text.len() <= 16,
@@ -290,9 +310,12 @@ pub(super) fn decode_digits(text: &[u8]) -> Option<u64> {
         #[cfg(verus_keep_ghost)]
         proof! {
             room(i as int + 1);
-            assert(extent(i as int + 1) == 16 * extent(i as int));
+            assert(extent(i as int + 1) == 16 * extent(i as int)) by { reveal(extent); }
             assert(digit < 16 && byte == ascii(digit as int));
             assert(text@.take(i as int + 1) =~= text@.take(i as int).push(byte));
+            assert(digits((value * 16 + digit) as u64, i as int + 1) == digits(value, i as int).push(byte)) by {
+                reveal(digits);
+            }
         }
         value = value * 16 + digit as u64;
         i += 1;
@@ -327,7 +350,7 @@ pub fn decode_bytes<const N: usize>(text: &[u8]) -> Option<[u8; N]> {
     let mut out = [0u8; N];
     let mut i = 0usize;
     #[cfg(verus_keep_ghost)]
-    proof! { assert(text@.take(0) =~= hex(out@.take(0))); }
+    proof! { assert(text@.take(0) =~= hex(out@.take(0))) by { reveal(hex); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= N, text@.len() == 2 * N, 2 * N <= usize::MAX,
@@ -356,6 +379,9 @@ pub fn decode_bytes<const N: usize>(text: &[u8]) -> Option<[u8; N]> {
             assert(part.drop_last() =~= held);
             assert(part.last() == high * 16 + low);
             assert(part.last() as int / 16 == high && part.last() as int % 16 == low);
+            assert(hex(part) == hex(held).push(text@[2 * i as int - 2]).push(text@[2 * i as int - 1])) by {
+                reveal(hex);
+            }
             assert(text@.take(2 * i as int) =~= text@.take(2 * i as int - 2).push(text@[2 * i as int - 2]).push(text@[2 * i as int - 1]));
         }
     }
