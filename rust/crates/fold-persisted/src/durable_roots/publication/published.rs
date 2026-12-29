@@ -14,7 +14,7 @@ use vstd::prelude::*;
 use super::super::root_identity::{
     owned_by, publication_checks, publication_order, publication_query, registered_cut, trim_checkpoint,
 };
-use super::super::{RootCut, RootNamed, malformed, object_keys_at, own_cut, select_listed};
+use super::super::{ColdImage, RootCut, RootNamed, malformed, object_keys_at, own_cut, select_listed};
 
 /// The cut of a root its database published. Both constructors read the root register, so a root object that is
 /// only certified (its `RootPublish` overtaken by an erase, or lost with its writer) never becomes one: such an object is
@@ -33,7 +33,7 @@ impl PublishedCut {
         let Some(register) = CollectionRecords::new(store).read_root_register(db).await? else { return Ok(None) };
         let root = (publish.through.0, publish.root);
         let Some(entry) = register.publication(root) else { return Ok(None) };
-        Self::carried(store, db, entry, RootNamed::Publication(publish), Err).await
+        Ok(Self::carried_image(store, db, entry, RootNamed::Publication(publish), Err).await?.map(|(cut, _)| cut))
     }
 
     /// The newest published root whose object opens. A trim can name an older root or none, so an object that does not open
@@ -43,18 +43,36 @@ impl PublishedCut {
         let mut roots: Vec<_> = register.published_objects().collect();
         roots.sort_unstable_by_key(|entry| publication_order(entry.root().0));
         for entry in roots {
-            let published = Self::carried(store, db, entry, RootNamed::Catalog(entry.root().1), |_| Ok(())).await?;
-            if published.is_some() { return Ok(published); }
+            if let Some((published, _)) = Self::carried_image(store, db, entry, RootNamed::Catalog(entry.root().1), |_| Ok(())).await? {
+                return Ok(Some(published));
+            }
         }
         Ok(None)
     }
 
-    /// Resolve the applied publication or an entry enumerated from this register. `damaged` judges an object of it that does
-    /// not open, where no other object answers.
-    async fn carried(
+    /// The newest published root image at or below `through` whose object opens. Only entries covered in the root
+    /// register qualify (never pending uploads whose publication may not have landed on the log).
+    pub async fn newest_image_through(store: &UnitStore, db: Uuid, through: Lsn) -> Result<Option<ColdImage>> {
+        let Some(register) = CollectionRecords::new(store).read_root_register(db).await? else { return Ok(None) };
+        let mut roots: Vec<_> = register
+            .published_objects()
+            .filter(|entry| entry.root().0 <= through.0)
+            .collect();
+        roots.sort_unstable_by_key(|entry| publication_order(entry.root().0));
+        for entry in roots {
+            if let Some((_, image)) = Self::carried_image(store, db, entry, RootNamed::Catalog(entry.root().1), |_| Ok(())).await? {
+                return Ok(Some(image));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Resolve the applied publication or an entry enumerated from this register. `damaged` judges an object of it that
+    /// does not open, where no other object answers.
+    async fn carried_image(
         store: &UnitStore, db: Uuid, entry: PublishedRoot<'_>, named: RootNamed<'_>,
         damaged: impl FnOnce(Anomaly) -> Result<()>,
-    ) -> Result<Option<Self>> {
+    ) -> Result<Option<(Self, ColdImage)>> {
         let root = entry.root();
         let through = Lsn(root.0);
         let keys = object_keys_at(store, db, through).await?;
@@ -70,7 +88,7 @@ impl PublishedCut {
         if !owned_by(db.as_u128(), Some(cut.database.as_u128())) {
             return Err(malformed("a published root is on a cut of another database"));
         }
-        Ok(Some(Self { cut, catalog: root.1 }))
+        Ok(Some((Self { cut, catalog: root.1 }, image)))
     }
 
     /// What the ledger's trim decision checks against the register, where the log goes on from exactly this root.

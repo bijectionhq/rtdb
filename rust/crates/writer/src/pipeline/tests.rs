@@ -3062,6 +3062,46 @@ async fn a_follower_that_meets_the_record_of_a_collected_root_goes_on_from_a_new
     assert!(follower.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.is_ok());
 }
 
+/// Even while unarchived log packets keep the log's installed durable root behind, a superseded intermediate
+/// root's pages can be collected once a newer root is published in the root register. Both log replay and
+/// writer/reader opening reopen from that newer published root instead of failing with `root-collected` or
+/// `no-writer`.
+#[tokio::test]
+async fn a_replay_and_writer_open_skip_a_collected_root_via_the_register_before_trim() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let writer_epoch = writer.authority().unwrap();
+    writer.writes().append_control(writer_epoch, Record::Beacon).await.unwrap();
+    writer.flush_writer().publish_root(writer_epoch, super::flush::RootCut::Head).await.unwrap();
+    let collected = writer.state().root_publishes.clone().unwrap().1.root;
+    writer.writes().append_control(writer_epoch, Record::Beacon).await.unwrap();
+    writer.flush_writer().publish_root(writer_epoch, super::flush::RootCut::Head).await.unwrap();
+    let newest = writer.state().root_publishes.clone().unwrap().1.root;
+    assert_ne!(collected, newest);
+    let installed = cell.observer_log().durable_root(DATABASE.into()).await.unwrap().unwrap();
+    assert_eq!(installed.cursor().through(), Lsn(0), "installed durable root has not trimmed past genesis");
+
+    let top = rtdb_catalog::page_names::root_key(&collected, &cell.passes.object_names(DATABASE).await.unwrap()).unwrap();
+    cell.lose(&top).await;
+
+    let diffs = writer.state().served().differences(
+        writer.db_log.log().as_ref(),
+        writer.db_log.codec(),
+        writer.catalogs(),
+        writer.options.adapter_receipt_retention,
+    ).await.unwrap();
+    assert!(diffs.is_empty(), "replay reopens from the newer published root: {diffs:?}");
+    let reader = cell.reader(DATABASE).await;
+    assert_eq!(reader.head().cut(), writer.head().cut());
+    drop(reader);
+    drop(writer);
+
+    let mut reopened = cell.writer(DATABASE, 2).await;
+    assert_eq!(reopened.state().root_publishes.clone().unwrap().1.root, newest);
+    reopened.apply_transaction(&put(1, 1, "after-reopen")).await.unwrap();
+}
+
 #[tokio::test]
 async fn an_exact_fork_covers_an_untimed_position_after_an_equal_catalog_image() {
     let cell = Cell::new();

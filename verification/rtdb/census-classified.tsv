@@ -13739,9 +13739,10 @@ rust/crates/fold-persisted/src/durable_roots/publication/files.rs	find_one	shell
 rust/crates/fold-persisted/src/durable_roots/publication/files.rs	of	shell	encodes entries after all_stored checks the record against its upload evidence
 rust/crates/fold-persisted/src/durable_roots/publication/files.rs	put	shell	uploads a scratch or fixed file and projects the confirmed seal into its descriptor
 rust/crates/fold-persisted/src/durable_roots/publication/files.rs	put_unit_set	shell	records only the name confirmed by the unit set upload
-rust/crates/fold-persisted/src/durable_roots/publication/published.rs	carried	shell	Applies publication_checks to the listed object, rechecks a displaced publication, and returns the carried checkpoint after owned_by.
-rust/crates/fold-persisted/src/durable_roots/publication/published.rs	newest	shell	Reads the register in publication_order and returns the first object accepted by carried.
-rust/crates/fold-persisted/src/durable_roots/publication/published.rs	of	shell	Reads the root register and passes the selected publication and requested name to carried.
+rust/crates/fold-persisted/src/durable_roots/publication/published.rs	carried_image	shell	Applies publication_checks to the listed object, rechecks a displaced publication, and returns the carried checkpoint and image after owned_by.
+rust/crates/fold-persisted/src/durable_roots/publication/published.rs	newest	shell	Reads the register in publication_order and returns the first object accepted by carried_image.
+rust/crates/fold-persisted/src/durable_roots/publication/published.rs	newest_image_through	shell	Reads covered entries of the root register at or below through in publication_order and returns the first ColdImage accepted by carried_image.
+rust/crates/fold-persisted/src/durable_roots/publication/published.rs	of	shell	Reads the root register and passes the selected publication and requested name to carried_image.
 rust/crates/fold-persisted/src/durable_roots/publication/published.rs	trim_evidence	shell	Wraps the checkpoint selected by trim_checkpoint with its catalog.
 rust/crates/fold-persisted/src/durable_roots/retained.rs	at_cut	shell	Passes database and position to ends_at before narrowing the selection to the object digest.
 rust/crates/fold-persisted/src/durable_roots/retained.rs	bind	shell	selects among cases and passes refusals on; nothing here is proved
@@ -31313,6 +31314,7 @@ rust/crates/tx/src/replay.rs	no_retained_admission_basis	shell	thin orchestratio
 rust/crates/tx/src/replay.rs	observe_root	shell	Projects the installed cursor into observed_floor and releases the returned prefix.
 rust/crates/tx/src/replay.rs	of	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	open	shell	Opens the retained prefix through checkpoint selection, birth validation and admission replay.
+rust/crates/tx/src/replay.rs	open_published	shell	Opens the newest published root recorded in the root register at or below end when an older root page was collected before the installed durable root advanced.
 rust/crates/tx/src/replay.rs	open_entry_batch	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	other_root	shell	builds the refusal of another root
 rust/crates/tx/src/replay.rs	over	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
@@ -37479,7 +37481,8 @@ rust/crates/writer/src/pipeline/restore.rs	unwoken_version	shell	Projects the in
 rust/crates/writer/src/pipeline/seat.rs	begin_parking	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	branch_prefix	shell	Uses take_reusable_prewarmed with matching masking and verifies the won branch for a prefix above the opening.
 rust/crates/writer/src/pipeline/seat.rs	installed_root	shell	Reads the log marker and translates root_image failures into typed anomalies, preserving unrelated storage errors.
-rust/crates/writer/src/pipeline/seat.rs	installed_root_for_writer	shell	On root damage, searches below the installed marker and delegates the replay result and damage report to recovered_root.
+rust/crates/writer/src/pipeline/seat.rs	installed_root_for_writer	shell	Advances the opening image to a newer published root when available, and on root damage searches below the installed marker via recovered_root.
+rust/crates/writer/src/pipeline/seat.rs	newer_published_root	shell	Advances an opening ColdImage to PublishedCut::newest_image_through when a newer published root stands in the register at or below end.
 rust/crates/writer/src/pipeline/seat.rs	root_damaged_error	shell	Formats ROOT_DAMAGED and copies the optional object key into the diagnostic detail and context.
 rust/crates/writer/src/pipeline/seat.rs	open_leased	shell	Installs the read head, checks the current seat and replay evidence, then starts the writer and reopens maintenance.
 rust/crates/writer/src/pipeline/seat.rs	read_head	shell	Joins the prefix, limits, time fence and ledgers, with preload_at_root governing ledger reads.

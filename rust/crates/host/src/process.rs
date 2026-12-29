@@ -1046,7 +1046,6 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                 );
                 #[cfg(feature = "servers")]
                 let database_opener = opener.clone();
-                #[cfg(feature = "servers")]
                 let databases = rtdb_cell::databases::writer_databases(opener, collection, jobs, Arc::clone(&membership));
                 // The node's one cut-view opener: retained-history reads, family member reads and every other one-off read
                 // share its floor, mask admission and `views-full` bound (`CutView` CV0, CV4).

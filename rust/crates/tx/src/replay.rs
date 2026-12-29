@@ -1322,17 +1322,30 @@ impl Committed {
     ) -> std::result::Result<Self, ReplayError> {
         let mut state = self;
         loop {
-            let error = match state.resume(log, codec, end, &mut verify).await {
+            let (error, collected) = match state.resume(log, codec, end, &mut verify).await {
                 Ok(()) => return state.finish_read(end, verify.is_some()),
-                Err(WarmStop::Trimmed(floor)) => trimmed(floor),
-                Err(WarmStop::Reopen(error)) => error,
+                Err(WarmStop::Trimmed(floor)) => (trimmed(floor), false),
+                Err(WarmStop::Reopen(error)) => {
+                    let collected = rtdb_fold_persisted::errors::is_collected_root_page(&error);
+                    (error, collected)
+                }
                 Err(WarmStop::Failed(error)) => return Err(ReplayError::failed(error, Some(state))),
                 Err(WarmStop::Regressed(error)) => return Err(ReplayError::Regressed(error)),
                 Err(WarmStop::Extension(at, kind)) => return Err(ReplayError::extension(state, at, end, kind)),
             };
             let expected = state.stream_fixed.then_some(state.stream);
-            let newer = Self::open(log, codec, catalogs, receipt_retention, end, expected).await
+            let mut newer = Self::open(log, codec, catalogs, receipt_retention, end, expected).await
                 .map_err(|error| ReplayError::failed(error, None))?;
+            // A superseded root above the installed one can be collected as soon as a newer root is
+            // published in the register, even while unarchived log packets keep the installed durable
+            // root behind. Reopen from the newest published root at or below `end` when the installed
+            // root did not advance.
+            if collected && !replay_step::opening_advances(state.opened.0, newer.opened.0)
+                && let Some(published) = Self::open_published(codec, catalogs, receipt_retention, end, expected).await
+                    .map_err(|error| ReplayError::failed(error, None))?
+            {
+                newer = published;
+            }
             // Each opening starts from a newer root than the last, so this ends.
             if !replay_step::opening_advances(state.opened.0, newer.opened.0) { return Err(ReplayError::failed(error, None)); }
             state = newer;
@@ -1461,9 +1474,13 @@ impl Committed {
         let stored = <[u8; 32]>::from(Sha256::digest(&frame.body));
         opening.check_import(at, self).map_err(|error| WarmStop::Failed(refused_at(error, at)))?;
         if let Err(error) = self.apply_log(view.log, view.codec, at, opening.entry, opening.charge).await {
-            // The objects of an older root go once a newer one is installed.
+            // The objects of an older root (its top, sketch, or lazy table/index pages) go once a newer
+            // root is installed or published in the register.
             if error.code == rtdb_fold_persisted::errors::ROOT_COLLECTED {
                 return Err(WarmStop::Reopen(error));
+            }
+            if rtdb_fold_persisted::errors::is_collected_root_page(&error) {
+                return Err(WarmStop::Reopen(refused_at(error, at)));
             }
             return Err(refuse(error));
         }
@@ -1501,6 +1518,27 @@ impl Committed {
         if let Some(stream) = expected { stream.check_aligned(state.head, state.version_at(state.head)?)?; }
         state.consumed = Some(root.cursor().clone());
         Ok(state)
+    }
+
+    /// Opens the newest published root recorded in the root register at or below `end`, for when an older
+    /// root's page was collected before the log's installed durable root advanced past it.
+    async fn open_published(
+        codec: &RecordCodec, catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration,
+        end: Lsn, expected: Option<FrameCoordinates>,
+    ) -> Result<Option<Self>> {
+        let Some(image) = rtdb_fold_persisted::durable_roots::publication::PublishedCut::newest_image_through(
+            catalogs.store.as_ref(), codec.database(), end,
+        ).await? else {
+            return Ok(None);
+        };
+        let through = image.through;
+        if !replay_order::admits_checkpoint(through.0, end.0) {
+            return Ok(None);
+        }
+        let state = Self::from_cold(codec.database(), catalogs, receipt_retention, &image.opened()?).await?;
+        if state.head != through { return Err(invalid("The image of the published root ends at another position")); }
+        if let Some(stream) = expected { stream.check_aligned(state.head, state.version_at(state.head)?)?; }
+        Ok(Some(state))
     }
 
     /// The log position a restorable floor at `version` lies at in this database's own log (engine audit A9): the physical

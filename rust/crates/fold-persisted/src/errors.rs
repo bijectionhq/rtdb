@@ -121,6 +121,16 @@ pub const RESTORE_UNFLUSHED: Code = Code::new("rtdb.fold-persisted/restore-unflu
 /// The page of a root that a replay met was collected, because a newer root stands.
 pub const ROOT_COLLECTED: Code =
     Code::new("rtdb.catalog/root-collected", Kind::Unavailable(UnavailableKind::Unavailable));
+
+/// Whether `error` reports that a root page or one of its catalog pages was removed or rendered unreadable
+/// (e.g. collected after a newer root replaced it).
+pub fn is_collected_root_page(error: &rtdb_value::error::Anomaly) -> bool {
+    error.code.is_one_of(&[
+        ROOT_COLLECTED,
+        rtdb_blob::error::MISSING_OBJECT,
+        rtdb_blob::error::UNIT_UNREADABLE,
+    ])
+}
 pub const ROOT_CUT: Code = Code::new("rtdb.catalog/root-cut", Kind::Incorrect(IncorrectKind::Invalid));
 pub const ROOT_FETCH_UNAVAILABLE: Code =
     Code::new("rtdb/root-fetch-unavailable", Kind::Unavailable(UnavailableKind::Unavailable));

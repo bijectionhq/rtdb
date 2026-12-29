@@ -484,12 +484,32 @@ impl WriterCore {
         Ok((installed, image))
     }
 
-    /// Like [`Self::installed_root`], but when the installed root object is damaged, opens from an undamaged newer
+    /// Advances `image` to a newer published root recorded in the root register at or below `end`, if one opens.
+    /// Reclamation can collect superseded intermediate roots above the log's installed durable root once a newer root
+    /// is published in the register, even while unarchived log packets keep the installed durable root behind.
+    async fn newer_published_root(&self, image: ColdImage, end: Lsn) -> Result<ColdImage> {
+        if let Some(newer) = rtdb_fold_persisted::durable_roots::publication::PublishedCut::newest_image_through(
+            self.store.as_ref(), self.options.database, end,
+        ).await?
+            && newer.through > image.through
+        {
+            return Ok(newer);
+        }
+        Ok(image)
+    }
+
+    /// Like [`Self::installed_root`], but when a newer published root already stands in the root register at or below
+    /// the log tip, opens from it so writer recovery never trips over a superseded intermediate root collected before
+    /// the installed durable root advanced. When the installed root object is damaged, opens from an undamaged newer
     /// registered root if one already replaced it, or else falls back to the newest intact root below it so a writer
     /// can replay the whole log above that older root.
     async fn installed_root_for_writer(&self) -> Result<(rtdb_log::DurableRoot, ColdImage, Option<Anomaly>)> {
         match self.installed_root().await {
-            Ok((installed, image)) => Ok((installed, image, None)),
+            Ok((installed, image)) => {
+                let end = self.db_log.tip().await?;
+                let image = self.newer_published_root(image, end).await?;
+                Ok((installed, image, None))
+            }
             Err(damaged) if damaged.code == crate::errors::ROOT_DAMAGED => {
                 let installed = self.log().durable_root(self.db_log.database_id()).await.map_err(StorageRefusal::anomaly)?
                     .ok_or_else(|| Anomaly::gone("The database has no log"))?;
@@ -556,7 +576,7 @@ impl SeatLifecycle<'_> {
         let database = &mut *self.database;
         let end = database.db_log.fresh_end().await?;
         let image = match database.installed_root().await {
-            Ok((_, image)) => image,
+            Ok((_, image)) => database.newer_published_root(image, end).await?,
             Err(damaged) if damaged.code == crate::errors::ROOT_DAMAGED => {
                 if let Ok(Some(newer)) = rtdb_fold_persisted::durable_roots::newest_replay_base(
                     database.store.as_ref(), database.options.database, Some(end),
@@ -590,6 +610,10 @@ impl SeatLifecycle<'_> {
             Err(error) => return Err(error),
         };
         let (_, image) = database.installed_root().await?;
+        let image = match end {
+            Some(end) => database.newer_published_root(image, end).await?,
+            None => image,
+        };
         let through = end.unwrap_or(image.through);
         let (opening, state) = database.hydrate_reader(image).await?;
         database.stand_on_root(OpeningRoot { looked: true, ..opening }, state, through).await
