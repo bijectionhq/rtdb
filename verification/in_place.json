@@ -109308,6 +109308,47 @@
         }
       }
     },
+    "rust/crates/local-log": {
+      "required": {
+        "rtdb_local_log::client::client_w33_step::counted_on": "rust/crates/local-log/src/client/client_w33_step.rs",
+        "rtdb_local_log::installation_step::digit": "rust/crates/local-log/src/installation_step.rs",
+        "rtdb_local_log::installation_step::hex_pair": "rust/crates/local-log/src/installation_step.rs",
+        "rtdb_local_log::payload::payload_step::is_lasting": "rust/crates/local-log/src/payload/payload_step.rs",
+        "rtdb_local_log::payload::payload_step::key_held": "rust/crates/local-log/src/payload/payload_step.rs"
+      },
+      "controls": {
+        "local_log_clock_wraps": {
+          "function": "rtdb_local_log::client::client_w33_step::counted_on",
+          "file": "rust/crates/local-log/src/client/client_w33_step.rs",
+          "find": "} else { i64::MAX }",
+          "replace": "} else { from }"
+        },
+        "local_log_uppercase_digit": {
+          "function": "rtdb_local_log::installation_step::digit",
+          "file": "rust/crates/local-log/src/installation_step.rs",
+          "find": "87 + n",
+          "replace": "55 + n"
+        },
+        "local_log_low_digit_first": {
+          "function": "rtdb_local_log::installation_step::hex_pair",
+          "file": "rust/crates/local-log/src/installation_step.rs",
+          "find": "(digit(byte / 16), digit(byte % 16))",
+          "replace": "(digit(byte % 16), digit(byte / 16))"
+        },
+        "local_log_full_is_lasting": {
+          "function": "rtdb_local_log::payload::payload_step::is_lasting",
+          "file": "rust/crates/local-log/src/payload/payload_step.rs",
+          "find": "Refusal::Full | Refusal::Keyring => false,",
+          "replace": "Refusal::Full | Refusal::Keyring => true,"
+        },
+        "local_log_erased_is_held": {
+          "function": "rtdb_local_log::payload::payload_step::key_held",
+          "file": "rust/crates/local-log/src/payload/payload_step.rs",
+          "find": "Err((Refusal::Erased, _)) => Ok(false),",
+          "replace": "Err((Refusal::Erased, _)) => Ok(true),"
+        }
+      }
+    },
     "rust/crates/log": {
       "in_part": [
         "rust/crates/log/src/writer.rs"

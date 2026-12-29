@@ -7,6 +7,7 @@ use zeroize::Zeroizing;
 
 use crate::Client;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod payload_step;
 use payload_step::{Refusal, is_lasting, key_held};
 

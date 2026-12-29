@@ -21790,6 +21790,7 @@ rust/crates/lang/src/value_ops.rs	sql_eq_values	shell	thin value-ops wrapper del
 rust/crates/lang/src/value_ops.rs	timestamp_micros	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
 rust/crates/lineage/src/lib.rs	is_birth	shell	Projects both parent records onto the evidence compared by same_birth, omitting the keeper witness.
 rust/crates/local-log/src/client.rs	alone	shell	builds the runtime of a simulated log with the hook of its host
+rust/crates/local-log/src/client.rs	backend	shell	binds the running log to the scoped adapter
 rust/crates/local-log/src/client.rs	clock	shell	reads the signed time and the withheld one
 rust/crates/local-log/src/client.rs	close	shell	yields the keeper; the next opening asks for it where that fails
 rust/crates/local-log/src/client.rs	confirm_clock	shell	hands the time to the log
@@ -21797,7 +21798,6 @@ rust/crates/local-log/src/client.rs	cooperate	shell	hands the yield to the suppl
 rust/crates/local-log/src/client.rs	drop	shell	leaves the runtime to end behind the caller
 rust/crates/local-log/src/client.rs	execute	shell	binds the scoped adapter to the log and hands the call to run
 rust/crates/local-log/src/client.rs	for_medium	shell	starts the worker with the simulation idle hook when the medium supplies one
-rust/crates/local-log/src/client.rs	group	shell	names the one group of the embedded logs
 rust/crates/local-log/src/client.rs	now	shell	reads the monotonic clock; client_w33_step::counted_on decides
 rust/crates/local-log/src/client.rs	offload	shell	submits blocking work to the worker
 rust/crates/local-log/src/client.rs	open	shell	binds directory execution to the worker while leaving the simulated port intact
@@ -21818,8 +21818,13 @@ rust/crates/local-log/src/disk.rs	lost_power	shell	passes the call on to the fau
 rust/crates/local-log/src/disk.rs	new	shell	makes the fault disk of Logkeeper from the seed and the settings
 rust/crates/local-log/src/disk.rs	set_capacity	shell	passes the call on to the fault disk of Logkeeper
 rust/crates/local-log/src/disk.rs	set_faults	shell	passes the settings on to the fault disk of Logkeeper
+rust/crates/local-log/src/lib.rs	backend	shell	binds the ephemeral log to the scoped adapter
+rust/crates/local-log/src/lib.rs	close	shell	awaits the release of the local keeper
+rust/crates/local-log/src/lib.rs	config	shell	wires the supplied clocks and entropy into the local log configuration
+rust/crates/local-log/src/lib.rs	create	shell	reports invalid names before opening the selected medium and translates an open failure to KEEPER_OPEN
+rust/crates/local-log/src/lib.rs	group	shell	passes cell and pool names to Logkeeper and pairs the owner with the installation scope
 rust/crates/local-log/src/lib.rs	new	shell	hands the name to Logkeeper's ScopeId, which refuses one that it cannot hold
-rust/crates/local-log/src/lib.rs	own_installation	shell	writes the id of a database as the name of its installation
+rust/crates/local-log/src/lib.rs	own_installation	shell	prefixes the database id with rtdb- and appends the two digits from installation_step::hex_pair for each byte
 rust/crates/local-log/src/payload.rs	custody	shell	payload_step::is_lasting decides the kind; keeps the refusal as the cause
 rust/crates/local-log/src/payload.rs	holds_key	shell	opens the payload under a name that no payload has; payload_step::key_held judges the outcome
 rust/crates/local-log/src/payload.rs	of	shell	wraps the id that Logkeeper reads from the sealed bytes

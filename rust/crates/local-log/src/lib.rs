@@ -1,5 +1,7 @@
 //! Bind one local backend to the same scoped adapter used by hosted databases.
 //! The caller owns the session, replay position, claims and image lifecycle.
+#![allow(unexpected_cfgs)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![forbid(unsafe_code)]
 
 use std::{io, path::PathBuf};
@@ -11,6 +13,8 @@ use rtdb_effects::Effects;
 use rtdb_value::error::{Anomaly, Result};
 
 mod client;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod installation_step;
 mod payload;
 mod scrub;
 #[cfg(feature = "sim")]
@@ -39,8 +43,14 @@ impl InstallationId {
 }
 /// The installation that a database belongs to unless its host names one.
 pub fn own_installation(id: &[u8; 16]) -> io::Result<InstallationId> {
-    let name: String = id.iter().map(|byte| format!("{byte:02x}")).collect();
-    InstallationId::new(format!("rtdb-{name}")).ok_or_else(|| io::ErrorKind::InvalidInput.into())
+    let mut name = String::with_capacity(5 + 2 * id.len());
+    name.push_str("rtdb-");
+    for &byte in id {
+        let (high, low) = installation_step::hex_pair(byte);
+        name.push(char::from(high));
+        name.push(char::from(low));
+    }
+    InstallationId::new(name).ok_or_else(|| io::ErrorKind::InvalidInput.into())
 }
 
 fn group(cell: &str, installation: InstallationId, pool: &str) -> Option<GroupRef> {
