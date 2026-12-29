@@ -74,7 +74,8 @@
     "proof::schema_step::value_type_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::merge_declaration": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::resolved_type": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::emit_child_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs"
+    "proof::schema_step::emit_child_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+    "proof::schema_step::aggregate_input_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs"
   },
   "controls": {
     "emitted_child_is_not_retained": {
@@ -857,6 +858,23 @@
           "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
           "function": "resolved_type",
           "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "aggregate_discards_argument_type": {
+      "defect": "A successful argument takes the type reserved for a missing argument.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "Some(result) => result?,",
+          "replace": "Some(result) => { result?; empty },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "function": "aggregate_input_step",
+          "category": "postcondition not satisfied"
         }
       ]
     }

@@ -72,7 +72,8 @@
     "proof::laws::a_larger_document_is_charged_no_less": "verification/verus/w20_c04_steps/laws.rs",
     "proof::expression_step::column_step": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::expression_step::case_guard_step": "rust/crates/sql/src/expression/expression_step.rs",
-    "proof::expression_step::case_else_step": "rust/crates/sql/src/expression/expression_step.rs"
+    "proof::expression_step::case_else_step": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::lowering_step::aggregate_dispatch_step": "rust/crates/sql/src/expression/lowering_step.rs"
   },
   "controls": {
     "sql_scalar_modifier_masks_aggregate": {
@@ -841,6 +842,23 @@
         {
           "file": "rust/crates/sql/src/expression/expression_step.rs",
           "function": "case_else_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_scalar_arity_reversed": {
+      "defect": "An unmodified binary spatial call takes the aggregate path.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/lowering_step.rs",
+          "find": "Some(OrdinaryAggregate::StUnion | OrdinaryAggregate::StMakeLine) => arity != 2 || modified,",
+          "replace": "Some(OrdinaryAggregate::StUnion | OrdinaryAggregate::StMakeLine) => arity == 2 || modified,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/lowering_step.rs",
+          "function": "aggregate_dispatch_step",
           "category": "postcondition not satisfied"
         }
       ]

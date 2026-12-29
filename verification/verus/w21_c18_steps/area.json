@@ -95,7 +95,8 @@
     "proof::literals_step::evaluate_step": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::cell_type_step": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::pack_step": "rust/crates/query-operators/src/literals/literals_step.rs",
-    "proof::literals_step::gather_step": "rust/crates/query-operators/src/literals/literals_step.rs"
+    "proof::literals_step::gather_step": "rust/crates/query-operators/src/literals/literals_step.rs",
+    "proof::literals_step::literal_support_step": "rust/crates/query-operators/src/literals/literals_step.rs"
   },
   "controls": {
     "values_gather_swallows_size_error": {
@@ -1284,6 +1285,23 @@
           "file": "rust/crates/query-operators/src/literals/literals_step.rs",
           "function": "cell_type_step",
           "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "empty_literals_refused": {
+      "defect": "Literal rows with no width are rejected before either probe runs.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "None => true,\n        Some(n) => rows(n) && columns(n),",
+          "replace": "None => false,\n        Some(n) => rows(n) && columns(n),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "literal_support_step",
+          "category": "postcondition not satisfied"
         }
       ]
     }

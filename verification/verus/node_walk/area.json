@@ -34,7 +34,8 @@
     "proof::edges::parent_step": "rust/crates/plan/src/rewrite/edges.rs",
     "proof::edges::map_inputs_step": "rust/crates/plan/src/rewrite/edges.rs",
     "proof::projection_step::inputs_step": "rust/crates/plan/src/physical/projection_step.rs",
-    "proof::edges::install_step": "rust/crates/plan/src/rewrite/edges.rs"
+    "proof::edges::install_step": "rust/crates/plan/src/rewrite/edges.rs",
+    "proof::projection_step::children_step": "rust/crates/plan/src/physical/projection_step.rs"
   },
   "controls": {
     "plan_empty_adds_row": {
@@ -323,6 +324,23 @@
         {
           "file": "rust/crates/plan/src/rewrite/edges.rs",
           "function": "map_inputs_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unary_inputs_disappear": {
+      "defect": "Unary, filter and window nodes lose their only child.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/physical/projection_step.rs",
+          "find": "Shape::Unary(input) | Shape::Filter { input, .. } | Shape::Window { input, .. } => input,",
+          "replace": "Shape::Unary(_) | Shape::Filter { .. } | Shape::Window { .. } => &[],"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/physical/projection_step.rs",
+          "function": "children_step",
           "category": "postcondition not satisfied"
         }
       ]
