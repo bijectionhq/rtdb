@@ -6,7 +6,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-pub(super) enum DigestSource<T> { Empty, Single(T), Multipart }
+pub(super) enum DigestSource<'a, T> { Empty, Single(&'a T), Multipart(&'a T, &'a [T]) }
 
 #[allow(clippy::indexing_slicing, reason = "The single-page branch has exactly one element.")]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -14,10 +14,12 @@ pub(super) enum DigestSource<T> { Empty, Single(T), Multipart }
         out is Single <==> pages@.len() == 1,
         out matches DigestSource::Single(page) ==> *page == pages@[0],
         out is Multipart <==> pages@.len() > 1,
+        out matches DigestSource::Multipart(first, rest) ==>
+            *first == pages@[0] && rest@ == pages@.subrange(1, pages@.len() as int),
 ))]
-pub(super) fn digest_source<T>(pages: &[T]) -> DigestSource<&T> {
+pub(super) fn digest_source<T>(pages: &[T]) -> DigestSource<'_, T> {
     if pages.is_empty() { return DigestSource::Empty; }
-    if pages.len() == 1 { DigestSource::Single(&pages[0]) } else { DigestSource::Multipart }
+    if pages.len() == 1 { DigestSource::Single(&pages[0]) } else { DigestSource::Multipart(&pages[0], pages.split_at(1).1) }
 }
 
 pub(super) enum Revision {
@@ -158,7 +160,7 @@ mod tests {
         use super::{DigestSource, digest_source};
         assert!(matches!(digest_source::<u8>(&[]), DigestSource::Empty));
         assert!(matches!(digest_source(&[7]), DigestSource::Single(&7)));
-        assert!(matches!(digest_source(&[7, 8]), DigestSource::Multipart));
+        assert!(matches!(digest_source(&[7, 8, 9]), DigestSource::Multipart(&7, &[8, 9])));
     }
 
     #[test]

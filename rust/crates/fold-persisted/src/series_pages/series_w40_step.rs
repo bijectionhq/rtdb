@@ -60,6 +60,25 @@ pub(super) fn taken(page: usize, wanted: usize, held: usize) -> usize {
     if page < rest { page } else { rest }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires held <= wanted,
+    ensures out@ == page@.subrange(0, out@.len() as int),
+        held + out@.len() <= wanted,
+        out@.len() == page@.len() || held + out@.len() == wanted,
+))]
+pub(super) fn page_prefix(page: &[u8], wanted: usize, held: usize) -> &[u8] {
+    page.split_at(taken(page.len(), wanted, held)).0
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn the_prefix_stops_copying_at_the_requested_byte() {
+    let page = &[1, 2, 3];
+    assert_eq!(page_prefix(page, 5, 1), page);
+    assert_eq!(page_prefix(page, 5, 3), &[1, 2]);
+    assert!(page_prefix(page, 5, 5).is_empty());
+}
+
 /// Replace the occurrences contributed by the records in one dirty set.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

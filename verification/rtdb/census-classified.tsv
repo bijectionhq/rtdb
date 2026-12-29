@@ -15874,7 +15874,7 @@ rust/crates/fold-persisted/src/sections/text_writes.rs	new	shell	admits_cut, has
 rust/crates/fold-persisted/src/sections/text_writes.rs	seed_goes_on	shell	history::goes_on decides; asks it for the baseline of a seed
 rust/crates/fold-persisted/src/sections/text_writes.rs	try_decode	shell	decodes the message and passes it to decode_frame
 rust/crates/fold-persisted/src/series_pages.rs	add_value	shell	Allocates or renames pages after has_length checks inherited data and keeps the pending source when needs_source requests it.
-rust/crates/fold-persisted/src/series_pages.rs	assemble_prefix	shell	Fetches pages in order, copies taken bytes, accounts for each part with page_remainder and calls check_value on the completed hash.
+rust/crates/fold-persisted/src/series_pages.rs	assemble_prefix	shell	Fetches and hashes every page, copies page_prefix and checks page_remainder before authenticating the value.
 rust/crates/fold-persisted/src/series_pages.rs	buffer	shell	Reserves payload and load_scratch before attaching the retained lease to the loaded bytes.
 rust/crates/fold-persisted/src/series_pages.rs	changes	shell	Projects map differences into membership pairs for page_change.
 rust/crates/fold-persisted/src/series_pages.rs	check_paged	shell	Maps the is_paged verdict to the page-count refusal.
@@ -15883,12 +15883,14 @@ rust/crates/fold-persisted/src/series_pages.rs	contains	shell	Passes the stored 
 rust/crates/fold-persisted/src/series_pages.rs	directory	shell	Projects the stored length, occurrence count and page slice for the requested digest.
 rust/crates/fold-persisted/src/series_pages.rs	eq	shell	Compares directory digest keys in map order.
 rust/crates/fold-persisted/src/series_pages.rs	holder	shell	Follows imported directories and checks each stored length with has_length.
+rust/crates/fold-persisted/src/series_pages.rs	ids	shell	Iterates the digest keys of the segment directory.
 rust/crates/fold-persisted/src/series_pages.rs	insert	shell	Indexes each page by its segment and slot before inserting the segment.
 rust/crates/fold-persisted/src/series_pages.rs	install	shell	Checks page count and compares the digest selected by digest_source before resident_size and may_install admit the entry.
 rust/crates/fold-persisted/src/series_pages.rs	load	shell	Requests the full value through load_prefix after narrowing the length.
-rust/crates/fold-persisted/src/series_pages.rs	load_prefix	shell	Retrieves prepared or stored pages and applies authenticated and prefix_fits for a contiguous payload, delegating multi-page reads to assemble_prefix.
+rust/crates/fold-persisted/src/series_pages.rs	load_prefix	shell	Uses digest_source to dispatch stored reads and checks authenticated and prefix_fits for contiguous payloads.
 rust/crates/fold-persisted/src/series_pages.rs	localized	shell	Buffers foreign segments and replaces their page names using the supplied root allocator.
 rust/crates/fold-persisted/src/series_pages.rs	matches	shell	Looks up the segment and passes its length and occurrence count to entry_matches.
+rust/crates/fold-persisted/src/series_pages.rs	pages	shell	Copies the page names from the reverse page index.
 rust/crates/fold-persisted/src/series_pages.rs	prepared	shell	Buffers each unprepared value in the publication range and installs its shared bytes.
 rust/crates/fold-persisted/src/series_pages.rs	revised	shell	Applies each revision_for verdict to the cloned directory and records the digests whose counts changed.
 rust/crates/fold-persisted/src/series_pages.rs	revision_for	shell	Passes prior_count to occurrences and returns the revision selected from those two counts.
@@ -16007,6 +16009,7 @@ rust/crates/fold-persisted/src/table_schema.rs	widen	shell	Applies LogicalType::
 rust/crates/fold-persisted/src/timeseries_store.rs	admit	shell	Submits the fixed delta, manifest and transaction schema IDs to the admission inventory.
 rust/crates/fold-persisted/src/timeseries_store.rs	append	shell	Updates evidence_since and applies evidence_row to the mask and reference status of each slot.
 rust/crates/fold-persisted/src/timeseries_store.rs	append_block	shell	Obtains the manifest cut and the series entry and passes both to append_registered with the inherited registration version.
+rust/crates/fold-persisted/src/timeseries_store.rs	append_inherited	shell	Stages append_block on a clone and publishes the updated catalog only after the inherited block is accepted.
 rust/crates/fold-persisted/src/timeseries_store.rs	append_registered	shell	Runs append_within against a resident decode budget.
 rust/crates/fold-persisted/src/timeseries_store.rs	append_within	shell	Checks block_strictly_newer, decodes and validates the block and appends its extent, evidence, charge and slots.
 rust/crates/fold-persisted/src/timeseries_store.rs	apply_delta	shell	Stages registrations, reductions, displacements and blocks selected by needs_block before publishing the updated catalog.
@@ -16054,6 +16057,7 @@ rust/crates/fold-persisted/src/timeseries_store.rs	from_versioned_samples	shell	
 rust/crates/fold-persisted/src/timeseries_store.rs	inline_extent	shell	Charges each slot using value_length for both catalog accounting and packed_bytes.
 rust/crates/fold-persisted/src/timeseries_store.rs	inline_mask_positions	shell	Supplies mask_follows and the slot end checks to valid_displacements.
 rust/crates/fold-persisted/src/timeseries_store.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/timeseries_store.rs	is_instant_series_table	shell	Looks up the table in the manifest registration map.
 rust/crates/fold-persisted/src/timeseries_store.rs	last_change	shell	Projects the creation and last mask versions into last_change_at.
 rust/crates/fold-persisted/src/timeseries_store.rs	needs_compact_below	shell	Reports whether settlement_below returned an advancing version.
 rust/crates/fold-persisted/src/timeseries_store.rs	new	shell	Builds default stores and manifests, converts owned key fields, or constructs a slot image with the reference selected by is_referenced.
@@ -16062,7 +16066,7 @@ rust/crates/fold-persisted/src/timeseries_store.rs	overlaps_time	shell	asks over
 rust/crates/fold-persisted/src/timeseries_store.rs	read_edit	shell	Converts wire operations into edits and translates each removal_span refusal to its missing field.
 rust/crates/fold-persisted/src/timeseries_store.rs	read_samples	shell	Admits the cut and supplies select_with a range cursor limited by read_candidate to the requested table.
 rust/crates/fold-persisted/src/timeseries_store.rs	rebuild_evidence	shell	Clears the cache and publishes the rebuilt index only after every retained block decodes and appends successfully.
-rust/crates/fold-persisted/src/timeseries_store.rs	record_edits	shell	Numbers a nonempty edit batch in input order and delegates accounting to recount_feed on replacement or charge_edits on insertion.
+rust/crates/fold-persisted/src/timeseries_store.rs	record_edits	shell	Inserts edits at edit_position and applies the accounting action selected by feed_charge.
 rust/crates/fold-persisted/src/timeseries_store.rs	reduce_ops	shell	pushes each operation in order
 rust/crates/fold-persisted/src/timeseries_store.rs	release	shell	Applies the release_charge verdict to the opening reservation and reports any underflow.
 rust/crates/fold-persisted/src/timeseries_store.rs	replay	shell	Applies each delta in order to the initially empty manifest.

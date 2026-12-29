@@ -250,6 +250,30 @@ pub(super) fn increasing_instants(prior: i64, next: i64) -> bool {
     prior < next
 }
 
+/// A fold, checkpoint or head rewrite must succeed independently of the replica's local budget.
+/// The input record and fixed sample columns already bound the resident decode.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Ok))]
+pub(super) fn held_by_the_head<E>(_bytes: usize) -> Result<(), E> {
+    Ok(())
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == index))]
+pub(super) fn edit_position(index: usize) -> u64 {
+    index as u64
+}
+
+pub(super) enum FeedCharge { Skip, Append, Recount }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires count > 0 ==> call_requires(insert, ()),
+    ensures out is Skip <==> count == 0,
+        count > 0 ==> call_ensures(insert, (), out is Recount),
+))]
+pub(super) fn feed_charge<F: FnOnce() -> bool>(count: usize, insert: F) -> FeedCharge {
+    if count == 0 { return FeedCharge::Skip; }
+    if insert() { FeedCharge::Recount } else { FeedCharge::Append }
+}
+
 pub(super) enum Rewind { Remove, Replace, Keep }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -265,6 +289,22 @@ pub(super) fn rewound_store<F: FnOnce() -> bool>(empty: bool, changed: F) -> Rew
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::{same_extent, same_projection};
+
+    #[test]
+    fn resident_decoding_never_refuses_a_charge() {
+        assert_eq!(super::held_by_the_head::<()>(0), Ok(()));
+        assert_eq!(super::held_by_the_head::<()>(usize::MAX), Ok(()));
+    }
+
+    #[test]
+    fn only_a_replaced_batch_requires_a_recount() {
+        use super::{FeedCharge, edit_position, feed_charge};
+        assert_eq!(edit_position(0), 0);
+        assert_eq!(edit_position(usize::MAX), usize::MAX as u64);
+        assert!(matches!(feed_charge(0, || unreachable!()), FeedCharge::Skip));
+        assert!(matches!(feed_charge(1, || false), FeedCharge::Append));
+        assert!(matches!(feed_charge(1, || true), FeedCharge::Recount));
+    }
 
     #[test]
     fn missing_span_fields_are_distinct_from_an_unbounded_end() {

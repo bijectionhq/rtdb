@@ -88,7 +88,7 @@ impl SeriesPages {
             DigestSource::Single(only) => {
                 if only.digest != id { return Err(corrupt("Wrong series page digest")); }
             }
-            DigestSource::Multipart => {}
+            DigestSource::Multipart(_, _) => {}
         }
         let count = series_w43_step::resident_size(count).ok_or_else(|| corrupt("Oversized series occurrence count"))?;
         if !series_w43_step::may_install(count, self.entries.contains_key(&id)) {
@@ -165,10 +165,10 @@ impl SeriesPages {
         } else {
             let store = || holder.store.as_deref().ok_or_else(|| corrupt("Detached series value directory"));
             Self::check_paged(length, &segment.pages)?;
-            match segment.pages.as_ref() {
-                [] => Bytes::new(),
-                [page] => store()?.fetch(*page).await?,
-                [first, rest @ ..] => return Self::assemble_prefix(store()?, id, length, *first, rest, keep).await,
+            match series_w43_step::digest_source(&segment.pages) {
+                DigestSource::Empty => Bytes::new(),
+                DigestSource::Single(page) => store()?.fetch(*page).await?,
+                DigestSource::Multipart(first, rest) => return Self::assemble_prefix(store()?, id, length, *first, rest, keep).await,
             }
         };
         if !series_w43_step::authenticated(payload.len() as u64, length, || sha256(&payload) == id) {
@@ -203,8 +203,7 @@ impl SeriesPages {
         let wanted = keep(&first)?;
         if !series_w43_step::prefix_fits(wanted, length) { return Err(corrupt("Oversized series prefix")); }
         let mut out = Vec::with_capacity(wanted);
-        let take = series_w40_step::taken(first.len(), wanted, 0);
-        out.extend_from_slice(first.get(..take).ok_or_else(|| corrupt("Wrong series page length"))?);
+        out.extend_from_slice(series_w40_step::page_prefix(&first, wanted, 0));
         let mut hash = Sha256::new_with_prefix(&first);
         let mut remaining = length.checked_sub(first.len() as u64).ok_or_else(|| corrupt("Short series value"))?;
         drop(first);
@@ -214,8 +213,7 @@ impl SeriesPages {
             remaining = series_w43_step::page_remainder(remaining, size, part.len() as u64)
                 .ok_or_else(|| corrupt("Wrong series page length"))?;
             hash.update(&part);
-            let take = series_w40_step::taken(part.len(), wanted, out.len());
-            out.extend_from_slice(part.get(..take).ok_or_else(|| corrupt("Wrong series page length"))?);
+            out.extend_from_slice(series_w40_step::page_prefix(&part, wanted, out.len()));
         }
         Self::check_value(remaining, hash, id)?;
         Ok(Bytes::from(out))

@@ -74,7 +74,7 @@ use store_step::Registration;
 mod timeseries_store_w39_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod timeseries_store_w43_step;
-use timeseries_store_w43_step as history_step;
+use timeseries_store_w43_step::{self as history_step, FeedCharge, held_by_the_head};
 use timeseries_store_w39_step as packing_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -287,10 +287,6 @@ const SAMPLE_COLUMNS: [(&str, TimeSeriesValueType); 4] = [
     ("value", TimeSeriesValueType::Bytes), ("label", TimeSeriesValueType::Bytes),
     ("metadata", TimeSeriesValueType::Bytes), ("origin", TimeSeriesValueType::Int64),
 ];
-
-/// The charge of a fold, a checkpoint and a rewrite of a head. Every replica must answer them alike, so no local budget may
-/// refuse them. What they decode is bounded by the record that carried the samples and by [`SAMPLE_COLUMNS`].
-fn held_by_the_head(_bytes: usize) -> Result<()> { Ok(()) }
 
 /// Cold open reserves the growing index and the current block's working
 /// space together. Rewrites of already admitted decisions stay deterministic.
@@ -856,11 +852,18 @@ impl InstantSeriesManifest {
     }
 
     pub fn record_edits(&mut self, version: Version, edits: &[rtdb_series::instant::Edit]) {
-        if edits.is_empty() { return; }
-        let mut batch = Revisions::default();
-        for (i, edit) in edits.iter().enumerate() { batch.insert(i as u64, edit.clone()); }
-        let previous = self.events.insert(version, batch);
-        if previous { self.recount_feed(); } else { self.charge_edits(version, edits); }
+        let charge = history_step::feed_charge(edits.len(), || {
+            let mut batch = Revisions::default();
+            for (i, edit) in edits.iter().enumerate() {
+                batch.insert(history_step::edit_position(i), edit.clone());
+            }
+            self.events.insert(version, batch)
+        });
+        match charge {
+            FeedCharge::Skip => (),
+            FeedCharge::Recount => self.recount_feed(),
+            FeedCharge::Append => self.charge_edits(version, edits),
+        }
     }
 
     /// Ordering uses only commitments and the visibility index.

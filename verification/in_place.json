@@ -54424,6 +54424,10 @@
         }
       },
       "required": {
+        "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::held_by_the_head": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+        "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::edit_position": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+        "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::feed_charge": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+        "rtdb_fold_persisted::series_pages::series_w40_step::page_prefix": "rust/crates/fold-persisted/src/series_pages/series_w40_step.rs",
         "rtdb_fold_persisted::series_pages::series_w43_step::digest_source": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs",
         "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::evidence_row": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
         "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::displaced_since": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
@@ -56463,6 +56467,41 @@
           "find": "let stays = beyond(self.through, segments, span);\n        stays\n    }\n}\n\n/// Which segments lie above `cut`",
           "replace": "let stays = beyond(u64::MAX, segments, span);\n        stays\n    }\n}\n\n/// Which segments lie above `cut`",
           "defect": "Release table segments above the table flush cut."
+        },
+        "persisted-series-held-by-the-head": {
+          "function": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::held_by_the_head",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+          "find": "ensures out is Ok))]",
+          "replace": "ensures out is Ok <==> _bytes < usize::MAX))]",
+          "defect": "Refuses a maximum-size resident decode even though the head already holds the bytes."
+        },
+        "persisted-series-edit-position": {
+          "function": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::edit_position",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+          "find": "    index as u64",
+          "replace": "    (index as u64).saturating_add(1)",
+          "defect": "Numbers the first edit at one instead of zero."
+        },
+        "persisted-series-feed-charge": {
+          "function": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::feed_charge",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+          "find": "if insert() { FeedCharge::Recount } else { FeedCharge::Append }",
+          "replace": "if insert() { FeedCharge::Append } else { FeedCharge::Recount }",
+          "defect": "Charges a replacement twice and recounts a fresh batch."
+        },
+        "persisted-series-page-prefix": {
+          "function": "rtdb_fold_persisted::series_pages::series_w40_step::page_prefix",
+          "file": "rust/crates/fold-persisted/src/series_pages/series_w40_step.rs",
+          "find": "page.split_at(taken(page.len(), wanted, held)).0",
+          "replace": "page.split_at(taken(page.len(), wanted, held)).1",
+          "defect": "Copies the suffix after the prefix boundary."
+        },
+        "persisted-series-multipart-tail": {
+          "function": "rtdb_fold_persisted::series_pages::series_w43_step::digest_source",
+          "file": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs",
+          "find": "DigestSource::Multipart(&pages[0], pages.split_at(1).1)",
+          "replace": "DigestSource::Multipart(&pages[0], pages.split_at(0).1)",
+          "defect": "Includes the first page again in the remaining pages."
         },
         "persisted-series-digest-source": {
           "function": "rtdb_fold_persisted::series_pages::series_w43_step::digest_source",
