@@ -3,7 +3,7 @@
 //! The log is the real client over a Logkeeper cluster in this process. Databases are born at rest, and a writer takes a log
 //! over once the writer before it is silent. A test sets only the time that a round of the keepers proves.
 
-use std::{sync::{Arc, Mutex}, time::Duration};
+use std::{future::Future, pin::Pin, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}}, time::Duration};
 
 use futures::future::BoxFuture;
 use logkeeper::{
@@ -22,11 +22,37 @@ use rtdb_value::error::Result;
 use rtdb_writer_retention::standing::{End, memory::MemoryStandings};
 use uuid::Uuid;
 
-use super::{gated::Gate, region::Region};
-use crate::{DatabaseOpener, pipeline::WriterCore};
+use rtdb_domain::{names::CellName, write_fence::{CellWriteFence, WriteRefusal}};
+use tokio::sync::Notify;
+
+use crate::{DatabaseOpener, SeatGrant, WriterCore};
+
+/// A one-shot barrier before the child's next append to the log.
+#[derive(Default)]
+pub(crate) struct AppendBarrier {
+    pub(crate) armed: AtomicBool,
+    pub(crate) entered: Notify,
+    pub(crate) release: Notify,
+}
+
+impl CellWriteFence for AppendBarrier {
+    fn check(&self, _: &CellName) -> Pin<Box<dyn Future<Output = std::result::Result<(), WriteRefusal>> + Send + '_>> {
+        if !self.armed.swap(false, Ordering::SeqCst) {
+            return Box::pin(std::future::ready(Ok(())));
+        }
+        Box::pin(async move {
+            self.entered.notify_one();
+            self.release.notified().await;
+            Ok(())
+        })
+    }
+
+    fn region(&self) -> Option<rtdb_domain::region_answer::RegionAnswer> { None }
+    fn coverage(&self, _: Uuid) -> Option<rtdb_domain::write_fence::RegionCoverage> { None }
+}
 
 /// The node that only reads: it opens no log.
-const OBSERVER: u8 = 0;
+pub(super) const OBSERVER: u8 = 0;
 
 /// The node [`CellLogs::end`] parks an awake database through.
 const ENDING_NODE: u8 = 250;
@@ -99,13 +125,6 @@ impl CellKeepers {
     }
 }
 
-/// What a test has the seat of a writer ask.
-#[derive(Clone, Copy, Default)]
-struct Held<'a> {
-    gate: Option<&'a Arc<Gate>>,
-    region: Option<&'a Arc<Region>>,
-}
-
 /// Passive: one cell's databases, their logs on in-process keepers and their objects in one storage domain, as the cell's
 /// nodes act on them.
 #[derive(Clone)]
@@ -147,6 +166,12 @@ impl CellLogs {
 
     /// The log as a node sees it that writes no database.
     pub fn observer_log(&self) -> Arc<dyn RtdbLog> { Arc::clone(&self.observer) }
+
+    /// Reattach only this opener to the one-shot fence, leaving the other nodes alone.
+    pub(crate) fn before_append(&self, barrier: Option<Arc<AppendBarrier>>) -> Self {
+        let Some(barrier) = barrier else { return self.clone() };
+        self.with_storage(self.storage.reattached(|ports| ports.write_fence = Some(barrier)))
+    }
 
     /// The opener of a new process of node `node`.
     pub fn opener(&self, node: u8) -> DatabaseOpener { self.storage.over_log(self.keepers.log(node)) }
@@ -208,15 +233,19 @@ impl CellLogs {
     /// Ends the log of `db` as a drop does, through a writer of node `ENDING_NODE` while it is awake, and answers what its
     /// disposal takes.
     pub async fn end(&self, db: Uuid) -> Result<EndedDatabase> {
+        self.end_retained(db, None).await
+    }
+
+    pub async fn end_retained(&self, db: Uuid, retain_until: Option<rtdb_value::timestamp::Timestamp>) -> Result<EndedDatabase> {
         if let State::Writing(_) = self.state(db).await? {
-            self.writer(db, ENDING_NODE).await?.seat_lifecycle().park_cold().await?;
+            self.park_for_end(db, ENDING_NODE).await?;
         }
         let last_masking = self.image_of(db).await.last_masking;
         self.observer.admin().retire_log(DatabaseId::from_uuid(db)).await.map_err(rtdb_log::MutationError::anomaly)?;
         self.standings.end(db, End::Dropped);
         let state = self.state(db).await?;
         let State::Closed { through } = state else { panic!("a retired log is closed: {state:?}") };
-        Ok(EndedDatabase::checked(db, Some(&state), DisposalEnd::Dropped { end: through.0 }, last_masking, None)
+        Ok(EndedDatabase::checked(db, Some(&state), DisposalEnd::Dropped { end: through.0 }, last_masking, retain_until)
             .expect("a closed log shows its drop"))
     }
 
@@ -270,49 +299,12 @@ impl CellLogs {
         self.storage.newest_root(db).await.unwrap().expect("the database has a root")
     }
 
-    /// Builds in this process every compaction `writer`'s root of `db_id` offers, and has `writer` accept each one, as a
-    /// writer's job loop does with no workers to dispatch to.
-    pub async fn compact_all(&self, db_id: Uuid, writer: &mut WriterCore) -> Result<()> {
-        use rtdb_maintenance::jobs::{JobBuilder, JobReply};
-        let Some(root) = writer.flush_read().job_root() else { return Ok(()) };
-        let worker = &self.jobs;
-        let cancellation = tokio_util::sync::CancellationToken::new();
-        for request in self.jobs.compaction_requests(db_id, root).await? {
-            if let Some(built) = worker.build(&request, &cancellation).await? {
-                writer.flush_writer().accept_job(&request, JobReply::Built(built)).await?;
-            }
-        }
-        Ok(())
-    }
-
-    /// Node `node`'s writer of `db`: it wakes a database at rest, or takes it over from a writer that fell silent. The same
-    /// node again is a restart of it.
-    pub async fn writer(&self, db: Uuid, node: u8) -> Result<WriterCore> { self.open(self.opener(node), db, None, Held::default()).await }
-
-    pub async fn writer_with_grant(&self, db: Uuid, node: u8, grant: crate::SeatGrant) -> Result<WriterCore> {
-        self.open(self.opener(node), db, Some(grant), Held::default()).await
-    }
-
-    /// [`Self::writer`], whose appends answer when `gate` says so.
-    pub(crate) async fn gated_writer(&self, db: Uuid, node: u8, gate: &Arc<Gate>) -> Result<WriterCore> {
-        self.open(self.opener(node), db, None, Held { gate: Some(gate), region: None }).await
-    }
-
-    /// [`Self::writer`] in a cell whose region answers as `region` does.
-    pub(crate) async fn regional_writer(&self, db: Uuid, node: u8, region: &Arc<Region>, gate: Option<&Arc<Gate>>) -> Result<WriterCore> {
-        self.open(self.opener(node), db, None, Held { gate, region: Some(region) }).await
-    }
-
-    /// [`Self::writer`], opened by `opener`.
-    pub async fn writer_of(&self, opener: DatabaseOpener, db: Uuid) -> Result<WriterCore> { self.open(opener, db, None, Held::default()).await }
-
-    async fn open(
-        &self, opener: DatabaseOpener, db: Uuid, grant: Option<crate::SeatGrant>, held: Held<'_>,
+    pub(super) async fn open_core(
+        &self, opener: DatabaseOpener, db: Uuid, grant: Option<SeatGrant>, configure: impl FnOnce(&mut WriterCore),
     ) -> Result<WriterCore> {
         let won = opener.log().open_writer(DatabaseId::from_uuid(db)).await.map_err(rtdb_log::MutationError::anomaly)?;
         let mut database = opener.writer_core(db).await?;
-        if let Some(gate) = held.gate { database.db_log.gate_appends(Arc::clone(gate)); }
-        if let Some(region) = held.region { database.db_log.set_fence(region.fence()); }
+        configure(&mut database);
         match grant {
             Some(grant) => database.seat_lifecycle().open_writer_with_grant(won, grant).await?,
             None => database.seat_lifecycle().open_writer(won).await?,
@@ -334,11 +326,6 @@ impl CellLogs {
             Err(StorageRefusal::Gone | StorageRefusal::NotFound) => Ok(None),
             Err(error) => Err(error.anomaly()),
         }
-    }
-
-    /// A reader of `db` that never appends: its root, and every committed record above it.
-    pub async fn reader(&self, db: Uuid) -> Result<WriterCore> {
-        self.opener(OBSERVER).opened_reader(db, crate::pipeline::seat::ReadHead::Latest).await
     }
 }
 

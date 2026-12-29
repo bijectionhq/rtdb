@@ -18,7 +18,36 @@ use rtdb_log::{DurableRoot, RtdbLog};
 use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerParts, PoolPorts, WriterHandle};
 use rtdb_writer_retention::{parked_floor::ParkedFloor, standing::{Standings, memory::MemoryStandings}};
 
-use super::cell_logs::{CellKeepers, CellLogs};
+use super::cell_logs::{CellKeepers, CellLogs, OBSERVER};
+
+impl CellLogs {
+    pub async fn writer(&self, db: Uuid, node: u8) -> Result<WriterHandle> {
+        self.open_core(self.opener(node), db, None, |_| {}).await.map(WriterHandle::new)
+    }
+
+    pub async fn writer_with_grant(&self, db: Uuid, node: u8, grant: rtdb_writer::SeatGrant) -> Result<WriterHandle> {
+        self.open_core(self.opener(node), db, Some(grant), |_| {}).await.map(WriterHandle::new)
+    }
+
+    pub(super) async fn park_for_end(&self, db: Uuid, node: u8) -> Result<()> {
+        self.writer(db, node).await?.park_cold().await?;
+        Ok(())
+    }
+
+    pub fn partitioned_log(&self) -> Arc<dyn RtdbLog> {
+        use logkeeper_testkit::{Node, TestCluster};
+        let cluster = TestCluster::builder().build();
+        let observer = Node(0);
+        for replica in cluster.replicas() {
+            cluster.partition(observer, replica);
+        }
+        Arc::new(rtdb_log::Adapter::bind(cluster.log(observer)))
+    }
+
+    pub async fn reader(&self, db: Uuid) -> Result<WriterHandle> {
+        self.opener(OBSERVER).latest_reader(db).await
+    }
+}
 
 struct TestDueReporter;
 

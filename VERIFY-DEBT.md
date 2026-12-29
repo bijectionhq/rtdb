@@ -13912,3 +13912,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Exercise maintenance typed projections including time exhaustion and compare them with writer output.
   Verify the moved Verus areas, in-place proofs and mutation controls, and the linked time and record laws.
   Check the writer's handling of an unresolved local erasure member against the erasure vocabulary.
+
+- [ ] Pass 29B, shared writer and clock fixtures (unverified)
+  - [ ] Check the writer unit and erasure integration targets with test-support, including append blocking, parking, loss and retention cases.
+  - [ ] Run manual clock, hosted cell and differential fixtures with test-support and deterministic features.

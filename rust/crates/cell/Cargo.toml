@@ -12,6 +12,7 @@ verify = true
 
 [features]
 test-support = [
+    "rtdb-effects/test-support",
     "dep:logkeeper",
     "dep:logkeeper-contract",
     "dep:logkeeper-testkit",

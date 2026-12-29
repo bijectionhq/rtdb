@@ -4445,7 +4445,7 @@ async fn a_childs_history_built_before_an_erase(barrier: Option<Arc<super::cell_
     parent.transact(put(2, 2, "kept")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
     cell.child(DATABASE, at, root).await;
-    let child = cell.logs.with_append_barrier(barrier).writer(CHILD, 1).await.unwrap();
+    let child = cell.logs.before_append(barrier).writer(CHILD, 1).await.unwrap();
     cell.at(2_000);
     child.transact(put(3, 1, "the child's own, before the erase")).await.unwrap();
     child.retained_root(None).await.unwrap();

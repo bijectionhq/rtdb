@@ -301,14 +301,6 @@ fn json_error(error: serde_json::Error) -> Anomaly {
     Anomaly::from_code(JSON, error.to_string())
 }
 
-struct ClosureWall(Arc<dyn Fn() -> Timestamp + Send + Sync>);
-
-impl bijection_effects::WallClock for ClosureWall {
-    fn now(&self) -> bijection_effects::WallTime {
-        bijection_effects::WallTime::from_micros((self.0)().0)
-    }
-}
-
 struct NoneFollowed;
 
 impl rtdb_fold_persisted::catalog::roots::FollowedSuccessors for NoneFollowed {
@@ -366,7 +358,7 @@ impl DifferentialCell {
         let settings = rtdb_writer::DatabaseSettings {
             staging_stock_bytes: 64 << 20,
             monotonic: rtdb_effects::system::monotonic(),
-            wall: Arc::new(ClosureWall(clock)),
+            wall: rtdb_effects::manual::ClosureWall::over(clock),
             limits: rtdb_catalog::Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 },
             fold_meta_limits: rtdb_fold_persisted::meta::HeadLimits::default(),
             flush_max_age: std::time::Duration::from_secs(60),
