@@ -26586,7 +26586,7 @@ rust/crates/reclaim-ledger/src/seal_archive.rs	birth	shell	opens the birth batch
 rust/crates/reclaim-ledger/src/seal_archive.rs	bytes_below	shell	accumulates bytes over the prefix selected by seek
 rust/crates/reclaim-ledger/src/seal_archive.rs	certified_ranges	shell	copies the ranges of the manifest; open callees: manifest (this file)
 rust/crates/reclaim-ledger/src/seal_archive.rs	contains	shell	compares the indexed segment identity with same_pack
-rust/crates/reclaim-ledger/src/seal_archive.rs	cut	shell	opens the selected physical frame when a pack covers the cut
+rust/crates/reclaim-ledger/src/seal_archive.rs	cut	shell	Opens the packet at the requested LSN in the pack selected by cut_pack_step.
 rust/crates/reclaim-ledger/src/seal_archive.rs	cut_in	shell	extracts the requested frame from a verified page
 rust/crates/reclaim-ledger/src/seal_archive.rs	decode	shell	validates framing and index soundness before accepting a manifest
 rust/crates/reclaim-ledger/src/seal_archive.rs	default	shell	constructs the empty archive manifest
@@ -26612,7 +26612,7 @@ rust/crates/reclaim-ledger/src/seal_archive.rs	manifest	shell	reads the tagged i
 rust/crates/reclaim-ledger/src/seal_archive.rs	manifest_key	shell	builds the manifest object key
 rust/crates/reclaim-ledger/src/seal_archive.rs	packets_after	shell	Uses needs_page, pack_budget and page_complete to read contiguous packets within the remaining allowance.
 rust/crates/reclaim-ledger/src/seal_archive.rs	packs_through	shell	takes the prefix admitted by include_pack
-rust/crates/reclaim-ledger/src/seal_archive.rs	page	shell	maps a missing pack to an absent page
+rust/crates/reclaim-ledger/src/seal_archive.rs	page	shell	Passes the read result and the missing-object code comparison to archive_page_step.
 rust/crates/reclaim-ledger/src/seal_archive.rs	page_packets	shell	Decodes each page_slice, checks continuity with page_packet and verifies the packet against the log.
 rust/crates/reclaim-ledger/src/seal_archive.rs	parse	shell	parses the key and checks canonical spelling and bounds
 rust/crates/reclaim-ledger/src/seal_archive.rs	publish	shell	passes the entry to index; open callees: index (this file)

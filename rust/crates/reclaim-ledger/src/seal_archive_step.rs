@@ -6,6 +6,19 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Only a missing pack denotes a gap. Preserve every other read failure unchanged.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match read {
+    Ok(page) => out == Ok(Some(page)),
+    Err((missing, error)) => out == if missing { Ok(None) } else { Err(error) },
+}))]
+pub(super) fn archive_page_step<P, E>(read: Result<P, (bool, E)>) -> Result<Option<P>, E> {
+    match read {
+        Ok(page) => Ok(Some(page)),
+        Err((true, _)) => Ok(None),
+        Err((false, error)) => Err(error),
+    }
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 pub open spec fn starts_by(first: u64, through: u64) -> bool {

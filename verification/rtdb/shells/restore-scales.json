@@ -200,7 +200,7 @@
         "rust/crates/reclaim-ledger/src/seal_archive.rs"
       ],
       "require": {
-        "archived Exact evidence requires an LSN for physical reads": "pub async fn cut\\(&self, at: Lsn\\) -> Result<Option<SealedFrame>>"
+        "archived Exact evidence requires an LSN for physical reads": "pub async fn cut\\(&self, at: Lsn\\) -> Result<Option<CommittedPacket>>"
       }
     },
     {

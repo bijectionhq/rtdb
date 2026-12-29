@@ -121045,6 +121045,7 @@
         "rtdb_reclaim_ledger::seal_archive::seal_archive_step::page_end": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
         "rtdb_reclaim_ledger::seal_archive::seal_archive_step::page_slice": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
         "rtdb_reclaim_ledger::seal_archive::seal_archive_step::page_complete": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+        "rtdb_reclaim_ledger::seal_archive::seal_archive_step::archive_page_step": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
         "rtdb_reclaim_ledger::seal_archive::seal_archive_step::home_candidate": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
         "rtdb_reclaim_ledger::seal_archive::seal_archive_step::midpoint": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
         "rtdb_reclaim_ledger::seal_archive::seal_archive_step::search_right": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
@@ -121247,6 +121248,7 @@
         "rtdb_reclaim_ledger::seal_archive::index_step::place": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
         "rtdb_reclaim_ledger::seal_archive::index_step::same": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
         "rtdb_reclaim_ledger::seal_archive::index_step::seek": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
+        "rtdb_reclaim_ledger::seal_archive::index_step::cut_pack_step": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
         "rtdb_reclaim_ledger::seal_archive::index_step::sound": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
         "rtdb_reclaim_ledger::seal_archive::kept::KeptRecords::covers": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
         "rtdb_reclaim_ledger::seal_archive::kept::KeptRecords::of": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
@@ -121366,6 +121368,20 @@
           "find": "end - base > length as u64",
           "replace": "end - base >= length as u64",
           "defect": "Rejects the packet that ends exactly at the page boundary."
+        },
+        "archive_page_swallows_failure": {
+          "function": "rtdb_reclaim_ledger::seal_archive::seal_archive_step::archive_page_step",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "Err((false, error)) => Err(error),",
+          "replace": "Err((false, _)) => Ok(None),",
+          "defect": "A read failure other than a missing pack is treated as an archive gap."
+        },
+        "archive_page_loses_missing": {
+          "function": "rtdb_reclaim_ledger::seal_archive::seal_archive_step::archive_page_step",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "Err((true, _)) => Ok(None),",
+          "replace": "Err((true, error)) => Err(error),",
+          "defect": "A missing pack fails the entire read instead of ending the contiguous prefix."
         },
         "ledger_page_complete": {
           "function": "rtdb_reclaim_ledger::seal_archive::seal_archive_step::page_complete",
@@ -122992,6 +123008,20 @@
           "find": "&& a.birth == b.birth && a.bytes == b.bytes",
           "replace": "&& a.bytes == b.bytes",
           "defect": "Takes two packs for one when only one of them holds the birth."
+        },
+        "archive_cut_skips_first": {
+          "function": "rtdb_reclaim_ledger::seal_archive::index_step::cut_pack_step",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
+          "find": "if pack.range.first.0 > position.0 { return None; }",
+          "replace": "if pack.range.first.0 >= position.0 { return None; }",
+          "defect": "A read at the first position of a pack loses the packet."
+        },
+        "archive_cut_bridges_gap": {
+          "function": "rtdb_reclaim_ledger::seal_archive::index_step::cut_pack_step",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
+          "find": "if pack.range.first.0 > position.0 { return None; }",
+          "replace": "if pack.range.first.0 > position.0 { return Some(pack); }",
+          "defect": "A gap is attributed to the next archived pack."
         },
         "a_retired_position_lies_past_every_pack": {
           "function": "rtdb_reclaim_ledger::seal_archive::index_step::seek",

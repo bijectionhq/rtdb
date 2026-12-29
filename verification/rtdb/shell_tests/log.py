@@ -603,7 +603,7 @@ class LogShellTests(ShellCase):
             ("Home visits every position of the bounded packet in reverse",
              ".rev().map(Lsn)", ".rev().skip(1).map(Lsn)"),
             ("only a missing archive object counts as an absent page",
-             "result => result.map(Some)", "result => Ok(result.ok())"),
+             "step::archive_page_step(read.map_err(|error| (error.code.is(&rtdb_blob::error::MISSING_OBJECT), error)))", "Ok(read.ok())"),
             ("nothing is told as absent after the keepers refused",
              "packet.verify(self.log).map(drop).map_err(StorageRefusal::anomaly)", "Ok(())"),
             ("every requested archive slot returns its checked packet or fails the page",

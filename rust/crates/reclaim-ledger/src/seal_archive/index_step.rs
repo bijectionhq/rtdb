@@ -113,6 +113,31 @@ pub(super) fn seek(packs: &[Entry], retired: Lsn, position: Lsn) -> usize {
     low
 }
 
+/// An exact read must reject a gap even when the search found a later pack.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires ordered(packs@, retired.0),
+    ensures
+        out matches Some(pack) ==> packs@.contains(pack) && pack.range.first.0 <= position.0 <= pack.range.last.0,
+        forall|i: int| 0 <= i < packs@.len() && (#[trigger] packs@[i]).range.first.0 <= position.0 <= packs@[i].range.last.0
+            ==> out == Some(packs@[i]),
+))]
+pub(super) fn cut_pack_step(packs: &[Entry], retired: Lsn, position: Lsn) -> Option<Entry> {
+    let at = seek(packs, retired, position);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|i: int| 0 <= i < packs@.len() && (#[trigger] packs@[i]).range.first.0 <= position.0 <= packs@[i].range.last.0
+            implies i == at by {
+            if i > at { assert(packs@[at as int].range.last.0 < packs@[i].range.first.0); }
+        }
+    }
+    if at == packs.len() { return None; }
+    let pack = packs[at];
+    if pack.range.first.0 > position.0 { return None; }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(packs@[at as int] == pack); }
+    Some(pack)
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> a == b))]
 fn same(a: Entry, b: Entry) -> bool {
     a.range.first.0 == b.range.first.0 && a.range.last.0 == b.range.last.0

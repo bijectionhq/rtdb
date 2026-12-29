@@ -358,7 +358,7 @@ impl<'a> Archive<'a> {
     /// The archived packet that holds the record at `at`.
     pub async fn cut(&self, at: Lsn) -> Result<Option<CommittedPacket>> {
         let (manifest, _) = self.manifest().await?;
-        let Some(pack) = manifest.packs.get(manifest.seek(at)).filter(|pack| pack.range.first <= at) else {
+        let Some(pack) = index_step::cut_pack_step(&manifest.packs, manifest.retired_through, at) else {
             return Ok(None);
         };
         self.cut_in(pack.range, &self.key(pack.range)?, at).await
@@ -431,10 +431,8 @@ impl<'a> Archive<'a> {
     }
 
     async fn page(&self, range: PackRange, key: &ObjectKey, at: Lsn, through: Lsn, max: usize) -> Result<Option<Vec<CommittedPacket>>> {
-        match self.read_page(range, key, at, through, max).await {
-            Err(error) if error.code.is(&rtdb_blob::error::MISSING_OBJECT) => Ok(None),
-            result => result.map(Some),
-        }
+        let read = self.read_page(range, key, at, through, max).await;
+        step::archive_page_step(read.map_err(|error| (error.code.is(&rtdb_blob::error::MISSING_OBJECT), error)))
     }
 
     /// At most `max` packets of one pack, from the one that holds `at` up to the one that holds `through`. The log proves each.
@@ -499,6 +497,31 @@ mod tests {
             &medium, bijection_effects::Key32::new([7; 32]), rtdb_local_log::own_installation(&[1; 16]).unwrap(),
             rtdb_effects::system::effects(), rtdb_local_log::Opening::Create,
         ).unwrap().backend()
+    }
+
+    #[test]
+    fn exact_reads_keep_both_pack_edges_and_skip_gaps() {
+        let pack = |first, last| Entry {
+            range: PackRange { first: Lsn(first), last: Lsn(last) }, birth: false, bytes: 42,
+        };
+        let packs = [pack(3, 5), pack(7, 7)];
+        let cut = |at| index_step::cut_pack_step(&packs, Lsn(2), Lsn(at));
+        assert_eq!(cut(2), None);
+        assert_eq!(cut(3), Some(packs[0]));
+        assert_eq!(cut(5), Some(packs[0]));
+        assert_eq!(cut(6), None);
+        assert_eq!(cut(7), Some(packs[1]));
+        assert_eq!(cut(8), None);
+        assert_eq!(index_step::cut_pack_step(&[], Lsn(0), Lsn(1)), None);
+    }
+
+    #[test]
+    fn an_empty_page_and_a_read_failure_are_distinct_from_a_missing_pack() {
+        let page = step::archive_page_step::<Vec<u64>, u8>;
+        assert_eq!(page(Ok(vec![])), Ok(Some(vec![])));
+        assert_eq!(page(Ok(vec![7])), Ok(Some(vec![7])));
+        assert_eq!(page(Err((true, 1))), Ok(None));
+        assert_eq!(page(Err((false, 2))), Err(2));
     }
 
     #[test]

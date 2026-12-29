@@ -15,6 +15,7 @@
   "required_functions": {
     "proof::index_step::sound": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
     "proof::index_step::seek": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
+    "proof::index_step::cut_pack_step": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
     "proof::index_step::same": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
     "proof::index_step::place": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
     "proof::index_step::let_go": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
@@ -26,6 +27,40 @@
     "proof::laws::writer_prefix_skips_no_gap": "verification/verus/seal_index/laws.rs"
   },
   "controls": {
+    "archive_cut_skips_first": {
+      "defect": "A read at the first position of a pack loses the packet.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
+          "find": "if pack.range.first.0 > position.0 { return None; }",
+          "replace": "if pack.range.first.0 >= position.0 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
+          "function": "cut_pack_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "archive_cut_bridges_gap": {
+      "defect": "A gap is attributed to the next archived pack.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
+          "find": "if pack.range.first.0 > position.0 { return None; }",
+          "replace": "if pack.range.first.0 > position.0 { return Some(pack); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
+          "function": "cut_pack_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_index_with_a_pack_twice_is_read": {
       "defect": "An index in which two packs hold one position is taken.",
       "mutate": [

@@ -106,6 +106,7 @@
     "proof::seal_archive_step::page_end": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
     "proof::seal_archive_step::page_slice": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
     "proof::seal_archive_step::page_complete": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::archive_page_step": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
     "proof::seal_archive_step::home_candidate": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
     "proof::seal_archive_step::midpoint": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
     "proof::seal_archive_step::search_right": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
@@ -113,6 +114,40 @@
     "proof::seal_archive_step::packet_owner": "rust/crates/reclaim-ledger/src/seal_archive_step.rs"
   },
   "controls": {
+    "archive_page_swallows_failure": {
+      "defect": "A read failure other than a missing pack is treated as an archive gap.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "Err((false, error)) => Err(error),",
+          "replace": "Err((false, _)) => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "archive_page_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "archive_page_loses_missing": {
+      "defect": "A missing pack fails the entire read instead of ending the contiguous prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "Err((true, _)) => Ok(None),",
+          "replace": "Err((true, error)) => Err(error),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "archive_page_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w13_c01_execute_slice_count": {
       "defect": "Serializes a confinable parallel query.",
       "mutate": [
