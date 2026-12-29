@@ -1713,9 +1713,9 @@ rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs	rust/crate
 rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs	rust/crates/dr-recovery	kernel+test	13	4	7	0	0	0	0	0	1	1	11	0	w20_c19_steps;w21_c11_steps
 rust/crates/dr-recovery/src/family_head/recovery/witness/exposure_slot.rs	rust/crates/dr-recovery	kernel	3	2	0	0	0	0	0	0	0	1	2	0	exposure_slot
 rust/crates/dr-recovery/src/family_head/recovery/witness/memory.rs	rust/crates/dr-recovery	out-of-scope	8	0	0	0	0	0	0	0	8	0	0	0	-
-rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs	rust/crates/dr-recovery	kernel	32	13	10	0	0	0	0	0	0	9	23	0	witness_record
+rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs	rust/crates/dr-recovery	kernel	33	14	10	0	0	0	0	0	0	9	24	0	witness_record
 rust/crates/dr-recovery/src/family_head/recovery/witness/tenure.rs	rust/crates/dr-recovery	kernel	13	0	0	2	0	0	0	11	0	0	0	0	-
-rust/crates/dr-recovery/src/family_head/recovery/witness/tests.rs	rust/crates/dr-recovery	test	51	0	0	0	0	0	0	0	51	0	0	0	-
+rust/crates/dr-recovery/src/family_head/recovery/witness/tests.rs	rust/crates/dr-recovery	test	52	0	0	0	0	0	0	0	52	0	0	0	-
 rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs	rust/crates/dr-recovery	kernel	21	16	1	0	0	0	0	0	0	4	17	0	auth_db_engine_steps
 rust/crates/dr-recovery/src/family_head/retired_floor.rs	rust/crates/dr-recovery	kernel	10	0	7	0	0	0	0	0	0	3	7	0	-
 rust/crates/dr-recovery/src/family_head/tests.rs	rust/crates/dr-recovery	test	38	0	0	0	0	0	0	0	38	0	0	0	-
@@ -4639,7 +4639,7 @@ rust/crates/reclaim-ledger/src/root_history/publication.rs	rust/crates/reclaim-l
 rust/crates/reclaim-ledger/src/root_history/search.rs	rust/crates/reclaim-ledger	kernel	1	1	0	0	0	0	0	0	0	0	1	0	segment_collection
 rust/crates/reclaim-ledger/src/seal_archive.rs	rust/crates/reclaim-ledger	kernel+test	56	0	0	3	0	0	0	42	11	0	0	0	-
 rust/crates/reclaim-ledger/src/seal_archive/index_step.rs	rust/crates/reclaim-ledger	kernel	7	6	0	0	0	0	0	0	0	1	6	0	seal_index
-rust/crates/reclaim-ledger/src/seal_archive/kept.rs	rust/crates/reclaim-ledger	kernel+test	11	5	0	0	0	0	0	0	6	0	5	0	seal_index;segment_collection
+rust/crates/reclaim-ledger/src/seal_archive/kept.rs	rust/crates/reclaim-ledger	kernel+test	11	5	0	0	0	0	0	0	6	0	5	0	prefix_run;seal_index;segment_collection
 rust/crates/reclaim-ledger/src/seal_archive/pack.rs	rust/crates/reclaim-ledger	kernel+test	8	0	0	0	0	0	0	5	3	0	0	0	-
 rust/crates/reclaim-ledger/src/seal_archive_step.rs	rust/crates/reclaim-ledger	kernel	30	26	4	0	0	0	0	0	0	0	30	0	link_step;pack_walk;w13_c01_steps;w22_c18_steps
 rust/crates/reclaim-ledger/tests/adapter_evidence.rs	rust/crates/reclaim-ledger	test	1	0	0	0	0	0	0	0	1	0	0	0	-
@@ -5272,9 +5272,9 @@ rust/crates/storage-encoding/src/key_id/key_id_step.rs	rust/crates/storage-encod
 rust/crates/storage-encoding/src/key_range.rs	rust/crates/storage-encoding	kernel+test	17	2	9	2	0	0	0	0	4	0	11	0	capability_narrowing;error_codes;w43_a17_steps
 rust/crates/storage-encoding/src/key_range_refusal.rs	rust/crates/storage-encoding	kernel	2	0	2	0	0	0	0	0	0	0	2	0	-
 rust/crates/storage-encoding/src/key_span.rs	rust/crates/storage-encoding	kernel	5	2	3	0	0	0	0	0	0	0	5	0	change_reach;primary_walk;walk_ranges;window_rows
-rust/crates/storage-encoding/src/keyed.rs	rust/crates/storage-encoding	kernel+test	41	9	4	0	0	12	0	0	16	0	11	12	census_rows;keyed_index;missed_erases;named_versions;one_table;read_pieces;receipt_published;retirement_names
+rust/crates/storage-encoding/src/keyed.rs	rust/crates/storage-encoding	kernel+test	38	9	4	0	0	12	0	0	13	0	11	12	census_rows;keyed_index;missed_erases;named_versions;one_table;read_pieces;receipt_published;retirement_names
 rust/crates/storage-encoding/src/keyed/conversion.rs	rust/crates/storage-encoding	kernel	6	6	0	0	0	0	0	0	0	0	0	0	keyed_index
-rust/crates/storage-encoding/src/keyed/oracle.rs	rust/crates/storage-encoding	kernel	49	46	2	0	0	0	0	0	0	1	48	0	census_rows;keyed_index;missed_erases;named_versions;one_table;read_pieces;receipt_published;retirement_names
+rust/crates/storage-encoding/src/keyed/oracle.rs	rust/crates/storage-encoding	kernel	61	58	2	0	0	0	0	0	0	1	60	0	census_rows;keyed_index;missed_erases;named_versions;one_table;read_pieces;receipt_published;retirement_names
 rust/crates/storage-encoding/src/keyed_index.rs	rust/crates/storage-encoding	kernel+test	8	2	2	0	0	0	0	0	4	0	4	0	keyed_index
 rust/crates/storage-encoding/src/keyed_step.rs	rust/crates/storage-encoding	kernel	9	5	3	0	0	0	0	0	0	1	8	0	keyed_index;w16_c04_steps;w19_c03_steps
 rust/crates/storage-encoding/src/lawful_keys.rs	rust/crates/storage-encoding	kernel	3	3	0	0	0	0	0	0	0	0	3	0	lawful_keys;w21_c07_steps
@@ -6151,7 +6151,7 @@ rust/crates/writer/src/pipeline/bound_seed.rs	rust/crates/writer	kernel	13	0	0	0
 rust/crates/writer/src/pipeline/bound_seed_step.rs	rust/crates/writer	kernel	5	5	0	0	0	0	0	0	0	0	5	0	w21_c17_steps
 rust/crates/writer/src/pipeline/bound_seed_w33_step.rs	rust/crates/writer	kernel	2	2	0	0	0	0	0	0	0	0	2	0	w33_c02_steps
 rust/crates/writer/src/pipeline/cut_evidence.rs	rust/crates/writer	kernel	39	0	0	6	0	0	1	30	0	2	0	0	-
-rust/crates/writer/src/pipeline/cut_evidence/archive_prefix.rs	rust/crates/writer	kernel	1	1	0	0	0	0	0	0	0	0	1	0	seal_index
+rust/crates/writer/src/pipeline/cut_evidence/archive_prefix.rs	rust/crates/writer	kernel	1	1	0	0	0	0	0	0	0	0	1	0	prefix_run;seal_index
 rust/crates/writer/src/pipeline/cut_evidence/birth_place.rs	rust/crates/writer	kernel	3	2	0	0	0	0	0	0	0	1	2	0	w29_c07_steps;w30_c10_steps
 rust/crates/writer/src/pipeline/cut_evidence/births_run.rs	rust/crates/writer	kernel	4	2	0	0	0	0	0	0	0	2	1	0	births_run
 rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs	rust/crates/writer	kernel	5	5	0	0	0	0	0	0	0	0	5	0	w30_c10_steps;w9_we_steps
@@ -6161,7 +6161,7 @@ rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs	rust/crates/wr
 rust/crates/writer/src/pipeline/cut_evidence/home_step.rs	rust/crates/writer	kernel	5	4	0	0	0	0	0	0	0	1	4	0	home_step
 rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs	rust/crates/writer	kernel	2	1	0	0	0	0	0	0	0	1	1	0	birth_run;own_birth;w30_c10_steps
 rust/crates/writer/src/pipeline/cut_evidence/packs.rs	rust/crates/writer	kernel	3	0	3	0	0	0	0	0	0	0	3	0	-
-rust/crates/writer/src/pipeline/erasure.rs	rust/crates/writer	kernel	109	0	0	4	0	1	0	104	0	0	0	0	-
+rust/crates/writer/src/pipeline/erasure.rs	rust/crates/writer	kernel	107	0	0	3	0	0	0	104	0	0	0	0	-
 rust/crates/writer/src/pipeline/erasure/cover_step.rs	rust/crates/writer	kernel	6	4	0	0	0	0	0	0	0	2	4	0	cover_step
 rust/crates/writer/src/pipeline/erasure/erasure_step.rs	rust/crates/writer	kernel+test	23	19	0	0	0	0	0	0	2	2	19	0	coord_engine_steps
 rust/crates/writer/src/pipeline/erasure/finish_run.rs	rust/crates/writer	kernel	6	2	0	0	0	0	0	0	0	4	1	0	erase_due
@@ -6212,7 +6212,7 @@ rust/crates/writer/src/pipeline/fresh/fresh_w29_step.rs	rust/crates/writer	kerne
 rust/crates/writer/src/pipeline/kept_evidence.rs	rust/crates/writer	kernel+test	11	0	0	7	0	0	1	2	1	0	0	0	-
 rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs	rust/crates/writer	kernel+test	7	5	1	0	0	0	0	0	1	0	6	0	kept_stock
 rust/crates/writer/src/pipeline/kept_packets.rs	rust/crates/writer	kernel+test	26	0	0	2	0	0	1	16	7	0	0	0	-
-rust/crates/writer/src/pipeline/kept_packets_step.rs	rust/crates/writer	kernel+test	16	15	0	0	0	0	0	0	1	0	15	0	retained_watch_ack;w24_c12_steps
+rust/crates/writer/src/pipeline/kept_packets_step.rs	rust/crates/writer	kernel+test	16	15	0	0	0	0	0	0	1	0	15	0	keep_run;retained_watch_ack;w24_c12_steps
 rust/crates/writer/src/pipeline/lineage_masks.rs	rust/crates/writer	kernel+test	17	0	0	1	0	0	0	12	4	0	0	0	-
 rust/crates/writer/src/pipeline/lineage_masks_step.rs	rust/crates/writer	kernel	12	6	6	0	0	0	0	0	0	0	12	0	w20_c07_steps
 rust/crates/writer/src/pipeline/log_budget.rs	rust/crates/writer	kernel	7	4	1	0	0	0	0	0	0	2	5	0	log_headroom
@@ -6231,8 +6231,8 @@ rust/crates/writer/src/pipeline/replay.rs	rust/crates/writer	kernel+test	29	0	0	
 rust/crates/writer/src/pipeline/replay/evidence_step.rs	rust/crates/writer	kernel	4	3	0	0	0	0	0	0	0	1	3	0	segment_boundary;w16_c01_steps
 rust/crates/writer/src/pipeline/replay/kept.rs	rust/crates/writer	kernel+test	4	1	0	0	0	0	0	0	1	2	1	0	replay_kept
 rust/crates/writer/src/pipeline/replay/replay_w34_step.rs	rust/crates/writer	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w34_c04_steps
-rust/crates/writer/src/pipeline/restore.rs	rust/crates/writer	kernel	65	0	0	0	0	1	0	62	0	2	0	0	-
-rust/crates/writer/src/pipeline/restore_evidence_step.rs	rust/crates/writer	kernel	9	0	0	0	0	9	0	0	0	0	0	0	-
+rust/crates/writer/src/pipeline/restore.rs	rust/crates/writer	kernel	65	0	0	0	0	0	0	63	0	2	0	0	-
+rust/crates/writer/src/pipeline/restore_evidence_step.rs	rust/crates/writer	kernel	9	9	0	0	0	0	0	0	0	0	9	0	writer_pipeline_steps
 rust/crates/writer/src/pipeline/seat.rs	rust/crates/writer	kernel+test	77	0	0	11	0	4	0	47	12	3	0	0	-
 rust/crates/writer/src/pipeline/seat/mode.rs	rust/crates/writer	kernel	3	2	0	0	0	0	0	0	0	1	2	0	receipt_evidence;seat_serving
 rust/crates/writer/src/pipeline/seat/occupancy.rs	rust/crates/writer	kernel	8	7	0	0	0	0	0	0	0	1	7	0	retained_watch_ack;seat_serving;seat_tenure;seat_view
@@ -6337,9 +6337,9 @@ rust/crates/writer/src/pipeline/writer/stages/queue.rs	rust/crates/writer	kernel
 rust/crates/writer/src/pipeline/writer/stages/reply.rs	rust/crates/writer	kernel	2	2	0	0	0	0	0	0	0	0	2	0	retained_watch_ack
 rust/crates/writer/src/pipeline/writer/stages/sparse.rs	rust/crates/writer	kernel	3	3	0	0	0	0	0	0	0	0	3	0	retained_watch_ack
 rust/crates/writer/src/pipeline/writer/stages_step.rs	rust/crates/writer	kernel	8	7	0	0	0	0	0	0	0	1	7	0	w25_c19_steps
-rust/crates/writer/src/pipeline/writer/submission.rs	rust/crates/writer	kernel+test	126	0	0	2	0	1	2	71	48	2	0	0	-
+rust/crates/writer/src/pipeline/writer/submission.rs	rust/crates/writer	kernel+test	126	0	0	3	0	0	2	71	48	2	0	0	-
 rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs	rust/crates/writer	kernel	21	19	1	0	0	0	0	0	0	1	20	0	burst_step
-rust/crates/writer/src/pipeline/writer/submission/burst_step.rs	rust/crates/writer	kernel	8	1	5	0	0	0	0	0	0	2	6	0	burst_step
+rust/crates/writer/src/pipeline/writer/submission/burst_step.rs	rust/crates/writer	kernel	9	1	6	0	0	0	0	0	0	2	7	0	burst_step
 rust/crates/writer/src/pipeline/writer/submission/burst_step/tests.rs	rust/crates/writer	test	6	0	0	0	0	0	0	0	6	0	0	0	-
 rust/crates/writer/src/pipeline/writer/submission/group_budget.rs	rust/crates/writer	kernel	7	7	0	0	0	0	0	0	0	0	7	0	group_budget
 rust/crates/writer/src/pipeline/writer/submission/intake_step.rs	rust/crates/writer	kernel	11	0	11	0	0	0	0	0	0	0	11	0	-
