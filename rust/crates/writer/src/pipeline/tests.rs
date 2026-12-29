@@ -6345,7 +6345,7 @@ async fn a_renewed_feed_hold_survives_floor_advancement_past_its_original_expiry
     assert_eq!(writer.head().cut().basis, first.basis);
 
     let expired = writer.forks().pin_feed("feed", after, first_until, rtdb_history::history_pin::PinClass::Read, rtdb_history::history_pin::PinTerms::default()).await.unwrap_err();
-    assert_eq!(expired.code.name, rtdb_value::error::PIN_EXPIRY);
+    assert_eq!(expired.code, rtdb_history::history_pin::PIN_EXPIRY);
     assert_eq!(writer.head().applied_version(), renewed_head);
     for until in [Timestamp(witnessed.0 + 1), renewed_until] {
         assert_eq!(writer.forks().pin_feed("feed", after, until, rtdb_history::history_pin::PinClass::Read, rtdb_history::history_pin::PinTerms::default()).await.unwrap(), recorded);
