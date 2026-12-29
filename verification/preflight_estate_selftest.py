@@ -127,6 +127,45 @@ class Rules(unittest.TestCase):
             self.assertEqual({item.message for item in found if item.file == link},
                              {f"{name}: {source} does not exist" for name in ("current", "stale")})
 
+    def test_datum_markers_need_a_locked_declaration_and_a_reachable_import(self):
+        estate = Repository(self.root)
+        estate.rules = ()
+        manifest, lakefile = estate.marker_pins["Datum"]
+        revision = "a" * 40
+        url = "https://github.com/bijectionhq/datum.git"
+        marker = "rust/crates/demo/src/budget.rs"
+        area = estate.link_file("budget")
+        bridge = "verification/rtdb/RTDB/Core/Charge.lean"
+        files = {
+            manifest: json.dumps({"packages": [{"name": "datum", "url": url, "subDir": "verification/lean", "rev": revision}]}),
+            lakefile: f'require datum from git "{url}" @\n  "{revision}" / "verification/lean"\n',
+            marker: "// lean-link: budget = Datum.Budget.slots\nfn slots() {}\n"
+                    "// lean-link: budget = Datum.Budget.stale\nfn stale() {}\n"
+                    "// lean-link: budget = Datum.Other.hidden\nfn hidden() {}\n",
+            area: "import RTDB.Core.Charge\n",
+            bridge: "import Datum.Budget\n",
+        }
+        for file, text in files.items():
+            self.write(file, text)
+            self.addCleanup((self.root / file).unlink)
+        sources = {
+            Path("datum/verification/lean/Datum/Budget.lean"): b"namespace Datum.Budget\ndef slots := 1\n",
+            Path("datum/verification/lean/Datum/Other.lean"): b"namespace Datum.Other\ndef hidden := 2\n",
+        }
+        with mock.patch.object(estate.owner("datum_sources"), "archive_sources", return_value=sources) as archive:
+            for pin in (manifest, lakefile):
+                found = concerning(self.root, "HEAD", {pin}, scan(estate, workers=1, changed={pin}))
+                self.assertEqual([(item.file, item.line, item.check) for item in found], [(marker, 3, "marker"), (marker, 5, "marker")])
+                self.assertIn("Lean declares no `Datum.Budget.stale`", found[0].message)
+                self.assertIn("does not import", found[1].message)
+                archive.assert_called_with(self.root, revision, "verification/lean")
+            self.write(bridge, "import Std\n")
+            found = concerning(self.root, "HEAD", {bridge}, scan(estate, workers=1, changed={bridge}))
+            self.assertTrue(any(item.line == 1 and "Datum.Budget.slots" in item.message for item in found))
+            self.write(lakefile, f"/- {files[lakefile]} -/\n" + files[lakefile].replace(revision, "b" * 40))
+            found = scan(estate, workers=1, changed={lakefile})
+            self.assertTrue(any(item.file == marker and "disagree on Datum" in item.message for item in found))
+
     def test_inventory_compares_rows_with_files(self):
         table = "verification/rtdb/inventory.tsv"
         self.write(f"{AREA}/gone.rs", "")

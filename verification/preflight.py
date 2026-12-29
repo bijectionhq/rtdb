@@ -605,6 +605,7 @@ class Estate:
     root = HERE.parent
     lean_roots: tuple[tuple[str, str], ...] = ()  # (folder, first module part), for modules kept here.
     foreign: tuple[str, ...] = ()                 # First name parts whose Lean source is in another repository.
+    marker_pins: dict[str, tuple[str, ...]] = {}  # Namespace to files pinning its Lean modules.
     registries: tuple[str, ...] = ()              # Git pathspecs of the control registries.
     ghost_reviews: str | None = None              # The reviewed twins.
     rules: tuple[str, ...] = ()                   # Methods with further checks, each `(files) -> [Finding]`.
@@ -638,6 +639,10 @@ class Estate:
     def generated_imports(self) -> frozenset[str]:
         """Modules that every Link area gets from generated code."""
         return frozenset()
+
+    def marker_modules(self, namespace: str) -> dict[str, str]:
+        """Pinned module names and their Lean source, for Link resolution only."""
+        raise ValueError(f"no source for {namespace}")
 
     def skip(self, file: str) -> bool:
         """Files whose mistakes are deliberate, such as fixtures of a self-test."""
@@ -791,6 +796,7 @@ def lean_references(estate: Estate, facts: dict[str, LeanFile], rows: list[tuple
     """Check each name that one file takes from another."""
     found = []
     read = reader(estate.root)
+    pinned: dict[str, str] = {}
     names: dict[str, list[str]] = defaultdict(list)
     kinds, spaces, modules = {}, defaultdict(set), {}
     for file, fact in facts.items():
@@ -806,7 +812,8 @@ def lean_references(estate: Estate, facts: dict[str, LeanFile], rows: list[tuple
         """A constructor, a field or a generated name of a declared type."""
         return kinds.get(owner) in TYPE_KINDS and (
             name in {"mk", "rec", "casesOn", "recOn", "ctorIdx", "toCtorIdx"} or name.startswith("to")
-            or any(re.search(rf"\b{re.escape(name)}\b", read(file) or "") for file in names[owner]))
+            or any(re.search(rf"\b{re.escape(name)}\b", pinned[file] if file in pinned else read(file) or "")
+                   for file in names[owner]))
 
     @cache
     def introduces(file: str, name: str) -> bool:
@@ -836,6 +843,26 @@ def lean_references(estate: Estate, facts: dict[str, LeanFile], rows: list[tuple
                 if not (exists(f"{space}.{name}") or any(introduces(home, last) for home in spaces[space])):
                     found.append(Finding(file, line, "import", f"`{space}` declares no `{name}`", name=f"{space}.{name}"))
 
+    # Resolve dependency markers against the locked declarations and follow their
+    # imports without treating dependency files as local Lean audit targets.
+    facts = facts.copy()
+    unavailable = {}
+    for namespace in {unescaped(row[3]).partition(".")[0] for row in rows} & estate.marker_pins.keys():
+        try:
+            sources = estate.marker_modules(namespace)
+        except (OSError, ValueError) as error:
+            unavailable[namespace] = str(error)
+            continue
+        for module, source in sources.items():
+            fact = lean_commands(mask_lean(source))
+            pinned[module] = source
+            modules[module] = module
+            facts[module] = fact
+            for name, kind in fact.names.items():
+                if name.startswith(namespace + "."):
+                    names[name].append(module)
+                    kinds[name] = kind
+
     reach: dict[str, set[str] | None] = {}
 
     def closure(area: str) -> set[str] | None:
@@ -861,17 +888,24 @@ def lean_references(estate: Estate, facts: dict[str, LeanFile], rows: list[tuple
         name = unescaped(lean)
         if not name or name.split(".")[0] in {*estate.foreign, *LEAN_CORE}:
             continue
+        namespace = name.partition(".")[0]
+        pins = estate.marker_pins.get(namespace, ())
+        if namespace in unavailable:
+            found.append(Finding(file, line, "marker", f"cannot resolve `{name}`: {unavailable[namespace]}", pins))
+            continue
         if not exists(name):
             last = name.rpartition(".")[2]
             near = sorted(other for other in names if other.endswith("." + last))[:2]
             hint = f": the nearest is `{'` or `'.join(near)}`" if near else ""
-            found.append(Finding(file, line, "marker", f"Lean declares no `{name}`{hint}", name=name))
+            found.append(Finding(file, line, "marker", f"Lean declares no `{name}`{hint}", pins, name=name))
             continue
         homes = names.get(name) or names[name.rpartition(".")[0]]
         seen = closure(area)
         if seen is not None and not seen.intersection(homes):
+            # A local intermediary may have dropped the import that exposed the name.
+            intermediaries = sorted(seen - {start} - pinned.keys())
             found.append(Finding(file, line, "marker", f"`{name}` is in {homes[0]}, which {start} does not import",
-                                 (start, *homes)))
+                                 (start, *homes, *pins, *intermediaries)))
     return found
 
 
@@ -960,7 +994,8 @@ def scan(estate: Estate, workers: int | None = None, changed: set[str] | None = 
     size = max(1, len(jobs) // (3 * count) + 1)
     # The largest pieces start first.
     tasks = [("rule", name) for name in estate.rules]
-    if CHANGED is None or any(file.endswith((".lean", ".rs")) for file in CHANGED):
+    if (CHANGED is None or any(file.endswith((".lean", ".rs")) for file in CHANGED)
+            or any(not CHANGED.isdisjoint(pins) for pins in estate.marker_pins.values())):
         tasks += [("lean", part) for part in chunks(lean, 3 * count)] + [("rust", part) for part in chunks(rust, 3 * count)]
     tasks += [("control", jobs[at:at + size]) for at in range(0, len(jobs), size)]
     facts, rows = {}, []

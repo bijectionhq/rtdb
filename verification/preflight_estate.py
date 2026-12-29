@@ -87,6 +87,7 @@ class Repository(Estate):
     root = HERE.parent
     lean_roots = (("verification/rtdb", "RTDB"),)
     foreign = ("Logkeeper",)
+    marker_pins = {"Datum": ("verification/rtdb/lake-manifest.json", "verification/rtdb/lakefile.lean")}
     registries = (
         "verification/verus/*/area.json", "verification/rtdb/dependencies/*/area.json",
         "verification/rtdb/link/areas/*/controls.json", "verification/cases/*.json",
@@ -130,6 +131,28 @@ class Repository(Estate):
 
     def link_file(self, area):
         return f"{LINK}/areas/{area}/Equivalences.lean"
+
+    def marker_modules(self, namespace):
+        manifest, lakefile = self.marker_pins[namespace]
+        lock = json.loads((self.root / manifest).read_text(encoding="utf-8"))
+        if not isinstance(lock, dict) or not isinstance(lock.get("packages"), list):
+            raise ValueError(f"missing package list in {manifest}")
+        datum = [package for package in lock["packages"] if isinstance(package, dict) and package.get("name") == "datum"]
+        url, folder = "https://github.com/bijectionhq/datum.git", "verification/lean"
+        if (len(datum) != 1 or datum[0].get("url") != url or datum[0].get("subDir") != folder
+                or not isinstance(datum[0].get("rev"), str) or not re.fullmatch("[0-9a-f]{40}", datum[0]["rev"])):
+            raise ValueError(f"expected a full Datum Lean pin in {manifest}")
+        revision = datum[0]["rev"]
+        config = (self.root / lakefile).read_text(encoding="utf-8")
+        starts = list(re.finditer(r"(?m)^[ \t]*require\s+datum\b", mask_lean(config)))
+        declaration = rf'\s+from\s+git\s+"{re.escape(url)}"\s*@\s*"{revision}"\s*/\s*"{folder}"'
+        if len(starts) != 1 or not re.match(declaration, config[starts[0].end():]):
+            raise ValueError("lake-manifest.json and lakefile.lean disagree on Datum")
+        sources = self.owner("datum_sources").archive_sources(self.root, revision, folder)
+        base = Path("datum") / folder
+        return {".".join(path.relative_to(base).with_suffix("").parts): source.decode()
+                for path, source in sources.items() if path.suffix == ".lean"
+                and (path == base / "Datum.lean" or path.is_relative_to(base / "Datum"))}
 
     def skip(self, file):
         return file.startswith((f"{LINK}/selftest/", f"{LINK}/vendor/"))
