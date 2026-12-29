@@ -112,6 +112,66 @@
     "proof::laws::the_oldest_lost_row_is_told": "verification/verus/root_cover/laws.rs"
   },
   "controls": {
+    "erased_row_still_owed": {
+      "defect": "Report a gap for an erased row absent from the rebuilt file.",
+      "mutate": [{"file": "verification/verus/root_cover/laws.rs", "find": "assert(gap == if owed && !written && !erased { Some(at) } else { None });", "replace": "assert(gap == if owed && !written { Some(at) } else { None });"}],
+      "expect": [{"file": "verification/verus/root_cover/laws.rs", "function": "a_rebuilt_row_is_lost_exactly_on_a_double_miss", "category": "assertion failed"}]
+    },
+    "complete_cut_rewrites_times": {
+      "defect": "Schedule a batch time file even when the cut is already complete.",
+      "mutate": [{"file": "verification/verus/root_cover/laws.rs", "find": "assert(!out.group.times && out.group.tables@.len() == 0);", "replace": "assert(out.group.times && out.group.tables@.len() == 0);"}],
+      "expect": [{"file": "verification/verus/root_cover/laws.rs", "function": "flush_empty", "category": "assertion failed"}]
+    },
+    "time_only_group_includes_table": {
+      "defect": "Add a table to a flush that owes only batch times.",
+      "mutate": [{"file": "verification/verus/root_cover/laws.rs", "find": "assert(out.group.times && out.group.tables@.len() == 0);", "replace": "assert(out.group.times && out.group.tables@.len() == 1);"}],
+      "expect": [{"file": "verification/verus/root_cover/laws.rs", "function": "owed_times", "category": "assertion failed"}]
+    },
+    "partial_group_publishes_root": {
+      "defect": "Treat a crash after a partial flush as completion of the cut.",
+      "mutate": [{"file": "verification/verus/root_cover/laws.rs", "find": "ensures safe(g, w), safe(next, w),", "replace": "ensures safe(g, w), safe(next, w), rootable(next, cut),"}],
+      "expect": [{"file": "verification/verus/root_cover/laws.rs", "function": "group_safe", "category": "postcondition not satisfied"}]
+    },
+    "landing_needs_no_absorption": {
+      "defect": "Declare the landing head complete before live rows leave it.",
+      "mutate": [{"file": "verification/verus/root_cover/laws.rs", "find": "ensures leaving is Some, rootable(next, cut),", "replace": "ensures leaving is Some, rootable(g, cut),"}],
+      "expect": [{"file": "verification/verus/root_cover/laws.rs", "function": "lands", "category": "postcondition not satisfied"}]
+    },
+    "inventory_includes_future_times": {
+      "defect": "Require files at the cut to contain even later batch times.",
+      "mutate": [{"file": "verification/verus/root_cover/laws.rs", "find": "forall|p: nat| #[trigger] w.times.contains(p) && p <= cut ==> h.times.held.contains(p),", "replace": "forall|p: nat| #[trigger] w.times.contains(p) ==> h.times.held.contains(p),"}],
+      "expect": [{"file": "verification/verus/root_cover/laws.rs", "function": "inventory_whole", "category": "postcondition not satisfied"}]
+    },
+    "tip_covers_future_rows": {
+      "defect": "Extend completeness beyond the last position checked for live rows.",
+      "mutate": [{"file": "verification/verus/root_cover/laws.rs", "find": "ensures rootable(h, tip),", "replace": "ensures rootable(h, u64::MAX),"}],
+      "expect": [{"file": "verification/verus/root_cover/laws.rs", "function": "tip", "category": "postcondition not satisfied"}]
+    },
+    "split_keeps_cut_row": {
+      "defect": "Keep the row exactly at the cut among the surviving segments.",
+      "mutate": [{"file": "verification/verus/root_cover/laws.rs", "find": "ensures forall|p: nat| #[trigger] rows_kept(pieces, stays).contains(p) == (rows_of(pieces).contains(p) && cut < p),", "replace": "ensures rows_of(pieces).contains(cut as nat) ==> rows_kept(pieces, stays).contains(cut as nat), forall|p: nat| #[trigger] rows_kept(pieces, stays).contains(p) == (rows_of(pieces).contains(p) && cut < p),"}],
+      "expect": [{"file": "verification/verus/root_cover/laws.rs", "function": "split_at", "category": "postcondition not satisfied"}]
+    },
+    "empty_segments_have_oldest": {
+      "defect": "Require an oldest position even for an empty segment list.",
+      "mutate": [{"file": "verification/verus/root_cover/laws.rs", "find": "ensures view_of(e, t, cut),", "replace": "ensures view_of(e, t, cut), e.oldest is Some,"}],
+      "expect": [{"file": "verification/verus/root_cover/laws.rs", "function": "segments_view", "category": "postcondition not satisfied"}]
+    },
+    "replay_requires_both_copies": {
+      "defect": "Require every written row to be both live and filed at each replay step.",
+      "mutate": [{"file": "verification/verus/root_cover/laws.rs", "find": "run[k].head.tables[i].live.contains(p) || run[k].head.tables[i].held.contains(p),", "replace": "run[k].head.tables[i].live.contains(p) && run[k].head.tables[i].held.contains(p),"}],
+      "expect": [{"file": "verification/verus/root_cover/laws.rs", "function": "every_row_stays_live_or_stored", "category": "postcondition not satisfied"}]
+    },
+    "replay_requires_matching_membership": {
+      "defect": "Require live and filed membership to agree for each written version.",
+      "mutate": [{"file": "verification/verus/root_cover/laws.rs", "find": "run[k].head.tables[i].live.contains(p) != run[k].head.tables[i].held.contains(p),", "replace": "run[k].head.tables[i].live.contains(p) == run[k].head.tables[i].held.contains(p),"}],
+      "expect": [{"file": "verification/verus/root_cover/laws.rs", "function": "every_version_counts_once", "category": "postcondition not satisfied"}]
+    },
+    "premature_removal_preserves_coverage": {
+      "defect": "Claim coverage after dropping a written row absent from every file.",
+      "mutate": [{"file": "verification/verus/root_cover/laws.rs", "find": "ensures !kept(next, wrote),", "replace": "ensures kept(next, wrote),"}],
+      "expect": [{"file": "verification/verus/root_cover/laws.rs", "function": "rows_that_leave_early_are_lost", "category": "postcondition not satisfied"}]
+    },
     "unwritten_table_treated_as_complete": {
       "defect": "An unvisited table can be forgotten when publishing the rebuilt root.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/live/coverage.rs", "find": "Some(missing) => missing, None => Some(first)", "replace": "Some(missing) => missing, None => None"}],

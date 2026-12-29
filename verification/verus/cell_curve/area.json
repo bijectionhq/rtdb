@@ -38,6 +38,46 @@
     "proof::laws::an_ancestor_is_the_cell_around": "verification/verus/cell_curve/laws.rs"
   },
   "controls": {
+    "walk_returns_transposed_square": {
+      "defect": "Transpose the coordinates recovered from a Hilbert walk.",
+      "mutate": [{"file": "rust/crates/geometry/src/cells/curve.rs", "find": "square(face, level, walked(face, level, i, j).1) == (walked(face, level, i, j).0, i, j),", "replace": "square(face, level, walked(face, level, i, j).1) == (walked(face, level, i, j).0, i, j), square(face, level, walked(face, level, i, j).1) == (walked(face, level, i, j).0, j, i),"}],
+      "expect": [{"file": "rust/crates/geometry/src/cells/curve.rs", "function": "there_and_back", "category": "postcondition not satisfied"}]
+    },
+    "grid_step_drops_two_bits": {
+      "defect": "Quarter a coordinate on a single step up the grid.",
+      "mutate": [{"file": "rust/crates/geometry/src/cells/curve.rs", "find": "ensures i >> add(k, 1) == (i >> k) / 2,", "replace": "ensures i >> add(k, 1) == (i >> k) / 2, i >> add(k, 1) == (i >> k) / 4,"}],
+      "expect": [{"file": "rust/crates/geometry/src/cells/curve.rs", "function": "halved", "category": "postcondition not satisfied"}]
+    },
+    "leaf_reports_parent_level": {
+      "defect": "Read a leaf back at level 26 instead of its full depth.",
+      "mutate": [{"file": "verification/verus/cell_curve/laws.rs", "find": "assert(back == (face, 27u32, i, j));", "replace": "assert(back == (face, 26u32, i, j));"}],
+      "expect": [{"file": "verification/verus/cell_curve/laws.rs", "function": "a_leaf_is_read_back", "category": "assertion failed"}]
+    },
+    "parent_keeps_full_column": {
+      "defect": "Halve only the row when projecting a cell to its parent.",
+      "mutate": [{"file": "verification/verus/cell_curve/laws.rs", "find": "assert(over_face == face && over_level + 1 == level && over_i == i / 2 && over_j == j / 2);", "replace": "assert(over_face == face && over_level + 1 == level && over_i == i / 2 && over_j == j);"}],
+      "expect": [{"file": "verification/verus/cell_curve/laws.rs", "function": "a_coarser_cell_is_the_square_around", "category": "assertion failed"}]
+    },
+    "fourth_orientation_excluded": {
+      "defect": "Exclude orientation three from the range of Hilbert steps.",
+      "mutate": [{"file": "verification/verus/cell_curve/laws.rs", "find": "ensures square(face, level, position).0 < 4,", "replace": "ensures square(face, level, position).0 < 3,"}],
+      "expect": [{"file": "verification/verus/cell_curve/laws.rs", "function": "steps_stay_in", "category": "postcondition not satisfied"}]
+    },
+    "leaf_reuses_first_coordinate": {
+      "defect": "Reconstruct the leaf on the diagonal regardless of its second coordinate.",
+      "mutate": [{"file": "verification/verus/cell_curve/laws.rs", "find": "let again = CellId::from_face_ij(face, i, j);", "replace": "let again = CellId::from_face_ij(face, i, i);"}],
+      "expect": [{"file": "verification/verus/cell_curve/laws.rs", "function": "a_leaf_is_that_of_its_square", "category": "assertion failed"}]
+    },
+    "ancestor_column_unshifted": {
+      "defect": "Keep the original second coordinate when climbing to a coarser square.",
+      "mutate": [{"file": "verification/verus/cell_curve/laws.rs", "find": "square(face, (27 - n) as nat, (position >> mul(2, n)) as nat).2 == j >> n,", "replace": "square(face, (27 - n) as nat, (position >> mul(2, n)) as nat).2 == j >> n, square(face, (27 - n) as nat, (position >> mul(2, n)) as nat).2 == j,"}],
+      "expect": [{"file": "verification/verus/cell_curve/laws.rs", "function": "a_square_seen_from_above", "category": "postcondition not satisfied"}]
+    },
+    "parent_returns_descendant": {
+      "defect": "Return the original cell even when the requested level is coarser.",
+      "mutate": [{"file": "verification/verus/cell_curve/laws.rs", "find": "assert(up.id() == around.id());", "replace": "assert(up.id() == id.id());"}],
+      "expect": [{"file": "verification/verus/cell_curve/laws.rs", "function": "an_ancestor_is_the_cell_around", "category": "assertion failed"}]
+    },
     "charge_for_only_the_last_cell": {
       "defect": "The charge for a prefix of the cover disappears at the next cell.",
       "mutate": [{"file":"rust/crates/geometry/src/cells/curve.rs","find":"total += level as usize;","replace":"total = level as usize;"}],

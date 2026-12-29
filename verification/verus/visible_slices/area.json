@@ -91,6 +91,66 @@
     "proof::laws::the_parts_come_one_by_one": "verification/verus/visible_slices/laws.rs"
   },
   "controls": {
+    "probe_forgets_newer_end": {
+      "defect": "Restart a put at its original start even when a newer end moved it forward.",
+      "mutate": [{"file": "verification/verus/visible_slices/laws.rs", "find": "let next = if probe { undecided(from, window, ended) } else { None };", "replace": "let next = if probe { undecided(from, window, None) } else { None };"}],
+      "expect": [{"file": "verification/verus/visible_slices/laws.rs", "function": "probing_preserves_every_movable_start", "category": "assertion failed"}]
+    },
+    "persisted_scan_forgets_window": {
+      "defect": "Use the full time range when selecting the persisted traversal for a narrow read.",
+      "mutate": [{"file": "verification/verus/visible_slices/laws.rs", "find": "let path = live.persisted(from, to);", "replace": "let path = live.persisted(i64::MIN, i64::MAX);"}],
+      "expect": [{"file": "verification/verus/visible_slices/laws.rs", "function": "persisted_traversal", "category": "assertion failed"}]
+    },
+    "settlement_includes_right_edge": {
+      "defect": "Suppress older versions at the first instant outside the settled window.",
+      "mutate": [{"file": "verification/verus/visible_slices/laws.rs", "find": "count <= i < edits.len() && from <= at < to ==> !#[trigger] shown(edits, i, at),", "replace": "count <= i < edits.len() && from <= at <= to ==> !#[trigger] shown(edits, i, at),"}],
+      "expect": [{"file": "verification/verus/visible_slices/laws.rs", "function": "a_settled_window_needs_no_older_version", "category": "postcondition not satisfied"}]
+    },
+    "only_first_version_visible": {
+      "defect": "Require the unique visible version to be the first edit even when it misses the instant.",
+      "mutate": [{"file": "verification/verus/visible_slices/laws.rs", "find": "ensures i == j,", "replace": "ensures i == j, i == 0,"}],
+      "expect": [{"file": "verification/verus/visible_slices/laws.rs", "function": "one_version_shows_an_instant", "category": "postcondition not satisfied"}]
+    },
+    "closure_covers_previous_instant": {
+      "defect": "Extend the closure guarantee to an instant before the requested interval.",
+      "mutate": [{"file": "verification/verus/visible_slices/laws.rs", "find": "ensures keeps_newest(versions, cut, |i: int| kept.contains(i as usize), from as int, to as int),", "replace": "ensures keeps_newest(versions, cut, |i: int| kept.contains(i as usize), from as int - 1, to as int),"}],
+      "expect": [{"file": "verification/verus/visible_slices/laws.rs", "function": "a_closure_keeps_the_newest", "category": "postcondition not satisfied"}]
+    },
+    "header_discards_position": {
+      "defect": "Rank a positioned event as if it had only a commit number.",
+      "mutate": [{"file": "verification/verus/visible_slices/laws.rs", "find": "let key = event_order::precedence(system, position, commit);", "replace": "let key = event_order::precedence(system, None, commit);"}],
+      "expect": [{"file": "verification/verus/visible_slices/laws.rs", "function": "a_sort_key_ranks_its_header", "category": "assertion failed"}]
+    },
+    "gather_omits_new_offer": {
+      "defect": "Check the updated history against only the offers seen before insertion.",
+      "mutate": [{"file": "verification/verus/visible_slices/laws.rs", "find": "ensures holds_of(|seen: Offer| seen == offer || offered(seen), next, now, from, to),", "replace": "ensures holds_of(offered, next, now, from, to),"}],
+      "expect": [{"file": "verification/verus/visible_slices/laws.rs", "function": "a_gathered_version_loses_none", "category": "postcondition not satisfied"}]
+    },
+    "gather_reads_past_cut": {
+      "defect": "Demand the newest version even when its commit is beyond the read cut.",
+      "mutate": [{"file": "verification/verus/visible_slices/laws.rs", "find": "ensures keeps_newest(versions, cut, |i: int| held.contains(offers[i]), from, to),", "replace": "ensures keeps_newest(versions, u64::MAX, |i: int| held.contains(offers[i]), from, to),"}],
+      "expect": [{"file": "verification/verus/visible_slices/laws.rs", "function": "a_gathered_history_keeps_the_newest", "category": "postcondition not satisfied"}]
+    },
+    "competing_definers_must_tie": {
+      "defect": "Require every competing offer to tie the first defining version in precedence.",
+      "mutate": [{"file": "verification/verus/visible_slices/laws.rs", "find": "ensures !other.newer(held[i]),", "replace": "ensures !other.newer(held[i]), !held[i].newer(other),"}],
+      "expect": [{"file": "verification/verus/visible_slices/laws.rs", "function": "no_offer_is_newer", "category": "postcondition not satisfied"}]
+    },
+    "skip_immediate_definer": {
+      "defect": "Skip the first candidate even when it already defines the instant.",
+      "mutate": [{"file": "verification/verus/visible_slices/laws.rs", "find": "ensures count <= i < held.len(), held[i].defines(at), !defined(held, i, at),", "replace": "ensures count < i < held.len(), held[i].defines(at), !defined(held, i, at),"}],
+      "expect": [{"file": "verification/verus/visible_slices/laws.rs", "function": "an_offered_instant_is_held", "category": "postcondition not satisfied"}]
+    },
+    "compare_adjacent_instants": {
+      "defect": "Compare the second history one instant later across a possible version boundary.",
+      "mutate": [{"file": "verification/verus/visible_slices/laws.rs", "find": "ensures shows_at(one.0, at, offer) == shows_at(two.0, at, offer),", "replace": "ensures shows_at(one.0, at, offer) == shows_at(two.0, at + 1, offer),"}],
+      "expect": [{"file": "verification/verus/visible_slices/laws.rs", "function": "two_histories_of_a_row_answer_alike", "category": "postcondition not satisfied"}]
+    },
+    "newest_ignores_second_event": {
+      "defect": "Record the first event twice and miss a newer second event.",
+      "mutate": [{"file": "verification/verus/visible_slices/laws.rs", "find": "let seen = seen.shown(first).shown(second);", "replace": "let seen = seen.shown(first).shown(first);"}],
+      "expect": [{"file": "verification/verus/visible_slices/laws.rs", "function": "the_newest_event_covers_each_that_was_shown", "category": "assertion failed"}]
+    },
     "storage_time_event_order_default": {
       "defect": "The default event tracker already covers the Unix epoch.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/time/event_order.rs", "find": "fn default() -> Self { Self(None) }", "replace": "fn default() -> Self { Self(Some((Timestamp(0), (0, 0)))) }"}],
