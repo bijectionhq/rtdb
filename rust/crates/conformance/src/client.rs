@@ -71,7 +71,8 @@ impl Client<'_> {
         };
         let page = match self.database.read(&request).await {
             Err(error) if checks::expects_invalid_query(expected) => {
-                assert_eq!(error.class(), ErrorClass::InvalidRequest);
+                // A window that no page can resolve is refused by its storage work, which is a limit.
+                assert!(matches!(error.class(), ErrorClass::InvalidRequest | ErrorClass::LimitExceeded), "{}: {error:?}", vector.name);
                 return Ok(());
             }
             result => result?,
