@@ -82,6 +82,23 @@ pub(super) fn accepted_origin<T>(stopping: bool, origin: Option<T>) -> Result<T,
     }
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct MissingAdmission;
+
+/// Each handler requires its own admission type in the request extensions.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match out {
+        Ok(call) => extension == Some(call),
+        Err(_) => extension is None,
+    },
+))]
+pub(super) fn require_admission<T>(extension: Option<T>) -> Result<T, MissingAdmission> {
+    match extension {
+        Some(call) => Ok(call),
+        None => Err(MissingAdmission),
+    }
+}
+
 /// A principal's decoder takes precedence over a public one.
 /// Only a request without either admission needs an independent budget.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -226,6 +243,12 @@ mod tests {
         }
         assert!(matches!(accepted_origin(false, None::<u8>), Err(ConnectionRefusal::Missing)));
         assert!(matches!(accepted_origin(false, Some(7)), Ok(7)));
+    }
+
+    #[test]
+    fn a_handler_receives_the_exact_admission_or_a_wiring_error() {
+        assert!(matches!(require_admission(Some(7)), Ok(7)));
+        assert!(matches!(require_admission::<u8>(None), Err(MissingAdmission)));
     }
 
     #[test]

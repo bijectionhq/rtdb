@@ -59,6 +59,7 @@
     "proof::laws::every_box_is_narrower_than_the_last": "verification/verus/w21_c03_steps/laws.rs",
     "proof::laws::a_path_is_taken_for_its_own_call": "verification/verus/w21_c03_steps/laws.rs",
     "proof::admission_step::accepted_origin": "rust/crates/grpc/src/admission_step.rs",
+    "proof::admission_step::require_admission": "rust/crates/grpc/src/admission_step.rs",
     "proof::admission_step::decoder_for": "rust/crates/grpc/src/admission_step.rs"
   },
   "controls": {
@@ -687,6 +688,23 @@
         {
           "file": "rust/crates/grpc/src/admission_step.rs",
           "function": "accepted_origin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "grpc_present_admission_rejected": {
+      "defect": "A handler rejects a request carrying its required admission.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/admission_step.rs",
+          "find": "        Some(call) => Ok(call),",
+          "replace": "        Some(_) => Err(MissingAdmission),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/admission_step.rs",
+          "function": "require_admission",
           "category": "postcondition not satisfied"
         }
       ]

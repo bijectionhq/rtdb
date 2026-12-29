@@ -88074,6 +88074,7 @@
         "rtdb_grpc::router::router_step::flight_method": "rust/crates/grpc/src/router_step.rs",
         "rtdb_grpc::admission::admission_step::accepted_origin": "rust/crates/grpc/src/admission_step.rs",
         "rtdb_grpc::admission::admission_step::cross_pool_refused": "rust/crates/grpc/src/admission_step.rs",
+        "rtdb_grpc::admission::admission_step::require_admission": "rust/crates/grpc/src/admission_step.rs",
         "rtdb_grpc::admission::admission_step::decoder_for": "rust/crates/grpc/src/admission_step.rs",
         "rtdb_grpc::admission::admission_step::has_capacity": "rust/crates/grpc/src/admission_step.rs",
         "rtdb_grpc::admission::admission_step::header_bytes": "rust/crates/grpc/src/admission_step.rs",
@@ -88254,6 +88255,13 @@
           "file": "rust/crates/grpc/src/origin_step.rs",
           "find": "if target == connected {",
           "replace": "if home == connected {"
+        },
+        "grpc_present_admission_rejected": {
+          "function": "rtdb_grpc::admission::admission_step::require_admission",
+          "file": "rust/crates/grpc/src/admission_step.rs",
+          "find": "        Some(call) => Ok(call),",
+          "replace": "        Some(_) => Err(MissingAdmission),",
+          "defect": "A handler rejects a request carrying its required admission."
         },
         "grpc_public_decoder_displaces_caller": {
           "function": "rtdb_grpc::admission::admission_step::decoder_for",

@@ -93,7 +93,8 @@ impl Drop for CallScope {
 impl Admitted {
     /// The admission of the call `request` carries; a request that reached a handler without one is a wiring fault.
     pub fn of<T>(request: &tonic::Request<T>) -> Result<Self, Status> {
-        request.extensions().get::<Self>().cloned().ok_or_else(|| Status::internal("The call reached its handler unadmitted"))
+        admission_step::require_admission(request.extensions().get::<Self>().cloned())
+            .map_err(|_| Status::internal("The call reached its handler unadmitted"))
     }
 
     pub fn bind_table_read<'a>(
@@ -150,7 +151,8 @@ pub struct PublicCall {
 impl PublicCall {
     /// The public admission `request` carries; a request that reached a handler without one is a wiring fault.
     pub fn of<T>(request: &tonic::Request<T>) -> Result<Self, Status> {
-        request.extensions().get::<Self>().cloned().ok_or_else(|| Status::internal("The call reached its handler unadmitted"))
+        admission_step::require_admission(request.extensions().get::<Self>().cloned())
+            .map_err(|_| Status::internal("The call reached its handler unadmitted"))
     }
 
     pub fn memory(&self) -> &Arc<MemoryBudget> {
@@ -530,6 +532,13 @@ mod tests {
     use rtdb_crypto::ConnectionProof;
 
     use super::*;
+
+    #[test]
+    fn missing_admissions_are_handler_wiring_errors() {
+        let request = tonic::Request::new(());
+        assert_eq!(Admitted::of(&request).err().unwrap().code(), tonic::Code::Internal);
+        assert_eq!(PublicCall::of(&request).err().unwrap().code(), tonic::Code::Internal);
+    }
 
     /// A service that answers OK with whether it saw an admission, routing `/t.T/Watch` as a watch and `/t.T/Write`
     /// as a writer call.
