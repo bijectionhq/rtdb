@@ -1,12 +1,16 @@
 {
   "summary": "What the writer does with the files of a derived job. keeps_judgement says when the catalog judgement of the preparation still stands, and derived_step publishes only an applied record with its sketches and at its planning root. The objects, the upload lease and the erase ledger are checked by the caller after it.",
   "caller_sources": [
-    "rust/crates/writer/src/pipeline/flush.rs"
+    "rust/crates/writer/src/pipeline/flush.rs",
+    "rust/crates/writer/src/pipeline/flush/derived_run.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::missing_sketches_take_precedence": "verification/verus/derived_step/laws.rs",
+    "proof::laws::the_root_selects_the_next_step": "verification/verus/derived_step/laws.rs",
+    "proof::laws::the_same_head_requires_the_same_horizon": "verification/verus/derived_step/laws.rs",
     "proof::derived_step::keeps_judgement": "rust/crates/writer/src/pipeline/flush/derived_step.rs",
     "proof::derived_step::derived_step": "rust/crates/writer/src/pipeline/flush/derived_step.rs",
     "proof::laws::only_a_current_record_is_published": "verification/verus/derived_step/laws.rs",
@@ -14,6 +18,45 @@
     "proof::laws::a_judgement_of_another_head_is_made_again": "verification/verus/derived_step/laws.rs"
   },
   "controls": {
+    "a_changed_horizon_keeps_the_judgement": {
+      "defect": "Reuse the preparation whenever the head matches, even after compaction advances.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/flush/derived_step.rs",
+        "find": "out == (exact && prepared_horizon == horizon)",
+        "replace": "out == exact"
+      }, {
+        "file": "rust/crates/writer/src/pipeline/flush/derived_step.rs",
+        "find": "    exact && prepared_horizon == horizon\n",
+        "replace": "    exact\n"
+      }],
+      "expect": [{"file": "verification/verus/derived_step/laws.rs", "function": "the_same_head_requires_the_same_horizon", "category": "assertion failed"}]
+    },
+    "missing_sketches_answer_the_job": {
+      "defect": "Return the catalog answer instead of preparing the missing sketches again.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/flush/derived_step.rs",
+        "find": "else if lacks_sketches {\n        DerivedStep::SketchesMoved",
+        "replace": "else if lacks_sketches {\n        DerivedStep::Answer"
+      }, {
+        "file": "rust/crates/writer/src/pipeline/flush/derived_step.rs",
+        "find": "if lacks_sketches { return DerivedStep::SketchesMoved; }",
+        "replace": "if lacks_sketches { return DerivedStep::Answer; }"
+      }],
+      "expect": [{"file": "verification/verus/derived_step/laws.rs", "function": "missing_sketches_take_precedence", "category": "assertion failed"}]
+    },
+    "a_moved_root_loses_the_writer": {
+      "defect": "Report a missing writer when a known root has moved and the job needs replanning.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/flush/derived_step.rs",
+        "find": "\n            PlanningRoot::Moved => DerivedStep::RootMoved,",
+        "replace": "\n            PlanningRoot::Moved => DerivedStep::NoWriter,"
+      }, {
+        "file": "rust/crates/writer/src/pipeline/flush/derived_step.rs",
+        "find": "\n        PlanningRoot::Moved => DerivedStep::RootMoved,",
+        "replace": "\n        PlanningRoot::Moved => DerivedStep::NoWriter,"
+      }],
+      "expect": [{"file": "verification/verus/derived_step/laws.rs", "function": "the_root_selects_the_next_step", "category": "assertion failed"}]
+    },
     "an_old_head_judges": {
       "defect": "Files are published on a judgement made at a head that moved since.",
       "mutate": [

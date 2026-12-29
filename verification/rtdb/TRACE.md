@@ -972,8 +972,8 @@ The table says what is registered. A run record says what passed.
 | [`demand`](../verus/demand/area.json) | 4 | 5 | `rust/crates/storage-encoding/src/demand.rs` |
 | [`departure`](../verus/departure/area.json) | 2 | 3 | `rust/crates/cell-registers/src/departure.rs` |
 | [`der_form`](../verus/der_form/area.json) | 24 | 20 | `rust/crates/crypto/src/der_step.rs` |
-| [`derived_run`](../verus/derived_run/area.json) | 6 | 16 | `rust/crates/writer/src/pipeline/flush/derived_run.rs` |
-| [`derived_step`](../verus/derived_step/area.json) | 5 | 3 | `rust/crates/writer/src/pipeline/flush/derived_step.rs` |
+| [`derived_run`](../verus/derived_run/area.json) | 7 | 19 | `rust/crates/writer/src/pipeline/flush/derived_run.rs`, `rust/crates/writer/src/pipeline/flush/derived_step.rs` |
+| [`derived_step`](../verus/derived_step/area.json) | 8 | 6 | `rust/crates/writer/src/pipeline/flush/derived_step.rs` |
 | [`desk_caller`](../verus/desk_caller/area.json) | 4 | 3 | `rust/crates/cell/src/lifecycle/caller_step.rs` |
 | [`directory_page`](../verus/directory_page/area.json) | 15 | 11 | `rust/crates/adapter-services/src/cell/heads/route/page_step.rs` |
 | [`directory_parts`](../verus/directory_parts/area.json) | 7 | 5 | `rust/crates/format/src/page_directory/parts.rs`, `rust/crates/format/src/zone_map/summaries.rs` |

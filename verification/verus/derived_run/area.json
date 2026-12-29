@@ -11,6 +11,7 @@
     "rust/crates/writer/src/pipeline/flush.rs"
   ],
   "required_functions": {
+    "proof::derived_step::derived_step": "rust/crates/writer/src/pipeline/flush/derived_step.rs",
     "proof::derived_run::begin": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
     "proof::derived_run::DerivedRun::step": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
     "proof::derived_run::only_a_publishable_job_is_appended": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
@@ -19,6 +20,33 @@
     "proof::derived_run::derived_work": "rust/crates/writer/src/pipeline/flush/derived_run.rs"
   },
   "controls": {
+    "publishable_forgets_the_judgement": {
+      "defect": "Report publication without the catalog judgement at the appended position.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+        "find": "    settled(at) && judged(at) && sound(at) && claimed(at) && leased(at) && planned_under_all(at)\n",
+        "replace": "    settled(at) && sound(at) && claimed(at) && leased(at) && planned_under_all(at)\n"
+      }],
+      "expect": [{"file": "verification/verus/derived_run/laws.rs", "function": "a_published_job_was_publishable", "category": "assertion failed"}]
+    },
+    "publishable_forgets_the_upload_lease": {
+      "defect": "Treat the log tail claim as sufficient even when the upload lease expired.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+        "find": "    settled(at) && judged(at) && sound(at) && claimed(at) && leased(at) && planned_under_all(at)\n",
+        "replace": "    settled(at) && judged(at) && sound(at) && claimed(at) && planned_under_all(at)\n"
+      }],
+      "expect": [{"file": "verification/verus/derived_run/laws.rs", "function": "a_published_job_was_publishable", "category": "assertion failed"}]
+    },
+    "publish_without_a_known_root": {
+      "defect": "Pass a job with an unknown planning root to the object checks.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/flush/derived_step.rs",
+        "find": "match root {\n        PlanningRoot::Unknown => DerivedStep::NoWriter,",
+        "replace": "match root {\n        PlanningRoot::Unknown => DerivedStep::Publish,"
+      }],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/flush/derived_step.rs", "function": "derived_step", "category": "postcondition not satisfied"}]
+    },
     "the_first_step_waits_for_another_answer": {
       "defect": "The position is asked for, and the run waits for a judgement.",
       "mutate": [

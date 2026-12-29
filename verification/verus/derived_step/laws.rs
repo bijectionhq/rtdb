@@ -18,6 +18,28 @@ pub fn a_refusal_is_answered(lacks_sketches: bool, root: PlanningRoot)
     assert(step is Answer);
 }
 
+/// Missing sketches require a new preparation before a planning root can decide the outcome.
+pub fn missing_sketches_take_precedence(root: PlanningRoot) {
+    let step = derived_step(true, true, root);
+    assert(step is SketchesMoved);
+}
+
+/// A job with its sketches can proceed exactly when its planning root permits it.
+pub fn the_root_selects_the_next_step(root: PlanningRoot) {
+    let step = derived_step(true, false, root);
+    match root {
+        PlanningRoot::Unknown => assert(step is NoWriter),
+        PlanningRoot::Moved => assert(step is RootMoved),
+        PlanningRoot::Unbound | PlanningRoot::Same => assert(step is Publish),
+    }
+}
+
+/// Even at the same head, changing the compaction horizon invalidates the preparation.
+pub fn the_same_head_requires_the_same_horizon(prepared_horizon: i64, horizon: i64) {
+    let kept = keeps_judgement(true, prepared_horizon, horizon);
+    assert(kept <==> prepared_horizon == horizon);
+}
+
 /// A judgement made at another head is never used.
 pub fn a_judgement_of_another_head_is_made_again(prepared_horizon: i64, horizon: i64)
 {
