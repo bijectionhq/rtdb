@@ -1982,13 +1982,13 @@ class WriterShellTests(ShellCase):
             self.check_rejected_replacements("window-pending", law, original, (replacement,))
 
     def test_side_refresh_preserves_keys_witnesses_and_priority(self):
-        cohort = "a single closed refresh round clears witnesses and keeps each repair with its request"
+        cohort = "a single refresh round keeps each repair with its request and uses the sampled authority"
         keys = "same-key retries wait for their leader and a pinned tail closes bypass"
         drain = "a hard barrier closes intake while resident refreshes drain before burst exit"
         priority = "ready refreshes outrank channel intake and only batchable writes can pass"
         for law, original, replacement in (
-            (cohort, "prepared.witness = None;", ""),
-            (cohort, "let work = without_witness(work);", ""),
+            (cohort, "self.pending.push((work, repair));", "self.pending.push((work, None));"),
+            (cohort, "work.refresh(snapshot, epoch, partial, features, buffers, memory)", "work.refresh(snapshot, None, partial, features, buffers, memory)"),
             (cohort, '!intake_step::start_refresh(self.active.is_some(), !self.pending.is_empty())', '!intake_step::start_refresh(false, !self.pending.is_empty())'),
             (cohort, "work.preparation = work.preparation.after_refresh(work.prefetched.is_some());", ""),
             (cohort, ".buffered(remaining).ready_chunks(remaining)", ".buffer_unordered(remaining).chunks(remaining)"),
@@ -2499,9 +2499,9 @@ class WriterShellTests(ShellCase):
         shell = "stage-leases"
         laws = [law for check in json.loads((RULES / f"{shell}.json").read_text())["checks"] for law in check.get("require", {})]
         for prefix, original, mutants in (
-            ("a stage lease is admitted at the writer", "may_lease(rtdb_domain::lapse::before(until, witnessed.witnessed_upper()), until.0, witnessed.lower().0)",
-             ("may_lease(rtdb_domain::lapse::before(until, WitnessedUpper::from_widened(witnessed.lower())), until.0, witnessed.lower().0)",
-              "may_lease(rtdb_domain::lapse::before(until, witnessed.witnessed_upper()), until.0, witnessed.upper().0)")),
+            ("a stage lease is admitted at the writer", "may_lease(rtdb_domain::lapse::before(until, rtdb_domain::lapse::WitnessedUpper::from_widened(witnessed.upper())), until.0, witnessed.lower().timestamp().0)",
+             ("may_lease(true, until.0, witnessed.lower().timestamp().0)",
+              "may_lease(rtdb_domain::lapse::before(until, rtdb_domain::lapse::WitnessedUpper::from_widened(witnessed.upper())), until.0, 0)")),
             ("Stage append rechecks", "self.require_live_publication_time(at, lease_cutoff).await?;",
              ("self.require_live_publication_time(witnessed.upper(), lease_cutoff).await?;", "let _ = lease_cutoff;")),
             ("lapse requires a committed cut", "lapse(at.0, cutoff.0, meta.publication_order_time().0)",
@@ -2512,7 +2512,7 @@ class WriterShellTests(ShellCase):
              ("let _ = at;",)),
             ("the Home append cutoff", "previous.min(until)",
              ("previous.max(until)", "until")),
-            ("a staged part is discarded only", "is_over(until.map(|until| until.0), witnessed.lower().0)",
+            ("a staged part is discarded only", "is_over(until.map(|until| until.0), witnessed.lower().timestamp().0)",
              ("is_over(until.map(|until| until.0), witnessed.upper().0)",)),
             ("a staged part is discarded only", "let edit = edit.at_stage_decision(at, None)?;\n        self.writes()", ("self.writes()",)),
             ("a Stage is refused for want of room", "if !self.discard_lapsed_parts().await { return Err(full); }", ("return Err(full);",)),
