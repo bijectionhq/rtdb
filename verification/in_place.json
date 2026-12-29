@@ -145599,6 +145599,19 @@
         "rtdb_storage_encoding::keyed::oracle::diagonal_pairs": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::group_fork": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::duplicate_cut": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::skip_used": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::map_after_skip": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::set_after_skip": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::second_time_clip": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::target_last": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::shared_fork_size": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::standard_fork_size": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::set_fork_size": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::duplicate_page": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::pair_survivor": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::group_restored": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::alias_restored": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::third_hit": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::reused_group": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::reject_all_scan": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::last_member_removed": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -150795,6 +150808,97 @@
           "find": "least == Some((7, 4)) && odd == Some((7, 5))",
           "replace": "least == Some((7, 4)) && odd == Some((7, 9))",
           "defect": "Selects the first odd duplicate instead of the least odd value."
+        },
+        "keyed_oracle_skip_used": {
+          "function": "rtdb_storage_encoding::keyed::oracle::skip_used",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "skip + 1 } else { len }",
+          "replace": "skip } else { len }",
+          "defect": "Leaves the returned item in the remaining count."
+        },
+        "keyed_oracle_map_after_skip": {
+          "function": "rtdb_storage_encoding::keyed::oracle::map_after_skip",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "first == Some(rows[0])",
+          "replace": "first == Some(rows[1])",
+          "defect": "Drops the first surviving element after skipping from the back."
+        },
+        "keyed_oracle_set_after_skip": {
+          "function": "rtdb_storage_encoding::keyed::oracle::set_after_skip",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "first == Some(members[0])",
+          "replace": "first == Some(members[1])",
+          "defect": "Drops the first surviving element after skipping from the back."
+        },
+        "keyed_oracle_second_time_clip": {
+          "function": "rtdb_storage_encoding::keyed::oracle::second_time_clip",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "clipped_time(second, next, tail)",
+          "replace": "clipped_time(first, next, tail)",
+          "defect": "Expects a repeated first instant when resuming at the second."
+        },
+        "keyed_oracle_target_last": {
+          "function": "rtdb_storage_encoding::keyed::oracle::target_last",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "let stop = if target > lo && target <= hi { target } else { hi };",
+          "replace": "let stop = if target > lo && target <= hi { lo } else { hi };",
+          "defect": "Reports the excluded lower bound as the last visited key on a hit."
+        },
+        "keyed_oracle_shared_fork_size": {
+          "function": "rtdb_storage_encoding::keyed::oracle::shared_fork_size",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "size_agrees(saved, live, held.is_some(), written.is_some())",
+          "replace": "size_agrees(saved, live, written.is_some(), held.is_some())",
+          "defect": "Reverses the effect of insertion and deletion on the live map."
+        },
+        "keyed_oracle_standard_fork_size": {
+          "function": "rtdb_storage_encoding::keyed::oracle::standard_fork_size",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "standard_size(step + 1, live)",
+          "replace": "standard_size(step, live)",
+          "defect": "Checks the live size before the write."
+        },
+        "keyed_oracle_set_fork_size": {
+          "function": "rtdb_storage_encoding::keyed::oracle::set_fork_size",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "set_size(saved, live, present, removing)",
+          "replace": "set_size(saved, live, present, !removing)",
+          "defect": "Treats a removal as an insertion."
+        },
+        "keyed_oracle_duplicate_page": {
+          "function": "rtdb_storage_encoding::keyed::oracle::duplicate_page",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "second == Some((7, 5)) && tail.is_none()",
+          "replace": "second == Some((7, 9)) && tail.is_none()",
+          "defect": "Uses the first duplicate instead of the least pair on resume."
+        },
+        "keyed_oracle_pair_survivor": {
+          "function": "rtdb_storage_encoding::keyed::oracle::pair_survivor",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "diagonal && !original && !alias && !removed",
+          "replace": "diagonal && !original && alias && !removed",
+          "defect": "Leaves an equal spelling visible after removal."
+        },
+        "keyed_oracle_group_restored": {
+          "function": "rtdb_storage_encoding::keyed::oracle::group_restored",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "!original && !replacement && size == 0",
+          "replace": "!original && replacement && size == 0",
+          "defect": "Retains the replacement after clearing the reused group."
+        },
+        "keyed_oracle_alias_restored": {
+          "function": "rtdb_storage_encoding::keyed::oracle::alias_restored",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "right == left && distinct == Some(3)",
+          "replace": "right == left && distinct == Some(1)",
+          "defect": "Overwrites the distinct name when restoring an alias."
+        },
+        "keyed_oracle_third_hit": {
+          "function": "rtdb_storage_encoding::keyed::oracle::third_hit",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "range_progress(second, third)",
+          "replace": "range_progress(first, third)",
+          "defect": "Allows a repeated second key on the third page."
         },
         "keyed_oracle_reused_group": {
           "function": "rtdb_storage_encoding::keyed::oracle::reused_group",
