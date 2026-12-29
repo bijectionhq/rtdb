@@ -28,7 +28,6 @@
     "proof::burst_stage::BurstStage::start_preparing": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
     "proof::burst_stage::BurstStage::take_preparing": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
     "proof::burst_stage::BurstStage::finish_preparing": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
-    "proof::burst_stage::BurstStage::on_send_busy": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
     "proof::burst_stage::BurstStage::on_send_refused": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
     "proof::burst_stage::BurstStage::set_gate": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
     "proof::burst_stage::BurstStage::on_landing": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",

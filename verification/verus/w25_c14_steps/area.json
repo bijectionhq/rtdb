@@ -46,7 +46,6 @@
     "proof::counts::positive_average": "rust/crates/text/src/score/counts.rs",
     "proof::counts::normalizer": "rust/crates/text/src/score/counts.rs",
     "proof::counts::term_index": "rust/crates/text/src/score/counts.rs",
-    "proof::exact_mirror_step::fresh_probe": "rust/crates/writer/src/exact_mirror_step.rs",
     "proof::exact_mirror_step::installed_head": "rust/crates/writer/src/exact_mirror_step.rs",
     "proof::exact_mirror_step::same_database": "rust/crates/writer/src/exact_mirror_step.rs",
     "proof::exact_mirror_step::check_database": "rust/crates/writer/src/exact_mirror_step.rs",

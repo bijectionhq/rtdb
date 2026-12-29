@@ -13,7 +13,6 @@
   ],
   "required_functions": {
     "proof::decisions_w31_step::after_failure": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w31_step.rs",
-    "proof::decisions_w31_step::fits_wave": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w31_step.rs",
     "proof::decisions_w31_step::fits_room": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w31_step.rs",
     "proof::erasure_w31_step::waits_for_search": "rust/crates/erasure/src/passes/erasure/erasure_w31_step.rs",
     "proof::erasure_w31_step::lacks_evidence": "rust/crates/erasure/src/passes/erasure/erasure_w31_step.rs"

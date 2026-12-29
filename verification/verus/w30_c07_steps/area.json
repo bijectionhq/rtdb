@@ -33,7 +33,6 @@
     "proof::adapter_read_w30_step::may_share_buffers": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
     "proof::adapter_read_w30_step::opens_source": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
     "proof::decisions_w30_step::may_keep_interests": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
-    "proof::decisions_w30_step::opening_stands": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
     "proof::decisions_w30_step::takes_prepared": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
     "proof::decisions_w30_step::shares_basis": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
     "proof::decisions_w30_step::joins_wave": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",

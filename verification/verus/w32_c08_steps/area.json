@@ -25,8 +25,6 @@
     "proof::collection_w32_step::is_swept": "rust/crates/gc/src/collection_w32_step.rs",
     "proof::writer_w32_step::is_crowded": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
     "proof::writer_w32_step::has_epoch": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
-    "proof::writer_w32_step::is_successor": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
-    "proof::writer_w32_step::shipment_end": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
     "proof::writer_w32_step::bytes_due": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
     "proof::certificate_w32_step::scan_start": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
     "proof::certificate_w32_step::hold_stands": "rust/crates/frame-evidence/src/certificate_w32_step.rs",

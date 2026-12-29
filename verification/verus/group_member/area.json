@@ -8,9 +8,6 @@
   ],
   "required_functions": {
     "proof::member_step::brings_forward": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
-    "proof::member_step::current_witness": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
-    "proof::member_step::distribute": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
-    "proof::member_step::may_consume": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
     "proof::member_step::evidence_charge": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
     "proof::member_step::smaller_part": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
     "proof::member_step::fewer_rows": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",

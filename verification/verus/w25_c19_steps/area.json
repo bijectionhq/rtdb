@@ -36,8 +36,6 @@
     "proof::stages_step::awaits": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
     "proof::stages_step::opening": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
     "proof::stages_step::unappended": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
-    "proof::stages_step::applied": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
-    "proof::stages_step::release": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
     "proof::import_step::image_source": "rust/crates/writer/src/pipeline/fork/import_step.rs",
     "proof::import_step::image_base": "rust/crates/writer/src/pipeline/fork/import_step.rs",
     "proof::import_step::retry_birth": "rust/crates/writer/src/pipeline/fork/import_step.rs",

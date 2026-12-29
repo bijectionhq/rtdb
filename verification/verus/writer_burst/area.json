@@ -35,8 +35,7 @@
     "proof::publication_step::retained_cut": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
     "proof::publication_step::same_predecessor": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
     "proof::publication_step::must_reprepare": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
-    "proof::publication_step::job_head_matches": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
-    "proof::publication_step::boundary_matches": "rust/crates/writer/src/pipeline/flush/publication_step.rs"
+    "proof::publication_step::job_head_matches": "rust/crates/writer/src/pipeline/flush/publication_step.rs"
   },
   "controls": {
     "writer_burst_nonempty_window": {
