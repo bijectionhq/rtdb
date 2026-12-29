@@ -1054,11 +1054,11 @@ class ProtocolsShellTests(ShellCase):
 
     def test_replay_charges_the_original_wire_size_once(self):
         for law, original, changed in (
-            ("ordinary and priced decodes share one projection",
+            ("log and recovery image decodes share one charged projection",
              "entry, charge, digest: header.digest(), masking, imported", "entry, charge: 0, digest: header.digest(), masking, imported"),
-            ("ordinary and priced decodes share one projection",
+            ("log and recovery image decodes share one charged projection",
              "digest: header.digest(), masking, imported", "digest: [0; 32], masking, imported"),
-            ("ordinary and priced decodes share one projection",
+            ("log and recovery image decodes share one charged projection",
              "sections, Some(Box::new(cut))", "sections, None"),
         ):
             self.check_rejected_replacements("standing", law, original, (changed,))

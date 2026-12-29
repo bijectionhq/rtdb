@@ -33,7 +33,7 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "the retained record decoder uses the database's installed record facts": "log\\.validate_retained_operation\\(&operation, header, at\\)\\?;"
+        "the retained record decoder uses the database's installed record facts": "let body = decode_admitted_continuing\\(&framed\\.record, coordinates\\)\\?;\\s*let \\(record, sections\\) = continuing_parts\\(codec, body, &header, at\\)\\?;[\\s\\S]*?fn continuing_parts\\(codec: &RecordCodec, body: ContinuingBody, header: &FrameHeader, at: Lsn\\) -> Result<\\(Record, HistoryEntry\\)> \\{\\s*match body \\{\\s*ContinuingBody::Sections\\(sections\\) => Ok\\(\\(Record::Beacon, sections\\)\\),\\s*ContinuingBody::Reservation\\(edit, sections\\) => Ok\\(\\(Record::Reservation\\(edit\\), sections\\)\\),\\s*ContinuingBody::Extension\\(operation\\) => \\{\\s*codec\\.validate_retained_operation\\(&operation, header, at\\)\\?;\\s*Ok\\(\\(Record::Extension\\(operation\\), HistoryEntry::default\\(\\)\\)\\)\\s*\\}\\s*\\}"
       }
     },
     {

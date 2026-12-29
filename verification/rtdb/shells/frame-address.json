@@ -74,7 +74,7 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "a genesis frame is sealed under home's aligned coordinates": "(?s)impl RecordLog for SegmentLog \\{.*?async fn encode_genesis\\(.*?let coordinates = stream\\.require_aligned\\(\\)\\?;.*?let header = HeaderInput::Genesis \\{ birth\\s+\\};\\s*let frame = self\\.frame\\(lsn, coordinates, entry\\.epoch, &body\\.encode\\(\\)\\?, true, false, header\\)\\.await\\?;"
+        "a genesis frame is sealed under home's aligned coordinates": "let at_birth = match birth\\.forked\\(\\) \\{\\s*None => coordinates\\.version\\(lsn\\)\\?\\.0 == lsn\\.0,\\s*Some\\(fork\\) => fork\\.open_import\\(lsn\\.0, coordinates\\.place\\(\\)\\)\\.is_some\\(\\) \\|\\| fork\\.opens_line\\(lsn\\.0, coordinates\\.place\\(\\)\\),\\s*\\};\\s*if !matches!\\(entry\\.record, Record::Beacon\\) \\|\\| !at_birth \\{ return Err\\(invalid_genesis\\(\\)\\); \\}\\s*Ok\\(\\(\\)\\)[\\s\\S]*?pub async fn encode_genesis\\(\\s*&self, slot: FrameSlot, entry: &mut Entry<Record>, genesis: &GenesisAppend,\\s*\\) -> Result<PreparedFrame> \\{\\s*let \\(at, coordinates\\) = \\(slot\\.at, slot\\.coordinates\\.require_aligned\\(\\)\\?\\);\\s*let sections = genesis_qualifiers\\(&entry\\.sections, matches!\\(genesis, GenesisAppend::Forked\\)\\)\\?;[\\s\\S]*?GenesisAppend::require_place\\(at, coordinates, entry, birth\\)\\?;\\s*require_birth_fields\\(self\\.database\\(\\), at, entry\\.epoch, birth\\)\\?;\\s*let frame = self\\.seal\\(slot, entry\\.epoch, &sections\\.encode\\(\\)\\?, false, HeaderInput::Genesis \\{ birth \\}\\)\\.await\\?;\\s*entry\\.witnessed = frame\\.witnessed\\.clone\\(\\);\\s*entry\\.coordinates = coordinates;\\s*entry\\.fork = fork;\\s*Ok\\(frame\\)"
       }
     }
   ]

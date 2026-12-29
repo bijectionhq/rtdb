@@ -2545,7 +2545,7 @@ class WriterShellTests(ShellCase):
             ('dedicated turn edits have their own continuing section and retain transaction co-ordering (P11)',
              'rtdb_storage_encoding::schema::Framed::encode(edit)?', ('rtdb_storage_encoding::schema::Framed::encode(record)?',)),
             ('dedicated turn edits have their own continuing section and retain transaction co-ordering (P11)',
-             'if matches!(edit.event, ReservationEvent::Ended)', ('if true',)),
+             'matches!(edit.event, ReservationEvent::Ended)', ('true', 'false')),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -2703,6 +2703,21 @@ class WriterShellTests(ShellCase):
              "self.keys.open(coordinates.address(at)?,", "self.keys.open(FrameAddress::birth(at),"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_captured_frame_origin(self):
+        ordinary = "framing checks the mint origin in the exact database and aligned version"
+        decided = "decided framing checks the mint origin in the exact database and aligned version"
+        for law, original, replacement in (
+            (ordinary, "coordinates: stream.require_aligned()?", "coordinates: stream"),
+            (ordinary, "Basis::new(codec.database().into_bytes(), coordinates.version(at)?.0)", "Basis::new(codec.database().into_bytes(), at.0)"),
+            (ordinary, "if receipt.basis != frame_basis", "if false"),
+            (decided, "frame.database().into_bytes()", "[0; 16]"),
+            (decided, "frame.coordinates().version(frame.at())?.0", "frame.at().0"),
+        ):
+            self.check_rejected_replacements("dated-unit-frame", law, original, (replacement,))
+        self.check_rejected_replacements(
+            "frame-address", "a genesis frame is sealed under home's aligned coordinates",
+            "slot.coordinates.require_aligned()?", ("slot.coordinates",))
 
     def test_a_staged_fork_filter_is_named_on_the_line_of_its_root(self):
         self.check_rejected_replacements(

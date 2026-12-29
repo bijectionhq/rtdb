@@ -5,7 +5,7 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "X1-S checks Held using the recorded position in both entry readers": "log\\.validate_retained_operation\\(&operation, header, at\\)\\?;"
+        "X1-S checks Held using the recorded position in both entry readers": "pub async fn decode\\(&self, at: Lsn, frame: &Frame, purpose: OpeningPurpose\\) -> Result<Option<DecodedEntry>> \\{\\s*self\\.open\\(at, frame, purpose\\)\\.await\\?\\.map\\(\\|opened\\| decoded\\(self, at, opened\\)\\)\\.transpose\\(\\)\\s*\\}\\s*//[^\\n]*\\s*pub fn decode_image\\(&self, at: Lsn, image: &\\[u8\\]\\) -> Result<DecodedEntry> \\{\\s*decoded\\(self, at, self\\.open_image\\(at, image\\)\\?\\)\\s*\\}[\\s\\S]*?\\} else \\{\\s*let body = decode_admitted_continuing\\(&framed\\.record, coordinates\\)\\?;\\s*let \\(record, sections\\) = continuing_parts\\(codec, body, &header, at\\)\\?;\\s*\\(record, None, sections, None\\)\\s*\\};[\\s\\S]*?ContinuingBody::Extension\\(operation\\) => \\{\\s*codec\\.validate_retained_operation\\(&operation, header, at\\)\\?;\\s*Ok\\(\\(Record::Extension\\(operation\\), HistoryEntry::default\\(\\)\\)\\)\\s*\\}"
       }
     },
     {

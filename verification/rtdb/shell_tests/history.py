@@ -2545,7 +2545,7 @@ class HistoryShellTests(ShellCase):
             ("the opener installs the selected record facts on the database log",
              "self.frame_facts(), self.interpreters.records);", "self.frame_facts(), &rtdb_format_keys::log_record::AlignedRecordFacts);"),
             ("the retained record decoder uses the database's installed record facts",
-             "log.validate_retained_operation(&operation, header, at)?;", ""),
+             "codec.validate_retained_operation(&operation, header, at)?;", ""),
             ("aligned facts refuse before opening a critical operation",
              "fn require_extension(&self) -> Result<()> {\n        Err(extension_unsupported())",
              "fn require_extension(&self) -> Result<()> {\n        Ok(())"),
@@ -2816,7 +2816,7 @@ class HistoryShellTests(ShellCase):
             ("a keyless restore opening matches its signed fields and the committed header digest",
              "if parsed.fields != expected_fields {", "if false {"),
             ("an import seals only its signed source and version at physical one",
-             "birth.open_import(lsn.0, coordinates.place()).ok_or_else(invalid_genesis)?;", ""),
+             "birth.open_import(at.0, coordinates.place()).ok_or_else(invalid_genesis)?;", ""),
             ("a signed import binds a nonempty unfiltered cut from the lost database",
              "lost.0, point.cut.basis.database_id(),", "lost.0, lost.0,"),
             ("a signed import binds a nonempty unfiltered cut from the lost database",
@@ -4059,8 +4059,8 @@ class HistoryShellTests(ShellCase):
         shell = "held-data-frame-reader"
         for law, original, mutants in (
             ("X1-S checks Held using the recorded position in both entry readers",
-             "log.validate_retained_operation(&operation, header, at)?;",
-             ("log.validate_retained_operation(&operation, header, Lsn(1))?;",)),
+             "codec.validate_retained_operation(&operation, header, at)?;",
+             ("codec.validate_retained_operation(&operation, header, Lsn(1))?;",)),
             ("X1-S opens the protected Held body at its authenticated position",
              "rtdb_tx::log_entry::payload_body(payload.plaintext(), &opening.header, at)?",
              ("rtdb_tx::log_entry::payload_body(payload.plaintext(), &opening.header, Lsn(1))?",)),
