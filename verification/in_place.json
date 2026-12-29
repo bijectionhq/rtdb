@@ -62846,6 +62846,230 @@
         "rtdb_format::zone_skip::decide": "rust/crates/format/src/zone_skip.rs"
       },
       "controls": {
+        "format_float_xor_bit_stream_excludes_full_byte": {
+          "function": "rtdb_format::float_xor::bit_stream::placed_piece",
+          "file": "rust/crates/format/src/float_xor/bit_stream.rs",
+          "find": "&&& (byte | piece) <= 0xff",
+          "replace": "&&& (byte | piece) < 0xff",
+          "defect": "Excludes a byte whose eight bits are all set."
+        },
+        "format_float_xor_bit_stream_ignores_gap": {
+          "function": "rtdb_format::float_xor::bit_stream::taken_piece",
+          "file": "rust/crates/format/src/float_xor/bit_stream.rs",
+          "find": "ensures one((byte >> gap) & (0xffu64 >> sub(8, take)), at as int) == one(byte, gap + at),",
+          "replace": "ensures one((byte >> gap) & (0xffu64 >> sub(8, take)), at as int) == one(byte, at as int),",
+          "defect": "Reads the source bit from the start of the byte even after skipping a gap."
+        },
+        "format_float_xor_bit_stream_misplaces_boundary": {
+          "function": "rtdb_format::float_xor::bit_stream::joined_piece",
+          "file": "rust/crates/format/src/float_xor/bit_stream.rs",
+          "find": "ensures one((value << take) | piece, at as int) == if at < take { one(piece, at as int) } else { one(value, at - take) },",
+          "replace": "ensures one((value << take) | piece, at as int) == if at <= take { one(piece, at as int) } else { one(value, at - take) },",
+          "defect": "Takes the first bit of the shifted value from the appended piece."
+        },
+        "format_float_xor_bit_stream_omits_piece_width": {
+          "function": "rtdb_format::float_xor::bit_stream::joined_is_narrow",
+          "file": "rust/crates/format/src/float_xor/bit_stream.rs",
+          "find": "ensures narrow((value << take) | piece, done + take),",
+          "replace": "ensures narrow((value << take) | piece, done as int),",
+          "defect": "Claims that appending bits never increases the required width."
+        },
+        "format_float_xor_value_stream_skips_tail_bit": {
+          "function": "rtdb_format::float_xor::value_stream::a_field_is_read",
+          "file": "rust/crates/format/src/float_xor/value_stream.rs",
+          "find": "ensures read == Some(value), begins(bits, at + count, tail),",
+          "replace": "ensures read == Some(value), begins(bits, at + count + 1, tail),",
+          "defect": "Skips the first bit after the decoded field."
+        },
+        "format_float_xor_value_stream_drops_final_field": {
+          "function": "rtdb_format::float_xor::value_stream::the_last_field_is_read",
+          "file": "rust/crates/format/src/float_xor/value_stream.rs",
+          "find": "ensures read == Some(value),",
+          "replace": "ensures read == None,",
+          "defect": "Reports a missing value for a complete final field."
+        },
+        "format_float_xor_value_stream_reverses_field_and_tail": {
+          "function": "rtdb_format::float_xor::value_stream::a_field_is_joined",
+          "file": "rust/crates/format/src/float_xor/value_stream.rs",
+          "find": "ensures begins(bits, at, bits_of(value, count) + tail),",
+          "replace": "ensures begins(bits, at, tail + bits_of(value, count)),",
+          "defect": "Places the suffix before the field it follows."
+        },
+        "format_float_xor_value_stream_reverses_reuse_marker": {
+          "function": "rtdb_format::float_xor::value_stream::marks",
+          "file": "rust/crates/format/src/float_xor/value_stream.rs",
+          "find": "bits_of(2, 2) == bits_of(1, 1) + bits_of(0, 1),",
+          "replace": "bits_of(2, 2) == bits_of(0, 1) + bits_of(1, 1),",
+          "defect": "Reads the two bits of the reuse marker in reverse order."
+        },
+        "format_float_xor_value_stream_shortens_width_field": {
+          "function": "rtdb_format::float_xor::value_stream::fields_are_narrow",
+          "file": "rust/crates/format/src/float_xor/value_stream.rs",
+          "find": "&&& narrow(window.leading, 5) && narrow(sub(width(window), 1), 6)",
+          "replace": "&&& narrow(window.leading, 5) && narrow(sub(width(window), 1), 5)",
+          "defect": "Allocates only five bits to the width minus one of a newly opened window."
+        },
+        "format_float_xor_value_stream_retains_previous_value": {
+          "function": "rtdb_format::float_xor::value_stream::one_more_value",
+          "file": "rust/crates/format/src/float_xor/value_stream.rs",
+          "find": "last(before.push(next)) == Some(next),",
+          "replace": "last(before.push(next)) == last(before),",
+          "defect": "Leaves the previous value as the reference for the next XOR."
+        },
+        "format_float_xor_value_stream_requires_two_bits": {
+          "function": "rtdb_format::float_xor::value_stream::a_value_takes_a_bit",
+          "file": "rust/crates/format/src/float_xor/value_stream.rs",
+          "find": "ensures stream_of(values).len() >= values.len(),",
+          "replace": "ensures stream_of(values).len() >= 2 * values.len(),",
+          "defect": "Requires two bits per value even for a long run of one-bit repeats."
+        },
+        "format_float_xor_value_stream_excludes_full_prefix": {
+          "function": "rtdb_format::float_xor::value_stream::the_first_values_stand_first",
+          "file": "rust/crates/format/src/float_xor/value_stream.rs",
+          "find": "stream_of(values.take(count)).len() <= stream_of(values).len(),",
+          "replace": "stream_of(values.take(count)).len() < stream_of(values).len(),",
+          "defect": "Requires a shorter encoding even when the prefix includes every value."
+        },
+        "format_float_xor_value_stream_starts_one_bit_late": {
+          "function": "rtdb_format::float_xor::value_stream::a_value_stands_behind_the_others",
+          "file": "rust/crates/format/src/float_xor/value_stream.rs",
+          "find": "begins(bits, stream_of(values.take(k)).len() as int,",
+          "replace": "begins(bits, stream_of(values.take(k)).len() as int + 1,",
+          "defect": "Starts the next value one bit after the encoded prefix ends."
+        },
+        "format_float_xor_window_step_excludes_single_bit": {
+          "function": "rtdb_format::float_xor::window_step::own_is_sized",
+          "file": "rust/crates/format/src/float_xor/window_step.rs",
+          "find": "ensures sized(own(xor)), within(own(xor), xor),",
+          "replace": "ensures sized(own(xor)), width(own(xor)) > 1,",
+          "defect": "Excludes a one-bit window for a change confined to the high bit."
+        },
+        "format_float_xor_window_step_omits_restoring_shift": {
+          "function": "rtdb_format::float_xor::window_step::a_window_loses_no_bit",
+          "file": "rust/crates/format/src/float_xor/window_step.rs",
+          "find": "(xor >> window.trailing) << window.trailing == xor,",
+          "replace": "(xor >> window.trailing) == xor,",
+          "defect": "Treats the stripped payload as the original XOR without restoring trailing zeros."
+        },
+        "format_float_xor_window_step_repeat_changes_bits": {
+          "function": "rtdb_format::float_xor::window_step::coded_is_whole",
+          "file": "rust/crates/format/src/float_xor/window_step.rs",
+          "find": "ensures match coded(open, xor) {\n        Coded::Same => xor == 0,",
+          "replace": "ensures match coded(open, xor) {\n        Coded::Same => xor != 0,",
+          "defect": "Requires a repeated value to differ from its predecessor."
+        },
+        "format_float_xor_window_step_drops_extraction_shift": {
+          "function": "rtdb_format::float_xor::window_step::bits_stay_in_their_window",
+          "file": "rust/crates/format/src/float_xor/window_step.rs",
+          "find": "(bits << window.trailing) >> window.trailing == bits,",
+          "replace": "(bits << window.trailing) == bits,",
+          "defect": "Treats the positioned XOR as the unshifted window payload."
+        },
+        "format_series_pack_bit_lanes_loses_first_new_bit": {
+          "function": "rtdb_format::series_pack::bit_lanes::joined",
+          "file": "rust/crates/format/src/series_pack/bit_lanes.rs",
+          "find": "&&& wide(word, at as int) == if at < used { wide(bits, at as int) } else { one(value, at - used) }",
+          "replace": "&&& wide(word, at as int) == if at <= used { wide(bits, at as int) } else { one(value, at - used) }",
+          "defect": "Reads the first incoming bit from the old carry."
+        },
+        "format_series_pack_bit_lanes_advances_seven_bits": {
+          "function": "rtdb_format::series_pack::bit_lanes::split",
+          "file": "rust/crates/format/src/series_pack/bit_lanes.rs",
+          "find": "at < 64 ==> wide(word >> 8u128, at as int) == wide(word, at + 8),",
+          "replace": "at < 64 ==> wide(word >> 8u128, at as int) == wide(word, at + 7),",
+          "defect": "Advances only seven bits after emitting a byte."
+        },
+        "format_series_pack_bit_lanes_ignores_bit_offset": {
+          "function": "rtdb_format::series_pack::bit_lanes::taken",
+          "file": "rust/crates/format/src/series_pack/bit_lanes.rs",
+          "find": "&&& one(value, k as int) == one(b[(shift + k) / 8], (shift + k) % 8)",
+          "replace": "&&& one(value, k as int) == one(b[(shift + k) / 8], (k as int) % 8)",
+          "defect": "Selects the right byte but ignores the starting offset within it."
+        },
+        "format_series_pack_bit_lanes_reverses_bytes": {
+          "function": "rtdb_format::series_pack::bit_lanes::byte_of",
+          "file": "rust/crates/format/src/series_pack/bit_lanes.rs",
+          "find": "ensures (word >> ((8 * at + rest) as u64)) & 1u64 == (b[at as int] >> rest) & 1u64,",
+          "replace": "ensures (word >> ((8 * at + rest) as u64)) & 1u64 == (b[7 - at] >> rest) & 1u64,",
+          "defect": "Reads the eight source bytes in reverse order."
+        },
+        "format_series_pack_code_frame_counts_spare_bit": {
+          "function": "rtdb_format::series_pack::code_frame::code_bits_length",
+          "file": "rust/crates/format/src/series_pack/code_frame.rs",
+          "find": "ensures code_bits(codes, width).len() == codes.len() * width,",
+          "replace": "ensures code_bits(codes, width).len() == codes.len() * width + 1,",
+          "defect": "Adds a spare bit to the packed code stream."
+        },
+        "format_series_pack_code_frame_reverses_code_bits": {
+          "function": "rtdb_format::series_pack::code_frame::code_bit",
+          "file": "rust/crates/format/src/series_pack/code_frame.rs",
+          "find": "code_bits(codes, width)[i * width + k] == one(codes[i], k),",
+          "replace": "code_bits(codes, width)[i * width + k] == one(codes[i], width - 1 - k),",
+          "defect": "Reverses the bit order within each code."
+        },
+        "format_series_pack_code_frame_misses_first_padding_bit": {
+          "function": "rtdb_format::series_pack::code_frame::tail_of_a_byte",
+          "file": "rust/crates/format/src/series_pack/code_frame.rs",
+          "find": "byte as u64 >> kept != 0 ==> kept <= k < 8 && one(byte as u64, k),",
+          "replace": "byte as u64 >> kept != 0 ==> kept < k < 8 && one(byte as u64, k),",
+          "defect": "Excludes the first padding bit as a witness of nonzero padding."
+        },
+        "format_series_pack_code_frame_one_fits_zero_width": {
+          "function": "rtdb_format::series_pack::code_frame::zero_is_narrow",
+          "file": "rust/crates/format/src/series_pack/code_frame.rs",
+          "find": "ensures narrow(0, width),",
+          "replace": "ensures narrow(1, width),",
+          "defect": "Claims that a one fits even when the code width is zero."
+        },
+        "format_series_pack_float_frame_takes_wide_tag": {
+          "function": "rtdb_format::series_pack::float_frame::page_parts",
+          "file": "rust/crates/format/src/series_pack/float_frame.rs",
+          "find": "&&& taken(stored_page(encoding, data, tail), 1) == Some((seq![tag_of(encoding)], at_length))",
+          "replace": "&&& taken(stored_page(encoding, data, tail), 2) == Some((seq![tag_of(encoding)], at_length))",
+          "defect": "Consumes two bytes for the one-byte page tag."
+        },
+        "format_series_pack_float_frame_truncates_base": {
+          "function": "rtdb_format::series_pack::float_frame::decimal_parts",
+          "file": "rust/crates/format/src/series_pack/float_frame.rs",
+          "find": "&&& taken(at_base, 8) == Some((spec_u64_to_le_bytes(frame.base), data + laid_out(frame.listed@)))",
+          "replace": "&&& taken(at_base, 4) == Some((spec_u64_to_le_bytes(frame.base), data + laid_out(frame.listed@)))",
+          "defect": "Consumes only half of the decimal frame base."
+        },
+        "format_series_pack_float_frame_prepends_exception": {
+          "function": "rtdb_format::series_pack::float_frame::one_more_entry",
+          "file": "rust/crates/format/src/series_pack/float_frame.rs",
+          "find": "ensures laid_out(listed.push(next)) == laid_out(listed) + apart_bytes(next),",
+          "replace": "ensures laid_out(listed.push(next)) == apart_bytes(next) + laid_out(listed),",
+          "defect": "Serializes the newest exception before all earlier entries."
+        },
+        "format_series_pack_stream_omits_count": {
+          "function": "rtdb_format::series_pack::stream::envelope_parts",
+          "file": "rust/crates/format/src/series_pack/stream.rs",
+          "find": "&&& stored.len() == signed.len() + 8 && signed.len() == 12 + body.len()",
+          "replace": "&&& stored.len() == signed.len() + 8 && signed.len() == 4 + body.len()",
+          "defect": "Omits the eight-byte count from the signed length."
+        },
+        "format_series_pack_stream_drops_new_page": {
+          "function": "rtdb_format::series_pack::stream::one_more_page",
+          "file": "rust/crates/format/src/series_pack/stream.rs",
+          "find": "ensures stored_onto(pages.push(next), tail) == stored_onto(pages, stored_page(next.0, next.1, tail)),",
+          "replace": "ensures stored_onto(pages.push(next), tail) == stored_onto(pages, tail),",
+          "defect": "Drops the appended page before the suffix."
+        },
+        "format_series_pack_stream_prefixes_tail": {
+          "function": "rtdb_format::series_pack::stream::a_tail_follows",
+          "file": "rust/crates/format/src/series_pack/stream.rs",
+          "find": "ensures stored_onto(pages, tail) == stored_onto(pages, Seq::empty()) + tail,",
+          "replace": "ensures stored_onto(pages, tail) == tail + stored_onto(pages, Seq::empty()),",
+          "defect": "Writes the suffix ahead of the stored pages."
+        },
+        "format_series_pack_stream_drops_unread_pages": {
+          "function": "rtdb_format::series_pack::stream::one_reading_of_pages",
+          "file": "rust/crates/format/src/series_pack/stream.rs",
+          "find": "ensures a == b.take(a.len() as int), r == stored_onto(b.skip(a.len() as int), t),",
+          "replace": "ensures a == b.take(a.len() as int), r == t,",
+          "defect": "Discards unread pages when the reader stops after a shorter prefix."
+        },
         "format_artefact_pack_missing_trie": {
           "function": "rtdb_format::artefact::owner_step::accepts_pack",
           "file": "rust/crates/format/src/artefact/owner_step.rs",
