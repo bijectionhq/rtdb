@@ -11,9 +11,8 @@ use rtdb_storage_encoding::sequence::{rank, rank_of_prefix};
 use vstd::prelude::*;
 
 /// The legs in tag order. A page without a put layout has no put leg, and its redacted leg takes the put's tag.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: event_evidence
 pub enum Leg {
     Delete,
@@ -22,9 +21,8 @@ pub enum Leg {
     Redacted,
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unplaced {
     /// The page declares no put layout.
     NoPutLayout,

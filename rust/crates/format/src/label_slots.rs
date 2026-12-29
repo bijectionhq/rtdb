@@ -41,9 +41,8 @@ pub struct Stems { held: Vec<Tag> }
 pub struct Dictionary { stems: Stems }
 
 /// Some tags of one [`Dictionary`], a bit for each.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Slots { bits: u128 }
 
 #[cfg(verus_keep_ghost)]

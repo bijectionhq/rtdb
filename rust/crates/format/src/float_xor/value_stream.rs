@@ -15,9 +15,8 @@ use super::{bit_stream::{bit, bits_of, same_value, stream}, window_step::{coded,
 use vstd::prelude::*;
 
 /// Why bytes are no stream of so many values.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Misread {
     /// Each value takes at least one bit, and the bytes have fewer.
     Count,

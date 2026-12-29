@@ -17,9 +17,8 @@ use vstd::prelude::*;
 pub const TAIL_BYTES: usize = 8;
 
 /// Why the last bytes of a file name no footer.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TailFault {
     Magic,
     /// The footer would start before the file does.

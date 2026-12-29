@@ -12,9 +12,8 @@ use super::legs::Leg;
 use vstd::prelude::*;
 
 /// A leg of an operation union, by its name and the type of its values.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LegKind {
     Delete,
     Erase,
@@ -74,9 +73,8 @@ pub(super) fn leg_name(name: &str) -> LegName {
 }
 
 /// Why the legs of a union are not those of an event page.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LegFault {
     Start,
     Put,

@@ -40,9 +40,8 @@ pub(crate) enum CompiledLabelLattice {
 }
 
 /// Why bytes are not the labels of a directory's pages.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Misread {
     Truncated,
     /// The length of a list of tags is no `usize`.
@@ -58,9 +57,8 @@ pub(super) enum Misread {
 }
 
 /// Why labels have no stored form.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Unwritable {
     /// A list has more tags than its length can say.
     Long,

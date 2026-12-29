@@ -21,18 +21,16 @@ use {
 };
 
 /// Half-open valid-time query window `[from, to)` in microseconds.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ValidTimeRange {
     pub from: i64,
     pub to: i64,
 }
 
 /// Which label namespace a [`ZoneMapQuery`]'s scope labels belong to.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScopeDomain {
     /// Matches any page summary regardless of `FLAG_PLACE_LABELS` (used by direct callers & time-series blocks).
     Any,

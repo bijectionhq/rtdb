@@ -13,9 +13,8 @@
 use vstd::prelude::*;
 
 /// Tag mirroring `EventPositionLayout` for pure position-column encoding decisions.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PositionLayoutTag {
     Unpositioned,
     Positioned,
@@ -23,9 +22,8 @@ pub enum PositionLayoutTag {
 }
 
 /// Resolution of how `with_event_positions` handles the optional event-position column.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PositionLayoutAction {
     Omit,
     CheckUnpositioned,
@@ -34,9 +32,8 @@ pub enum PositionLayoutAction {
 }
 
 /// Strategy for encoding values of one put column after fast-path gather/selected attempts.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PutEncodeMode {
     FundedCopy,
     FundedBuild,

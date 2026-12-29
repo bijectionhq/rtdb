@@ -26,9 +26,8 @@ pub const MAX_EXPONENT: u8 = 18;
 const APART: usize = 10;
 
 /// How a page stores its values.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Encoding { Decimal, Xor, Raw }
 
 /// What a decimal page stores.
@@ -45,9 +44,8 @@ pub struct DecimalFrame {
 }
 
 /// Why bytes are no frame.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Misread {
     Truncated,
     /// The encoding is unknown or its page has another length.

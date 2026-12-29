@@ -29,9 +29,8 @@ pub fn schema_column_matches(array_rows: usize, batch_rows: usize, same_field: b
 }
 
 /// Whether batch encoding emits one whole frame or computes selected-column split boundaries.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameRangeMode {
     SingleFrame,
     SplitSelected,
@@ -66,9 +65,8 @@ pub fn narrow_frame_limit(current: usize, candidate: usize) -> usize {
 }
 
 /// How `frame_slice` handles an Arrow array for a frame row window.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SliceStrategy {
     WholeArray,
     ZeroCopySlice,
@@ -150,9 +148,8 @@ pub fn compact_schema_scratch_bound(schema_len: usize) -> Option<usize> {
 }
 
 /// Decoder dispatch across compact Schema-ID frames, retained IPC frames, and copied IPC frames.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FragmentDispatch {
     Compact,
     Retained,
