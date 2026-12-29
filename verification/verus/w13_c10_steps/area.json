@@ -121,6 +121,71 @@
     "proof::pool_watch_step::needs_page_signature": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs"
   },
   "controls": {
+    "ignore_quorum_order": {
+      "defect": "A quorum-only frame reaches the unordered data writer.",
+      "mutate": [{"file": "verification/verus/w13_c10_steps/laws.rs", "find": "native::ordered_frame(versions, quorum)", "replace": "native::ordered_frame(versions, false)"}],
+      "expect": [{"file": "verification/verus/w13_c10_steps/laws.rs", "function": "data_writer_admission", "category": "assertion failed"}]
+    },
+    "validate_receipt_against_itself": {
+      "defect": "A receipt from another log validates because its own head supplies both log identities.",
+      "mutate": [{"file": "verification/verus/w13_c10_steps/laws.rs", "find": "native::validates(log, at)", "replace": "native::validates(at, at)"}],
+      "expect": [{"file": "verification/verus/w13_c10_steps/laws.rs", "function": "validation_names_both_owners", "category": "assertion failed"}]
+    },
+    "translate_from_cut": {
+      "defect": "The witness wake uses the commit cut in place of the lower clock bound.",
+      "mutate": [{"file": "verification/verus/w13_c10_steps/laws.rs", "find": "feed::translated_wake(wall, premise, lower)", "replace": "feed::translated_wake(wall, premise, cut)"}],
+      "expect": [{"file": "verification/verus/w13_c10_steps/laws.rs", "function": "stable_witness_rechecks_in_the_future", "category": "assertion failed"}]
+    },
+    "skip_retry_pause": {
+      "defect": "A failed witness round reuses an expired wake without a pause.",
+      "mutate": [{"file": "verification/verus/w13_c10_steps/laws.rs", "find": "feed::fallback_wake(wall, premise, Some((premise, prior)), Some(delay))", "replace": "feed::fallback_wake(wall, premise, Some((premise, prior)), None)"}],
+      "expect": [{"file": "verification/verus/w13_c10_steps/laws.rs", "function": "silence_defers_a_due_witness", "category": "assertion failed"}]
+    },
+    "retry_with_original_limit": {
+      "defect": "The second spill retries the same prefix because the caller discarded the reduced limit.",
+      "mutate": [{"file": "verification/verus/w13_c10_steps/laws.rs", "find": "watch::retry_limit(index, smaller)", "replace": "watch::retry_limit(index, limit)"}],
+      "expect": [{"file": "verification/verus/w13_c10_steps/laws.rs", "function": "retry_bounds", "category": "assertion failed"}]
+    },
+    "forget_sealed_progress": {
+      "defect": "The recorded head hides a missing commit covered only by the seal.",
+      "mutate": [{"file": "verification/verus/w13_c10_steps/laws.rs", "find": "watch::head_progress(recorded, seal)", "replace": "watch::head_progress(recorded, None)"}],
+      "expect": [{"file": "verification/verus/w13_c10_steps/laws.rs", "function": "a_missing_commit_remains_ahead", "category": "assertion failed"}]
+    },
+    "treat_unseen_end_as_live": {
+      "defect": "A directory watch skips a new end by treating the terminal version as already held.",
+      "mutate": [{"file": "verification/verus/w13_c10_steps/laws.rs", "find": "watch::unheld_version(false, true, version)", "replace": "watch::unheld_version(false, false, version)"}],
+      "expect": [{"file": "verification/verus/w13_c10_steps/laws.rs", "function": "a_new_end_is_visible_without_an_id_request", "category": "assertion failed"}]
+    },
+    "lose_oversize_item_identity": {
+      "defect": "Transport reports an internal failure despite knowing which item exceeded the limit.",
+      "mutate": [{"file": "verification/verus/w13_c10_steps/laws.rs", "find": "watch::failure(Some(first))", "replace": "watch::failure(None::<u64>)"}],
+      "expect": [{"file": "verification/verus/w13_c10_steps/laws.rs", "function": "oversize_item_is_attributed", "category": "postcondition not satisfied"}]
+    },
+    "invent_seal_position": {
+      "defect": "Evidence without a position triggers inspection at zero.",
+      "mutate": [{"file": "verification/verus/w13_c10_steps/laws.rs", "find": "feed::plan(true, None::<u64>)", "replace": "feed::plan(true, Some(0u64))"}],
+      "expect": [{"file": "verification/verus/w13_c10_steps/laws.rs", "function": "opening_requires_a_position", "category": "postcondition not satisfied"}]
+    },
+    "omit_version_control": {
+      "defect": "The unordered submit check considers only quorum and overlooks requested versions.",
+      "mutate": [{"file": "verification/verus/w13_c10_steps/laws.rs", "find": "native::frame_control(versions, quorum)", "replace": "native::frame_control(false, quorum)"}],
+      "expect": [{"file": "verification/verus/w13_c10_steps/laws.rs", "function": "unordered_submit_has_no_control_inputs", "category": "postcondition not satisfied"}]
+    },
+    "discard_database_name": {
+      "defect": "A named staged row passes provenance admission without a timestamp.",
+      "mutate": [{"file": "verification/verus/w13_c10_steps/laws.rs", "find": "rows::admits_database(origin, named)", "replace": "rows::admits_database(origin, false)"}],
+      "expect": [{"file": "verification/verus/w13_c10_steps/laws.rs", "function": "read_provenance_agrees", "category": "postcondition not satisfied"}]
+    },
+    "compare_candidate_to_itself": {
+      "defect": "The candidate check receives the same identifier twice and rejects a distinct earlier duplicate.",
+      "mutate": [{"file": "verification/verus/w13_c10_steps/laws.rs", "find": "topology::eligible(a, b, false)", "replace": "topology::eligible(b, b, false)"}],
+      "expect": [{"file": "verification/verus/w13_c10_steps/laws.rs", "function": "earlier_duplicate_is_a_distinct_candidate", "category": "postcondition not satisfied"}]
+    },
+    "accept_unfinished_suffix": {
+      "defect": "Recovery accepts a nonempty valid extent before the suffix has finished.",
+      "mutate": [{"file": "verification/verus/w13_c10_steps/laws.rs", "find": "image::canonical(finished, image::valid_extent(nil, count))", "replace": "image::canonical(true, image::valid_extent(nil, count))"}],
+      "expect": [{"file": "verification/verus/w13_c10_steps/laws.rs", "function": "suffix_round_trip", "category": "postcondition not satisfied"}]
+    },
     "native_put_dropped": {
       "defect": "Report a present row put as a missing mutation.",
       "mutate": [
