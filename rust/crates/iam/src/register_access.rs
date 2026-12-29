@@ -57,17 +57,11 @@ pub(super) fn control() -> Vec<Statement> {
         ("ControlPoolList", &["s3:ListBucket"][..], vec![Resource::Bucket(Store::Registers)],
             Some(Condition::Prefixes(vec![POOL_NAMES]))),
         ("BindPoolDomain", &["s3:PutObject"][..], bindings(), Some(Condition::CreateOnly)),
-        ("ControlHeadCensusRead", &["s3:GetObject"][..], vec![Resource::AllHeadObjects], None),
-        // `rtdb destroyed-keeper-store` creates the operator's word, and reads the one that is there already.
-        ("ControlDestroyedStoresRead", &["s3:GetObject"][..], vec![Resource::DestroyedStores], None),
-        ("ControlDestroyedStoresWrite", &["s3:PutObject"][..], vec![Resource::DestroyedStores], Some(Condition::CreateOnly)),
         // The disposal of a database lists its evidence and deletes each object by the tag that it listed.
         ("ControlKeeperEvidence", &["s3:GetObject"][..], vec![Resource::AllKeeperEvidence], None),
         ("ControlKeeperEvidenceDelete", &["s3:DeleteObject"][..], vec![Resource::AllKeeperEvidence], Some(Condition::TaggedDelete)),
         ("ControlKeeperEvidenceList", &["s3:ListBucket"][..], vec![Resource::Bucket(Store::Registers)],
             Some(Condition::Prefixes(vec![Resource::AllKeeperEvidence]))),
-        ("ControlHeadCensusList", &["s3:ListBucket"][..], vec![Resource::Bucket(Store::Log)],
-            Some(Condition::Prefixes(vec![Resource::Root(Store::Log, super::HEAD_CENSUS_PREFIX)]))),
         ("ControlTerminalPrincipalRevocationList", &["s3:ListBucket"][..], vec![Resource::Bucket(Store::Registers)],
             Some(Condition::Prefixes(vec![REVOCATION.resource()]))),
     ].into_iter().map(|(sid, actions, resources, condition)| {

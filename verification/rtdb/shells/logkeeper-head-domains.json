@@ -2,14 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/iam/src/lib.rs"
-      ],
-      "require": {
-        "the destroyed stores that a grant names are those of the deployment storage domain": "fn destroyed_stores\\(domain: &str\\) -> String \\{\\s*format!\\(\"head-annex/\\{domain\\}/destroyed-stores/\\*\"\\)\\s*\\}[\\s\\S]*?Self::DestroyedStores => vec!\\[destroyed_stores\\(facts\\.domain\\.as_str\\(\\)\\)\\],"
-      }
-    },
-    {
-      "paths": [
         "aws/terraform/rtdb-cell/main.tf"
       ],
       "require": {
@@ -21,9 +13,10 @@
         "aws/terraform/rtdb-cell/registers.tf"
       ],
       "require": {
+        "Control attaches the registered domain's Logkeeper statements unchanged": "(?s)\\bcontrol_statements\\s*=\\s*concat\\(\\s*local\\.registers_policy\\.control,\\s*jsondecode\\(module\\.keepers\\.client_policies\\[local\\.domain\\]\\.control\\),\\s*var\\.allow_domain_rebind\\s*\\?\\s*local\\.registers_policy\\.control_break_glass\\s*:\\s*\\[\\],?\\s*\\).*?resource \"aws_iam_role_policy\" \"control_registers\" \\{[^}]*role\\s*=\\s*aws_iam_role\\.control\\.id\\s*policy\\s*=\\s*jsonencode\\(\\{[^}]*Statement\\s*=\\s*local\\.control_statements\\s*\\}\\)",
         "the cell renders member head grants in its single storage domain": "registers_facts\\s*=\\s*\\{[^}]*\\bdomain\\s*=\\s*local\\.domain\\b[^}]*\\}\\s*registers_policy\\s*=\\s*jsondecode\\(templatefile\\(local\\.registers_policy_document, local\\.registers_facts\\)\\)[\\s\\S]*?node\\s*=\\s*concat\\(local\\.registers_policy\\.member_node, local\\.member_log_grants\\.node\\)\\s*\\n[\\s\\S]*?follower\\s*=\\s*concat\\(local\\.registers_policy\\.member_follower, local\\.member_log_grants\\.follower\\)",
         "member register grants preserve action conditions and match the account scoped role": "for\\ role,\\ statements\\ in\\ local\\.member_register_grants\\ :\\ \\[[\\s\\S]*?Condition\\ =\\ try\\(statement\\.Condition,\\ \\{\\}\\)[\\s\\S]*?\\]\\ if\\ var\\.cell_accounts\\ !=\\ null[\\s\\S]*?:\\ jsonencode\\(\\[grant\\.rule,\\ grant\\.resource\\]\\)\\ =>\\ grant\\.\\.\\.[\\s\\S]*?sort\\(distinct\\(\\[for\\ grant\\ in\\ grants\\ :\\ grant\\.role\\]\\)\\)[\\s\\S]*?jsonencode\\(\\[grant\\.rule,\\ grant\\.roles\\]\\)\\ =>\\ grant\\.\\.\\.[\\s\\S]*?op\\ =>\\ merge\\(try\\(jsondecode\\(grants\\[0\\]\\.rule\\)\\.Condition\\[op\\],\\ \\{\\}\\),\\ try\\(local\\.member_conditions\\[jsondecode\\(grants\\[0\\]\\.roles\\)\\[0\\]\\]\\[op\\],\\ \\{\\}\\)\\)[\\s\\S]*?for\\ role\\ in\\ jsondecode\\(grants\\[0\\]\\.roles\\)\\ :\\ local\\.member_conditions\\[role\\]\\.ArnLike\\[\"aws:PrincipalArn\"\\]",
-        "the log's grants are rendered for the registered domain alone": "(?s)log_grants = \\{.*?node\\s*=\\s*module\\.keepers\\.client_policies\\[local\\.domain\\]\\.writer\\s*follower\\s*=\\s*module\\.keepers\\.client_policies\\[local\\.domain\\]\\.reader.*?member_log_grants = \\{\\s*for role, statements in local\\.log_grants"
+        "the log's grants are rendered for the registered domain alone": "(?s)\\blog_grants\\s*=\\s*\\{\\s*for role, policy in \\{\\s*node\\s*=\\s*module\\.keepers\\.client_policies\\[local\\.domain\\]\\.writer\\s*follower\\s*=\\s*module\\.keepers\\.client_policies\\[local\\.domain\\]\\.reader\\s*\\}\\s*:\\s*role\\s*=>.*?member_log_grants = \\{\\s*for role, statements in local\\.log_grants"
       }
     },
     {
@@ -54,11 +47,13 @@
     },
     {
       "paths": [
-        "aws/terraform/rtdb-cell/registers-policy.generated.json.tftpl"
+        "aws/terraform/rtdb-cell/registers-policy.generated.json.tftpl",
+        "rust/crates/iam/src/lib.rs",
+        "rust/crates/iam/src/register_access.rs"
       ],
       "require": {},
       "forbid": {
-        "a rendered cell allow cannot write wildcard head prefixes": "\"Effect\": \"Allow\"[^\\n]*(?:s3:PutObject|s3:\\*)[^\\n]*/head/\\*"
+        "the cell template and IAM renderer contain no Logkeeper object prefixes": "head/|head-annex|destroyed-stores"
       }
     },
     {
@@ -67,7 +62,7 @@
       ],
       "require": {},
       "forbid": {
-        "a rendered pool allow cannot write wildcard head prefixes": "\"Effect\": \"Allow\"[^\\n]*(?:s3:PutObject|s3:\\*)[^\\n]*/head/\\*"
+        "the pool template contains no Logkeeper object prefixes": "head/|head-annex|destroyed-stores"
       }
     },
     {

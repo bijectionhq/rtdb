@@ -11,9 +11,8 @@
 //! policies and what the issuer reads. The resource and identity grants use the same declarations, with either the pool tag or a concrete name.
 //! Cell-wide reads use a wildcard pool prefix.
 //! Logkeeper's own registers bucket holds no RTDB register, so no keeper holds a right on RTDB's.
-//! What a node and a follower may do there and in the log's key home, the pinned Logkeeper cluster grants, within the
-//! registered storage domain. The control process alone reads every head, and an operator under its role keeps the words about
-//! destroyed stores ([`destroyed_stores`]).
+//! The pinned Logkeeper cluster supplies the node, follower and Control grants for the registered storage domain.
+//! RTDB sets only bucket-wide guardrails on Logkeeper's registers bucket.
 //! What RTDB writes beside a head, the [`KEEPER_SIDECARS`], lies in RTDB's own bucket.
 //!
 //! Each root has more than one [`Policy`]: `registers`, `key-home` ([`key_home`]: who reads, creates, replaces and unwraps
@@ -167,16 +166,6 @@ fn keeper_sidecars_path(below: &str) -> String {
     format!("{}/{}/{KEEPER_SIDECARS}/{below}", managed_register_prefix(), RegisterNamespace::ROOT)
 }
 
-/// Control may list this prefix but has no grant to list the entire log bucket.
-const HEAD_CENSUS_PREFIX: &str = "head/";
-
-fn every_head() -> String { format!("{HEAD_CENSUS_PREFIX}*") }
-
-/// Only create-only operator declarations in the cell's domain may be written.
-fn destroyed_stores(domain: &str) -> String {
-    format!("head-annex/{domain}/destroyed-stores/*")
-}
-
 /// A bucket of registers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Store {
@@ -213,10 +202,6 @@ enum Resource {
     /// All RTDB typed registers under the provider register space.
     TypedRegisters,
     Register(RegisterLocator),
-    /// Every object in the physical Logkeeper head namespace.
-    AllHeadObjects,
-    /// The [`destroyed_stores`] of the cell's storage domain.
-    DestroyedStores,
     /// The [`KEEPER_SIDECARS`] of the node's registered storage domain.
     DomainKeeperSidecars,
     /// The evidence of every database, each object named by the digest of its bytes.
@@ -528,8 +513,6 @@ impl Resource {
             }
             Self::DomainKeeperSidecars => vec![keeper_sidecars_path(&format!("{}/*", facts.domain.as_str()))],
             Self::AllKeeperEvidence => vec![keeper_sidecars_path("*/evidence/*")],
-            Self::AllHeadObjects => vec![every_head()],
-            Self::DestroyedStores => vec![destroyed_stores(facts.domain.as_str())],
         }
     }
 
@@ -538,7 +521,6 @@ impl Resource {
         match self {
             Self::Bucket(store) | Self::Root(store, _) => Ok(*store),
             Self::TypedRegisters | Self::Register(_) | Self::DomainKeeperSidecars | Self::AllKeeperEvidence => Ok(Store::Registers),
-            Self::AllHeadObjects | Self::DestroyedStores => Ok(Store::Log),
             Self::KeyHome(place) => Err(*place),
         }
     }
@@ -720,8 +702,6 @@ fn template_path(resource: &Resource) -> Option<String> {
         Resource::Register(locator) => locator.path(template_binding(locator.scope), literal),
         Resource::DomainKeeperSidecars => keeper_sidecars_path("${domain}/*"),
         Resource::AllKeeperEvidence => keeper_sidecars_path("*/evidence/*"),
-        Resource::AllHeadObjects => every_head(),
-        Resource::DestroyedStores => destroyed_stores("${domain}"),
     })
 }
 

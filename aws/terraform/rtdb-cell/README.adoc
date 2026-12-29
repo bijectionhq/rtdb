@@ -238,7 +238,9 @@ Each module has a checked-in `registers-policy.generated.json.tftpl` and `key-ho
 The cell also renders `witness-policy.generated.json.tftpl` for the two witness tables and the roles on either side of a recovery partnership.
 The cell takes `client_policies[storage.domain]` from the upstream cluster module.
 Nodes receive the writer policy and followers receive the reader policy, including their KMS grants.
-The member bucket policies repeat the S3 allows for their own resources with the cell's organization and role conditions.
+The member bucket policies repeat the writer and reader S3 allows for their own resources with the cell's organization and role conditions.
+Control receives the statements from `module.keepers.client_policies[local.domain].control` unchanged.
+They let Control list and read the cluster's heads and read and create destroyed-store declarations for the storage domain.
 After changing RTDB's IAM renderer, regenerate the five RTDB templates from the repository root.
 
 [source,bash]
@@ -497,8 +499,8 @@ If a key became known to others, take it out at once, in the partners first. The
 
 == Keepers
 
-The cell downloads Logkeeper's `deploy/terraform/logkeeper-cluster` directly from Git at `78e7ebfb3ccecaae7182bd659f26cb2e37b7ce6a`.
-Keep the source in link:keepers.tf[keepers.tf], the topology and telemetry contracts, and the keeper image on the same revision.
+The cell downloads Logkeeper's `deploy/terraform/logkeeper-cluster` directly from Git at the revision pinned in link:keepers.tf[keepers.tf].
+Keep the topology and telemetry contracts and the keeper image on that revision.
 The pinned keeper permissions are described by Logkeeper's `contracts/iam.json`.
 Run `dev/lint-topology-contract.py` with `LOGKEEPER_OBJECTS` set to a local Logkeeper Git repository if the revision is absent from the Lake and Cargo caches.
 
@@ -660,7 +662,8 @@ Give the workspace's alert manager a destination, as link:../../../monitoring/RE
 == Registers
 
 The control plane's state is object-store registers in the cell's own bucket, `<name>-reg-<account>-<region>` (`registers.tf`), encrypted with SSE-S3: registers hold no user data and no keys.
-The bucket policy denies any unconditional `PutObject` under `rtdb/` and `head/`, and denies every pool's node role a compare-and-set or delete over the classes a node may read but never overwrite.
+The bucket policy denies unconditional `PutObject` under `registers/rtdb/` and denies every pool's node role a compare-and-set or delete over the classes a node may read but never overwrite.
+The cell template also denies insecure transport and unconditional writes across Logkeeper's separate registers bucket.
 Only the Control service tasks assume `rtdb.<cell>.control`, the sole writer of the cell's routes.
 It creates every pool's due signing keys under `due-signing/v1/<cell>/` in both key buckets.
 

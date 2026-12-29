@@ -904,8 +904,8 @@ run "members_receive_the_exported_log_register_grants" {
           for resource in statement.Resource : resource == bucket.arn || startswith(resource, "${bucket.arn}/")
         ]
       ]
-    ])) && !strcontains(aws_iam_role_policy.control_registers.policy, local.log_registers_arn)
-    error_message = "Each bucket policy names its own bucket alone and Control has no Logkeeper register grant."
+    ])) && !strcontains(jsonencode(local.registers_policy.control), local.log_registers_arn)
+    error_message = "Each bucket policy names only its own bucket and RTDB's Control template grants no access to Logkeeper's bucket."
   }
   assert {
     condition = (
@@ -924,6 +924,12 @@ override_module {
     keeper_groups = { eu-north-1a = "group-a", eu-north-1b = "group-b", eu-north-1c = "group-c" }
     client_policies = {
       main = {
+        control = jsonencode([
+          { Sid = "ControlHeadCensusRead", Effect = "Allow", Action = ["s3:GetObject"], Resource = ["arn:aws:s3:::rtdb-test-log-reg-123456789012-eu-north-1/fixture/census/*"] },
+          { Sid = "ControlHeadCensusList", Effect = "Allow", Action = ["s3:ListBucket"], Resource = ["arn:aws:s3:::rtdb-test-log-reg-123456789012-eu-north-1"], Condition = { StringLike = { "s3:prefix" = ["fixture/census/"] } } },
+          { Sid = "ControlDestroyedStoresRead", Effect = "Allow", Action = ["s3:GetObject"], Resource = ["arn:aws:s3:::rtdb-test-log-reg-123456789012-eu-north-1/fixture/main/declarations/*"] },
+          { Sid = "ControlDestroyedStoresWrite", Effect = "Allow", Action = ["s3:PutObject"], Resource = ["arn:aws:s3:::rtdb-test-log-reg-123456789012-eu-north-1/fixture/main/declarations/*"], Condition = { StringEquals = { "s3:if-none-match" = "*" } } },
+        ])
         reader = <<-JSON
           [
             {"Effect":"Allow","Action":["s3:GetObject"],"Resource":["arn:aws:s3:::rtdb-test-log-reg-123456789012-eu-north-1/fixture/main/*","arn:aws:s3:::rtdb-test-log-reg-123456789012-eu-north-1/fixture/admission","arn:aws:s3:::rtdb-test-log-keys-123456789012-eu-north-1/fixture/main/*","arn:aws:s3:::rtdb-test-log-keys-123456789012-eu-west-1/fixture/main/*"]},
@@ -947,6 +953,12 @@ override_module {
         JSON
       }
       rtdb-test = {
+        control = jsonencode([
+          { Sid = "ControlHeadCensusRead", Effect = "Allow", Action = ["s3:GetObject"], Resource = ["arn:aws:s3:::rtdb-test-log-reg-123456789012-eu-north-1/fixture/census/*"] },
+          { Sid = "ControlHeadCensusList", Effect = "Allow", Action = ["s3:ListBucket"], Resource = ["arn:aws:s3:::rtdb-test-log-reg-123456789012-eu-north-1"], Condition = { StringLike = { "s3:prefix" = ["fixture/census/"] } } },
+          { Sid = "ControlDestroyedStoresRead", Effect = "Allow", Action = ["s3:GetObject"], Resource = ["arn:aws:s3:::rtdb-test-log-reg-123456789012-eu-north-1/fixture/rtdb-test/declarations/*"] },
+          { Sid = "ControlDestroyedStoresWrite", Effect = "Allow", Action = ["s3:PutObject"], Resource = ["arn:aws:s3:::rtdb-test-log-reg-123456789012-eu-north-1/fixture/rtdb-test/declarations/*"], Condition = { StringEquals = { "s3:if-none-match" = "*" } } },
+        ])
         reader = <<-JSON
           [{"Effect":"Allow","Action":["s3:GetObject"],"Resource":["arn:aws:s3:::rtdb-test-log-reg-123456789012-eu-north-1/fixture/rtdb-test/*"]}]
         JSON
@@ -955,6 +967,12 @@ override_module {
         JSON
       }
       ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd = {
+        control = jsonencode([
+          { Sid = "ControlHeadCensusRead", Effect = "Allow", Action = ["s3:GetObject"], Resource = ["arn:aws:s3:::nnnnnnnnnnnnnnnnnnnnnnnnnn-log-reg-123456789012-eu-north-1/fixture/census/*"] },
+          { Sid = "ControlHeadCensusList", Effect = "Allow", Action = ["s3:ListBucket"], Resource = ["arn:aws:s3:::nnnnnnnnnnnnnnnnnnnnnnnnnn-log-reg-123456789012-eu-north-1"], Condition = { StringLike = { "s3:prefix" = ["fixture/census/"] } } },
+          { Sid = "ControlDestroyedStoresRead", Effect = "Allow", Action = ["s3:GetObject"], Resource = ["arn:aws:s3:::nnnnnnnnnnnnnnnnnnnnnnnnnn-log-reg-123456789012-eu-north-1/fixture/ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/declarations/*"] },
+          { Sid = "ControlDestroyedStoresWrite", Effect = "Allow", Action = ["s3:PutObject"], Resource = ["arn:aws:s3:::nnnnnnnnnnnnnnnnnnnnnnnnnn-log-reg-123456789012-eu-north-1/fixture/ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/declarations/*"], Condition = { StringEquals = { "s3:if-none-match" = "*" } } },
+        ])
         reader = <<-JSON
           [
             {"Effect":"Allow","Action":["s3:GetObject"],"Resource":["arn:aws:s3:::nnnnnnnnnnnnnnnnnnnnnnnnnn-log-keys-123456789012-eu-north-1/fixture/ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/*","arn:aws:s3:::nnnnnnnnnnnnnnnnnnnnnnnnnn-log-keys-123456789012-eu-west-1/fixture/ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/*"]},
@@ -1304,6 +1322,12 @@ run "log_policies_follow_the_storage_domain" {
   assert {
     condition     = one(local.log_grants.node).Resource == ["${local.log_registers_arn}/fixture/rtdb-test/*"]
     error_message = "The exported policy must follow the configured storage domain."
+  }
+  assert {
+    condition = jsonencode([for statement in jsondecode(aws_iam_role_policy.control_registers.policy).Statement : statement
+      if anytrue([for resource in statement.Resource : resource == local.log_registers_arn || startswith(resource, "${local.log_registers_arn}/")])
+    ]) == jsonencode(jsondecode(module.keepers.client_policies[var.storage.domain].control))
+    error_message = "Control must receive exactly the Logkeeper grants for the configured storage domain."
   }
 }
 
@@ -2188,6 +2212,13 @@ run "a_read_follower_is_granted_the_nodes_reads_and_no_write" {
       ])
     )
     error_message = "A node uses the stores of the log by Logkeeper's own statements, and a read follower has the reads among them."
+  }
+  assert {
+    condition = jsonencode(jsondecode(aws_iam_role_policy.control_registers.policy).Statement) == jsonencode(concat(
+      local.registers_policy.control,
+      jsondecode(module.keepers.client_policies[var.storage.domain].control),
+    ))
+    error_message = "Control must receive RTDB's register grants and Logkeeper's unchanged statements, including their Sids and conditions."
   }
   assert {
     condition = (

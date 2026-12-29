@@ -16,7 +16,7 @@ These modules are internal to `rtdb-cell`. Do not apply them, and expect their i
 
 Pin the source of `rtdb-cell` to the revision in the link:../../rust/release/README.adoc#_release_manifest[RTDB release manifest].
 The Terraform runner needs Git access to `https://github.com/bijectionhq/logkeeper.git`.
-The cell downloads the cluster module at `78e7ebfb3ccecaae7182bd659f26cb2e37b7ce6a`, the revision in link:../../contracts/topology.json[the topology contract].
+The cell downloads the cluster module at the revision in link:../../contracts/topology.json[the topology contract].
 Pin link:../../monitoring/README.adoc[the monitoring module] to the same RTDB revision and pass its `alert_definitions` output to the cell.
 Set its `logkeeper_root` to a checkout of the Logkeeper revision in link:../../contracts/telemetry.json[the telemetry contract] for the upstream keeper rules.
 Use the node image digest, issuer package, and keeper image digest from that manifest.

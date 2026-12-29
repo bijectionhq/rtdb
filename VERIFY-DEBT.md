@@ -13856,3 +13856,9 @@ Verify directory create and restart, independent wall and monotonic clock overri
 
 - [ ] Pass 28B, history_directory inventory synchronization (unverified)
   - [ ] Replay history_directory with the two storage-encoding identity modules mounted by 80bb454e2ae.
+
+- [ ] Stage 2, Logkeeper Control IAM and unified pin (unverified)
+  - [ ] Run `cargo test --locked -p rtdb-iam` and confirm byte parity between the Rust renderer and the checked-in templates.
+  - [ ] In `aws/terraform/rtdb-cell`, refresh the pinned module and run `terraform test` for Control, member policies and inline policy sizes.
+  - [ ] In `verification/rtdb`, run `lake build` and replay the `logkeeper-head-domains` shell and its mutation controls.
+  - [ ] Check the `register_rights` Verus area, the storage specification and both storage rights scripts against the pinned module.

@@ -24,7 +24,7 @@ locals {
   }
   registers_policy = jsondecode(templatefile(local.registers_policy_document, local.registers_facts))
 
-  # Logkeeper exports JSON arrays by scope. Give each statement a name within the role's combined policy.
+  # Name the writer and reader statements within each member role's combined policy.
   log_grants = {
     for role, policy in {
       node     = module.keepers.client_policies[local.domain].writer
@@ -54,9 +54,11 @@ locals {
     node_execution       = aws_iam_role_policy.node_execution_secrets[*].policy
   }
   inline_policy_bytes = { for role, policies in local.inline_policies : role => sum(concat([0], [for policy in policies : length(policy)])) }
+  # Logkeeper supplies Control's statements with their own Sids.
   # BREAK-GLASS: allows control to delete a pool's domain binding only when explicitly enabled.
   control_statements = concat(
     local.registers_policy.control,
+    jsondecode(module.keepers.client_policies[local.domain].control),
     var.allow_domain_rebind ? local.registers_policy.control_break_glass : [],
   )
   member_register_grants = {

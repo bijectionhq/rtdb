@@ -2322,16 +2322,31 @@ class ControlPlaneShellTests(ShellCase):
         for law, original, mutant in (
             ("the log's grants are rendered for the registered domain alone",
              "module.keepers.client_policies[local.domain].writer", "module.keepers.client_policies[var.cell].writer"),
-            ('the destroyed stores that a grant names are those of the deployment storage domain',
-             'destroyed_stores(facts.domain.as_str())', 'destroyed_stores(facts.cell.as_str())'),
+            ("the log's grants are rendered for the registered domain alone",
+             "follower = module.keepers.client_policies[local.domain].reader",
+             "follower = module.keepers.client_policies[local.domain].reader\n      control = module.keepers.client_policies[local.domain].control"),
+            ("Control attaches the registered domain's Logkeeper statements unchanged",
+             "module.keepers.client_policies[local.domain].control", "module.keepers.client_policies[var.cell].control"),
+            ("Control attaches the registered domain's Logkeeper statements unchanged",
+             "Statement = local.control_statements", "Statement = local.registers_policy.control"),
             ("the scope is the registered domain with both key copies",
              "(local.domain) = {", "(var.cell) = {"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         self.check_forbidden_replacements(
-            shell, "a rendered cell allow cannot write wildcard head prefixes",
+            shell, "the cell template and IAM renderer contain no Logkeeper object prefixes",
             '"Action": ["s3:PutObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/pool/*/self/*"])}',
-            ('"Action": ["s3:PutObject"], "Resource": ${jsonencode(["${log_registers}/head/*"])}',),
+            (
+                '"Action": ["s3:PutObject"], "Resource": ${jsonencode(["${log_registers}/head/*"])}',
+                '"Action": ["s3:GetObject"], "Resource": ${jsonencode(["${log_registers}/head-annex/${domain}/*"])}',
+                '"Action": ["s3:ListBucket"], "Condition": {"StringLike": {"s3:prefix": ["head/"]}}',
+                '"Action": ["s3:GetObject"], "Resource": ${jsonencode(["${log_registers}/destroyed-stores/*"])}',
+            ),
+        )
+        self.check_forbidden_replacements(
+            shell, "the pool template contains no Logkeeper object prefixes",
+            '"Sid": "NodePoolSelfWrite", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/pool/${pool}/self/*"])}',
+            ('"Sid": "NodePoolSelfWrite", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode(["${registers}/head/*"])}',),
         )
 
     def test_member_storage_authority_stays_with_the_cell_and_account(self):

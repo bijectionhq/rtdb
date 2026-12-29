@@ -226,25 +226,23 @@ fn each_bucket_denies_every_unconditional_put_of_its_registers() {
     }
 }
 
-/// Of the roles' own statements only Control's names Logkeeper's bucket, for the census of the heads, and none names a head
-/// or a hint in RTDB's bucket.
 #[test]
-fn no_role_reaches_a_register_of_rtdb_in_the_logs_bucket_or_a_head_in_its_own() {
-    for (pool, name) in [(Some("p1"), "node"), (Some("p1"), "follower"), (Some("p1"), "worker"), (None, "ingress"), (None, "control"),
-        (None, "issuer"), (None, "bucket"), (None, "member_node"), (None, "member_worker"), (None, "member_follower")]
-    {
-        let on_log = section(pool, name).into_iter().flat_map(|statement| strings(&statement["Resource"])).filter_map(|resource| {
-            let log = resource.strip_prefix(LOG).map(str::to_owned);
-            assert!(log.is_some() || resource.starts_with(REGISTERS), "{resource}");
-            for root in ["/head/", "/head-annex/", "/hint/"] {
-                assert!(!resource.starts_with(&format!("{REGISTERS}{root}")), "{resource}");
+fn rtdb_register_grants_name_only_its_own_bucket_and_no_logkeeper_prefixes() {
+    for (root, pool) in [(Root::Cell, None), (Root::Pool, Some("p1"))] {
+        let policy = Policy::Registers(root);
+        let rendered = concrete(policy, &facts(pool)).unwrap();
+        for text in [terraform_template(policy), rendered.to_string()] {
+            for prefix in ["head/", "head-annex/", "destroyed-stores/", "hint/"] {
+                assert!(!text.contains(prefix), "{root:?}: {prefix}");
             }
-            log
-        }).collect::<Vec<_>>();
-        // What a node or a follower does there is Logkeeper's to say.
-        assert_eq!(!on_log.is_empty(), name == "control", "{name}");
-        for path in on_log {
-            assert!(["", "/head/*", "/head-annex/d1/destroyed-stores/*"].contains(&path.as_str()), "{name}: {path}");
+        }
+        for (name, statements) in rendered.as_object().unwrap() {
+            if name == "log_bucket" { continue; }
+            for statement in statements.as_array().unwrap() {
+                for resource in strings(&statement["Resource"]) {
+                    assert!(resource == REGISTERS || resource.starts_with(&format!("{REGISTERS}/")), "{name}: {resource}");
+                }
+            }
         }
     }
 }
@@ -642,20 +640,8 @@ fn a_pool_root_writes_only_its_own_pool() {
 }
 
 #[test]
-fn control_can_list_and_read_the_physical_heads() {
+fn control_reads_keeper_evidence_in_rtdbs_registers_bucket() {
     let control = section(None, "control");
-    let census = statement(&control, "ControlHeadCensusList");
-    assert_eq!(census["Effect"], "Allow");
-    assert_eq!(strings(&census["Action"]), ["s3:ListBucket"]);
-    assert_eq!(strings(&census["Resource"]), [LOG]);
-    assert_eq!(census["Condition"], json!({"StringLike": {"s3:prefix": ["head/"]}}));
-    let key = "head/domain/ff/00000000000000000000000000000001";
-    let get = statement(&control, "ControlHeadCensusRead");
-    assert_eq!(get["Effect"], "Allow");
-    assert_eq!(strings(&get["Action"]), ["s3:GetObject"]);
-    let [pattern] = <[String; 1]>::try_from(strings(&get["Resource"])).unwrap();
-    assert_eq!(pattern, format!("{LOG}/head/*"));
-    assert!(covers(&pattern, &format!("{LOG}/{key}")));
     let evidence = statement(&control, "ControlKeeperEvidence");
     assert_eq!(strings(&evidence["Action"]), ["s3:GetObject"]);
     let [pattern] = <[String; 1]>::try_from(strings(&evidence["Resource"])).unwrap();
@@ -752,31 +738,6 @@ fn s3_allowed(statements: &[Value], action: &str, resource: &str, request: &[(&s
         && !matches.iter().any(|statement| statement["Effect"] == "Deny")
 }
 
-#[test]
-fn control_creates_and_reads_an_operators_word_about_a_store_and_never_replaces_or_deletes_one() {
-    let word = |domain: &str| {
-        format!("{LOG}/head-annex/{domain}/destroyed-stores/{:032x}-{:032x}", 1, 2)
-    };
-    let bucket = section(None, "log_bucket");
-    let effective = |statements: Vec<Value>| [statements, bucket.clone()].concat();
-    let request = |header| [("aws:SecureTransport", "true"), ("aws:PrincipalArn", CONTROL_ROLE), header];
-    let read = [("aws:SecureTransport", "true")];
-    let (absent, swap) = (request(("s3:if-none-match", "*")), request(("s3:if-match", "\"seen\"")));
-    let control = effective(section(None, "control"));
-    assert!(s3_allowed(&control, "s3:GetObject", &word("d1"), &read));
-    assert!(s3_allowed(&control, "s3:PutObject", &word("d1"), &absent));
-    assert!(!s3_allowed(&control, "s3:PutObject", &word("d1"), &swap));
-    assert!(!s3_allowed(&control, "s3:PutObject", &word("d1"), &read));
-    assert!(!s3_allowed(&control, "s3:DeleteObject", &word("d1"), &swap));
-    assert!(!s3_allowed(&control, "s3:GetObject", &word("d12"), &read));
-    assert!(!s3_allowed(&control, "s3:PutObject", &word("d12"), &absent));
-    for (pool, name) in [(Some("p1"), "worker"), (None, "ingress"), (None, "issuer")] {
-        let role = effective(section(pool, name));
-        assert!(!s3_allowed(&role, "s3:GetObject", &word("d1"), &read), "{name}");
-        assert!(!s3_allowed(&role, "s3:PutObject", &word("d1"), &absent), "{name}");
-    }
-}
-
 /// A node reads, writes and deletes what lies beside the heads of its domain, a follower reads it, and Control reads the
 /// evidence alone. Evidence is created and never replaced.
 #[test]
@@ -825,7 +786,7 @@ fn keeper_sidecars_are_conditional_registers_of_rtdb_and_evidence_is_create_only
 }
 
 #[test]
-fn effective_control_list_distinguishes_the_census_grant_from_bucket_listing() {
+fn rtdb_control_list_is_scoped_to_its_own_registers() {
     let control = [section(None, "control"), section(None, "bucket"), section(None, "log_bucket")].concat();
     let family = ControlFamily::NameIndex.declaration();
     let exact = family.prefix("c1", &[]).unwrap();
@@ -847,9 +808,9 @@ fn effective_control_list_distinguishes_the_census_grant_from_bucket_listing() {
         assert_eq!(matches.iter().any(|statement| statement["Sid"] == "ControlBucketList"), bucket_grant, "{prefix}");
         assert_eq!(s3_allowed(&control, "s3:ListBucket", REGISTERS, &context), bucket_grant, "{prefix}");
     }
-    for (prefix, census) in [("head/", true), ("head/d1/", false), ("head-annex/", false), ("hint/c1/", false), (scoped.as_str(), false), ("", false)] {
+    for prefix in ["head/", "head/d1/", "head-annex/", "hint/c1/", scoped.as_str(), ""] {
         let context = [("aws:SecureTransport", "true"), ("s3:prefix", prefix)];
-        assert_eq!(s3_allowed(&control, "s3:ListBucket", LOG, &context), census, "{prefix}");
+        assert!(!s3_allowed(&control, "s3:ListBucket", LOG, &context), "{prefix}");
     }
     assert!(!s3_allowed(&control, "s3:ListBucket", "arn:aws:s3:::foreign", &[("s3:prefix", "head/")]));
 }

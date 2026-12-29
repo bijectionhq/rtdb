@@ -28,6 +28,8 @@ LINEAGE_KEK = '"Sid": "LineageKekUnwrap", "Effect": "Allow", "Action": ["kms:Dec
 SESSION = '"Sid": "ReadPoolSessionStateKey", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ' + _KEY
 # (file, text, replacement, a part of the fault that must follow)
 PLANTED = [
+    (f"{CELL}/registers.tf", "jsondecode(module.keepers.client_policies[local.domain].control)", "[]",
+     "Control register grant"),
     (f"{CELL}/grants.tf", '"s3:GetBucketObjectLockConfiguration", "s3:GetLifecycleConfiguration"]', '"s3:GetBucketObjectLockConfiguration"]',
      "Node GetBucketLifecycleConfiguration Data"),
     (f"{CELL}/grants.tf", 'Action   = ["s3:DeleteObject", "s3:DeleteObjectVersion"]\n        Resource = local.data_objects',

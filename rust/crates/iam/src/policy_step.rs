@@ -51,7 +51,7 @@ impl Root {
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Policy {
-    /// RTDB's registers bucket, and what the control process and the bucket's own policy say of Logkeeper's.
+    /// RTDB's register grants and the bucket policies for both registers buckets.
     Registers(Root),
     /// RTDB's key home, and what a role of RTDB asks or refuses beside Logkeeper's rights in the log's.
     KeyHome(Root),

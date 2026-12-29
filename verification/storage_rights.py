@@ -61,8 +61,8 @@ WRAPPED = {
     (OPEN, ".versioning"): (1, "OPEN_STORE"),
     ("rust/crates/deploy/src/providers/key_home.rs", "S3Objects::new"): (1, "History and the buckets of both key homes"),
     ("rust/crates/deploy/src/providers/key_home/companion.rs", "S3Objects::new"): (1, "the key buckets, for BucketKeyService"),
-    ("rust/crates/deploy/src/providers/keepers.rs", "S3Objects::new"): (1, "Logkeeper's registers bucket, whose table is iam.rs"),
-    ("rust/crates/deploy/src/providers/head_look.rs", "S3Objects::new"): (1, "Logkeeper's registers bucket, whose table is iam.rs"),
+    ("rust/crates/deploy/src/providers/keepers.rs", "S3Objects::new"): (1, "Logkeeper's registers bucket, covered by its client policies"),
+    ("rust/crates/deploy/src/providers/head_look.rs", "S3Objects::new"): (1, "Logkeeper's registers bucket, covered by its client policies"),
     ("rust/crates/deploy/src/providers/key_home.rs", ".versioning"): (1, "OPEN_HOME"),
     ("rust/crates/deploy/src/providers/key_home/companion.rs", ".versioning"): (1, "OPEN_KEYS"),
     ("rust/crates/cell-custody/src/second_key_bucket.rs", ".versioning"): (2, "OPEN_KEYS, for a node's second key bucket"),
@@ -516,6 +516,8 @@ def right_faults(root, rights, rows, sources):
     registers |= {statement["Sid"] for statement in [
         *pool_registers(root), *(one for name in ("registers", "log_registers") for one in policies[of("aws_s3_bucket", name).get("arn")])]}
 
+    clients = source.module.index(source.module.modules["keepers"], "client_policies")
+    control = json.loads(clients[source.module.variable("storage")["domain"]]["control"])
     object_rights = {rights[act] for act in OBJECT_ACTS} | {"s3:GetObjectVersion"}
     faults = {}
     for role, pool, principal in principals:
@@ -534,7 +536,11 @@ def right_faults(root, rights, rows, sources):
                         why = f"denied by {denied}" if denied else "no grant"
                         faults.setdefault((role, act, place), set()).add(f"{request['action']} on {request['resource']}: {why}")
         blind_writes(role, principal, policies, sent, faults)
-        excess(role, principal, policies, sent, registers, object_rights, faults)
+        if role == "Control":
+            for statement in control:
+                if principal["held"].count(statement) != 1:
+                    faults[role, "register grant", statement["Sid"]] = {"expected exactly one unchanged Logkeeper statement"}
+        excess(role, principal, policies, sent, registers, control, object_rights, faults)
     return faults
 
 
@@ -564,13 +570,15 @@ def blind_writes(role, principal, policies, sent, faults):
             faults.setdefault((role, "blind write", name.split("/")[0]), set()).add(f"s3:PutObject on {resource}: allowed without a condition")
 
 
-def excess(role, principal, policies, sent, registers, object_rights, faults):
+def excess(role, principal, policies, sent, registers, control, object_rights, faults):
     """The grants of this role that none of its requests uses."""
     held = [(statement, None) for statement in principal["held"]]
     for arn, statements in policies.items():
         held += [(statement, arn) for statement in statements if statement["Principal"] == "*"]
     for statement, own in held:
         if statement["Effect"] != "Allow" or statement.get("Sid") in registers or "Action" not in statement:
+            continue
+        if role == "Control" and own is None and statement in control:
             continue
         # A statement of a resource's own policy counts for the roles that its condition names.
         about = {name: {key: value for key, value in keys.items() if key.startswith("aws:Principal")} for name, keys in statement.get("Condition", {}).items()}
