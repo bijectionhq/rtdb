@@ -466,8 +466,10 @@ Separate controls target submission and lookup so that either path can fail inde
 After `3b89ebc3603`, `erase-shards` checks the protected image on disposal and when the covered image is absent or empty.
 The newest publication wins ties against fork edges and birth references and must pass a fresh publication check.
 A winning pin identifies the catalog by database, position and digest even after its publication leaves the register.
-Only a missing object can turn a failed pinned lookup into absence.
-The controls drop each pin source, change the ordering or identity, bypass the fallback and suppress lookup or decoding errors.
+If the pinned object is missing, erasure rechecks and opens the publication when one exists.
+Only a missing object with no publication can turn a failed pinned lookup into absence.
+The controls bypass each publication recheck independently, discard the fallback publication and extend fallback to other errors.
+They also drop each pin source, change the ordering or identity and suppress lookup or decoding errors.
 
 ## Fallback roots and descendants born during erasure
 
