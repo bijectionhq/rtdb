@@ -12,6 +12,7 @@ use vstd::prelude::*;
 verus! {
 
 /// How many of the first `end` bytes are colons.
+#[verifier::opaque]
 pub open spec fn colons(bytes: Seq<u8>, end: int) -> int
     decreases end,
 {
@@ -40,6 +41,8 @@ pub open spec fn is_part(bytes: Seq<u8>, before: int, start: int, end: int) -> b
 fn part_start(bytes: &[u8], before: usize) -> Option<usize> {
     let mut at = 0usize;
     let mut seen = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(colons(bytes@, 0) == 0) by { reveal(colons); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= bytes@.len(),
@@ -51,6 +54,11 @@ fn part_start(bytes: &[u8], before: usize) -> Option<usize> {
     while seen < before {
         if at == bytes.len() {
             return None;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(colons(bytes@, at + 1) == seen + if bytes@[at as int] == 58 { 1int } else { 0int })
+                by { reveal(colons); }
         }
         if bytes[at] == 58 {
             seen += 1;

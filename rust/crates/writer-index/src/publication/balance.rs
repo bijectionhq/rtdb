@@ -24,6 +24,7 @@ pub(super) open spec fn admitted(used: u64, held: u64, replacement: u64, limit: 
 }
 
 /// What the charges come to.
+#[verifier::opaque]
 pub(crate) open spec fn amount(charges: Seq<u64>) -> int
     decreases charges.len(),
 {
@@ -34,6 +35,7 @@ pub(crate) proof fn nonnegative(charges: Seq<u64>)
     ensures amount(charges) >= 0,
     decreases charges.len(),
 {
+    reveal(amount);
     if charges.len() > 0 { nonnegative(charges.drop_last()); }
 }
 
@@ -42,6 +44,7 @@ proof fn prefix_cost(charges: Seq<u64>, n: int)
     ensures amount(charges.take(n)) <= amount(charges),
     decreases charges.len() - n,
 {
+    reveal(amount);
     if n < charges.len() {
         prefix_cost(charges.drop_last(), n);
         assert(charges.take(n) =~= charges.drop_last().take(n));
@@ -86,6 +89,8 @@ pub(super) fn revise(used: u64, held: u64, replacement: u64, limit: u64) -> Resu
 pub(super) fn retire(used: u64, charges: &[u64]) -> Option<u64> {
     let mut remaining = used;
     let mut next = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(amount(charges@.take(0)) == 0) by { reveal(amount); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             next <= charges@.len(),
@@ -97,6 +102,8 @@ pub(super) fn retire(used: u64, charges: &[u64]) -> Option<u64> {
         proof! {
             assert(charges@.take(next + 1).drop_last() =~= charges@.take(next as int));
             assert(charges@.take(next + 1).last() == charges@[next as int]);
+            assert(amount(charges@.take(next + 1)) == amount(charges@.take(next as int)) + charges@[next as int])
+                by { reveal(amount); }
             prefix_cost(charges@, next + 1);
         }
         remaining = match revise(remaining, charges[next], 0, 0) {

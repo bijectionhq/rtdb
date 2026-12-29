@@ -33,6 +33,7 @@ proof fn colons_never_decrease(bytes: Seq<u8>, one: int, other: int)
     ensures key_bucket_step::colons(bytes, one) <= key_bucket_step::colons(bytes, other),
     decreases other,
 {
+    reveal(key_bucket_step::colons);
     if one < other {
         colons_never_decrease(bytes, one, other - 1);
     }
@@ -44,6 +45,7 @@ proof fn a_later_part_follows_more_colons(bytes: Seq<u8>, before: int, one: (int
         key_bucket_step::is_part(bytes, before, other.0, other.1),
     ensures one.0 >= other.0,
 {
+    reveal(key_bucket_step::colons);
     if one.0 < other.0 {
         colons_never_decrease(bytes, one.0, other.0 - 1);
     }

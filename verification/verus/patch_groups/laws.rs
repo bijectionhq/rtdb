@@ -16,6 +16,7 @@ proof fn a_group_is_its_label(labels: Seq<usize>, group: int, count: int)
         forall|at: int| 0 <= at < count && #[trigger] labels[at] == group ==> places(labels, group, count).contains(at as usize),
     decreases count,
 {
+    reveal(places);
     if count > 0 {
         a_group_is_its_label(labels, group, count - 1);
         let before = places(labels, group, count - 1);

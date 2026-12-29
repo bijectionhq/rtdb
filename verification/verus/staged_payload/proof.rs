@@ -318,6 +318,7 @@ proof fn contribution(charges: Seq<u64>, slot: int, next: u64)
         amount(charges.update(slot, next)) == amount(charges) - charges[slot] + next,
     decreases charges.len(),
 {
+    reveal(amount);
     if slot + 1 == charges.len() {
         assert(charges.update(slot, next).drop_last() =~= charges.drop_last());
         nonnegative(charges.drop_last());
@@ -360,6 +361,7 @@ fn settlement(parts: usize, edits: &[Edit]) -> (out: (u64, Vec<u64>))
         out.1@ == replay(Seq::new(parts as nat, |_: int| 0u64), edits@),
 {
     let mut charges: Vec<u64> = Vec::new();
+    assert(amount(charges@) == 0) by { reveal(amount); }
     while charges.len() < parts
         invariant
             charges@.len() <= parts, amount(charges@) == 0,
@@ -369,6 +371,7 @@ fn settlement(parts: usize, edits: &[Edit]) -> (out: (u64, Vec<u64>))
         let ghost prior = charges@;
         charges.push(0);
         assert(charges@.drop_last() =~= prior);
+        assert(amount(charges@) == amount(prior)) by { reveal(amount); }
     }
     let ghost empty = Seq::new(parts as nat, |_: int| 0u64);
     assert(charges@ =~= empty);
@@ -436,6 +439,7 @@ proof fn capacity(chunks: Seq<u64>)
     ensures amount(chunks) <= 65536 * chunks.len(),
     decreases chunks.len(),
 {
+    reveal(amount);
     if chunks.len() > 0 {
         assert(chunks[chunks.len() - 1] <= 65536);
         capacity(chunks.drop_last());

@@ -13,6 +13,7 @@ use vstd::prelude::*;
 verus! {
 
 /// Which of the first `count` documents carry the label `group`, in order.
+#[verifier::opaque]
 pub open spec fn places(labels: Seq<usize>, group: int, count: int) -> Seq<usize>
     decreases count,
 {
@@ -45,7 +46,7 @@ pub(super) fn grouped(labels: &[usize], groups: usize) -> Vec<Vec<usize>> {
     while taken.len() < groups {
         let none: Vec<usize> = Vec::new();
         #[cfg(verus_keep_ghost)]
-        proof! { assert(none@ =~= places(labels@, taken@.len() as int, 0)); }
+        proof! { assert(none@ =~= places(labels@, taken@.len() as int, 0)) by { reveal(places); } }
         taken.push(none);
     }
     let mut at = 0usize;
@@ -64,6 +65,7 @@ pub(super) fn grouped(labels: &[usize], groups: usize) -> Vec<Vec<usize>> {
         #[cfg(verus_keep_ghost)]
         proof! {
             assert forall|group: int| 0 <= group < groups implies #[trigger] taken@[group]@ == places(labels@, group, at + 1) by {
+                reveal(places);
                 assert(before[group]@ == places(labels@, group, at as int));
             }
         }

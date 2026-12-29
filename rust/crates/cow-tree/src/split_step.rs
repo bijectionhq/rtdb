@@ -61,6 +61,7 @@ verus! {
     }
 
     /// The items of `pages`, in order.
+    #[verifier::opaque]
     pub open spec fn joined<T>(pages: Seq<Vec<T>>) -> Seq<T>
         decreases pages.len(),
     {
@@ -70,6 +71,7 @@ verus! {
     pub proof fn joined_push<T>(pages: Seq<Vec<T>>, page: Vec<T>)
         ensures joined(pages.push(page)) == joined(pages) + page@,
     {
+        reveal(joined);
         assert(pages.push(page).drop_last() =~= pages);
     }
 
@@ -180,7 +182,7 @@ pub(crate) fn cut_balanced<T>(items: Vec<T>, max: usize) -> Vec<Vec<T>> {
     if len == 0 {
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert(original =~= joined(Seq::<Vec<T>>::empty()));
+            assert(original =~= joined(Seq::<Vec<T>>::empty())) by { reveal(joined); }
         }
         return Vec::new();
     }
@@ -195,6 +197,8 @@ pub(crate) fn cut_balanced<T>(items: Vec<T>, max: usize) -> Vec<Vec<T>> {
         assert(original.subrange(0, 0) =~= Seq::<T>::empty());
     }
     let mut cut: Vec<Vec<T>> = Vec::with_capacity(pages);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(joined(cut@) =~= Seq::<T>::empty()) by { reveal(joined); } }
     let mut rest = items;
     let mut page = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
