@@ -9429,7 +9429,7 @@
       }
     },
     "rust/crates/fold-persisted": {
-      "source": "ba9681f444982e5d39293060c1137e3f676340791c6acc3932a214b4bedd6d00",
+      "source": "2e15d69ef4eea1aa46fb3f3e7211f4c9919327eb7890bfe47cee8e9be08dcbc1",
       "functions": {
         "rust/crates/fold-persisted/src/catalog/retirement_step.rs": {
           "31": "rtdb_fold_persisted::catalog::retirement::retirement_step::same_bytes",
@@ -9819,8 +9819,8 @@
           "81": "rtdb_fold_persisted::durable_roots::publication::files::files_step::confirmed_name"
         },
         "rust/crates/fold-persisted/src/durable_roots/publication/published.rs": {
-          "103": "rtdb_fold_persisted::durable_roots::publication::published::PublishedCut::cut",
-          "111": "rtdb_fold_persisted::durable_roots::publication::published::PublishedCut::still_published"
+          "121": "rtdb_fold_persisted::durable_roots::publication::published::PublishedCut::cut",
+          "129": "rtdb_fold_persisted::durable_roots::publication::published::PublishedCut::still_published"
         },
         "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs": {
           "93": "rtdb_fold_persisted::durable_roots::publication::stored::claim_outlasts",
