@@ -439,6 +439,13 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Parked floors and loss evidence during collection
+
+The `restorable-floor` shell checks the parked root against the observed database, position and digest.
+The floor raise uses the home frame of the candidate version within that root and submits the observed standing revision and image position.
+A declared loss with no fresh witness keeps collection pending.
+Verification of the loss proof uses the same database and propagates errors, and a log already reporting loss cannot certify history collection.
+
 ## Collection dues across retirement and retry
 
 The `due-report` shell follows a missing standing or log state to the retirement row of the requested database.

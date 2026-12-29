@@ -832,11 +832,17 @@ class LogShellTests(ShellCase):
             ("the awake floor is resolved under the observed writer",
              "raise_restorable_floor(observed, floor, at)", "raise_restorable_floor(observed, floor, Lsn(floor.position))"),
             (map_, "self.stream.own_lsn(version)", "Ok(Lsn(version.0))"),
-            (parked, "                let at = boundary.position();\n", "                let at = Lsn(candidate.position);\n"),
+            (parked, "root.digest() == *digest,", "true,"),
+            (parked, "archive.home(position, through)", "archive.home(position, Lsn(u64::MAX))"),
+            (parked, "RaisedFloor { position, time_micros: candidate.time_micros, frame }",
+             "RaisedFloor { position, time_micros: candidate.time_micros, frame: Lsn(candidate.position) }"),
+            (parked, "raise_floor(db, seen.standing.revision, floor, Some(through))",
+             "raise_floor(db, seen.standing.revision, floor, None)"),
         ):
             self.check_rejected_replacements("restorable-floor", law, original, (replacement,))
 
     def test_restorable_floor_retains_its_root_and_original_batch(self):
+        loss = "collection gets its database from the log whose head it used, and a damaged loss is never collected as a drop"
         for law, original, replacement in (
             ("every pack at the inclusive floor stays", "index_step::seek(&self.packs, self.retired_through, position)",
              "index_step::seek(&self.packs, self.retired_through, Lsn(position.0 + 1))"),
@@ -868,17 +874,17 @@ class LogShellTests(ShellCase):
             ("the collection seam forwards the same log and head",
              "Reclamation::over(storage, Arc::clone(&log.log)).with_retirement_opt(self.retirement.as_ref()).collect_confirmed(log, head)",
              "Reclamation::over(storage, Arc::clone(&log.log)).with_retirement_opt(self.retirement.as_ref()).collect_confirmed(log, &log.head().await.map_err(rtdb_log::log_error)?)"),
-            ("collection gets its database from the log whose head it used, and a damaged loss is never collected as a drop",
-             "        log.check_head(&head.value).map_err(rtdb_log::log_error)?;\n        let lost = match", "        let lost = match"),
-            ("collection gets its database from the log whose head it used, and a damaged loss is never collected as a drop",
-             "LostEnd::checked(log.database(), head)",
-             "LostEnd::checked(Uuid::nil(), head)"),
-            ("collection gets its database from the log whose head it used, and a damaged loss is never collected as a drop",
-             "Err(damaged) => return Err(damaged),",
-             "Err(_) => return self.collect_standing(log, head).await,"),
-            ("collection gets its database from the log whose head it used, and a damaged loss is never collected as a drop",
-             "self.collect_after_head(log.database(), lost, Some(head), Some(log)).await",
-             "self.collect_after_head(Uuid::nil(), lost, Some(head), Some(log)).await"),
+            (loss, "self.time.state(id).await", "self.time.state(DatabaseId::from(Uuid::nil())).await"),
+            (loss, "self.time.verify_loss(DatabaseId::from(database), &proof)",
+             "self.time.verify_loss(DatabaseId::from(Uuid::nil()), &proof)"),
+            (loss, "let Some(lost) = self.read_loss(database).await? else {\n"
+             "            return Ok(Collected { deleted: 0, pending: 1, revisit: None });\n        };",
+             "let Ok(Some(lost)) = self.read_loss(database).await else { return self.collect_standing(seen).await };"),
+            (loss, "read.map(Some)", "Ok(read.ok())"),
+            (loss, "self.collect_after_head(seen.database, lost, Some(seen)).await",
+             "self.collect_after_head(Uuid::nil(), lost, Some(seen)).await"),
+            (loss, "if !lost && self.certify_history_collection(seen, collected.pending).await?",
+             "if self.certify_history_collection(seen, collected.pending).await?"),
             ("a retry reads the original receipt position",
              "if !opens_frame(receipt) { return Ok(None); }\n        let head = adapter::Head",
              "let head = adapter::Head"),
