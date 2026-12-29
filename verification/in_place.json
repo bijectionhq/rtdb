@@ -62329,6 +62329,104 @@
         "rtdb_format::zone_skip::decide": "rust/crates/format/src/zone_skip.rs"
       },
       "controls": {
+        "format_trie_insert_step_a_held_row_follows_the_path": {
+          "function": "rtdb_format::trie::insert_step::a_held_row_follows_the_path",
+          "file": "rust/crates/format/src/trie/insert_step.rs",
+          "find": "ensures row_in_path(row, path_of(node), iid_at),",
+          "replace": "ensures row_in_path(row, path_of(node).push(0u8), iid_at),",
+          "defect": "Requires every held row to follow bucket zero beyond the node path."
+        },
+        "format_trie_insert_step_a_held_row_is_reached": {
+          "function": "rtdb_format::trie::insert_step::a_held_row_is_reached",
+          "file": "rust/crates/format/src/trie/insert_step.rs",
+          "find": "ensures times(reached(node, iid_at(row)), row) == holds(node, row),",
+          "replace": "ensures times(reached(node, iid_at(row)), row) == 1,",
+          "defect": "Claims every lookup finds exactly one copy even for an absent row."
+        },
+        "format_trie_insert_step_a_new_tree_cuts_its_rows": {
+          "function": "rtdb_format::trie::insert_step::a_new_tree_cuts_its_rows",
+          "file": "rust/crates/format/src/trie/insert_step.rs",
+          "find": "ensures forall |row: u32| #[trigger] count_rows(runs_of(out), row) == times(rows, row),",
+          "replace": "ensures forall |row: u32| #[trigger] count_rows(runs_of(node), row) == times(rows, row),",
+          "defect": "Counts the inserted rows in the empty starting leaf."
+        },
+        "format_trie_insert_step_branch_grown": {
+          "function": "rtdb_format::trie::insert_step::branch_grown",
+          "file": "rust/crates/format/src/trie/insert_step.rs",
+          "find": "ensures grown(node, rows, out, iid_at),",
+          "replace": "ensures grown(node, first, out, iid_at),",
+          "defect": "Accounts for only the first bucket when rebuilding a branch."
+        },
+        "format_trie_insert_step_layer_runs": {
+          "function": "rtdb_format::trie::insert_step::layer_runs",
+          "file": "rust/crates/format/src/trie/insert_step.rs",
+          "find": "runs_of(node) == below(children[0]) + below(children[1]) + below(children[2]) + below(children[3]),",
+          "replace": "runs_of(node) == below(children[0]) + below(children[1]) + below(children[2]),",
+          "defect": "Omits the fourth child from the branch run sequence."
+        },
+        "format_trie_laws_multiplicities_determine_the_ordered_row_sequence": {
+          "function": "rtdb_format::trie::laws::multiplicities_determine_the_ordered_row_sequence",
+          "file": "rust/crates/format/src/trie/laws.rs",
+          "find": "ensures actual == expected,",
+          "replace": "ensures actual == expected + expected,",
+          "defect": "Requires two copies of the expected run despite matching row multiplicities."
+        },
+        "format_trie_leaf_find_step_another_iid_ends_the_run": {
+          "function": "rtdb_format::trie::leaf_find_step::another_iid_ends_the_run",
+          "file": "rust/crates/format/src/trie/leaf_find_step.rs",
+          "find": "ensures iid_at(stored[later]) != iid,",
+          "replace": "ensures iid_at(stored[later]) == iid,",
+          "defect": "Claims the requested IID reappears after the sorted run ends."
+        },
+        "format_trie_page_cut_cuts_go_on": {
+          "function": "rtdb_format::trie::page_cut::cuts_go_on",
+          "file": "rust/crates/format/src/trie/page_cut.rs",
+          "find": "== reached(ids, weights, limit, right, reached(ids, weights, limit, left, from)),",
+          "replace": "== reached(ids, weights, limit, right, from),",
+          "defect": "Restarts the right cuts at the original position after the left cuts advance."
+        },
+        "format_trie_page_cut_weights_only_add": {
+          "function": "rtdb_format::trie::page_cut::weights_only_add",
+          "file": "rust/crates/format/src/trie/page_cut.rs",
+          "find": "ensures 0 <= weighed(weights.take(count)) <= weighed(weights),",
+          "replace": "ensures 0 <= weighed(weights.take(count)) < weighed(weights),",
+          "defect": "Requires a prefix to weigh less even when it includes every row."
+        },
+        "format_trie_walk_step_child_stands_in_more": {
+          "function": "rtdb_format::trie::walk_step::child_stands_in_more",
+          "file": "rust/crates/format/src/trie/walk_step.rs",
+          "find": "ensures child_stands(more, above, at, child),",
+          "replace": "ensures child_stands(more, above - 1, at, child),",
+          "defect": "Excludes a child listed immediately before its parent."
+        },
+        "format_trie_walk_step_counted_in_a_run": {
+          "function": "rtdb_format::trie::walk_step::counted_in_a_run",
+          "file": "rust/crates/format/src/trie/walk_step.rs",
+          "find": "ensures count_rows(runs, row) > 0",
+          "replace": "ensures count_rows(runs, row) > 1",
+          "defect": "Requires a second occurrence for a row to count as present."
+        },
+        "format_trie_walk_step_stands_in_more": {
+          "function": "rtdb_format::trie::walk_step::stands_in_more",
+          "file": "rust/crates/format/src/trie/walk_step.rs",
+          "find": "ensures stands(more, place, node),",
+          "replace": "ensures stands(more, place + 1, node),",
+          "defect": "Shifts an existing node one slot when extending the listing."
+        },
+        "format_trie_walk_step_the_leaves_ascend": {
+          "function": "rtdb_format::trie::walk_step::the_leaves_ascend",
+          "file": "rust/crates/format/src/trie/walk_step.rs",
+          "find": "ensures all_under(runs_of(node), path_of(node)), ascend(runs_of(node)),",
+          "replace": "ensures all_under(runs_of(node), path_of(node).push(0u8)), ascend(runs_of(node)),",
+          "defect": "Restricts the entire leaf traversal to the first child prefix."
+        },
+        "format_trie_walk_step_the_listed_leaves_cut_the_rows": {
+          "function": "rtdb_format::trie::walk_step::the_listed_leaves_cut_the_rows",
+          "file": "rust/crates/format/src/trie/walk_step.rs",
+          "find": "ensures cuts(leaf_rows(runs_listed(listed)), rows),",
+          "replace": "ensures cuts(leaf_rows(runs_listed(listed)), rows.push(0u32)),",
+          "defect": "Requires the listed leaves to contain row zero even when it was never inserted."
+        },
         "format_batch_legs_rank_grows": {
           "function": "rtdb_format::batch::legs::rank_grows",
           "file": "rust/crates/format/src/batch/legs.rs",
@@ -133080,6 +133178,90 @@
         "rtdb_storage_encoding::index_key::prefix::consumed": "rust/crates/storage-encoding/src/index_key/prefix.rs"
       },
       "controls": {
+        "storage_order_coefficient_stays_negative": {
+          "function": "rtdb_storage_encoding::order::coefficient::stays_negative",
+          "file": "rust/crates/storage-encoding/src/order/coefficient.rs",
+          "find": "ensures followed_by(-1, bytes) < 0,",
+          "replace": "ensures followed_by(-1, bytes) < -1,",
+          "defect": "Excludes minus one when every sign extension byte is 255."
+        },
+        "storage_order_coefficient_stays_wide": {
+          "function": "rtdb_storage_encoding::order::coefficient::stays_wide",
+          "file": "rust/crates/storage-encoding/src/order/coefficient.rs",
+          "find": "ensures !narrow(followed_by(start, bytes)),",
+          "replace": "ensures followed_by(start, bytes) > i128::MAX,",
+          "defect": "Classifies negative overflow as exceeding the positive i128 limit."
+        },
+        "storage_order_coefficient_zero_is_all_zeros": {
+          "function": "rtdb_storage_encoding::order::coefficient::zero_is_all_zeros",
+          "file": "rust/crates/storage-encoding/src/order/coefficient.rs",
+          "find": "followed_by(0, bytes) >= 0,",
+          "replace": "followed_by(0, bytes) > 0,",
+          "defect": "Requires a positive coefficient even for an all-zero byte sequence."
+        },
+        "storage_order_node_keys_that_tie_are_of_one_family": {
+          "function": "rtdb_storage_encoding::order::node::keys_that_tie_are_of_one_family",
+          "file": "rust/crates/storage-encoding/src/order/node.rs",
+          "find": "ensures rank_of(a) == rank_of(b),",
+          "replace": "ensures rank_of(a) != rank_of(b),",
+          "defect": "Assigns different family ranks to keys that compare equal."
+        },
+        "storage_order_node_three_byte_strings": {
+          "function": "rtdb_storage_encoding::order::node::three_byte_strings",
+          "file": "rust/crates/storage-encoding/src/order/node.rs",
+          "find": "bytes_order(b, a) == reverse_order(bytes_order(a, b)),",
+          "replace": "bytes_order(b, a) == bytes_order(a, b),",
+          "defect": "Preserves the comparison direction when exchanging unequal byte strings."
+        },
+        "storage_order_number_a_height_has_a_positive_divisor": {
+          "function": "rtdb_storage_encoding::order::number::a_height_has_a_positive_divisor",
+          "file": "rust/crates/storage-encoding/src/order/number.rs",
+          "find": "ensures key_height(key).2 > 0,",
+          "replace": "ensures key_height(key).2 > 1,",
+          "defect": "Rejects the unit divisor used for integer keys."
+        },
+        "storage_order_number_a_larger_magnitude_is_a_larger_size": {
+          "function": "rtdb_storage_encoding::order::number::a_larger_magnitude_is_a_larger_size",
+          "file": "rust/crates/storage-encoding/src/order/number.rs",
+          "find": "ensures significand_of(a) * scale(place_of(a)) < significand_of(b) * scale(place_of(b)),",
+          "replace": "ensures significand_of(a) < significand_of(b),",
+          "defect": "Compares significands alone across a change of exponent."
+        },
+        "storage_order_number_decimals_beside_doubles_go_by_height": {
+          "function": "rtdb_storage_encoding::order::number::decimals_beside_doubles_go_by_height",
+          "file": "rust/crates/storage-encoding/src/order/number.rs",
+          "find": "ensures decimal_float_order(unscaled, places, bits) == heights(decimal_height(unscaled, places), double_height(bits)),",
+          "replace": "ensures decimal_float_order(unscaled, places, bits) == heights(decimal_height(unscaled, 0), double_height(bits)),",
+          "defect": "Discards the decimal scale when comparing against a double."
+        },
+        "storage_order_number_heights_chain": {
+          "function": "rtdb_storage_encoding::order::number::heights_chain",
+          "file": "rust/crates/storage-encoding/src/order/number.rs",
+          "find": "heights(a, c) != Order::Greater,",
+          "replace": "heights(a, c) == Order::Less,",
+          "defect": "Requires a strict increase across three equal heights."
+        },
+        "storage_order_number_integers_beside_doubles_go_by_height": {
+          "function": "rtdb_storage_encoding::order::number::integers_beside_doubles_go_by_height",
+          "file": "rust/crates/storage-encoding/src/order/number.rs",
+          "find": "int_float_order(value, bits) == heights((1, value, 1), double_height(bits)),",
+          "replace": "int_float_order(value, bits) == heights(double_height(bits), (1, value, 1)),",
+          "defect": "Reverses the integer and double operands in the height comparison."
+        },
+        "storage_order_number_level_heights_stand_alike": {
+          "function": "rtdb_storage_encoding::order::number::level_heights_stand_alike",
+          "file": "rust/crates/storage-encoding/src/order/number.rs",
+          "find": "ensures heights(a, c) == heights(b, c), heights(c, a) == heights(c, b),",
+          "replace": "ensures heights(a, c) == heights(c, b), heights(c, a) == heights(c, b),",
+          "defect": "Moves the third value to the opposite side when substituting an equal height."
+        },
+        "storage_order_zeros_members_make_the_shape": {
+          "function": "rtdb_storage_encoding::order::zeros::members_make_the_shape",
+          "file": "rust/crates/storage-encoding/src/order/zeros.rs",
+          "find": "ensures one_shape(a, b, at),",
+          "replace": "ensures listed_from(a, at) == listed_from(b, at),",
+          "defect": "Requires matching shapes to carry identical scalar signs."
+        },
         "storage_index_key_bound_extension_is_not_before": {
           "function": "rtdb_storage_encoding::index_key::bound::extension_is_not_before",
           "file": "rust/crates/storage-encoding/src/index_key/bound.rs",
