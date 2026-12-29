@@ -48,6 +48,24 @@ fn receipt_reuse_requires_the_original_evidence(
     assert(visible ==> committed && published);
 }
 
+/// On a settled prefix the age limit controls the idle timer independently of byte pressure.
+fn settled_cut_triggers_are_independent(active: bool, max_age_nanos: u128, pressure: bool) {
+    let idle = writer_plan::allows_idle_cut(active, max_age_nanos != 0, true);
+    let bytes = writer_plan::settled_bytes_due(!active, pressure);
+    assert(idle <==> !active && max_age_nanos > 0);
+    assert(bytes <==> !active && pressure);
+}
+
+/// After collecting the report, compare both epochs with the authority captured before the read.
+fn collection_requires_the_original_authority(
+    captured: u64, current: u64, reported: u64, seat_live: bool,
+) {
+    let publish = flush_plan::collection_report_still_current(
+        current == captured, reported == captured, !seat_live,
+    );
+    assert(publish <==> seat_live && current == captured && reported == captured);
+}
+
 /// Without live rows or batch times no flush cut is due even for a park trigger,
 /// and committing a cut as unmoved requires its pending tip, basis, and erase mark to agree.
 fn a_flush_without_live_work_is_never_due(

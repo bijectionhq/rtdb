@@ -1,5 +1,5 @@
 {
-  "summary": "Writer decisions cover fold reload after decoding, receipt reuse and visibility, maintenance admission and cut continuation. Flush and restore decisions cover publication, retention, restore records and answer floors.",
+  "summary": "Writer decisions cover fold reload after decoding, receipt reuse and visibility, maintenance admission and cut continuation. A settled prefix gates idle and byte triggers independently. Collection reports require a live seat and both epochs to match the captured authority. Flush and restore decisions cover publication, retention, restore records and answer floors.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer.rs",
     "rust/crates/writer/src/pipeline/flush.rs",
@@ -54,6 +54,8 @@
     "proof::laws::skipping_reload_requires_a_decoded_non_trust_entry": "verification/verus/writer_pipeline_steps/laws.rs",
     "proof::laws::receipt_reuse_requires_the_original_evidence": "verification/verus/writer_pipeline_steps/laws.rs",
     "proof::laws::a_flush_without_live_work_is_never_due": "verification/verus/writer_pipeline_steps/laws.rs",
+    "proof::laws::settled_cut_triggers_are_independent": "verification/verus/writer_pipeline_steps/laws.rs",
+    "proof::laws::collection_requires_the_original_authority": "verification/verus/writer_pipeline_steps/laws.rs",
     "proof::laws::a_restore_record_and_floor_keep_their_bounds": "verification/verus/writer_pipeline_steps/laws.rs",
     "proof::writer_plan::permit_target_matches": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
     "proof::writer_plan::public_submit_allowed": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
@@ -74,6 +76,40 @@
     "proof::restore_evidence_step::inherited_floor": "rust/crates/writer/src/pipeline/restore_evidence_step.rs"
   },
   "controls": {
+    "zero_age_arms_an_idle_cut": {
+      "defect": "The idle timer remains enabled when the configured maximum age is zero.",
+      "mutate": [
+        {"file": "rust/crates/writer/src/pipeline/writer/plan_step.rs", "find": "out == (!cut_active && nonzero_max_age && prefix_settled),", "replace": "out == (!cut_active && prefix_settled),"},
+        {"file": "rust/crates/writer/src/pipeline/writer/plan_step.rs", "find": "    !cut_active && nonzero_max_age && prefix_settled\n}", "replace": "    !cut_active && prefix_settled\n}"}
+      ],
+      "expect": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "function": "settled_cut_triggers_are_independent", "category": "assertion failed"}]
+    },
+    "disable_byte_pressure_with_the_timer": {
+      "defect": "A disabled idle timer also suppresses a cut requested by byte pressure.",
+      "mutate": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "find": "writer_plan::settled_bytes_due(!active, pressure)", "replace": "writer_plan::settled_bytes_due(!active, pressure && max_age_nanos != 0)"}],
+      "expect": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "function": "settled_cut_triggers_are_independent", "category": "assertion failed"}]
+    },
+    "collection_survives_writer_turnover": {
+      "defect": "A matching report passes after the writer epoch changes during collection.",
+      "mutate": [
+        {"file": "rust/crates/writer/src/pipeline/flush/plan_step.rs", "find": "out == (same_epoch && head_matches_epoch && !fence_seen),", "replace": "out == (head_matches_epoch && !fence_seen),"},
+        {"file": "rust/crates/writer/src/pipeline/flush/plan_step.rs", "find": "    same_epoch && head_matches_epoch && !fence_seen\n}", "replace": "    head_matches_epoch && !fence_seen\n}"}
+      ],
+      "expect": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "function": "collection_requires_the_original_authority", "category": "assertion failed"}]
+    },
+    "collection_accepts_another_heads_report": {
+      "defect": "Stable writer authority suffices even when the report carries another epoch.",
+      "mutate": [
+        {"file": "rust/crates/writer/src/pipeline/flush/plan_step.rs", "find": "out == (same_epoch && head_matches_epoch && !fence_seen),", "replace": "out == (same_epoch && !fence_seen),"},
+        {"file": "rust/crates/writer/src/pipeline/flush/plan_step.rs", "find": "    same_epoch && head_matches_epoch && !fence_seen\n}", "replace": "    same_epoch && !fence_seen\n}"}
+      ],
+      "expect": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "function": "collection_requires_the_original_authority", "category": "assertion failed"}]
+    },
+    "collection_misses_a_fence_during_the_read": {
+      "defect": "The final check reuses the successful seat check from before the read.",
+      "mutate": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "find": "current == captured, reported == captured, !seat_live,", "replace": "current == captured, reported == captured, false,"}],
+      "expect": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "function": "collection_requires_the_original_authority", "category": "assertion failed"}]
+    },
     "decode_failure_skips_reload": {
       "defect": "An unreadable batch permits reuse of the writer fold.",
       "mutate": [
