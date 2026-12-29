@@ -1,9 +1,27 @@
 // What the bytes of a coefficient spell.
 
-use crate::coefficient::{followed_by, spelled};
+use crate::{
+    coefficient::{followed_by, narrow, spelled, worth},
+    key::DecimalCoeff,
+    native_order::read,
+    scalar_order::int_order,
+    truth::Order,
+};
 use vstd::prelude::*;
 
 verus! {
+
+/// Borrowing a key preserves both the narrow comparison input and the sign used for wide coefficients.
+pub fn borrowed_inputs(coefficient: &DecimalCoeff<'_>) -> (out: (Option<i128>, Order))
+    ensures
+        out.0 is Some <==> narrow(worth(*coefficient)),
+        out.0 matches Some(value) ==> value == worth(*coefficient),
+        out.1 == int_order(worth(*coefficient), 0),
+{
+    let borrowed = coefficient.as_borrowed();
+    assert(worth(borrowed) == worth(*coefficient));
+    (borrowed.as_i128(), read(borrowed.sign()))
+}
 
 // LAW: one byte is a signed byte.
 pub proof fn one_byte_is_signed(byte: u8)

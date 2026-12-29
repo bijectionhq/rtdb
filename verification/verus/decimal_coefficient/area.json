@@ -1,12 +1,19 @@
 {
   "summary": "What a decimal coefficient is worth. The bytes of a coefficient spell a big-endian two's-complement number; it is read as an i128 exactly when it fits one, and its sign is the sign of that number, at every length. Two coefficients that do not fit are compared elsewhere, by num-bigint.",
   "caller_sources": [
-    "rust/crates/storage-encoding/src/order.rs"
+    "rust/crates/storage-encoding/src/order.rs",
+    "rust/crates/storage-encoding/src/order/number.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::key::bytes_of": "rust/crates/storage-encoding/src/order/key.rs",
+    "proof::key::DecimalCoeff::as_borrowed": "rust/crates/storage-encoding/src/order/key.rs",
+    "proof::scalar_order::integers": "rust/crates/scalar/src/scalar_order.rs",
+    "proof::native_order::native": "rust/crates/scalar/src/native_order.rs",
+    "proof::native_order::read": "rust/crates/scalar/src/native_order.rs",
+    "proof::laws::borrowed_inputs": "verification/verus/decimal_coefficient/laws.rs",
     "proof::coefficient::narrowed": "rust/crates/storage-encoding/src/order/coefficient.rs",
     "proof::coefficient::beside_zero": "rust/crates/storage-encoding/src/order/coefficient.rs",
     "proof::key::DecimalCoeff::as_i128": "rust/crates/storage-encoding/src/order/coefficient.rs",
@@ -18,6 +25,36 @@
     "proof::coefficient::zero_is_all_zeros": "rust/crates/storage-encoding/src/order/coefficient.rs"
   },
   "controls": {
+    "owned_bytes_discarded": {
+      "defect": "An owned coefficient supplies an empty byte slice.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/key.rs", "find": "Cow::Owned(own) => own.as_slice(),", "replace": "Cow::Owned(_) => &[],"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/key.rs", "function": "bytes_of", "category": "postcondition not satisfied"}]
+    },
+    "borrowed_bytes_become_zero": {
+      "defect": "Borrowing a byte coefficient replaces it with integer zero.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/key.rs", "find": "Self::Bytes(b) => DecimalCoeff::Bytes(Cow::Borrowed(bytes_of(b))),", "replace": "Self::Bytes(_) => DecimalCoeff::I128(0),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/key.rs", "function": "as_borrowed", "category": "postcondition not satisfied"}]
+    },
+    "integer_tie_is_negative": {
+      "defect": "The integer comparator places zero below itself.",
+      "mutate": [{"file": "rust/crates/scalar/src/scalar_order.rs", "find": "pub fn integers(left: i128, right: i128) -> Order {\n    if left < right {", "replace": "pub fn integers(left: i128, right: i128) -> Order {\n    if left <= right {"}],
+      "expect": [{"file": "rust/crates/scalar/src/scalar_order.rs", "function": "integers", "category": "postcondition not satisfied"}]
+    },
+    "negative_sign_written_as_zero": {
+      "defect": "Conversion to native ordering erases a negative sign.",
+      "mutate": [{"file": "rust/crates/scalar/src/native_order.rs", "find": "Order::Less => Ordering::Less,", "replace": "Order::Less => Ordering::Equal,"}],
+      "expect": [{"file": "rust/crates/scalar/src/native_order.rs", "function": "native", "category": "postcondition not satisfied"}]
+    },
+    "positive_sign_read_as_zero": {
+      "defect": "Reading the native order loses a positive sign.",
+      "mutate": [{"file": "rust/crates/scalar/src/native_order.rs", "find": "Ordering::Greater => Order::Greater,", "replace": "Ordering::Greater => Order::Equal,"}],
+      "expect": [{"file": "rust/crates/scalar/src/native_order.rs", "function": "read", "category": "postcondition not satisfied"}]
+    },
+    "wide_coefficient_defaults_to_zero": {
+      "defect": "A coefficient outside i128 takes the narrow zero path.",
+      "mutate": [{"file": "verification/verus/decimal_coefficient/laws.rs", "find": "borrowed.as_i128()", "replace": "match borrowed.as_i128() { Some(v) => Some(v), None => Some(0) }"}],
+      "expect": [{"file": "verification/verus/decimal_coefficient/laws.rs", "function": "borrowed_inputs", "category": "postcondition not satisfied"}]
+    },
     "no_byte_is_too_wide": {
       "defect": "A coefficient without bytes has no value.",
       "mutate": [
