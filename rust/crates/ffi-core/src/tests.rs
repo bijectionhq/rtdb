@@ -215,6 +215,17 @@ fn structured_commit_keeps_the_abort_after_the_session_closes() {
 }
 
 #[test]
+fn row_slots_resolve_handles_before_projecting_null_headers() {
+    let mut error = 0;
+    let status = unsafe { (abi().write_rows)(0, NO_BYTES, std::ptr::null(), std::ptr::null(), &mut error) };
+    assert_eq!(diagnostic(status, error).code, errors::INVALID_HANDLE);
+    for (bind, _) in binds() {
+        let status = unsafe { bind(0, std::ptr::null_mut(), std::ptr::null_mut(), &mut error) };
+        assert_eq!(diagnostic(status, error).code, errors::INVALID_HANDLE);
+    }
+}
+
+#[test]
 fn rejected_statement_lookup_leaves_both_bind_inputs_with_the_producer() {
     let fields = Schema::new(vec![Field::new("x", DataType::Int64, false)]);
     let records = StructArray::from(RecordBatch::new_empty(Arc::new(fields.clone()))).into_data();

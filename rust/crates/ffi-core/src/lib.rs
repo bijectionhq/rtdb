@@ -118,7 +118,7 @@ const fn directory_table<L: Library>() -> RtdbEmbeddedAbi {
         database_drive: slot_three::<L, slots::Drive, _, _, _>,
         write_open: slot_three::<L, slots::OpenWrite, _, _, _>,
         write_change: handle_slot::<L, slots::WriteChange, _>,
-        write_rows: write_rows::<L>,
+        write_rows: slot_four::<L, slots::WriteRows, _, _, _, _>,
         write_commit: handle_slot::<L, slots::WriteCommit, _>,
         commit_settle: handle_slot::<L, slots::CommitSettle, _>,
         database_query: slot_three::<L, slots::Query, _, _, _>,
@@ -240,7 +240,7 @@ static ABI: RtdbAbi = RtdbAbi {
     database_drive: slot_three::<RtdbAbi, slots::Drive, _, _, _>,
     write_open: slot_three::<RtdbAbi, slots::OpenWrite, _, _, _>,
     write_change: handle_slot::<RtdbAbi, slots::WriteChange, _>,
-    write_rows: write_rows::<RtdbAbi>,
+    write_rows: slot_four::<RtdbAbi, slots::WriteRows, _, _, _, _>,
     write_commit: handle_slot::<RtdbAbi, slots::WriteCommit, _>,
     commit_settle: handle_slot::<RtdbAbi, slots::CommitSettle, _>,
     database_query: slot_three::<RtdbAbi, slots::Query, _, _, _>,
@@ -257,8 +257,8 @@ static ABI: RtdbAbi = RtdbAbi {
     statement_new: slot_four::<RtdbAbi, sql::NewStatement, _, _, _, _>,
     statement_set_sql: handle_slot::<RtdbAbi, slots::SetSql, _>,
     statement_prepare: handle_slot::<RtdbAbi, slots::Prepare, _>,
-    statement_bind: sql::statement_bind::<*const FFI_ArrowArray, *const FFI_ArrowSchema>,
-    statement_bind_retained: sql::statement_bind::<*mut FFI_ArrowArray, *mut FFI_ArrowSchema>,
+    statement_bind: slot_three::<RtdbAbi, sql::Bind, u64, *const FFI_ArrowArray, *const FFI_ArrowSchema>,
+    statement_bind_retained: slot_three::<RtdbAbi, sql::Bind, u64, *mut FFI_ArrowArray, *mut FFI_ArrowSchema>,
     statement_schema: slot_four::<RtdbAbi, sql::Describe, _, _, _, _>,
     statement_schema_with_parameters: slot_four::<RtdbAbi, sql::DescribeWithParameters, _, _, _, _>,
     statement_query: slot_three::<RtdbAbi, sql::Query, _, _, _>,
@@ -297,6 +297,7 @@ fn mul(left: usize, right: usize) -> Result<usize> {
 
 mod boundary {
     use std::panic::{AssertUnwindSafe, catch_unwind};
+    use super::{Arc, FFI_ArrowArray, FFI_ArrowSchema, MemoryBudget, arrow};
     use super::{Answer, Handles, Library, MaybeUninit, Result, RtdbSlice, errors, fault::Fault, invalid, keystore};
 
     /// The slot callback must work for any lifetime chosen by `call`.
@@ -324,6 +325,11 @@ mod boundary {
     impl<'call> CallScope<'call> {
         /// # Safety
         /// Pass each argument once, unchanged and with its original ABI type.
+        /// A tuple must be the complete ordered argument list excluding the diagnostic.
+        /// In write_rows and either bind signature, the array and schema are a
+        /// matching initialized pair satisfying RowInput::import when both are live.
+        /// The three-argument mutable pair is exclusively a retained bind, never
+        /// output storage. Its buffers remain immutable and live through release.
         /// An aligned non-null keystore lends its size word and, only on a size match,
         /// the initialized table. The host offers one transfer of its context and
         /// keeps callbacks and context valid under rtdb_types.h through release.
@@ -337,6 +343,87 @@ mod boundary {
         #[allow(unsafe_code)]
         pub(super) unsafe fn argument<T>(self, value: T) -> Argument<'call, T> {
             Argument { value, _scope: self }
+        }
+    }
+
+    type Parts3<'a, A, B, C> = (Argument<'a, A>, Argument<'a, B>, Argument<'a, C>);
+    type Parts4<'a, A, B, C, D> = (Argument<'a, A>, Argument<'a, B>, Argument<'a, C>, Argument<'a, D>);
+
+    #[forbid(unsafe_code)]
+    impl<'call, A, B, C> Argument<'call, (A, B, C)> {
+        pub(super) fn split(self) -> Parts3<'call, A, B, C> {
+            let (a, b, c) = self.value;
+            (
+                Argument { value: a, _scope: self._scope },
+                Argument { value: b, _scope: self._scope },
+                Argument { value: c, _scope: self._scope },
+            )
+        }
+    }
+
+    #[forbid(unsafe_code)]
+    impl<'call, A, B, C, D> Argument<'call, (A, B, C, D)> {
+        pub(super) fn split(self) -> Parts4<'call, A, B, C, D> {
+            let (a, b, c, d) = self.value;
+            (
+                Argument { value: a, _scope: self._scope },
+                Argument { value: b, _scope: self._scope },
+                Argument { value: c, _scope: self._scope },
+                Argument { value: d, _scope: self._scope },
+            )
+        }
+    }
+
+    // Only intact table signatures can supply a pair. In particular, cursor
+    // outputs have the same pointer types as retained inputs but a fourth argument.
+    pub(super) struct Rows<'a>(Pair<'a>);
+
+    enum Pair<'a> {
+        Borrowed(Argument<'a, *const FFI_ArrowArray>, Argument<'a, *const FFI_ArrowSchema>),
+        #[cfg(feature = "ephemeral")]
+        Retained(Argument<'a, *mut FFI_ArrowArray>, Argument<'a, *mut FFI_ArrowSchema>),
+    }
+
+    impl<'a> Argument<'a, (u64, RtdbSlice, *const FFI_ArrowArray, *const FFI_ArrowSchema)> {
+        pub(super) fn write_args(self) -> (u64, Argument<'a, RtdbSlice>, Rows<'a>) {
+            let (write, table, array, schema) = self.split();
+            (write.value(), table, Rows(Pair::Borrowed(array, schema)))
+        }
+    }
+
+    #[cfg(feature = "ephemeral")]
+    impl<'a> Argument<'a, (u64, *const FFI_ArrowArray, *const FFI_ArrowSchema)> {
+        pub(super) fn bind_args(self) -> (u64, Rows<'a>) {
+            let (statement, array, schema) = self.split();
+            (statement.value(), Rows(Pair::Borrowed(array, schema)))
+        }
+    }
+
+    #[cfg(feature = "ephemeral")]
+    impl<'a> Argument<'a, (u64, *mut FFI_ArrowArray, *mut FFI_ArrowSchema)> {
+        pub(super) fn bind_args(self) -> (u64, Rows<'a>) {
+            let (statement, array, schema) = self.split();
+            (statement.value(), Rows(Pair::Retained(array, schema)))
+        }
+    }
+
+    impl<'a> Rows<'a> {
+        #[allow(unsafe_code)]
+        pub(super) fn import(self, memory: &Arc<MemoryBudget>) -> Result<arrow::ImportedRows<'a>> {
+            // SAFETY: the intact signature guarantees matching initialized inputs.
+            // Projection checks alignment and nulls. Only a retained bind lends
+            // both headers exclusively and transfers backing through final release.
+            unsafe {
+                let input = match self.0 {
+                    Pair::Borrowed(array, schema) => arrow::RowInput::Borrowed(array.input()?, schema.input()?),
+                    #[cfg(feature = "ephemeral")]
+                    Pair::Retained(array, schema) => arrow::RowInput::Retained(
+                        array.output()?.into_slot().assume_init_mut(),
+                        schema.output()?.into_slot().assume_init_mut(),
+                    ),
+                };
+                input.import(memory)
+            }
         }
     }
 
@@ -498,10 +585,11 @@ unsafe extern "C" fn slot_three<L: Library, S, A: Copy, B: Copy, C: Copy>(
 where for<'a> S: slots::Slot<slots::Three<'a, A, B, C>> {
     // SAFETY: the table lends immutable spans and disjoint exclusive outputs
     // (including the diagnostic), with release initialized for Arrow outputs.
-    // Bind each argument once at its original type before safe dispatch.
+    // A bind lends a matched initialized pair, exclusively for retained
+    // inputs with backing live through release. Preserve the full signature.
     unsafe {
         call::<L>(error, |handles, scope| {
-            S::invoke(handles, (scope.argument(first), scope.argument(second), scope.argument(third)))
+            S::invoke(handles, scope.argument((first, second, third)))
         })
     }
 }
@@ -516,26 +604,11 @@ where for<'a> S: slots::Slot<slots::Four<'a, A, B, C, D>> {
     // parameter schema lends its entire immutable tree through conversion.
     // Directory open lends the keystore size word and a complete table only
     // on a size match, with one context transfer under rtdb_types.h.
-    // Each original argument enters the same call scope exactly once.
+    // A write lends a matched initialized Arrow pair through the copy.
+    // Bind the complete signature once so its input pair cannot be substituted.
     unsafe {
         call::<L>(error, |handles, scope| {
-            S::invoke(handles, (scope.argument(first), scope.argument(second), scope.argument(third), scope.argument(fourth)))
-        })
-    }
-}
-
-#[allow(unsafe_code)]
-unsafe extern "C" fn write_rows<L: Library>(
-    write: u64, table: RtdbSlice, array: *const FFI_ArrowArray, schema: *const FFI_ArrowSchema, error: *mut u64,
-) -> i32 {
-    // SAFETY: the caller lends the table name and both initialized Arrow inputs
-    // immutably through the copy, disjoint from the diagnostic slot.
-    unsafe {
-        call::<L>(error, |handles, scope| {
-            let write = handles.write(write)?;
-            // SAFETY: the caller lends a matching pair through the write, which copies the rows.
-            let rows = arrow::RowInput::Borrowed(scope.argument(array).input()?, scope.argument(schema).input()?).import(write.durable().memory())?;
-            rows.write_to(&write, scope.argument(table).bytes().and_then(text)?)
+            S::invoke(handles, scope.argument((first, second, third, fourth)))
         })
     }
 }

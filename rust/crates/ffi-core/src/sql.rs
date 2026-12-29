@@ -1,9 +1,9 @@
 //! The SQL slots of the table: sessions, operations and statements of an ephemeral database.
 //!
-//! # Safety
-//! The callers of these functions keep the contract that `lib.rs` states for the whole table.
 //! A null, zero-length configuration span omits a message.
 //! A non-null empty span supplies an empty protobuf message.
+
+#![forbid(unsafe_code)]
 
 mod session;
 mod settings;
@@ -11,16 +11,13 @@ mod settings;
 use std::{mem::MaybeUninit, sync::Arc};
 use arrow_array::ffi::FFI_ArrowArray;
 use arrow_schema::ffi::FFI_ArrowSchema;
-use rtdb_budget::memory::MemoryBudget;
-use crate::{RtdbSlice, arrow, boundary::Argument, call, calls::Running, fault::Answer, handles::{Handle, Handles}, invalid, statement, text};
+use crate::{RtdbSlice, arrow, boundary::Rows, calls::Running, fault::Answer, handles::{Handle, Handles}, invalid, statement, text};
 use crate::slots::{Four, Slot, Three};
 
-type Pair<'a, A, B> = (Argument<'a, A>, Argument<'a, B>);
-
 pub(super) enum OpenSession {}
-#[forbid(unsafe_code)]
 impl<'a> Slot<Four<'a, u64, RtdbSlice, RtdbSlice, *mut u64>> for OpenSession {
-    fn invoke(handles: &'static Handles, (database, name, application, out): Four<'a, u64, RtdbSlice, RtdbSlice, *mut u64>) -> Answer<()> {
+    fn invoke(handles: &'static Handles, args: Four<'a, u64, RtdbSlice, RtdbSlice, *mut u64>) -> Answer<()> {
+        let (database, name, application, out) = args.split();
         let out = out.output()?.write(0);
         let database = handles.database(database.value())?;
         *out = database.0.reads(|| {
@@ -31,9 +28,9 @@ impl<'a> Slot<Four<'a, u64, RtdbSlice, RtdbSlice, *mut u64>> for OpenSession {
 }
 
 pub(super) enum NewStatement {}
-#[forbid(unsafe_code)]
 impl<'a> Slot<Four<'a, u64, RtdbSlice, u32, *mut u64>> for NewStatement {
-    fn invoke(handles: &'static Handles, (session, source, bulk, out): Four<'a, u64, RtdbSlice, u32, *mut u64>) -> Answer<()> {
+    fn invoke(handles: &'static Handles, args: Four<'a, u64, RtdbSlice, u32, *mut u64>) -> Answer<()> {
+        let (session, source, bulk, out) = args.split();
         let out = out.output()?.write(0);
         let bulk = bulk.value();
         if bulk > 1 {
@@ -49,9 +46,9 @@ impl<'a> Slot<Four<'a, u64, RtdbSlice, u32, *mut u64>> for NewStatement {
 }
 
 pub(super) enum Commit {}
-#[forbid(unsafe_code)]
 impl<'a> Slot<Four<'a, u64, u64, u32, *mut u64>> for Commit {
-    fn invoke(handles: &'static Handles, (session, operation, asynchronous, out): Four<'a, u64, u64, u32, *mut u64>) -> Answer<()> {
+    fn invoke(handles: &'static Handles, args: Four<'a, u64, u64, u32, *mut u64>) -> Answer<()> {
+        let (session, operation, asynchronous, out) = args.split();
         let out = out.output()?.write(0);
         session::commit(handles, session.value(), operation.value(), asynchronous.value(), out)
     }
@@ -67,7 +64,6 @@ impl crate::slots::HandleCall<u64> for NewOperation {
     const RUN: crate::slots::Operation<u64> = session::operation;
 }
 
-#[forbid(unsafe_code)]
 fn with_statement(
     handles: &'static Handles, statement: u64, operation: u64,
     work: impl FnOnce(&Arc<statement::StatementHandle>, &Running) -> Answer<()>,
@@ -77,67 +73,36 @@ fn with_statement(
     work(&statement, &running)
 }
 
-#[forbid(unsafe_code)]
 pub(super) fn statement_prepare(handles: &'static Handles, statement: u64, operation: u64) -> Answer<()> {
     with_statement(handles, statement, operation, |statement, running| {
         statement.session.region.reads(|| Ok(statement.prepare(running.token())?))
     })
 }
 
-#[forbid(unsafe_code)]
-fn bind(
-    handles: &'static Handles, statement: u64,
-    import: impl FnOnce(&Arc<MemoryBudget>) -> crate::Result<arrow::BoundArguments>,
-) -> Answer<()> {
+fn bind(handles: &'static Handles, (statement, inputs): (u64, Rows<'_>)) -> Answer<()> {
     let statement = handles.statement(statement)?;
     statement.session.region.reads(|| {
-        let arguments = import(statement.session.region.memory())?;
+        let arguments = inputs.import(statement.session.region.memory())?.into_arguments()?;
         Ok(statement.bind(arguments)?)
     })
 }
 
-pub(super) enum BindInputs<'a> {
-    Borrowed(Argument<'a, *const FFI_ArrowArray>, Argument<'a, *const FFI_ArrowSchema>),
-    Retained(Argument<'a, *mut FFI_ArrowArray>, Argument<'a, *mut FFI_ArrowSchema>),
-}
+type Borrowed<'a> = Three<'a, u64, *const FFI_ArrowArray, *const FFI_ArrowSchema>;
+type Retained<'a> = Three<'a, u64, *mut FFI_ArrowArray, *mut FFI_ArrowSchema>;
 
-impl<'a> From<Pair<'a, *const FFI_ArrowArray, *const FFI_ArrowSchema>> for BindInputs<'a> {
-    fn from((array, schema): Pair<'a, *const FFI_ArrowArray, *const FFI_ArrowSchema>) -> Self {
-        Self::Borrowed(array, schema)
+pub(super) enum Bind {}
+impl<'a> Slot<Borrowed<'a>> for Bind {
+    fn invoke(handles: &'static Handles, args: Borrowed<'a>) -> Answer<()> {
+        bind(handles, args.bind_args())
     }
 }
 
-impl<'a> From<Pair<'a, *mut FFI_ArrowArray, *mut FFI_ArrowSchema>> for BindInputs<'a> {
-    fn from((array, schema): Pair<'a, *mut FFI_ArrowArray, *mut FFI_ArrowSchema>) -> Self {
-        Self::Retained(array, schema)
+impl<'a> Slot<Retained<'a>> for Bind {
+    fn invoke(handles: &'static Handles, args: Retained<'a>) -> Answer<()> {
+        bind(handles, args.bind_args())
     }
 }
 
-#[allow(unsafe_code)]
-pub(super) unsafe extern "C" fn statement_bind<A: Copy, S: Copy>(
-    statement: u64, array: A, schema: S, error: *mut u64,
-) -> i32
-where for<'a> BindInputs<'a>: From<Pair<'a, A, S>> {
-    // SAFETY: the table signature selects a matching pair of initialized headers
-    // distinct from the diagnostic. Only funded copies escape a shared borrow.
-    // Mutable slots are exclusive and the producer keeps transferred storage live
-    // and immutable until release.
-    unsafe {
-        call::<crate::RtdbAbi>(error, |handles, scope| bind(handles, statement, |memory| {
-            let rows = match BindInputs::from((scope.argument(array), scope.argument(schema))) {
-                BindInputs::Borrowed(array, schema) => arrow::RowInput::Borrowed(array.input()?, schema.input()?),
-                BindInputs::Retained(array, schema) => {
-                    let array = array.output()?.into_slot().assume_init_mut();
-                    let schema = schema.output()?.into_slot().assume_init_mut();
-                    arrow::RowInput::Retained(array, schema)
-                }
-            };
-            rows.import(memory)?.into_arguments()
-        }))
-    }
-}
-
-#[forbid(unsafe_code)]
 fn deliver_schema(
     handles: &'static Handles, statement: u64, operation: u64, out: &mut MaybeUninit<FFI_ArrowSchema>,
     describe: impl FnOnce(&Arc<statement::StatementHandle>, &Running) -> crate::Result<arrow::OwnedSchema>,
@@ -152,9 +117,9 @@ fn deliver_schema(
 }
 
 pub(super) enum Configure {}
-#[forbid(unsafe_code)]
 impl<'a> Slot<Four<'a, u64, u64, RtdbSlice, RtdbSlice>> for Configure {
-    fn invoke(handles: &'static Handles, (session, operation, settings, characteristics): Four<'a, u64, u64, RtdbSlice, RtdbSlice>) -> Answer<()> {
+    fn invoke(handles: &'static Handles, args: Four<'a, u64, u64, RtdbSlice, RtdbSlice>) -> Answer<()> {
+        let (session, operation, settings, characteristics) = args.split();
         session::configure_request(handles, session.value(), operation.value(), || {
             Ok(session::Configuration {
                 settings: settings.optional_bytes()?,
@@ -167,9 +132,9 @@ impl<'a> Slot<Four<'a, u64, u64, RtdbSlice, RtdbSlice>> for Configure {
 type DescribeArgs<'a, T> = Four<'a, u64, u64, T, *mut FFI_ArrowSchema>;
 
 pub(super) enum Describe {}
-#[forbid(unsafe_code)]
 impl<'a> Slot<DescribeArgs<'a, u32>> for Describe {
-    fn invoke(handles: &'static Handles, (statement, operation, flag, out): DescribeArgs<'a, u32>) -> Answer<()> {
+    fn invoke(handles: &'static Handles, args: DescribeArgs<'a, u32>) -> Answer<()> {
+        let (statement, operation, flag, out) = args.split();
         let out = out.output()?.empty_schema()?;
         deliver_schema(handles, statement.value(), operation.value(), out, |statement, running| {
             statement.schema(flag.value() != 0, running.token())
@@ -178,9 +143,9 @@ impl<'a> Slot<DescribeArgs<'a, u32>> for Describe {
 }
 
 pub(super) enum DescribeWithParameters {}
-#[forbid(unsafe_code)]
 impl<'a> Slot<DescribeArgs<'a, *const FFI_ArrowSchema>> for DescribeWithParameters {
-    fn invoke(handles: &'static Handles, (statement, operation, parameters, out): DescribeArgs<'a, *const FFI_ArrowSchema>) -> Answer<()> {
+    fn invoke(handles: &'static Handles, args: DescribeArgs<'a, *const FFI_ArrowSchema>) -> Answer<()> {
+        let (statement, operation, parameters, out) = args.split();
         if parameters.aliases(&out) {
             return Err(invalid("Parameter and output schemas must be distinct").into());
         }
@@ -194,17 +159,17 @@ impl<'a> Slot<DescribeArgs<'a, *const FFI_ArrowSchema>> for DescribeWithParamete
 }
 
 pub(super) enum SessionAction {}
-#[forbid(unsafe_code)]
 impl<'a> Slot<Three<'a, u64, u64, u32>> for SessionAction {
-    fn invoke(handles: &'static Handles, (session, operation, action): Three<'a, u64, u64, u32>) -> Answer<()> {
+    fn invoke(handles: &'static Handles, args: Three<'a, u64, u64, u32>) -> Answer<()> {
+        let (session, operation, action) = args.split();
         session::action(handles, session.value(), operation.value(), action.value())
     }
 }
 
 pub(super) enum Query {}
-#[forbid(unsafe_code)]
 impl<'a> Slot<Three<'a, u64, u64, *mut u64>> for Query {
-    fn invoke(handles: &'static Handles, (statement, operation, cursor): Three<'a, u64, u64, *mut u64>) -> Answer<()> {
+    fn invoke(handles: &'static Handles, args: Three<'a, u64, u64, *mut u64>) -> Answer<()> {
+        let (statement, operation, cursor) = args.split();
         let out = cursor.output()?.write(0);
         with_statement(handles, statement.value(), operation.value(), |statement, running| {
             statement.session.region.reads(|| {
@@ -216,9 +181,9 @@ impl<'a> Slot<Three<'a, u64, u64, *mut u64>> for Query {
 }
 
 pub(super) enum Update {}
-#[forbid(unsafe_code)]
 impl<'a> Slot<Three<'a, u64, u64, *mut i64>> for Update {
-    fn invoke(handles: &'static Handles, (statement, operation, affected): Three<'a, u64, u64, *mut i64>) -> Answer<()> {
+    fn invoke(handles: &'static Handles, args: Three<'a, u64, u64, *mut i64>) -> Answer<()> {
+        let (statement, operation, affected) = args.split();
         let affected = affected.output()?.write(-1);
         with_statement(handles, statement.value(), operation.value(), |statement, running| {
             *affected = statement.session.region.writes(|| statement.update(running.token()))?;

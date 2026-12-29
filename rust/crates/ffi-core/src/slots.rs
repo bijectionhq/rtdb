@@ -19,13 +19,14 @@ pub(super) trait Slot<Args> {
     fn invoke(handles: &'static Handles, args: Args) -> Answer<()>;
 }
 
-pub(super) type Three<'a, A, B, C> = (Argument<'a, A>, Argument<'a, B>, Argument<'a, C>);
-pub(super) type Four<'a, A, B, C, D> = (Argument<'a, A>, Argument<'a, B>, Argument<'a, C>, Argument<'a, D>);
+pub(super) type Three<'a, A, B, C> = Argument<'a, (A, B, C)>;
+pub(super) type Four<'a, A, B, C, D> = Argument<'a, (A, B, C, D)>;
 
 type DatabaseArgs<'a> = Three<'a, u64, RtdbSlice, *mut u64>;
 
 impl<'a, T: DatabaseRequest> Slot<DatabaseArgs<'a>> for T {
-    fn invoke(handles: &'static Handles, (database, request, out): DatabaseArgs<'a>) -> Answer<()> {
+    fn invoke(handles: &'static Handles, args: DatabaseArgs<'a>) -> Answer<()> {
+        let (database, request, out) = args.split();
         let out = out.output()?.write(0);
         let database = handles.durable(database.value())?;
         *out = (T::RUN)(handles, database, request.bytes()?)?;
@@ -37,7 +38,8 @@ type OpenArgs<'a> = Four<'a, RtdbSlice, *const crate::RtdbKeystore, usize, *mut 
 
 pub(super) enum OpenDirectory {}
 impl<'a> Slot<OpenArgs<'a>> for OpenDirectory {
-    fn invoke(handles: &'static Handles, (config, keystore, memory, out): OpenArgs<'a>) -> Answer<()> {
+    fn invoke(handles: &'static Handles, args: OpenArgs<'a>) -> Answer<()> {
+        let (config, keystore, memory, out) = args.split();
         // Adopt first so every later refusal releases the host context.
         let keys = crate::keystore::Bridge::adopt(keystore)?;
         let out = out.output()?.write(0);
@@ -52,11 +54,24 @@ impl<'a> Slot<OpenArgs<'a>> for OpenDirectory {
 pub(super) enum OpenEphemeral {}
 #[cfg(feature = "ephemeral")]
 impl<'a> Slot<Three<'a, RtdbSlice, usize, *mut u64>> for OpenEphemeral {
-    fn invoke(handles: &'static Handles, (name, memory, out): Three<'a, RtdbSlice, usize, *mut u64>) -> Answer<()> {
+    fn invoke(handles: &'static Handles, args: Three<'a, RtdbSlice, usize, *mut u64>) -> Answer<()> {
+        let (name, memory, out) = args.split();
         let out = out.output()?.write(0);
         let region = crate::region::EmbeddedRegion::open_ephemeral(crate::text(name.bytes()?)?, memory.value())?;
         *out = handles.insert(Handle::Database(Arc::new(crate::region::DatabaseHandle(region))))?;
         Ok(())
+    }
+}
+
+type WriteArgs<'a> = Four<'a, u64, RtdbSlice, *const FFI_ArrowArray, *const FFI_ArrowSchema>;
+
+pub(super) enum WriteRows {}
+impl<'a> Slot<WriteArgs<'a>> for WriteRows {
+    fn invoke(handles: &'static Handles, args: WriteArgs<'a>) -> Answer<()> {
+        let (write, table, inputs) = args.write_args();
+        let write = handles.write(write)?;
+        let rows = inputs.import(write.durable().memory())?;
+        rows.write_to(&write, crate::text(table.bytes()?)?)
     }
 }
 
@@ -65,14 +80,16 @@ type ArrayArgs<'a> = Three<'a, u64, *mut FFI_ArrowArray, *mut u32>;
 
 pub(super) enum CursorNext {}
 impl<'a> Slot<BatchArgs<'a>> for CursorNext {
-    fn invoke(handles: &'static Handles, (cursor, array, schema, present): BatchArgs<'a>) -> Answer<()> {
+    fn invoke(handles: &'static Handles, args: BatchArgs<'a>) -> Answer<()> {
+        let (cursor, array, schema, present) = args.split();
         let present = present.output()?.write(0);
         crate::deliver_cursor_batch(handles, cursor.value(), array.output()?, Some(schema.output()?), present)
     }
 }
 
 impl<'a> Slot<ArrayArgs<'a>> for CursorNext {
-    fn invoke(handles: &'static Handles, (cursor, array, present): ArrayArgs<'a>) -> Answer<()> {
+    fn invoke(handles: &'static Handles, args: ArrayArgs<'a>) -> Answer<()> {
+        let (cursor, array, present) = args.split();
         let present = present.output()?.write(0);
         crate::deliver_cursor_batch(handles, cursor.value(), array.output()?, None, present)
     }
