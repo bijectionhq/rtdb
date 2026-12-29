@@ -58,7 +58,19 @@
     "proof::laws::group_witness": "verification/verus/keyed_index/laws.rs",
     "proof::laws::group_history": "verification/verus/keyed_index/laws.rs",
     "proof::laws::independent_memberships_commute": "verification/verus/keyed_index/laws.rs",
-    "proof::laws::a_row_is_found_where_it_counts": "verification/verus/keyed_index/laws.rs"
+    "proof::laws::a_row_is_found_where_it_counts": "verification/verus/keyed_index/laws.rs",
+    "proof::keyed::oracle::lookup": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::replacement": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::in_range": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::passes_filter": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::map_key": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::map_snapshot": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::map_operation": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::insert_result": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::keep_even": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::set_item": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::set_snapshot": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::set_removal": "rust/crates/storage-encoding/src/keyed/oracle.rs"
   },
   "controls": {
     "a_probe_lends_the_clone_of_a_clone": {
@@ -1011,6 +1023,210 @@
         {
           "file": "verification/verus/keyed_index/laws.rs",
           "function": "repeated_events_ask_for_the_same_history",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_lookup": {
+      "defect": "Returns the key as the value.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn lookup(entry: (u32, u32), key: u32) -> Option<u32> {\n    if entry.0 == key { Some(entry.1) } else { None }\n}",
+          "replace": "pub(super) fn lookup(entry: (u32, u32), key: u32) -> Option<u32> {\n    if entry.0 == key { Some(entry.0) } else { None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "lookup",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_replacement": {
+      "defect": "Exchanges the key and value on insertion.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn replacement(key: u32, value: Option<u32>) -> Option<(u32, u32)> {\n    match value { Some(v) => Some((key, v)), None => None }\n}",
+          "replace": "pub(super) fn replacement(key: u32, value: Option<u32>) -> Option<(u32, u32)> {\n    match value { Some(v) => Some((v, key)), None => None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "replacement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_in_range": {
+      "defect": "Includes the previous cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn in_range(key: u32, after: Option<u32>, through: Option<u32>) -> bool {\n    let above = match after { Some(lo) => lo < key, None => true };\n    let within = match through { Some(hi) => key <= hi, None => true };\n    above && within\n}",
+          "replace": "pub(super) fn in_range(key: u32, after: Option<u32>, through: Option<u32>) -> bool {\n    let above = match after { Some(lo) => lo <= key, None => true };\n    let within = match through { Some(hi) => key <= hi, None => true };\n    above && within\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "in_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_passes_filter": {
+      "defect": "Selects even values in the odd scan.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn passes_filter(value: u32, odd_only: bool) -> bool {\n    !odd_only || value % 2 == 1\n}",
+          "replace": "pub(super) fn passes_filter(value: u32, odd_only: bool) -> bool {\n    !odd_only || value % 2 == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "passes_filter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_map_key": {
+      "defect": "Changes the map key stride.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn map_key(step: u32) -> u32 {\n    step * 7 % 24\n}",
+          "replace": "pub(super) fn map_key(step: u32) -> u32 {\n    step * 5 % 24\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "map_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_map_snapshot": {
+      "defect": "Snapshots the map one step too early.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn map_snapshot(step: u32) -> bool {\n    step % 16 == 0\n}",
+          "replace": "pub(super) fn map_snapshot(step: u32) -> bool {\n    step % 15 == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "map_snapshot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_map_operation": {
+      "defect": "Rotates operations before a full key cycle.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn map_operation(step: u32) -> u32 {\n    (step + step / 24) % 6\n}",
+          "replace": "pub(super) fn map_operation(step: u32) -> u32 {\n    (step + step / 23) % 6\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "map_operation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_insert_result": {
+      "defect": "Loses the displaced value on refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn insert_result(held: Option<u32>) -> Result<(), u32> {\n    match held { Some(v) => Err(v), None => Ok(()) }\n}",
+          "replace": "pub(super) fn insert_result(held: Option<u32>) -> Result<(), u32> {\n    match held { Some(v) => Err(v % 2), None => Ok(()) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "insert_result",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_keep_even": {
+      "defect": "Retains odd entries after an even filter.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn keep_even(held: Option<u32>) -> Option<u32> {\n    match held { Some(v) if v % 2 == 0 => held, _ => None }\n}",
+          "replace": "pub(super) fn keep_even(held: Option<u32>) -> Option<u32> {\n    match held { Some(v) if v % 2 == 1 => held, _ => None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "keep_even",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_set_item": {
+      "defect": "Omits the last set item.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn set_item(step: u32) -> u32 {\n    step * 5 % 11\n}",
+          "replace": "pub(super) fn set_item(step: u32) -> u32 {\n    step * 5 % 10\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "set_item",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_set_snapshot": {
+      "defect": "Delays the set snapshot.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn set_snapshot(step: u32) -> bool {\n    step % 10 == 0\n}",
+          "replace": "pub(super) fn set_snapshot(step: u32) -> bool {\n    step % 11 == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "set_snapshot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_set_removal": {
+      "defect": "Removes every second item instead of every third.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn set_removal(step: u32) -> bool {\n    step % 3 == 0\n}",
+          "replace": "pub(super) fn set_removal(step: u32) -> bool {\n    step % 2 == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "set_removal",
           "category": "postcondition not satisfied"
         }
       ]

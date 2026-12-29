@@ -612,6 +612,11 @@ pub fn alter<K, V, M: Rows<K, V>, Change: FnOnce(Option<V>) -> Option<V>>(map: &
     if let Some(made) = change(held) { map.set(key, made); }
 }
 
+#[cfg(any(test, verus_keep_ghost))]
+#[path = "keyed/oracle.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod oracle;
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -621,16 +626,16 @@ mod tests {
     struct Plain(Vec<(u32, u32)>);
 
     impl Plain {
-        fn get(&self, key: u32) -> Option<u32> { self.0.iter().find(|entry| entry.0 == key).map(|entry| entry.1) }
+        fn get(&self, key: u32) -> Option<u32> { self.0.iter().find_map(|&entry| oracle::lookup(entry, key)) }
 
         fn put(&mut self, key: u32, value: Option<u32>) {
             self.0.retain(|entry| entry.0 != key);
-            self.0.extend(value.map(|value| (key, value)));
+            self.0.extend(oracle::replacement(key, value));
         }
 
         fn first(&self, after: Option<u32>, through: Option<u32>, test: impl Fn(u32) -> bool) -> Option<(u32, u32)> {
             self.0.iter().copied().filter(|&(key, value)| {
-                after.is_none_or(|after| after < key) && through.is_none_or(|through| key <= through) && test(value)
+                oracle::in_range(key, after, through) && test(value)
             }).min()
         }
     }
@@ -645,7 +650,7 @@ mod tests {
         for &after in &edges {
             for &through in &edges {
                 for odd in [false, true] {
-                    let test = |value: u32| !odd || value % 2 == 1;
+                    let test = |value: u32| oracle::passes_filter(value, odd);
                     let found = map.first_where(after.as_ref(), through.as_ref(), |_, value| test(*value)).map(|(key, value)| (*key, *value));
                     assert_eq!(found, plain.first(after, through, test), "{after:?} {through:?} {odd}");
                 }
@@ -681,14 +686,14 @@ mod tests {
         let mut before = Vec::new();
         agrees_table(&map, &plain);
         for step in 0..168_u32 {
-            if step % 16 == 0 { before.push((map.clone(), plain.clone())); }
-            let key = step * 7 % 24;
+            if oracle::map_snapshot(step) { before.push((map.clone(), plain.clone())); }
+            let key = oracle::map_key(step);
             let held = plain.get(key);
-            match (step + step / 24) % 6 {
+            match oracle::map_operation(step) {
                 0 | 2 => { Edited::set(&mut map, key, step); plain.put(key, Some(step)); }
                 1 => {
                     let result = change_one(&mut map, key, |previous| previous.map_or(Ok(step), |value| Err(*value)));
-                    assert_eq!(result, held.map_or(Ok(()), Err));
+                    assert_eq!(result, oracle::insert_result(held));
                     if held.is_none() { plain.put(key, Some(step)); }
                 }
                 3 => {
@@ -697,7 +702,7 @@ mod tests {
                 }
                 4 => {
                     alter(&mut map, key, |previous| previous.filter(|value| value % 2 == 0));
-                    plain.put(key, held.filter(|value| value % 2 == 0));
+                    plain.put(key, oracle::keep_even(held));
                 }
                 _ => { assert_eq!(Rows::take(&mut map, &key), held); plain.put(key, None); }
             }
@@ -741,8 +746,8 @@ mod tests {
         let mut before = Vec::new();
         agrees_ascending(&map, &plain);
         for step in 0..96_u32 {
-            if step % 16 == 0 { before.push((map.clone(), plain.clone())); }
-            let key = step * 7 % 24;
+            if oracle::map_snapshot(step) { before.push((map.clone(), plain.clone())); }
+            let key = oracle::map_key(step);
             assert_eq!(map_replace(&mut map, key, step), plain.get(key));
             plain.put(key, Some(step));
             agrees_ascending(&map, &plain);
@@ -765,10 +770,10 @@ mod tests {
         plain.push(11);
         let mut before = Vec::new();
         for step in 0..60_u32 {
-            if step % 10 == 0 { before.push((set.clone(), plain.clone())); }
-            let item = step * 5 % 11;
+            if oracle::set_snapshot(step) { before.push((set.clone(), plain.clone())); }
+            let item = oracle::set_item(step);
             let there = plain.contains(&item);
-            if step % 3 == 0 {
+            if oracle::set_removal(step) {
                 assert_eq!(set.leave(&item), there);
                 plain.retain(|other| *other != item);
             } else {
