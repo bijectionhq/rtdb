@@ -60,7 +60,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`binding-cross-owner`](shells/binding-cross-owner.json) | 3 | 0 | - | `adapter-api`, `tx` |
 | [`birth-audience`](shells/birth-audience.json) | 20 | 0 | - | `cell-registers`, `cell`, `domain`, `dr-recovery`, `history` |
 | [`birth-compose`](shells/birth-compose.json) | 1 | 0 | - | `fold-persisted` |
-| [`birth-root-coordinates`](shells/birth-root-coordinates.json) | 26 | 1 | - | `cell`, `fold-persisted`, `tx`, `writer` |
+| [`birth-root-coordinates`](shells/birth-root-coordinates.json) | 31 | 1 | - | `cell`, `fold-persisted`, `tx`, `writer` |
 | [`bound-attribution`](shells/bound-attribution.json) | 13 | 0 | - | `adapter-api`, `bounds`, `query`, `tx` |
 | [`bound-judge`](shells/bound-judge.json) | 45 | 1 | - | `adapter-api`, `bounds`, `fold-persisted`, `query`, `schema`, `submit`, `tx` |
 | [`bound-walk`](shells/bound-walk.json) | 5 | 0 | - | `writer` |
@@ -438,6 +438,13 @@ Every section after this one records what became of an earlier law at the commit
 | [`xact-grouped`](shells/xact-grouped.json) | 2 | 0 | - | `writer` |
 
 <!-- end index: live-shells -->
+
+## Fork version coordinates
+
+The `birth-root-coordinates` shell follows the writer's fork request through answer custody to the committed prefix that supplies its version line.
+The cell selects the signed birth when present and reads its first frame.
+For a parked fork without a kept birth, the cell decodes the observed database's durable root and delegates to the stored root's version line.
+These checks replace the former writer runtime lookup and the cell's local match on fork roots.
 
 ## Drop and Loss at the observed standing
 
