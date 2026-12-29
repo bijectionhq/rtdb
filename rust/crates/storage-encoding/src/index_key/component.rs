@@ -16,6 +16,7 @@ use vstd::{
 verus! {
 
 /// The component whose ordered form `key` starts with, and what follows that form. It reads one byte at a time.
+#[verifier::opaque]
 pub open spec fn component_of(key: Seq<u8>) -> Option<(Seq<u8>, Seq<u8>)>
     decreases key.len(),
 {
@@ -69,6 +70,7 @@ pub proof fn run_read(run: Seq<u8>, key: Seq<u8>)
     ensures component_of(run + key) == after(run, component_of(key)),
     decreases run.len(),
 {
+    reveal(component_of);
     if run.len() == 0 {
         assert(run + key =~= key);
         if component_of(key) is Some { assert(run + component_of(key).unwrap().0 =~= component_of(key).unwrap().0); }
@@ -91,6 +93,7 @@ pub proof fn unended(key: Seq<u8>)
     ensures component_of(key) is None,
     decreases key.len(),
 {
+    reveal(component_of);
     if key.len() > 1 {
         let less = key.skip(1);
         assert forall|i: int| 0 <= i < less.len() - 1 implies #[trigger] less[i] != 0 by { assert(less[i] == key[i + 1]); }
@@ -112,6 +115,7 @@ pub proof fn marked_read(mark: u8, rest: Seq<u8>)
         None
     }),
 {
+    reveal(component_of);
     let key = seq![0u8, mark] + rest;
     assert(key[0] == 0 && key[1] == mark);
     assert(key.skip(2) =~= rest);
@@ -146,6 +150,7 @@ pub proof fn component_is_its_form(key: Seq<u8>)
     ensures component_of(key) matches Some((component, rest)) ==> key == ordered_spec(component) + rest,
     decreases key.len(),
 {
+    reveal(component_of);
     if component_of(key) is Some {
         let (component, rest) = component_of(key).unwrap();
         if key[0] != 0 {

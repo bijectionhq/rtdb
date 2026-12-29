@@ -112,6 +112,7 @@ proof fn the_first_difference_decides(reverse: bool, a: Seq<Key>, b: Seq<Key>)
     decreases a.len(),
 {
     reveal_with_fuel(folded, 1);
+    reveal(tuple_before);
     if a.len() == 0 {
         assert(a =~= b);
     } else {
@@ -185,6 +186,7 @@ pub fn a_comparison_reads_the_rows_that_answer_it(prefix: &[u8], op: Comparison,
     proof {
         assert forall|row: Seq<Key>, id: Seq<u8>, tail: Seq<u8>| row.len() > 0 implies
             #[trigger] within(range, entry(prefix@, row_code(row, id), tail)) == admits(op, row[0], key(value)) by {
+            reveal(tuple_code);
             let rest = tuple_code(row.drop_first()) + ordered_spec(id) + tail;
             assert(entry(prefix@, row_code(row, id), tail) =~= prefix@ + code(row[0]) + rest);
             assert(within(range, prefix@ + code(row[0]) + rest) == admits(op, row[0], key(value)));

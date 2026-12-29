@@ -132,6 +132,7 @@ pub open spec fn key_before(a: Key, b: Key) -> bool {
     }
 }
 
+#[verifier::opaque]
 pub open spec fn tuple_code(keys: Seq<Key>) -> Seq<u8>
     decreases keys.len(),
 {
@@ -141,6 +142,7 @@ pub open spec fn tuple_code(keys: Seq<Key>) -> Seq<u8>
 /// The suffix of an ordered entry: its indexed values, then its row id.
 pub open spec fn row_code(keys: Seq<Key>, id: Seq<u8>) -> Seq<u8> { tuple_code(keys) + ordered_spec(id) }
 
+#[verifier::opaque]
 pub open spec fn tuple_before(a: Seq<Key>, b: Seq<Key>) -> bool
     decreases a.len(),
 {
@@ -412,6 +414,8 @@ pub proof fn rows_split(a: Seq<Key>, id: Seq<u8>, b: Seq<Key>, other: Seq<u8>) -
         lex::before(row_code(b, other), row_code(a, id)) == !row_before(a, id, b, other),
     decreases a.len(),
 {
+    reveal(tuple_code);
+    reveal(tuple_before);
     let left = row_code(a, id);
     let right = row_code(b, other);
     let less = row_before(a, id, b, other);
