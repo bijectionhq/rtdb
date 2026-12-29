@@ -773,7 +773,7 @@ The table says what is registered. A run record says what passed.
 | [`anomaly_kind`](../verus/anomaly_kind/area.json) | 7 | 8 | `rust/crates/value/src/error/kind.rs` |
 | [`answer_delivery`](../verus/answer_delivery/area.json) | 10 | 6 | `rust/crates/database/src/serving/delivery_step.rs`, `rust/crates/session/src/admission/authority.rs` |
 | [`answer_evidence`](../verus/answer_evidence/area.json) | 6 | 13 | `rust/crates/adapter-api/src/evidence/cut/judge.rs` |
-| [`answer_fit`](../verus/answer_fit/area.json) | 21 | 19 | `rust/crates/adapter-api/src/evidence/floors/admission_step.rs`, `rust/crates/adapter-services/src/verbs/answer_step.rs` |
+| [`answer_fit`](../verus/answer_fit/area.json) | 26 | 26 | `rust/crates/adapter-api/src/evidence/floors/admission_step.rs`, `rust/crates/adapter-services/src/verbs/acknowledge_step.rs`, `rust/crates/adapter-services/src/verbs/answer_step.rs` |
 | [`answer_footprint`](../verus/answer_footprint/area.json) | 33 | 32 | `rust/crates/index-witness/src/witness/parts.rs`, `rust/crates/index/src/section/key.rs` |
 | [`append_send`](../verus/append_send/area.json) | 10 | 13 | `rust/crates/writer/src/pipeline/writer/append/send_step.rs` |
 | [`apply_before_observe`](../verus/apply_before_observe/area.json) | 5 | 5 | `rust/crates/tx/src/transact/publication.rs` |

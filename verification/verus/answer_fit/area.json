@@ -2,7 +2,6 @@
   "summary": "What an answer of a port must say to be the answer to the question of its caller: the restore that a cursor meets, the cut of a pin, the end of a raise, and the page that a feed may deliver. An answer that does not fit is an error of the server and leaves as no answer.",
   "caller_sources": [
     "rust/crates/adapter-api/src/evidence/floors.rs",
-    "rust/crates/adapter-services/src/verbs/acknowledge_step.rs",
     "rust/crates/adapter-services/src/verbs.rs",
     "rust/crates/adapter-services/src/verbs/data.rs"
   ],
@@ -12,6 +11,11 @@
     "silent"
   ],
   "required_functions": {
+    "proof::acknowledge_step::event_reach": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs",
+    "proof::acknowledge_step::covers": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs",
+    "proof::laws::events_decide_progress_at_one_commit": "verification/verus/answer_fit/laws.rs",
+    "proof::laws::whole_pages_follow_commit_order": "verification/verus/answer_fit/laws.rs",
+    "proof::laws::finishing_a_commit_settles_the_page": "verification/verus/answer_fit/laws.rs",
     "proof::answer_step::witness_progress": "rust/crates/adapter-services/src/verbs/answer_step.rs",
     "proof::answer_step::floor_position": "rust/crates/adapter-services/src/verbs/answer_step.rs",
     "proof::answer_step::collection_observation": "rust/crates/adapter-services/src/verbs/answer_step.rs",
@@ -35,6 +39,67 @@
     "proof::answer_step::erased_evidence": "rust/crates/adapter-services/src/verbs/answer_step.rs"
   },
   "controls": {
+    "earlier_event_advances": {
+      "defect": "A page ending before the last delivered event advances the reader.",
+      "mutate": [
+        {"file": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs", "find": "Some(Some(true)) => Reach::Short,", "replace": "Some(Some(true)) => Reach::Reaches,"},
+        {"file": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs", "find": "out is Short <==> comparison == Some(Some(true)),", "replace": "!(out is Short),"},
+        {"file": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs", "find": "out is Reaches <==> comparison == Some(Some(false)),", "replace": "out is Reaches <==> comparison == Some(Some(false)) || comparison == Some(Some(true)),"}
+      ],
+      "expect": [{"file": "verification/verus/answer_fit/laws.rs", "function": "events_decide_progress_at_one_commit", "category": "assertion failed"}]
+    },
+    "later_event_regresses": {
+      "defect": "A later event in the same commit is rejected as a regression.",
+      "mutate": [
+        {"file": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs", "find": "Some(Some(false)) => Reach::Reaches,", "replace": "Some(Some(false)) => Reach::Short,"},
+        {"file": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs", "find": "out is Reaches <==> comparison == Some(Some(false)),", "replace": "!(out is Reaches),"},
+        {"file": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs", "find": "out is Short <==> comparison == Some(Some(true)),", "replace": "out is Short <==> comparison == Some(Some(true)) || comparison == Some(Some(false)),"}
+      ],
+      "expect": [{"file": "verification/verus/answer_fit/laws.rs", "function": "events_decide_progress_at_one_commit", "category": "assertion failed"}]
+    },
+    "partial_reopens_completed_commit": {
+      "defect": "A page resumes inside a commit the reader has already completed.",
+      "mutate": [
+        {"file": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs", "find": "Some(None) => Reach::Part,", "replace": "Some(None) => Reach::Reaches,"},
+        {"file": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs", "find": "out is Part <==> comparison == Some(None),", "replace": "!(out is Part),"},
+        {"file": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs", "find": "out is Reaches <==> comparison == Some(Some(false)),", "replace": "out is Reaches <==> comparison == Some(Some(false)) || comparison == Some(None),"}
+      ],
+      "expect": [{"file": "verification/verus/answer_fit/laws.rs", "function": "events_decide_progress_at_one_commit", "category": "assertion failed"}]
+    },
+    "equal_markers_hide_commit_change": {
+      "defect": "Two absent event markers make a later commit look unchanged.",
+      "mutate": [
+        {"file": "rust/crates/adapter-services/src/verbs/answer_step.rs", "find": "if through == after && same_event { return Progress::Stays; }", "replace": "if same_event { return Progress::Stays; }"},
+        {"file": "rust/crates/adapter-services/src/verbs/answer_step.rs", "find": "out is Stays <==> through == after && same_event,", "replace": "out is Stays <==> same_event,"},
+        {"file": "rust/crates/adapter-services/src/verbs/answer_step.rs", "find": "out is Advances <==> !(through == after && same_event) && covered", "replace": "out is Advances <==> !same_event && covered"}
+      ],
+      "expect": [{"file": "verification/verus/answer_fit/laws.rs", "function": "whole_pages_follow_commit_order", "category": "assertion failed"}]
+    },
+    "drain_sleeps_after_whole_commit": {
+      "defect": "A whole page leaves an invalidation pending until another writer advance.",
+      "mutate": [
+        {"file": "rust/crates/adapter-services/src/verbs/answer_step.rs", "find": "if !whole_commit || draining { Next::ReadOn } else { Next::Wait }", "replace": "if !whole_commit { Next::ReadOn } else { Next::Wait }"},
+        {"file": "rust/crates/adapter-services/src/verbs/answer_step.rs", "find": "progress is Advances && (!whole_commit || draining),", "replace": "progress is Advances && !whole_commit,"}
+      ],
+      "expect": [{"file": "verification/verus/answer_fit/laws.rs", "function": "finishing_a_commit_settles_the_page", "category": "assertion failed"}]
+    },
+    "idle_whole_page_keeps_reading": {
+      "defect": "A feed with no pending invalidations repeatedly reads after a whole page.",
+      "mutate": [
+        {"file": "rust/crates/adapter-services/src/verbs/answer_step.rs", "find": "if !whole_commit || draining { Next::ReadOn } else { Next::Wait }", "replace": "Next::ReadOn"},
+        {"file": "rust/crates/adapter-services/src/verbs/answer_step.rs", "find": "progress is Advances && (!whole_commit || draining),", "replace": "progress is Advances,"}
+      ],
+      "expect": [{"file": "verification/verus/answer_fit/laws.rs", "function": "finishing_a_commit_settles_the_page", "category": "assertion failed"}]
+    },
+    "any_bounded_page_ends_feed": {
+      "defect": "A whole page closes a bounded feed before the requested commit.",
+      "mutate": [
+        {"file": "rust/crates/adapter-services/src/verbs/answer_step.rs", "find": "(Progress::Advances, Some(end)) => end == through && whole_commit,", "replace": "(Progress::Advances, Some(_)) => whole_commit,"},
+        {"file": "rust/crates/adapter-services/src/verbs/answer_step.rs", "find": "out == (progress is Advances && end == Some(through) && whole_commit),", "replace": "out == (progress is Advances && end is Some && whole_commit),"},
+        {"file": "rust/crates/adapter-services/src/verbs/answer_step.rs", "find": ".. } && progress is Advances && end == Some(through) && whole_commit", "replace": ".. } && progress is Advances && end is Some && whole_commit"}
+      ],
+      "expect": [{"file": "verification/verus/answer_fit/laws.rs", "function": "finishing_a_commit_settles_the_page", "category": "assertion failed"}]
+    },
     "witness_cursor_regresses": {
       "defect": "An older judgment rewinds the witness cursor.",
       "mutate": [

@@ -1,6 +1,6 @@
 use vstd::prelude::*;
 
-use crate::acknowledge_step::{covered, Reach};
+use crate::acknowledge_step::{covered, event_reach, Reach};
 use crate::admission_step::{Raise, raise_fits};
 use crate::answer_step::{completes, proceed, progress, restore_meets, rose, Met, Next};
 
@@ -11,6 +11,43 @@ pub(crate) fn retained_commit_is_recorded(position: Option<u64>, timed: bool, fr
     let fits = crate::answer_step::erased_evidence(position, timed, frame, sealed, true);
     let recorded = crate::answer_step::outcome_position(position, timed, true);
     assert(fits == (recorded && frame && sealed));
+}
+
+/// At one commit, compare the page's last event with the reader's before deciding to deliver.
+pub(crate) fn events_decide_progress_at_one_commit(position: u64, earlier: bool) {
+    let repeated = progress(position, position, event_reach(Some(Some(false))), true);
+    assert(repeated is Stays);
+    let event = progress(position, position, event_reach(Some(Some(earlier))), false);
+    assert((event is Regresses) == earlier);
+    assert((event is Advances) == !earlier);
+    let partial = progress(position, position, event_reach(Some(None)), false);
+    assert(partial is Regresses);
+    let finished = progress(position, position, event_reach(None), false);
+    assert(finished is Advances);
+}
+
+/// Two whole pages have equal event markers even when they end at different commits.
+pub(crate) fn whole_pages_follow_commit_order(after: u64, through: u64) {
+    let moved = progress(after, through, event_reach(None), true);
+    assert((moved is Stays) == (through == after));
+    assert((moved is Regresses) == (through < after));
+    assert((moved is Advances) == (through > after));
+}
+
+/// Finishing a partial commit settles the feed at its requested end.
+/// Before that end, a pending invalidation still needs a read.
+pub(crate) fn finishing_a_commit_settles_the_page(
+    held: Next, position: u64, end: Option<u64>, draining: bool,
+)
+    requires !(held is End),
+{
+    let moved = progress(position, position, event_reach(None), false);
+    let next = proceed(held, Met::Page {
+        progress: moved, end, through: position, whole_commit: true, draining,
+    });
+    assert((next is End) == (end == Some(position)));
+    assert((next is ReadOn) == (end != Some(position) && draining));
+    assert((next is Wait) == (end != Some(position) && !draining));
 }
 
 /// A page that moves a cursor covers it, so what a reader held is never delivered again as new.
