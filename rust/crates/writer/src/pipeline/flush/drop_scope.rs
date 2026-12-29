@@ -30,6 +30,11 @@ pub(super) fn parked_end(through: u64) -> Option<u64> {
     if through == 0 { None } else { Some(through) }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (retained || unknown || unavailable)))]
+pub(super) fn defer_parked(retained: bool, unknown: bool, unavailable: bool) -> bool {
+    retained || unknown || unavailable
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1642,6 +1642,10 @@ fn arc_lon_bounds(p: Pos, q: Pos, a: Vector, b: Vector) -> (f64, f64) {
 pub fn arc_bounds(p: Pos, q: Pos) -> [f64; 4] {
     let (a, b) = (direction(p), direction(q));
     let (south, north) = arc_pole_extrema(a, b, p[1].min(q[1]), p[1].max(q[1]));
+    arc_extent(p, q, a, b, south, north)
+}
+
+fn arc_extent(p: Pos, q: Pos, a: Vector, b: Vector, south: f64, north: f64) -> [f64; 4] {
     if north >= 90.0 || south <= -90.0 {
         return [-180.0, south.max(-90.0), 180.0, north.min(90.0)];
     }
@@ -1665,22 +1669,18 @@ pub fn covering_arc_bounds(p: Pos, q: Pos) -> [f64; 4] {
     let (south, north) = (p[1].min(q[1]), p[1].max(q[1]));
     // Any distinct non-equatorial endpoints at equal reduced latitude bow poleward
     // even when 1-ULP rounding in (cos λ, sin λ) hides the summit from `arc_summits`.
-    let level_off_equator = a != b && a[2] == b[2] && a[2] != 0.0 && p[1].abs() < 90.0;
+    let bows = |poleward| arc_step::hidden_bow(a != b, a[2] == b[2], p[1].abs() < 90.0, poleward);
     let south = match lowest {
         Some(summit) => south.min(summit) - SUMMIT_PADDING,
-        None if level_off_equator && a[2] < 0.0 => south - SUMMIT_PADDING,
+        None if bows(a[2] < 0.0) => south - SUMMIT_PADDING,
         None => south,
     };
     let north = match highest {
         Some(summit) => north.max(summit) + SUMMIT_PADDING,
-        None if level_off_equator && a[2] > 0.0 => north + SUMMIT_PADDING,
+        None if bows(a[2] > 0.0) => north + SUMMIT_PADDING,
         None => north,
     };
-    if north >= 90.0 || south <= -90.0 {
-        return [-180.0, south.max(-90.0), 180.0, north.min(90.0)];
-    }
-    let (west, east) = arc_lon_bounds(p, q, a, b);
-    [west, south, east, north]
+    arc_extent(p, q, a, b, south, north)
 }
 
 fn validate_bounds_space(

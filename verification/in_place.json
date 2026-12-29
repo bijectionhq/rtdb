@@ -81651,6 +81651,7 @@
         "rtdb_geometry::arcs::arc_step::covering_gap_next": "rust/crates/geometry/src/arcs/arc_step.rs",
         "rtdb_geometry::arcs::arc_step::geometries_box_capacity": "rust/crates/geometry/src/arcs/arc_step.rs",
         "rtdb_geometry::arcs::arc_step::is_dyadic_denom": "rust/crates/geometry/src/arcs/arc_step.rs",
+        "rtdb_geometry::arcs::arc_step::hidden_bow": "rust/crates/geometry/src/arcs/arc_step.rs",
         "rtdb_geometry::arcs::arc_step::ortho_axis_slot": "rust/crates/geometry/src/arcs/arc_step.rs",
         "rtdb_geometry::arcs::arc_step::ring_edges_adjacent": "rust/crates/geometry/src/arcs/arc_step.rs",
         "rtdb_geometry::arcs::arc_step::ring_has_area": "rust/crates/geometry/src/arcs/arc_step.rs",
@@ -86466,6 +86467,13 @@
           "find": "if diff < -4000 {\n        -4000",
           "replace": "if diff < -4000 {\n        diff",
           "defect": "Lets a shift below the least one through."
+        },
+        "hidden_bow_condition": {
+          "function": "rtdb_geometry::arcs::arc_step::hidden_bow",
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "find": "distinct && level && nonpolar && poleward\n}",
+          "replace": "distinct && nonpolar && poleward\n}",
+          "defect": "Pads unequal latitudes without a summit."
         },
         "the_axis_after_the_largest_is_taken": {
           "function": "rtdb_geometry::arcs::arc_step::ortho_axis_slot",
@@ -182200,6 +182208,7 @@
         "rtdb_writer::home_log::home_log_step::received": "rust/crates/writer/src/home_log_step.rs",
         "rtdb_writer::pipeline::flush::drop_scope::ends_packet": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
         "rtdb_writer::pipeline::flush::drop_scope::within_limit": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+        "rtdb_writer::pipeline::flush::drop_scope::defer_parked": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
         "rtdb_writer::pipeline::flush::drop_scope::parked_end": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
         "rtdb_writer::pipeline::writer::stages::stages_step::confirmed_group": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
         "rtdb_writer::pipeline::seat::opening_step::needs_suffix": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
@@ -188302,6 +188311,13 @@
           "find": "{ through <= limit }",
           "replace": "{ through < limit }",
           "defect": "Rejects the released position itself."
+        },
+        "defer_parked_condition": {
+          "function": "rtdb_writer::pipeline::flush::drop_scope::defer_parked",
+          "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+          "find": "retained || unknown || unavailable\n}",
+          "replace": "retained || unknown\n}",
+          "defect": "Blocks wake when the log is unavailable."
         },
         "drop_scope_parked_end": {
           "function": "rtdb_writer::pipeline::flush::drop_scope::parked_end",

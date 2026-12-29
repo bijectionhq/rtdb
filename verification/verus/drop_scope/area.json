@@ -11,9 +11,27 @@
     "proof::drop_scope::owes_retirement": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
     "proof::drop_scope::ends_packet": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
     "proof::drop_scope::within_limit": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+    "proof::drop_scope::defer_parked": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
     "proof::drop_scope::parked_end": "rust/crates/writer/src/pipeline/flush/drop_scope.rs"
   },
   "controls": {
+    "defer_parked_condition": {
+      "defect": "Blocks wake when the log is unavailable.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+          "find": "retained || unknown || unavailable\n}",
+          "replace": "retained || unknown\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+          "function": "defer_parked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "forget_previous_retirement_debt": {
       "defect": "Retirement loses an earlier unfinished pass.",
       "mutate": [

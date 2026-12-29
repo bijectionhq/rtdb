@@ -11007,6 +11007,7 @@ rust/crates/erasure/src/passes/collection.rs	admit_reach_entries	shell	passes th
 rust/crates/erasure/src/passes/collection.rs	advance_disposal	shell	sequence log retirement, the disposal cut and ancestor collection
 rust/crates/erasure/src/passes/collection.rs	allocation_prefix	shell	thin collection projection or adapter over verified steps
 rust/crates/erasure/src/passes/collection.rs	answered_by_owner	shell	thin collection shell; rtdb_reclaim::kept_answered_by_owner decides
+rust/crates/erasure/src/passes/collection.rs	append_indexed_packs	shell	reads the archive index only for outstanding pack claims and admits members alone
 rust/crates/erasure/src/passes/collection.rs	at	shell	thin collection shell; durable_roots::roots_prefix_key decides
 rust/crates/erasure/src/passes/collection.rs	audit	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	audit_for_test	shell	thin async I/O shell over verified collection steps
@@ -17805,6 +17806,7 @@ rust/crates/geometry/src/arcs.rs	antipodal_vertices	shell	thin wrapper checking 
 rust/crates/geometry/src/arcs.rs	approx_of_exact	shell	projects exact `BigInt` vector to unit `f64` approximation
 rust/crates/geometry/src/arcs.rs	arc_bounds	shell	combines latitude and longitude bounds for a spherical arc
 rust/crates/geometry/src/arcs.rs	arc_box	shell	computes bounding box of one arc checking world wrap via verified `arc_step::arc_box_spans_world`
+rust/crates/geometry/src/arcs.rs	arc_extent	shell	uses full longitude at a pole and arc_lon_bounds elsewhere
 rust/crates/geometry/src/arcs.rs	arc_lon_bounds	shell	computes longitude span of a spherical arc
 rust/crates/geometry/src/arcs.rs	arc_normal	shell	computes the unit normal of a spherical arc
 rust/crates/geometry/src/arcs.rs	arc_pole_extrema	shell	widens two latitudes by the summits of an arc
@@ -37356,7 +37358,7 @@ rust/crates/writer/src/pipeline/flush.rs	flush_start	shell	thin delegation and s
 rust/crates/writer/src/pipeline/flush.rs	follow_root	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	forget_taken_files	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	fork_scan	shell	thin delegation and state projection shell
-rust/crates/writer/src/pipeline/flush.rs	give_up_parked	shell	Uses parked_end and within_limit before reading the retirement row, then retires the root when owes_retirement holds.
+rust/crates/writer/src/pipeline/flush.rs	give_up_parked	shell	Uses parked_end and within_limit before reading the retirement row, then retires the root when owes_retirement holds and applies defer_parked to failures.
 rust/crates/writer/src/pipeline/flush.rs	has_upload_lease_margin	shell	claim_outlasts decides; open callees: commit_margin (this file)
 rust/crates/writer/src/pipeline/flush.rs	hold_publication_page	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/flush.rs	idle_delay	shell	thin delegation and state projection shell

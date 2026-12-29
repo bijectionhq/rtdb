@@ -158,3 +158,8 @@ pub(crate) fn is_dyadic_denom(trailing_zeros: Option<u64>, bits: u64) -> bool {
         None => false,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (distinct && level && nonpolar && poleward)))]
+pub(super) fn hidden_bow(distinct: bool, level: bool, nonpolar: bool, poleward: bool) -> bool {
+    distinct && level && nonpolar && poleward
+}

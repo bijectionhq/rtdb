@@ -2462,7 +2462,15 @@ impl Reclamation<'_> {
                 candidates.insert(key.clone());
             }
         }
-        if !archive_candidates.is_empty() {
+        self.append_indexed_packs(db, archive_candidates, &mut rooted).await?;
+        rooted.extend(self.in_published_roots(family, db, candidates).await?);
+        Ok(rooted)
+    }
+
+    async fn append_indexed_packs(
+        &self, db: Uuid, archive_candidates: Vec<ObjectKey>, rooted: &mut Vec<Rooted>,
+    ) -> Result<()> {
+        if collection_w50_step::writer_transfer_work(archive_candidates.len()) {
             let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(
                 self.storage.store().as_ref(), self.storage.domain_name(), db, self.time.as_ref(),
             );
@@ -2473,8 +2481,7 @@ impl Reclamation<'_> {
                 }
             }
         }
-        rooted.extend(self.in_published_roots(family, db, candidates).await?);
-        Ok(rooted)
+        Ok(())
     }
 
     async fn transfer_writers(&self, db: Uuid, mut rooted: Vec<Rooted>, claims: &BTreeMap<ObjectKey, Vec<Claim>>) -> Result<()> {

@@ -2107,10 +2107,11 @@ impl FlushWriter<'_> {
             // An earlier writer may have stopped before archiving a packet, or a retiring segment may
             // still be within its silence window; the durable retirement row stays owed for the next
             // pass rather than blocking wake.
-            Err(error)
-                if error.code == crate::errors::PARK_TAIL_RETAINED
-                    || error.code == rtdb_log::errors::LOG_UNKNOWN
-                    || error.code == rtdb_log::errors::LOG_UNAVAILABLE => Ok(()),
+            Err(error) if drop_scope::defer_parked(
+                error.code == crate::errors::PARK_TAIL_RETAINED,
+                error.code == rtdb_log::errors::LOG_UNKNOWN,
+                error.code == rtdb_log::errors::LOG_UNAVAILABLE,
+            ) => Ok(()),
             Err(error) => Err(error),
         }
     }
