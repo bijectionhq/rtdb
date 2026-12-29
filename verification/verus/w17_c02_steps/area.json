@@ -2,8 +2,8 @@
   "summary": "Pure decisions for flush turns, packed trees, index sections, recovery shipments, followed reads and minted keys.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/flush.rs",
-    "rust/crates/geometry/src/packed_edges.rs",
-    "rust/crates/geometry/src/spatial_tree.rs",
+    "datum/geometry/src/packed_edges.rs",
+    "datum/geometry/src/spatial_tree.rs",
     "rust/crates/maintenance/src/key_tables.rs",
     "rust/crates/maintenance/src/merge/publication.rs",
     "rust/crates/cell/src/lifecycle/region_recovery/shipping.rs",
@@ -21,16 +21,16 @@
     "proof::turn_step::reads_ledgers": "rust/crates/writer/src/pipeline/flush/turn_step.rs",
     "proof::turn_step::flushes_spent": "rust/crates/writer/src/pipeline/flush/turn_step.rs",
     "proof::turn_step::is_scanned_head": "rust/crates/writer/src/pipeline/flush/turn_step.rs",
-    "proof::tree_step::edge_result_bytes": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
-    "proof::tree_step::candidate_index_bytes": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
-    "proof::tree_step::edge_box_bytes": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
-    "proof::tree_step::plus": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
-    "proof::tree_step::times": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
-    "proof::tree_step::level_above": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
-    "proof::tree_step::all_nodes": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
-    "proof::tree_step::tree_bytes": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
-    "proof::tree_step::sort_steps": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
-    "proof::tree_step::both_roots": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+    "proof::tree_step::edge_result_bytes": "datum/geometry/src/spatial_tree/tree_step.rs",
+    "proof::tree_step::candidate_index_bytes": "datum/geometry/src/spatial_tree/tree_step.rs",
+    "proof::tree_step::edge_box_bytes": "datum/geometry/src/spatial_tree/tree_step.rs",
+    "proof::tree_step::plus": "datum/geometry/src/spatial_tree/tree_step.rs",
+    "proof::tree_step::times": "datum/geometry/src/spatial_tree/tree_step.rs",
+    "proof::tree_step::level_above": "datum/geometry/src/spatial_tree/tree_step.rs",
+    "proof::tree_step::all_nodes": "datum/geometry/src/spatial_tree/tree_step.rs",
+    "proof::tree_step::tree_bytes": "datum/geometry/src/spatial_tree/tree_step.rs",
+    "proof::tree_step::sort_steps": "datum/geometry/src/spatial_tree/tree_step.rs",
+    "proof::tree_step::both_roots": "datum/geometry/src/spatial_tree/tree_step.rs",
     "proof::section_step::drops_empty": "rust/crates/maintenance/src/key_tables/section_step.rs",
     "proof::section_step::carries_on": "rust/crates/maintenance/src/key_tables/section_step.rs",
     "proof::section_step::recorded_units": "rust/crates/maintenance/src/key_tables/section_step.rs",
@@ -135,14 +135,14 @@
       "defect": "Reserves only half the bytes per distinct result edge.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "file": "datum/geometry/src/spatial_tree/tree_step.rs",
           "find": "times(distinct, 32)",
           "replace": "times(distinct, 16)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "file": "datum/geometry/src/spatial_tree/tree_step.rs",
           "function": "edge_result_bytes",
           "category": "postcondition not satisfied"
         }
@@ -152,14 +152,14 @@
       "defect": "Reserves only half the bytes per candidate index.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "file": "datum/geometry/src/spatial_tree/tree_step.rs",
           "find": "times(hits, 8)",
           "replace": "times(hits, 4)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "file": "datum/geometry/src/spatial_tree/tree_step.rs",
           "function": "candidate_index_bytes",
           "category": "postcondition not satisfied"
         }
@@ -169,14 +169,14 @@
       "defect": "Reserves only half the bytes per edge box.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "file": "datum/geometry/src/spatial_tree/tree_step.rs",
           "find": "times(edges, 64)",
           "replace": "times(edges, 32)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "file": "datum/geometry/src/spatial_tree/tree_step.rs",
           "function": "edge_box_bytes",
           "category": "postcondition not satisfied"
         }
@@ -237,14 +237,14 @@
       "defect": "Charges a sum that is too large as its second part.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "file": "datum/geometry/src/spatial_tree/tree_step.rs",
           "find": "{ usize::MAX } else { one + other }",
           "replace": "{ other } else { one + other }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "file": "datum/geometry/src/spatial_tree/tree_step.rs",
           "function": "plus",
           "category": "postcondition not satisfied"
         }
@@ -254,14 +254,14 @@
       "defect": "Charges nothing for a product that is too large.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "file": "datum/geometry/src/spatial_tree/tree_step.rs",
           "find": "        None => usize::MAX,\n",
           "replace": "        None => 0,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "file": "datum/geometry/src/spatial_tree/tree_step.rs",
           "function": "times",
           "category": "postcondition not satisfied"
         }
@@ -271,14 +271,14 @@
       "defect": "Leaves one node of a level without a parent.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "file": "datum/geometry/src/spatial_tree/tree_step.rs",
           "find": "if count % 16 == 0 { full }",
           "replace": "if count % 16 <= 1 { full }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "file": "datum/geometry/src/spatial_tree/tree_step.rs",
           "function": "level_above",
           "category": "postcondition not satisfied"
         }
@@ -288,14 +288,14 @@
       "defect": "Counts the leaves of a tree alone.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "file": "datum/geometry/src/spatial_tree/tree_step.rs",
           "find": "    }\n    total\n",
           "replace": "    }\n    leaves\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "file": "datum/geometry/src/spatial_tree/tree_step.rs",
           "function": "all_nodes",
           "category": "postcondition not satisfied"
         }
@@ -305,14 +305,14 @@
       "defect": "Leaves out the fixed part of the memory of a tree.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "file": "datum/geometry/src/spatial_tree/tree_step.rs",
           "find": "    plus(with_scratch, 256)\n",
           "replace": "    with_scratch\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "file": "datum/geometry/src/spatial_tree/tree_step.rs",
           "function": "tree_bytes",
           "category": "postcondition not satisfied"
         }
@@ -322,14 +322,14 @@
       "defect": "Charges one pass of the sort too few.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "file": "datum/geometry/src/spatial_tree/tree_step.rs",
           "find": "    times(length, plus(log as usize, 1))\n",
           "replace": "    times(length, log as usize)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "file": "datum/geometry/src/spatial_tree/tree_step.rs",
           "function": "sort_steps",
           "category": "postcondition not satisfied"
         }
@@ -339,14 +339,14 @@
       "defect": "Gives each tree the root of the other one.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "file": "datum/geometry/src/spatial_tree/tree_step.rs",
           "find": "=> Some((left, right)),\n",
           "replace": "=> Some((right, left)),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "file": "datum/geometry/src/spatial_tree/tree_step.rs",
           "function": "both_roots",
           "category": "postcondition not satisfied"
         }

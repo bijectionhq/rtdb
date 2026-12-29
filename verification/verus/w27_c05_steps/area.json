@@ -2,7 +2,7 @@
   "summary": "Derived files, affine maps and awaited births.",
   "caller_sources": [
     "rust/crates/catalog/src/io/derived.rs",
-    "rust/crates/geometry/src/affine.rs",
+    "datum/geometry/src/affine.rs",
     "rust/crates/host/src/meters/awaited_births.rs"
   ],
   "flags": [
@@ -13,11 +13,11 @@
     "silent"
   ],
   "required_functions": {
-    "proof::affine_step::joined": "rust/crates/geometry/src/affine_step.rs",
-    "proof::affine_step::parted": "rust/crates/geometry/src/affine_step.rs",
-    "proof::affine_step::stored": "rust/crates/geometry/src/affine_step.rs",
-    "proof::affine_step::admission_steps": "rust/crates/geometry/src/affine_step.rs",
-    "proof::affine_step::raw_bytes": "rust/crates/geometry/src/affine_step.rs",
+    "proof::affine_step::joined": "datum/geometry/src/affine_step.rs",
+    "proof::affine_step::parted": "datum/geometry/src/affine_step.rs",
+    "proof::affine_step::stored": "datum/geometry/src/affine_step.rs",
+    "proof::affine_step::admission_steps": "datum/geometry/src/affine_step.rs",
+    "proof::affine_step::raw_bytes": "datum/geometry/src/affine_step.rs",
     "proof::awaited_births_step::shown": "rust/crates/host/src/meters/awaited_births_step.rs",
     "proof::awaited_births_step::name_of": "rust/crates/host/src/meters/awaited_births_step.rs",
     "proof::awaited_births_step::measure": "rust/crates/host/src/meters/awaited_births_step.rs",
@@ -47,14 +47,14 @@
       "defect": "Swaps x and y on the way in.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/affine_step.rs",
+          "file": "datum/geometry/src/affine_step.rs",
           "find": "    let all = [point[0], point[1], height];\n    #[cfg(verus_keep_ghost)]\n    proof! { assert(all@ =~= xyz(point@, height)); }\n",
           "replace": "    let all = [point[1], point[0], height];\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/affine_step.rs",
+          "file": "datum/geometry/src/affine_step.rs",
           "function": "joined",
           "category": "postcondition not satisfied"
         }
@@ -64,14 +64,14 @@
       "defect": "Hands on y as the height.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/affine_step.rs",
+          "file": "datum/geometry/src/affine_step.rs",
           "find": "    (point, all[2])\n",
           "replace": "    (point, all[1])\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/affine_step.rs",
+          "file": "datum/geometry/src/affine_step.rs",
           "function": "parted",
           "category": "postcondition not satisfied"
         }
@@ -81,14 +81,14 @@
       "defect": "Stores a negative zero.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/affine_step.rs",
+          "file": "datum/geometry/src/affine_step.rs",
           "find": "if is_zero { Some(zero) } else { Some(value) },\n        _",
           "replace": "if is_zero { Some(value) } else { Some(value) },\n        _"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/affine_step.rs",
+          "file": "datum/geometry/src/affine_step.rs",
           "function": "stored",
           "category": "postcondition not satisfied"
         }
@@ -98,14 +98,14 @@
       "defect": "Charges nothing for a value whose steps are too many to count.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/affine_step.rs",
+          "file": "datum/geometry/src/affine_step.rs",
           "find": "{ usize::MAX } else { positions + components }",
           "replace": "{ 0 } else { positions + components }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/affine_step.rs",
+          "file": "datum/geometry/src/affine_step.rs",
           "function": "admission_steps",
           "category": "postcondition not satisfied"
         }
@@ -115,14 +115,14 @@
       "defect": "Reserves half of the bytes.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/affine_step.rs",
+          "file": "datum/geometry/src/affine_step.rs",
           "find": "{ usize::MAX } else { retained * 16 }",
           "replace": "{ usize::MAX } else { retained * 8 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/affine_step.rs",
+          "file": "datum/geometry/src/affine_step.rs",
           "function": "raw_bytes",
           "category": "postcondition not satisfied"
         }

@@ -8,7 +8,7 @@ mod ipc_step;
 mod interest_step;
 #[path = "../../../rust/crates/query/src/sections/read/select_step.rs"]
 mod select_step;
-#[path = "../../../rust/crates/geometry/src/space/space_step.rs"]
+#[path = "../../../datum/geometry/src/space/space_step.rs"]
 mod space_step;
 #[path = "../../../rust/crates/host/src/key_births/births_step.rs"]
 mod births_step;

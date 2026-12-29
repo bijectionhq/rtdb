@@ -1,3 +1,4 @@
-# RTDB geometry kernel
+# RTDB geometry adapter
 
-Pure geometry values, coordinate spaces, WKB codec, exact and prepared predicates, envelopes, measures and spatial cover keys.
+Datum’s `bijection-geometry` owns the geometry kernel, codecs, predicates, and spatial keys.
+This crate exposes those types directly and translates spatial read failures into RTDB anomalies.

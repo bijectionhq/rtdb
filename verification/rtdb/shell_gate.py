@@ -17,6 +17,7 @@ import re
 import sys
 import tomllib
 
+import datum_sources
 from gate import ERRORS, HERE, ROOT
 from terraform_outputs import terraform_output_failures
 
@@ -49,6 +50,13 @@ class SourceTree:
             path = Path(pattern)
             if path.is_absolute() or ".." in path.parts:
                 raise ValueError(f"shell path must stay in the repository: {pattern}")
+            if self.root == ROOT and path.is_relative_to(datum_sources.CRATE):
+                matched = self._matches[pattern] = frozenset(
+                    self.root / name for name in datum_sources.geometry(self.root)
+                    if name == path or (pattern == "datum/geometry/src/**/*.rs"
+                                        and name.is_relative_to("datum/geometry/src") and name.suffix == ".rs")
+                )
+                return matched
             skip = {".lake", "target"} - set(path.parts)
             matched = self._matches[pattern] = frozenset(
                 candidate for candidate in self.root.glob(pattern)
@@ -73,7 +81,9 @@ class SourceTree:
 
     def read(self, path):
         if (source := self._sources.get(path)) is None:
-            source = self._sources[path] = path.read_text()
+            source = (datum_sources.read_bytes(self.root, path.relative_to(self.root)).decode()
+                      if self.root == ROOT else path.read_text())
+            self._sources[path] = source
         return source
 
 

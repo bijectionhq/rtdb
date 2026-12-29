@@ -6,7 +6,7 @@ mod reservation_w41_step;
 mod tenancy_w41_step;
 #[path = "../../../rust/crates/embedded/src/registered/registered_w41_step.rs"]
 mod registered_w41_step;
-#[path = "../../../rust/crates/geometry/src/trajectory/simplify/simplify_w41_step.rs"]
+#[path = "../../../datum/geometry/src/trajectory/simplify/simplify_w41_step.rs"]
 mod simplify_w41_step;
 #[path = "../../../rust/crates/session/src/settings/settings_w41_step.rs"]
 mod settings_w41_step;

@@ -1,12 +1,12 @@
 {
   "summary": "The cover of a query reaches every row that its test by distance accepts. A position that is told as near a boundary at its accuracy lies within the reach of its class, whose bound is at least that accuracy, and a row within a distance lies within the reach of that distance. Premises: the machine compares and rounds as IEEE 754 says (`ieee`), a greater distance less its slack is no smaller, and the slack of a distance is a margin. That a computed distance is off by no more than its slack is not proved.",
   "caller_sources": [
-    "rust/crates/geometry/src/encounters.rs",
-    "rust/crates/geometry/src/predicates.rs",
-    "rust/crates/geometry/src/predicates/collection.rs",
-    "rust/crates/geometry/src/spatial_index.rs",
-    "rust/crates/geometry/src/spatial_read.rs",
-    "rust/crates/geometry/src/trajectory/simplify.rs"
+    "datum/geometry/src/encounters.rs",
+    "datum/geometry/src/predicates.rs",
+    "datum/geometry/src/predicates/collection.rs",
+    "datum/geometry/src/spatial_index.rs",
+    "datum/geometry/src/spatial_read.rs",
+    "datum/geometry/src/trajectory/simplify.rs"
   ],
   "flags": [
     "--edition",
@@ -16,18 +16,18 @@
     "silent"
   ],
   "required_functions": {
-    "proof::reach::distance_slack": "rust/crates/geometry/src/predicates/reach.rs",
-    "proof::reach::within_slack": "rust/crates/geometry/src/predicates/reach.rs",
-    "proof::reach::distance_reach": "rust/crates/geometry/src/predicates/reach.rs",
-    "proof::reach::CoverPredicate::reach": "rust/crates/geometry/src/predicates/reach.rs",
-    "proof::reach::CoverPredicate::seeks_empty": "rust/crates/geometry/src/predicates/reach.rs",
-    "proof::reach::CoverPredicate::seeks_unknown_accuracy": "rust/crates/geometry/src/predicates/reach.rs",
-    "proof::selection::Predicate::cover_predicate": "rust/crates/geometry/src/spatial_read/selection.rs",
-    "proof::selection::Predicate::accepts_origin": "rust/crates/geometry/src/spatial_read/selection.rs",
-    "proof::selection::rankable": "rust/crates/geometry/src/spatial_read/selection.rs",
-    "proof::selection::within_radius": "rust/crates/geometry/src/spatial_read/selection.rs",
+    "proof::reach::distance_slack": "datum/geometry/src/predicates/reach.rs",
+    "proof::reach::within_slack": "datum/geometry/src/predicates/reach.rs",
+    "proof::reach::distance_reach": "datum/geometry/src/predicates/reach.rs",
+    "proof::reach::CoverPredicate::reach": "datum/geometry/src/predicates/reach.rs",
+    "proof::reach::CoverPredicate::seeks_empty": "datum/geometry/src/predicates/reach.rs",
+    "proof::reach::CoverPredicate::seeks_unknown_accuracy": "datum/geometry/src/predicates/reach.rs",
+    "proof::selection::Predicate::cover_predicate": "datum/geometry/src/spatial_read/selection.rs",
+    "proof::selection::Predicate::accepts_origin": "datum/geometry/src/spatial_read/selection.rs",
+    "proof::selection::rankable": "datum/geometry/src/spatial_read/selection.rs",
+    "proof::selection::within_radius": "datum/geometry/src/spatial_read/selection.rs",
     "proof::laws::ranked_score_is_in_reach": "verification/verus/cover_reach/laws.rs",
-    "proof::selection::Predicate::reference_indexes": "rust/crates/geometry/src/spatial_read/selection.rs",
+    "proof::selection::Predicate::reference_indexes": "datum/geometry/src/spatial_read/selection.rs",
     "proof::laws::apart_matches_scan_the_place": "verification/verus/cover_reach/laws.rs",
     "proof::laws::bounded_nearest_seeks_the_distance_cover": "verification/verus/cover_reach/laws.rs",
     "proof::laws::what_is_taken_is_not_past": "verification/verus/cover_reach/laws.rs",
@@ -38,8 +38,8 @@
   "controls": {
     "all_empty_queries_seek_the_equality_key": {
       "defect": "An empty distance or classification query takes the topology singleton.",
-      "mutate": [{"file":"rust/crates/geometry/src/predicates/reach.rs","find":"empty && matches!(self, Self::Touches)","replace":"empty"}],
-      "expect": [{"file":"rust/crates/geometry/src/predicates/reach.rs","function":"seeks_empty","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"datum/geometry/src/predicates/reach.rs","find":"empty && matches!(self, Self::Touches)","replace":"empty"}],
+      "expect": [{"file":"datum/geometry/src/predicates/reach.rs","function":"seeks_empty","category":"postcondition not satisfied"}]
     },
     "the_empty_topology_query_is_grown_like_a_nonempty_shape": {
       "defect": "The topology query is asked about a nonempty operand instead of the empty one.",
@@ -50,14 +50,14 @@
       "defect": "Predicates other than nearest require a point origin too.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/spatial_read/selection.rs",
+          "file": "datum/geometry/src/spatial_read/selection.rs",
           "find": "!matches!(self, Self::Nearest { .. }) || point",
           "replace": "point"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/spatial_read/selection.rs",
+          "file": "datum/geometry/src/spatial_read/selection.rs",
           "function": "accepts_origin",
           "category": "postcondition not satisfied"
         }
@@ -67,14 +67,14 @@
       "defect": "An observation with no accuracy is ranked as an ordinary shape.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/spatial_read/selection.rs",
+          "file": "datum/geometry/src/spatial_read/selection.rs",
           "find": "accuracy.is_none() || reported_center",
           "replace": "accuracy.is_none() || matches!(accuracy, Some(None)) || reported_center"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/spatial_read/selection.rs",
+          "file": "datum/geometry/src/spatial_read/selection.rs",
           "function": "rankable",
           "category": "postcondition not satisfied"
         }
@@ -84,14 +84,14 @@
       "defect": "Exact refinement discards distances equal to the requested radius.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/spatial_read/selection.rs",
+          "file": "datum/geometry/src/spatial_read/selection.rs",
           "find": "!crate::float::at_most(distance, limit)",
           "replace": "!crate::float::at_most(distance, limit) || crate::float::at_most(limit, distance)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/spatial_read/selection.rs",
+          "file": "datum/geometry/src/spatial_read/selection.rs",
           "function": "within_radius",
           "category": "postcondition not satisfied"
         }
@@ -118,14 +118,14 @@
       "defect": "Testing empty rather than nonempty shapes makes every equality scan the whole place.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/spatial_read/selection.rs",
+          "file": "datum/geometry/src/spatial_read/selection.rs",
           "find": "if operation.apart(false, false) {",
           "replace": "if operation.apart(true, true) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/spatial_read/selection.rs",
+          "file": "datum/geometry/src/spatial_read/selection.rs",
           "function": "cover_predicate",
           "category": "postcondition not satisfied"
         }
@@ -135,14 +135,14 @@
       "defect": "A nearest search prepares only the reference points.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/spatial_read/selection.rs",
+          "file": "datum/geometry/src/spatial_read/selection.rs",
           "find": "Self::WithinDistance(_) | Self::Nearest { .. } => (true, true)",
           "replace": "Self::WithinDistance(_) | Self::Nearest { .. } => (true, false)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/spatial_read/selection.rs",
+          "file": "datum/geometry/src/spatial_read/selection.rs",
           "function": "reference_indexes",
           "category": "postcondition not satisfied"
         }
@@ -152,14 +152,14 @@
       "defect": "The distance cover excludes the entire unknown-accuracy class.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/reach.rs",
+          "file": "datum/geometry/src/predicates/reach.rs",
           "find": "matches!(self, Self::Touches | Self::Within { .. })",
           "replace": "matches!(self, Self::Touches)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/reach.rs",
+          "file": "datum/geometry/src/predicates/reach.rs",
           "function": "seeks_unknown_accuracy",
           "category": "postcondition not satisfied"
         }
@@ -203,14 +203,14 @@
       "defect": "The slack has no millimetre of its own.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/reach.rs",
+          "file": "datum/geometry/src/predicates/reach.rs",
           "find": "{ raised(SLACK_METRES, times(SLACK_RATIO, distance)) }",
           "replace": "{ times(SLACK_RATIO, distance) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/reach.rs",
+          "file": "datum/geometry/src/predicates/reach.rs",
           "function": "distance_slack",
           "category": "postcondition not satisfied"
         }
@@ -220,19 +220,19 @@
       "defect": "A boundary is compared without its slack.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/reach.rs",
+          "file": "datum/geometry/src/predicates/reach.rs",
           "find": "    let out = places::reaches(distance, slack, limit);",
           "replace": "    let out = places::reaches(distance, distance, limit);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/reach.rs",
+          "file": "datum/geometry/src/predicates/reach.rs",
           "function": "within_slack",
           "category": "assertion failed"
         },
         {
-          "file": "rust/crates/geometry/src/predicates/reach.rs",
+          "file": "datum/geometry/src/predicates/reach.rs",
           "function": "within_slack",
           "category": "postcondition not satisfied"
         }
@@ -242,19 +242,19 @@
       "defect": "The guess is the reach, though the test accepts that distance.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/reach.rs",
+          "file": "datum/geometry/src/predicates/reach.rs",
           "find": "    let out = places::sought_to(guess, slack, limit, MAX_POINT_DISTANCE_METRES);",
           "replace": "    let out = guess;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/reach.rs",
+          "file": "datum/geometry/src/predicates/reach.rs",
           "function": "distance_reach",
           "category": "assertion failed"
         },
         {
-          "file": "rust/crates/geometry/src/predicates/reach.rs",
+          "file": "datum/geometry/src/predicates/reach.rs",
           "function": "distance_reach",
           "category": "postcondition not satisfied"
         }
@@ -264,14 +264,14 @@
       "defect": "A cover ends at the distance itself.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/reach.rs",
+          "file": "datum/geometry/src/predicates/reach.rs",
           "find": "=> raised(distance_m, distance_slack(distance_m)),",
           "replace": "=> distance_m,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/reach.rs",
+          "file": "datum/geometry/src/predicates/reach.rs",
           "function": "reach",
           "category": "postcondition not satisfied"
         }
@@ -315,14 +315,14 @@
       "defect": "Each distance is told to be within the limit.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/reach.rs",
+          "file": "datum/geometry/src/predicates/reach.rs",
           "find": "fn within_slack(distance: f64, limit: f64) -> bool {\n",
           "replace": "fn within_slack(distance: f64, limit: f64) -> bool {\n    return true;\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/reach.rs",
+          "file": "datum/geometry/src/predicates/reach.rs",
           "function": "within_slack",
           "category": "postcondition not satisfied"
         }
@@ -332,14 +332,14 @@
       "defect": "A cover reaches no farther than the shape.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/reach.rs",
+          "file": "datum/geometry/src/predicates/reach.rs",
           "find": "fn distance_reach(limit: f64) -> f64 {\n",
           "replace": "fn distance_reach(limit: f64) -> f64 {\n    return 0.0;\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/reach.rs",
+          "file": "datum/geometry/src/predicates/reach.rs",
           "function": "distance_reach",
           "category": "postcondition not satisfied"
         }

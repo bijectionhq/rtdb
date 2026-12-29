@@ -1,7 +1,7 @@
 {
   "summary": "Raster band declarations and the order of surviving slices after an edit.",
   "caller_sources": [
-    "rust/crates/geometry/src/raster.rs",
+    "datum/geometry/src/raster.rs",
     "rust/crates/index/src/derive/ended.rs"
   ],
   "flags": [
@@ -12,14 +12,14 @@
     "silent"
   ],
   "required_functions": {
-    "proof::raster_step::is_letter": "rust/crates/geometry/src/raster_step.rs",
-    "proof::raster_step::is_digit": "rust/crates/geometry/src/raster_step.rs",
-    "proof::raster_step::may_stand": "rust/crates/geometry/src/raster_step.rs",
-    "proof::raster_step::is_name_length": "rust/crates/geometry/src/raster_step.rs",
-    "proof::raster_step::is_identifier": "rust/crates/geometry/src/raster_step.rs",
-    "proof::raster_step::declares_bands": "rust/crates/geometry/src/raster_step.rs",
-    "proof::raster_step::is_unit_length": "rust/crates/geometry/src/raster_step.rs",
-    "proof::raster_step::band_fault": "rust/crates/geometry/src/raster_step.rs",
+    "proof::raster_step::is_letter": "datum/geometry/src/raster_step.rs",
+    "proof::raster_step::is_digit": "datum/geometry/src/raster_step.rs",
+    "proof::raster_step::may_stand": "datum/geometry/src/raster_step.rs",
+    "proof::raster_step::is_name_length": "datum/geometry/src/raster_step.rs",
+    "proof::raster_step::is_identifier": "datum/geometry/src/raster_step.rs",
+    "proof::raster_step::declares_bands": "datum/geometry/src/raster_step.rs",
+    "proof::raster_step::is_unit_length": "datum/geometry/src/raster_step.rs",
+    "proof::raster_step::band_fault": "datum/geometry/src/raster_step.rs",
     "proof::ended_step::survivors": "rust/crates/index/src/derive/ended_step.rs",
     "proof::laws::a_name_fault_precedes_a_unit_fault": "verification/verus/w28_c11_steps/laws.rs",
     "proof::laws::a_digit_can_follow_but_never_start_a_name": "verification/verus/w28_c11_steps/laws.rs",
@@ -111,14 +111,14 @@
       "defect": "Z is no letter.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/raster_step.rs",
+          "file": "datum/geometry/src/raster_step.rs",
           "find": "c <= b'Z')\n",
           "replace": "c < b'Z')\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/raster_step.rs",
+          "file": "datum/geometry/src/raster_step.rs",
           "function": "is_letter",
           "category": "postcondition not satisfied"
         }
@@ -128,14 +128,14 @@
       "defect": "0 is no digit.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/raster_step.rs",
+          "file": "datum/geometry/src/raster_step.rs",
           "find": "    c >= b'0' && c <= b'9'\n",
           "replace": "    c > b'0' && c <= b'9'\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/raster_step.rs",
+          "file": "datum/geometry/src/raster_step.rs",
           "function": "is_digit",
           "category": "postcondition not satisfied"
         }
@@ -145,14 +145,14 @@
       "defect": "A name may start with a digit.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/raster_step.rs",
+          "file": "datum/geometry/src/raster_step.rs",
           "find": "(index > 0 && is_digit(c))",
           "replace": "is_digit(c)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/raster_step.rs",
+          "file": "datum/geometry/src/raster_step.rs",
           "function": "may_stand",
           "category": "postcondition not satisfied"
         }
@@ -162,14 +162,14 @@
       "defect": "An empty name has a good length.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/raster_step.rs",
+          "file": "datum/geometry/src/raster_step.rs",
           "find": "    length > 0 && length <= 64\n",
           "replace": "    length <= 64\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/raster_step.rs",
+          "file": "datum/geometry/src/raster_step.rs",
           "function": "is_name_length",
           "category": "postcondition not satisfied"
         }
@@ -179,14 +179,14 @@
       "defect": "A name with a foreign byte is taken.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/raster_step.rs",
+          "file": "datum/geometry/src/raster_step.rs",
           "find": "if !may_stand(at, name[at]) { return false; }",
           "replace": "if !may_stand(at, name[at]) { return true; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/raster_step.rs",
+          "file": "datum/geometry/src/raster_step.rs",
           "function": "is_identifier",
           "category": "postcondition not satisfied"
         }
@@ -196,14 +196,14 @@
       "defect": "A raster needs no band.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/raster_step.rs",
+          "file": "datum/geometry/src/raster_step.rs",
           "find": "    bands > 0\n",
           "replace": "    true\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/raster_step.rs",
+          "file": "datum/geometry/src/raster_step.rs",
           "function": "declares_bands",
           "category": "postcondition not satisfied"
         }
@@ -213,14 +213,14 @@
       "defect": "The longest unit is refused.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/raster_step.rs",
+          "file": "datum/geometry/src/raster_step.rs",
           "find": "    length > 0 && length <= 128\n",
           "replace": "    length > 0 && length < 128\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/raster_step.rs",
+          "file": "datum/geometry/src/raster_step.rs",
           "function": "is_unit_length",
           "category": "postcondition not satisfied"
         }
@@ -230,14 +230,14 @@
       "defect": "Two bands may share a name.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/raster_step.rs",
+          "file": "datum/geometry/src/raster_step.rs",
           "find": "    if !named || !distinct {\n",
           "replace": "    if !named {\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/raster_step.rs",
+          "file": "datum/geometry/src/raster_step.rs",
           "function": "band_fault",
           "category": "postcondition not satisfied"
         }

@@ -147,7 +147,7 @@ def proofs() -> set[str]:
 
 @cache
 def functions(path: Path) -> int:
-    return count_functions((ROOT / path).read_text(encoding="utf-8"))
+    return count_functions(run.datum_sources.read_bytes(ROOT, path).decode())
 
 
 def weight(check: str) -> int:

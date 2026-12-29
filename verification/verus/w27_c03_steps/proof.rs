@@ -6,18 +6,18 @@ extern crate self as rtdb_effects;
 #[path = "../../../rust/crates/blob/src/namespace_step.rs"]
 mod namespace_step;
 
-#[path = "../../../rust/crates/geometry/src/bounds_generated.rs"]
+#[path = "../../../datum/geometry/src/bounds_generated.rs"]
 mod bounds_generated;
 pub const TOLERANCE: f64 = 1e-10;
 const _: () = assert!(TOLERANCE.to_bits() == bounds_generated::GEOMETRY_TOLERANCE_DEGREES.to_bits());
-#[path = "../../../rust/crates/geometry/src/float.rs"]
+#[path = "../../../datum/geometry/src/float.rs"]
 mod float;
-#[path = "../../../rust/crates/geometry/src/boxes.rs"]
+#[path = "../../../datum/geometry/src/boxes.rs"]
 mod boxes;
-#[path = "../../../rust/crates/geometry/src/predicates/places.rs"]
+#[path = "../../../datum/geometry/src/predicates/places.rs"]
 mod places;
 mod predicates { pub use crate::places::Classification; }
-#[path = "../../../rust/crates/geometry/src/predicates/collection_step.rs"]
+#[path = "../../../datum/geometry/src/predicates/collection_step.rs"]
 mod collection_step;
 
 #[path = "../../../rust/crates/effects/src/actor/exclusive.rs"]

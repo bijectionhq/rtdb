@@ -2,7 +2,7 @@
   "summary": "Pure decisions for float fields and signs, collection unions, the states of the metric exporter and namespace identities, and the shipped cuts of floats and checks of live items.",
   "caller_sources": [
     "rust/crates/blob/src/namespace.rs",
-    "rust/crates/geometry/src/predicates/collection.rs",
+    "datum/geometry/src/predicates/collection.rs",
     "rust/crates/telemetry/src/metric_export/mod.rs",
     "rust/crates/submit/src/submit/columnar.rs",
     "rust/crates/storage-encoding/src/numeric.rs"
@@ -16,8 +16,8 @@
   ],
   "required_functions": {
     "proof::namespace_step::names_something": "rust/crates/blob/src/namespace_step.rs",
-    "proof::collection_step::member_asks": "rust/crates/geometry/src/predicates/collection_step.rs",
-    "proof::collection_step::traces_union": "rust/crates/geometry/src/predicates/collection_step.rs",
+    "proof::collection_step::member_asks": "datum/geometry/src/predicates/collection_step.rs",
+    "proof::collection_step::traces_union": "datum/geometry/src/predicates/collection_step.rs",
     "proof::stepping::stepping_step::posture_of": "rust/crates/telemetry/src/metric_export/stepping_step.rs",
     "proof::stepping::stepping_step::place_of": "rust/crates/telemetry/src/metric_export/stepping_step.rs",
     "proof::whole_float::whole_float_step::is_negative": "rust/crates/scalar/src/whole_float_step.rs",
@@ -101,14 +101,14 @@
       "defect": "Passes over a member that has no answer.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/collection_step.rs",
+          "file": "datum/geometry/src/predicates/collection_step.rs",
           "find": "        Classification::Unknown => MemberAsks::Refuses,\n    }\n}\n\n/// Whether",
           "replace": "        Classification::Unknown => MemberAsks::Passes,\n    }\n}\n\n/// Whether"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/collection_step.rs",
+          "file": "datum/geometry/src/predicates/collection_step.rs",
           "function": "member_asks",
           "category": "postcondition not satisfied"
         }
@@ -118,14 +118,14 @@
       "defect": "Keeps the answer of two uncertain members that may cover each other.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/collection_step.rs",
+          "file": "datum/geometry/src/predicates/collection_step.rs",
           "find": "        _ => uncertain >= 2,\n",
           "replace": "        _ => uncertain > 2,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/collection_step.rs",
+          "file": "datum/geometry/src/predicates/collection_step.rs",
           "function": "traces_union",
           "category": "postcondition not satisfied"
         }

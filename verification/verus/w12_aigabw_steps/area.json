@@ -5,8 +5,8 @@
     "rust/crates/auth/src/oidc.rs",
     "rust/crates/identity/src/urn.rs",
     "rust/crates/identity-records/src/subject.rs",
-    "rust/crates/geometry/src/topology/relation.rs",
-    "rust/crates/geometry/src/planar.rs",
+    "datum/geometry/src/topology/relation.rs",
+    "datum/geometry/src/planar.rs",
     "rust/crates/blob/src/memory.rs",
     "rust/crates/recovery-proof/src/bucket.rs",
     "rust/crates/recovery-proof/src/certificate.rs",
@@ -78,38 +78,38 @@
     "proof::subject_step::subject_domain_admitted": "rust/crates/identity-records/src/subject_step.rs",
     "proof::subject_step::same_home_admitted": "rust/crates/identity-records/src/subject_step.rs",
     "proof::subject_step::decoded_core_uris_present": "rust/crates/identity-records/src/subject_step.rs",
-    "proof::relation_step::topology_cost_can_replay": "rust/crates/geometry/src/topology/relation_step.rs",
-    "proof::relation_step::topology_cost_release_bytes": "rust/crates/geometry/src/topology/relation_step.rs",
-    "proof::relation_step::geometry_kind_dim": "rust/crates/geometry/src/topology/relation_step.rs",
-    "proof::relation_step::ground_topology_admitted": "rust/crates/geometry/src/topology/relation_step.rs",
-    "proof::relation_step::pair_spaces_admitted": "rust/crates/geometry/src/topology/relation_step.rs",
-    "proof::relation_step::should_retain_points": "rust/crates/geometry/src/topology/relation_step.rs",
-    "proof::relation_step::point_set_allocation_bytes": "rust/crates/geometry/src/topology/relation_step.rs",
-    "proof::relation_step::point_set_work_steps": "rust/crates/geometry/src/topology/relation_step.rs",
-    "proof::relation_step::edge_matches_ray_mode": "rust/crates/geometry/src/topology/relation_step.rs",
-    "proof::relation_step::sector_word_count": "rust/crates/geometry/src/topology/relation_step.rs",
-    "proof::relation_step::sector_work_charge": "rust/crates/geometry/src/topology/relation_step.rs",
-    "proof::relation_step::covers_all_possible": "rust/crates/geometry/src/topology/relation_step.rs",
-    "proof::relation_step::line_vertices_work_steps": "rust/crates/geometry/src/topology/relation_step.rs",
-    "proof::relation_step::full_cells_mode": "rust/crates/geometry/src/topology/relation_step.rs",
-    "proof::relation_step::trajectory_endpoint_kind": "rust/crates/geometry/src/topology/relation_step.rs",
-    "proof::relation_step::outside_dimension": "rust/crates/geometry/src/topology/relation_step.rs",
-    "proof::planar_step::planar_space_action": "rust/crates/geometry/src/planar_step.rs",
-    "proof::planar_step::position_arity_ok": "rust/crates/geometry/src/planar_step.rs",
-    "proof::planar_step::positions_alloc_bytes": "rust/crates/geometry/src/planar_step.rs",
-    "proof::planar_step::edge_alloc_bytes": "rust/crates/geometry/src/planar_step.rs",
-    "proof::planar_step::ring_closure_valid": "rust/crates/geometry/src/planar_step.rs",
-    "proof::planar_step::ring_is_hole_index": "rust/crates/geometry/src/planar_step.rs",
-    "proof::planar_step::ring_needs_reversal": "rust/crates/geometry/src/planar_step.rs",
-    "proof::planar_step::planar_depth_reached": "rust/crates/geometry/src/planar_step.rs",
-    "proof::planar_step::imported_polygon_is_single": "rust/crates/geometry/src/planar_step.rs",
-    "proof::planar_step::exported_single_part": "rust/crates/geometry/src/planar_step.rs",
-    "proof::planar_step::seam_edge_splits": "rust/crates/geometry/src/planar_step.rs",
-    "proof::planar_step::piece_has_segment": "rust/crates/geometry/src/planar_step.rs",
-    "proof::planar_step::cut_sheet_mode": "rust/crates/geometry/src/planar_step.rs",
-    "proof::planar_step::pole_transition_mode": "rust/crates/geometry/src/planar_step.rs",
-    "proof::planar_step::ring_wraps_single_closed": "rust/crates/geometry/src/planar_step.rs",
-    "proof::planar_step::piece_stitch_needed": "rust/crates/geometry/src/planar_step.rs",
+    "proof::relation_step::topology_cost_can_replay": "datum/geometry/src/topology/relation_step.rs",
+    "proof::relation_step::topology_cost_release_bytes": "datum/geometry/src/topology/relation_step.rs",
+    "proof::relation_step::geometry_kind_dim": "datum/geometry/src/topology/relation_step.rs",
+    "proof::relation_step::ground_topology_admitted": "datum/geometry/src/topology/relation_step.rs",
+    "proof::relation_step::pair_spaces_admitted": "datum/geometry/src/topology/relation_step.rs",
+    "proof::relation_step::should_retain_points": "datum/geometry/src/topology/relation_step.rs",
+    "proof::relation_step::point_set_allocation_bytes": "datum/geometry/src/topology/relation_step.rs",
+    "proof::relation_step::point_set_work_steps": "datum/geometry/src/topology/relation_step.rs",
+    "proof::relation_step::edge_matches_ray_mode": "datum/geometry/src/topology/relation_step.rs",
+    "proof::relation_step::sector_word_count": "datum/geometry/src/topology/relation_step.rs",
+    "proof::relation_step::sector_work_charge": "datum/geometry/src/topology/relation_step.rs",
+    "proof::relation_step::covers_all_possible": "datum/geometry/src/topology/relation_step.rs",
+    "proof::relation_step::line_vertices_work_steps": "datum/geometry/src/topology/relation_step.rs",
+    "proof::relation_step::full_cells_mode": "datum/geometry/src/topology/relation_step.rs",
+    "proof::relation_step::trajectory_endpoint_kind": "datum/geometry/src/topology/relation_step.rs",
+    "proof::relation_step::outside_dimension": "datum/geometry/src/topology/relation_step.rs",
+    "proof::planar_step::planar_space_action": "datum/geometry/src/planar_step.rs",
+    "proof::planar_step::position_arity_ok": "datum/geometry/src/planar_step.rs",
+    "proof::planar_step::positions_alloc_bytes": "datum/geometry/src/planar_step.rs",
+    "proof::planar_step::edge_alloc_bytes": "datum/geometry/src/planar_step.rs",
+    "proof::planar_step::ring_closure_valid": "datum/geometry/src/planar_step.rs",
+    "proof::planar_step::ring_is_hole_index": "datum/geometry/src/planar_step.rs",
+    "proof::planar_step::ring_needs_reversal": "datum/geometry/src/planar_step.rs",
+    "proof::planar_step::planar_depth_reached": "datum/geometry/src/planar_step.rs",
+    "proof::planar_step::imported_polygon_is_single": "datum/geometry/src/planar_step.rs",
+    "proof::planar_step::exported_single_part": "datum/geometry/src/planar_step.rs",
+    "proof::planar_step::seam_edge_splits": "datum/geometry/src/planar_step.rs",
+    "proof::planar_step::piece_has_segment": "datum/geometry/src/planar_step.rs",
+    "proof::planar_step::cut_sheet_mode": "datum/geometry/src/planar_step.rs",
+    "proof::planar_step::pole_transition_mode": "datum/geometry/src/planar_step.rs",
+    "proof::planar_step::ring_wraps_single_closed": "datum/geometry/src/planar_step.rs",
+    "proof::planar_step::piece_stitch_needed": "datum/geometry/src/planar_step.rs",
     "proof::recovery_step::bucket_fields_valid": "rust/crates/recovery-proof/src/recovery_step.rs",
     "proof::recovery_step::closure_advances_position": "rust/crates/recovery-proof/src/recovery_step.rs",
     "proof::recovery_step::object_plaintext_matches": "rust/crates/recovery-proof/src/recovery_step.rs",
@@ -1024,14 +1024,14 @@
       "defect": "topology_cost_can_replay replays even with an active observer.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/relation_step.rs",
+          "file": "datum/geometry/src/topology/relation_step.rs",
           "find": "    !has_observer\n        && steps <= remaining_steps\n        && peak <= allocation_limit.saturating_sub(allocated_bytes)",
           "replace": "    steps <= remaining_steps\n        && peak <= allocation_limit.saturating_sub(allocated_bytes)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/relation_step.rs",
+          "file": "datum/geometry/src/topology/relation_step.rs",
           "function": "topology_cost_can_replay",
           "category": "postcondition not satisfied"
         }
@@ -1041,14 +1041,14 @@
       "defect": "topology_cost_release_bytes fails to subtract retained bytes.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/relation_step.rs",
+          "file": "datum/geometry/src/topology/relation_step.rs",
           "find": "pub fn topology_cost_release_bytes(peak: usize, bytes: usize) -> usize {\n    peak.saturating_sub(bytes)\n}",
           "replace": "pub fn topology_cost_release_bytes(peak: usize, bytes: usize) -> usize {\n    peak\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/relation_step.rs",
+          "file": "datum/geometry/src/topology/relation_step.rs",
           "function": "topology_cost_release_bytes",
           "category": "postcondition not satisfied"
         }
@@ -1058,14 +1058,14 @@
       "defect": "geometry_kind_dim returns 1 for collapsed lines.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/relation_step.rs",
+          "file": "datum/geometry/src/topology/relation_step.rs",
           "find": "            GeomKindTag::Line => if extended_line { 1 } else { 0 },\n",
           "replace": "            GeomKindTag::Line => 1,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/relation_step.rs",
+          "file": "datum/geometry/src/topology/relation_step.rs",
           "function": "geometry_kind_dim",
           "category": "postcondition not satisfied"
         }
@@ -1075,14 +1075,14 @@
       "defect": "ground_topology_admitted admits geometries with heights.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/relation_step.rs",
+          "file": "datum/geometry/src/topology/relation_step.rs",
           "find": "pub fn ground_topology_admitted(is_ground: bool, has_heights: bool) -> bool {\n    is_ground && !has_heights\n}",
           "replace": "pub fn ground_topology_admitted(is_ground: bool, has_heights: bool) -> bool {\n    is_ground\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/relation_step.rs",
+          "file": "datum/geometry/src/topology/relation_step.rs",
           "function": "ground_topology_admitted",
           "category": "postcondition not satisfied"
         }
@@ -1092,14 +1092,14 @@
       "defect": "pair_spaces_admitted ignores heights on right operand.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/relation_step.rs",
+          "file": "datum/geometry/src/topology/relation_step.rs",
           "find": "    same_space && is_ground && !a_has_heights && !b_has_heights\n",
           "replace": "    same_space && is_ground && !a_has_heights\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/relation_step.rs",
+          "file": "datum/geometry/src/topology/relation_step.rs",
           "function": "pair_spaces_admitted",
           "category": "postcondition not satisfied"
         }
@@ -1109,14 +1109,14 @@
       "defect": "should_retain_points retains points for non-zero dimension.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/relation_step.rs",
+          "file": "datum/geometry/src/topology/relation_step.rs",
           "find": "pub fn should_retain_points(dimension: i8, has_points: bool) -> bool {\n    dimension == 0 && !has_points\n}",
           "replace": "pub fn should_retain_points(dimension: i8, has_points: bool) -> bool {\n    !has_points\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/relation_step.rs",
+          "file": "datum/geometry/src/topology/relation_step.rs",
           "function": "should_retain_points",
           "category": "postcondition not satisfied"
         }
@@ -1126,14 +1126,14 @@
       "defect": "point_set_allocation_bytes charges 40 instead of 80 bytes.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/relation_step.rs",
+          "file": "datum/geometry/src/topology/relation_step.rs",
           "find": "pub fn point_set_allocation_bytes(position_count: usize) -> usize {\n    position_count.saturating_mul(80)\n}",
           "replace": "pub fn point_set_allocation_bytes(position_count: usize) -> usize {\n    position_count.saturating_mul(40)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/relation_step.rs",
+          "file": "datum/geometry/src/topology/relation_step.rs",
           "function": "point_set_allocation_bytes",
           "category": "postcondition not satisfied"
         }
@@ -1143,14 +1143,14 @@
       "defect": "point_set_work_steps omits +1 on log2_count.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/relation_step.rs",
+          "file": "datum/geometry/src/topology/relation_step.rs",
           "find": "    count.saturating_mul(log2_count.saturating_add(1))\n}",
           "replace": "    count.saturating_mul(log2_count)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/relation_step.rs",
+          "file": "datum/geometry/src/topology/relation_step.rs",
           "function": "point_set_work_steps",
           "category": "postcondition not satisfied"
         }
@@ -1160,14 +1160,14 @@
       "defect": "edge_matches_ray_mode drops line edges when !want_area.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/relation_step.rs",
+          "file": "datum/geometry/src/topology/relation_step.rs",
           "find": "pub fn edge_matches_ray_mode(is_area_edge: bool, is_line_edge: bool, want_area: bool) -> bool {\n    (is_area_edge && want_area) || (is_line_edge && !want_area)\n}",
           "replace": "pub fn edge_matches_ray_mode(is_area_edge: bool, is_line_edge: bool, want_area: bool) -> bool {\n    is_area_edge && want_area\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/relation_step.rs",
+          "file": "datum/geometry/src/topology/relation_step.rs",
           "function": "edge_matches_ray_mode",
           "category": "postcondition not satisfied"
         }
@@ -1177,14 +1177,14 @@
       "defect": "sector_word_count returns 0 for 0 bits.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/relation_step.rs",
+          "file": "datum/geometry/src/topology/relation_step.rs",
           "find": "    if max_bits == 0 {\n        1\n    } else {\n        (max_bits - 1) / 64 + 1\n    }",
           "replace": "    if max_bits == 0 {\n        0\n    } else {\n        (max_bits - 1) / 64 + 1\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/relation_step.rs",
+          "file": "datum/geometry/src/topology/relation_step.rs",
           "function": "sector_word_count",
           "category": "postcondition not satisfied"
         }
@@ -1194,14 +1194,14 @@
       "defect": "sector_work_charge omits the factor of 32.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/relation_step.rs",
+          "file": "datum/geometry/src/topology/relation_step.rs",
           "find": "        .saturating_mul(words)\n        .saturating_mul(32)",
           "replace": "        .saturating_mul(words)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/relation_step.rs",
+          "file": "datum/geometry/src/topology/relation_step.rs",
           "function": "sector_work_charge",
           "category": "postcondition not satisfied"
         }
@@ -1211,14 +1211,14 @@
       "defect": "covers_all_possible allows a single polygon to cover the sphere.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/relation_step.rs",
+          "file": "datum/geometry/src/topology/relation_step.rs",
           "find": "pub fn covers_all_possible(geographic: bool, polygon_count: usize) -> bool {\n    geographic && polygon_count >= 2\n}",
           "replace": "pub fn covers_all_possible(geographic: bool, polygon_count: usize) -> bool {\n    geographic && polygon_count >= 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/relation_step.rs",
+          "file": "datum/geometry/src/topology/relation_step.rs",
           "function": "covers_all_possible",
           "category": "postcondition not satisfied"
         }
@@ -1228,14 +1228,14 @@
       "defect": "line_vertices_work_steps ignores line_count.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/relation_step.rs",
+          "file": "datum/geometry/src/topology/relation_step.rs",
           "find": "pub fn line_vertices_work_steps(vertex_count: usize, line_count: usize) -> usize {\n    vertex_count.saturating_add(line_count.saturating_mul(2))\n}",
           "replace": "pub fn line_vertices_work_steps(vertex_count: usize, line_count: usize) -> usize {\n    vertex_count\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/relation_step.rs",
+          "file": "datum/geometry/src/topology/relation_step.rs",
           "function": "line_vertices_work_steps",
           "category": "postcondition not satisfied"
         }
@@ -1245,14 +1245,14 @@
       "defect": "full_cells_mode routes BothPoints to LeftPoints.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/relation_step.rs",
+          "file": "datum/geometry/src/topology/relation_step.rs",
           "find": "    } else if left_dim == 0 && right_dim == 0 {\n        FullCellsMode::BothPoints",
           "replace": "    } else if left_dim == 0 && right_dim == 0 {\n        FullCellsMode::LeftPoints"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/relation_step.rs",
+          "file": "datum/geometry/src/topology/relation_step.rs",
           "function": "full_cells_mode",
           "category": "postcondition not satisfied"
         }
@@ -1262,14 +1262,14 @@
       "defect": "trajectory_endpoint_kind classifies final cut as Interior.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/relation_step.rs",
+          "file": "datum/geometry/src/topology/relation_step.rs",
           "find": "    } else if cuts_len > 0 && index == cuts_len - 1 {\n        CutEndpointKind::End",
           "replace": "    } else if cuts_len > 0 && index == cuts_len - 1 {\n        CutEndpointKind::Interior"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/relation_step.rs",
+          "file": "datum/geometry/src/topology/relation_step.rs",
           "function": "trajectory_endpoint_kind",
           "category": "postcondition not satisfied"
         }
@@ -1279,14 +1279,14 @@
       "defect": "outside_dimension returns 2 even when covers_all is true.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/relation_step.rs",
+          "file": "datum/geometry/src/topology/relation_step.rs",
           "find": "pub fn outside_dimension(covers_all: bool) -> i8 {\n    if covers_all { -1 } else { 2 }\n}",
           "replace": "pub fn outside_dimension(covers_all: bool) -> i8 {\n    2\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/relation_step.rs",
+          "file": "datum/geometry/src/topology/relation_step.rs",
           "function": "outside_dimension",
           "category": "postcondition not satisfied"
         }
@@ -1296,14 +1296,14 @@
       "defect": "planar_space_action converts non-ground WGS84.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/planar_step.rs",
+          "file": "datum/geometry/src/planar_step.rs",
           "find": "    } else if !is_ground_xy {\n        PlanarSpaceAction::Unsupported",
           "replace": "    } else if !is_ground_xy {\n        PlanarSpaceAction::Convert"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/planar_step.rs",
+          "file": "datum/geometry/src/planar_step.rs",
           "function": "planar_space_action",
           "category": "postcondition not satisfied"
         }
@@ -1313,14 +1313,14 @@
       "defect": "position_arity_ok accepts 3-element coordinates.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/planar_step.rs",
+          "file": "datum/geometry/src/planar_step.rs",
           "find": "pub fn position_arity_ok(len: usize) -> bool {\n    len == 2\n}",
           "replace": "pub fn position_arity_ok(len: usize) -> bool {\n    len >= 2\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/planar_step.rs",
+          "file": "datum/geometry/src/planar_step.rs",
           "function": "position_arity_ok",
           "category": "postcondition not satisfied"
         }
@@ -1330,14 +1330,14 @@
       "defect": "positions_alloc_bytes charges 8 instead of 16 bytes.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/planar_step.rs",
+          "file": "datum/geometry/src/planar_step.rs",
           "find": "pub fn positions_alloc_bytes(count: usize) -> usize {\n    count.saturating_mul(16)\n}",
           "replace": "pub fn positions_alloc_bytes(count: usize) -> usize {\n    count.saturating_mul(8)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/planar_step.rs",
+          "file": "datum/geometry/src/planar_step.rs",
           "function": "positions_alloc_bytes",
           "category": "postcondition not satisfied"
         }
@@ -1347,14 +1347,14 @@
       "defect": "edge_alloc_bytes charges 32 instead of 64 bytes.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/planar_step.rs",
+          "file": "datum/geometry/src/planar_step.rs",
           "find": "pub fn edge_alloc_bytes(count: usize) -> usize {\n    count.saturating_mul(64)\n}",
           "replace": "pub fn edge_alloc_bytes(count: usize) -> usize {\n    count.saturating_mul(32)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/planar_step.rs",
+          "file": "datum/geometry/src/planar_step.rs",
           "function": "edge_alloc_bytes",
           "category": "postcondition not satisfied"
         }
@@ -1364,14 +1364,14 @@
       "defect": "ring_closure_valid accepts 3-vertex rings.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/planar_step.rs",
+          "file": "datum/geometry/src/planar_step.rs",
           "find": "pub fn ring_closure_valid(len: usize, first_equals_last: bool) -> bool {\n    len >= 4 && first_equals_last\n}",
           "replace": "pub fn ring_closure_valid(len: usize, first_equals_last: bool) -> bool {\n    len >= 3 && first_equals_last\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/planar_step.rs",
+          "file": "datum/geometry/src/planar_step.rs",
           "function": "ring_closure_valid",
           "category": "postcondition not satisfied"
         }
@@ -1381,14 +1381,14 @@
       "defect": "ring_is_hole_index treats exterior ring 0 as a hole.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/planar_step.rs",
+          "file": "datum/geometry/src/planar_step.rs",
           "find": "pub fn ring_is_hole_index(ring_index: usize) -> bool {\n    ring_index > 0\n}",
           "replace": "pub fn ring_is_hole_index(ring_index: usize) -> bool {\n    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/planar_step.rs",
+          "file": "datum/geometry/src/planar_step.rs",
           "function": "ring_is_hole_index",
           "category": "postcondition not satisfied"
         }
@@ -1398,14 +1398,14 @@
       "defect": "ring_needs_reversal reverses properly oriented rings.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/planar_step.rs",
+          "file": "datum/geometry/src/planar_step.rs",
           "find": "pub fn ring_needs_reversal(negative_area: bool, is_hole: bool) -> bool {\n    negative_area != is_hole\n}",
           "replace": "pub fn ring_needs_reversal(negative_area: bool, is_hole: bool) -> bool {\n    negative_area == is_hole\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/planar_step.rs",
+          "file": "datum/geometry/src/planar_step.rs",
           "function": "ring_needs_reversal",
           "category": "postcondition not satisfied"
         }
@@ -1415,14 +1415,14 @@
       "defect": "planar_depth_reached splits one level past max_depth.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/planar_step.rs",
+          "file": "datum/geometry/src/planar_step.rs",
           "find": "pub fn planar_depth_reached(depth: u32, max_depth: u32) -> bool {\n    depth >= max_depth\n}",
           "replace": "pub fn planar_depth_reached(depth: u32, max_depth: u32) -> bool {\n    depth > max_depth\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/planar_step.rs",
+          "file": "datum/geometry/src/planar_step.rs",
           "function": "planar_depth_reached",
           "category": "postcondition not satisfied"
         }
@@ -1432,14 +1432,14 @@
       "defect": "imported_polygon_is_single collapses MultiPolygon with 1 part.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/planar_step.rs",
+          "file": "datum/geometry/src/planar_step.rs",
           "find": "pub fn imported_polygon_is_single(is_polygon_kind: bool, part_count: usize) -> bool {\n    is_polygon_kind && part_count == 1\n}",
           "replace": "pub fn imported_polygon_is_single(is_polygon_kind: bool, part_count: usize) -> bool {\n    part_count == 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/planar_step.rs",
+          "file": "datum/geometry/src/planar_step.rs",
           "function": "imported_polygon_is_single",
           "category": "postcondition not satisfied"
         }
@@ -1449,14 +1449,14 @@
       "defect": "exported_single_part treats 0 parts as single.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/planar_step.rs",
+          "file": "datum/geometry/src/planar_step.rs",
           "find": "pub fn exported_single_part(part_count: usize) -> bool {\n    part_count == 1\n}",
           "replace": "pub fn exported_single_part(part_count: usize) -> bool {\n    part_count <= 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/planar_step.rs",
+          "file": "datum/geometry/src/planar_step.rs",
           "function": "exported_single_part",
           "category": "postcondition not satisfied"
         }
@@ -1466,14 +1466,14 @@
       "defect": "seam_edge_splits splits edges with only one endpoint on seam.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/planar_step.rs",
+          "file": "datum/geometry/src/planar_step.rs",
           "find": "pub fn seam_edge_splits(p_on_seam: bool, q_on_seam: bool) -> bool {\n    p_on_seam && q_on_seam\n}",
           "replace": "pub fn seam_edge_splits(p_on_seam: bool, q_on_seam: bool) -> bool {\n    p_on_seam || q_on_seam\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/planar_step.rs",
+          "file": "datum/geometry/src/planar_step.rs",
           "function": "seam_edge_splits",
           "category": "postcondition not satisfied"
         }
@@ -1483,14 +1483,14 @@
       "defect": "piece_has_segment keeps single-vertex pieces.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/planar_step.rs",
+          "file": "datum/geometry/src/planar_step.rs",
           "find": "pub fn piece_has_segment(len: usize) -> bool {\n    len >= 2\n}",
           "replace": "pub fn piece_has_segment(len: usize) -> bool {\n    len >= 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/planar_step.rs",
+          "file": "datum/geometry/src/planar_step.rs",
           "function": "piece_has_segment",
           "category": "postcondition not satisfied"
         }
@@ -1500,14 +1500,14 @@
       "defect": "cut_sheet_mode picks EastSide for northbound area cut edges.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/planar_step.rs",
+          "file": "datum/geometry/src/planar_step.rs",
           "find": "    } else if going_north {\n        CutSheetMode::WestSide",
           "replace": "    } else if going_north {\n        CutSheetMode::EastSide"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/planar_step.rs",
+          "file": "datum/geometry/src/planar_step.rs",
           "function": "cut_sheet_mode",
           "category": "postcondition not satisfied"
         }
@@ -1517,14 +1517,14 @@
       "defect": "pole_transition_mode routes OverPole to Standard.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/planar_step.rs",
+          "file": "datum/geometry/src/planar_step.rs",
           "find": "    if has_pole_cross && !p_at_pole && !q_at_pole {\n        PoleTransition::OverPole",
           "replace": "    if has_pole_cross && !p_at_pole && !q_at_pole {\n        PoleTransition::Standard"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/planar_step.rs",
+          "file": "datum/geometry/src/planar_step.rs",
           "function": "pole_transition_mode",
           "category": "postcondition not satisfied"
         }
@@ -1534,14 +1534,14 @@
       "defect": "ring_wraps_single_closed ignores sheet equality.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/planar_step.rs",
+          "file": "datum/geometry/src/planar_step.rs",
           "find": "    parts_len == 1 && endpoints_match && same_sheet\n",
           "replace": "    parts_len == 1 && endpoints_match\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/planar_step.rs",
+          "file": "datum/geometry/src/planar_step.rs",
           "function": "ring_wraps_single_closed",
           "category": "postcondition not satisfied"
         }
@@ -1551,14 +1551,14 @@
       "defect": "piece_stitch_needed stitches pieces starting on the antimeridian.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/planar_step.rs",
+          "file": "datum/geometry/src/planar_step.rs",
           "find": "    parts_len >= 2 && endpoints_match && away_from_seam\n",
           "replace": "    parts_len >= 2 && endpoints_match\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/planar_step.rs",
+          "file": "datum/geometry/src/planar_step.rs",
           "function": "piece_stitch_needed",
           "category": "postcondition not satisfied"
         }

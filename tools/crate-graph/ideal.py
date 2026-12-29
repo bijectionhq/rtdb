@@ -70,7 +70,7 @@ LOCAL_LOG_USES = {
 FFI_USES = {'adapter-api', 'blob', 'client-api', 'embedded', 'engine', 'engine-memory', 'session', 'trust'}
 # A git source identifies a repository, not a package boundary.
 SHARED_FOUNDATION = {
-    'bijection-effects', 'bijection-outbound', 'bijection-object-store', 'bijection-sim-wire', 'dst-engine', 'fault-sites',
+    'bijection-effects', 'bijection-geometry', 'bijection-outbound', 'bijection-object-store', 'bijection-sim-wire', 'dst-engine', 'fault-sites',
 }
 LOWER_LAYERS = {
     'Foundation': {'Foundation'},

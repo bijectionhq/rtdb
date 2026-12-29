@@ -34,6 +34,7 @@ import blame
 import control_scope
 import mutants
 from native_cases import CASES as NATIVE_CASES
+from rtdb import datum_sources
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -136,7 +137,8 @@ def verus_paths(manifest):
         if relative in paths:
             continue
         paths.add(relative)
-        for included in re.findall(r'#\s*\[\s*path\s*=\s*"([^"]+)"\s*\]', source.read_text()):
+        text = datum_sources.read_bytes(ROOT, relative).decode()
+        for included in re.findall(r'#\s*\[\s*path\s*=\s*"([^"]+)"\s*\]', text):
             pending.append((source.parent / included).resolve())
     return paths
 
@@ -308,7 +310,7 @@ def verify_verus(args, scratch, areas=None, required_functions=None, dependencie
         config = json.loads(manifest_bytes)
         harness = area / "proof.rs"
         paths = verus_paths(manifest)
-        sources = {path: (ROOT / path).read_bytes() for path in sorted(paths)}
+        sources = {path: datum_sources.read_bytes(ROOT, path) for path in sorted(paths)}
         shipped = [path for path in sources if path.suffix == ".rs" and not path.is_relative_to("verification")]
         if manifest in dependencies:
             if list(dependencies[manifest]) != logkeeper_sources(config):
@@ -322,7 +324,7 @@ def verify_verus(args, scratch, areas=None, required_functions=None, dependencie
                 paths.add(path)
                 sources[path] = data
                 shipped.append(path)
-        callers = {path: hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
+        callers = {path: hashlib.sha256(datum_sources.read_bytes(ROOT, path)).hexdigest()
                    for path in config.get("caller_sources", [])}
         if "baseline" in config["controls"]:
             raise ValueError(f"{area.name}: a control cannot replace the baseline")
@@ -1153,7 +1155,7 @@ def main():
     ))
     source_paths.update((ROOT / "rust/crates/writer/src/pipeline/tests").rglob("*.rs"))
     inputs = {
-        str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
+        str(path.relative_to(ROOT)): hashlib.sha256(datum_sources.read_bytes(ROOT, path.relative_to(ROOT))).hexdigest()
         for path in sorted(source_paths)
     }
     (args.evidence / "inputs.json").write_text(json.dumps(inputs, indent=2) + "\n")

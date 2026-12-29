@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/writer/src/pipeline/flush/turn_step.rs"]
 mod turn_step;
-#[path = "../../../rust/crates/geometry/src/spatial_tree/tree_step.rs"]
+#[path = "../../../datum/geometry/src/spatial_tree/tree_step.rs"]
 mod tree_step;
 #[path = "../../../rust/crates/maintenance/src/key_tables/section_step.rs"]
 mod section_step;

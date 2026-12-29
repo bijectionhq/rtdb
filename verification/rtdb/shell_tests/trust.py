@@ -1533,7 +1533,7 @@ class TrustShellTests(ShellCase):
             ("an untagged enum accepts unknown fields",
              "#[serde(untagged, deny_unknown_fields)]\npub(super) enum PreparedTerminal", "#[serde(untagged)]\npub(super) enum PreparedTerminal"),
             ("a geometry operation without parameters drops the ones that it is given",
-             "    " + alone + "    Centroid => (", "    Centroid => ("),
+             '    #[serde(deserialize_with = "crate::bare_variant::alone")]\n    Centroid => (', "    Centroid => ("),
         ):
             self.check_forbidden_replacements("unknown-fields", law, original, (mutant,))
         self.check_rejected_replacements(

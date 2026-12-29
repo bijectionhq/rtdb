@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/storage-encoding/src/order/number_step.rs"]
 mod number_step;
-#[path = "../../../rust/crates/geometry/src/exact_step.rs"]
+#[path = "../../../datum/geometry/src/exact_step.rs"]
 mod exact_step;
 #[path = "../../../rust/crates/unit-store/src/lineage/split_history_step.rs"]
 mod split_history_step;

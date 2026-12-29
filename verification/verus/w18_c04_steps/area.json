@@ -5,7 +5,7 @@
     "rust/crates/file-rewrite/src/page_values.rs",
     "rust/crates/value/src/error/facts.rs",
     "rust/crates/cell/src/agent.rs",
-    "rust/crates/geometry/src/overlay.rs"
+    "datum/geometry/src/overlay.rs"
   ],
   "flags": [
     "--edition",
@@ -40,19 +40,19 @@
     "proof::agent_step::needs_summary": "rust/crates/cell/src/agent/agent_step.rs",
     "proof::agent_step::stops_visits": "rust/crates/cell/src/agent/agent_step.rs",
     "proof::agent_step::whole_minutes": "rust/crates/cell/src/agent/agent_step.rs",
-    "proof::overlay_step::holds": "rust/crates/geometry/src/overlay/overlay_step.rs",
-    "proof::overlay_step::may_stay": "rust/crates/geometry/src/overlay/overlay_step.rs",
-    "proof::overlay_step::may_touch": "rust/crates/geometry/src/overlay/overlay_step.rs",
-    "proof::overlay_step::piece_use": "rust/crates/geometry/src/overlay/overlay_step.rs",
-    "proof::overlay_step::comes_before": "rust/crates/geometry/src/overlay/overlay_step.rs",
-    "proof::overlay_step::has_no_bound": "rust/crates/geometry/src/overlay/overlay_step.rs",
-    "proof::overlay_step::is_lost": "rust/crates/geometry/src/overlay/overlay_step.rs",
-    "proof::overlay_step::may_be_covered": "rust/crates/geometry/src/overlay/overlay_step.rs",
-    "proof::overlay_step::is_ring": "rust/crates/geometry/src/overlay/overlay_step.rs",
-    "proof::overlay_step::keeps_vertex": "rust/crates/geometry/src/overlay/overlay_step.rs",
-    "proof::overlay_step::goes_back": "rust/crates/geometry/src/overlay/overlay_step.rs",
-    "proof::overlay_step::vertex_after": "rust/crates/geometry/src/overlay/overlay_step.rs",
-    "proof::overlay_step::bound_together": "rust/crates/geometry/src/overlay/overlay_step.rs",
+    "proof::overlay_step::holds": "datum/geometry/src/overlay/overlay_step.rs",
+    "proof::overlay_step::may_stay": "datum/geometry/src/overlay/overlay_step.rs",
+    "proof::overlay_step::may_touch": "datum/geometry/src/overlay/overlay_step.rs",
+    "proof::overlay_step::piece_use": "datum/geometry/src/overlay/overlay_step.rs",
+    "proof::overlay_step::comes_before": "datum/geometry/src/overlay/overlay_step.rs",
+    "proof::overlay_step::has_no_bound": "datum/geometry/src/overlay/overlay_step.rs",
+    "proof::overlay_step::is_lost": "datum/geometry/src/overlay/overlay_step.rs",
+    "proof::overlay_step::may_be_covered": "datum/geometry/src/overlay/overlay_step.rs",
+    "proof::overlay_step::is_ring": "datum/geometry/src/overlay/overlay_step.rs",
+    "proof::overlay_step::keeps_vertex": "datum/geometry/src/overlay/overlay_step.rs",
+    "proof::overlay_step::goes_back": "datum/geometry/src/overlay/overlay_step.rs",
+    "proof::overlay_step::vertex_after": "datum/geometry/src/overlay/overlay_step.rs",
+    "proof::overlay_step::bound_together": "datum/geometry/src/overlay/overlay_step.rs",
     "proof::laws::an_intersection_ignores_the_order": "verification/verus/w18_c04_steps/laws.rs",
     "proof::laws::union_ignores_order_and_repetition": "verification/verus/w18_c04_steps/laws.rs",
     "proof::laws::symmetric_difference_is_the_exclusive_part_of_union": "verification/verus/w18_c04_steps/laws.rs",
@@ -522,14 +522,14 @@
       "defect": "Keeps in a difference what the second operand holds.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "file": "datum/geometry/src/overlay/overlay_step.rs",
           "find": "        Overlay::Difference => first && !second,\n    }\n}\n\n/// Whether a point member",
           "replace": "        Overlay::Difference => first,\n    }\n}\n\n/// Whether a point member"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "file": "datum/geometry/src/overlay/overlay_step.rs",
           "function": "holds",
           "category": "postcondition not satisfied"
         }
@@ -539,14 +539,14 @@
       "defect": "Keeps a point of what a difference takes away.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "file": "datum/geometry/src/overlay/overlay_step.rs",
           "find": "Overlay::Difference => of_first,",
           "replace": "Overlay::Difference => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "file": "datum/geometry/src/overlay/overlay_step.rs",
           "function": "may_stay",
           "category": "postcondition not satisfied"
         }
@@ -556,14 +556,14 @@
       "defect": "Takes the cuts of a difference for its points.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "file": "datum/geometry/src/overlay/overlay_step.rs",
           "find": "Overlay::Difference => false,",
           "replace": "Overlay::Difference => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "file": "datum/geometry/src/overlay/overlay_step.rs",
           "function": "may_touch",
           "category": "postcondition not satisfied"
         }
@@ -573,14 +573,14 @@
       "defect": "Turns the interior of a piece to its other side.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "file": "datum/geometry/src/overlay/overlay_step.rs",
           "find": "    } else if right {\n        PieceUse::Against",
           "replace": "    } else if right {\n        PieceUse::Along"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "file": "datum/geometry/src/overlay/overlay_step.rs",
           "function": "piece_use",
           "category": "postcondition not satisfied"
         }
@@ -590,14 +590,14 @@
       "defect": "Takes an edge for one before itself.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "file": "datum/geometry/src/overlay/overlay_step.rs",
           "find": "other < id)",
           "replace": "other <= id)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "file": "datum/geometry/src/overlay/overlay_step.rs",
           "function": "comes_before",
           "category": "postcondition not satisfied"
         }
@@ -607,14 +607,14 @@
       "defect": "Refuses a sphere whose area has polygons.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "file": "datum/geometry/src/overlay/overlay_step.rs",
           "find": "    geographic && covered && polygons == 0\n}",
           "replace": "    geographic && covered\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "file": "datum/geometry/src/overlay/overlay_step.rs",
           "function": "has_no_bound",
           "category": "postcondition not satisfied"
         }
@@ -624,14 +624,14 @@
       "defect": "Refuses a result that still has points.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "file": "datum/geometry/src/overlay/overlay_step.rs",
           "find": "lines == 0 && points == 0",
           "replace": "lines == 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "file": "datum/geometry/src/overlay/overlay_step.rs",
           "function": "is_lost",
           "category": "postcondition not satisfied"
         }
@@ -641,14 +641,14 @@
       "defect": "Asks no line whether it covers a point.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "file": "datum/geometry/src/overlay/overlay_step.rs",
           "find": "(polygons != 0 || lines != 0)",
           "replace": "polygons != 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "file": "datum/geometry/src/overlay/overlay_step.rs",
           "function": "may_be_covered",
           "category": "postcondition not satisfied"
         }
@@ -658,14 +658,14 @@
       "defect": "Takes a line there and back for a ring.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "file": "datum/geometry/src/overlay/overlay_step.rs",
           "find": "{ positions >= 4 }",
           "replace": "{ positions >= 3 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "file": "datum/geometry/src/overlay/overlay_step.rs",
           "function": "is_ring",
           "category": "postcondition not satisfied"
         }
@@ -675,14 +675,14 @@
       "defect": "Drops the last vertex of a ring.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "file": "datum/geometry/src/overlay/overlay_step.rs",
           "find": "{ last || !one_edge }",
           "replace": "{ !one_edge }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "file": "datum/geometry/src/overlay/overlay_step.rs",
           "function": "keeps_vertex",
           "category": "postcondition not satisfied"
         }
@@ -692,14 +692,14 @@
       "defect": "Goes around a ring of one edge without an end.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "file": "datum/geometry/src/overlay/overlay_step.rs",
           "find": "{ one_edge && !around }",
           "replace": "{ one_edge }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "file": "datum/geometry/src/overlay/overlay_step.rs",
           "function": "goes_back",
           "category": "postcondition not satisfied"
         }
@@ -709,14 +709,14 @@
       "defect": "Stays at the last vertex.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "file": "datum/geometry/src/overlay/overlay_step.rs",
           "find": "{ at + 1 } else { 0 }",
           "replace": "{ at + 1 } else { at }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "file": "datum/geometry/src/overlay/overlay_step.rs",
           "function": "vertex_after",
           "category": "postcondition not satisfied"
         }
@@ -726,14 +726,14 @@
       "defect": "Joins two rings of which one does not hold the other.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "file": "datum/geometry/src/overlay/overlay_step.rs",
           "find": "    if !one[j] || !other[i] {\n        return false;",
           "replace": "    if !one[j] || !other[i] {\n        return true;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "file": "datum/geometry/src/overlay/overlay_step.rs",
           "function": "bound_together",
           "category": "postcondition not satisfied"
         }

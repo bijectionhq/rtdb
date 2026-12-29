@@ -4,8 +4,8 @@
     "rust/crates/submit/src/submit/envelope.rs",
     "rust/crates/deploy-config/src/lib.rs",
     "rust/crates/deploy-config/src/secret.rs",
-    "rust/crates/geometry/src/trajectory.rs",
-    "rust/crates/geometry/src/trajectory/simplify.rs",
+    "datum/geometry/src/trajectory.rs",
+    "datum/geometry/src/trajectory/simplify.rs",
     "rust/crates/identity/src/network_caps/cell.rs",
     "rust/crates/query/src/judge/bounds.rs"
   ],
@@ -48,10 +48,10 @@
     "proof::secret_step::keyed_source": "rust/crates/deploy-config/src/secret_step.rs",
     "proof::secret_step::tagged_source": "rust/crates/deploy-config/src/secret_step.rs",
     "proof::secret_step::secret_length": "rust/crates/deploy-config/src/secret_step.rs",
-    "proof::trajectory_step::shorter_arc": "rust/crates/geometry/src/trajectory_step.rs",
-    "proof::trajectory_step::is_on_step": "rust/crates/geometry/src/trajectory_step.rs",
-    "proof::trajectory_step::significant_count": "rust/crates/geometry/src/trajectory_step.rs",
-    "proof::trajectory_step::retained_indices": "rust/crates/geometry/src/trajectory_step.rs",
+    "proof::trajectory_step::shorter_arc": "datum/geometry/src/trajectory_step.rs",
+    "proof::trajectory_step::is_on_step": "datum/geometry/src/trajectory_step.rs",
+    "proof::trajectory_step::significant_count": "datum/geometry/src/trajectory_step.rs",
+    "proof::trajectory_step::retained_indices": "datum/geometry/src/trajectory_step.rs",
     "proof::laws::cutoff_bounds_the_prefix": "verification/verus/w22_c06_steps/laws.rs",
     "proof::laws::first_excess_score_fits": "verification/verus/w22_c06_steps/laws.rs",
     "proof::cell_step::fence_micros": "rust/crates/identity/src/network_caps/cell_step.rs",
@@ -411,14 +411,14 @@
       "defect": "Goes the long way round to the east.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/trajectory_step.rs",
+          "file": "datum/geometry/src/trajectory_step.rs",
           "find": "        lowered(delta, 360.0)\n",
           "replace": "        delta\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/trajectory_step.rs",
+          "file": "datum/geometry/src/trajectory_step.rs",
           "function": "shorter_arc",
           "category": "postcondition not satisfied"
         }
@@ -428,14 +428,14 @@
       "defect": "Takes a fraction past the end of the step.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/trajectory_step.rs",
+          "file": "datum/geometry/src/trajectory_step.rs",
           "find": "    at_most(0.0, fraction) && at_most(fraction, 1.0)\n",
           "replace": "    at_most(0.0, fraction)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/trajectory_step.rs",
+          "file": "datum/geometry/src/trajectory_step.rs",
           "function": "is_on_step",
           "category": "postcondition not satisfied"
         }
@@ -445,14 +445,14 @@
       "defect": "A point tied with the requested tolerance consumes a slot.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/trajectory_step.rs",
+          "file": "datum/geometry/src/trajectory_step.rs",
           "find": "if is_above(scores[at], tolerance)",
           "replace": "if at_most(tolerance, scores[at])"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/trajectory_step.rs",
+          "file": "datum/geometry/src/trajectory_step.rs",
           "function": "significant_count",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -462,14 +462,14 @@
       "defect": "Surviving positions all refer to the first point in the run.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/trajectory_step.rs",
+          "file": "datum/geometry/src/trajectory_step.rs",
           "find": "kept.push(at as u32);",
           "replace": "kept.push(0u32);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/trajectory_step.rs",
+          "file": "datum/geometry/src/trajectory_step.rs",
           "function": "retained_indices",
           "category": "invariant not satisfied at end of loop body"
         }

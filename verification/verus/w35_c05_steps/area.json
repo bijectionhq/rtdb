@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for lower bounds of a distance and the walk over ended bounds.",
   "caller_sources": [
-    "rust/crates/geometry/src/predicates.rs",
+    "datum/geometry/src/predicates.rs",
     "rust/crates/writer/src/pipeline/bound_reclaim.rs"
   ],
   "flags": [
@@ -12,11 +12,11 @@
     "silent"
   ],
   "required_functions": {
-    "proof::predicates_w35_step::apart": "rust/crates/geometry/src/predicates/predicates_w35_step.rs",
-    "proof::predicates_w35_step::widest_parallel": "rust/crates/geometry/src/predicates/predicates_w35_step.rs",
-    "proof::predicates_w35_step::at_least_nothing": "rust/crates/geometry/src/predicates/predicates_w35_step.rs",
-    "proof::predicates_w35_step::measured_on": "rust/crates/geometry/src/predicates/predicates_w35_step.rs",
-    "proof::predicates_w35_step::is_one_position": "rust/crates/geometry/src/predicates/predicates_w35_step.rs",
+    "proof::predicates_w35_step::apart": "datum/geometry/src/predicates/predicates_w35_step.rs",
+    "proof::predicates_w35_step::widest_parallel": "datum/geometry/src/predicates/predicates_w35_step.rs",
+    "proof::predicates_w35_step::at_least_nothing": "datum/geometry/src/predicates/predicates_w35_step.rs",
+    "proof::predicates_w35_step::measured_on": "datum/geometry/src/predicates/predicates_w35_step.rs",
+    "proof::predicates_w35_step::is_one_position": "datum/geometry/src/predicates/predicates_w35_step.rs",
     "proof::bound_reclaim_w35_step::first_live": "rust/crates/writer/src/pipeline/bound_reclaim/bound_reclaim_w35_step.rs",
     "proof::laws::a_lifted_bound_passes_no_distance": "verification/verus/w35_c05_steps/laws.rs",
     "proof::laws::a_greater_gap_spans_as_well": "verification/verus/w35_c05_steps/laws.rs",
@@ -48,14 +48,14 @@
       "defect": "A box that lies on the other side is not apart.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_w35_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_w35_step.rs",
           "find": "    }\n    out\n}",
           "replace": "    }\n    first\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_w35_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_w35_step.rs",
           "function": "apart",
           "category": "postcondition not satisfied"
         }
@@ -65,14 +65,14 @@
       "defect": "A box across the equator is measured on a narrower parallel.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_w35_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_w35_step.rs",
           "find": "{ 0.0 } else { least(south, north) }",
           "replace": "{ south } else { least(south, north) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_w35_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_w35_step.rs",
           "function": "widest_parallel",
           "category": "postcondition not satisfied"
         }
@@ -82,14 +82,14 @@
       "defect": "A bound that rounding took below 0 stays below it.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_w35_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_w35_step.rs",
           "find": "    greatest(0.0, bound)\n",
           "replace": "    bound\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_w35_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_w35_step.rs",
           "function": "at_least_nothing",
           "category": "postcondition not satisfied"
         }
@@ -99,14 +99,14 @@
       "defect": "The ellipsoid is measured at the scale of a sphere.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_w35_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_w35_step.rs",
           "find": "        None => (scale, body),\n",
           "replace": "        None => (whole, body),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_w35_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_w35_step.rs",
           "function": "measured_on",
           "category": "postcondition not satisfied"
         }
@@ -116,14 +116,14 @@
       "defect": "A piece with a length counts as one position.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_w35_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_w35_step.rs",
           "find": "    at_most(length, 0.0)\n",
           "replace": "    !at_most(length, 0.0)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_w35_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_w35_step.rs",
           "function": "is_one_position",
           "category": "postcondition not satisfied"
         }

@@ -8,7 +8,7 @@ pub mod algebra {
 }
 #[path = "../../../rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs"]
 mod drain_step;
-#[path = "../../../rust/crates/geometry/src/offset_step.rs"]
+#[path = "../../../datum/geometry/src/offset_step.rs"]
 mod offset_step;
 #[path = "../../../rust/crates/plan/src/access_step.rs"]
 mod access_step;

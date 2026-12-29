@@ -8,7 +8,7 @@ mod page_step;
 mod facts_step;
 #[path = "../../../rust/crates/cell/src/agent/agent_step.rs"]
 mod agent_step;
-#[path = "../../../rust/crates/geometry/src/overlay/overlay_step.rs"]
+#[path = "../../../datum/geometry/src/overlay/overlay_step.rs"]
 mod overlay_step;
 
 mod laws;

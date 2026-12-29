@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/geometry/src/wkb_step.rs"]
+#[path = "../../../datum/geometry/src/wkb_step.rs"]
 mod wkb_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/seats/birth_step.rs"]
 mod birth_step;

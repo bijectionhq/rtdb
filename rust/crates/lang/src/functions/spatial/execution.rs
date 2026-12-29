@@ -9,10 +9,9 @@ use rtdb_geometry::{
     measure::{Measurement, measure}, operations::{self, Overlay},
     predicates::{self, TopologyPredicate}, wkb, wkt,
 };
-use rtdb_geometry::spatial_read::{Location, Predicate, WORK_BYTES, WORK_STEPS, geometry_error, invalid};
+use rtdb_geometry::spatial_read::{Location, Predicate, WORK_BYTES, WORK_STEPS, decode_location, encode_geometry, geometry_error, invalid, parse_predicate};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{
     numeric::{integer, number},
-    spatial_geometry::SpatialValue,
     value::Value,
 }};
 
@@ -60,12 +59,12 @@ fn spatial_predicate(distance: bool, operation: &str, radius: Option<f64>) -> Re
     if distance {
         let center = spatial_step::reported_center(operation == "wgs84_geometry_m", operation == "wgs84_reported_center_m")
             .ok_or_else(|| invalid("Unknown WGS84 distance metric"))?;
-        return Predicate::parse("nearest", radius, center);
+        return parse_predicate("nearest", radius, center);
     }
     if operation == "nearest" {
         return Err(invalid("Use SPATIAL_DISTANCE for nearest"));
     }
-    Predicate::parse(operation, radius, false)
+    parse_predicate(operation, radius, false)
 }
 
 fn decode_region(predicate: Predicate, region: &[u8], work: &mut GeometryWork) -> Result<Option<Location>> {
@@ -73,8 +72,8 @@ fn decode_region(predicate: Predicate, region: &[u8], work: &mut GeometryWork) -
         spatial_step::Region::Invalid => Err(invalid("An unrestricted spatial read takes no region")),
         spatial_step::Region::Absent => Ok(None),
         spatial_step::Region::Decode => {
-            let region = Location::decode(region, work)?;
-            predicate.validate_region(&region)?;
+            let region = decode_location(region, work)?;
+            predicate.validate_region(&region).map_err(geometry_error)?;
             Ok(Some(region))
         }
     }
@@ -86,9 +85,9 @@ fn evaluate_region(
     let _lease = ctx.budget.reserve(WORK_BYTES)?;
     let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
     let region = decode_region(predicate, region, &mut work)?;
-    let value = Location::decode(value, &mut work)?;
+    let value = decode_location(value, &mut work)?;
     let Some(region) = region else { return Ok(Value::Bool(true)); };
-    let outcome = predicate.evaluate(&value, &region.geometry, None, &mut work)?;
+    let outcome = predicate.evaluate(&value, &region.geometry, None, &mut work).map_err(geometry_error)?;
     Ok(match predicate {
         Predicate::Nearest { .. } => outcome
             .flatten()
@@ -115,8 +114,8 @@ pub(super) fn eval_st_topology(args: &[Value], ctx: &EvalContext<'_>, pred: Topo
     };
     let _lease = ctx.budget.reserve(WORK_BYTES)?;
     let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
-    let la = Location::decode(ab, &mut work)?;
-    let lb = Location::decode(bb, &mut work)?;
+    let la = decode_location(ab, &mut work)?;
+    let lb = decode_location(bb, &mut work)?;
     let res = predicates::topology(&la.geometry, &lb.geometry, pred, &mut work).map_err(geometry_error)?;
     Ok(Value::Bool(res))
 }
@@ -141,8 +140,8 @@ pub(super) fn eval_st_distance(args: &[Value], ctx: &EvalContext<'_>) -> Result<
     };
     let _lease = ctx.budget.reserve(WORK_BYTES)?;
     let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
-    let la = Location::decode(ab, &mut work)?;
-    let lb = Location::decode(bb, &mut work)?;
+    let la = decode_location(ab, &mut work)?;
+    let lb = decode_location(bb, &mut work)?;
     if la.geometry.is_empty() || lb.geometry.is_empty() { return Ok(Value::Null); }
     let d = predicates::distance(&la.geometry, &lb.geometry, &mut work).map_err(geometry_error)?;
     Ok(Value::F64(d))
@@ -154,17 +153,17 @@ pub(super) fn eval_st_dwithin(args: &[Value], ctx: &EvalContext<'_>) -> Result<V
     let (Value::Binary(value), Value::Binary(region)) = (a, b) else {
         return Err(invalid("ST_DWITHIN requires binary geometry"));
     };
-    let predicate = Predicate::parse("within_distance", bound(Some(radius))?, false)?;
+    let predicate = parse_predicate("within_distance", bound(Some(radius))?, false)?;
     evaluate_region(predicate, value, region, None, ctx)
 }
 
 pub(super) fn tagged(geometry: &Geometry) -> Result<Value> {
-    Ok(Value::Binary(SpatialValue::Geometry(&geometry.wkb()).encode()?))
+    Ok(Value::Binary(encode_geometry(geometry)?))
 }
 
 /// Decoder scratch dies here. Only the admitted coordinates remain live.
 fn decode_geometry(bytes: &[u8], work: &mut GeometryWork) -> Result<Geometry> {
-    let location = work.scoped(|work| Location::decode(bytes, work))?;
+    let location = work.scoped(|work| decode_location(bytes, work))?;
     work.allocate(location.geometry.retained_bytes()).map_err(geometry_error)?;
     Ok(location.geometry)
 }
@@ -202,8 +201,8 @@ pub(super) fn eval_st_relate(args: &[Value], ctx: &EvalContext<'_>) -> Result<Va
     };
     let _lease = ctx.budget.reserve(WORK_BYTES)?;
     let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
-    let la = Location::decode(ab, &mut work)?;
-    let lb = Location::decode(bb, &mut work)?;
+    let la = decode_location(ab, &mut work)?;
+    let lb = decode_location(bb, &mut work)?;
     let matrix = predicates::relate(&la.geometry, &lb.geometry, &mut work).map_err(geometry_error)?;
     Ok(Value::Utf8(matrix))
 }
@@ -216,8 +215,8 @@ pub(super) fn eval_st_relate_pattern(args: &[Value], ctx: &EvalContext<'_>) -> R
     };
     let _lease = ctx.budget.reserve(WORK_BYTES)?;
     let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
-    let la = Location::decode(ab, &mut work)?;
-    let lb = Location::decode(bb, &mut work)?;
+    let la = decode_location(ab, &mut work)?;
+    let lb = decode_location(bb, &mut work)?;
     let matched = predicates::relate_pattern(&la.geometry, &lb.geometry, pattern, &mut work).map_err(geometry_error)?;
     Ok(Value::Bool(matched))
 }
@@ -230,8 +229,8 @@ pub(super) fn eval_st_azimuth(args: &[Value], ctx: &EvalContext<'_>) -> Result<V
     };
     let _lease = ctx.budget.reserve(WORK_BYTES)?;
     let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
-    let la = Location::decode(ab, &mut work)?;
-    let lb = Location::decode(bb, &mut work)?;
+    let la = decode_location(ab, &mut work)?;
+    let lb = decode_location(bb, &mut work)?;
     if la.geometry.kind != Kind::Point || lb.geometry.kind != Kind::Point {
         return Err(invalid("ST_Azimuth requires Point operands"));
     }
@@ -777,7 +776,7 @@ impl GeometryInput<'_> {
             }
         };
         work.allocate(2 * geometry.wkb_len() + 1).map_err(geometry_error)?;
-        SpatialValue::Geometry(&geometry.wkb()).encode()
+        encode_geometry(&geometry)
     }
 }
 
@@ -878,6 +877,7 @@ pub(super) fn eval_npoints(args: &[Value], ctx: &EvalContext<'_>) -> Result<Valu
 
 #[cfg(test)]
 pub(super) mod tests {
+    use rtdb_storage_encoding::spatial_geometry::SpatialValue;
     use super::*;
     use crate::{ComputeDispatch, EmptyCatalogNames, FunctionCatalog, NeverCancelled, Resolved, Selected, StatementInstant};
     use rtdb_budget::{allocation::AllocationScope, memory::MemoryBudget};
@@ -983,7 +983,7 @@ pub(super) mod tests {
     fn envelope_of(input: Value) -> Geometry {
         let value = call("st_envelope", &[input]).unwrap();
         let Value::Binary(bytes) = value else { panic!("expected tagged geometry") };
-        Location::decode(&bytes, &mut GeometryWork::default()).unwrap().geometry
+        decode_location(&bytes, &mut GeometryWork::default()).unwrap().geometry
     }
 
     fn multipoint(points: &[Pos]) -> Value {

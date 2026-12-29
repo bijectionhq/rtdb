@@ -1,8 +1,8 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/geometry/src/float.rs"]
+#[path = "../../../datum/geometry/src/float.rs"]
 mod float;
-#[path = "../../../rust/crates/geometry/src/encounters/geodesic_w29_step.rs"]
+#[path = "../../../datum/geometry/src/encounters/geodesic_w29_step.rs"]
 mod geodesic_w29_step;
 #[path = "../../../rust/crates/history/src/history_pin_w29_step.rs"]
 mod history_pin_w29_step;

@@ -5,7 +5,7 @@ use rtdb_geometry::{
     cells::{self, Cell, CellId, CellRelation, CellTarget},
     predicates::{BoxRegion, prepared::{Near, Preparation, PreparedGeometry}},
     spatial_index::{MAX_QUERY_CELLS, MAX_SHAPE_CELLS, empty_key, point_key, shape_keys},
-    spatial_read::{Location, WORK_BYTES, WORK_STEPS, geometry_error, invalid},
+    spatial_read::{Location, WORK_BYTES, WORK_STEPS, decode_location, geometry_error, invalid},
     wkb::decode_with_work,
 };
 use rtdb_storage_encoding::index_key::KeyRange;
@@ -80,7 +80,7 @@ fn post_cover(cover: Vec<CellId>, mut post: impl FnMut(&[u8], &[u8])) {
 
 fn post_tagged(bytes: &[u8], mut post: impl FnMut(&[u8], &[u8])) {
     let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
-    match Location::decode(bytes, &mut work).and_then(|location| posting_keys(&location, &mut work)) {
+    match decode_location(bytes, &mut work).and_then(|location| posting_keys(&location, &mut work)) {
         Ok(keys) => {
             for &key in keys.as_slice() { post(&covering_key(key), &[]); }
         }
@@ -303,16 +303,16 @@ mod tests {
     fn tagged_wkb_geometry_and_positions_decode_and_produce_posting_keys() {
         let mut work = GeometryWork::default();
         let wkb = Geometry::new(Kind::Point, Coords::Point([1.0, 2.0]), GeometrySpace::wgs84_xy()).wkb();
-        let geom = Location::decode(&SpatialValue::Geometry(&wkb).encode().unwrap(), &mut work).unwrap();
-        let pos_no_acc = Location::decode(&SpatialValue::Position { point: &wkb, accuracy: None }.encode().unwrap(), &mut work).unwrap();
-        let pos_acc = Location::decode(&SpatialValue::Position { point: &wkb, accuracy: Some(5.0) }.encode().unwrap(), &mut work).unwrap();
+        let geom = decode_location(&SpatialValue::Geometry(&wkb).encode().unwrap(), &mut work).unwrap();
+        let pos_no_acc = decode_location(&SpatialValue::Position { point: &wkb, accuracy: None }.encode().unwrap(), &mut work).unwrap();
+        let pos_acc = decode_location(&SpatialValue::Position { point: &wkb, accuracy: Some(5.0) }.encode().unwrap(), &mut work).unwrap();
         assert_eq!(posting_keys(&geom, &mut work).unwrap().as_slice().len(), 1);
         assert_eq!(posting_keys(&pos_no_acc, &mut work).unwrap().as_slice().len(), 1);
         assert_eq!(posting_keys(&pos_acc, &mut work).unwrap().as_slice().len(), 1);
 
         let line_wkb = Geometry::new(Kind::LineString, Coords::Points(vec![[0.0, 0.0], [1.0, 1.0]]), GeometrySpace::wgs84_xy()).wkb();
         let invalid_pos = SpatialValue::Position { point: &line_wkb, accuracy: None }.encode().unwrap();
-        assert_eq!(Location::decode(&invalid_pos, &mut work).err().unwrap().code.name, "rtdb.spatial/invalid");
+        assert_eq!(decode_location(&invalid_pos, &mut work).err().unwrap().code.name, "rtdb.spatial/invalid");
     }
 
     fn holds(leaves: &[LeafRange], point: [f64; 2]) -> bool {

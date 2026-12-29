@@ -6,7 +6,7 @@
     "rust/crates/lang/src/like.rs",
     "rust/crates/lang/src/like_runs.rs",
     "rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs",
-    "rust/crates/geometry/src/predicates/evaluation.rs"
+    "datum/geometry/src/predicates/evaluation.rs"
   ],
   "flags": [
     "--edition",
@@ -54,14 +54,14 @@
     "proof::enrollment_step::coverage_update": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
     "proof::enrollment_step::coverage": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
     "proof::enrollment_step::initial": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
-    "proof::evaluation_step::arity": "rust/crates/geometry/src/predicates/evaluation_step.rs",
-    "proof::evaluation_step::allowed_space": "rust/crates/geometry/src/predicates/evaluation_step.rs",
-    "proof::evaluation_step::space_matches": "rust/crates/geometry/src/predicates/evaluation_step.rs",
-    "proof::evaluation_step::unknown": "rust/crates/geometry/src/predicates/evaluation_step.rs",
-    "proof::evaluation_step::missing": "rust/crates/geometry/src/predicates/evaluation_step.rs",
-    "proof::evaluation_step::distance_defined": "rust/crates/geometry/src/predicates/evaluation_step.rs",
-    "proof::evaluation_step::box_shape": "rust/crates/geometry/src/predicates/evaluation_step.rs",
-    "proof::evaluation_step::circle_shape": "rust/crates/geometry/src/predicates/evaluation_step.rs",
+    "proof::evaluation_step::arity": "datum/geometry/src/predicates/evaluation_step.rs",
+    "proof::evaluation_step::allowed_space": "datum/geometry/src/predicates/evaluation_step.rs",
+    "proof::evaluation_step::space_matches": "datum/geometry/src/predicates/evaluation_step.rs",
+    "proof::evaluation_step::unknown": "datum/geometry/src/predicates/evaluation_step.rs",
+    "proof::evaluation_step::missing": "datum/geometry/src/predicates/evaluation_step.rs",
+    "proof::evaluation_step::distance_defined": "datum/geometry/src/predicates/evaluation_step.rs",
+    "proof::evaluation_step::box_shape": "datum/geometry/src/predicates/evaluation_step.rs",
+    "proof::evaluation_step::circle_shape": "datum/geometry/src/predicates/evaluation_step.rs",
     "proof::laws::short_escapes_take_precedence": "verification/verus/w21_c14_steps/laws.rs",
     "proof::laws::unlisted_controls_use_hex": "verification/verus/w21_c14_steps/laws.rs",
     "proof::laws::only_matching_roles_are_checked": "verification/verus/w21_c14_steps/laws.rs",
@@ -850,14 +850,14 @@
       "defect": "Accepts extra operands.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/evaluation_step.rs",
+          "file": "datum/geometry/src/predicates/evaluation_step.rs",
           "find": "    actual == expected\n",
           "replace": "    actual >= expected\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/evaluation_step.rs",
+          "file": "datum/geometry/src/predicates/evaluation_step.rs",
           "function": "arity",
           "category": "postcondition not satisfied"
         }
@@ -867,14 +867,14 @@
       "defect": "Requires a ground projection for ordinary distance.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/evaluation_step.rs",
+          "file": "datum/geometry/src/predicates/evaluation_step.rs",
           "find": "    unknown || distance || ground\n",
           "replace": "    unknown || ground\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/evaluation_step.rs",
+          "file": "datum/geometry/src/predicates/evaluation_step.rs",
           "function": "allowed_space",
           "category": "postcondition not satisfied"
         }
@@ -884,14 +884,14 @@
       "defect": "Rejects operands without an embedded geometry space.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/evaluation_step.rs",
+          "file": "datum/geometry/src/predicates/evaluation_step.rs",
           "find": "        None => true,\n",
           "replace": "        None => false,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/evaluation_step.rs",
+          "file": "datum/geometry/src/predicates/evaluation_step.rs",
           "function": "space_matches",
           "category": "postcondition not satisfied"
         }
@@ -901,14 +901,14 @@
       "defect": "Reverses the meaning of reported accuracy.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/evaluation_step.rs",
+          "file": "datum/geometry/src/predicates/evaluation_step.rs",
           "find": "        Subject::Geometry => Some(false),\n        Subject::Position(accurate) => Some(!accurate),\n",
           "replace": "        Subject::Geometry => Some(false),\n        Subject::Position(accurate) => Some(accurate),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/evaluation_step.rs",
+          "file": "datum/geometry/src/predicates/evaluation_step.rs",
           "function": "unknown",
           "category": "postcondition not satisfied"
         }
@@ -918,14 +918,14 @@
       "defect": "Ignores a single missing operand.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/evaluation_step.rs",
+          "file": "datum/geometry/src/predicates/evaluation_step.rs",
           "find": "    left || right\n",
           "replace": "    left && right\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/evaluation_step.rs",
+          "file": "datum/geometry/src/predicates/evaluation_step.rs",
           "function": "missing",
           "category": "postcondition not satisfied"
         }
@@ -935,14 +935,14 @@
       "defect": "Measures against one empty geometry.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/evaluation_step.rs",
+          "file": "datum/geometry/src/predicates/evaluation_step.rs",
           "find": "    !empty_left && !empty_right\n",
           "replace": "    !empty_left || !empty_right\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/evaluation_step.rs",
+          "file": "datum/geometry/src/predicates/evaluation_step.rs",
           "function": "distance_defined",
           "category": "postcondition not satisfied"
         }
@@ -952,14 +952,14 @@
       "defect": "Admits reversed latitudes.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/evaluation_step.rs",
+          "file": "datum/geometry/src/predicates/evaluation_step.rs",
           "find": "        Some(4) => west && east && south && north && ordered,\n",
           "replace": "        Some(4) => west && east && south && north,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/evaluation_step.rs",
+          "file": "datum/geometry/src/predicates/evaluation_step.rs",
           "function": "box_shape",
           "category": "postcondition not satisfied"
         }
@@ -969,14 +969,14 @@
       "defect": "Requires an extra circle field.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/evaluation_step.rs",
+          "file": "datum/geometry/src/predicates/evaluation_step.rs",
           "find": "    matches!(fields, Some(2))\n",
           "replace": "    matches!(fields, Some(3))\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/evaluation_step.rs",
+          "file": "datum/geometry/src/predicates/evaluation_step.rs",
           "function": "circle_shape",
           "category": "postcondition not satisfied"
         }

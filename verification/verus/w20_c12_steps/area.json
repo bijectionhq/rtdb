@@ -4,7 +4,7 @@
     "rust/crates/fold-persisted/src/typed_columns.rs",
     "rust/crates/tx/src/transact/candidate/tally.rs",
     "rust/crates/schema-vocab/src/system_column.rs",
-    "rust/crates/geometry/src/standardize.rs",
+    "datum/geometry/src/standardize.rs",
     "rust/crates/maintenance/src/jobs/renewal.rs"
   ],
   "flags": [
@@ -47,17 +47,17 @@
     "proof::system_column_step::fixed_scalar": "rust/crates/schema-vocab/src/system_column_step.rs",
     "proof::system_column_step::nullable": "rust/crates/schema-vocab/src/system_column_step.rs",
     "proof::system_column_step::with_nullability": "rust/crates/schema-vocab/src/system_column_step.rs",
-    "proof::standardize_step::reverse_line": "rust/crates/geometry/src/standardize_step.rs",
-    "proof::standardize_step::reverse_ring": "rust/crates/geometry/src/standardize_step.rs",
-    "proof::standardize_step::orient": "rust/crates/geometry/src/standardize_step.rs",
-    "proof::standardize_step::log_input": "rust/crates/geometry/src/standardize_step.rs",
-    "proof::standardize_step::scan_factor": "rust/crates/geometry/src/standardize_step.rs",
-    "proof::standardize_step::combine": "rust/crates/geometry/src/standardize_step.rs",
-    "proof::standardize_step::retained_bytes": "rust/crates/geometry/src/standardize_step.rs",
-    "proof::standardize_step::position_bytes": "rust/crates/geometry/src/standardize_step.rs",
-    "proof::standardize_step::component_bytes": "rust/crates/geometry/src/standardize_step.rs",
-    "proof::standardize_step::scan_steps": "rust/crates/geometry/src/standardize_step.rs",
-    "proof::standardize_step::workspace_bytes": "rust/crates/geometry/src/standardize_step.rs",
+    "proof::standardize_step::reverse_line": "datum/geometry/src/standardize_step.rs",
+    "proof::standardize_step::reverse_ring": "datum/geometry/src/standardize_step.rs",
+    "proof::standardize_step::orient": "datum/geometry/src/standardize_step.rs",
+    "proof::standardize_step::log_input": "datum/geometry/src/standardize_step.rs",
+    "proof::standardize_step::scan_factor": "datum/geometry/src/standardize_step.rs",
+    "proof::standardize_step::combine": "datum/geometry/src/standardize_step.rs",
+    "proof::standardize_step::retained_bytes": "datum/geometry/src/standardize_step.rs",
+    "proof::standardize_step::position_bytes": "datum/geometry/src/standardize_step.rs",
+    "proof::standardize_step::component_bytes": "datum/geometry/src/standardize_step.rs",
+    "proof::standardize_step::scan_steps": "datum/geometry/src/standardize_step.rs",
+    "proof::standardize_step::workspace_bytes": "datum/geometry/src/standardize_step.rs",
     "proof::laws::normalization_keeps_component_costs_on_an_empty_shape": "verification/verus/w20_c12_steps/laws.rs",
     "proof::renewal_step::renewal_seconds": "rust/crates/maintenance/src/jobs/renewal_step.rs",
     "proof::renewal_step::retry_seconds": "rust/crates/maintenance/src/jobs/renewal_step.rs",
@@ -508,26 +508,26 @@
     },
     "w20_c12_standardize_scan_steps": {
       "defect": "A scan forgets the traversal step for each component.",
-      "mutate": [{"file": "rust/crates/geometry/src/standardize_step.rs", "find": "combine(slots.saturating_mul(factor), components)", "replace": "slots.saturating_mul(factor)"}],
-      "expect": [{"file": "rust/crates/geometry/src/standardize_step.rs", "function": "scan_steps", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "datum/geometry/src/standardize_step.rs", "find": "combine(slots.saturating_mul(factor), components)", "replace": "slots.saturating_mul(factor)"}],
+      "expect": [{"file": "datum/geometry/src/standardize_step.rs", "function": "scan_steps", "category": "postcondition not satisfied"}]
     },
     "w20_c12_standardize_workspace_bytes": {
       "defect": "Workspace pays for positions twice and omits the retained shape.",
-      "mutate": [{"file": "rust/crates/geometry/src/standardize_step.rs", "find": "combine(retained_bytes(retained), position_bytes(positions))", "replace": "combine(retained_bytes(positions), position_bytes(positions))"}],
-      "expect": [{"file": "rust/crates/geometry/src/standardize_step.rs", "function": "workspace_bytes", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "datum/geometry/src/standardize_step.rs", "find": "combine(retained_bytes(retained), position_bytes(positions))", "replace": "combine(retained_bytes(positions), position_bytes(positions))"}],
+      "expect": [{"file": "datum/geometry/src/standardize_step.rs", "function": "workspace_bytes", "category": "postcondition not satisfied"}]
     },
     "w20_c12_standardize_reverse_line": {
       "defect": "Places the smaller endpoint first.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/standardize_step.rs",
+          "file": "datum/geometry/src/standardize_step.rs",
           "find": "    match order { Some(d) => d < 0, None => false }\n}\n",
           "replace": "    match order { Some(d) => d > 0, None => false }\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/standardize_step.rs",
+          "file": "datum/geometry/src/standardize_step.rs",
           "function": "reverse_line",
           "category": "postcondition not satisfied"
         }
@@ -537,14 +537,14 @@
       "defect": "Reverses rings of the correct orientation.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/standardize_step.rs",
+          "file": "datum/geometry/src/standardize_step.rs",
           "find": "    ccw != (index == 0)\n}\n",
           "replace": "    ccw == (index == 0)\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/standardize_step.rs",
+          "file": "datum/geometry/src/standardize_step.rs",
           "function": "reverse_ring",
           "category": "postcondition not satisfied"
         }
@@ -554,14 +554,14 @@
       "defect": "Changes the interior of a geographic polygon.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/standardize_step.rs",
+          "file": "datum/geometry/src/standardize_step.rs",
           "find": "    planar && positions != 0\n}\n",
           "replace": "    positions != 0\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/standardize_step.rs",
+          "file": "datum/geometry/src/standardize_step.rs",
           "function": "orient",
           "category": "postcondition not satisfied"
         }
@@ -571,14 +571,14 @@
       "defect": "Passes zero to the logarithm.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/standardize_step.rs",
+          "file": "datum/geometry/src/standardize_step.rs",
           "find": "    if slots == 0 { 1 } else { slots }\n}\n",
           "replace": "    slots\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/standardize_step.rs",
+          "file": "datum/geometry/src/standardize_step.rs",
           "function": "log_input",
           "category": "postcondition not satisfied"
         }
@@ -588,14 +588,14 @@
       "defect": "Undercharges a comparison pass.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/standardize_step.rs",
+          "file": "datum/geometry/src/standardize_step.rs",
           "find": "    log + 3\n}\n",
           "replace": "    log + 2\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/standardize_step.rs",
+          "file": "datum/geometry/src/standardize_step.rs",
           "function": "scan_factor",
           "category": "postcondition not satisfied"
         }
@@ -605,14 +605,14 @@
       "defect": "Drops the extra charge on overflow.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/standardize_step.rs",
+          "file": "datum/geometry/src/standardize_step.rs",
           "find": "    if added > usize::MAX - base { usize::MAX } else { base + added }\n}\n",
           "replace": "    if added > usize::MAX - base { base } else { base + added }\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/standardize_step.rs",
+          "file": "datum/geometry/src/standardize_step.rs",
           "function": "combine",
           "category": "postcondition not satisfied"
         }
@@ -622,14 +622,14 @@
       "defect": "Halves the retained charge.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/standardize_step.rs",
+          "file": "datum/geometry/src/standardize_step.rs",
           "find": "    if count > usize::MAX / 8 { usize::MAX } else { count * 8 }\n}\n",
           "replace": "    if count > usize::MAX / 8 { usize::MAX } else { count * 4 }\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/standardize_step.rs",
+          "file": "datum/geometry/src/standardize_step.rs",
           "function": "retained_bytes",
           "category": "postcondition not satisfied"
         }
@@ -639,14 +639,14 @@
       "defect": "Halves the position charge.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/standardize_step.rs",
+          "file": "datum/geometry/src/standardize_step.rs",
           "find": "    if count > usize::MAX / 32 { usize::MAX } else { count * 32 }\n}\n",
           "replace": "    if count > usize::MAX / 32 { usize::MAX } else { count * 16 }\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/standardize_step.rs",
+          "file": "datum/geometry/src/standardize_step.rs",
           "function": "position_bytes",
           "category": "postcondition not satisfied"
         }
@@ -656,14 +656,14 @@
       "defect": "Halves the component charge.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/standardize_step.rs",
+          "file": "datum/geometry/src/standardize_step.rs",
           "find": "    if count > usize::MAX / 256 { usize::MAX } else { count * 256 }\n}\n",
           "replace": "    if count > usize::MAX / 256 { usize::MAX } else { count * 128 }\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/standardize_step.rs",
+          "file": "datum/geometry/src/standardize_step.rs",
           "function": "component_bytes",
           "category": "postcondition not satisfied"
         }

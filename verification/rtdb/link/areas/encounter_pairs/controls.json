@@ -1,49 +1,49 @@
 [
   {
     "name": "no_slot_for_the_first_excess_pair",
-    "file": "rust/crates/geometry/src/encounters/encounter_step.rs",
+    "file": "datum/geometry/src/encounters/encounter_step.rs",
     "find": "if possible <= maximum { possible } else { maximum + 1 }",
     "replace": "if possible <= maximum { possible } else { maximum }",
     "theorem": "link_pair_room_spec"
   },
   {
     "name": "refuse_the_last_paid_pair",
-    "file": "rust/crates/geometry/src/encounters/time_step.rs",
+    "file": "datum/geometry/src/encounters/time_step.rs",
     "find": "selected > maximum",
     "replace": "selected >= maximum",
     "theorem": "link_record_pair_spec"
   },
   {
     "name": "clip_at_the_later_end",
-    "file": "rust/crates/geometry/src/encounters/time_step.rs",
+    "file": "datum/geometry/src/encounters/time_step.rs",
     "find": "if a1 <= b1 { a1 } else { b1 }",
     "replace": "if a1 >= b1 { a1 } else { b1 }",
     "theorem": "link_intersection_spec"
   },
   {
     "name": "interpolate_against_the_remaining_duration",
-    "file": "rust/crates/geometry/src/encounters/time_step.rs",
+    "file": "datum/geometry/src/encounters/time_step.rs",
     "find": "(instant - start, end - start)",
     "replace": "(instant - start, end - instant)",
     "theorem": "link_offsets_spec"
   },
   {
     "name": "shared_endpoint_pruned",
-    "file": "rust/crates/geometry/src/encounters/time_step.rs",
+    "file": "datum/geometry/src/encounters/time_step.rs",
     "find": "a0 <= b1 && b0 <= a1",
     "replace": "a0 < b1 && b0 <= a1",
     "theorem": "link_closed_overlap"
   },
   {
     "name": "seam_hit_repeated",
-    "file": "rust/crates/geometry/src/encounters/time_step.rs",
+    "file": "datum/geometry/src/encounters/time_step.rs",
     "find": "index < other && seen != index && group != other_group",
     "replace": "index < other && seen != other && group != other_group",
     "theorem": "link_fresh_visit"
   },
   {
     "name": "same_group_admitted",
-    "file": "rust/crates/geometry/src/encounters/time_step.rs",
+    "file": "datum/geometry/src/encounters/time_step.rs",
     "find": "index < other && seen != index && group != other_group",
     "replace": "index < other && seen != index",
     "theorem": "link_fresh_visit"

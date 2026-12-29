@@ -1,1 +1,47 @@
-{}
+{
+  "encounter_pairs": {
+    "datum/geometry/src/encounters/encounter_step.rs": {
+      "pair_room_spec": "RTDB.Read.EncounterPairs.reservation"
+    },
+    "datum/geometry/src/encounters/time_step.rs": {
+      "closed_overlap": "RTDB.Read.EncounterPairs.overlap",
+      "intersection_spec": "RTDB.Read.EncounterPairs.commonSpan",
+      "offsets_spec": "RTDB.Read.EncounterPairs.relativeTime",
+      "fresh_visit": "RTDB.Read.EncounterPairs.fresh",
+      "record_pair_spec": "RTDB.Read.EncounterPairs.exceeded"
+    }
+  },
+  "spatial_distance": {
+    "datum/geometry/src/admission_step.rs": {
+      "trajectory_allowance_spec": "RTDB.Query.Binary64.simplificationRequest",
+      "trajectory_endpoints_spec": "RTDB.Query.Binary64.trajectoryEndpoints",
+      "tolerance_rank_spec": "RTDB.Query.Binary64.toleranceRank"
+    },
+    "datum/geometry/src/encounters/encounter_step.rs": {
+      "admits_radius_spec": "RTDB.Query.Binary64.encounterRadius",
+      "admits_metric_spec": "RTDB.Query.Binary64.fixedLatitudeMetric"
+    },
+    "datum/geometry/src/encounters/geodesic_step.rs": {
+      "stands_on_pole_spec": "RTDB.Query.Binary64.commonPole",
+      "contact_band_spec": "RTDB.Query.Binary64.contactBand"
+    },
+    "datum/geometry/src/measurement_step.rs": {
+      "canonical_finite_spec": "RTDB.Query.Binary64.canonicalFinite"
+    },
+    "datum/geometry/src/predicates/predicates_step.rs": {
+      "valid_measure_spec": "RTDB.Query.Binary64.finiteNonnegative"
+    },
+    "datum/geometry/src/space/space_step.rs": {
+      "is_positive_spec": "RTDB.Query.Binary64.finitePositive"
+    },
+    "datum/geometry/src/trajectory/simplify_step.rs": {
+      "splittable": "RTDB.Query.Binary64.hasCandidate",
+      "interior": "RTDB.Query.Binary64.candidateCount",
+      "original": "RTDB.Query.Binary64.sourceIndex"
+    },
+    "datum/geometry/src/utm/utm_step.rs": {
+      "is_north_spec": "RTDB.Query.Binary64.strictlyPositive",
+      "is_pole_spec": "RTDB.Query.Binary64.numericZero"
+    }
+  }
+}

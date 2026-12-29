@@ -13,7 +13,7 @@
     },
     {
       "paths": [
-        "rust/crates/geometry/src/operations.rs"
+        "datum/geometry/src/operations.rs"
       ],
       "forbid": {
         "a geometry operation without parameters drops the ones that it is given": "(?<!bare_variant::alone\"\\)\\])\\n    [A-Z]\\w+ => \\(\""

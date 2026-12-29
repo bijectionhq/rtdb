@@ -6,8 +6,8 @@
     "rust/crates/frame-evidence/src/frame_header.rs",
     "rust/crates/query/src/bound/ledger.rs",
     "rust/crates/bounds/src/bound/ledger.rs",
-    "rust/crates/geometry/src/encounters.rs",
-    "rust/crates/geometry/src/encounters/geodesic.rs"
+    "datum/geometry/src/encounters.rs",
+    "datum/geometry/src/encounters/geodesic.rs"
   ],
   "flags": [
     "--edition",
@@ -33,28 +33,28 @@
     "proof::ledger_step::is_missing": "rust/crates/bounds/src/bound/ledger_step.rs",
     "proof::ledger_step::column_bytes": "rust/crates/bounds/src/bound/ledger_step.rs",
     "proof::ledger_step::lists_next": "rust/crates/bounds/src/bound/ledger_step.rs",
-    "proof::geodesic_step::compare_neighbour": "rust/crates/geometry/src/encounters/geodesic_step.rs",
-    "proof::geodesic_step::inside_cut": "rust/crates/geometry/src/encounters/geodesic_step.rs",
-    "proof::geodesic_step::closest_cut": "rust/crates/geometry/src/encounters/geodesic_step.rs",
-    "proof::float::one_is_at_most": "rust/crates/geometry/src/float.rs",
-    "proof::float::at_most": "rust/crates/geometry/src/float.rs",
-    "proof::float::is_number": "rust/crates/geometry/src/float.rs",
-    "proof::float::is_above": "rust/crates/geometry/src/float.rs",
-    "proof::float::greatest": "rust/crates/geometry/src/float.rs",
-    "proof::geodesic_step::stands_on_pole": "rust/crates/geometry/src/encounters/geodesic_step.rs",
-    "proof::geodesic_step::contact_band": "rust/crates/geometry/src/encounters/geodesic_step.rs",
-    "proof::geodesic_step::evaluation_steps": "rust/crates/geometry/src/encounters/geodesic_step.rs",
-    "proof::geodesic_step::split_depth": "rust/crates/geometry/src/encounters/geodesic_step.rs",
-    "proof::geodesic_step::keeps_cut": "rust/crates/geometry/src/encounters/geodesic_step.rs",
-    "proof::geodesic_step::is_tangent": "rust/crates/geometry/src/encounters/geodesic_step.rs",
-    "proof::geodesic_step::is_bounded": "rust/crates/geometry/src/encounters/geodesic_step.rs",
-    "proof::geodesic_step::is_lone_contact": "rust/crates/geometry/src/encounters/geodesic_step.rs",
-    "proof::geodesic_step::crossing": "rust/crates/geometry/src/encounters/geodesic_step.rs",
-    "proof::geodesic_step::is_above_middle": "rust/crates/geometry/src/encounters/geodesic_step.rs",
-    "proof::geodesic_step::sort_steps": "rust/crates/geometry/src/encounters/geodesic_step.rs",
-    "proof::pieces::append": "rust/crates/geometry/src/encounters/pieces.rs",
-    "proof::pieces::instant": "rust/crates/geometry/src/encounters/pieces.rs",
-    "proof::pieces::throughout": "rust/crates/geometry/src/encounters/pieces.rs",
+    "proof::geodesic_step::compare_neighbour": "datum/geometry/src/encounters/geodesic_step.rs",
+    "proof::geodesic_step::inside_cut": "datum/geometry/src/encounters/geodesic_step.rs",
+    "proof::geodesic_step::closest_cut": "datum/geometry/src/encounters/geodesic_step.rs",
+    "proof::float::one_is_at_most": "datum/geometry/src/float.rs",
+    "proof::float::at_most": "datum/geometry/src/float.rs",
+    "proof::float::is_number": "datum/geometry/src/float.rs",
+    "proof::float::is_above": "datum/geometry/src/float.rs",
+    "proof::float::greatest": "datum/geometry/src/float.rs",
+    "proof::geodesic_step::stands_on_pole": "datum/geometry/src/encounters/geodesic_step.rs",
+    "proof::geodesic_step::contact_band": "datum/geometry/src/encounters/geodesic_step.rs",
+    "proof::geodesic_step::evaluation_steps": "datum/geometry/src/encounters/geodesic_step.rs",
+    "proof::geodesic_step::split_depth": "datum/geometry/src/encounters/geodesic_step.rs",
+    "proof::geodesic_step::keeps_cut": "datum/geometry/src/encounters/geodesic_step.rs",
+    "proof::geodesic_step::is_tangent": "datum/geometry/src/encounters/geodesic_step.rs",
+    "proof::geodesic_step::is_bounded": "datum/geometry/src/encounters/geodesic_step.rs",
+    "proof::geodesic_step::is_lone_contact": "datum/geometry/src/encounters/geodesic_step.rs",
+    "proof::geodesic_step::crossing": "datum/geometry/src/encounters/geodesic_step.rs",
+    "proof::geodesic_step::is_above_middle": "datum/geometry/src/encounters/geodesic_step.rs",
+    "proof::geodesic_step::sort_steps": "datum/geometry/src/encounters/geodesic_step.rs",
+    "proof::pieces::append": "datum/geometry/src/encounters/pieces.rs",
+    "proof::pieces::instant": "datum/geometry/src/encounters/pieces.rs",
+    "proof::pieces::throughout": "datum/geometry/src/encounters/pieces.rs",
     "proof::laws::touching_preserves_the_first_minimum": "verification/verus/w22_c08_steps/laws.rs",
     "proof::laws::a_kept_count_goes_to_one_place": "verification/verus/w22_c08_steps/laws.rs",
     "proof::laws::a_forgetful_meter_starts_again": "verification/verus/w22_c08_steps/laws.rs",
@@ -72,23 +72,23 @@
   "controls": {
     "reverse_endpoint_order": {
       "defect": "Reverse the comparison that decides whether encounter pieces overlap.",
-      "mutate": [{"file": "rust/crates/geometry/src/float.rs", "find": "    x <= y\n", "replace": "    y <= x\n"}],
-      "expect": [{"file": "rust/crates/geometry/src/float.rs", "function": "at_most", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "datum/geometry/src/float.rs", "find": "    x <= y\n", "replace": "    y <= x\n"}],
+      "expect": [{"file": "datum/geometry/src/float.rs", "function": "at_most", "category": "postcondition not satisfied"}]
     },
     "negative_endpoint_is_not_a_number": {
       "defect": "Mistake a negative coordinate for an unordered value.",
-      "mutate": [{"file": "rust/crates/geometry/src/float.rs", "find": "at_most(x, x)", "replace": "at_most(0.0, x)"}],
-      "expect": [{"file": "rust/crates/geometry/src/float.rs", "function": "is_number", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "datum/geometry/src/float.rs", "find": "at_most(x, x)", "replace": "at_most(0.0, x)"}],
+      "expect": [{"file": "datum/geometry/src/float.rs", "function": "is_number", "category": "postcondition not satisfied"}]
     },
     "equal_distance_is_above": {
       "defect": "Treat a tie as a strict improvement and replace the first closest point.",
-      "mutate": [{"file": "rust/crates/geometry/src/float.rs", "find": "at_most(y, x) && !at_most(x, y)", "replace": "at_most(y, x)"}],
-      "expect": [{"file": "rust/crates/geometry/src/float.rs", "function": "is_above", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "datum/geometry/src/float.rs", "find": "at_most(y, x) && !at_most(x, y)", "replace": "at_most(y, x)"}],
+      "expect": [{"file": "datum/geometry/src/float.rs", "function": "is_above", "category": "postcondition not satisfied"}]
     },
     "join_chooses_earlier_end": {
       "defect": "Shorten a joined encounter by reversing the endpoint comparison.",
-      "mutate": [{"file": "rust/crates/geometry/src/float.rs", "find": "at_most(y, x) || !is_number(y)", "replace": "at_most(x, y) || !is_number(y)"}],
-      "expect": [{"file": "rust/crates/geometry/src/float.rs", "function": "greatest", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "datum/geometry/src/float.rs", "find": "at_most(y, x) || !is_number(y)", "replace": "at_most(x, y) || !is_number(y)"}],
+      "expect": [{"file": "datum/geometry/src/float.rs", "function": "greatest", "category": "postcondition not satisfied"}]
     },
     "discard_skipped_count": {
       "defect": "Clear a kept count even on a step that did not publish it.",
@@ -149,14 +149,14 @@
       "defect": "A lone contact lasts until the end of the motion.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/encounters/pieces.rs",
+          "file": "datum/geometry/src/encounters/pieces.rs",
           "find": "from: at, to: at, closest: at",
           "replace": "from: at, to: 1.0, closest: at"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/encounters/pieces.rs",
+          "file": "datum/geometry/src/encounters/pieces.rs",
           "function": "instant",
           "category": "postcondition not satisfied"
         }
@@ -166,14 +166,14 @@
       "defect": "The last instant wins when the separation stays constant.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/encounters/pieces.rs",
+          "file": "datum/geometry/src/encounters/pieces.rs",
           "find": "to: 1.0, closest: 0.0",
           "replace": "to: 1.0, closest: 1.0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/encounters/pieces.rs",
+          "file": "datum/geometry/src/encounters/pieces.rs",
           "function": "throughout",
           "category": "postcondition not satisfied"
         }
@@ -183,14 +183,14 @@
       "defect": "Equal endpoints force two encounters.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/encounters/pieces.rs",
+          "file": "datum/geometry/src/encounters/pieces.rs",
           "find": "!at_most(piece.from, previous.to)",
           "replace": "!is_above(previous.to, piece.from)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/encounters/pieces.rs",
+          "file": "datum/geometry/src/encounters/pieces.rs",
           "function": "append",
           "category": "postcondition not satisfied"
         }
@@ -200,14 +200,14 @@
       "defect": "A new shorter distance keeps the old minimum's timestamp.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/encounters/pieces.rs",
+          "file": "datum/geometry/src/encounters/pieces.rs",
           "find": "        (piece.closest, piece.distance_m)\n    } else",
           "replace": "        (previous.closest, piece.distance_m)\n    } else"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/encounters/pieces.rs",
+          "file": "datum/geometry/src/encounters/pieces.rs",
           "function": "append",
           "category": "postcondition not satisfied"
         }
@@ -489,14 +489,14 @@
       "defect": "A neighbouring cut exactly on the radius counts as outside.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_step.rs",
           "find": "is_above(beside, radius)",
           "replace": "at_most(radius, beside)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_step.rs",
           "function": "compare_neighbour",
           "category": "postcondition not satisfied"
         }
@@ -506,14 +506,14 @@
       "defect": "An exact tangency is also reported as an inside endpoint.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_step.rs",
           "find": "!touches && at_most(measured, radius)",
           "replace": "at_most(measured, radius)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_step.rs",
           "function": "inside_cut",
           "category": "postcondition not satisfied"
         }
@@ -523,14 +523,14 @@
       "defect": "The later cut wins when the earlier one is nearer.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_step.rs",
           "find": "if at_most(first, second) { from } else { to }",
           "replace": "if at_most(first, second) { to } else { from }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_step.rs",
           "function": "closest_cut",
           "category": "postcondition not satisfied"
         }
@@ -574,14 +574,14 @@
       "defect": "The last fix may leave the pole while the whole encounter is still reported there.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_step.rs",
           "find": "b == a && c == a && d == a",
           "replace": "b == a && c == a"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_step.rs",
           "function": "stands_on_pole",
           "category": "postcondition not satisfied"
         }
@@ -591,14 +591,14 @@
       "defect": "An exact precision gap misses the contact.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_step.rs",
           "find": "magnitude <= precision",
           "replace": "magnitude < precision"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_step.rs",
           "function": "contact_band",
           "category": "postcondition not satisfied"
         }
@@ -608,14 +608,14 @@
       "defect": "Takes any shared latitude for a pole.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_step.rs",
           "find": "    polar && one_latitude\n",
           "replace": "    one_latitude\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_step.rs",
           "function": "stands_on_pole",
           "category": "postcondition not satisfied"
         }
@@ -625,14 +625,14 @@
       "defect": "Charges nothing for the evaluation itself.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_step.rs",
           "find": "{ 1 + waves * 4 } else",
           "replace": "{ waves * 4 } else"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_step.rs",
           "function": "evaluation_steps",
           "category": "postcondition not satisfied"
         }
@@ -642,14 +642,14 @@
       "defect": "Halves an interval that is as short as it gets.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_step.rs",
           "find": "    if depth >= limit || exhausted { None }",
           "replace": "    if depth >= limit { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_step.rs",
           "function": "split_depth",
           "category": "postcondition not satisfied"
         }
@@ -659,14 +659,14 @@
       "defect": "Repeats the end of the paths as a cut.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_step.rs",
           "find": "    !(by_start && start_on_radius || by_end && end_on_radius)\n",
           "replace": "    !(by_start && start_on_radius)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_step.rs",
           "function": "keeps_cut",
           "category": "postcondition not satisfied"
         }
@@ -676,14 +676,14 @@
       "defect": "Takes a cut with an inner neighbour for a tangent one.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_step.rs",
           "find": "            near && level_before && out_before && level_after && out_after,\n",
           "replace": "            near && level_before && out_before && level_after,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_step.rs",
           "function": "is_tangent",
           "category": "postcondition not satisfied"
         }
@@ -693,14 +693,14 @@
       "defect": "Leaves the ends of the paths unbounded.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_step.rs",
           "find": "        Some((level, outside)) => level && outside,\n        None => true,\n",
           "replace": "        Some((level, outside)) => level && outside,\n        None => false,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_step.rs",
           "function": "is_bounded",
           "category": "postcondition not satisfied"
         }
@@ -710,14 +710,14 @@
       "defect": "Forgets the side after the cut.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_step.rs",
           "find": "    touches || just_outside && is_bounded(before) && is_bounded(after)\n",
           "replace": "    touches || just_outside && is_bounded(before)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_step.rs",
           "function": "is_lone_contact",
           "category": "postcondition not satisfied"
         }
@@ -727,14 +727,14 @@
       "defect": "Takes the way out of the radius for the way in.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_step.rs",
           "find": "{ Crossing::AtStart } else { Crossing::Leaves }",
           "replace": "{ Crossing::AtStart } else { Crossing::Enters }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_step.rs",
           "function": "crossing",
           "category": "postcondition not satisfied"
         }
@@ -744,14 +744,14 @@
       "defect": "Searches the wrong half.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_step.rs",
           "find": "    if starts_inside { middle_inside } else { !middle_inside }\n",
           "replace": "    if starts_inside { !middle_inside } else { middle_inside }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_step.rs",
           "function": "is_above_middle",
           "category": "postcondition not satisfied"
         }
@@ -761,14 +761,14 @@
       "defect": "Charges one merge alone.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_step.rs",
           "find": "    pieces.saturating_mul(levels)\n",
           "replace": "    pieces\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_step.rs",
           "function": "sort_steps",
           "category": "postcondition not satisfied"
         }

@@ -7,7 +7,9 @@ Reserved system columns are refused in both roles.
 
 ## Scope and invariants
 
-`rtdb-geometry` owns the pure geometry kernel, coordinate spaces, tagged-WKB codec (tag 0 geometry, tag 1 observed point, tag 2 observed point with accuracy in metres), exact and prepared predicates, WGS84 measures, and bounded spatial covering keys.
+Datum’s `bijection-geometry` owns the geometry kernel, coordinate spaces, exact and prepared predicates, WGS84 measures and bounded spatial covering keys.
+`rtdb-geometry` translates its failures into RTDB anomalies and preserves refusals from RTDB’s reference accounting.
+Datum reads the tagged WKB written by `rtdb-storage-encoding` (tag 0 geometry, tag 1 observed point, tag 2 observed point with accuracy in metres).
 The same kernel owns the spatial operation grammar, typed operand evaluation, raster declarations and the portable JSON bindings.
 Native value and WKB inputs share admission through borrowed views.
 Cube-face cell covers supply both index keys and geometry generator covers.
@@ -96,7 +98,7 @@ A point geometry posts as a point and an empty geometry posts nothing.
 Any other shape posts one entry per cell of `shape_cover`, the bounded cover of the cells meeting it (at most 32), keyed by the cell's first leaf; every payload carries the shape mark and the whole cover (`Posted::Shape`).
 A cover past the work bound posts the six faces.
 Update, delete and erase need nothing more: the projection derives every posting from the version, and the signed section retracts all of them with it.
-`rtdb-geometry` decides both the cover and the exact predicate, so a typed read and a SQL `spatial_match` give one answer for one region.
+`bijection-geometry` decides both the cover and the exact predicate, so a typed read and a SQL `spatial_match` give one answer for one region.
 
 | Area | Holds | Hit score | Order |
 | --- | --- | --- | --- |

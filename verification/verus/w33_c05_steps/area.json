@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/domain/src/lapse.rs",
     "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs",
-    "rust/crates/geometry/src/predicates/box_relation.rs",
+    "datum/geometry/src/predicates/box_relation.rs",
     "rust/crates/tx/src/transact/adapter_resolve/witness.rs"
   ],
   "flags": [
@@ -18,10 +18,10 @@
     "proof::adapter_changes_w33_step::reads_erased_row": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs",
     "proof::adapter_changes_w33_step::reached": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs",
     "proof::adapter_changes_w33_step::passes_owner": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs",
-    "proof::box_relation_w33_step::edge_route_step": "rust/crates/geometry/src/predicates/box_relation_w33_step.rs",
-    "proof::box_relation_w33_step::boxes_meet": "rust/crates/geometry/src/predicates/box_relation_w33_step.rs",
-    "proof::box_relation_w33_step::covered_by_latitude": "rust/crates/geometry/src/predicates/box_relation_w33_step.rs",
-    "proof::box_relation_w33_step::part_holds": "rust/crates/geometry/src/predicates/box_relation_w33_step.rs",
+    "proof::box_relation_w33_step::edge_route_step": "datum/geometry/src/predicates/box_relation_w33_step.rs",
+    "proof::box_relation_w33_step::boxes_meet": "datum/geometry/src/predicates/box_relation_w33_step.rs",
+    "proof::box_relation_w33_step::covered_by_latitude": "datum/geometry/src/predicates/box_relation_w33_step.rs",
+    "proof::box_relation_w33_step::part_holds": "datum/geometry/src/predicates/box_relation_w33_step.rs",
     "proof::witness_w33_step::before_expiry": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w33_step.rs",
     "proof::witness_w33_step::redefined": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w33_step.rs",
     "proof::witness_w33_step::changed_at": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w33_step.rs",
@@ -37,14 +37,14 @@
       "defect": "Treat a near half turn as passing through the pole despite nonzero exact orientation.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_relation_w33_step.rs",
+          "file": "datum/geometry/src/predicates/box_relation_w33_step.rs",
           "find": "if opposite && sign == 0 { return EdgeRoute::Pole; }",
           "replace": "if opposite { return EdgeRoute::Pole; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_relation_w33_step.rs",
+          "file": "datum/geometry/src/predicates/box_relation_w33_step.rs",
           "function": "edge_route_step",
           "category": "postcondition not satisfied"
         }
@@ -54,14 +54,14 @@
       "defect": "Treat a seam crossing as a short meridian reversal.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_relation_w33_step.rs",
+          "file": "datum/geometry/src/predicates/box_relation_w33_step.rs",
           "find": "(!ordered && !opposite && short)",
           "replace": "(!ordered && !opposite)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_relation_w33_step.rs",
+          "file": "datum/geometry/src/predicates/box_relation_w33_step.rs",
           "function": "edge_route_step",
           "category": "postcondition not satisfied"
         }
@@ -173,14 +173,14 @@
       "defect": "Two boxes at different latitudes meet.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_relation_w33_step.rs",
+          "file": "datum/geometry/src/predicates/box_relation_w33_step.rs",
           "find": "band && (pole || holds || held)",
           "replace": "band || pole || holds || held"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_relation_w33_step.rs",
+          "file": "datum/geometry/src/predicates/box_relation_w33_step.rs",
           "function": "boxes_meet",
           "category": "postcondition not satisfied"
         }
@@ -190,14 +190,14 @@
       "defect": "A box past the latitudes of another one is covered where it is a pole.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_relation_w33_step.rs",
+          "file": "datum/geometry/src/predicates/box_relation_w33_step.rs",
           "find": "    if passes {\n        Some(false)\n    } else if pole {\n        Some(true)",
           "replace": "    if pole {\n        Some(true)\n    } else if passes {\n        Some(false)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_relation_w33_step.rs",
+          "file": "datum/geometry/src/predicates/box_relation_w33_step.rs",
           "function": "covered_by_latitude",
           "category": "postcondition not satisfied"
         }
@@ -207,14 +207,14 @@
       "defect": "The antimeridian is held only under the name that the span has.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_relation_w33_step.rs",
+          "file": "datum/geometry/src/predicates/box_relation_w33_step.rs",
           "find": "if antimeridian { ends_there } else { spans }",
           "replace": "if antimeridian { spans } else { spans }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_relation_w33_step.rs",
+          "file": "datum/geometry/src/predicates/box_relation_w33_step.rs",
           "function": "part_holds",
           "category": "postcondition not satisfied"
         }

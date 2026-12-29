@@ -6,7 +6,7 @@ mod peer_protocol_step;
 mod spatial_geometry_step;
 #[path = "../../../rust/crates/telemetry/src/metrics/accept_step.rs"]
 mod accept_step;
-#[path = "../../../rust/crates/geometry/src/centroid_step.rs"]
+#[path = "../../../datum/geometry/src/centroid_step.rs"]
 mod centroid_step;
 
 mod laws;

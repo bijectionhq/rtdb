@@ -198,13 +198,13 @@ def marks(source: mutants.Source) -> list[Gap]:
     return found
 
 
-def gaps(root: Path, crate: str, library: str, entry: dict) -> list[Gap]:
+def gaps(root: Path, crate: str, library: str, entry: dict, *, area_root: Path | None = None) -> list[Gap]:
     """Every line that the crate's files with contracts lack."""
     whole = Crate(root, crate, library, entry)
     skipped, required = set(entry.get("areas_only", ())), entry.get("required", {})
     found, names = [], {}
     asked: dict[str, set[tuple[str, str]]] = {}
-    for area in sorted(root.glob("verification/verus/*/area.json")):
+    for area in sorted((area_root or root).glob("verification/verus/*/area.json")):
         for function, file in json.loads(area.read_text()).get("required_functions", {}).items():
             parts = function.split("::")
             if parts[0] in ("alloc", "core", "std"):

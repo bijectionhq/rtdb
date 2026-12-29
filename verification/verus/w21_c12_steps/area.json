@@ -6,7 +6,7 @@
     "rust/crates/keys/src/keyrings/keyring/format.rs",
     "rust/crates/tx/src/transact/adapter_resolve/erasure.rs",
     "rust/crates/cell/src/lifecycle/acts/restoration.rs",
-    "rust/crates/geometry/src/union.rs"
+    "datum/geometry/src/union.rs"
   ],
   "flags": [
     "--edition",
@@ -69,16 +69,16 @@
     "proof::erasure_step::above_erase": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
     "proof::erasure_step::carries_units": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
     "proof::restoration_step::refusal_recorded": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
-    "proof::union_step::leaf_fits": "rust/crates/geometry/src/union_step.rs",
-    "proof::contributions::components_fit": "rust/crates/geometry/src/union/contributions.rs",
-    "proof::contributions::Contributions::one": "rust/crates/geometry/src/union/contributions.rs",
-    "proof::contributions::Contributions::combined": "rust/crates/geometry/src/union/contributions.rs",
-    "proof::contributions::Contributions::retracted": "rust/crates/geometry/src/union/contributions.rs",
-    "proof::union_step::apply_count": "rust/crates/geometry/src/union_step.rs",
-    "proof::union_step::retained_charge": "rust/crates/geometry/src/union_step.rs",
-    "proof::union_step::search_size": "rust/crates/geometry/src/union_step.rs",
-    "proof::union_step::search_levels": "rust/crates/geometry/src/union_step.rs",
-    "proof::union_step::needs_heights": "rust/crates/geometry/src/union_step.rs",
+    "proof::union_step::leaf_fits": "datum/geometry/src/union_step.rs",
+    "proof::contributions::components_fit": "datum/geometry/src/union/contributions.rs",
+    "proof::contributions::Contributions::one": "datum/geometry/src/union/contributions.rs",
+    "proof::contributions::Contributions::combined": "datum/geometry/src/union/contributions.rs",
+    "proof::contributions::Contributions::retracted": "datum/geometry/src/union/contributions.rs",
+    "proof::union_step::apply_count": "datum/geometry/src/union_step.rs",
+    "proof::union_step::retained_charge": "datum/geometry/src/union_step.rs",
+    "proof::union_step::search_size": "datum/geometry/src/union_step.rs",
+    "proof::union_step::search_levels": "datum/geometry/src/union_step.rs",
+    "proof::union_step::needs_heights": "datum/geometry/src/union_step.rs",
     "proof::laws::worker_preserves_null_and_zero": "verification/verus/w21_c12_steps/laws.rs",
     "proof::laws::worker_order_is_arrival_order": "verification/verus/w21_c12_steps/laws.rs",
     "proof::laws::adjacent_buckets_do_not_share_a_cut": "verification/verus/w21_c12_steps/laws.rs",
@@ -302,33 +302,33 @@
     },
     "w21_c12_leaf_fits": {
       "defect": "Forgets to reserve a component for the new leaf.",
-      "mutate": [{"file": "rust/crates/geometry/src/union_step.rs", "find": "components_fit(retained, 1, limit)", "replace": "components_fit(retained, 0, limit)"}],
-      "expect": [{"file": "rust/crates/geometry/src/union_step.rs", "function": "leaf_fits", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "datum/geometry/src/union_step.rs", "find": "components_fit(retained, 1, limit)", "replace": "components_fit(retained, 0, limit)"}],
+      "expect": [{"file": "datum/geometry/src/union_step.rs", "function": "leaf_fits", "category": "postcondition not satisfied"}]
     },
     "w21_c12_apply_count": {
       "defect": "Drops a previously absent leaf from a union merge.",
-      "mutate": [{"file": "rust/crates/geometry/src/union_step.rs", "find": "None => Some(added),", "replace": "None => None,"}],
-      "expect": [{"file": "rust/crates/geometry/src/union_step.rs", "function": "apply_count", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "datum/geometry/src/union_step.rs", "find": "None => Some(added),", "replace": "None => None,"}],
+      "expect": [{"file": "datum/geometry/src/union_step.rs", "function": "apply_count", "category": "postcondition not satisfied"}]
     },
     "w21_c12_retained_charge": {
       "defect": "Loses the retained entry overhead.",
-      "mutate": [{"file": "rust/crates/geometry/src/union_step.rs", "find": "key.saturating_add(value).saturating_add(96)", "replace": "key.saturating_add(value)"}],
-      "expect": [{"file": "rust/crates/geometry/src/union_step.rs", "function": "retained_charge", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "datum/geometry/src/union_step.rs", "find": "key.saturating_add(value).saturating_add(96)", "replace": "key.saturating_add(value)"}],
+      "expect": [{"file": "datum/geometry/src/union_step.rs", "function": "retained_charge", "category": "postcondition not satisfied"}]
     },
     "w21_c12_search_size": {
       "defect": "Passes zero into the search logarithm.",
-      "mutate": [{"file": "rust/crates/geometry/src/union_step.rs", "find": "if leaves == 0 { 1 } else { leaves }", "replace": "leaves"}],
-      "expect": [{"file": "rust/crates/geometry/src/union_step.rs", "function": "search_size", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "datum/geometry/src/union_step.rs", "find": "if leaves == 0 { 1 } else { leaves }", "replace": "leaves"}],
+      "expect": [{"file": "datum/geometry/src/union_step.rs", "function": "search_size", "category": "postcondition not satisfied"}]
     },
     "w21_c12_search_levels": {
       "defect": "Omits a search endpoint from the charge.",
-      "mutate": [{"file": "rust/crates/geometry/src/union_step.rs", "find": "bytes.saturating_mul(log.saturating_add(2))", "replace": "bytes.saturating_mul(log.saturating_add(1))"}],
-      "expect": [{"file": "rust/crates/geometry/src/union_step.rs", "function": "search_levels", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "datum/geometry/src/union_step.rs", "find": "bytes.saturating_mul(log.saturating_add(2))", "replace": "bytes.saturating_mul(log.saturating_add(1))"}],
+      "expect": [{"file": "datum/geometry/src/union_step.rs", "function": "search_levels", "category": "postcondition not satisfied"}]
     },
     "w21_c12_needs_heights": {
       "defect": "Supplies heights for a flat collection only.",
-      "mutate": [{"file": "rust/crates/geometry/src/union_step.rs", "find": "if ground { None } else { Some(Vec::new()) }", "replace": "if !ground { None } else { Some(Vec::new()) }"}],
-      "expect": [{"file": "rust/crates/geometry/src/union_step.rs", "function": "needs_heights", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "datum/geometry/src/union_step.rs", "find": "if ground { None } else { Some(Vec::new()) }", "replace": "if !ground { None } else { Some(Vec::new()) }"}],
+      "expect": [{"file": "datum/geometry/src/union_step.rs", "function": "needs_heights", "category": "postcondition not satisfied"}]
     },
     "capture_forgets_the_birth_realm": {
       "defect": "Exports a restricted birth from another Cell.",

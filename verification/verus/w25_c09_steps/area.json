@@ -3,8 +3,8 @@
   "caller_sources": [
     "rust/crates/clock/src/certificate.rs",
     "rust/crates/cell/src/peer/served_claims.rs",
-    "rust/crates/geometry/src/predicates/evaluation.rs",
-    "rust/crates/geometry/src/predicates/operation.rs",
+    "datum/geometry/src/predicates/evaluation.rs",
+    "datum/geometry/src/predicates/operation.rs",
     "rust/crates/domain/src/cell.rs",
     "rust/crates/catalog/src/derived/entity_history.rs"
   ],
@@ -33,14 +33,14 @@
     "proof::served_claims_step::forgets": "rust/crates/cell/src/peer/served_claims_step.rs",
     "proof::served_claims_step::gives_up": "rust/crates/cell/src/peer/served_claims_step.rs",
     "proof::served_claims_step::text": "rust/crates/cell/src/peer/served_claims_step.rs",
-    "proof::operation_step::SpatialOperation::arity": "rust/crates/geometry/src/predicates/operation_step.rs",
-    "proof::operation_step::SpatialOperation::result": "rust/crates/geometry/src/predicates/operation_step.rs",
-    "proof::operation_step::SpatialOperation::reads_metric": "rust/crates/geometry/src/predicates/operation_step.rs",
-    "proof::operation_step::SpatialOperation::preparation": "rust/crates/geometry/src/predicates/operation_step.rs",
-    "proof::operation_step::described": "rust/crates/geometry/src/predicates/operation_step.rs",
-    "proof::operation_step::SpatialOperation::has_converse": "rust/crates/geometry/src/predicates/operation_step.rs",
-    "proof::operation_step::SpatialOperation::converse": "rust/crates/geometry/src/predicates/operation_step.rs",
-    "proof::operation_step::SpatialOperation::transposed": "rust/crates/geometry/src/predicates/operation_step.rs",
+    "proof::operation_step::SpatialOperation::arity": "datum/geometry/src/predicates/operation_step.rs",
+    "proof::operation_step::SpatialOperation::result": "datum/geometry/src/predicates/operation_step.rs",
+    "proof::operation_step::SpatialOperation::reads_metric": "datum/geometry/src/predicates/operation_step.rs",
+    "proof::operation_step::SpatialOperation::preparation": "datum/geometry/src/predicates/operation_step.rs",
+    "proof::operation_step::described": "datum/geometry/src/predicates/operation_step.rs",
+    "proof::operation_step::SpatialOperation::has_converse": "datum/geometry/src/predicates/operation_step.rs",
+    "proof::operation_step::SpatialOperation::converse": "datum/geometry/src/predicates/operation_step.rs",
+    "proof::operation_step::SpatialOperation::transposed": "datum/geometry/src/predicates/operation_step.rs",
     "proof::cell_step::at_place": "rust/crates/domain/src/cell_step.rs",
     "proof::cell_step::cell_of": "rust/crates/domain/src/cell_step.rs",
     "proof::entity_history_step::format_generation": "rust/crates/catalog/src/derived/entity_history_step.rs",
@@ -256,14 +256,14 @@
       "defect": "Asks an unknown test for two operands.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/operation_step.rs",
+          "file": "datum/geometry/src/predicates/operation_step.rs",
           "find": "            Self::IsUnknown => 1,\n",
           "replace": "            Self::IsUnknown => 2,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/operation_step.rs",
+          "file": "datum/geometry/src/predicates/operation_step.rs",
           "function": "arity",
           "category": "postcondition not satisfied"
         }
@@ -273,14 +273,14 @@
       "defect": "Reads a classification as a truth value.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/operation_step.rs",
+          "file": "datum/geometry/src/predicates/operation_step.rs",
           "find": "            Self::Classify => SpatialResultKind::Classification,\n",
           "replace": "            Self::Classify => SpatialResultKind::Boolean,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/operation_step.rs",
+          "file": "datum/geometry/src/predicates/operation_step.rs",
           "function": "result",
           "category": "postcondition not satisfied"
         }
@@ -290,14 +290,14 @@
       "defect": "Prepares topology for a distance.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/operation_step.rs",
+          "file": "datum/geometry/src/predicates/operation_step.rs",
           "find": "Self::Distance | Self::CenterDistance | Self::IsUnknown => true,",
           "replace": "Self::Distance | Self::CenterDistance | Self::IsUnknown => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/operation_step.rs",
+          "file": "datum/geometry/src/predicates/operation_step.rs",
           "function": "reads_metric",
           "category": "postcondition not satisfied"
         }
@@ -307,14 +307,14 @@
       "defect": "A topological predicate receives only the metric edges.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/operation_step.rs",
+          "file": "datum/geometry/src/predicates/operation_step.rs",
           "find": "if self.reads_metric() { Preparation::Metric } else { Preparation::Topology }",
           "replace": "if self.reads_metric() { Preparation::Topology } else { Preparation::Metric }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/operation_step.rs",
+          "file": "datum/geometry/src/predicates/operation_step.rs",
           "function": "preparation",
           "category": "postcondition not satisfied"
         }
@@ -324,14 +324,14 @@
       "defect": "The published grammar advertises the unary unknown test as binary.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/operation_step.rs",
+          "file": "datum/geometry/src/predicates/operation_step.rs",
           "find": "arity: id.arity(), result: id.result()",
           "replace": "arity: 2, result: id.result()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/operation_step.rs",
+          "file": "datum/geometry/src/predicates/operation_step.rs",
           "function": "described",
           "category": "postcondition not satisfied"
         }
@@ -341,14 +341,14 @@
       "defect": "Exchanges the operands of a classification.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/operation_step.rs",
+          "file": "datum/geometry/src/predicates/operation_step.rs",
           "find": "            Self::Classify | Self::IsUnknown => false,\n",
           "replace": "            Self::Classify | Self::IsUnknown => true,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/operation_step.rs",
+          "file": "datum/geometry/src/predicates/operation_step.rs",
           "function": "has_converse",
           "category": "postcondition not satisfied"
         }
@@ -358,14 +358,14 @@
       "defect": "Leaves a containment as it is when its operands are exchanged.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/operation_step.rs",
+          "file": "datum/geometry/src/predicates/operation_step.rs",
           "find": "            Self::Contains => Self::Within,\n",
           "replace": "            Self::Contains => Self::Contains,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/operation_step.rs",
+          "file": "datum/geometry/src/predicates/operation_step.rs",
           "function": "converse",
           "category": "postcondition not satisfied"
         }
@@ -375,14 +375,14 @@
       "defect": "Returns the operation itself for exchanged operands.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/operation_step.rs",
+          "file": "datum/geometry/src/predicates/operation_step.rs",
           "find": "{ Some(self.converse()) }",
           "replace": "{ Some(self) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/operation_step.rs",
+          "file": "datum/geometry/src/predicates/operation_step.rs",
           "function": "transposed",
           "category": "postcondition not satisfied"
         }

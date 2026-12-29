@@ -251,7 +251,7 @@ class GeometryShellTests(ShellCase):
             (settlement, "step::reference_growth(before,", "step::reference_growth(0,"),
             (settlement, "account_references(reference, growth)", "account_references(reference, reference)"),
             (nearest, "selection::rankable(value.position_accuracy, reported_center)", "true"),
-            (nearest, "distance(work, radius_m).map_err", "distance(work, None).map_err"),
+            (nearest, "distance(work, radius_m)?", "distance(work, None)?"),
         ):
             self.check_rejected_replacements("geometry-spatial", law, original, (mutant,))
 

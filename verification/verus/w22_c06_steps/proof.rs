@@ -27,9 +27,9 @@ mod envelope_step;
 mod process_step;
 #[path = "../../../rust/crates/deploy-config/src/secret_step.rs"]
 mod secret_step;
-#[path = "../../../rust/crates/geometry/src/float.rs"]
+#[path = "../../../datum/geometry/src/float.rs"]
 mod float;
-#[path = "../../../rust/crates/geometry/src/trajectory_step.rs"]
+#[path = "../../../datum/geometry/src/trajectory_step.rs"]
 mod trajectory_step;
 #[path = "../../../rust/crates/identity/src/network_caps/cell_step.rs"]
 mod cell_step;

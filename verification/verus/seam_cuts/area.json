@@ -1,11 +1,11 @@
 {
   "summary": "A ring that is cut along the antimeridian is read without the cut. A run of positions on the antimeridian is a cut only where its two legs cover the same latitudes, one on each side, so the cut bounds nothing. The ring that is left is closed and has every position off the antimeridian, in the same order, and a ring is left as it is only where no run of it is a cut. Premise: the machine compares and rounds as IEEE 754 says (`ieee`).",
   "caller_sources": [
-    "rust/crates/geometry/src/arcs.rs",
-    "rust/crates/geometry/src/lib.rs",
-    "rust/crates/geometry/src/measure.rs",
-    "rust/crates/geometry/src/planar.rs",
-    "rust/crates/geometry/src/topology.rs"
+    "datum/geometry/src/arcs.rs",
+    "datum/geometry/src/lib.rs",
+    "datum/geometry/src/measure.rs",
+    "datum/geometry/src/planar.rs",
+    "datum/geometry/src/topology.rs"
   ],
   "flags": [
     "--edition",
@@ -15,17 +15,17 @@
     "silent"
   ],
   "required_functions": {
-    "proof::seam::one_more": "rust/crates/geometry/src/arcs/seam.rs",
-    "proof::seam::sides_are_apart": "rust/crates/geometry/src/arcs/seam.rs",
-    "proof::seam::Ends::new": "rust/crates/geometry/src/arcs/seam.rs",
-    "proof::seam::Ends::pole": "rust/crates/geometry/src/arcs/seam.rs",
-    "proof::seam::Ends::side": "rust/crates/geometry/src/arcs/seam.rs",
-    "proof::seam::Ends::seam": "rust/crates/geometry/src/arcs/seam.rs",
-    "proof::seam::Ends::is_cut": "rust/crates/geometry/src/arcs/seam.rs",
-    "proof::seam::Ends::two_sides": "rust/crates/geometry/src/arcs/seam.rs",
-    "proof::seam::Ends::uncut": "rust/crates/geometry/src/arcs/seam.rs",
-    "proof::seam::same_latitude": "rust/crates/geometry/src/arcs/seam.rs",
-    "proof::seam::at": "rust/crates/geometry/src/arcs/seam.rs",
+    "proof::seam::one_more": "datum/geometry/src/arcs/seam.rs",
+    "proof::seam::sides_are_apart": "datum/geometry/src/arcs/seam.rs",
+    "proof::seam::Ends::new": "datum/geometry/src/arcs/seam.rs",
+    "proof::seam::Ends::pole": "datum/geometry/src/arcs/seam.rs",
+    "proof::seam::Ends::side": "datum/geometry/src/arcs/seam.rs",
+    "proof::seam::Ends::seam": "datum/geometry/src/arcs/seam.rs",
+    "proof::seam::Ends::is_cut": "datum/geometry/src/arcs/seam.rs",
+    "proof::seam::Ends::two_sides": "datum/geometry/src/arcs/seam.rs",
+    "proof::seam::Ends::uncut": "datum/geometry/src/arcs/seam.rs",
+    "proof::seam::same_latitude": "datum/geometry/src/arcs/seam.rs",
+    "proof::seam::at": "datum/geometry/src/arcs/seam.rs",
     "proof::laws::northward_passes_all": "verification/verus/seam_cuts/laws.rs",
     "proof::laws::southward_passes_all": "verification/verus/seam_cuts/laws.rs",
     "proof::laws::a_cut_runs_back_over_itself": "verification/verus/seam_cuts/laws.rs",
@@ -38,14 +38,14 @@
       "defect": "Only the north pole is a pole.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/arcs/seam.rs",
+          "file": "datum/geometry/src/arcs/seam.rs",
           "find": "{ at_most(POLE, p[1]) || at_most(p[1], self.south) }",
           "replace": "{ at_most(POLE, p[1]) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/arcs/seam.rs",
+          "file": "datum/geometry/src/arcs/seam.rs",
           "function": "pole",
           "category": "postcondition not satisfied"
         }
@@ -55,14 +55,14 @@
       "defect": "The western side is told by the eastern longitude.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/arcs/seam.rs",
+          "file": "datum/geometry/src/arcs/seam.rs",
           "find": "else { at_most(p[0], self.west) }",
           "replace": "else { at_most(HALF_TURN, p[0]) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/arcs/seam.rs",
+          "file": "datum/geometry/src/arcs/seam.rs",
           "function": "side",
           "category": "postcondition not satisfied"
         }
@@ -72,14 +72,14 @@
       "defect": "A position at -180 is not on the seam.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/arcs/seam.rs",
+          "file": "datum/geometry/src/arcs/seam.rs",
           "find": "self.pole(p) || self.side(p, true) || self.side(p, false) }",
           "replace": "self.pole(p) || self.side(p, true) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/arcs/seam.rs",
+          "file": "datum/geometry/src/arcs/seam.rs",
           "function": "seam",
           "category": "postcondition not satisfied"
         }
@@ -89,14 +89,14 @@
       "defect": "The way along the meridian may go back and forth.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/arcs/seam.rs",
+          "file": "datum/geometry/src/arcs/seam.rs",
           "find": "            if !right {\n                return false;\n            }\n",
           "replace": "            let _ = right;\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/arcs/seam.rs",
+          "file": "datum/geometry/src/arcs/seam.rs",
           "function": "is_cut",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -106,14 +106,14 @@
       "defect": "A run that comes back to another latitude counts as a cut.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/arcs/seam.rs",
+          "file": "datum/geometry/src/arcs/seam.rs",
           "find": "self.pole(last) || !same_latitude(first, last)",
           "replace": "self.pole(last)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/arcs/seam.rs",
+          "file": "datum/geometry/src/arcs/seam.rs",
           "function": "is_cut",
           "category": "assertion failed"
         }
@@ -123,14 +123,14 @@
       "defect": "Two latitudes are one where the first is not above the second.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/arcs/seam.rs",
+          "file": "datum/geometry/src/arcs/seam.rs",
           "find": "{ at_most(p[1], q[1]) && at_most(q[1], p[1]) }",
           "replace": "{ at_most(p[1], q[1]) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/arcs/seam.rs",
+          "file": "datum/geometry/src/arcs/seam.rs",
           "function": "same_latitude",
           "category": "postcondition not satisfied"
         }
@@ -140,14 +140,14 @@
       "defect": "Two edges on the eastern side are taken for the two sides of a cut.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/arcs/seam.rs",
+          "file": "datum/geometry/src/arcs/seam.rs",
           "find": "self.side(b.0, false) && self.side(b.1, false);",
           "replace": "self.side(b.0, true) && self.side(b.1, true);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/arcs/seam.rs",
+          "file": "datum/geometry/src/arcs/seam.rs",
           "function": "two_sides",
           "category": "assertion failed"
         }
@@ -157,14 +157,14 @@
       "defect": "The position is that of the ring as it is written.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/arcs/seam.rs",
+          "file": "datum/geometry/src/arcs/seam.rs",
           "find": "if i < to_the_end { ring[start + i] }",
           "replace": "if i < to_the_end { ring[i] }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/arcs/seam.rs",
+          "file": "datum/geometry/src/arcs/seam.rs",
           "function": "at",
           "category": "postcondition not satisfied"
         }
@@ -174,14 +174,14 @@
       "defect": "A position off the seam is dropped.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/arcs/seam.rs",
+          "file": "datum/geometry/src/arcs/seam.rs",
           "find": "                kept.push(p);\n                i += 1;",
           "replace": "                if i == 0 { kept.push(p); }\n                i += 1;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/arcs/seam.rs",
+          "file": "datum/geometry/src/arcs/seam.rs",
           "function": "uncut",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -191,14 +191,14 @@
       "defect": "The ring without its cuts doesn't return to its first position.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/arcs/seam.rs",
+          "file": "datum/geometry/src/arcs/seam.rs",
           "find": "        kept.push(first);\n        let out = Some(kept);",
           "replace": "        let out = Some(kept);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/arcs/seam.rs",
+          "file": "datum/geometry/src/arcs/seam.rs",
           "function": "uncut",
           "category": "assertion failed"
         }
@@ -208,14 +208,14 @@
       "defect": "The antimeridian's western longitude is told as zero.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/arcs/seam.rs",
+          "file": "datum/geometry/src/arcs/seam.rs",
           "find": "let west = lowered(0.0, HALF_TURN);",
           "replace": "let west = lowered(0.0, 0.0);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/arcs/seam.rs",
+          "file": "datum/geometry/src/arcs/seam.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -242,14 +242,14 @@
       "defect": "Each run on the antimeridian is told to be a cut.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/arcs/seam.rs",
+          "file": "datum/geometry/src/arcs/seam.rs",
           "find": "fn is_cut(&self, run: &[Pos]) -> bool {\n",
           "replace": "fn is_cut(&self, run: &[Pos]) -> bool {\n    return true;\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/arcs/seam.rs",
+          "file": "datum/geometry/src/arcs/seam.rs",
           "function": "is_cut",
           "category": "postcondition not satisfied"
         }
@@ -259,14 +259,14 @@
       "defect": "The two sides of a cut are not told as such.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/arcs/seam.rs",
+          "file": "datum/geometry/src/arcs/seam.rs",
           "find": "fn two_sides(&self, a: (Pos, Pos), b: (Pos, Pos)) -> bool {\n",
           "replace": "fn two_sides(&self, a: (Pos, Pos), b: (Pos, Pos)) -> bool {\n    return false;\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/arcs/seam.rs",
+          "file": "datum/geometry/src/arcs/seam.rs",
           "function": "two_sides",
           "category": "postcondition not satisfied"
         }

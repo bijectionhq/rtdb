@@ -1,7 +1,7 @@
 {
   "summary": "The boundary of a union has each piece of an edge once, however many edges run along it, and none that has areas on both sides or lies inside one. Which edges run along a piece, and on which side their areas lie, comes from the exact arithmetic and is taken as given here.",
   "caller_sources": [
-    "rust/crates/geometry/src/topology.rs"
+    "datum/geometry/src/topology.rs"
   ],
   "flags": [
     "--edition",
@@ -11,11 +11,11 @@
     "silent"
   ],
   "required_functions": {
-    "proof::exposed::one_more": "rust/crates/geometry/src/topology/exposed.rs",
-    "proof::exposed::Sides::new": "rust/crates/geometry/src/topology/exposed.rs",
-    "proof::exposed::Sides::with": "rust/crates/geometry/src/topology/exposed.rs",
-    "proof::exposed::Sides::may_show": "rust/crates/geometry/src/topology/exposed.rs",
-    "proof::exposed::is_hidden": "rust/crates/geometry/src/topology/exposed.rs",
+    "proof::exposed::one_more": "datum/geometry/src/topology/exposed.rs",
+    "proof::exposed::Sides::new": "datum/geometry/src/topology/exposed.rs",
+    "proof::exposed::Sides::with": "datum/geometry/src/topology/exposed.rs",
+    "proof::exposed::Sides::may_show": "datum/geometry/src/topology/exposed.rs",
+    "proof::exposed::is_hidden": "datum/geometry/src/topology/exposed.rs",
     "proof::laws::a_common_piece_is_drawn_once": "verification/verus/exposed_pieces/laws.rs"
   },
   "controls": {
@@ -23,14 +23,14 @@
       "defect": "An edge that has its area on the right is told to have none there.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/exposed.rs",
+          "file": "datum/geometry/src/topology/exposed.rs",
           "find": "right: matches!(own, Some(false)), drawn: false }",
           "replace": "right: false, drawn: false }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/exposed.rs",
+          "file": "datum/geometry/src/topology/exposed.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -40,14 +40,14 @@
       "defect": "Only the last edge along the piece tells about its left.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/exposed.rs",
+          "file": "datum/geometry/src/topology/exposed.rs",
           "find": "            left: self.left || matches!(other.inside_left, Some(true)),",
           "replace": "            left: matches!(other.inside_left, Some(true)),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/exposed.rs",
+          "file": "datum/geometry/src/topology/exposed.rs",
           "function": "with",
           "category": "postcondition not satisfied"
         }
@@ -57,14 +57,14 @@
       "defect": "The seam between two areas is drawn as a boundary of their union.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/exposed.rs",
+          "file": "datum/geometry/src/topology/exposed.rs",
           "find": "{ !(self.drawn || self.left && self.right) }",
           "replace": "{ !self.drawn }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/exposed.rs",
+          "file": "datum/geometry/src/topology/exposed.rs",
           "function": "may_show",
           "category": "postcondition not satisfied"
         }
@@ -74,14 +74,14 @@
       "defect": "A line on the boundary of an area is drawn beside it.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/exposed.rs",
+          "file": "datum/geometry/src/topology/exposed.rs",
           "find": "matches!(place, Rel::Boundary) && !bounds_an_area",
           "replace": "matches!(place, Rel::Boundary) && bounds_an_area"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/exposed.rs",
+          "file": "datum/geometry/src/topology/exposed.rs",
           "function": "is_hidden",
           "category": "postcondition not satisfied"
         }

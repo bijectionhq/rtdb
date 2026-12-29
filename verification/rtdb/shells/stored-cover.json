@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/geometry/src/predicates/prepared.rs"
+        "datum/geometry/src/predicates/prepared.rs"
       ],
       "require": {
         "a cell that no edge meets is settled by its middle": "if self\\.point\\(arcs::position\\(cell\\.middle\\(\\)\\), work\\)\\? == Rel::Inside \\{\\s*return Ok\\(CellRelation::Inside\\);"

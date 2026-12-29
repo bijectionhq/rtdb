@@ -1,9 +1,9 @@
 {
   "summary": "Every leaf under a cell lies in the cell's square, so the test of a square finds every row that is stored under the cell. The leaf of a square names that square and no other, every leaf is that of a square, and the cell one level up is the square around it. So a position has one cell at each level, and every cell that holds its leaf holds the square it lies in. An id from storage is read as a cell exactly when it names one.",
   "caller_sources": [
-    "rust/crates/geometry/src/cells.rs",
-    "rust/crates/geometry/src/spatial_index.rs",
-    "rust/crates/geometry/src/spatial_key.rs"
+    "datum/geometry/src/cells.rs",
+    "datum/geometry/src/spatial_index.rs",
+    "datum/geometry/src/spatial_key.rs"
   ],
   "flags": [
     "--edition",
@@ -13,21 +13,21 @@
     "silent"
   ],
   "required_functions": {
-    "proof::cell_id::CellId::from_raw": "rust/crates/geometry/src/cells/curve.rs",
-    "proof::cell_id::CellId::face": "rust/crates/geometry/src/cells/curve.rs",
-    "proof::cell_id::CellId::level": "rust/crates/geometry/src/cells/curve.rs",
-    "proof::cell_id::CellId::parent": "rust/crates/geometry/src/cells/curve.rs",
-    "proof::cell_id::CellId::from_face_ij": "rust/crates/geometry/src/cells/curve.rs",
-    "proof::cell_id::CellId::face_ij": "rust/crates/geometry/src/cells/curve.rs",
-    "proof::cell_id::CellId::of": "rust/crates/geometry/src/cells/id.rs",
-    "proof::cell_curve::ancestor_work": "rust/crates/geometry/src/cells/curve.rs",
+    "proof::cell_id::CellId::from_raw": "datum/geometry/src/cells/curve.rs",
+    "proof::cell_id::CellId::face": "datum/geometry/src/cells/curve.rs",
+    "proof::cell_id::CellId::level": "datum/geometry/src/cells/curve.rs",
+    "proof::cell_id::CellId::parent": "datum/geometry/src/cells/curve.rs",
+    "proof::cell_id::CellId::from_face_ij": "datum/geometry/src/cells/curve.rs",
+    "proof::cell_id::CellId::face_ij": "datum/geometry/src/cells/curve.rs",
+    "proof::cell_id::CellId::of": "datum/geometry/src/cells/id.rs",
+    "proof::cell_curve::ancestor_work": "datum/geometry/src/cells/curve.rs",
     "proof::laws::a_repeated_cell_is_charged_twice": "verification/verus/cell_curve/laws.rs",
-    "proof::cell_curve::a_step_is_read_back": "rust/crates/geometry/src/cells/curve.rs",
-    "proof::cell_curve::the_order_is_that_of_s2": "rust/crates/geometry/src/cells/curve.rs",
-    "proof::cell_curve::there_and_back": "rust/crates/geometry/src/cells/curve.rs",
-    "proof::cell_curve::halved": "rust/crates/geometry/src/cells/curve.rs",
-    "proof::cell_curve::entry": "rust/crates/geometry/src/cells/curve.rs",
-    "proof::cell_curve::in_square": "rust/crates/geometry/src/cells/curve.rs",
+    "proof::cell_curve::a_step_is_read_back": "datum/geometry/src/cells/curve.rs",
+    "proof::cell_curve::the_order_is_that_of_s2": "datum/geometry/src/cells/curve.rs",
+    "proof::cell_curve::there_and_back": "datum/geometry/src/cells/curve.rs",
+    "proof::cell_curve::halved": "datum/geometry/src/cells/curve.rs",
+    "proof::cell_curve::entry": "datum/geometry/src/cells/curve.rs",
+    "proof::cell_curve::in_square": "datum/geometry/src/cells/curve.rs",
     "proof::laws::a_leaf_is_read_back": "verification/verus/cell_curve/laws.rs",
     "proof::laws::a_coarser_cell_is_the_square_around": "verification/verus/cell_curve/laws.rs",
     "proof::laws::steps_stay_in": "verification/verus/cell_curve/laws.rs",
@@ -40,13 +40,13 @@
   "controls": {
     "walk_returns_transposed_square": {
       "defect": "Transpose the coordinates recovered from a Hilbert walk.",
-      "mutate": [{"file": "rust/crates/geometry/src/cells/curve.rs", "find": "square(face, level, walked(face, level, i, j).1) == (walked(face, level, i, j).0, i, j),", "replace": "square(face, level, walked(face, level, i, j).1) == (walked(face, level, i, j).0, i, j), square(face, level, walked(face, level, i, j).1) == (walked(face, level, i, j).0, j, i),"}],
-      "expect": [{"file": "rust/crates/geometry/src/cells/curve.rs", "function": "there_and_back", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "datum/geometry/src/cells/curve.rs", "find": "square(face, level, walked(face, level, i, j).1) == (walked(face, level, i, j).0, i, j),", "replace": "square(face, level, walked(face, level, i, j).1) == (walked(face, level, i, j).0, i, j), square(face, level, walked(face, level, i, j).1) == (walked(face, level, i, j).0, j, i),"}],
+      "expect": [{"file": "datum/geometry/src/cells/curve.rs", "function": "there_and_back", "category": "postcondition not satisfied"}]
     },
     "grid_step_drops_two_bits": {
       "defect": "Quarter a coordinate on a single step up the grid.",
-      "mutate": [{"file": "rust/crates/geometry/src/cells/curve.rs", "find": "ensures i >> add(k, 1) == (i >> k) / 2,", "replace": "ensures i >> add(k, 1) == (i >> k) / 2, i >> add(k, 1) == (i >> k) / 4,"}],
-      "expect": [{"file": "rust/crates/geometry/src/cells/curve.rs", "function": "halved", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "datum/geometry/src/cells/curve.rs", "find": "ensures i >> add(k, 1) == (i >> k) / 2,", "replace": "ensures i >> add(k, 1) == (i >> k) / 2, i >> add(k, 1) == (i >> k) / 4,"}],
+      "expect": [{"file": "datum/geometry/src/cells/curve.rs", "function": "halved", "category": "postcondition not satisfied"}]
     },
     "leaf_reports_parent_level": {
       "defect": "Read a leaf back at level 26 instead of its full depth.",
@@ -80,13 +80,13 @@
     },
     "charge_for_only_the_last_cell": {
       "defect": "The charge for a prefix of the cover disappears at the next cell.",
-      "mutate": [{"file":"rust/crates/geometry/src/cells/curve.rs","find":"total += level as usize;","replace":"total = level as usize;"}],
-      "expect": [{"file":"rust/crates/geometry/src/cells/curve.rs","function":"ancestor_work","category":"invariant not satisfied at end of loop body"}]
+      "mutate": [{"file":"datum/geometry/src/cells/curve.rs","find":"total += level as usize;","replace":"total = level as usize;"}],
+      "expect": [{"file":"datum/geometry/src/cells/curve.rs","function":"ancestor_work","category":"invariant not satisfied at end of loop body"}]
     },
     "repeat_the_first_cell_level": {
       "defect": "The depth of the first cell is billed again for every later cell.",
-      "mutate": [{"file":"rust/crates/geometry/src/cells/curve.rs","find":"let level = cover[at].level();","replace":"let level = cover[0].level();"}],
-      "expect": [{"file":"rust/crates/geometry/src/cells/curve.rs","function":"ancestor_work","category":"assertion failed"}]
+      "mutate": [{"file":"datum/geometry/src/cells/curve.rs","find":"let level = cover[at].level();","replace":"let level = cover[0].level();"}],
+      "expect": [{"file":"datum/geometry/src/cells/curve.rs","function":"ancestor_work","category":"assertion failed"}]
     },
     "one_charge_for_a_repeated_cell": {
       "defect": "The law considers just one occurrence of the same cell.",
@@ -97,19 +97,19 @@
       "defect": "One entry of the table of steps is wrong, so two quadrants of a square have one step.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "file": "datum/geometry/src/cells/curve.rs",
           "find": "const STEPS: u64 = 0x361e_9cb4;",
           "replace": "const STEPS: u64 = 0x361e_9cb0;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "file": "datum/geometry/src/cells/curve.rs",
           "function": "a_step_is_read_back",
           "category": "postcondition not satisfied"
         },
         {
-          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "file": "datum/geometry/src/cells/curve.rs",
           "function": "a_step_is_read_back",
           "category": "requires not satisfied"
         }
@@ -119,14 +119,14 @@
       "defect": "The orientation stays as it is on the way down, so the curve jumps.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "file": "datum/geometry/src/cells/curve.rs",
           "find": "            orientation = orientation ^ entry(TURNS, 0, step);\n            position = 4 * position + step;",
           "replace": "            position = 4 * position + step;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "file": "datum/geometry/src/cells/curve.rs",
           "function": "from_face_ij",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -136,14 +136,14 @@
       "defect": "The way back takes i for j.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "file": "datum/geometry/src/cells/curve.rs",
           "find": "            i = 2 * i + quadrant / 2;\n            j = 2 * j + quadrant % 2;",
           "replace": "            i = 2 * i + quadrant % 2;\n            j = 2 * j + quadrant / 2;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "file": "datum/geometry/src/cells/curve.rs",
           "function": "face_ij",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -153,14 +153,14 @@
       "defect": "An entry is read from the row after its own.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "file": "datum/geometry/src/cells/curve.rs",
           "find": "    (table >> (8 * row + 2 * column)) & 3\n",
           "replace": "    (table >> (2 * row + 8 * column)) & 3\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "file": "datum/geometry/src/cells/curve.rs",
           "function": "entry",
           "category": "postcondition not satisfied"
         }
@@ -187,14 +187,14 @@
       "defect": "The second and the last quadrant are exchanged, so the curve runs the other way round.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "file": "datum/geometry/src/cells/curve.rs",
           "find": "        quadrant_of(0, 0) == 0 && quadrant_of(0, 1) == 1 && quadrant_of(0, 2) == 3 && quadrant_of(0, 3) == 2,",
           "replace": "        quadrant_of(0, 0) == 0 && quadrant_of(0, 1) == 2 && quadrant_of(0, 2) == 3 && quadrant_of(0, 3) == 1,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "file": "datum/geometry/src/cells/curve.rs",
           "function": "the_order_is_that_of_s2",
           "category": "postcondition not satisfied"
         }
@@ -204,14 +204,14 @@
       "defect": "An id whose lowest bit marks no level is taken for a cell.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "file": "datum/geometry/src/cells/curve.rs",
           "find": "        if bit & 0x0055_5555_5555_5555 == bit { Some(Self::of(raw)) } else { None }",
           "replace": "        if bit & 0x007f_ffff_ffff_ffff == bit { Some(Self::of(raw)) } else { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "file": "datum/geometry/src/cells/curve.rs",
           "function": "from_raw",
           "category": "postcondition not satisfied"
         }
@@ -221,14 +221,14 @@
       "defect": "The bound of the ids lets one more face through.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "file": "datum/geometry/src/cells/curve.rs",
           "find": "raw >= 0x0300_0000_0000_0000 {",
           "replace": "raw >= 0x0380_0000_0000_0000 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "file": "datum/geometry/src/cells/curve.rs",
           "function": "from_raw",
           "category": "postcondition not satisfied"
         }
@@ -238,14 +238,14 @@
       "defect": "The face is read one bit too low.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "file": "datum/geometry/src/cells/curve.rs",
           "find": "        (raw >> POS_BITS) as u8",
           "replace": "        (raw >> (POS_BITS - 1)) as u8"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "file": "datum/geometry/src/cells/curve.rs",
           "function": "face",
           "category": "postcondition not satisfied"
         }
@@ -255,14 +255,14 @@
       "defect": "A level is taken for one bit of the position.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "file": "datum/geometry/src/cells/curve.rs",
           "find": "        MAX_LEVEL - bit.trailing_zeros() / 2",
           "replace": "        MAX_LEVEL - bit.trailing_zeros() / 3"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "file": "datum/geometry/src/cells/curve.rs",
           "function": "level",
           "category": "postcondition not satisfied"
         }
@@ -272,14 +272,14 @@
       "defect": "The bits under the ancestor's level stay in its id.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "file": "datum/geometry/src/cells/curve.rs",
           "find": "        let up = (raw & !(bit - 1)) | bit;",
           "replace": "        let up = raw | bit;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "file": "datum/geometry/src/cells/curve.rs",
           "function": "parent",
           "category": "requires not satisfied"
         }
@@ -289,14 +289,14 @@
       "defect": "A cell of every level is taken for a whole face.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "file": "datum/geometry/src/cells/curve.rs",
           "find": "    let up = 27 - around.1 as u64;",
           "replace": "    let up = 27u64;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "file": "datum/geometry/src/cells/curve.rs",
           "function": "in_square",
           "category": "postcondition not satisfied"
         }
@@ -323,14 +323,14 @@
       "defect": "The ancestor at every level is the cell itself.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "file": "datum/geometry/src/cells/curve.rs",
           "find": "        Self::of(up)\n",
           "replace": "        self\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "file": "datum/geometry/src/cells/curve.rs",
           "function": "parent",
           "category": "postcondition not satisfied"
         }
@@ -340,14 +340,14 @@
       "defect": "The cell of an id is the one after it.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/cells/id.rs",
+          "file": "datum/geometry/src/cells/id.rs",
           "find": "-> Self { Self(raw) }",
           "replace": "-> Self { Self(raw ^ 1) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/cells/id.rs",
+          "file": "datum/geometry/src/cells/id.rs",
           "function": "of",
           "category": "postcondition not satisfied"
         }
@@ -357,14 +357,14 @@
       "defect": "Each cell is told to be the whole first face.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "file": "datum/geometry/src/cells/curve.rs",
           "find": "fn face_ij(self) -> (u8, u32, u32, u32) {\n",
           "replace": "fn face_ij(self) -> (u8, u32, u32, u32) {\n    return (0, 0, 0, 0);\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "file": "datum/geometry/src/cells/curve.rs",
           "function": "face_ij",
           "category": "postcondition not satisfied"
         }
@@ -374,14 +374,14 @@
       "defect": "Each square is given the first leaf of the first face.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "file": "datum/geometry/src/cells/curve.rs",
           "find": "fn from_face_ij(face: u8, i: u32, j: u32) -> Self {\n",
           "replace": "fn from_face_ij(face: u8, i: u32, j: u32) -> Self {\n    return Self::of(1);\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "file": "datum/geometry/src/cells/curve.rs",
           "function": "from_face_ij",
           "category": "postcondition not satisfied"
         }

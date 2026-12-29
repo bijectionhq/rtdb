@@ -7,7 +7,7 @@
     "rust/crates/fold-persisted/src/persisted/read_set/feed.rs",
     "rust/crates/native-api/src/transact.rs",
     "rust/crates/erasure/src/passes/collection/disposal_evidence.rs",
-    "rust/crates/geometry/src/predicates/box_relation.rs"
+    "datum/geometry/src/predicates/box_relation.rs"
   ],
   "flags": [
     "--edition",
@@ -87,17 +87,17 @@
     "proof::disposal_evidence_step::declared_lost": "rust/crates/gc/src/disposal_evidence_step.rs",
     "proof::disposal_evidence_step::ending_differs": "rust/crates/gc/src/disposal_evidence_step.rs",
     "proof::disposal_evidence_step::is_read": "rust/crates/gc/src/disposal_evidence_step.rs",
-    "proof::box_relation_step::climbs": "rust/crates/geometry/src/predicates/box_relation_step.rs",
-    "proof::box_relation_step::falls": "rust/crates/geometry/src/predicates/box_relation_step.rs",
-    "proof::box_relation_step::may_rise": "rust/crates/geometry/src/predicates/box_relation_step.rs",
-    "proof::box_relation_step::may_sink": "rust/crates/geometry/src/predicates/box_relation_step.rs",
-    "proof::box_relation_step::arc_against": "rust/crates/geometry/src/predicates/box_relation_step.rs",
-    "proof::box_relation_step::mirrored": "rust/crates/geometry/src/predicates/box_relation_step.rs",
-    "proof::box_relation_step::reaches": "rust/crates/geometry/src/predicates/box_relation_step.rs",
-    "proof::box_relation_step::ends": "rust/crates/geometry/src/predicates/box_relation_step.rs",
-    "proof::box_relation_step::whole_globe": "rust/crates/geometry/src/predicates/box_relation_step.rs",
-    "proof::box_relation_step::lone_position": "rust/crates/geometry/src/predicates/box_relation_step.rs",
-    "proof::box_relation_step::settled": "rust/crates/geometry/src/predicates/box_relation_step.rs",
+    "proof::box_relation_step::climbs": "datum/geometry/src/predicates/box_relation_step.rs",
+    "proof::box_relation_step::falls": "datum/geometry/src/predicates/box_relation_step.rs",
+    "proof::box_relation_step::may_rise": "datum/geometry/src/predicates/box_relation_step.rs",
+    "proof::box_relation_step::may_sink": "datum/geometry/src/predicates/box_relation_step.rs",
+    "proof::box_relation_step::arc_against": "datum/geometry/src/predicates/box_relation_step.rs",
+    "proof::box_relation_step::mirrored": "datum/geometry/src/predicates/box_relation_step.rs",
+    "proof::box_relation_step::reaches": "datum/geometry/src/predicates/box_relation_step.rs",
+    "proof::box_relation_step::ends": "datum/geometry/src/predicates/box_relation_step.rs",
+    "proof::box_relation_step::whole_globe": "datum/geometry/src/predicates/box_relation_step.rs",
+    "proof::box_relation_step::lone_position": "datum/geometry/src/predicates/box_relation_step.rs",
+    "proof::box_relation_step::settled": "datum/geometry/src/predicates/box_relation_step.rs",
     "proof::laws::a_test_above_runs_behind_every_test_below": "verification/verus/w16_c09_steps/laws.rs",
     "proof::laws::an_escaped_escape_opens_nothing": "verification/verus/w16_c09_steps/laws.rs",
     "proof::laws::a_plain_character_closes_an_escape": "verification/verus/w16_c09_steps/laws.rs",
@@ -1384,14 +1384,14 @@
       "defect": "A level arc climbs.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_relation_step.rs",
+          "file": "datum/geometry/src/predicates/box_relation_step.rs",
           "find": "    descent < 0\n",
           "replace": "    descent <= 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_relation_step.rs",
+          "file": "datum/geometry/src/predicates/box_relation_step.rs",
           "function": "climbs",
           "category": "postcondition not satisfied"
         }
@@ -1401,14 +1401,14 @@
       "defect": "A level arc falls.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_relation_step.rs",
+          "file": "datum/geometry/src/predicates/box_relation_step.rs",
           "find": "    descent > 0\n",
           "replace": "    descent >= 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_relation_step.rs",
+          "file": "datum/geometry/src/predicates/box_relation_step.rs",
           "function": "falls",
           "category": "postcondition not satisfied"
         }
@@ -1418,14 +1418,14 @@
       "defect": "Looks for a vertex above a pole.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_relation_step.rs",
+          "file": "datum/geometry/src/predicates/box_relation_step.rs",
           "find": "        Ordering::Less | Ordering::Equal => !pole,\n",
           "replace": "        Ordering::Less | Ordering::Equal => true,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_relation_step.rs",
+          "file": "datum/geometry/src/predicates/box_relation_step.rs",
           "function": "may_rise",
           "category": "postcondition not satisfied"
         }
@@ -1435,14 +1435,14 @@
       "defect": "Looks for a vertex below a pole.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_relation_step.rs",
+          "file": "datum/geometry/src/predicates/box_relation_step.rs",
           "find": "        Ordering::Greater | Ordering::Equal => !pole,\n",
           "replace": "        Ordering::Greater | Ordering::Equal => true,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_relation_step.rs",
+          "file": "datum/geometry/src/predicates/box_relation_step.rs",
           "function": "may_sink",
           "category": "postcondition not satisfied"
         }
@@ -1452,14 +1452,14 @@
       "defect": "An arc is above a position on its left.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_relation_step.rs",
+          "file": "datum/geometry/src/predicates/box_relation_step.rs",
           "find": "    if sign > 0 {\n        Ordering::Less\n",
           "replace": "    if sign > 0 {\n        Ordering::Greater\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_relation_step.rs",
+          "file": "datum/geometry/src/predicates/box_relation_step.rs",
           "function": "arc_against",
           "category": "postcondition not satisfied"
         }
@@ -1469,14 +1469,14 @@
       "defect": "A mirrored arc touches where the arc passes below.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_relation_step.rs",
+          "file": "datum/geometry/src/predicates/box_relation_step.rs",
           "find": "        Ordering::Less => Ordering::Greater,\n        Ordering::Equal => Ordering::Equal,\n        Ordering::Greater => Ordering::Less,\n    }\n}\n\n/// Whether a stretch",
           "replace": "        Ordering::Less => Ordering::Equal,\n        Ordering::Equal => Ordering::Equal,\n        Ordering::Greater => Ordering::Less,\n    }\n}\n\n/// Whether a stretch"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_relation_step.rs",
+          "file": "datum/geometry/src/predicates/box_relation_step.rs",
           "function": "mirrored",
           "category": "postcondition not satisfied"
         }
@@ -1486,14 +1486,14 @@
       "defect": "A stretch that touches the side does not reach it.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_relation_step.rs",
+          "file": "datum/geometry/src/predicates/box_relation_step.rs",
           "find": "        Ordering::Less => false,\n        Ordering::Equal | Ordering::Greater => true,\n",
           "replace": "        Ordering::Less | Ordering::Equal => false,\n        Ordering::Greater => true,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_relation_step.rs",
+          "file": "datum/geometry/src/predicates/box_relation_step.rs",
           "function": "reaches",
           "category": "postcondition not satisfied"
         }
@@ -1503,14 +1503,14 @@
       "defect": "An edge to a pole is taken for an open one.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_relation_step.rs",
+          "file": "datum/geometry/src/predicates/box_relation_step.rs",
           "find": "        Ends::ToPole\n    } else",
           "replace": "        Ends::Apart\n    } else"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_relation_step.rs",
+          "file": "datum/geometry/src/predicates/box_relation_step.rs",
           "function": "ends",
           "category": "postcondition not satisfied"
         }
@@ -1520,14 +1520,14 @@
       "defect": "A band without its north cap is the globe.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_relation_step.rs",
+          "file": "datum/geometry/src/predicates/box_relation_step.rs",
           "find": "    every_longitude && south_pole && north_pole\n",
           "replace": "    every_longitude && south_pole\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_relation_step.rs",
+          "file": "datum/geometry/src/predicates/box_relation_step.rs",
           "function": "whole_globe",
           "category": "postcondition not satisfied"
         }
@@ -1537,14 +1537,14 @@
       "defect": "A line without a position is one position.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_relation_step.rs",
+          "file": "datum/geometry/src/predicates/box_relation_step.rs",
           "find": "    positions == 1\n",
           "replace": "    positions <= 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_relation_step.rs",
+          "file": "datum/geometry/src/predicates/box_relation_step.rs",
           "function": "lone_position",
           "category": "postcondition not satisfied"
         }
@@ -1554,14 +1554,14 @@
       "defect": "Does not ask for the inside of an area.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_relation_step.rs",
+          "file": "datum/geometry/src/predicates/box_relation_step.rs",
           "find": "    } else if areas {\n        None\n",
           "replace": "    } else if areas {\n        Some(false)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_relation_step.rs",
+          "file": "datum/geometry/src/predicates/box_relation_step.rs",
           "function": "settled",
           "category": "postcondition not satisfied"
         }

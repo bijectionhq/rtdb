@@ -11,7 +11,7 @@ mod wire_ipc_step;
 mod adapter_step;
 #[path = "../../../rust/crates/series/src/instant/instant_step.rs"]
 mod instant_step;
-#[path = "../../../rust/crates/geometry/src/cells/cells_step.rs"]
+#[path = "../../../datum/geometry/src/cells/cells_step.rs"]
 mod cells_step;
 #[path = "../../../rust/crates/keys/src/media/bucket_step.rs"]
 mod bucket_step;

@@ -1,8 +1,8 @@
 {
   "summary": "Spatial operands, measured sums, lowered session writes, pool pressure and point reads.",
   "caller_sources": [
-    "rust/crates/geometry/src/predicates/evaluation.rs",
-    "rust/crates/geometry/src/measure.rs",
+    "datum/geometry/src/predicates/evaluation.rs",
+    "datum/geometry/src/measure.rs",
     "rust/crates/resolve/src/lower.rs",
     "rust/crates/cell/src/control/balancer/pressure.rs",
     "rust/crates/query/src/point_read.rs"
@@ -15,13 +15,13 @@
     "silent"
   ],
   "required_functions": {
-    "proof::evaluation_w29_step::operand_shape": "rust/crates/geometry/src/predicates/evaluation_w29_step.rs",
-    "proof::evaluation_w29_step::box_pair": "rust/crates/geometry/src/predicates/evaluation_w29_step.rs",
-    "proof::evaluation_w29_step::exact_box": "rust/crates/geometry/src/predicates/evaluation_w29_step.rs",
-    "proof::evaluation_w29_step::meeting_answer": "rust/crates/geometry/src/predicates/evaluation_w29_step.rs",
-    "proof::measure_w29_step::direct_sum": "rust/crates/geometry/src/measure_w29_step.rs",
-    "proof::measure_w29_step::piece_area": "rust/crates/geometry/src/measure_w29_step.rs",
-    "proof::measure_w29_step::open_vertices": "rust/crates/geometry/src/measure_w29_step.rs",
+    "proof::evaluation_w29_step::operand_shape": "datum/geometry/src/predicates/evaluation_w29_step.rs",
+    "proof::evaluation_w29_step::box_pair": "datum/geometry/src/predicates/evaluation_w29_step.rs",
+    "proof::evaluation_w29_step::exact_box": "datum/geometry/src/predicates/evaluation_w29_step.rs",
+    "proof::evaluation_w29_step::meeting_answer": "datum/geometry/src/predicates/evaluation_w29_step.rs",
+    "proof::measure_w29_step::direct_sum": "datum/geometry/src/measure_w29_step.rs",
+    "proof::measure_w29_step::piece_area": "datum/geometry/src/measure_w29_step.rs",
+    "proof::measure_w29_step::open_vertices": "datum/geometry/src/measure_w29_step.rs",
     "proof::lower_step::declared": "rust/crates/resolve/src/lower/lower_step.rs",
     "proof::lower_step::created_before": "rust/crates/resolve/src/lower/lower_step.rs",
     "proof::lower_step::is_unnamed": "rust/crates/resolve/src/lower/lower_step.rs",
@@ -70,14 +70,14 @@
       "defect": "Reads an operand with a point as a box.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/evaluation_w29_step.rs",
+          "file": "datum/geometry/src/predicates/evaluation_w29_step.rs",
           "find": "(false, true, _, _) => OperandShape::Position,",
           "replace": "(false, true, _, _) => OperandShape::Box,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/evaluation_w29_step.rs",
+          "file": "datum/geometry/src/predicates/evaluation_w29_step.rs",
           "function": "operand_shape",
           "category": "postcondition not satisfied"
         }
@@ -87,14 +87,14 @@
       "defect": "Takes one box beside another shape for a pair.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/evaluation_w29_step.rs",
+          "file": "datum/geometry/src/predicates/evaluation_w29_step.rs",
           "find": "Some(second) => first && second,",
           "replace": "Some(second) => first || second,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/evaluation_w29_step.rs",
+          "file": "datum/geometry/src/predicates/evaluation_w29_step.rs",
           "function": "box_pair",
           "category": "postcondition not satisfied"
         }
@@ -104,14 +104,14 @@
       "defect": "Keeps the box of the converse path beside a geometry.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/evaluation_w29_step.rs",
+          "file": "datum/geometry/src/predicates/evaluation_w29_step.rs",
           "find": "(converse && pair) || always",
           "replace": "converse || always"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/evaluation_w29_step.rs",
+          "file": "datum/geometry/src/predicates/evaluation_w29_step.rs",
           "function": "exact_box",
           "category": "postcondition not satisfied"
         }
@@ -121,14 +121,14 @@
       "defect": "Answers Disjoint with whether the two meet.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/evaluation_w29_step.rs",
+          "file": "datum/geometry/src/predicates/evaluation_w29_step.rs",
           "find": "    meets != disjoint\n",
           "replace": "    meets\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/evaluation_w29_step.rs",
+          "file": "datum/geometry/src/predicates/evaluation_w29_step.rs",
           "function": "meeting_answer",
           "category": "postcondition not satisfied"
         }
@@ -138,14 +138,14 @@
       "defect": "Takes the planar area of a geographic shape.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/measure_w29_step.rs",
+          "file": "datum/geometry/src/measure_w29_step.rs",
           "find": "(true, false) => DirectSum::RingAreas,",
           "replace": "(true, false) => DirectSum::ExactArea,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/measure_w29_step.rs",
+          "file": "datum/geometry/src/measure_w29_step.rs",
           "function": "direct_sum",
           "category": "postcondition not satisfied"
         }
@@ -155,14 +155,14 @@
       "defect": "Adds an edge along meridians beside the poles.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/measure_w29_step.rs",
+          "file": "datum/geometry/src/measure_w29_step.rs",
           "find": "(false, true) => PieceArea::Nothing,",
           "replace": "(false, true) => PieceArea::Arc,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/measure_w29_step.rs",
+          "file": "datum/geometry/src/measure_w29_step.rs",
           "function": "piece_area",
           "category": "postcondition not satisfied"
         }
@@ -172,14 +172,14 @@
       "defect": "Keeps the vertex that closes the ring.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/measure_w29_step.rs",
+          "file": "datum/geometry/src/measure_w29_step.rs",
           "find": "if vertices == 0 { 0 } else { vertices - 1 }",
           "replace": "vertices"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/measure_w29_step.rs",
+          "file": "datum/geometry/src/measure_w29_step.rs",
           "function": "open_vertices",
           "category": "postcondition not satisfied"
         }

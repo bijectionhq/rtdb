@@ -2,7 +2,7 @@
   "summary": "Exact numeric and geometry scales, authority and split-history identities, text record sizes and logical answer charges.",
   "caller_sources": [
     "rust/crates/storage-encoding/src/order/number.rs",
-    "rust/crates/geometry/src/exact.rs",
+    "datum/geometry/src/exact.rs",
     "rust/crates/unit-store/src/lineage/split_history.rs",
     "rust/crates/tx/src/text_room.rs",
     "rust/crates/read/src/read/answer_charge.rs"
@@ -23,20 +23,20 @@
     "proof::number_step::product": "rust/crates/storage-encoding/src/order/number_step.rs",
     "proof::number_step::decimal_scale": "rust/crates/storage-encoding/src/order/number_step.rs",
     "proof::number_step::decided": "rust/crates/storage-encoding/src/order/number_step.rs",
-    "proof::exact_step::combined_bits": "rust/crates/geometry/src/exact_step.rs",
-    "proof::exact_step::precision": "rust/crates/geometry/src/exact_step.rs",
-    "proof::exact_step::octets": "rust/crates/geometry/src/exact_step.rs",
-    "proof::exact_step::retained": "rust/crates/geometry/src/exact_step.rs",
-    "proof::exact_step::words": "rust/crates/geometry/src/exact_step.rs",
-    "proof::exact_step::square": "rust/crates/geometry/src/exact_step.rs",
-    "proof::exact_step::work_units": "rust/crates/geometry/src/exact_step.rs",
-    "proof::exact_step::scratch": "rust/crates/geometry/src/exact_step.rs",
-    "proof::exact_step::mantissa": "rust/crates/geometry/src/exact_step.rs",
-    "proof::exact_step::shift": "rust/crates/geometry/src/exact_step.rs",
-    "proof::exact_step::numerator_bits": "rust/crates/geometry/src/exact_step.rs",
-    "proof::exact_step::denominator_bits": "rust/crates/geometry/src/exact_step.rs",
-    "proof::exact_step::binary_bytes": "rust/crates/geometry/src/exact_step.rs",
-    "proof::exact_step::vector_bytes": "rust/crates/geometry/src/exact_step.rs",
+    "proof::exact_step::combined_bits": "datum/geometry/src/exact_step.rs",
+    "proof::exact_step::precision": "datum/geometry/src/exact_step.rs",
+    "proof::exact_step::octets": "datum/geometry/src/exact_step.rs",
+    "proof::exact_step::retained": "datum/geometry/src/exact_step.rs",
+    "proof::exact_step::words": "datum/geometry/src/exact_step.rs",
+    "proof::exact_step::square": "datum/geometry/src/exact_step.rs",
+    "proof::exact_step::work_units": "datum/geometry/src/exact_step.rs",
+    "proof::exact_step::scratch": "datum/geometry/src/exact_step.rs",
+    "proof::exact_step::mantissa": "datum/geometry/src/exact_step.rs",
+    "proof::exact_step::shift": "datum/geometry/src/exact_step.rs",
+    "proof::exact_step::numerator_bits": "datum/geometry/src/exact_step.rs",
+    "proof::exact_step::denominator_bits": "datum/geometry/src/exact_step.rs",
+    "proof::exact_step::binary_bytes": "datum/geometry/src/exact_step.rs",
+    "proof::exact_step::vector_bytes": "datum/geometry/src/exact_step.rs",
     "proof::split_history_step::high_digits": "rust/crates/unit-store/src/lineage/split_history_step.rs",
     "proof::split_history_step::low_digits": "rust/crates/unit-store/src/lineage/split_history_step.rs",
     "proof::split_history_step::key_digits": "rust/crates/unit-store/src/lineage/split_history_step.rs",
@@ -245,14 +245,14 @@
       "defect": "A fractional coordinate pays only for its numerator.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/exact_step.rs",
+          "file": "datum/geometry/src/exact_step.rs",
           "find": "retained((numerator + denominator_bits(scale)) as usize)",
           "replace": "retained(numerator as usize)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/exact_step.rs",
+          "file": "datum/geometry/src/exact_step.rs",
           "function": "binary_bytes",
           "category": "postcondition not satisfied"
         }
@@ -262,14 +262,14 @@
       "defect": "A larger coordinate after the first one can escape the reservation.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/exact_step.rs",
+          "file": "datum/geometry/src/exact_step.rs",
           "find": "binary_bytes(raw[at])",
           "replace": "binary_bytes(raw[0])"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/exact_step.rs",
+          "file": "datum/geometry/src/exact_step.rs",
           "function": "vector_bytes",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -279,14 +279,14 @@
       "defect": "Wraps an oversized precision to zero.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/exact_step.rs",
+          "file": "datum/geometry/src/exact_step.rs",
           "find": "    if numerator > u64::MAX - denominator { u64::MAX } else { numerator + denominator }\n",
           "replace": "    if numerator > u64::MAX - denominator { 0 } else { numerator + denominator }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/exact_step.rs",
+          "file": "datum/geometry/src/exact_step.rs",
           "function": "combined_bits",
           "category": "postcondition not satisfied"
         }
@@ -296,14 +296,14 @@
       "defect": "Reserves for the smaller operand.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/exact_step.rs",
+          "file": "datum/geometry/src/exact_step.rs",
           "find": "    if numerator > denominator { numerator } else { denominator }\n",
           "replace": "    if numerator < denominator { numerator } else { denominator }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/exact_step.rs",
+          "file": "datum/geometry/src/exact_step.rs",
           "function": "precision",
           "category": "postcondition not satisfied"
         }
@@ -313,14 +313,14 @@
       "defect": "Allocates an extra byte for no bits.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/exact_step.rs",
+          "file": "datum/geometry/src/exact_step.rs",
           "find": "    if bits == 0 { 0 } else { 1 + (bits - 1) / 8 }\n",
           "replace": "    if bits == 0 { 1 } else { 1 + (bits - 1) / 8 }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/exact_step.rs",
+          "file": "datum/geometry/src/exact_step.rs",
           "function": "octets",
           "category": "postcondition not satisfied"
         }
@@ -330,14 +330,14 @@
       "defect": "Omits the rational header.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/exact_step.rs",
+          "file": "datum/geometry/src/exact_step.rs",
           "find": "    if bytes > (usize::MAX - 128) / 4 { usize::MAX } else { 128 + bytes * 4 }\n",
           "replace": "    if bytes > (usize::MAX - 128) / 4 { usize::MAX } else { bytes * 4 }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/exact_step.rs",
+          "file": "datum/geometry/src/exact_step.rs",
           "function": "retained",
           "category": "postcondition not satisfied"
         }
@@ -347,14 +347,14 @@
       "defect": "Allows zero work for an empty operand list.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/exact_step.rs",
+          "file": "datum/geometry/src/exact_step.rs",
           "find": "    if bits == 0 { 1 } else { 1 + (bits - 1) / 64 }\n",
           "replace": "    if bits == 0 { 0 } else { 1 + (bits - 1) / 64 }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/exact_step.rs",
+          "file": "datum/geometry/src/exact_step.rs",
           "function": "words",
           "category": "postcondition not satisfied"
         }
@@ -364,14 +364,14 @@
       "defect": "Makes multiplication work linear.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/exact_step.rs",
+          "file": "datum/geometry/src/exact_step.rs",
           "find": "        Some(area) => area,\n",
           "replace": "        Some(area) => words,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/exact_step.rs",
+          "file": "datum/geometry/src/exact_step.rs",
           "function": "square",
           "category": "postcondition not satisfied"
         }
@@ -381,14 +381,14 @@
       "defect": "Halves the work charged per word pair.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/exact_step.rs",
+          "file": "datum/geometry/src/exact_step.rs",
           "find": "    if area > usize::MAX / 32 { usize::MAX } else { area * 32 }\n",
           "replace": "    if area > usize::MAX / 32 { usize::MAX } else { area * 16 }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/exact_step.rs",
+          "file": "datum/geometry/src/exact_step.rs",
           "function": "work_units",
           "category": "postcondition not satisfied"
         }
@@ -398,14 +398,14 @@
       "defect": "Drops fixed scratch space.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/exact_step.rs",
+          "file": "datum/geometry/src/exact_step.rs",
           "find": "    if words > (usize::MAX - 1024) / 2048 { usize::MAX } else { words * 2048 + 1024 }\n",
           "replace": "    if words > (usize::MAX - 1024) / 2048 { usize::MAX } else { words * 2048 }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/exact_step.rs",
+          "file": "datum/geometry/src/exact_step.rs",
           "function": "scratch",
           "category": "postcondition not satisfied"
         }
@@ -415,14 +415,14 @@
       "defect": "Loses the fraction of subnormals.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/exact_step.rs",
+          "file": "datum/geometry/src/exact_step.rs",
           "find": "    if field == 0 { fraction } else { fraction + (1u64 << 52) }\n",
           "replace": "    if field == 0 { 0 } else { fraction + (1u64 << 52) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/exact_step.rs",
+          "file": "datum/geometry/src/exact_step.rs",
           "function": "mantissa",
           "category": "postcondition not satisfied"
         }
@@ -432,14 +432,14 @@
       "defect": "Applies the normal bias to a subnormal.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/exact_step.rs",
+          "file": "datum/geometry/src/exact_step.rs",
           "find": "    let bias = if field == 0 { -1074 } else { field as i32 - 1075 };\n",
           "replace": "    let bias = if field == 0 { -1075 } else { field as i32 - 1075 };\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/exact_step.rs",
+          "file": "datum/geometry/src/exact_step.rs",
           "function": "shift",
           "category": "postcondition not satisfied"
         }
@@ -449,14 +449,14 @@
       "defect": "Retains factors of two already cancelled.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/exact_step.rs",
+          "file": "datum/geometry/src/exact_step.rs",
           "find": "    width as i32 - trailing as i32 + if shift > 0 { shift } else { 0 }\n",
           "replace": "    width as i32 + if shift > 0 { shift } else { 0 }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/exact_step.rs",
+          "file": "datum/geometry/src/exact_step.rs",
           "function": "numerator_bits",
           "category": "postcondition not satisfied"
         }
@@ -466,14 +466,14 @@
       "defect": "Omits the leading bit of the denominator.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/exact_step.rs",
+          "file": "datum/geometry/src/exact_step.rs",
           "find": "    if shift < 0 { 1 - shift } else { 1 }\n",
           "replace": "    if shift < 0 { 0 - shift } else { 1 }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/exact_step.rs",
+          "file": "datum/geometry/src/exact_step.rs",
           "function": "denominator_bits",
           "category": "postcondition not satisfied"
         }

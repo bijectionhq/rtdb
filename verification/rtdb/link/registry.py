@@ -9,7 +9,8 @@ The marker names the area and the Lean reference. Without a reference it
 registers a helper. Above a struct or an enum it names a Rust carrier that the
 emitter declares from source. The file and the name come from the source, so
 moving a definition carries its registration along and deleting one leaves a
-marker that is refused. Only definitions in this repository can be linked.
+marker that is refused. Datum's sources cannot carry consumer markers, so
+their registrations live in specs.json.
 """
 
 import json
@@ -85,7 +86,14 @@ def load_specs(root=ROOT, *, selftest=False):
     paths = marked_files(root, (SELFTEST,)) if selftest else [
         path for path in marked_files(root, RUST_ROOTS) if not path.startswith(f"{SELFTEST}/")
     ]
-    areas = {}
+    areas = {} if selftest else json.loads((link / "specs.json").read_text(encoding="utf-8"))
+    for area, files in areas.items():
+        for path, names in files.items():
+            if not re.fullmatch(r"datum/geometry/src/(?:\w+/)*\w+\.rs", path) or not names:
+                raise RegistryError(f"{area}: specs.json may only register pinned Datum geometry modules")
+            for name, reference in names.items():
+                if not re.fullmatch(NAME, name) or not re.fullmatch(r"RTDB(?:\.\w+)+", reference):
+                    raise RegistryError(f"{area}: invalid Datum link {name} = {reference}")
     for path in paths:
         for line, area, kind, name, lean in file_registrations(path, (root / path).read_text(encoding="utf-8")):
             files = areas.setdefault(area, {})
@@ -104,8 +112,6 @@ def load_specs(root=ROOT, *, selftest=False):
     for area in areas:
         if not (link / "areas" / area / "Equivalences.lean").is_file():
             raise RegistryError(f"a marker names {area}, which has no Link area")
-    if json.loads((link / "specs.json").read_text(encoding="utf-8")) != {}:
-        raise RegistryError("specs.json must be empty; register local definitions with lean-link markers")
     return dict(sorted(areas.items()))
 
 

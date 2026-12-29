@@ -9,7 +9,6 @@ sys.path.insert(0, str(ROOT / "tools/crate-graph"))
 from cg import blank
 
 CRATES = ROOT / "rust/crates"
-GEOMETRY = CRATES / "geometry/src/topology/relation.rs"
 REMOVED = re.compile(
     r"\brtdb_shard\w*\b|\b(?:Plane|NoPlane|PlaneRequest|PlaneAnswer|WriterShards|ShardPlane|"
     r"FollowerHome|OwnerFeedHome|home_port|plane_state|is_sharded|PlacedHead|ShardId|"
@@ -27,8 +26,6 @@ def main():
     for path in sorted(CRATES.rglob("*.rs")):
         source = blank(path.read_text())
         for match in REMOVED.finditer(source):
-            if path == GEOMETRY and match[0] == "Plane":
-                continue
             line = source.count("\n", 0, match.start()) + 1
             print(f"{path.relative_to(ROOT)}:{line}: removed identifier {match[0]}", file=sys.stderr)
             clean = False

@@ -153,9 +153,9 @@ Every section after this one records what became of an earlier law at the commit
 | [`frame-overhead`](shells/frame-overhead.json) | 5 | 0 | - | `frame-evidence`, `history` |
 | [`funded-clock-range`](shells/funded-clock-range.json) | 51 | 1 | - | `database`, `fold-persisted`, `native-api`, `resolve`, `session`, `tx`, `writer` |
 | [`generation-floor`](shells/generation-floor.json) | 10 | 1 | - | `adapter-api`, `adapter-services`, `storage-encoding`, `submit`, `tx-contract`, `tx`, `wire` |
-| [`geometry-evaluation`](shells/geometry-evaluation.json) | 7 | 0 | - | `geometry` |
-| [`geometry-heights`](shells/geometry-heights.json) | 3 | 0 | - | `geometry` |
-| [`geometry-spatial`](shells/geometry-spatial.json) | 73 | 0 | - | `geometry` |
+| [`geometry-evaluation`](shells/geometry-evaluation.json) | 7 | 0 | - | `datum/geometry` |
+| [`geometry-heights`](shells/geometry-heights.json) | 3 | 0 | - | `datum/geometry` |
+| [`geometry-spatial`](shells/geometry-spatial.json) | 73 | 0 | - | `datum/geometry`, `geometry` |
 | [`global-expectation`](shells/global-expectation.json) | 13 | 0 | - | `fold-persisted`, `query`, `tx` |
 | [`group-commit`](shells/group-commit.json) | 85 | 1 | - | `cell-bridge`, `fold-persisted`, `tx`, `writer` |
 | [`head-decisions`](shells/head-decisions.json) | 2 | 0 | - | `fold-persisted`, `storage-encoding` |
@@ -340,7 +340,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`rows-only`](shells/rows-only.json) | 35 | 0 | - | `adapter-api`, `columnar`, `cow-tree`, `eval`, `fold-persisted`, `format`, `ipc`, `query-operators`, `query` |
 | [`s3e-typed-refusals`](shells/s3e-typed-refusals.json) | 18 | 0 | - | `cell`, `fold-persisted`, `history`, `rust/proto`, `tx`, `wire`, `writer` |
 | [`scalar-list-reads`](shells/scalar-list-reads.json) | 12 | 0 | - | `storage-encoding` |
-| [`scalar-trace`](shells/scalar-trace.json) | 34 | 1 | - | `cell-membership`, `eval`, `geometry`, `host`, `index`, `lang`, `pgwire`, `plan`, `query-operators`, `query-scan`, `query`, `scalar`, `sql-indexes`, `sql`, `storage-encoding`, `text`, `value`, `verification/rtdb` |
+| [`scalar-trace`](shells/scalar-trace.json) | 34 | 1 | - | `cell-membership`, `datum/geometry`, `eval`, `geometry`, `host`, `index`, `lang`, `pgwire`, `plan`, `query-operators`, `query-scan`, `query`, `scalar`, `sql-indexes`, `sql`, `storage-encoding`, `text`, `value`, `verification/rtdb` |
 | [`scan-page-window-proof`](shells/scan-page-window-proof.json) | 2 | 0 | - | `frame-evidence` |
 | [`scan`](shells/scan.json) | 21 | 5 | - | `fold-core`, `fold-persisted`, `query-scan` |
 | [`scope-mail-deleted`](shells/scope-mail-deleted.json) | 1 | 1 | - | `cell`, `rust/**` |
@@ -392,7 +392,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`staging-disposal`](shells/staging-disposal.json) | 19 | 0 | - | `blob`, `cell`, `erasure`, `reclaim-ledger`, `unit-store` |
 | [`standing`](shells/standing.json) | 19 | 1 | - | `cell-registers`, `cell`, `tx`, `writer` |
 | [`stated-lengths`](shells/stated-lengths.json) | 3 | 2 | - | `cell-membership`, `maintenance`, `net`, `pgwire`, `read-tiers`, `unit-store`, every crate |
-| [`stored-cover`](shells/stored-cover.json) | 2 | 0 | - | `geometry`, `index` |
+| [`stored-cover`](shells/stored-cover.json) | 2 | 0 | - | `datum/geometry`, `index` |
 | [`stream-order`](shells/stream-order.json) | 1 | 0 | - | `frame-evidence` |
 | [`strict-scan-producer`](shells/strict-scan-producer.json) | 6 | 0 | - | `adapter-api`, `adapter-feeds`, `adapter-services` |
 | [`sub-reader-common-to`](shells/sub-reader-common-to.json) | 3 | 0 | - | `adapter-services` |
@@ -423,7 +423,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`typed-register-namespace`](shells/typed-register-namespace.json) | 8 | 0 | - | `blob`, `iam`, `register-schema`, `s3` |
 | [`unit-binding-retirement`](shells/unit-binding-retirement.json) | 8 | 1 | - | `adapter-api`, `bounds`, `erase-ledger`, `fold-persisted`, `query`, `tx` |
 | [`unit-lineage-attach`](shells/unit-lineage-attach.json) | 2 | 0 | - | `query` |
-| [`unknown-fields`](shells/unknown-fields.json) | 1 | 5 | - | `geometry`, `storage-encoding`, every crate |
+| [`unknown-fields`](shells/unknown-fields.json) | 1 | 5 | - | `datum/geometry`, `storage-encoding`, every crate |
 | [`value-fields`](shells/value-fields.json) | 27 | 0 | - | `storage-encoding` |
 | [`value-wide`](shells/value-wide.json) | 7 | 0 | - | `storage-encoding` |
 | [`version-ordinal-index`](shells/version-ordinal-index.json) | 1 | 0 | - | `typed-index` |

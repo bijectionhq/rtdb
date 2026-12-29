@@ -1,7 +1,7 @@
 {
   "summary": "Whether two arcs cross, where they meet, and on which side of a closed chain a point lies follow from the signs of the orientation tests. Two arcs cross where the ends of each lie on different sides of the other. Each point that is given as common is on both arcs, and no vertex on both is left out. A point on the chain is told apart from one beside it, and beside it the parity of the crossings decides. The exact tests (`Names`, `Orients`) are premises.",
   "caller_sources": [
-    "rust/crates/geometry/src/arcs.rs"
+    "datum/geometry/src/arcs.rs"
   ],
   "flags": [
     "--edition",
@@ -11,22 +11,22 @@
     "silent"
   ],
   "required_functions": {
-    "proof::point::Point::vertex": "rust/crates/geometry/src/arcs/point.rs",
-    "proof::point::VertexChain::count": "rust/crates/geometry/src/arcs/point.rs",
-    "proof::point::VertexChain::corner": "rust/crates/geometry/src/arcs/point.rs",
+    "proof::point::Point::vertex": "datum/geometry/src/arcs/point.rs",
+    "proof::point::VertexChain::count": "datum/geometry/src/arcs/point.rs",
+    "proof::point::VertexChain::corner": "datum/geometry/src/arcs/point.rs",
     "proof::laws::corners_follow_the_stored_ring": "verification/verus/arc_signs/laws.rs",
-    "proof::signs::swapped": "rust/crates/geometry/src/arcs/signs.rs",
-    "proof::signs::four_turns": "rust/crates/geometry/src/arcs/signs.rs",
-    "proof::signs::crossing": "rust/crates/geometry/src/arcs/signs.rs",
-    "proof::signs::ordered_ccw": "rust/crates/geometry/src/arcs/signs.rs",
-    "proof::signs::vertex_crossing": "rust/crates/geometry/src/arcs/signs.rs",
-    "proof::signs::edge_or_vertex_crossing": "rust/crates/geometry/src/arcs/signs.rs",
-    "proof::signs::point_of": "rust/crates/geometry/src/arcs/signs.rs",
-    "proof::signs::add": "rust/crates/geometry/src/arcs/signs.rs",
-    "proof::signs::meet": "rust/crates/geometry/src/arcs/signs.rs",
-    "proof::signs::crosses_oddly": "rust/crates/geometry/src/arcs/signs.rs",
-    "proof::signs::located": "rust/crates/geometry/src/arcs/signs.rs",
-    "proof::signs::has_on_its_left": "rust/crates/geometry/src/arcs/signs.rs",
+    "proof::signs::swapped": "datum/geometry/src/arcs/signs.rs",
+    "proof::signs::four_turns": "datum/geometry/src/arcs/signs.rs",
+    "proof::signs::crossing": "datum/geometry/src/arcs/signs.rs",
+    "proof::signs::ordered_ccw": "datum/geometry/src/arcs/signs.rs",
+    "proof::signs::vertex_crossing": "datum/geometry/src/arcs/signs.rs",
+    "proof::signs::edge_or_vertex_crossing": "datum/geometry/src/arcs/signs.rs",
+    "proof::signs::point_of": "datum/geometry/src/arcs/signs.rs",
+    "proof::signs::add": "datum/geometry/src/arcs/signs.rs",
+    "proof::signs::meet": "datum/geometry/src/arcs/signs.rs",
+    "proof::signs::crosses_oddly": "datum/geometry/src/arcs/signs.rs",
+    "proof::signs::located": "datum/geometry/src/arcs/signs.rs",
+    "proof::signs::has_on_its_left": "datum/geometry/src/arcs/signs.rs",
     "proof::laws::crossing_is_symmetric": "verification/verus/arc_signs/laws.rs",
     "proof::laws::crossing_has_no_direction": "verification/verus/arc_signs/laws.rs",
     "proof::laws::arcs_on_one_side_do_not_cross": "verification/verus/arc_signs/laws.rs",
@@ -41,14 +41,14 @@
       "defect": "A stored direction with no construction error is treated as an unfiltered construction.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/arcs/point.rs",
+          "file": "datum/geometry/src/arcs/point.rs",
           "find": "Self { approx: v, exact: None, filtered: true } }",
           "replace": "Self { approx: v, exact: None, filtered: false } }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/arcs/point.rs",
+          "file": "datum/geometry/src/arcs/point.rs",
           "function": "vertex",
           "category": "postcondition not satisfied"
         }
@@ -58,14 +58,14 @@
       "defect": "The chain reports an empty ring for every stored slice.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/arcs/point.rs",
+          "file": "datum/geometry/src/arcs/point.rs",
           "find": "fn count(&self) -> usize { self.0.len() }",
           "replace": "fn count(&self) -> usize { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/arcs/point.rs",
+          "file": "datum/geometry/src/arcs/point.rs",
           "function": "count",
           "category": "postcondition not satisfied"
         }
@@ -75,14 +75,14 @@
       "defect": "The chain repeats the first direction for every requested index.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/arcs/point.rs",
+          "file": "datum/geometry/src/arcs/point.rs",
           "find": "Point::vertex(self.0[i])",
           "replace": "Point::vertex(self.0[0])"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/arcs/point.rs",
+          "file": "datum/geometry/src/arcs/point.rs",
           "function": "corner",
           "category": "postcondition not satisfied"
         }
@@ -109,14 +109,14 @@
       "defect": "Two arcs cross also where one of them ends before the other.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "file": "datum/geometry/src/arcs/signs.rs",
           "find": "    if dac != acb {\n        return Ok((state, -1));\n    }",
           "replace": "    if false && dac != acb {\n        return Ok((state, -1));\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "file": "datum/geometry/src/arcs/signs.rs",
           "function": "crossing",
           "category": "postcondition not satisfied"
         }
@@ -126,14 +126,14 @@
       "defect": "Arcs with a common vertex get the sign of arcs that cross inside.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "file": "datum/geometry/src/arcs/signs.rs",
           "find": "        return Ok((state, 0));\n    }\n    let (state, ab) = (by.same)(state, a, b)?;",
           "replace": "        return Ok((state, 1));\n    }\n    let (state, ab) = (by.same)(state, a, b)?;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "file": "datum/geometry/src/arcs/signs.rs",
           "function": "crossing",
           "category": "postcondition not satisfied"
         }
@@ -143,14 +143,14 @@
       "defect": "A point in the direction where the count starts comes in order.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "file": "datum/geometry/src/arcs/signs.rs",
           "find": "if aoc > 0 {",
           "replace": "if aoc >= 0 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "file": "datum/geometry/src/arcs/signs.rs",
           "function": "ordered_ccw",
           "category": "postcondition not satisfied"
         }
@@ -160,14 +160,14 @@
       "defect": "Two equal arcs don't count as crossing.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "file": "datum/geometry/src/arcs/signs.rs",
           "find": "        if bd {\n            return Ok((state, true));",
           "replace": "        if bd {\n            return Ok((state, false));"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "file": "datum/geometry/src/arcs/signs.rs",
           "function": "vertex_crossing",
           "category": "postcondition not satisfied"
         }
@@ -177,14 +177,14 @@
       "defect": "At a common vertex the two other ends are taken in the wrong order.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "file": "datum/geometry/src/arcs/signs.rs",
           "find": "ordered_ccw(&fixed, d, a, b, state, by)",
           "replace": "ordered_ccw(&fixed, a, d, b, state, by)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "file": "datum/geometry/src/arcs/signs.rs",
           "function": "vertex_crossing",
           "category": "postcondition not satisfied"
         }
@@ -194,14 +194,14 @@
       "defect": "A path through a vertex of a chain doesn't change its side.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "file": "datum/geometry/src/arcs/signs.rs",
           "find": "    let out = vertex_crossing(a, b, c, d, state, by);\n    out\n",
           "replace": "    Ok((state, false))\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "file": "datum/geometry/src/arcs/signs.rs",
           "function": "edge_or_vertex_crossing",
           "category": "postcondition not satisfied"
         }
@@ -211,14 +211,14 @@
       "defect": "A point is left out where the list has a point of another direction.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "file": "datum/geometry/src/arcs/signs.rs",
           "find": "        if same_ray {",
           "replace": "        if !same_ray {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "file": "datum/geometry/src/arcs/signs.rs",
           "function": "add",
           "category": "assertion failed"
         }
@@ -228,14 +228,14 @@
       "defect": "Of two arcs on one great circle, the last vertex is not tried.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "file": "datum/geometry/src/arcs/signs.rs",
           "find": "        if d_ab && d_cd {\n            let next = add(MeetPoint::D, d, a, b, c, d, &mut found, state, by)?; state = next;\n        }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "file": "datum/geometry/src/arcs/signs.rs",
           "function": "meet",
           "category": "postcondition not satisfied"
         }
@@ -245,14 +245,14 @@
       "defect": "A vertex on the great circle of the other arc is given as common wherever it lies.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "file": "datum/geometry/src/arcs/signs.rs",
           "find": "        if sa == 0 {\n            let (next, has_a) = (by.contains)(state, a, c, d)?; state = next;\n            if has_a {",
           "replace": "        if sa == 0 {\n            let (next, has_a) = (by.contains)(state, a, c, d)?; state = next;\n            if true || has_a {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "file": "datum/geometry/src/arcs/signs.rs",
           "function": "meet",
           "category": "postcondition not satisfied"
         }
@@ -262,14 +262,14 @@
       "defect": "Great circles that cross on the other side of the sphere are taken for arcs that cross.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "file": "datum/geometry/src/arcs/signs.rs",
           "find": "if sa == sd && sb == sc && sa != sb {",
           "replace": "if sa != sb && sc != sd {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "file": "datum/geometry/src/arcs/signs.rs",
           "function": "meet",
           "category": "assertion failed"
         }
@@ -279,14 +279,14 @@
       "defect": "The path ends its count one arc early.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "file": "datum/geometry/src/arcs/signs.rs",
           "find": "        yes = yes != crossed;\n",
           "replace": "        yes = if i + 1 == n { yes } else { yes != crossed };\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "file": "datum/geometry/src/arcs/signs.rs",
           "function": "crosses_oddly",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -296,14 +296,14 @@
       "defect": "A point on an arc of the chain is given as one of its left side.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "file": "datum/geometry/src/arcs/signs.rs",
           "find": "            return Ok((state, None));",
           "replace": "            return Ok((state, Some(true)));"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "file": "datum/geometry/src/arcs/signs.rs",
           "function": "located",
           "category": "postcondition not satisfied"
         }
@@ -313,14 +313,14 @@
       "defect": "The side of the reference point isn't counted.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "file": "datum/geometry/src/arcs/signs.rs",
           "find": "    Ok((state, Some(left != crossed)))",
           "replace": "    Ok((state, Some(crossed)))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "file": "datum/geometry/src/arcs/signs.rs",
           "function": "located",
           "category": "postcondition not satisfied"
         }
@@ -330,14 +330,14 @@
       "defect": "The parity starts at the vertex that is opposite to the reference, where no arc joins the two.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "file": "datum/geometry/src/arcs/signs.rs",
           "find": "if opposed { 2 } else { 1 }",
           "replace": "if opposed { 1 } else { 2 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "file": "datum/geometry/src/arcs/signs.rs",
           "function": "has_on_its_left",
           "category": "assertion failed"
         }
@@ -364,14 +364,14 @@
       "defect": "The second endpoint of the first arc is read as the first.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "file": "datum/geometry/src/arcs/signs.rs",
           "find": "fn point_of<'a, P>(m: &'a MeetPoint<P>, a: &'a P, b: &'a P, c: &'a P, d: &'a P) -> &'a P {\n    match m {\n        MeetPoint::A => a,\n        MeetPoint::B => b,",
           "replace": "fn point_of<'a, P>(m: &'a MeetPoint<P>, a: &'a P, b: &'a P, c: &'a P, d: &'a P) -> &'a P {\n    match m {\n        MeetPoint::A => a,\n        MeetPoint::B => a,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "file": "datum/geometry/src/arcs/signs.rs",
           "function": "point_of",
           "category": "postcondition not satisfied"
         }
@@ -381,14 +381,14 @@
       "defect": "A common point is not written down.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "file": "datum/geometry/src/arcs/signs.rs",
           "find": "    tag: MeetPoint<P>, p: &P, a: &P, b: &P, c: &P, d: &P, found: &mut Vec<MeetPoint<P>>, mut state: T,\n    by: &OrientOps<Same, Coincide, Opposite, Orient, CoplanarSign, Contains, FixedDirection, CrossingPoint>,\n) -> Result<T, E> {\n",
           "replace": "    tag: MeetPoint<P>, p: &P, a: &P, b: &P, c: &P, d: &P, found: &mut Vec<MeetPoint<P>>, mut state: T,\n    by: &OrientOps<Same, Coincide, Opposite, Orient, CoplanarSign, Contains, FixedDirection, CrossingPoint>,\n) -> Result<T, E> {\n    return Ok(state);\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "file": "datum/geometry/src/arcs/signs.rs",
           "function": "add",
           "category": "postcondition not satisfied"
         }
@@ -398,14 +398,14 @@
       "defect": "Each path is told to cross the chain an even number of times.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "file": "datum/geometry/src/arcs/signs.rs",
           "find": "    from: &P, to: &P, chain: &C, mut state: T,\n    by: &OrientOps<Same, Coincide, Opposite, Orient, CoplanarSign, Contains, FixedDirection, CrossingPoint>,\n) -> Result<(T, bool), E> {\n",
           "replace": "    from: &P, to: &P, chain: &C, mut state: T,\n    by: &OrientOps<Same, Coincide, Opposite, Orient, CoplanarSign, Contains, FixedDirection, CrossingPoint>,\n) -> Result<(T, bool), E> {\n    return Ok((state, false));\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "file": "datum/geometry/src/arcs/signs.rs",
           "function": "crosses_oddly",
           "category": "postcondition not satisfied"
         }

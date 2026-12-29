@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/geometry/src/packed_edges.rs"
+        "datum/geometry/src/packed_edges.rs"
       ],
       "require": {
         "packed boxes reserve for every edge and use the frame for seam detection": "work\\.allocate\\(tree_step::edge_box_bytes\\(edges\\.len\\(\\)\\)\\)\\?;\\s*let boxes: Vec<_> = edges\\s*\\.iter\\(\\)\\s*\\.map\\(\\|\\(p, q\\)\\| crate::arcs::edge_bounds\\(frame, \\*p, \\*q\\)\\)\\s*\\.collect\\(\\);\\s*let tree = PackedBoxes::new\\(&boxes, work\\)\\?;\\s*let past_seam = crate::boxes::edges_past_seam\\(frame\\.is_geographic\\(\\), &boxes\\);",
@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/geometry/src/arcs.rs"
+        "datum/geometry/src/arcs.rs"
       ],
       "require": {
         "arc frames use the measured normal, dot sign and rounded angle": "let zero_normal = length == 0\\.0;\\s*let omega = if zero_normal \\{ 0\\.0 \\} else \\{ libm::atan2\\(length, along\\) \\};\\s*match arc_step::frame_plan\\(zero_normal, along >= 0\\.0, omega == 0\\.0\\) \\{\\s*arc_step::ArcFrame::Antipodal => return Err\\(crate::invalid\\(\\s*\"An edge joins antipodal vertices, which fix no unique arc\",\\s*\\)\\),\\s*arc_step::ArcFrame::Point => return Ok\\(\\(a, \\[0\\.0; 3\\], 0\\.0\\)\\),\\s*arc_step::ArcFrame::Tangent => \\{\\}",
@@ -20,7 +20,7 @@
     },
     {
       "paths": [
-        "rust/crates/geometry/src/trajectory/simplify.rs"
+        "datum/geometry/src/trajectory/simplify.rs"
       ],
       "require": {
         "a split measures the candidate against the two source endpoints under scoped work": "^fn distance\\(point: Pos, a: Pos, b: Pos, work: &mut GeometryWork\\) -> Result<f64, GeometryRefusal> \\{\\s*work\\.scoped\\(\\|work\\| \\{\\s*crate::predicates::segments_distance\\(\\s*&GeometrySpace::wgs84_xy\\(\\),\\s*\\[point, point\\],\\s*\\[a, b\\],\\s*work,\\s*\\)\\s*\\}\\)\\s*\\}",
@@ -29,7 +29,7 @@
     },
     {
       "paths": [
-        "rust/crates/geometry/src/exact.rs"
+        "datum/geometry/src/exact.rs"
       ],
       "require": {
         "retained rational bytes use both integer bit lengths": "^pub\\(crate\\) fn bytes\\(value: &Rational\\) -> usize \\{\\s*step::retained\\(step::combined_bits\\(value\\.numer\\(\\)\\.bits\\(\\), value\\.denom\\(\\)\\.bits\\(\\)\\) as usize\\)\\s*\\}",
@@ -39,7 +39,7 @@
     },
     {
       "paths": [
-        "rust/crates/geometry/src/predicates/evaluation.rs"
+        "datum/geometry/src/predicates/evaluation.rs"
       ],
       "require": {
         "native spatial operands use their exact box flags and the declared preparation": "let \\(left_box, right_box\\) = exact_boxes\\(operation, first, operands\\.get\\(1\\)\\);\\s*let left = admit_operand\\(first, space, left_box, operation\\.preparation\\(\\), work\\)\\?;\\s*let right = match operands\\.get\\(1\\) \\{\\s*Some\\(value\\) => admit_operand\\(\\s*value,\\s*space,\\s*right_box,\\s*operation\\.preparation\\(\\),\\s*work,\\s*\\)\\?,\\s*None => AdmittedOperand::Absent,\\s*\\};\\s*evaluate\\(operation, space, left\\.borrow\\(\\), right\\.borrow\\(\\), work\\)",
@@ -49,7 +49,7 @@
     },
     {
       "paths": [
-        "rust/crates/geometry/src/construction.rs"
+        "datum/geometry/src/construction.rs"
       ],
       "require": {
         "cap containment compares the requested point to the current centre and edge": "^fn holds\\(cap: &UnitCap, p: &\\[f64; 3\\]\\) -> bool \\{\\s*step::holds\\(crate::vector::dot\\(\\*p, cap\\.0\\), cap\\.1\\)\\s*\\}",
@@ -59,7 +59,7 @@
     },
     {
       "paths": [
-        "rust/crates/geometry/src/standardize.rs"
+        "datum/geometry/src/standardize.rs"
       ],
       "require": {
         "normalization charges the actual comparison slots and components before allocating occupied positions": "^fn reserve\\(value: &Geometry, work: &mut GeometryWork\\) -> Result<usize, GeometryRefusal> \\{\\s*let count = value\\.position_count\\(\\);\\s*let slots = slots\\(value\\);\\s*let factor = step::scan_factor\\(step::log_input\\(slots\\)\\.ilog2\\(\\) as usize\\);\\s*let components = value\\.component_count\\(\\);\\s*work\\.charge\\(step::scan_steps\\(slots, factor, components\\)\\)\\?;\\s*work\\.allocate\\(step::workspace_bytes\\(value\\.retained_bytes\\(\\), count, components\\)\\)\\?;\\s*Ok\\(count\\)\\s*\\}",
@@ -71,7 +71,7 @@
     },
     {
       "paths": [
-        "rust/crates/geometry/src/measure.rs"
+        "datum/geometry/src/measure.rs"
       ],
       "require": {
         "measurement returns the canonical word or the finite binary64 refusal": "^fn finite\\(value: f64\\) -> Result<f64, GeometryRefusal> \\{\\s*crate::measurement_step::canonical_finite\\(value\\.to_bits\\(\\)\\)\\s*\\.map\\(f64::from_bits\\)\\s*\\.ok_or_else\\(\\|\\| crate::invalid\\(\"Measurement exceeds finite binary64\"\\)\\)\\s*\\}",
@@ -80,7 +80,7 @@
     },
     {
       "paths": [
-        "rust/crates/geometry/src/finite.rs"
+        "datum/geometry/src/finite.rs"
       ],
       "require": {
         "an operation constant wraps only its canonical finite word": "impl TryFrom<f64> for Finite \\{\\s*type Error = String;\\s*fn try_from\\(value: f64\\) -> Result<Self, String> \\{\\s*crate::measurement_step::canonical_finite\\(value\\.to_bits\\(\\)\\)\\s*\\.map\\(\\|bits\\| Self\\(f64::from_bits\\(bits\\)\\)\\)\\s*\\.ok_or_else\\(\\|\\| \"A numerical constant is finite\"\\.into\\(\\)\\)\\s*\\}\\s*\\}",
@@ -89,7 +89,7 @@
     },
     {
       "paths": [
-        "rust/crates/geometry/src/space.rs"
+        "datum/geometry/src/space.rs"
       ],
       "require": {
         "a positive parameter checks the original bits and keeps the original value": "pub fn new\\(value: f64\\) -> Result<Self, String> \\{\\s*if space_step::is_positive\\(value\\.to_bits\\(\\)\\) \\{\\s*Ok\\(Self\\(value\\)\\)\\s*\\} else \\{\\s*Err\\(\"A numerical parameter is finite and positive\"\\.into\\(\\)\\)\\s*\\}\\s*\\}"
@@ -97,7 +97,7 @@
     },
     {
       "paths": [
-        "rust/crates/geometry/src/utm.rs"
+        "datum/geometry/src/utm.rs"
       ],
       "require": {
         "grid hemispheres and false northings use the same north tag": "fn is_north\\(self\\) -> bool \\{\\s*self == Self::North\\s*\\}",
@@ -109,7 +109,7 @@
     },
     {
       "paths": [
-        "rust/crates/geometry/src/predicates/segment_distance.rs"
+        "datum/geometry/src/predicates/segment_distance.rs"
       ],
       "require": {
         "geodesic fractions preserve the two endpoints and the invalid fraction refusal": "match segment_distance_step::geodesic_place\\(fraction, a == b\\) \\{\\s*None => Err\\(crate::invalid\\(\"Geodesic fraction must be in \\[0, 1\\]\"\\)\\),\\s*Some\\(Place::Start\\) => Ok\\(a\\),\\s*Some\\(Place::End\\) => Ok\\(b\\),\\s*Some\\(Place::Within\\) => inside_geodesic\\(a, b, fraction\\),\\s*\\}",
@@ -123,7 +123,7 @@
     },
     {
       "paths": [
-        "rust/crates/geometry/src/cells.rs"
+        "datum/geometry/src/cells.rs"
       ],
       "require": {
         "cell refinement uses the funded cover limit and only sorts the returned cells": "work\\.allocate\\(cover_bytes\\(max_cells\\)\\)\\?;\\s*let mut kept = refine\\(\\s*work,\\s*max_cells,\\s*CoverOps \\{\\s*relate: \\|work: &'a mut GeometryWork, id: CellId\\| \\{\\s*let cell = work\\.scoped\\(\\|work\\| Cell::new\\(id, work\\)\\)\\?;\\s*let rel = work\\.scoped\\(\\|work\\| target\\.relate\\(&cell, work\\)\\)\\?;\\s*Ok\\(\\(work, rel\\)\\)\\s*\\},\\s*chosen: \\|work: &'a mut GeometryWork, waiting: usize\\| \\{\\s*work\\.charge\\(1 \\+ \\(usize::BITS - waiting\\.leading_zeros\\(\\)\\) as usize\\)\\?;\\s*Ok\\(work\\)\\s*\\},\\s*\\},\\s*\\)\\?;\\s*kept\\.sort_unstable\\(\\);\\s*Ok\\(kept\\)\\s*\\}"
@@ -131,7 +131,7 @@
     },
     {
       "paths": [
-        "rust/crates/geometry/src/spatial_index.rs"
+        "datum/geometry/src/spatial_index.rs"
       ],
       "require": {
         "the point key uses the reading and its own word before keying the original leaf": "^pub fn point_key\\(point: &Pos, accuracy: Option<f64>\\) -> Result<i64, AccuracyRefusal> \\{\\s*let reading = accuracy\\.map\\(\\|metres\\| \\(metres, metres\\.to_bits\\(\\)\\)\\);\\s*let class = sought::point_class\\(&ACCURACY_BOUNDS, reading\\)\\.ok_or\\(AccuracyRefusal\\)\\?;\\s*Ok\\(key\\(class, cells::leaf_of\\(\\*point\\)\\)\\)\\s*\\}",
@@ -144,19 +144,20 @@
     },
     {
       "paths": [
-        "rust/crates/geometry/src/spatial_read.rs"
+        "rust/crates/geometry/src/spatial_read.rs",
+        "datum/geometry/src/spatial_read.rs"
       ],
       "require": {
         "reference preparation reserves both selected bounds before building and settles only the growth": "let mut prepared = PreparedGeometry::try_new\\(region, Preparation::Topology, work\\)\\s*\\.map_err\\(\\|\\(region, error\\)\\| \\(region, geometry_error\\(error\\)\\)\\)\\?;\\s*let \\(points, segments\\) = self\\.reference_indexes\\(\\);\\s*let reference = step::reference_bytes\\(\\s*points\\.then\\(\\|\\| prepared\\.reference_points_bound\\(\\)\\),\\s*segments\\.then\\(\\|\\| prepared\\.reference_segments_bound\\(\\)\\),\\s*\\);\\s*if let Err\\(error\\) = account_references\\(0, reference\\) \\{\\s*return Err\\(\\(prepared\\.into_geometry\\(\\), error\\)\\);\\s*\\}\\s*let before = prepared\\.retained_bytes\\(\\);\\s*if points \\{\\s*prepared\\.prepare_reference_points\\(\\);\\s*\\}\\s*if segments \\{\\s*prepared\\.prepare_reference_segments\\(\\);\\s*\\}\\s*let growth = step::reference_growth\\(before, prepared\\.retained_bytes\\(\\)\\);\\s*if let Err\\(error\\) = account_references\\(reference, growth\\) \\{\\s*return Err\\(\\(prepared\\.into_geometry\\(\\), error\\)\\);\\s*\\}\\s*Ok\\(prepared\\)\\s*\\}",
-        "the nearest path checks the reported center before measuring at the requested radius": "Self::Nearest \\{\\s*radius_m,\\s*reported_center,\\s*\\} => \\{\\s*if !selection::rankable\\(value\\.position_accuracy, reported_center\\) \\{\\s*return Ok\\(None\\);\\s*\\}\\s*return Ok\\(distance\\(work, radius_m\\)\\.map_err\\(geometry_error\\)\\?\\.map\\(Some\\)\\);\\s*\\}",
-        "the origin decision receives the nonempty point tag": "^    pub fn validate_region\\(self, region: &Location\\) -> Result<\\(\\)> \\{\\s*if !self\\.accepts_origin\\(matches!\\(region\\.geometry\\.coords, Coords::Point\\(_\\)\\)\\) \\{\\s*return Err\\(invalid\\(\"Nearest requires a nonempty Point origin\"\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}",
+        "the nearest path checks the reported center before measuring at the requested radius": "Self::Nearest \\{\\s*radius_m,\\s*reported_center,\\s*\\} => \\{\\s*if !selection::rankable\\(value\\.position_accuracy, reported_center\\) \\{\\s*return Ok\\(None\\);\\s*\\}\\s*return Ok\\(distance\\(work, radius_m\\)\\?\\.map\\(Some\\)\\);\\s*\\}",
+        "the origin decision receives the nonempty point tag": "^    pub fn validate_region\\(self, region: &Location\\) -> Result<\\(\\), GeometryError> \\{\\s*if !self\\.accepts_origin\\(matches!\\(region\\.geometry\\.coords, Coords::Point\\(_\\)\\)\\) \\{\\s*return Err\\(invalid\\(\"Nearest requires a nonempty Point origin\"\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}",
         "invalid spatial input keeps its anomaly code and wording": "^pub fn invalid\\(message: impl rtdb_value::error::Wording\\) -> Anomaly \\{\\s*Anomaly::from_code\\(crate::errors::INVALID_SPATIAL, message\\)\\s*\\}",
         "only finite measurements reach the closed radius decision": "Ok\\(selection::within_radius\\(measured\\.is_finite\\(\\)\\.then_some\\(measured\\), radius_m\\)\\)"
       }
     },
     {
       "paths": [
-        "rust/crates/geometry/src/trajectory.rs"
+        "datum/geometry/src/trajectory.rs"
       ],
       "require": {
         "the earth test receives longitude before latitude and controls the refusal": "^pub fn validate_position\\(point: Pos\\) -> Result<\\(\\), GeometryRefusal> \\{\\s*if crate::boxes::on_earth\\(point\\[0\\], point\\[1\\]\\) \\{\\s*Ok\\(\\(\\)\\)\\s*\\} else \\{\\s*Err\\(crate::invalid\\(\\s*\"Trajectory position requires WGS84 ground coordinates\",\\s*\\)\\)\\s*\\}\\s*\\}",
@@ -170,7 +171,7 @@
     },
     {
       "paths": [
-        "rust/crates/geometry/src/encounters.rs"
+        "datum/geometry/src/encounters.rs"
       ],
       "require": {
         "fixed metric pieces transfer the clipped span and the measured minimum together": "\\(from \\+ start, from \\+ end, from \\+ at, distance\\)\\s*\\}\\s*;\\s*pieces::append\\(&mut answer, Encounter \\{ from: start, to: end, closest, distance_m \\}\\);\\s*\\}\\s*Ok\\(answer\\)",
@@ -186,7 +187,7 @@
     },
     {
       "paths": [
-        "rust/crates/geometry/src/encounters/geodesic.rs"
+        "datum/geometry/src/encounters/geodesic.rs"
       ],
       "require": {
         "only all four latitude words can select the constant polar encounter": "if geodesic_step::stands_on_pole\\(\\s*left\\[0\\]\\[1\\]\\.to_bits\\(\\), left\\[1\\]\\[1\\]\\.to_bits\\(\\),\\s*right\\[0\\]\\[1\\]\\.to_bits\\(\\), right\\[1\\]\\[1\\]\\.to_bits\\(\\),\\s*\\) \\{\\s*return Ok\\(vec!\\[throughout\\(0\\.0\\)\\]\\);\\s*\\}",

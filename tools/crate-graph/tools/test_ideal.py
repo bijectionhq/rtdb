@@ -897,7 +897,7 @@ class Architecture(unittest.TestCase):
         packages = {src: dict(dependencies=[
             dict(name=dst, kind=None, source=f'git+https://github.com/bijectionhq/{repo}.git?rev=0')
             for repo in ('logkeeper', 'datum')
-            for dst in ('bijection-effects', 'bijection-outbound', 'bijection-object-store', 'bijection-sim-wire',
+            for dst in ('bijection-effects', 'bijection-geometry', 'bijection-outbound', 'bijection-object-store', 'bijection-sim-wire',
                         'dst-engine', 'fault-sites')
         ]) for src in ('rtdb-domain', 'rtdb-net', 'rtdb-testkit')}
         self.assertEqual(ideal.quarantined_edges(packages) | ideal.inversions(packages), set())

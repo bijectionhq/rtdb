@@ -7,7 +7,7 @@ mod foreign_step;
 #[path = "../../../rust/crates/cell/src/handoff_step.rs"]
 mod handoff_step;
 
-#[path = "../../../rust/crates/geometry/src/measurement_step.rs"]
+#[path = "../../../datum/geometry/src/measurement_step.rs"]
 mod measurement_step;
 
 #[path = "../../../rust/crates/cell/src/seal_history/page_step.rs"]

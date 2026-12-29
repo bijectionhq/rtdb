@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for geodesic cases, records beside a head, the decoded page cache, transaction outcomes, merged page layouts and spatial claims.",
   "caller_sources": [
-    "rust/crates/geometry/src/geodesy.rs",
+    "datum/geometry/src/geodesy.rs",
     "rust/crates/unit-store/src/decoded_cache.rs",
     "rust/crates/tx/src/transact/outcome.rs",
     "rust/crates/maintenance/src/merge/layout.rs",
@@ -16,21 +16,21 @@
     "silent"
   ],
   "required_functions": {
-    "proof::geodesy_step::swap_points": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
-    "proof::geodesy_step::meridional": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
-    "proof::geodesy_step::meridian_shortest": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
-    "proof::geodesy_step::coincident": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
-    "proof::geodesy_step::equatorial": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
-    "proof::geodesy_step::search_ends": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
-    "proof::geodesy_step::bracket": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
-    "proof::geodesy_step::newton_allowed": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
-    "proof::geodesy_step::quadrant_turn": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
-    "proof::geodesy_step::arc_quadrant": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
-    "proof::geodesy_step::odd_series": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
-    "proof::geodesy_step::term_degree": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
-    "proof::geodesy_step::after_term": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
-    "proof::geodesy_step::start_route": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
-    "proof::geodesy_step::slope": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+    "proof::geodesy_step::swap_points": "datum/geometry/src/geodesy/geodesy_step.rs",
+    "proof::geodesy_step::meridional": "datum/geometry/src/geodesy/geodesy_step.rs",
+    "proof::geodesy_step::meridian_shortest": "datum/geometry/src/geodesy/geodesy_step.rs",
+    "proof::geodesy_step::coincident": "datum/geometry/src/geodesy/geodesy_step.rs",
+    "proof::geodesy_step::equatorial": "datum/geometry/src/geodesy/geodesy_step.rs",
+    "proof::geodesy_step::search_ends": "datum/geometry/src/geodesy/geodesy_step.rs",
+    "proof::geodesy_step::bracket": "datum/geometry/src/geodesy/geodesy_step.rs",
+    "proof::geodesy_step::newton_allowed": "datum/geometry/src/geodesy/geodesy_step.rs",
+    "proof::geodesy_step::quadrant_turn": "datum/geometry/src/geodesy/geodesy_step.rs",
+    "proof::geodesy_step::arc_quadrant": "datum/geometry/src/geodesy/geodesy_step.rs",
+    "proof::geodesy_step::odd_series": "datum/geometry/src/geodesy/geodesy_step.rs",
+    "proof::geodesy_step::term_degree": "datum/geometry/src/geodesy/geodesy_step.rs",
+    "proof::geodesy_step::after_term": "datum/geometry/src/geodesy/geodesy_step.rs",
+    "proof::geodesy_step::start_route": "datum/geometry/src/geodesy/geodesy_step.rs",
+    "proof::geodesy_step::slope": "datum/geometry/src/geodesy/geodesy_step.rs",
     "proof::decoded_cache_step::shard_slot": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
     "proof::decoded_cache_step::sweep_slot": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
     "proof::decoded_cache_step::admits": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
@@ -415,14 +415,14 @@
       "defect": "Keeps an unknown second latitude in second place.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "file": "datum/geometry/src/geodesy/geodesy_step.rs",
           "find": "    second_farther || second_unknown\n",
           "replace": "    second_farther && second_unknown\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "file": "datum/geometry/src/geodesy/geodesy_step.rs",
           "function": "swap_points",
           "category": "postcondition not satisfied"
         }
@@ -432,14 +432,14 @@
       "defect": "Misses a meridian that does not pass a pole.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "file": "datum/geometry/src/geodesy/geodesy_step.rs",
           "find": "    at_pole || same_longitude\n",
           "replace": "    at_pole && same_longitude\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "file": "datum/geometry/src/geodesy/geodesy_step.rs",
           "function": "meridional",
           "category": "postcondition not satisfied"
         }
@@ -449,14 +449,14 @@
       "defect": "Takes a meridian whose reduced length turned negative.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "file": "datum/geometry/src/geodesy/geodesy_step.rs",
           "find": "    brief || !reversed\n",
           "replace": "    brief || reversed\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "file": "datum/geometry/src/geodesy/geodesy_step.rs",
           "function": "meridian_shortest",
           "category": "postcondition not satisfied"
         }
@@ -466,14 +466,14 @@
       "defect": "Collapses every line below the rounding threshold.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "file": "datum/geometry/src/geodesy/geodesy_step.rs",
           "find": "    vanishing || (rounding && (negative_distance || negative_length))\n",
           "replace": "    vanishing || rounding\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "file": "datum/geometry/src/geodesy/geodesy_step.rs",
           "function": "coincident",
           "category": "postcondition not satisfied"
         }
@@ -483,14 +483,14 @@
       "defect": "Follows the equator past the reach of its geodesic.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "file": "datum/geometry/src/geodesy/geodesy_step.rs",
           "find": "    !meridian && on_equator && within_reach\n",
           "replace": "    !meridian && on_equator\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "file": "datum/geometry/src/geodesy/geodesy_step.rs",
           "function": "equatorial",
           "category": "postcondition not satisfied"
         }
@@ -500,14 +500,14 @@
       "defect": "Searches on past the last round.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "file": "datum/geometry/src/geodesy/geodesy_step.rs",
           "find": "    bisected || converged || unknown || round == limit\n",
           "replace": "    bisected || converged || unknown\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "file": "datum/geometry/src/geodesy/geodesy_step.rs",
           "function": "search_ends",
           "category": "postcondition not satisfied"
         }
@@ -517,14 +517,14 @@
       "defect": "Replaces the wrong end of the bracket.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "file": "datum/geometry/src/geodesy/geodesy_step.rs",
           "find": "        Bracket::Upper\n",
           "replace": "        Bracket::Lower\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "file": "datum/geometry/src/geodesy/geodesy_step.rs",
           "function": "bracket",
           "category": "postcondition not satisfied"
         }
@@ -534,14 +534,14 @@
       "defect": "Takes a Newton step against a falling longitude.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "file": "datum/geometry/src/geodesy/geodesy_step.rs",
           "find": "    round < limit && rising\n",
           "replace": "    round < limit\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "file": "datum/geometry/src/geodesy/geodesy_step.rs",
           "function": "newton_allowed",
           "category": "postcondition not satisfied"
         }
@@ -551,14 +551,14 @@
       "defect": "Keeps the sign of the cosine in the third quadrant.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "file": "datum/geometry/src/geodesy/geodesy_step.rs",
           "find": "        2 => (false, true, true),",
           "replace": "        2 => (false, true, false),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "file": "datum/geometry/src/geodesy/geodesy_step.rs",
           "function": "quadrant_turn",
           "category": "postcondition not satisfied"
         }
@@ -568,14 +568,14 @@
       "defect": "Reads a steep backward arc as a forward one.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "file": "datum/geometry/src/geodesy/geodesy_step.rs",
           "find": "        (true, true) => 3,",
           "replace": "        (true, true) => 2,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "file": "datum/geometry/src/geodesy/geodesy_step.rs",
           "function": "arc_quadrant",
           "category": "postcondition not satisfied"
         }
@@ -585,14 +585,14 @@
       "defect": "Starts the sum of an even series at its odd term.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "file": "datum/geometry/src/geodesy/geodesy_step.rs",
           "find": "    terms % 2 == 1\n",
           "replace": "    terms % 2 == 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "file": "datum/geometry/src/geodesy/geodesy_step.rs",
           "function": "odd_series",
           "category": "postcondition not satisfied"
         }
@@ -602,14 +602,14 @@
       "defect": "Evaluates a coefficient at the wrong degree.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "file": "datum/geometry/src/geodesy/geodesy_step.rs",
           "find": "-> usize {\n    (terms - order) / 2\n",
           "replace": "-> usize {\n    (terms - order) / 3\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "file": "datum/geometry/src/geodesy/geodesy_step.rs",
           "function": "term_degree",
           "category": "postcondition not satisfied"
         }
@@ -619,14 +619,14 @@
       "defect": "Reads a denominator as the next numerator.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "file": "datum/geometry/src/geodesy/geodesy_step.rs",
           "find": "    offset + degree + 2\n",
           "replace": "    offset + degree + 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "file": "datum/geometry/src/geodesy/geodesy_step.rs",
           "function": "after_term",
           "category": "postcondition not satisfied"
         }
@@ -636,14 +636,14 @@
       "defect": "Sends a short line to Newton's method.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "file": "datum/geometry/src/geodesy/geodesy_step.rs",
           "find": "        StartRoute::Solved\n",
           "replace": "        StartRoute::Sphere\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "file": "datum/geometry/src/geodesy/geodesy_step.rs",
           "function": "start_route",
           "category": "postcondition not satisfied"
         }
@@ -653,14 +653,14 @@
       "defect": "Divides by the vanishing cosine of a level arrival.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "file": "datum/geometry/src/geodesy/geodesy_step.rs",
           "find": "        Slope::Level\n",
           "replace": "        Slope::Reduced\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "file": "datum/geometry/src/geodesy/geodesy_step.rs",
           "function": "slope",
           "category": "postcondition not satisfied"
         }

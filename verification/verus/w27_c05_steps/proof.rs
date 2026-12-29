@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/geometry/src/affine_step.rs"]
+#[path = "../../../datum/geometry/src/affine_step.rs"]
 mod affine_step;
 #[path = "../../../rust/crates/host/src/meters/awaited_births_step.rs"]
 mod awaited_births_step;

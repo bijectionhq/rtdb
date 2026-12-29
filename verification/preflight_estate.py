@@ -102,8 +102,8 @@ class Repository(Estate):
         return f"{registry.rpartition('/')[0]}/Equivalences.lean" if registry.startswith(LINK) else None
 
     def elsewhere(self, registry, file):
-        # The source of the pinned Logkeeper revision is copied in beside the area when it runs.
-        return file.startswith("logkeeper/") or (
+        # The runners stage pinned dependency modules from Git objects.
+        return file.startswith(("logkeeper/", "datum/geometry/src/")) or (
             registry.startswith("verification/rtdb/dependencies/") and not (self.root / file).is_file()
             and file.rpartition("/")[2] in self.logkeeper_sources(registry))
 

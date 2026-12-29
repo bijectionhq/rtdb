@@ -166,6 +166,7 @@
         "rust/crates/text/src/**/*.rs",
         "rust/crates/index/src/**/*.rs",
         "rust/crates/geometry/src/**/*.rs",
+        "datum/geometry/src/**/*.rs",
         "rust/crates/eval/src/**/*.rs",
         "rust/crates/scalar/src/**/*.rs",
         "rust/crates/value/src/**/*.rs",

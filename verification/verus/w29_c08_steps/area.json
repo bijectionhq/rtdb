@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/crypto/src/row_iid.rs",
     "rust/crates/resolve/src/resolver.rs",
-    "rust/crates/geometry/src/operations.rs",
+    "datum/geometry/src/operations.rs",
     "rust/crates/storage-encoding/src/decimal_text.rs"
   ],
   "flags": [
@@ -24,7 +24,7 @@
     "proof::resolver_w29_step::holds_no_instant": "rust/crates/resolve/src/resolver_w29_step.rs",
     "proof::resolver_w29_step::valid_bounds": "rust/crates/resolve/src/resolver_w29_step.rs",
     "proof::resolver_w29_step::nearest_span": "rust/crates/resolve/src/resolver_w29_step.rs",
-    "proof::operations_w29_step::space_refusal": "rust/crates/geometry/src/operations_w29_step.rs",
+    "proof::operations_w29_step::space_refusal": "datum/geometry/src/operations_w29_step.rs",
     "proof::decimal_text_w29_step::digit_among": "rust/crates/storage-encoding/src/decimal_text_w29_step.rs",
     "proof::decimal_text_w29_step::ascii_digit": "rust/crates/storage-encoding/src/decimal_text_w29_step.rs",
     "proof::decimal_text_w29_step::sign_width": "rust/crates/storage-encoding/src/decimal_text_w29_step.rs",
@@ -147,14 +147,14 @@
       "defect": "Names the frame where a height operation lacks its heights.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/operations_w29_step.rs",
+          "file": "datum/geometry/src/operations_w29_step.rs",
           "find": "        Some(SpaceRefusal::Height)\n",
           "replace": "        Some(SpaceRefusal::Affine)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/operations_w29_step.rs",
+          "file": "datum/geometry/src/operations_w29_step.rs",
           "function": "space_refusal",
           "category": "postcondition not satisfied"
         }

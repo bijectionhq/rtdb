@@ -15,9 +15,9 @@ mod top_k_step;
 mod sum_step;
 #[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs"]
 mod believed_step;
-#[path = "../../../rust/crates/geometry/src/encounters/encounter_step.rs"]
+#[path = "../../../datum/geometry/src/encounters/encounter_step.rs"]
 mod encounter_step;
-#[path = "../../../rust/crates/geometry/src/encounters/time_step.rs"]
+#[path = "../../../datum/geometry/src/encounters/time_step.rs"]
 mod time_step;
 
 extern crate self as rtdb_query;

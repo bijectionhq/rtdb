@@ -38,12 +38,14 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import tomllib
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import in_place_gates  # noqa: E402
 import mutants  # noqa: E402
 import verus_workspace  # noqa: E402
+from rtdb import datum_sources  # noqa: E402
 from run import require_verified_functions, rust_function_at  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -74,14 +76,15 @@ def gaps(root: Path, crate: str, entry: dict) -> list[in_place_gates.Gap]:
     return in_place_gates.gaps(root, crate, manifest(root, crate)["package"]["name"].replace("-", "_"), entry)
 
 
-def problems(root: Path, crate: str, entry: dict) -> list[str]:
+def problems(root: Path, crate: str, entry: dict, *, product: Path | None = None) -> list[str]:
     """What the source already contradicts, before any tool runs."""
+    product = product or root
     found = [f"{file}:{line}: names Verus, which every clean machine would then clone for an ordinary build"
-             for file, line in verus_workspace.product_names_verus(root)]
+             for file, line in verus_workspace.product_names_verus(product)]
     package = manifest(root, crate)["package"]
     if package.get("metadata", {}).get("verus", {}).get("verify") is not True:
         found.append(f"{crate} does not opt into Cargo Verus")
-    channel = tomllib.loads((root / "rust-toolchain.toml").read_text())["toolchain"]["channel"]
+    channel = tomllib.loads((product / "rust-toolchain.toml").read_text())["toolchain"]["channel"]
     if channel != RUST:
         found.append(f"production builds with Rust {channel}, Verus with {RUST}")
     library_file = root / crate / "src/lib.rs"
@@ -113,9 +116,11 @@ def problems(root: Path, crate: str, entry: dict) -> list[str]:
     here = {entry["required"].get(control["function"]) for control in entry.get("controls", {}).values()}
     # A contract that no control has ever broken may promise nothing. A file of laws alone runs nothing.
     found += [f"{file} has no control, here or in an area"
-              for file in sorted(functions.keys() - here - controlled(root)) if "verus_spec(" in (root / file).read_text()]
-    if missing := gaps(root, crate, entry):
-        found += [*map(str, missing), f"`python3 verification/in_place.py {crate} --complete` writes the lines above that have a text"]
+              for file in sorted(functions.keys() - here - controlled(product)) if "verus_spec(" in (root / file).read_text()]
+    if missing := in_place_gates.gaps(root, crate, library, entry, area_root=product):
+        found.extend(map(str, missing))
+        if product == root:
+            found.append(f"`python3 verification/in_place.py {crate} --complete` writes the lines above that have a text")
     return found
 
 
@@ -307,6 +312,55 @@ def control(root: Path, crate: str, entry: dict, name: str) -> bool:
     return refused
 
 
+def check_datum(args, entry: dict) -> int:
+    """Focus on the pinned crate in isolation. Never attribute a pass to the RTDB adapter."""
+    crate = args.crate
+    sources = datum_sources.geometry(ROOT)
+    with tempfile.TemporaryDirectory(prefix="rtdb-datum-") as directory:
+        tree = Path(directory)
+        for path, data in sources.items():
+            if path.is_relative_to(crate):
+                (tree / path).parent.mkdir(parents=True, exist_ok=True)
+                (tree / path).write_bytes(data)
+        if found := problems(tree, crate, entry, product=ROOT):
+            raise SystemExit("\n".join(found))
+        if not args.names and not args.verify and args.controls is None:
+            print(f"{crate}: {len(entry['required'])} required functions, {len(entry['controls'])} controls")
+            return 0
+        require_one_commit()
+        workspace = sources[Path("datum/Cargo.toml")].decode()
+        workspace = re.sub(r"^members\s*=\s*\[.*?\]", f'members = ["{crate}"]', workspace, count=1, flags=re.M | re.S)
+        (tree / "Cargo.toml").write_text(workspace)
+        package = tree / crate / "Cargo.toml"
+        package.write_text(verus_workspace.with_vstd(package.read_text()))
+        lock = tree / "Cargo.lock"
+        shutil.copyfile(ROOT / "Cargo.lock", lock)
+        product = verus_workspace.packages(lock.read_text())
+        subprocess.run(["cargo", f"+{RUST}", "metadata", "--format-version", "1"], cwd=tree,
+                       check=True, stdout=subprocess.DEVNULL)
+        local = ("bijection-geometry", manifest(tree, crate)["package"]["version"], "", "")
+        for dep in verus_workspace.packages(lock.read_text()) - product:
+            name, version, source, _ = dep
+            if (dep == local or source == f"git+{verus_workspace.GIT}?rev={verus_workspace.REVISION}#{verus_workspace.REVISION}"
+                    or (name, version) in verus_workspace.BROUGHT):
+                continue
+            raise SystemExit(f"{crate}: unexpected dependency {name} {version} from {source}")
+        return check_copy(tree, args, entry)
+
+
+def check_copy(tree: Path, args, entry: dict, source: str | None = None) -> int:
+    if args.names:
+        status, output = execute(tree, args.crate, entry, "--no-verify")
+        print(output, end="")
+        print("names: " + ("accepted, nothing proved" if status == 0 else "REFUSED; what Verus did not reach is unchecked"))
+        return status
+    prove(tree, args.crate, entry)
+    if source is not None:
+        record(ROOT, args.crate, entry, source)
+    selected = args.controls or list(entry.get("controls", {}))
+    return 0 if args.verify or all([control(tree, args.crate, entry, name) for name in selected]) else 1
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("crate")
@@ -317,9 +371,20 @@ def main() -> int:
     mode.add_argument("--controls", nargs="*", metavar="NAME")
     args = parser.parse_args()
     crates = json.loads(REGISTRY.read_text())["crates"]
+    upstream = Path(args.crate) == datum_sources.CRATE
+    if upstream:
+        if args.complete:
+            parser.error("pinned Datum sources are read-only")
+        crates[args.crate] = json.loads((ROOT / "verification/rtdb/datum_geometry.json").read_text())
     if args.crate not in crates:
         parser.error(f"{args.crate} is not registered")
     entry = crates[args.crate]
+    if unknown := set(args.controls or ()) - entry.get("controls", {}).keys():
+        parser.error(f"unknown controls: {sorted(unknown)}")
+    if args.controls is not None and not entry.get("controls"):
+        raise SystemExit(f"{args.crate} registers no controls")
+    if upstream:
+        return check_datum(args, entry)
     if args.complete:
         rest = in_place_gates.write(ROOT, args.crate, gaps(ROOT, args.crate, entry))
         print("\n".join([*map(str, rest), f"{args.crate}: " + (f"{len(rest)} left to do by hand" if rest else "complete")]))
@@ -329,25 +394,11 @@ def main() -> int:
     if not args.names and not args.verify and args.controls is None:
         print(f"{args.crate}: {len(entry['required'])} required functions, {len(entry.get('controls', {}))} controls")
         return 0
-    selected = args.controls or list(entry.get("controls", {}))
-    if unknown := set(selected) - entry.get("controls", {}).keys():
-        parser.error(f"unknown controls: {sorted(unknown)}")
-    if args.controls is not None and not selected:
-        raise SystemExit(f"{args.crate} registers no controls")
     require_one_commit()
     before = crate_source(ROOT, args.crate)
     with verus_workspace.workspace(ROOT, RUST) as tree:
         copied = crate_source(ROOT, args.crate)
-        if args.names:
-            status, output = execute(tree, args.crate, entry, "--no-verify")
-            print(output, end="")
-            print("names: " + ("accepted, nothing proved" if status == 0 else "REFUSED; what Verus did not reach is unchecked"))
-            return status
-        prove(tree, args.crate, entry)
-        if before == copied:
-            record(ROOT, args.crate, entry, copied)
-        # A control edits the copy, never the checkout.
-        return 0 if args.verify or all([control(tree, args.crate, entry, name) for name in selected]) else 1
+        return check_copy(tree, args, entry, copied if before == copied else None)
 
 
 if __name__ == "__main__":

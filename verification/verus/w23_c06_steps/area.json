@@ -4,7 +4,7 @@
     "rust/crates/text/src/score/stability.rs",
     "rust/crates/storage-encoding/src/object.rs",
     "rust/crates/catalog/src/erasure_behind.rs",
-    "rust/crates/geometry/src/predicates/segment_distance.rs",
+    "datum/geometry/src/predicates/segment_distance.rs",
     "rust/crates/host/src/read_demand.rs",
     "rust/crates/reclaim/src/evidence.rs"
   ],
@@ -55,21 +55,21 @@
     "proof::erasure_behind_step::runs_ahead": "rust/crates/catalog/src/erasure_behind_step.rs",
     "proof::erasure_behind_step::entered": "rust/crates/catalog/src/erasure_behind_step.rs",
     "proof::erasure_behind_step::step_between": "rust/crates/catalog/src/erasure_behind_step.rs",
-    "proof::segment_distance_step::is_fraction": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
-    "proof::segment_distance_step::place_on": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
-    "proof::segment_distance_step::geodesic_place": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
-    "proof::segment_distance_step::is_antipodal": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
-    "proof::segment_distance_step::shares_vertex": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
-    "proof::segment_distance_step::crosses": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
-    "proof::segment_distance_step::inset": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
-    "proof::segment_distance_step::lower_probe": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
-    "proof::segment_distance_step::upper_probe": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
-    "proof::segment_distance_step::left_to_search": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
-    "proof::segment_distance_step::is_resolved": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
-    "proof::segment_distance_step::keeps_lower": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
-    "proof::segment_distance_step::narrowed": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
-    "proof::segment_distance_step::refine": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
-    "proof::float::one_is_at_most": "rust/crates/geometry/src/float.rs",
+    "proof::segment_distance_step::is_fraction": "datum/geometry/src/predicates/segment_distance_step.rs",
+    "proof::segment_distance_step::place_on": "datum/geometry/src/predicates/segment_distance_step.rs",
+    "proof::segment_distance_step::geodesic_place": "datum/geometry/src/predicates/segment_distance_step.rs",
+    "proof::segment_distance_step::is_antipodal": "datum/geometry/src/predicates/segment_distance_step.rs",
+    "proof::segment_distance_step::shares_vertex": "datum/geometry/src/predicates/segment_distance_step.rs",
+    "proof::segment_distance_step::crosses": "datum/geometry/src/predicates/segment_distance_step.rs",
+    "proof::segment_distance_step::inset": "datum/geometry/src/predicates/segment_distance_step.rs",
+    "proof::segment_distance_step::lower_probe": "datum/geometry/src/predicates/segment_distance_step.rs",
+    "proof::segment_distance_step::upper_probe": "datum/geometry/src/predicates/segment_distance_step.rs",
+    "proof::segment_distance_step::left_to_search": "datum/geometry/src/predicates/segment_distance_step.rs",
+    "proof::segment_distance_step::is_resolved": "datum/geometry/src/predicates/segment_distance_step.rs",
+    "proof::segment_distance_step::keeps_lower": "datum/geometry/src/predicates/segment_distance_step.rs",
+    "proof::segment_distance_step::narrowed": "datum/geometry/src/predicates/segment_distance_step.rs",
+    "proof::segment_distance_step::refine": "datum/geometry/src/predicates/segment_distance_step.rs",
+    "proof::float::one_is_at_most": "datum/geometry/src/float.rs",
     "proof::read_demand_step::minute_target": "rust/crates/host/src/read_demand_step.rs",
     "proof::read_demand_step::tracked": "rust/crates/host/src/read_demand_step.rs",
     "proof::read_demand_step::counts_here": "rust/crates/host/src/read_demand_step.rs",
@@ -466,14 +466,14 @@
       "defect": "Takes a fraction past the end of the arc.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "file": "datum/geometry/src/predicates/segment_distance_step.rs",
           "find": "    at_most(0.0, fraction) && at_most(fraction, 1.0)\n",
           "replace": "    at_most(0.0, fraction)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "file": "datum/geometry/src/predicates/segment_distance_step.rs",
           "function": "is_fraction",
           "category": "postcondition not satisfied"
         }
@@ -483,14 +483,14 @@
       "defect": "Puts the far end inside the arc.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "file": "datum/geometry/src/predicates/segment_distance_step.rs",
           "find": "        Place::End\n    } else {\n",
           "replace": "        Place::Within\n    } else {\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "file": "datum/geometry/src/predicates/segment_distance_step.rs",
           "function": "place_on",
           "category": "postcondition not satisfied"
         }
@@ -500,14 +500,14 @@
       "defect": "Goes along a geodesic between two ends that are one point.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "file": "datum/geometry/src/predicates/segment_distance_step.rs",
           "find": "        Some(Place::Start)\n",
           "replace": "        Some(Place::Within)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "file": "datum/geometry/src/predicates/segment_distance_step.rs",
           "function": "geodesic_place",
           "category": "postcondition not satisfied"
         }
@@ -517,14 +517,14 @@
       "defect": "Refuses the ends that are near.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "file": "datum/geometry/src/predicates/segment_distance_step.rs",
           "find": "    at_most(limit, distance)\n",
           "replace": "    at_most(distance, limit)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "file": "datum/geometry/src/predicates/segment_distance_step.rs",
           "function": "is_antipodal",
           "category": "postcondition not satisfied"
         }
@@ -534,14 +534,14 @@
       "defect": "Misses the second end of the second arc.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "file": "datum/geometry/src/predicates/segment_distance_step.rs",
           "find": "    first.0 || first.1 || second.0 || second.1\n",
           "replace": "    first.0 || first.1 || second.0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "file": "datum/geometry/src/predicates/segment_distance_step.rs",
           "function": "shares_vertex",
           "category": "postcondition not satisfied"
         }
@@ -551,14 +551,14 @@
       "defect": "Takes a shared vertex for a crossing.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "file": "datum/geometry/src/predicates/segment_distance_step.rs",
           "find": "    sign > 0\n",
           "replace": "    sign >= 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "file": "datum/geometry/src/predicates/segment_distance_step.rs",
           "function": "crosses",
           "category": "postcondition not satisfied"
         }
@@ -568,14 +568,14 @@
       "defect": "Takes the whole width for the part of it.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "file": "datum/geometry/src/predicates/segment_distance_step.rs",
           "find": "    times(ratio, width)\n",
           "replace": "    width\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "file": "datum/geometry/src/predicates/segment_distance_step.rs",
           "function": "inset",
           "category": "postcondition not satisfied"
         }
@@ -585,14 +585,14 @@
       "defect": "Sets the lower probe off from the start.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "file": "datum/geometry/src/predicates/segment_distance_step.rs",
           "find": "    lowered(hi, step)\n",
           "replace": "    lowered(lo, step)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "file": "datum/geometry/src/predicates/segment_distance_step.rs",
           "function": "lower_probe",
           "category": "postcondition not satisfied"
         }
@@ -602,14 +602,14 @@
       "defect": "Sets the upper probe off from the end.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "file": "datum/geometry/src/predicates/segment_distance_step.rs",
           "find": "    raised(lo, step)\n",
           "replace": "    raised(hi, step)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "file": "datum/geometry/src/predicates/segment_distance_step.rs",
           "function": "upper_probe",
           "category": "postcondition not satisfied"
         }
@@ -619,14 +619,14 @@
       "defect": "Measures the interval without the length of its arc.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "file": "datum/geometry/src/predicates/segment_distance_step.rs",
           "find": "    times(width, length)\n",
           "replace": "    width\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "file": "datum/geometry/src/predicates/segment_distance_step.rs",
           "function": "left_to_search",
           "category": "postcondition not satisfied"
         }
@@ -636,14 +636,14 @@
       "defect": "Stops while the interval is wide.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "file": "datum/geometry/src/predicates/segment_distance_step.rs",
           "find": "    at_most(left, resolution)\n",
           "replace": "    at_most(resolution, left)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "file": "datum/geometry/src/predicates/segment_distance_step.rs",
           "function": "is_resolved",
           "category": "postcondition not satisfied"
         }
@@ -653,14 +653,14 @@
       "defect": "Goes on beside the farther probe.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "file": "datum/geometry/src/predicates/segment_distance_step.rs",
           "find": "    at_most(at_lower, at_upper)\n",
           "replace": "    at_most(at_upper, at_lower)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "file": "datum/geometry/src/predicates/segment_distance_step.rs",
           "function": "keeps_lower",
           "category": "postcondition not satisfied"
         }
@@ -669,12 +669,12 @@
     "w23_c06_segment_mismatched_distance": {
       "defect": "The reused lower probe receives the distance measured at the upper probe.",
       "mutate": [{
-        "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+        "file": "datum/geometry/src/predicates/segment_distance_step.rs",
         "find": "Refinement::MeasureLower { interval, kept: (cuts.1, distances.0) }",
         "replace": "Refinement::MeasureLower { interval, kept: (cuts.1, distances.1) }"
       }],
       "expect": [{
-        "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+        "file": "datum/geometry/src/predicates/segment_distance_step.rs",
         "function": "refine",
         "category": "postcondition not satisfied"
       }]
@@ -696,14 +696,14 @@
       "defect": "Cuts the lower part off at the nearer probe.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "file": "datum/geometry/src/predicates/segment_distance_step.rs",
           "find": "{ (start, at_upper) }",
           "replace": "{ (start, at_lower) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "file": "datum/geometry/src/predicates/segment_distance_step.rs",
           "function": "narrowed",
           "category": "postcondition not satisfied"
         }

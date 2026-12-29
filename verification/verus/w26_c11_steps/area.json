@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/query/src/judge/removals.rs",
     "rust/crates/domain/src/rendezvous.rs",
-    "rust/crates/geometry/src/binding.rs",
+    "datum/geometry/src/binding.rs",
     "rust/crates/tx/src/replay/compared.rs"
   ],
   "flags": [
@@ -28,14 +28,14 @@
     "proof::rendezvous_step::descending": "rust/crates/domain/src/rendezvous_step.rs",
     "proof::rendezvous_step::score_order": "rust/crates/domain/src/rendezvous_step.rs",
     "proof::rendezvous_step::preference": "rust/crates/domain/src/rendezvous_step.rs",
-    "proof::binding_step::add": "rust/crates/geometry/src/binding_step.rs",
-    "proof::binding_step::storage": "rust/crates/geometry/src/binding_step.rs",
-    "proof::binding_step::encoded_width": "rust/crates/geometry/src/binding_step.rs",
-    "proof::binding_step::encoding_room": "rust/crates/geometry/src/binding_step.rs",
-    "proof::binding_step::encoding_steps": "rust/crates/geometry/src/binding_step.rs",
-    "proof::binding_step::point_limit": "rust/crates/geometry/src/binding_step.rs",
-    "proof::binding_step::geodesic_steps": "rust/crates/geometry/src/binding_step.rs",
-    "proof::binding_step::accuracy_bits": "rust/crates/geometry/src/binding_step.rs",
+    "proof::binding_step::add": "datum/geometry/src/binding_step.rs",
+    "proof::binding_step::storage": "datum/geometry/src/binding_step.rs",
+    "proof::binding_step::encoded_width": "datum/geometry/src/binding_step.rs",
+    "proof::binding_step::encoding_room": "datum/geometry/src/binding_step.rs",
+    "proof::binding_step::encoding_steps": "datum/geometry/src/binding_step.rs",
+    "proof::binding_step::point_limit": "datum/geometry/src/binding_step.rs",
+    "proof::binding_step::geodesic_steps": "datum/geometry/src/binding_step.rs",
+    "proof::binding_step::accuracy_bits": "datum/geometry/src/binding_step.rs",
     "proof::compared_step::end_differs": "rust/crates/tx/src/replay/compared_step.rs",
     "proof::compared_step::version_differs": "rust/crates/tx/src/replay/compared_step.rs",
     "proof::compared_step::prior_differs": "rust/crates/tx/src/replay/compared_step.rs",
@@ -343,14 +343,14 @@
       "defect": "Records no cost on addition overflow.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/binding_step.rs",
+          "file": "datum/geometry/src/binding_step.rs",
           "find": "{ usize::MAX } else { left + right }",
           "replace": "{ 0 } else { left + right }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/binding_step.rs",
+          "file": "datum/geometry/src/binding_step.rs",
           "function": "add",
           "category": "postcondition not satisfied"
         }
@@ -360,14 +360,14 @@
       "defect": "Accepts a wrapped array size.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/binding_step.rs",
+          "file": "datum/geometry/src/binding_step.rs",
           "find": "None => usize::MAX,",
           "replace": "None => 0,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/binding_step.rs",
+          "file": "datum/geometry/src/binding_step.rs",
           "function": "storage",
           "category": "postcondition not satisfied"
         }
@@ -377,14 +377,14 @@
       "defect": "Omits each raw byte alongside its JSON value.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/binding_step.rs",
+          "file": "datum/geometry/src/binding_step.rs",
           "find": "    add(1, value)\n}",
           "replace": "    value\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/binding_step.rs",
+          "file": "datum/geometry/src/binding_step.rs",
           "function": "encoded_width",
           "category": "postcondition not satisfied"
         }
@@ -394,14 +394,14 @@
       "defect": "Omits fixed encoding overhead.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/binding_step.rs",
+          "file": "datum/geometry/src/binding_step.rs",
           "find": "    add(storage(bytes, encoded_width(value)), 256)\n}",
           "replace": "    storage(bytes, encoded_width(value))\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/binding_step.rs",
+          "file": "datum/geometry/src/binding_step.rs",
           "function": "encoding_room",
           "category": "postcondition not satisfied"
         }
@@ -411,14 +411,14 @@
       "defect": "Skips the component walk.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/binding_step.rs",
+          "file": "datum/geometry/src/binding_step.rs",
           "find": "    add(bytes, parts)\n}",
           "replace": "    bytes\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/binding_step.rs",
+          "file": "datum/geometry/src/binding_step.rs",
           "function": "encoding_steps",
           "category": "postcondition not satisfied"
         }
@@ -428,14 +428,14 @@
       "defect": "Drops the requested trajectory size.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/binding_step.rs",
+          "file": "datum/geometry/src/binding_step.rs",
           "find": "    points as usize\n}",
           "replace": "    0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/binding_step.rs",
+          "file": "datum/geometry/src/binding_step.rs",
           "function": "point_limit",
           "category": "postcondition not satisfied"
         }
@@ -445,14 +445,14 @@
       "defect": "Charges interpolation as an inverse bearing.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/binding_step.rs",
+          "file": "datum/geometry/src/binding_step.rs",
           "find": "    if interpolate { 3 } else { 1 }\n}",
           "replace": "    1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/binding_step.rs",
+          "file": "datum/geometry/src/binding_step.rs",
           "function": "geodesic_steps",
           "category": "postcondition not satisfied"
         }
@@ -462,14 +462,14 @@
       "defect": "Lets negative zero escape into a position reply.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/binding_step.rs",
+          "file": "datum/geometry/src/binding_step.rs",
           "find": "    if bits == 0x8000_0000_0000_0000 { 0 } else { bits }\n}",
           "replace": "    bits\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/binding_step.rs",
+          "file": "datum/geometry/src/binding_step.rs",
           "function": "accuracy_bits",
           "category": "postcondition not satisfied"
         }

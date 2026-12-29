@@ -7,7 +7,7 @@ use rtdb_schema_vocab::{SystemColumn, index_declaration::{IndexDeclaration, Inde
 use rtdb_geometry::GeometryWork;
 use rtdb_lang::functions::spatial::GeometryInput;
 use rtdb_index::{section::{IndexRead, SignedEntry}, spatial::{COVERING_GEOMETRY, GEOMETRY_RESIDUAL, covering_key}};
-use rtdb_geometry::spatial_read::{Location, Predicate, WORK_BYTES, WORK_STEPS};
+use rtdb_geometry::spatial_read::{Location, Predicate, WORK_BYTES, WORK_STEPS, decode_location, geometry_error, parse_predicate, prepare_geometry};
 use rtdb_plan::{AccessClaim, BinaryOp, BoundParameters, ClaimContext, ClaimProvider, ClaimShape, Expr, Fixed, ScalarId};
 use rtdb_plan::index_read::{IndexAnswer, IndexPopulation, IndexReader, PartitionReadContext, SideIndexPlugin};
 use rtdb_storage_encoding::{
@@ -359,7 +359,7 @@ impl Region {
             }
         };
         // Refusing a speculative decode leaves the scalar to report its own error.
-        Ok(Location::decode(input, work).ok())
+        Ok(decode_location(input, work).ok())
     }
 }
 
@@ -682,7 +682,7 @@ fn shape_cover(
         Reach::Nothing => Ok(Cover::Empty),
         Reach::Residual => Ok(Cover::Ranges(Vec::new())),
         Reach::Cells => {
-            let Ok(predicate) = Predicate::parse(operation, radius, false) else { return Ok(Cover::Primary); };
+            let Ok(predicate) = parse_predicate(operation, radius, false) else { return Ok(Cover::Primary); };
             Ok(predicate_cover(&payload.region, region, predicate, &mut work))
         }
     }
@@ -711,9 +711,9 @@ fn radius_of(payload: &SpatialClaimPayload, parameters: &BoundParameters) -> Res
 
 /// The cover of `region` within the budget of one read.
 fn region_cover(region: Location, predicate: Predicate, work: &mut GeometryWork) -> Result<Option<Vec<rtdb_geometry::KeyRange>>> {
-    predicate.validate_region(&region)?;
-    let prepared = predicate.prepare_geometry(region.geometry, work, |_, _| Ok(())).map_err(|(_, error)| error)?;
-    predicate.cover(&prepared, work)
+    predicate.validate_region(&region).map_err(geometry_error)?;
+    let prepared = prepare_geometry(predicate, region.geometry, work, |_, _| Ok(())).map_err(|(_, error)| error)?;
+    predicate.cover(&prepared, work).map_err(geometry_error)
 }
 
 /// A contiguous key range per covered cell interval, followed by the residual prefix.

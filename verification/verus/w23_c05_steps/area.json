@@ -1,8 +1,8 @@
 {
   "summary": "Spatial requests, UTM and UPS grids, heads of flattened values, doubt about storage writes, built-in side indexes and kept mutation plans.",
   "caller_sources": [
-    "rust/crates/geometry/src/spatial_read.rs",
-    "rust/crates/geometry/src/utm.rs",
+    "datum/geometry/src/spatial_read.rs",
+    "datum/geometry/src/utm.rs",
     "rust/crates/storage-encoding/src/value/opened.rs",
     "rust/crates/blob/src/error.rs",
     "rust/crates/engine/src/node_assembly.rs",
@@ -16,24 +16,24 @@
     "silent"
   ],
   "required_functions": {
-    "proof::predicates_step::valid_measure": "rust/crates/geometry/src/predicates/predicates_step.rs",
-    "proof::spatial_read_step::distance_request": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
-    "proof::spatial_read_step::is_readable": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
-    "proof::spatial_read_step::reference_bytes": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
-    "proof::spatial_read_step::reference_growth": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
-    "proof::prepared_step::added": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
-    "proof::prepared_step::grown": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
-    "proof::selection::Predicate::reference_indexes": "rust/crates/geometry/src/spatial_read/selection.rs",
-    "proof::selection::Predicate::accepts_origin": "rust/crates/geometry/src/spatial_read/selection.rs",
-    "proof::selection::rankable": "rust/crates/geometry/src/spatial_read/selection.rs",
-    "proof::selection::within_radius": "rust/crates/geometry/src/spatial_read/selection.rs",
-    "proof::utm_step::meridian_degrees": "rust/crates/geometry/src/utm/utm_step.rs",
-    "proof::utm_step::harmonic": "rust/crates/geometry/src/utm/utm_step.rs",
-    "proof::utm_step::false_northing": "rust/crates/geometry/src/utm/utm_step.rs",
-    "proof::utm_step::latitude_sign": "rust/crates/geometry/src/utm/utm_step.rs",
-    "proof::utm_step::northing_sign": "rust/crates/geometry/src/utm/utm_step.rs",
-    "proof::utm_step::is_north": "rust/crates/geometry/src/utm/utm_step.rs",
-    "proof::utm_step::is_pole": "rust/crates/geometry/src/utm/utm_step.rs",
+    "proof::predicates_step::valid_measure": "datum/geometry/src/predicates/predicates_step.rs",
+    "proof::spatial_read_step::distance_request": "datum/geometry/src/spatial_read/spatial_read_step.rs",
+    "proof::spatial_read_step::is_readable": "datum/geometry/src/spatial_read/spatial_read_step.rs",
+    "proof::spatial_read_step::reference_bytes": "datum/geometry/src/spatial_read/spatial_read_step.rs",
+    "proof::spatial_read_step::reference_growth": "datum/geometry/src/spatial_read/spatial_read_step.rs",
+    "proof::prepared_step::added": "datum/geometry/src/predicates/prepared/prepared_step.rs",
+    "proof::prepared_step::grown": "datum/geometry/src/predicates/prepared/prepared_step.rs",
+    "proof::selection::Predicate::reference_indexes": "datum/geometry/src/spatial_read/selection.rs",
+    "proof::selection::Predicate::accepts_origin": "datum/geometry/src/spatial_read/selection.rs",
+    "proof::selection::rankable": "datum/geometry/src/spatial_read/selection.rs",
+    "proof::selection::within_radius": "datum/geometry/src/spatial_read/selection.rs",
+    "proof::utm_step::meridian_degrees": "datum/geometry/src/utm/utm_step.rs",
+    "proof::utm_step::harmonic": "datum/geometry/src/utm/utm_step.rs",
+    "proof::utm_step::false_northing": "datum/geometry/src/utm/utm_step.rs",
+    "proof::utm_step::latitude_sign": "datum/geometry/src/utm/utm_step.rs",
+    "proof::utm_step::northing_sign": "datum/geometry/src/utm/utm_step.rs",
+    "proof::utm_step::is_north": "datum/geometry/src/utm/utm_step.rs",
+    "proof::utm_step::is_pole": "datum/geometry/src/utm/utm_step.rs",
     "proof::opened_step::append_entry": "rust/crates/storage-encoding/src/value/opened/opened_step.rs",
     "proof::laws::the_new_parent_is_the_root": "verification/verus/w23_c05_steps/laws.rs",
     "proof::opened_step::root": "rust/crates/storage-encoding/src/value/opened/opened_step.rs",
@@ -115,12 +115,12 @@
     "w23_c05_base_charged_twice": {
       "defect": "The original prepared geometry counts a second time when the indexes settle.",
       "mutate": [{
-        "file": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
+        "file": "datum/geometry/src/spatial_read/spatial_read_step.rs",
         "find": "after - before",
         "replace": "after"
       }],
       "expect": [{
-        "file": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
+        "file": "datum/geometry/src/spatial_read/spatial_read_step.rs",
         "function": "reference_growth",
         "category": "postcondition not satisfied"
       }]
@@ -194,14 +194,14 @@
       "defect": "Puts zone 1 around 180 degrees west.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/utm/utm_step.rs",
+          "file": "datum/geometry/src/utm/utm_step.rs",
           "find": "(zone as i32) - 183",
           "replace": "(zone as i32) - 186"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/utm/utm_step.rs",
+          "file": "datum/geometry/src/utm/utm_step.rs",
           "function": "meridian_degrees",
           "category": "postcondition not satisfied"
         }
@@ -211,14 +211,14 @@
       "defect": "Counts the terms of a series from one.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/utm/utm_step.rs",
+          "file": "datum/geometry/src/utm/utm_step.rs",
           "find": "{ 2 * (term + 1) } else",
           "replace": "{ 2 * term } else"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/utm/utm_step.rs",
+          "file": "datum/geometry/src/utm/utm_step.rs",
           "function": "harmonic",
           "category": "postcondition not satisfied"
         }
@@ -228,14 +228,14 @@
       "defect": "Moves northern positions instead of southern ones.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/utm/utm_step.rs",
+          "file": "datum/geometry/src/utm/utm_step.rs",
           "find": "if north { 0 } else { 10_000_000 }",
           "replace": "if north { 10_000_000 } else { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/utm/utm_step.rs",
+          "file": "datum/geometry/src/utm/utm_step.rs",
           "function": "false_northing",
           "category": "postcondition not satisfied"
         }
@@ -245,14 +245,14 @@
       "defect": "Puts every pole in the north.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/utm/utm_step.rs",
+          "file": "datum/geometry/src/utm/utm_step.rs",
           "find": "if north { 1 } else { -1 }",
           "replace": "if north { 1 } else { 1 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/utm/utm_step.rs",
+          "file": "datum/geometry/src/utm/utm_step.rs",
           "function": "latitude_sign",
           "category": "postcondition not satisfied"
         }
@@ -262,14 +262,14 @@
       "defect": "Lets northings rise at both poles.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/utm/utm_step.rs",
+          "file": "datum/geometry/src/utm/utm_step.rs",
           "find": "    if north { -1 } else { 1 }\n}\n\n/// Whether the latitude",
           "replace": "    if north { 1 } else { 1 }\n}\n\n/// Whether the latitude"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/utm/utm_step.rs",
+          "file": "datum/geometry/src/utm/utm_step.rs",
           "function": "northing_sign",
           "category": "postcondition not satisfied"
         }
@@ -279,14 +279,14 @@
       "defect": "Takes a NaN latitude for a northern one.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/utm/utm_step.rs",
+          "file": "datum/geometry/src/utm/utm_step.rs",
           "find": "    bits > 0 && bits <= 0x7ff0_0000_0000_0000\n",
           "replace": "    bits > 0 && bits <= 0x7ff8_0000_0000_0000\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/utm/utm_step.rs",
+          "file": "datum/geometry/src/utm/utm_step.rs",
           "function": "is_north",
           "category": "postcondition not satisfied"
         }
@@ -296,14 +296,14 @@
       "defect": "Gives the pole at negative zero a longitude.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/utm/utm_step.rs",
+          "file": "datum/geometry/src/utm/utm_step.rs",
           "find": "    bits == 0 || bits == 0x8000_0000_0000_0000\n",
           "replace": "    bits == 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/utm/utm_step.rs",
+          "file": "datum/geometry/src/utm/utm_step.rs",
           "function": "is_pole",
           "category": "postcondition not satisfied"
         }

@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/geometry/src/geodesy/geodesy_step.rs"]
+#[path = "../../../datum/geometry/src/geodesy/geodesy_step.rs"]
 mod geodesy_step;
 #[path = "../../../rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs"]
 mod decoded_cache_step;

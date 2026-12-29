@@ -1,7 +1,7 @@
 {
   "summary": "Buffer sampling, physical planning, lost erases, index routing and runtime selection.",
   "caller_sources": [
-    "rust/crates/geometry/src/offset.rs",
+    "datum/geometry/src/offset.rs",
     "rust/crates/plan/src/physical.rs",
     "rust/crates/erasure/src/passes/owed_erase.rs",
     "rust/crates/unit-store/src/lineage/fork_fence.rs",
@@ -26,20 +26,20 @@
     "proof::drain_step::leaves_slot": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs",
     "proof::drain_step::settled": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs",
     "proof::laws::an_unrecorded_hold_stays_in_the_closed_slot": "verification/verus/w19_c16_steps/laws.rs",
-    "proof::offset_step::valid_distance": "rust/crates/geometry/src/offset_step.rs",
-    "proof::offset_step::unchanged": "rust/crates/geometry/src/offset_step.rs",
-    "proof::offset_step::turn_size": "rust/crates/geometry/src/offset_step.rs",
-    "proof::offset_step::cap_steps": "rust/crates/geometry/src/offset_step.rs",
-    "proof::offset_step::station_count": "rust/crates/geometry/src/offset_step.rs",
-    "proof::offset_step::refine": "rust/crates/geometry/src/offset_step.rs",
-    "proof::offset_step::edge_work": "rust/crates/geometry/src/offset_step.rs",
-    "proof::offset_step::edge_bytes": "rust/crates/geometry/src/offset_step.rs",
-    "proof::offset_step::station_end": "rust/crates/geometry/src/offset_step.rs",
-    "proof::offset_step::singleton": "rust/crates/geometry/src/offset_step.rs",
-    "proof::offset_step::rounding_refused": "rust/crates/geometry/src/offset_step.rs",
-    "proof::offset_step::ground_map": "rust/crates/geometry/src/offset_step.rs",
-    "proof::offset_step::next_depth": "rust/crates/geometry/src/offset_step.rs",
-    "proof::offset_step::middle_sample": "rust/crates/geometry/src/offset_step.rs",
+    "proof::offset_step::valid_distance": "datum/geometry/src/offset_step.rs",
+    "proof::offset_step::unchanged": "datum/geometry/src/offset_step.rs",
+    "proof::offset_step::turn_size": "datum/geometry/src/offset_step.rs",
+    "proof::offset_step::cap_steps": "datum/geometry/src/offset_step.rs",
+    "proof::offset_step::station_count": "datum/geometry/src/offset_step.rs",
+    "proof::offset_step::refine": "datum/geometry/src/offset_step.rs",
+    "proof::offset_step::edge_work": "datum/geometry/src/offset_step.rs",
+    "proof::offset_step::edge_bytes": "datum/geometry/src/offset_step.rs",
+    "proof::offset_step::station_end": "datum/geometry/src/offset_step.rs",
+    "proof::offset_step::singleton": "datum/geometry/src/offset_step.rs",
+    "proof::offset_step::rounding_refused": "datum/geometry/src/offset_step.rs",
+    "proof::offset_step::ground_map": "datum/geometry/src/offset_step.rs",
+    "proof::offset_step::next_depth": "datum/geometry/src/offset_step.rs",
+    "proof::offset_step::middle_sample": "datum/geometry/src/offset_step.rs",
     "proof::sorted_prefix::prefix_width": "rust/crates/plan/src/sorted_prefix.rs",
     "proof::physical_step::resolve_projection": "rust/crates/plan/src/physical_step.rs",
     "proof::physical_step::numeric_kind": "rust/crates/plan/src/physical_step.rs",
@@ -295,14 +295,14 @@
       "defect": "Allows a positive infinite offset.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/offset_step.rs",
+          "file": "datum/geometry/src/offset_step.rs",
           "find": "pub(crate) fn valid_distance(finite: bool, nonnegative: bool) -> bool {\n    finite && nonnegative\n}",
           "replace": "pub(crate) fn valid_distance(finite: bool, nonnegative: bool) -> bool {\n    nonnegative\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/offset_step.rs",
+          "file": "datum/geometry/src/offset_step.rs",
           "function": "valid_distance",
           "category": "postcondition not satisfied"
         }
@@ -312,14 +312,14 @@
       "defect": "Buffers the empty geometry.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/offset_step.rs",
+          "file": "datum/geometry/src/offset_step.rs",
           "find": "pub(crate) fn unchanged(zero: bool, empty: bool) -> bool {\n    zero || empty\n}",
           "replace": "pub(crate) fn unchanged(zero: bool, empty: bool) -> bool {\n    zero\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/offset_step.rs",
+          "file": "datum/geometry/src/offset_step.rs",
           "function": "unchanged",
           "category": "postcondition not satisfied"
         }
@@ -329,14 +329,14 @@
       "defect": "Removes the octagonal minimum.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/offset_step.rs",
+          "file": "datum/geometry/src/offset_step.rs",
           "find": "pub(crate) fn turn_size(needed: usize) -> usize {\n    if needed < 8 { 8 } else { needed }\n}",
           "replace": "pub(crate) fn turn_size(needed: usize) -> usize {\n    needed\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/offset_step.rs",
+          "file": "datum/geometry/src/offset_step.rs",
           "function": "turn_size",
           "category": "postcondition not satisfied"
         }
@@ -346,14 +346,14 @@
       "defect": "Truncates odd half turns.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/offset_step.rs",
+          "file": "datum/geometry/src/offset_step.rs",
           "find": "pub(crate) fn cap_steps(turn: usize) -> usize {\n    (turn + 1) / 2\n}",
           "replace": "pub(crate) fn cap_steps(turn: usize) -> usize {\n    turn / 2\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/offset_step.rs",
+          "file": "datum/geometry/src/offset_step.rs",
           "function": "cap_steps",
           "category": "postcondition not satisfied"
         }
@@ -363,14 +363,14 @@
       "defect": "Starts a zero-length edge without a station.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/offset_step.rs",
+          "file": "datum/geometry/src/offset_step.rs",
           "find": "pub(crate) fn station_count(needed: usize) -> usize {\n    if needed == 0 { 1 } else if needed > 65536 { 65536 } else { needed }\n}",
           "replace": "pub(crate) fn station_count(needed: usize) -> usize {\n    if needed > 65536 { 65536 } else { needed }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/offset_step.rs",
+          "file": "datum/geometry/src/offset_step.rs",
           "function": "station_count",
           "category": "postcondition not satisfied"
         }
@@ -380,14 +380,14 @@
       "defect": "Skips the final capped refinement.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/offset_step.rs",
+          "file": "datum/geometry/src/offset_step.rs",
           "find": "pub(crate) fn refine(stations: usize) -> Option<usize> {\n    if stations >= 65536 { None }\n    else if stations >= 16384 { Some(65536) }\n    else { Some(stations * 4) }\n}",
           "replace": "pub(crate) fn refine(stations: usize) -> Option<usize> {\n    if stations >= 65536 { None }\n    else if stations >= 16384 { None }\n    else { Some(stations * 4) }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/offset_step.rs",
+          "file": "datum/geometry/src/offset_step.rs",
           "function": "refine",
           "category": "postcondition not satisfied"
         }
@@ -397,14 +397,14 @@
       "defect": "Omits the turn from the work charge.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/offset_step.rs",
+          "file": "datum/geometry/src/offset_step.rs",
           "find": "pub(crate) fn edge_work(stations: usize, turn: usize) -> usize {\n    stations * 4 + turn\n}",
           "replace": "pub(crate) fn edge_work(stations: usize, turn: usize) -> usize {\n    stations * 4\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/offset_step.rs",
+          "file": "datum/geometry/src/offset_step.rs",
           "function": "edge_work",
           "category": "postcondition not satisfied"
         }
@@ -414,14 +414,14 @@
       "defect": "Omits the cap allocation.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/offset_step.rs",
+          "file": "datum/geometry/src/offset_step.rs",
           "find": "pub(crate) fn edge_bytes(stations: usize, half: usize) -> usize {\n    (stations + half) * 48\n}",
           "replace": "pub(crate) fn edge_bytes(stations: usize, half: usize) -> usize {\n    stations * 48\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/offset_step.rs",
+          "file": "datum/geometry/src/offset_step.rs",
           "function": "edge_bytes",
           "category": "postcondition not satisfied"
         }
@@ -431,14 +431,14 @@
       "defect": "Interpolates the final station.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/offset_step.rs",
+          "file": "datum/geometry/src/offset_step.rs",
           "find": "pub(crate) fn station_end(index: usize, last: usize) -> Option<bool> {\n    if index == 0 { Some(false) } else if index == last { Some(true) } else { None }\n}",
           "replace": "pub(crate) fn station_end(index: usize, last: usize) -> Option<bool> {\n    if index == 0 { Some(false) } else { None }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/offset_step.rs",
+          "file": "datum/geometry/src/offset_step.rs",
           "function": "station_end",
           "category": "postcondition not satisfied"
         }
@@ -448,14 +448,14 @@
       "defect": "Omits a single-position line.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/offset_step.rs",
+          "file": "datum/geometry/src/offset_step.rs",
           "find": "pub(crate) fn singleton(points: usize) -> bool {\n    points == 1\n}",
           "replace": "pub(crate) fn singleton(points: usize) -> bool {\n    points == 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/offset_step.rs",
+          "file": "datum/geometry/src/offset_step.rs",
           "function": "singleton",
           "category": "postcondition not satisfied"
         }
@@ -465,14 +465,14 @@
       "defect": "Applies one-sided rounding to nearest buffers.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/offset_step.rs",
+          "file": "datum/geometry/src/offset_step.rs",
           "find": "pub(crate) fn rounding_refused(nearest: bool, beyond: bool) -> bool {\n    !nearest && beyond\n}",
           "replace": "pub(crate) fn rounding_refused(nearest: bool, beyond: bool) -> bool {\n    beyond\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/offset_step.rs",
+          "file": "datum/geometry/src/offset_step.rs",
           "function": "rounding_refused",
           "category": "postcondition not satisfied"
         }
@@ -482,14 +482,14 @@
       "defect": "Permits a non-ground target.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/offset_step.rs",
+          "file": "datum/geometry/src/offset_step.rs",
           "find": "pub(crate) fn ground_map(source: bool, target: bool) -> bool {\n    source && target\n}",
           "replace": "pub(crate) fn ground_map(source: bool, target: bool) -> bool {\n    source\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/offset_step.rs",
+          "file": "datum/geometry/src/offset_step.rs",
           "function": "ground_map",
           "category": "postcondition not satisfied"
         }
@@ -499,14 +499,14 @@
       "defect": "Stops subdivision one level early.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/offset_step.rs",
+          "file": "datum/geometry/src/offset_step.rs",
           "find": "pub(crate) fn next_depth(over_budget: bool, depth: u32) -> Option<u32> {\n    if over_budget && depth < 30 { Some(depth + 1) } else { None }\n}",
           "replace": "pub(crate) fn next_depth(over_budget: bool, depth: u32) -> Option<u32> {\n    if over_budget && depth < 29 { Some(depth + 1) } else { None }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/offset_step.rs",
+          "file": "datum/geometry/src/offset_step.rs",
           "function": "next_depth",
           "category": "postcondition not satisfied"
         }
@@ -516,14 +516,14 @@
       "defect": "Splits an edge at its last quarter sample.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/offset_step.rs",
+          "file": "datum/geometry/src/offset_step.rs",
           "find": "pub(crate) fn middle_sample(index: usize) -> bool {\n    index == 1\n}",
           "replace": "pub(crate) fn middle_sample(index: usize) -> bool {\n    index == 2\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/offset_step.rs",
+          "file": "datum/geometry/src/offset_step.rs",
           "function": "middle_sample",
           "category": "postcondition not satisfied"
         }

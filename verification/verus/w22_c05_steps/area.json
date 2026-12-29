@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/read/src/query/spatial_join.rs",
     "rust/crates/erasure/src/passes/collection/unrooted_uploads.rs",
-    "rust/crates/geometry/src/spatial_read.rs",
+    "datum/geometry/src/spatial_read.rs",
     "rust/crates/identity/src/operator.rs"
   ],
   "flags": [
@@ -35,14 +35,14 @@
     "proof::unrooted_step::known_time": "rust/crates/gc/src/unrooted_step.rs",
     "proof::unrooted_step::next_look": "rust/crates/gc/src/unrooted_step.rs",
     "proof::unrooted_step::earliest": "rust/crates/gc/src/unrooted_step.rs",
-    "proof::predicates_step::valid_measure": "rust/crates/geometry/src/predicates/predicates_step.rs",
-    "proof::spatial_read_step::distance_request": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
-    "proof::spatial_read_step::is_readable": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
-    "proof::spatial_read_step::reference_bytes": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
-    "proof::selection::Predicate::reference_indexes": "rust/crates/geometry/src/spatial_read/selection.rs",
-    "proof::selection::rankable": "rust/crates/geometry/src/spatial_read/selection.rs",
-    "proof::selection::within_radius": "rust/crates/geometry/src/spatial_read/selection.rs",
-    "proof::selection::Predicate::accepts_origin": "rust/crates/geometry/src/spatial_read/selection.rs",
+    "proof::predicates_step::valid_measure": "datum/geometry/src/predicates/predicates_step.rs",
+    "proof::spatial_read_step::distance_request": "datum/geometry/src/spatial_read/spatial_read_step.rs",
+    "proof::spatial_read_step::is_readable": "datum/geometry/src/spatial_read/spatial_read_step.rs",
+    "proof::spatial_read_step::reference_bytes": "datum/geometry/src/spatial_read/spatial_read_step.rs",
+    "proof::selection::Predicate::reference_indexes": "datum/geometry/src/spatial_read/selection.rs",
+    "proof::selection::rankable": "datum/geometry/src/spatial_read/selection.rs",
+    "proof::selection::within_radius": "datum/geometry/src/spatial_read/selection.rs",
+    "proof::selection::Predicate::accepts_origin": "datum/geometry/src/spatial_read/selection.rs",
     "proof::operator_step::speaks_h2": "rust/crates/identity/src/operator/operator_step.rs",
     "proof::operator_step::is_control_endpoint": "rust/crates/identity/src/operator/operator_step.rs",
     "proof::operator_step::is_node": "rust/crates/identity/src/operator/operator_step.rs",
@@ -230,12 +230,12 @@
     "geometry_missing_radius_defaults_to_zero": {
       "defect": "A distance predicate without a radius silently asks for zero metres.",
       "mutate": [{
-        "file": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
+        "file": "datum/geometry/src/spatial_read/spatial_read_step.rs",
         "find": "None => Err(ArgumentFault::MissingRadius),",
         "replace": "None => Ok(Some(Predicate::WithinDistance(0.0))),"
       }],
       "expect": [{
-        "file": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
+        "file": "datum/geometry/src/spatial_read/spatial_read_step.rs",
         "function": "distance_request",
         "category": "postcondition not satisfied"
       }]
@@ -243,12 +243,12 @@
     "geometry_observed_shape": {
       "defect": "Unknown accuracy lets an observation name a nonpoint geometry.",
       "mutate": [{
-        "file": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
+        "file": "datum/geometry/src/spatial_read/spatial_read_step.rs",
         "find": "point || accuracy.is_none()",
         "replace": "point || accuracy.is_none() || matches!(accuracy, Some(None))"
       }],
       "expect": [{
-        "file": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
+        "file": "datum/geometry/src/spatial_read/spatial_read_step.rs",
         "function": "is_readable",
         "category": "postcondition not satisfied"
       }]
@@ -256,12 +256,12 @@
     "geometry_segment_reservation_replaces_points": {
       "defect": "Preparing the segment index loses the point index charge.",
       "mutate": [{
-        "file": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
+        "file": "datum/geometry/src/spatial_read/spatial_read_step.rs",
         "find": "Some(bytes) => point_bytes.saturating_add(bytes)",
         "replace": "Some(bytes) => bytes"
       }],
       "expect": [{
-        "file": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
+        "file": "datum/geometry/src/spatial_read/spatial_read_step.rs",
         "function": "reference_bytes",
         "category": "postcondition not satisfied"
       }]

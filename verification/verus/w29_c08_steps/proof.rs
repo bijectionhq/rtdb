@@ -4,9 +4,9 @@
 mod row_iid_step;
 #[path = "../../../rust/crates/resolve/src/resolver_w29_step.rs"]
 mod resolver_w29_step;
-#[path = "../../../rust/crates/geometry/src/operation_space_step.rs"]
+#[path = "../../../datum/geometry/src/operation_space_step.rs"]
 mod operation_space_step;
-#[path = "../../../rust/crates/geometry/src/operations_w29_step.rs"]
+#[path = "../../../datum/geometry/src/operations_w29_step.rs"]
 mod operations_w29_step;
 #[path = "../../../rust/crates/storage-encoding/src/decimal_text_step.rs"]
 mod decimal_text_step;

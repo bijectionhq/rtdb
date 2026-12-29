@@ -5,7 +5,7 @@
     "rust/crates/adapter-api/src/typed/append.rs",
     "rust/crates/history/src/attachment/tenancy.rs",
     "rust/crates/embedded/src/registered.rs",
-    "rust/crates/geometry/src/trajectory/simplify.rs",
+    "datum/geometry/src/trajectory/simplify.rs",
     "rust/crates/session/src/settings.rs"
   ],
   "flags": [
@@ -20,7 +20,7 @@
     "proof::reservation_w41_step::ended_span": "rust/crates/tx-contract/src/reservation/reservation_w41_step.rs",
     "proof::tenancy_w41_step::stated_or_nothing": "rust/crates/history/src/attachment/tenancy/tenancy_w41_step.rs",
     "proof::registered_w41_step::needs_maintenance": "rust/crates/embedded/src/registered/registered_w41_step.rs",
-    "proof::simplify_w41_step::turn": "rust/crates/geometry/src/trajectory/simplify/simplify_w41_step.rs",
+    "proof::simplify_w41_step::turn": "datum/geometry/src/trajectory/simplify/simplify_w41_step.rs",
     "proof::settings_w41_step::standing": "rust/crates/session/src/settings/settings_w41_step.rs",
     "proof::laws::a_succession_undoes_no_position": "verification/verus/w41_c03_steps/laws.rs",
     "proof::laws::a_split_leaves_shorter_spans": "verification/verus/w41_c03_steps/laws.rs",
@@ -86,14 +86,14 @@
       "defect": "Levels the first end of a span, which then may be dropped.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/trajectory/simplify/simplify_w41_step.rs",
+          "file": "datum/geometry/src/trajectory/simplify/simplify_w41_step.rs",
           "find": "Turn::Level { from: first + 1, to: last }",
           "replace": "Turn::Level { from: first, to: last }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/trajectory/simplify/simplify_w41_step.rs",
+          "file": "datum/geometry/src/trajectory/simplify/simplify_w41_step.rs",
           "function": "turn",
           "category": "postcondition not satisfied"
         }

@@ -1,7 +1,7 @@
 {
   "summary": "The named predicates over the intersection matrix of two shapes. Disjoint is the negation of intersects; contains and within imply it; equals is covers both ways; the symmetric ones have one answer in both orders, and the others turn into each other. The regions and the edges that an evaluation leaves out change no answer. An empty shape has one stated answer. The short answer for shapes that are apart is that of their matrix, and the order of the samples changes no cell. That the matrix is that of the shapes is a premise.",
   "caller_sources": [
-    "rust/crates/geometry/src/topology/relation.rs"
+    "datum/geometry/src/topology/relation.rs"
   ],
   "flags": [
     "--edition",
@@ -11,24 +11,24 @@
     "silent"
   ],
   "required_functions": {
-    "proof::matrix::cell_by_cell": "rust/crates/geometry/src/topology/matrix.rs",
-    "proof::matrix::turned_cells": "rust/crates/geometry/src/topology/matrix.rs",
-    "proof::matrix::Predicate::reads": "rust/crates/geometry/src/topology/matrix.rs",
-    "proof::matrix::Predicate::transposed": "rust/crates/geometry/src/topology/matrix.rs",
-    "proof::matrix::Predicate::apart": "rust/crates/geometry/src/topology/matrix.rs",
-    "proof::matrix::walked": "rust/crates/geometry/src/topology/matrix.rs",
-    "proof::matrix::evaluate_matrix": "rust/crates/geometry/src/topology/matrix.rs",
-    "proof::matrix::apart_cells": "rust/crates/geometry/src/topology/matrix.rs",
-    "proof::matrix::point_cells": "rust/crates/geometry/src/topology/matrix.rs",
-    "proof::matrix::turned_matrix": "rust/crates/geometry/src/topology/matrix.rs",
-    "proof::matrix::way": "rust/crates/geometry/src/topology/matrix.rs",
-    "proof::matrix::beside_points": "rust/crates/geometry/src/topology/matrix.rs",
-    "proof::matrix::note": "rust/crates/geometry/src/topology/matrix.rs",
-    "proof::matrix::row": "rust/crates/geometry/src/topology/matrix.rs",
-    "proof::matrix::note_outside": "rust/crates/geometry/src/topology/matrix.rs",
-    "proof::matrix::place": "rust/crates/geometry/src/topology/matrix.rs",
-    "proof::matrix::boundary_of": "rust/crates/geometry/src/topology/matrix.rs",
-    "proof::matrix::symbol": "rust/crates/geometry/src/topology/matrix.rs",
+    "proof::matrix::cell_by_cell": "datum/geometry/src/topology/matrix.rs",
+    "proof::matrix::turned_cells": "datum/geometry/src/topology/matrix.rs",
+    "proof::matrix::Predicate::reads": "datum/geometry/src/topology/matrix.rs",
+    "proof::matrix::Predicate::transposed": "datum/geometry/src/topology/matrix.rs",
+    "proof::matrix::Predicate::apart": "datum/geometry/src/topology/matrix.rs",
+    "proof::matrix::walked": "datum/geometry/src/topology/matrix.rs",
+    "proof::matrix::evaluate_matrix": "datum/geometry/src/topology/matrix.rs",
+    "proof::matrix::apart_cells": "datum/geometry/src/topology/matrix.rs",
+    "proof::matrix::point_cells": "datum/geometry/src/topology/matrix.rs",
+    "proof::matrix::turned_matrix": "datum/geometry/src/topology/matrix.rs",
+    "proof::matrix::way": "datum/geometry/src/topology/matrix.rs",
+    "proof::matrix::beside_points": "datum/geometry/src/topology/matrix.rs",
+    "proof::matrix::note": "datum/geometry/src/topology/matrix.rs",
+    "proof::matrix::row": "datum/geometry/src/topology/matrix.rs",
+    "proof::matrix::note_outside": "datum/geometry/src/topology/matrix.rs",
+    "proof::matrix::place": "datum/geometry/src/topology/matrix.rs",
+    "proof::matrix::boundary_of": "datum/geometry/src/topology/matrix.rs",
+    "proof::matrix::symbol": "datum/geometry/src/topology/matrix.rs",
     "proof::laws::where_points_lie_tells_all": "verification/verus/topology_matrix/laws.rs",
     "proof::laws::a_known_answer_is_that_of_the_matrix": "verification/verus/topology_matrix/laws.rs",
     "proof::laws::a_part_puts_its_points_in_the_shape": "verification/verus/topology_matrix/laws.rs",
@@ -125,14 +125,14 @@
       "defect": "Two areas that share only a boundary do not intersect.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "find": "|| cells[1][1] >= 0;",
           "replace": ";"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "function": "evaluate_matrix",
           "category": "postcondition not satisfied"
         }
@@ -142,14 +142,14 @@
       "defect": "A shape contains a point of its boundary.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "find": "Predicate::Contains => within >= 0 && !right_outside,",
           "replace": "Predicate::Contains => !right_outside,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "function": "evaluate_matrix",
           "category": "postcondition not satisfied"
         }
@@ -159,14 +159,14 @@
       "defect": "A shape covers another whose boundary leaves it.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "find": "let right_outside = cells[2][0] >= 0 || cells[2][1] >= 0;",
           "replace": "let right_outside = cells[2][0] >= 0;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "function": "evaluate_matrix",
           "category": "postcondition not satisfied"
         }
@@ -176,14 +176,14 @@
       "defect": "Two areas with a common point overlap.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "find": "within == left_dimension && cells[0][2]",
           "replace": "within >= 0 && cells[0][2]"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "function": "evaluate_matrix",
           "category": "postcondition not satisfied"
         }
@@ -193,14 +193,14 @@
       "defect": "A line within an area crosses it.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "find": "within >= 0 && cells[0][2] >= 0\n",
           "replace": "within >= 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "function": "evaluate_matrix",
           "category": "postcondition not satisfied"
         }
@@ -210,14 +210,14 @@
       "defect": "Within does not have the points outside the right shape read.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "find": "Self::Within => (true, true, false),",
           "replace": "Self::Within => (true, false, false),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "function": "reads",
           "category": "postcondition not satisfied"
         }
@@ -227,14 +227,14 @@
       "defect": "Equals has only one of the two exteriors read.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "find": "Self::Equals => (false, true, true),",
           "replace": "Self::Equals => (false, true, false),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "function": "reads",
           "category": "postcondition not satisfied"
         }
@@ -244,14 +244,14 @@
       "defect": "Covers is asked of the shapes in the wrong order.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "find": "Self::Covers => Self::CoveredBy,",
           "replace": "Self::Covers => Self::Covers,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "function": "transposed",
           "category": "assertion failed"
         }
@@ -261,14 +261,14 @@
       "defect": "An empty shape equals one that is not empty.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "find": "left_empty && right_empty,",
           "replace": "left_empty || right_empty,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "function": "apart",
           "category": "postcondition not satisfied"
         }
@@ -278,14 +278,14 @@
       "defect": "Shapes without a common point are not disjoint.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "find": "Self::Disjoint => true,",
           "replace": "Self::Disjoint => left_empty || right_empty,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "function": "apart",
           "category": "postcondition not satisfied"
         }
@@ -295,14 +295,14 @@
       "defect": "The edges of the left shape are left out where they lie inside the right one's area.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "find": "shared || left_outside || (right_outside && right_area),",
           "replace": "shared || left_outside,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "function": "walked",
           "category": "postcondition not satisfied"
         }
@@ -312,14 +312,14 @@
       "defect": "The matrix of shapes that are apart leaves out the right one's boundary.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "find": "[right.0, right.1, outside]]",
           "replace": "[right.0, -1, outside]]"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "function": "apart_cells",
           "category": "postcondition not satisfied"
         }
@@ -329,14 +329,14 @@
       "defect": "A point that is in the left set alone is not told.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "find": "let left = if left_alone { 0 } else { -1 };",
           "replace": "let left = if left_alone && !common { 0 } else { -1 };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "function": "point_cells",
           "category": "postcondition not satisfied"
         }
@@ -346,14 +346,14 @@
       "defect": "Turning a matrix leaves two of its cells where they were.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "find": "[[a[0], b[0], c[0]], [a[1], b[1], c[1]]",
           "replace": "[[a[0], a[1], c[0]], [b[0], b[1], c[1]]"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "function": "turned_matrix",
           "category": "postcondition not satisfied"
         }
@@ -363,14 +363,14 @@
       "defect": "A sample of a lower dimension takes the place of a higher one.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "find": "    if row[j] < dimension {\n        row[j] = dimension;\n    }",
           "replace": "    row[j] = dimension;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "function": "note",
           "category": "postcondition not satisfied"
         }
@@ -380,14 +380,14 @@
       "defect": "Only a point that one line leaves is an end.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "find": "            if directions % 2 == 1 {",
           "replace": "            if directions == 1 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "function": "place",
           "category": "postcondition not satisfied"
         }
@@ -397,14 +397,14 @@
       "defect": "A point on the edges of two areas that cover each other's edge is on the boundary of their union.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "find": "Rel::Boundary => if beside { Rel::Boundary } else { Rel::Inside },",
           "replace": "Rel::Boundary => Rel::Boundary,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "function": "place",
           "category": "postcondition not satisfied"
         }
@@ -414,14 +414,14 @@
       "defect": "A point of the shape is told as outside it.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "find": "directions > 0 || is_point {",
           "replace": "directions > 0 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "function": "place",
           "category": "postcondition not satisfied"
         }
@@ -431,14 +431,14 @@
       "defect": "A line and an area that are near are told as overlapping without a look.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "find": "        return Way::Known(false);\n",
           "replace": "        return Way::Known(true);\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "function": "way",
           "category": "postcondition not satisfied"
         }
@@ -448,14 +448,14 @@
       "defect": "Where the right shape is the points, the left one is taken for them.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "find": "Way::Located { left: left.0 == 0 }",
           "replace": "Way::Located { left: right.0 == 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "function": "way",
           "category": "postcondition not satisfied"
         }
@@ -465,14 +465,14 @@
       "defect": "Shapes that are not near each other are told as equal.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "find": "        return Way::Known(predicate.apart(false, false));\n",
           "replace": "        return Way::Known(matches!(predicate, Predicate::Equals));\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "function": "way",
           "category": "postcondition not satisfied"
         }
@@ -482,14 +482,14 @@
       "defect": "A set of points is told to leave nothing of a line out.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "find": "[inside, boundary, outside]];",
           "replace": "[-1, boundary, outside]];"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "function": "beside_points",
           "category": "postcondition not satisfied"
         }
@@ -499,14 +499,14 @@
       "defect": "What lies on the boundary is noted as outside.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "find": "        Rel::Boundary => 1,\n        Rel::Outside => 2,\n    }\n}\n\n/// Notes that a part",
           "replace": "        Rel::Boundary => 2,\n        Rel::Outside => 2,\n    }\n}\n\n/// Notes that a part"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "function": "row",
           "category": "postcondition not satisfied"
         }
@@ -516,14 +516,14 @@
       "defect": "An edge of the right shape away from the left one is noted as one of the left.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "find": "        note(cells, Rel::Outside, part, 0);\n",
           "replace": "        note(cells, part, Rel::Outside, 0);\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "function": "note_outside",
           "category": "assertion failed"
         }
@@ -533,14 +533,14 @@
       "defect": "An edge away from the other shape is not noted.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "find": "pub(crate) fn note_outside(cells: &mut Cells, left: bool, part: Rel) {\n",
           "replace": "pub(crate) fn note_outside(cells: &mut Cells, left: bool, part: Rel) {\n    return;\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "function": "note_outside",
           "category": "postcondition not satisfied"
         }
@@ -550,14 +550,14 @@
       "defect": "Areas that cover all there is have a boundary.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "find": "        if all { -1 } else { 1 }\n",
           "replace": "        1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "function": "boundary_of",
           "category": "postcondition not satisfied"
         }
@@ -567,14 +567,14 @@
       "defect": "A cell of points has the symbol of a line.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "find": "        '0'\n",
           "replace": "        '1'\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "function": "symbol",
           "category": "postcondition not satisfied"
         }
@@ -584,14 +584,14 @@
       "defect": "A relation is asked of the exchanged shapes as it is.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "find": "fn transposed(self) -> Self {\n",
           "replace": "fn transposed(self) -> Self {\n    return self;\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "file": "datum/geometry/src/topology/matrix.rs",
           "function": "transposed",
           "category": "postcondition not satisfied"
         }

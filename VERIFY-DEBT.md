@@ -14088,3 +14088,9 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Run targeted Rust tests for catalog publication and cold offload, erase ledger encoding and retirement, index projection and routing, IPC framing and admission, and point scans.
   - [ ] Replay the affected in-place and mounted Verus proofs and mutation controls for all five crates.
   - [ ] Check the Lean links and replay the proof census and verification shell controls for the moved modules.
+
+- [ ] refactor(geometry): share the pinned Datum kernel (implementation only, unverified).
+  Run `cargo test --locked -p rtdb-geometry --features bindings stored_positions`, `cargo test --locked -p rtdb-sql-indexes --features eval spatial_preparation`, `cargo test --locked -p rtdb-index tagged_wkb` and `cargo test --locked -p rtdb-lang --features eval spatial`.
+  Run `python3 tools/crate-graph/tools/test_ideal.py`, `python3 verification/rtdb/check_verus_bindings.py --self-test`, `python3 verification/rtdb/check_verus_bindings.py` and `python3 verification/rtdb/check_inventory.py`.
+  The former geometry kernel obligations now belong to `python3 verification/in_place.py datum/geometry --controls`, the affected mounted areas and `python3 verification/rtdb/link/run.py --area encounter_pairs --area spatial_distance`.
+  Replay the geometry shell controls and refresh the proof census at the qualification revision.

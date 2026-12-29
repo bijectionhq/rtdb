@@ -2,9 +2,9 @@
 
 #[path = "../../../rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs"]
 mod historical_cut_step;
-#[path = "../../../rust/crates/geometry/src/float.rs"]
+#[path = "../../../datum/geometry/src/float.rs"]
 mod float;
-#[path = "../../../rust/crates/geometry/src/encounters/encounters_w29_step.rs"]
+#[path = "../../../datum/geometry/src/encounters/encounters_w29_step.rs"]
 mod encounters_w29_step;
 #[path = "../../../rust/crates/writer/src/pipeline/cut_evidence/birth_place.rs"]
 mod birth_place;

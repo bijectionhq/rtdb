@@ -11,7 +11,7 @@ Register a Rust definition with a marker on the line directly above its `fn`: `/
 Leave out ` = <Lean name>` for helpers called by a linked definition.
 The same marker without a reference above a struct, enum or type alias names a Rust carrier the emitter declares from source.
 [registry.py](registry.py) takes the file and the name from the source and refuses a marker that is malformed, repeated or not directly above a definition.
-Only the definitions of the pinned Logkeeper revision, whose source is outside this repository, are registered in `specs.json`.
+Only definitions from the pinned Datum geometry crate are registered in `specs.json`.
 Put the proofs in `areas/<area>/Equivalences.lean` under `RTDB.Link.<area>`, with names `link_<rust_definition>`.
 Import `RTDB.Link.Generated` and the Lean reference modules.
 Update the [inventory](inventory.md) with the projections and contracts the link relies on.

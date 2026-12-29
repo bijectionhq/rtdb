@@ -19,7 +19,7 @@ mod agent_step;
 mod like_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs"]
 mod enrollment_step;
-#[path = "../../../rust/crates/geometry/src/predicates/evaluation_step.rs"]
+#[path = "../../../datum/geometry/src/predicates/evaluation_step.rs"]
 mod evaluation_step;
 
 mod laws;

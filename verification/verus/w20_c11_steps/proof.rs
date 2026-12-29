@@ -20,9 +20,9 @@ mod series_members;
 mod series_step;
 #[path = "../../../rust/crates/format/src/segment_bitmap_step.rs"]
 mod segment_bitmap_step;
-#[path = "../../../rust/crates/geometry/src/admission_step.rs"]
+#[path = "../../../datum/geometry/src/admission_step.rs"]
 mod admission_step;
-#[path = "../../../rust/crates/geometry/src/operations_step.rs"]
+#[path = "../../../datum/geometry/src/operations_step.rs"]
 mod operations_step;
 #[path = "../../../rust/crates/plan/src/constants_step.rs"]
 mod constants_step;

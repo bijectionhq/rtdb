@@ -1,10 +1,10 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/geometry/src/float.rs"]
+#[path = "../../../datum/geometry/src/float.rs"]
 mod float;
-#[path = "../../../rust/crates/geometry/src/regions.rs"]
+#[path = "../../../datum/geometry/src/regions.rs"]
 mod regions;
-#[path = "../../../rust/crates/geometry/src/topology/exposed.rs"]
+#[path = "../../../datum/geometry/src/topology/exposed.rs"]
 mod exposed;
 
 mod laws;

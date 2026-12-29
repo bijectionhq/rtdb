@@ -19,7 +19,7 @@ mod window;
 mod transact_step;
 #[path = "../../../rust/crates/gc/src/disposal_evidence_step.rs"]
 mod disposal_evidence_step;
-#[path = "../../../rust/crates/geometry/src/predicates/box_relation_step.rs"]
+#[path = "../../../datum/geometry/src/predicates/box_relation_step.rs"]
 mod box_relation_step;
 
 mod laws;

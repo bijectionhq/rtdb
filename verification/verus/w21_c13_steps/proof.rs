@@ -4,7 +4,7 @@
 mod genesis_step;
 #[path = "../../../rust/crates/cell-membership/src/routing_step.rs"]
 mod routing_step;
-#[path = "../../../rust/crates/geometry/src/sphere_step.rs"]
+#[path = "../../../datum/geometry/src/sphere_step.rs"]
 mod sphere_step;
 #[path = "../../../rust/crates/keys/src/lineage_step.rs"]
 mod lineage_step;

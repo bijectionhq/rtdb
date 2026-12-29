@@ -8,7 +8,7 @@ mod passthrough_step;
 mod decimals_step;
 #[path = "../../../rust/crates/read/src/query/fuse_step.rs"]
 mod fuse_step;
-#[path = "../../../rust/crates/geometry/src/measure_step.rs"]
+#[path = "../../../datum/geometry/src/measure_step.rs"]
 mod measure_step;
 #[path = "../../../rust/crates/plan/src/control_step.rs"]
 mod control_step;

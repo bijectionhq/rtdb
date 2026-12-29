@@ -1,11 +1,11 @@
 {
   "summary": "Production decisions in w14 c04 steps for the listed callers.",
   "caller_sources": [
-    "rust/crates/geometry/src/generator.rs",
+    "datum/geometry/src/generator.rs",
     "rust/crates/writer/src/pipeline/erasure/hold.rs",
-    "rust/crates/geometry/src/predicates.rs",
-    "rust/crates/geometry/src/spatial_index.rs",
-    "rust/crates/geometry/src/spatial_read.rs",
+    "datum/geometry/src/predicates.rs",
+    "datum/geometry/src/spatial_index.rs",
+    "datum/geometry/src/spatial_read.rs",
     "rust/crates/adapter-api/src/typed/append.rs"
   ],
   "flags": [
@@ -16,38 +16,38 @@
     "silent"
   ],
   "required_functions": {
-    "proof::generator_step::zone_valid": "rust/crates/geometry/src/generator_step.rs",
-    "proof::generator_step::face_valid": "rust/crates/geometry/src/generator_step.rs",
-    "proof::generator_step::face_axis": "rust/crates/geometry/src/generator_step.rs",
-    "proof::generator_step::foreign_hemisphere": "rust/crates/geometry/src/generator_step.rs",
-    "proof::generator_step::rescales": "rust/crates/geometry/src/generator_step.rs",
-    "proof::generator_step::chart_route": "rust/crates/geometry/src/generator_step.rs",
-    "proof::generator_step::chartless": "rust/crates/geometry/src/generator_step.rs",
-    "proof::generator_step::boundary_kind": "rust/crates/geometry/src/generator_step.rs",
-    "proof::generator_step::joined_dimensions": "rust/crates/geometry/src/generator_step.rs",
-    "proof::generator_step::own_dimensions": "rust/crates/geometry/src/generator_step.rs",
-    "proof::generator_step::union_sides": "rust/crates/geometry/src/generator_step.rs",
-    "proof::generator_step::buffer_side": "rust/crates/geometry/src/generator_step.rs",
-    "proof::generator_step::holds_side": "rust/crates/geometry/src/generator_step.rs",
-    "proof::generator_step::may_share": "rust/crates/geometry/src/generator_step.rs",
-    "proof::generator_step::nothing_between": "rust/crates/geometry/src/generator_step.rs",
-    "proof::generator_step::boundary_vanished": "rust/crates/geometry/src/generator_step.rs",
+    "proof::generator_step::zone_valid": "datum/geometry/src/generator_step.rs",
+    "proof::generator_step::face_valid": "datum/geometry/src/generator_step.rs",
+    "proof::generator_step::face_axis": "datum/geometry/src/generator_step.rs",
+    "proof::generator_step::foreign_hemisphere": "datum/geometry/src/generator_step.rs",
+    "proof::generator_step::rescales": "datum/geometry/src/generator_step.rs",
+    "proof::generator_step::chart_route": "datum/geometry/src/generator_step.rs",
+    "proof::generator_step::chartless": "datum/geometry/src/generator_step.rs",
+    "proof::generator_step::boundary_kind": "datum/geometry/src/generator_step.rs",
+    "proof::generator_step::joined_dimensions": "datum/geometry/src/generator_step.rs",
+    "proof::generator_step::own_dimensions": "datum/geometry/src/generator_step.rs",
+    "proof::generator_step::union_sides": "datum/geometry/src/generator_step.rs",
+    "proof::generator_step::buffer_side": "datum/geometry/src/generator_step.rs",
+    "proof::generator_step::holds_side": "datum/geometry/src/generator_step.rs",
+    "proof::generator_step::may_share": "datum/geometry/src/generator_step.rs",
+    "proof::generator_step::nothing_between": "datum/geometry/src/generator_step.rs",
+    "proof::generator_step::boundary_vanished": "datum/geometry/src/generator_step.rs",
     "proof::hold_step::restore_failure": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
     "proof::hold_step::stream_settles": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
-    "proof::predicates_step::one_meridian": "rust/crates/geometry/src/predicates/predicates_step.rs",
-    "proof::predicates_step::goes_round": "rust/crates/geometry/src/predicates/predicates_step.rs",
-    "proof::predicates_step::box_shape": "rust/crates/geometry/src/predicates/predicates_step.rs",
-    "proof::predicates_step::point_longitude": "rust/crates/geometry/src/predicates/predicates_step.rs",
-    "proof::predicates_step::cover_step": "rust/crates/geometry/src/predicates/predicates_step.rs",
-    "proof::predicates_step::band": "rust/crates/geometry/src/predicates/predicates_step.rs",
-    "proof::predicates_step::unbounded": "rust/crates/geometry/src/predicates/predicates_step.rs",
-    "proof::predicates_step::same_place": "rust/crates/geometry/src/predicates/predicates_step.rs",
-    "proof::predicates_step::may_be_cut": "rust/crates/geometry/src/predicates/predicates_step.rs",
-    "proof::predicates_step::valid_measure": "rust/crates/geometry/src/predicates/predicates_step.rs",
-    "proof::predicates_step::beyond_turns": "rust/crates/geometry/src/predicates/predicates_step.rs",
-    "proof::predicates_step::tier_holds": "rust/crates/geometry/src/predicates/predicates_step.rs",
-    "proof::predicates_step::draws_points": "rust/crates/geometry/src/predicates/predicates_step.rs",
-    "proof::predicates_step::draws_area": "rust/crates/geometry/src/predicates/predicates_step.rs",
+    "proof::predicates_step::one_meridian": "datum/geometry/src/predicates/predicates_step.rs",
+    "proof::predicates_step::goes_round": "datum/geometry/src/predicates/predicates_step.rs",
+    "proof::predicates_step::box_shape": "datum/geometry/src/predicates/predicates_step.rs",
+    "proof::predicates_step::point_longitude": "datum/geometry/src/predicates/predicates_step.rs",
+    "proof::predicates_step::cover_step": "datum/geometry/src/predicates/predicates_step.rs",
+    "proof::predicates_step::band": "datum/geometry/src/predicates/predicates_step.rs",
+    "proof::predicates_step::unbounded": "datum/geometry/src/predicates/predicates_step.rs",
+    "proof::predicates_step::same_place": "datum/geometry/src/predicates/predicates_step.rs",
+    "proof::predicates_step::may_be_cut": "datum/geometry/src/predicates/predicates_step.rs",
+    "proof::predicates_step::valid_measure": "datum/geometry/src/predicates/predicates_step.rs",
+    "proof::predicates_step::beyond_turns": "datum/geometry/src/predicates/predicates_step.rs",
+    "proof::predicates_step::tier_holds": "datum/geometry/src/predicates/predicates_step.rs",
+    "proof::predicates_step::draws_points": "datum/geometry/src/predicates/predicates_step.rs",
+    "proof::predicates_step::draws_area": "datum/geometry/src/predicates/predicates_step.rs",
     "proof::append_step::erase_scope_present": "rust/crates/adapter-api/src/typed/append/append_step.rs",
     "proof::append_step::permit_digest": "rust/crates/adapter-api/src/typed/append/append_step.rs",
     "proof::append_step::charge_row": "rust/crates/adapter-api/src/typed/append/append_step.rs",
@@ -66,25 +66,25 @@
     "proof::laws::the_antimeridian_alone_is_no_band": "verification/verus/w14_c04_steps/laws.rs",
     "proof::laws::a_place_is_its_own_whatever_its_longitude": "verification/verus/w14_c04_steps/laws.rs",
     "proof::laws::sixteen_zero_bytes_name_no_event": "verification/verus/w14_c04_steps/laws.rs",
-    "proof::generator_step::right_side": "rust/crates/geometry/src/generator_step.rs",
+    "proof::generator_step::right_side": "datum/geometry/src/generator_step.rs",
     "proof::laws::only_contention_retries": "verification/verus/w14_c04_steps/laws.rs",
     "proof::laws::a_writing_log_needs_lease_coverage": "verification/verus/w14_c04_steps/laws.rs",
-    "proof::predicates_step::polar_point": "rust/crates/geometry/src/predicates/predicates_step.rs",
-    "proof::predicates_step::box_cover": "rust/crates/geometry/src/predicates/predicates_step.rs"
+    "proof::predicates_step::polar_point": "datum/geometry/src/predicates/predicates_step.rs",
+    "proof::predicates_step::box_cover": "datum/geometry/src/predicates/predicates_step.rs"
   },
   "controls": {
     "cover_loses_world": {
       "defect": "The cover of the entire world is drawn as a bounded band.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_step.rs",
           "find": "Band::Everything => CoverDrawing::World,",
           "replace": "Band::Everything => CoverDrawing::Band,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_step.rs",
           "function": "cover_step",
           "category": "postcondition not satisfied"
         }
@@ -94,14 +94,14 @@
       "defect": "A parallel away from the equator is drawn without latitude padding.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_step.rs",
           "find": "BoxShape::Parallel => CoverDrawing::PadParallel,",
           "replace": "BoxShape::Parallel => CoverDrawing::Equator,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_step.rs",
           "function": "cover_step",
           "category": "postcondition not satisfied"
         }
@@ -264,14 +264,14 @@
       "defect": "Admits UTM zone 61.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/generator_step.rs",
+          "file": "datum/geometry/src/generator_step.rs",
           "find": "    zone != 0 && zone <= 60",
           "replace": "    zone != 0 && zone <= 61"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/generator_step.rs",
+          "file": "datum/geometry/src/generator_step.rs",
           "function": "zone_valid",
           "category": "postcondition not satisfied"
         }
@@ -281,14 +281,14 @@
       "defect": "Refuses the last cube face.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/generator_step.rs",
+          "file": "datum/geometry/src/generator_step.rs",
           "find": "    face <= 5",
           "replace": "    face < 5"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/generator_step.rs",
+          "file": "datum/geometry/src/generator_step.rs",
           "function": "face_valid",
           "category": "postcondition not satisfied"
         }
@@ -298,14 +298,14 @@
       "defect": "Reads the fourth cube face as looking along its axis.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/generator_step.rs",
+          "file": "datum/geometry/src/generator_step.rs",
           "find": "    ((face % 3) as usize, face < 3)",
           "replace": "    ((face % 3) as usize, face <= 3)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/generator_step.rs",
+          "file": "datum/geometry/src/generator_step.rs",
           "function": "face_axis",
           "category": "postcondition not satisfied"
         }
@@ -315,14 +315,14 @@
       "defect": "Refuses the equator in the southern or northern polar chart.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/generator_step.rs",
+          "file": "datum/geometry/src/generator_step.rs",
           "find": "    north != chart_north && !equator",
           "replace": "    north != chart_north"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/generator_step.rs",
+          "file": "datum/geometry/src/generator_step.rs",
           "function": "foreign_hemisphere",
           "category": "postcondition not satisfied"
         }
@@ -332,14 +332,14 @@
       "defect": "Rescales the positions of a chart that does not answer in metres.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/generator_step.rs",
+          "file": "datum/geometry/src/generator_step.rs",
           "find": "    projected && metric_end",
           "replace": "    projected || metric_end"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/generator_step.rs",
+          "file": "datum/geometry/src/generator_step.rs",
           "function": "rescales",
           "category": "postcondition not satisfied"
         }
@@ -349,14 +349,14 @@
       "defect": "Recasts into a geographic frame by the forward chart.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/generator_step.rs",
+          "file": "datum/geometry/src/generator_step.rs",
           "find": "        (false, false, true) => Some(false),",
           "replace": "        (false, false, true) => Some(true),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/generator_step.rs",
+          "file": "datum/geometry/src/generator_step.rs",
           "function": "chart_route",
           "category": "postcondition not satisfied"
         }
@@ -366,14 +366,14 @@
       "defect": "Moves the vertices of a value between two geographic frames.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/generator_step.rs",
+          "file": "datum/geometry/src/generator_step.rs",
           "find": "    } else if both_geographic {\n        Chartless::Reread",
           "replace": "    } else if both_geographic {\n        Chartless::Reexpress"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/generator_step.rs",
+          "file": "datum/geometry/src/generator_step.rs",
           "function": "chartless",
           "category": "postcondition not satisfied"
         }
@@ -383,14 +383,14 @@
       "defect": "Takes the boundary of points with lines and drops the points.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/generator_step.rs",
+          "file": "datum/geometry/src/generator_step.rs",
           "find": "    } else if points || (lines && areas) {",
           "replace": "    } else if lines && areas {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/generator_step.rs",
+          "file": "datum/geometry/src/generator_step.rs",
           "function": "boundary_kind",
           "category": "postcondition not satisfied"
         }
@@ -400,14 +400,14 @@
       "defect": "Forgets the areas of a collection when another member has none.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/generator_step.rs",
+          "file": "datum/geometry/src/generator_step.rs",
           "find": "    (a.0 || b.0, a.1 || b.1, a.2 || b.2)",
           "replace": "    (a.0 || b.0, a.1 || b.1, a.2 && b.2)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/generator_step.rs",
+          "file": "datum/geometry/src/generator_step.rs",
           "function": "joined_dimensions",
           "category": "postcondition not satisfied"
         }
@@ -417,14 +417,14 @@
       "defect": "Gives a value without a position the dimension of its kind.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/generator_step.rs",
+          "file": "datum/geometry/src/generator_step.rs",
           "find": "    if positions == 0 { (false, false, false) }",
           "replace": "    if positions == 0 { (point, line, area) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/generator_step.rs",
+          "file": "datum/geometry/src/generator_step.rs",
           "function": "own_dimensions",
           "category": "postcondition not satisfied"
         }
@@ -434,14 +434,14 @@
       "defect": "Claims the inner side of a union when only one operand holds it.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/generator_step.rs",
+          "file": "datum/geometry/src/generator_step.rs",
           "find": "    (a.0 && b.0, a.1 && b.1)",
           "replace": "    (a.0 && b.0, a.1 || b.1)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/generator_step.rs",
+          "file": "datum/geometry/src/generator_step.rs",
           "function": "union_sides",
           "category": "postcondition not satisfied"
         }
@@ -451,14 +451,14 @@
       "defect": "Claims both sides of a buffer whose arcs were rounded.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/generator_step.rs",
+          "file": "datum/geometry/src/generator_step.rs",
           "find": "    held && (!curved || asked)",
           "replace": "    held && (true)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/generator_step.rs",
+          "file": "datum/geometry/src/generator_step.rs",
           "function": "buffer_side",
           "category": "postcondition not satisfied"
         }
@@ -468,14 +468,14 @@
       "defect": "Answers that a rounded value holds the inner side.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/generator_step.rs",
+          "file": "datum/geometry/src/generator_step.rs",
           "find": "Side::Inner => inner,",
           "replace": "Side::Inner => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/generator_step.rs",
+          "file": "datum/geometry/src/generator_step.rs",
           "function": "holds_side",
           "category": "postcondition not satisfied"
         }
@@ -485,14 +485,14 @@
       "defect": "Reads a boundary as the whole set when only one operand is one.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/generator_step.rs",
+          "file": "datum/geometry/src/generator_step.rs",
           "find": "    !a_boundary && !b_boundary",
           "replace": "    !a_boundary || !b_boundary"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/generator_step.rs",
+          "file": "datum/geometry/src/generator_step.rs",
           "function": "may_share",
           "category": "postcondition not satisfied"
         }
@@ -502,14 +502,14 @@
       "defect": "Measures a separation from an empty operand.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/generator_step.rs",
+          "file": "datum/geometry/src/generator_step.rs",
           "find": "    a == 0 || b == 0",
           "replace": "    a == 0 && b == 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/generator_step.rs",
+          "file": "datum/geometry/src/generator_step.rs",
           "function": "nothing_between",
           "category": "postcondition not satisfied"
         }
@@ -519,14 +519,14 @@
       "defect": "Refuses a boundary of which only one piece collapsed.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/generator_step.rs",
+          "file": "datum/geometry/src/generator_step.rs",
           "find": "    chains == 0 && collapsed",
           "replace": "    collapsed"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/generator_step.rs",
+          "file": "datum/geometry/src/generator_step.rs",
           "function": "boundary_vanished",
           "category": "postcondition not satisfied"
         }
@@ -536,14 +536,14 @@
       "defect": "Reads the box from 180 to -180 as a region with width.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_step.rs",
           "find": "pub(crate) fn one_meridian(equal: bool, from_east_end: bool, to_west_end: bool) -> bool {\n    equal || (from_east_end && to_west_end)",
           "replace": "pub(crate) fn one_meridian(equal: bool, from_east_end: bool, to_west_end: bool) -> bool {\n    equal"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_step.rs",
           "function": "one_meridian",
           "category": "postcondition not satisfied"
         }
@@ -553,14 +553,14 @@
       "defect": "Reads a box that only starts at -180 as one around every longitude.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_step.rs",
           "find": "    from_west_end && to_east_end",
           "replace": "    from_west_end"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_step.rs",
           "function": "goes_round",
           "category": "postcondition not satisfied"
         }
@@ -570,14 +570,14 @@
       "defect": "Writes a box without width as an area.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_step.rs",
           "find": "    } else if narrow {\n        BoxShape::Meridian",
           "replace": "    } else if narrow {\n        BoxShape::Area"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_step.rs",
           "function": "box_shape",
           "category": "postcondition not satisfied"
         }
@@ -587,14 +587,14 @@
       "defect": "Writes a pole with the longitude of the box's west side.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_step.rs",
           "find": "    if polar { 0.0 } else { west }",
           "replace": "    west"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_step.rs",
           "function": "point_longitude",
           "category": "postcondition not satisfied"
         }
@@ -604,14 +604,14 @@
       "defect": "Cuts holes at both poles out of the whole world.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_step.rs",
           "find": "        (false, false) => Band::Everything,",
           "replace": "        (false, false) => Band::Between,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_step.rs",
           "function": "band",
           "category": "postcondition not satisfied"
         }
@@ -621,14 +621,14 @@
       "defect": "Holds every position in a box that its meridians bound.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_step.rs",
           "find": "    !south && !north && !meridians",
           "replace": "    !south && !north"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_step.rs",
           "function": "unbounded",
           "category": "postcondition not satisfied"
         }
@@ -638,14 +638,14 @@
       "defect": "Measures a distance between longitudes a whole turn apart.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_step.rs",
           "find": "pub(crate) fn same_place(equal: bool, one_latitude: bool, polar: bool, whole_turn: bool) -> bool {\n    equal || (one_latitude && (polar || whole_turn))",
           "replace": "pub(crate) fn same_place(equal: bool, one_latitude: bool, polar: bool, whole_turn: bool) -> bool {\n    equal || (one_latitude && polar)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_step.rs",
           "function": "same_place",
           "category": "postcondition not satisfied"
         }
@@ -655,14 +655,14 @@
       "defect": "Reads a line along the antimeridian as a cut.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_step.rs",
           "find": "    geographic && area",
           "replace": "    geographic"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_step.rs",
           "function": "may_be_cut",
           "category": "postcondition not satisfied"
         }
@@ -672,14 +672,14 @@
       "defect": "The finite upper boundary includes positive infinity.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_step.rs",
           "find": "bits < 0x7ff0_0000_0000_0000",
           "replace": "bits <= 0x7ff0_0000_0000_0000"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_step.rs",
           "function": "valid_measure",
           "category": "postcondition not satisfied"
         }
@@ -689,14 +689,14 @@
       "defect": "Admits a negative radius.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_step.rs",
           "find": "    bits < 0x7ff0_0000_0000_0000 || bits == 0x8000_0000_0000_0000",
           "replace": "    (bits & 0x7fff_ffff_ffff_ffff) < 0x7ff0_0000_0000_0000"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_step.rs",
           "function": "valid_measure",
           "category": "postcondition not satisfied"
         }
@@ -706,14 +706,14 @@
       "defect": "Holds Cartesian coordinates to the range of longitudes.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_step.rs",
           "find": "    geographic && !held",
           "replace": "    !held"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_step.rs",
           "function": "beyond_turns",
           "category": "postcondition not satisfied"
         }
@@ -723,14 +723,14 @@
       "defect": "Refuses a request that fills its tier exactly.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_step.rs",
           "find": "    positions <= limit",
           "replace": "    positions < limit"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_step.rs",
           "function": "tier_holds",
           "category": "postcondition not satisfied"
         }
@@ -740,14 +740,14 @@
       "defect": "Draws no segment for a multipoint.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_step.rs",
           "find": "    point || points",
           "replace": "    point"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_step.rs",
           "function": "draws_points",
           "category": "postcondition not satisfied"
         }
@@ -757,14 +757,14 @@
       "defect": "Reads a multipolygon as no area.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_step.rs",
           "find": "    polygon || polygons",
           "replace": "    polygon"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_step.rs",
           "function": "draws_area",
           "category": "postcondition not satisfied"
         }
@@ -875,14 +875,14 @@
       "defect": "A difference asks its right operand to hold the outer side instead of the inner one.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/generator_step.rs",
+          "file": "datum/geometry/src/generator_step.rs",
           "find": "Side::Outer => Side::Inner,",
           "replace": "Side::Outer => Side::Outer,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/generator_step.rs",
+          "file": "datum/geometry/src/generator_step.rs",
           "function": "right_side",
           "category": "postcondition not satisfied"
         }
@@ -943,14 +943,14 @@
       "defect": "A box reaching a pole collapses even when it has height.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_step.rs",
           "find": "    flat && at_limit",
           "replace": "    flat || at_limit"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_step.rs",
           "function": "polar_point",
           "category": "postcondition not satisfied"
         }
@@ -960,14 +960,14 @@
       "defect": "A meridian away from a pole loses its exact cover.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_step.rs",
           "find": "let shape = box_shape(flat, meridian || pole);",
           "replace": "let shape = box_shape(flat, meridian && pole);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "file": "datum/geometry/src/predicates/predicates_step.rs",
           "function": "box_cover",
           "category": "postcondition not satisfied"
         }

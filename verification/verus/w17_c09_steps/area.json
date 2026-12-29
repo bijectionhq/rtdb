@@ -5,7 +5,7 @@
     "rust/crates/database/src/adapter.rs",
     "rust/crates/schema/src/instant.rs",
     "rust/crates/series/src/instant.rs",
-    "rust/crates/geometry/src/cells.rs",
+    "datum/geometry/src/cells.rs",
     "rust/crates/keys/src/bucket.rs",
     "rust/crates/keys/src/keyrings/lineage_secrets.rs"
   ],
@@ -49,14 +49,14 @@
     "proof::instant_step::span_stands": "rust/crates/series/src/instant/instant_step.rs",
     "proof::instant_step::put_stands": "rust/crates/series/src/instant/instant_step.rs",
     "proof::instant_step::kept_extent": "rust/crates/series/src/instant/instant_step.rs",
-    "proof::cells_step::next_corner": "rust/crates/geometry/src/cells/cells_step.rs",
-    "proof::cells_step::face_axis": "rust/crates/geometry/src/cells/cells_step.rs",
-    "proof::cells_step::face_sides": "rust/crates/geometry/src/cells/cells_step.rs",
-    "proof::cells_step::part_along": "rust/crates/geometry/src/cells/cells_step.rs",
-    "proof::cells_step::corner_sides": "rust/crates/geometry/src/cells/cells_step.rs",
-    "proof::cells_step::holds_every_face": "rust/crates/geometry/src/cells/cells_step.rs",
-    "proof::cells_step::cover_bytes": "rust/crates/geometry/src/cells/cells_step.rs",
-    "proof::cells_step::arcs_meet": "rust/crates/geometry/src/cells/cells_step.rs",
+    "proof::cells_step::next_corner": "datum/geometry/src/cells/cells_step.rs",
+    "proof::cells_step::face_axis": "datum/geometry/src/cells/cells_step.rs",
+    "proof::cells_step::face_sides": "datum/geometry/src/cells/cells_step.rs",
+    "proof::cells_step::part_along": "datum/geometry/src/cells/cells_step.rs",
+    "proof::cells_step::corner_sides": "datum/geometry/src/cells/cells_step.rs",
+    "proof::cells_step::holds_every_face": "datum/geometry/src/cells/cells_step.rs",
+    "proof::cells_step::cover_bytes": "datum/geometry/src/cells/cells_step.rs",
+    "proof::cells_step::arcs_meet": "datum/geometry/src/cells/cells_step.rs",
     "proof::name_step::is_plain": "rust/crates/domain/src/storage_domain/name_step.rs",
     "proof::name_step::name_fits": "rust/crates/domain/src/storage_domain/name_step.rs",
     "proof::name_step::names_domain": "rust/crates/domain/src/storage_domain/name_step.rs",
@@ -661,14 +661,14 @@
       "defect": "Joins the last corner to the second.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/cells/cells_step.rs",
+          "file": "datum/geometry/src/cells/cells_step.rs",
           "find": "{ corner + 1 } else { 0 }\n",
           "replace": "{ corner + 1 } else { 1 }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/cells/cells_step.rs",
+          "file": "datum/geometry/src/cells/cells_step.rs",
           "function": "next_corner",
           "category": "postcondition not satisfied"
         }
@@ -678,14 +678,14 @@
       "defect": "Lets the fifth face look along its axis.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/cells/cells_step.rs",
+          "file": "datum/geometry/src/cells/cells_step.rs",
           "find": "        4 => (1, true),\n",
           "replace": "        4 => (1, false),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/cells/cells_step.rs",
+          "file": "datum/geometry/src/cells/cells_step.rs",
           "function": "face_axis",
           "category": "postcondition not satisfied"
         }
@@ -695,14 +695,14 @@
       "defect": "Mirrors the fifth face in v.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/cells/cells_step.rs",
+          "file": "datum/geometry/src/cells/cells_step.rs",
           "find": "        4 => ((2, false), (0, true)),",
           "replace": "        4 => ((2, false), (0, false)),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/cells/cells_step.rs",
+          "file": "datum/geometry/src/cells/cells_step.rs",
           "function": "face_sides",
           "category": "postcondition not satisfied"
         }
@@ -712,14 +712,14 @@
       "defect": "Forgets that u changes its sign on a face that looks back.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/cells/cells_step.rs",
+          "file": "datum/geometry/src/cells/cells_step.rs",
           "find": "(Part::U, u.1 != back)",
           "replace": "(Part::U, u.1)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/cells/cells_step.rs",
+          "file": "datum/geometry/src/cells/cells_step.rs",
           "function": "part_along",
           "category": "postcondition not satisfied"
         }
@@ -729,14 +729,14 @@
       "defect": "Puts two corners of a cell in one place.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/cells/cells_step.rs",
+          "file": "datum/geometry/src/cells/cells_step.rs",
           "find": "        2 => (true, true),\n",
           "replace": "        2 => (true, false),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/cells/cells_step.rs",
+          "file": "datum/geometry/src/cells/cells_step.rs",
           "function": "corner_sides",
           "category": "postcondition not satisfied"
         }
@@ -746,14 +746,14 @@
       "defect": "Begins a cover that has no room for the sixth face.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/cells/cells_step.rs",
+          "file": "datum/geometry/src/cells/cells_step.rs",
           "find": "    cells >= 6\n",
           "replace": "    cells >= 5\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/cells/cells_step.rs",
+          "file": "datum/geometry/src/cells/cells_step.rs",
           "function": "holds_every_face",
           "category": "postcondition not satisfied"
         }
@@ -763,14 +763,14 @@
       "defect": "Leaves the first split of a cover without funds.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/cells/cells_step.rs",
+          "file": "datum/geometry/src/cells/cells_step.rs",
           "find": "{ cells * 24 + 112 }",
           "replace": "{ cells * 24 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/cells/cells_step.rs",
+          "file": "datum/geometry/src/cells/cells_step.rs",
           "function": "cover_bytes",
           "category": "postcondition not satisfied"
         }
@@ -780,14 +780,14 @@
       "defect": "Passes over an arc that touches the edge of a cell.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/cells/cells_step.rs",
+          "file": "datum/geometry/src/cells/cells_step.rs",
           "find": "    sign >= 0\n",
           "replace": "    sign > 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/cells/cells_step.rs",
+          "file": "datum/geometry/src/cells/cells_step.rs",
           "function": "arcs_meet",
           "category": "postcondition not satisfied"
         }

@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/cell/src/lifecycle/desk/genesis.rs",
     "rust/crates/cell-membership/src/routing.rs",
-    "rust/crates/geometry/src/sphere.rs",
+    "datum/geometry/src/sphere.rs",
     "rust/crates/keys/src/lineage.rs",
     "rust/crates/tx/src/request.rs",
     "rust/crates/unit-store/src/memory.rs"
@@ -36,11 +36,11 @@
     "proof::routing_step::binding": "rust/crates/cell-membership/src/routing_step.rs",
     "proof::routing_step::unbound": "rust/crates/cell-membership/src/routing_step.rs",
     "proof::routing_step::route_target": "rust/crates/cell-membership/src/routing_step.rs",
-    "proof::sphere_step::axes": "rust/crates/geometry/src/sphere_step.rs",
-    "proof::sphere_step::bounded": "rust/crates/geometry/src/sphere_step.rs",
-    "proof::sphere_step::east_dateline": "rust/crates/geometry/src/sphere_step.rs",
-    "proof::sphere_step::can_project": "rust/crates/geometry/src/sphere_step.rs",
-    "proof::sphere_step::between_planes": "rust/crates/geometry/src/sphere_step.rs",
+    "proof::sphere_step::axes": "datum/geometry/src/sphere_step.rs",
+    "proof::sphere_step::bounded": "datum/geometry/src/sphere_step.rs",
+    "proof::sphere_step::east_dateline": "datum/geometry/src/sphere_step.rs",
+    "proof::sphere_step::can_project": "datum/geometry/src/sphere_step.rs",
+    "proof::sphere_step::between_planes": "datum/geometry/src/sphere_step.rs",
     "proof::lineage_step::place_reached": "rust/crates/keys/src/lineage_step.rs",
     "proof::lineage_step::row_reached": "rust/crates/keys/src/lineage_step.rs",
     "proof::lineage_step::no_rows": "rust/crates/keys/src/lineage_step.rs",
@@ -464,14 +464,14 @@
       "defect": "Permutes the last two vector components.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/sphere_step.rs",
+          "file": "datum/geometry/src/sphere_step.rs",
           "find": "    [0, 1, 2]\n",
           "replace": "    [0, 2, 1]\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/sphere_step.rs",
+          "file": "datum/geometry/src/sphere_step.rs",
           "function": "axes",
           "category": "postcondition not satisfied"
         }
@@ -481,14 +481,14 @@
       "defect": "Leaves out-of-range latitude or sine unclamped.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/sphere_step.rs",
+          "file": "datum/geometry/src/sphere_step.rs",
           "find": "    if below { low } else if above { high } else { value }\n",
           "replace": "    value\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/sphere_step.rs",
+          "file": "datum/geometry/src/sphere_step.rs",
           "function": "bounded",
           "category": "postcondition not satisfied"
         }
@@ -498,14 +498,14 @@
       "defect": "Maps a negative crossing to positive longitude.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/sphere_step.rs",
+          "file": "datum/geometry/src/sphere_step.rs",
           "find": "    west_limit && positive\n",
           "replace": "    west_limit\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/sphere_step.rs",
+          "file": "datum/geometry/src/sphere_step.rs",
           "function": "east_dateline",
           "category": "postcondition not satisfied"
         }
@@ -515,14 +515,14 @@
       "defect": "Projects a degenerate vector.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/sphere_step.rs",
+          "file": "datum/geometry/src/sphere_step.rs",
           "find": "    !zero_length\n",
           "replace": "    zero_length\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/sphere_step.rs",
+          "file": "datum/geometry/src/sphere_step.rs",
           "function": "can_project",
           "category": "postcondition not satisfied"
         }
@@ -532,14 +532,14 @@
       "defect": "Accepts a foot beyond the second end.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/sphere_step.rs",
+          "file": "datum/geometry/src/sphere_step.rs",
           "find": "    after_start && before_end\n",
           "replace": "    after_start\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/sphere_step.rs",
+          "file": "datum/geometry/src/sphere_step.rs",
           "function": "between_planes",
           "category": "postcondition not satisfied"
         }

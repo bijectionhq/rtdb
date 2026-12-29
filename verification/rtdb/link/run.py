@@ -19,6 +19,7 @@ PACKAGE = LINK.parent
 ROOT = PACKAGE.parent.parent
 MODULE = Path("RTDB/Link")
 sys.path.insert(0, str(PACKAGE))
+import datum_sources  # noqa: E402
 from proof_cache import CaseRecord, clone_tree, compute_key, host_platform_id, lean_closure, restore_lean_build  # noqa: E402
 sys.path.append(str(LINK))
 from registry import load_specs  # noqa: E402
@@ -69,10 +70,10 @@ def load_portable_runner():
 
 
 def dependency_sources(specs, package, lake, emit):
-    """Snapshot the local Rust inputs shared by translation, mutations and debt accounting."""
+    """Snapshot the Rust inputs shared by translation, mutations and debt accounting."""
     paths = {path for files in specs.values() for path in files if path != "types"}
     paths.update(path for files in specs.values() for path in files.get("types", {}))
-    return {path: (ROOT / path).read_text() for path in sorted(paths)}
+    return {path: datum_sources.read_bytes(ROOT, path).decode() for path in sorted(paths)}
 
 
 def generate(specs, replacements=None, *, selftest=False):

@@ -69,7 +69,7 @@ def lean_modules(changed):
 def link_areas(changed):
     specs = load_specs()
     # A change here can move the translation or the packages of any area.
-    shared = {*LEAN_PINS, "Cargo.lock", *(
+    shared = {*LEAN_PINS, "Cargo.toml", "Cargo.lock", "verification/rtdb/datum_sources.py", *(
         path.relative_to(ROOT).as_posix()
         for path in (LINK / "Bridge.lean", LINK / "mappings.py", LINK / "registry.py", LINK / "specs.json", *(LINK / "vendor").glob("*.py"))
     )}

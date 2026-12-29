@@ -1,12 +1,12 @@
 {
   "summary": "How the shapes made from ground geometries are decided: the hull and its corners, the extent and its longitudes, places along a line, a position inside an area, and the symbols of a relation pattern.",
   "caller_sources": [
-    "rust/crates/geometry/src/arcs.rs",
-    "rust/crates/geometry/src/extent.rs",
-    "rust/crates/geometry/src/hull.rs",
-    "rust/crates/geometry/src/linear.rs",
-    "rust/crates/geometry/src/predicates.rs",
-    "rust/crates/geometry/src/surface.rs"
+    "datum/geometry/src/arcs.rs",
+    "datum/geometry/src/extent.rs",
+    "datum/geometry/src/hull.rs",
+    "datum/geometry/src/linear.rs",
+    "datum/geometry/src/predicates.rs",
+    "datum/geometry/src/surface.rs"
   ],
   "flags": [
     "--edition",
@@ -16,48 +16,48 @@
     "silent"
   ],
   "required_functions": {
-    "proof::extent_step::arc_spans": "rust/crates/geometry/src/extent_step.rs",
-    "proof::extent_step::cover_bands_step": "rust/crates/geometry/src/extent_step.rs",
-    "proof::extent_step::drawn_band": "rust/crates/geometry/src/extent_step.rs",
-    "proof::extent_step::longitudes": "rust/crates/geometry/src/extent_step.rs",
-    "proof::extent_step::merge": "rust/crates/geometry/src/extent_step.rs",
-    "proof::extent_step::names_pole": "rust/crates/geometry/src/extent_step.rs",
-    "proof::extent_step::polar_arc_step": "rust/crates/geometry/src/extent_step.rs",
-    "proof::extent_step::seam_endpoint": "rust/crates/geometry/src/extent_step.rs",
-    "proof::extent_step::span_batch": "rust/crates/geometry/src/extent_step.rs",
-    "proof::extent_step::still_holds": "rust/crates/geometry/src/extent_step.rs",
-    "proof::extent_step::widens": "rust/crates/geometry/src/extent_step.rs",
-    "proof::hull_step::is_in_front": "rust/crates/geometry/src/hull_step.rs",
-    "proof::hull_step::keeps_middle": "rust/crates/geometry/src/hull_step.rs",
-    "proof::hull_step::support": "rust/crates/geometry/src/hull_step.rs",
+    "proof::extent_step::arc_spans": "datum/geometry/src/extent_step.rs",
+    "proof::extent_step::cover_bands_step": "datum/geometry/src/extent_step.rs",
+    "proof::extent_step::drawn_band": "datum/geometry/src/extent_step.rs",
+    "proof::extent_step::longitudes": "datum/geometry/src/extent_step.rs",
+    "proof::extent_step::merge": "datum/geometry/src/extent_step.rs",
+    "proof::extent_step::names_pole": "datum/geometry/src/extent_step.rs",
+    "proof::extent_step::polar_arc_step": "datum/geometry/src/extent_step.rs",
+    "proof::extent_step::seam_endpoint": "datum/geometry/src/extent_step.rs",
+    "proof::extent_step::span_batch": "datum/geometry/src/extent_step.rs",
+    "proof::extent_step::still_holds": "datum/geometry/src/extent_step.rs",
+    "proof::extent_step::widens": "datum/geometry/src/extent_step.rs",
+    "proof::hull_step::is_in_front": "datum/geometry/src/hull_step.rs",
+    "proof::hull_step::keeps_middle": "datum/geometry/src/hull_step.rs",
+    "proof::hull_step::support": "datum/geometry/src/hull_step.rs",
     "proof::laws::a_reversed_edge_crosses_the_same_level": "verification/verus/ground_shapes/laws.rs",
-    "proof::line_step::end_of": "rust/crates/geometry/src/line_step.rs",
-    "proof::line_step::foot_counts": "rust/crates/geometry/src/line_step.rs",
-    "proof::line_step::is_fraction": "rust/crates/geometry/src/line_step.rs",
-    "proof::line_step::lies_on": "rust/crates/geometry/src/line_step.rs",
-    "proof::line_step::nearer": "rust/crates/geometry/src/line_step.rs",
-    "proof::pattern_step::is_symbol": "rust/crates/geometry/src/pattern_step.rs",
-    "proof::pattern_step::takes": "rust/crates/geometry/src/pattern_step.rs",
-    "proof::surface_step::crossing": "rust/crates/geometry/src/surface_step.rs",
-    "proof::surface_step::is_place": "rust/crates/geometry/src/surface_step.rs",
-    "proof::surface_step::is_widest": "rust/crates/geometry/src/surface_step.rs",
-    "proof::surface_step::neighbours": "rust/crates/geometry/src/surface_step.rs",
-    "proof::extent_step::world_candidate": "rust/crates/geometry/src/extent_step.rs",
-    "proof::extent_step::sole_polygon": "rust/crates/geometry/src/extent_step.rs"
+    "proof::line_step::end_of": "datum/geometry/src/line_step.rs",
+    "proof::line_step::foot_counts": "datum/geometry/src/line_step.rs",
+    "proof::line_step::is_fraction": "datum/geometry/src/line_step.rs",
+    "proof::line_step::lies_on": "datum/geometry/src/line_step.rs",
+    "proof::line_step::nearer": "datum/geometry/src/line_step.rs",
+    "proof::pattern_step::is_symbol": "datum/geometry/src/pattern_step.rs",
+    "proof::pattern_step::takes": "datum/geometry/src/pattern_step.rs",
+    "proof::surface_step::crossing": "datum/geometry/src/surface_step.rs",
+    "proof::surface_step::is_place": "datum/geometry/src/surface_step.rs",
+    "proof::surface_step::is_widest": "datum/geometry/src/surface_step.rs",
+    "proof::surface_step::neighbours": "datum/geometry/src/surface_step.rs",
+    "proof::extent_step::world_candidate": "datum/geometry/src/extent_step.rs",
+    "proof::extent_step::sole_polygon": "datum/geometry/src/extent_step.rs"
   },
   "controls": {
     "cover_accepts_reversed_rings": {
       "defect": "A reversed or level pair of rings is taken for a band.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/extent_step.rs",
+          "file": "datum/geometry/src/extent_step.rs",
           "find": "2 if rises => (Some((first, last)), None),",
           "replace": "2 => (Some((first, last)), None),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/extent_step.rs",
+          "file": "datum/geometry/src/extent_step.rs",
           "function": "cover_bands_step",
           "category": "postcondition not satisfied"
         }
@@ -67,14 +67,14 @@
       "defect": "A single parallel is tried only as a boundary of a northern cap.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/extent_step.rs",
+          "file": "datum/geometry/src/extent_step.rs",
           "find": "1 => (Some((first, poles.1)), Some((poles.0, first))),",
           "replace": "1 => (Some((first, poles.1)), None),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/extent_step.rs",
+          "file": "datum/geometry/src/extent_step.rs",
           "function": "cover_bands_step",
           "category": "postcondition not satisfied"
         }
@@ -84,14 +84,14 @@
       "defect": "Loses the interval for a single pole.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/extent_step.rs",
+          "file": "datum/geometry/src/extent_step.rs",
           "find": "    south || north\n}",
           "replace": "    south && north\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/extent_step.rs",
+          "file": "datum/geometry/src/extent_step.rs",
           "function": "polar_arc_step",
           "category": "postcondition not satisfied"
         }
@@ -101,14 +101,14 @@
       "defect": "Reserves only one interval for an edge crossing the antimeridian.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/extent_step.rs",
+          "file": "datum/geometry/src/extent_step.rs",
           "find": "vertices.saturating_add(edges.saturating_mul(2))",
           "replace": "vertices.saturating_add(edges)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/extent_step.rs",
+          "file": "datum/geometry/src/extent_step.rs",
           "function": "span_batch",
           "category": "postcondition not satisfied"
         }
@@ -118,14 +118,14 @@
       "defect": "Drops the portion of a crossing arc east of the negative seam.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/extent_step.rs",
+          "file": "datum/geometry/src/extent_step.rs",
           "find": "if crosses { ((west, positive), Some((negative, east))) }",
           "replace": "if crosses { ((west, positive), None) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/extent_step.rs",
+          "file": "datum/geometry/src/extent_step.rs",
           "function": "arc_spans",
           "category": "postcondition not satisfied"
         }
@@ -135,14 +135,14 @@
       "defect": "Restores the observed seam spelling even when a full turn needs distinct endpoints.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/extent_step.rs",
+          "file": "datum/geometry/src/extent_step.rs",
           "find": "if full_turn || !at_seam { endpoint }",
           "replace": "if !at_seam { endpoint }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/extent_step.rs",
+          "file": "datum/geometry/src/extent_step.rs",
           "function": "seam_endpoint",
           "category": "postcondition not satisfied"
         }
@@ -152,14 +152,14 @@
       "defect": "An area with two corners has a line as its hull.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/hull_step.rs",
+          "file": "datum/geometry/src/hull_step.rs",
           "find": "2 if !area =>",
           "replace": "2 =>"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/hull_step.rs",
+          "file": "datum/geometry/src/hull_step.rs",
           "function": "support",
           "category": "postcondition not satisfied"
         }
@@ -169,14 +169,14 @@
       "defect": "A position on an edge stays as a corner.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/hull_step.rs",
+          "file": "datum/geometry/src/hull_step.rs",
           "find": "{ turn > 0 }",
           "replace": "{ turn >= 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/hull_step.rs",
+          "file": "datum/geometry/src/hull_step.rs",
           "function": "keeps_middle",
           "category": "postcondition not satisfied"
         }
@@ -186,14 +186,14 @@
       "defect": "A direction behind the plane projects to the other side.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/hull_step.rs",
+          "file": "datum/geometry/src/hull_step.rs",
           "find": "{ finite && !behind }",
           "replace": "{ finite }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/hull_step.rs",
+          "file": "datum/geometry/src/hull_step.rs",
           "function": "is_in_front",
           "category": "postcondition not satisfied"
         }
@@ -203,14 +203,14 @@
       "defect": "An empty extent erases what was added.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/extent_step.rs",
+          "file": "datum/geometry/src/extent_step.rs",
           "find": "if other_empty {\n        Merge::Keep",
           "replace": "if other_empty {\n        Merge::Take"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/extent_step.rs",
+          "file": "datum/geometry/src/extent_step.rs",
           "function": "merge",
           "category": "postcondition not satisfied"
         }
@@ -220,14 +220,14 @@
       "defect": "The extent of a pole is a band.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/extent_step.rs",
+          "file": "datum/geometry/src/extent_step.rs",
           "find": "spans == 0 {\n        Longitudes::Pole",
           "replace": "spans == 0 {\n        Longitudes::Every"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/extent_step.rs",
+          "file": "datum/geometry/src/extent_step.rs",
           "function": "longitudes",
           "category": "postcondition not satisfied"
         }
@@ -237,14 +237,14 @@
       "defect": "A polygon whose second ring does not start at 180 is a drawn band.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/extent_step.rs",
+          "file": "datum/geometry/src/extent_step.rs",
           "find": "2 if west && hole_east && rises",
           "replace": "2 if west && rises"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/extent_step.rs",
+          "file": "datum/geometry/src/extent_step.rs",
           "function": "drawn_band",
           "category": "postcondition not satisfied"
         }
@@ -254,14 +254,14 @@
       "defect": "The longitude that a pole is written with widens the extent.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/extent_step.rs",
+          "file": "datum/geometry/src/extent_step.rs",
           "find": "{ !pole && !full_turn }",
           "replace": "{ !full_turn }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/extent_step.rs",
+          "file": "datum/geometry/src/extent_step.rs",
           "function": "widens",
           "category": "postcondition not satisfied"
         }
@@ -271,14 +271,14 @@
       "defect": "The answer depends on the order of the members.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/extent_step.rs",
+          "file": "datum/geometry/src/extent_step.rs",
           "find": "{ pole && !told }",
           "replace": "{ pole }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/extent_step.rs",
+          "file": "datum/geometry/src/extent_step.rs",
           "function": "names_pole",
           "category": "postcondition not satisfied"
         }
@@ -288,14 +288,14 @@
       "defect": "A pole in a hole counts as inside.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/extent_step.rs",
+          "file": "datum/geometry/src/extent_step.rs",
           "find": "{ held && left }",
           "replace": "{ held || left }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/extent_step.rs",
+          "file": "datum/geometry/src/extent_step.rs",
           "function": "still_holds",
           "category": "postcondition not satisfied"
         }
@@ -305,14 +305,14 @@
       "defect": "A place before the start is asked for.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/line_step.rs",
+          "file": "datum/geometry/src/line_step.rs",
           "find": "at_most(0.0, x) && at_most(x, 1.0)",
           "replace": "at_most(x, 1.0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/line_step.rs",
+          "file": "datum/geometry/src/line_step.rs",
           "function": "is_fraction",
           "category": "postcondition not satisfied"
         }
@@ -322,14 +322,14 @@
       "defect": "The whole length is walked for the last end.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/line_step.rs",
+          "file": "datum/geometry/src/line_step.rs",
           "find": "if at_most(1.0, t) { End::Last }",
           "replace": "if is_above(t, 1.0) { End::Last }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/line_step.rs",
+          "file": "datum/geometry/src/line_step.rs",
           "function": "end_of",
           "category": "postcondition not satisfied"
         }
@@ -339,14 +339,14 @@
       "defect": "A place is divided by a length of zero.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/line_step.rs",
+          "file": "datum/geometry/src/line_step.rs",
           "find": "at_most(target, next) && is_above(length, 0.0)",
           "replace": "at_most(target, next)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/line_step.rs",
+          "file": "datum/geometry/src/line_step.rs",
           "function": "lies_on",
           "category": "postcondition not satisfied"
         }
@@ -356,14 +356,14 @@
       "defect": "The farthest place is taken for the closest.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/line_step.rs",
+          "file": "datum/geometry/src/line_step.rs",
           "find": "if is_above(held.0, next.0) { next }",
           "replace": "if is_above(next.0, held.0) { next }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/line_step.rs",
+          "file": "datum/geometry/src/line_step.rs",
           "function": "nearer",
           "category": "postcondition not satisfied"
         }
@@ -373,14 +373,14 @@
       "defect": "The distance to the great circle is taken for the distance to the arc.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/line_step.rs",
+          "file": "datum/geometry/src/line_step.rs",
           "find": "{ exists && past_start && before_end }",
           "replace": "{ exists && past_start }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/line_step.rs",
+          "file": "datum/geometry/src/line_step.rs",
           "function": "foot_counts",
           "category": "postcondition not satisfied"
         }
@@ -390,14 +390,14 @@
       "defect": "A corner on the level is counted for both edges.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/surface_step.rs",
+          "file": "datum/geometry/src/surface_step.rs",
           "find": "at_most(end, level) && is_above(start, level)",
           "replace": "at_most(end, level) && at_most(level, start)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/surface_step.rs",
+          "file": "datum/geometry/src/surface_step.rs",
           "function": "crossing",
           "category": "postcondition not satisfied"
         }
@@ -407,14 +407,14 @@
       "defect": "The first probe lies in the narrowest gap.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/surface_step.rs",
+          "file": "datum/geometry/src/surface_step.rs",
           "find": "Some(best) => is_above(width, best)",
           "replace": "Some(best) => is_above(best, width)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/surface_step.rs",
+          "file": "datum/geometry/src/surface_step.rs",
           "function": "is_widest",
           "category": "postcondition not satisfied"
         }
@@ -424,14 +424,14 @@
       "defect": "A latitude beyond the pole is probed.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/surface_step.rs",
+          "file": "datum/geometry/src/surface_step.rs",
           "find": "(!geographic || on_earth)",
           "replace": "(!geographic || !on_earth)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/surface_step.rs",
+          "file": "datum/geometry/src/surface_step.rs",
           "function": "is_place",
           "category": "postcondition not satisfied"
         }
@@ -441,14 +441,14 @@
       "defect": "The last corner is its own neighbour.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/surface_step.rs",
+          "file": "datum/geometry/src/surface_step.rs",
           "find": "if at == count - 1 { 0 }",
           "replace": "if at == count - 1 { at }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/surface_step.rs",
+          "file": "datum/geometry/src/surface_step.rs",
           "function": "neighbours",
           "category": "postcondition not satisfied"
         }
@@ -458,14 +458,14 @@
       "defect": "A pattern asks for a dimension that no matrix has.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/pattern_step.rs",
+          "file": "datum/geometry/src/pattern_step.rs",
           "find": "b'0' | b'1' | b'2')",
           "replace": "b'0' | b'1' | b'2' | b'3')"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/pattern_step.rs",
+          "file": "datum/geometry/src/pattern_step.rs",
           "function": "is_symbol",
           "category": "postcondition not satisfied"
         }
@@ -475,14 +475,14 @@
       "defect": "A pattern takes geometries that do not meet.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/pattern_step.rs",
+          "file": "datum/geometry/src/pattern_step.rs",
           "find": "b'T' | b't' => held != b'F'",
           "replace": "b'T' | b't' => held == b'F'"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/pattern_step.rs",
+          "file": "datum/geometry/src/pattern_step.rs",
           "function": "takes",
           "category": "postcondition not satisfied"
         }
@@ -509,14 +509,14 @@
       "defect": "A collection with extra members is tried as the two halves of the world.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/extent_step.rs",
+          "file": "datum/geometry/src/extent_step.rs",
           "find": "    if members == 2 { Some(poles) }",
           "replace": "    if members >= 2 { Some(poles) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/extent_step.rs",
+          "file": "datum/geometry/src/extent_step.rs",
           "function": "world_candidate",
           "category": "postcondition not satisfied"
         }
@@ -526,14 +526,14 @@
       "defect": "The first polygon alone supplies a candidate for a multipolygon with other members.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/extent_step.rs",
+          "file": "datum/geometry/src/extent_step.rs",
           "find": "if polygons.len() == 1 { Some(&polygons[0]) }",
           "replace": "if polygons.len() >= 1 { Some(&polygons[0]) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/extent_step.rs",
+          "file": "datum/geometry/src/extent_step.rs",
           "function": "sole_polygon",
           "category": "postcondition not satisfied"
         }

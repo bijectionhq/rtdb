@@ -1,9 +1,9 @@
 {
   "summary": "Where a point lies in a polygon follows from the side of each ring on which it lies: inside where the shell's region has it and no hole's has. In a union it is inside where one part has it inside, and else on the boundary where one part's boundary has it. Rings form a polygon only where each hole lies in the shell without touching it and no two holes have a common point. Two rings that don't touch are told apart, or one inside the other, from one point of each, if rims and regions hang together. That holes whose boxes are apart have no common point is a premise, and so is the side of a ring that the parity of the crossings gives. Spans of a trajectory are merged without a gap or an overlap.",
   "caller_sources": [
-    "rust/crates/geometry/src/lib.rs",
-    "rust/crates/geometry/src/topology.rs",
-    "rust/crates/geometry/src/topology/relation.rs"
+    "datum/geometry/src/lib.rs",
+    "datum/geometry/src/topology.rs",
+    "datum/geometry/src/topology/relation.rs"
   ],
   "flags": [
     "--edition",
@@ -13,18 +13,18 @@
     "silent"
   ],
   "required_functions": {
-    "proof::regions::RingInfo::interior_left": "rust/crates/geometry/src/regions.rs",
-    "proof::regions::RingInfo::region": "rust/crates/geometry/src/regions.rs",
-    "proof::regions::polygon_relation": "rust/crates/geometry/src/regions.rs",
-    "proof::regions::union_relation": "rust/crates/geometry/src/regions.rs",
-    "proof::regions::inside_other": "rust/crates/geometry/src/regions.rs",
-    "proof::regions::region_relation": "rust/crates/geometry/src/regions.rs",
-    "proof::regions::merged": "rust/crates/geometry/src/regions.rs",
-    "proof::regions::rising": "rust/crates/geometry/src/regions.rs",
-    "proof::regions::PolygonCheck::new": "rust/crates/geometry/src/regions.rs",
-    "proof::regions::PolygonCheck::next": "rust/crates/geometry/src/regions.rs",
-    "proof::regions::PolygonCheck::advance": "rust/crates/geometry/src/regions.rs",
-    "proof::regions::lying": "rust/crates/geometry/src/regions.rs",
+    "proof::regions::RingInfo::interior_left": "datum/geometry/src/regions.rs",
+    "proof::regions::RingInfo::region": "datum/geometry/src/regions.rs",
+    "proof::regions::polygon_relation": "datum/geometry/src/regions.rs",
+    "proof::regions::union_relation": "datum/geometry/src/regions.rs",
+    "proof::regions::inside_other": "datum/geometry/src/regions.rs",
+    "proof::regions::region_relation": "datum/geometry/src/regions.rs",
+    "proof::regions::merged": "datum/geometry/src/regions.rs",
+    "proof::regions::rising": "datum/geometry/src/regions.rs",
+    "proof::regions::PolygonCheck::new": "datum/geometry/src/regions.rs",
+    "proof::regions::PolygonCheck::next": "datum/geometry/src/regions.rs",
+    "proof::regions::PolygonCheck::advance": "datum/geometry/src/regions.rs",
+    "proof::regions::lying": "datum/geometry/src/regions.rs",
     "proof::laws::spans_that_rise_share_no_fraction": "verification/verus/polygon_regions/laws.rs",
     "proof::laws::a_union_has_no_order": "verification/verus/polygon_regions/laws.rs",
     "proof::laws::a_part_takes_nothing_away": "verification/verus/polygon_regions/laws.rs",
@@ -42,14 +42,14 @@
       "defect": "The inside of a hole counts as the polygon's.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/regions.rs",
+          "file": "datum/geometry/src/regions.rs",
           "find": "{ self.region_left != self.hole }",
           "replace": "{ self.region_left }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/regions.rs",
+          "file": "datum/geometry/src/regions.rs",
           "function": "interior_left",
           "category": "postcondition not satisfied"
         }
@@ -59,14 +59,14 @@
       "defect": "The side is that of the reference, however often the ring is crossed.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/regions.rs",
+          "file": "datum/geometry/src/regions.rs",
           "find": "(self.left[k] != flips) == self.region_left",
           "replace": "self.left[k] == self.region_left"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/regions.rs",
+          "file": "datum/geometry/src/regions.rs",
           "function": "region",
           "category": "postcondition not satisfied"
         }
@@ -76,14 +76,14 @@
       "defect": "The first hole takes nothing away.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/regions.rs",
+          "file": "datum/geometry/src/regions.rs",
           "find": "    let mut hole = from + 1;",
           "replace": "    let mut hole = if to - from > 1 { from + 2 } else { from + 1 };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/regions.rs",
+          "file": "datum/geometry/src/regions.rs",
           "function": "polygon_relation",
           "category": "invariant not satisfied before loop"
         }
@@ -93,14 +93,14 @@
       "defect": "A point on an edge is told as outside.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/regions.rs",
+          "file": "datum/geometry/src/regions.rs",
           "find": "    if on {\n        return Rel::Boundary;",
           "replace": "    if on {\n        return Rel::Outside;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/regions.rs",
+          "file": "datum/geometry/src/regions.rs",
           "function": "polygon_relation",
           "category": "postcondition not satisfied"
         }
@@ -110,14 +110,14 @@
       "defect": "A point on the boundary of one part is on that of the union, though another part has it inside.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/regions.rs",
+          "file": "datum/geometry/src/regions.rs",
           "find": "                out = Rel::Boundary;\n",
           "replace": "                return Rel::Boundary;\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/regions.rs",
+          "file": "datum/geometry/src/regions.rs",
           "function": "union_relation",
           "category": "postcondition not satisfied"
         }
@@ -127,14 +127,14 @@
       "defect": "A polygon counts as another one than itself.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/regions.rs",
+          "file": "datum/geometry/src/regions.rs",
           "find": "        if i != own && matches!(relations[i], Rel::Inside) {",
           "replace": "        if matches!(relations[i], Rel::Inside) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/regions.rs",
+          "file": "datum/geometry/src/regions.rs",
           "function": "inside_other",
           "category": "postcondition not satisfied"
         }
@@ -144,14 +144,14 @@
       "defect": "The region of a ring lies on its left, also where it is the right one.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/regions.rs",
+          "file": "datum/geometry/src/regions.rs",
           "find": "Rel::Outside => if left { Rel::Outside } else { Rel::Inside },",
           "replace": "Rel::Outside => Rel::Outside,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/regions.rs",
+          "file": "datum/geometry/src/regions.rs",
           "function": "region_relation",
           "category": "postcondition not satisfied"
         }
@@ -161,14 +161,14 @@
       "defect": "A span that lies in the one before it ends that one.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/regions.rs",
+          "file": "datum/geometry/src/regions.rs",
           "find": "let longer = if to > end { to } else { end };",
           "replace": "let longer = to;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/regions.rs",
+          "file": "datum/geometry/src/regions.rs",
           "function": "merged",
           "category": "assertion failed"
         }
@@ -178,14 +178,14 @@
       "defect": "A span whose two ends round to one fraction is taken for one that rises.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/regions.rs",
+          "file": "datum/geometry/src/regions.rs",
           "find": "        if from < to && !is_above(fractions[to], fractions[from]) {",
           "replace": "        if from < to && is_above(fractions[from], fractions[to]) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/regions.rs",
+          "file": "datum/geometry/src/regions.rs",
           "function": "rising",
           "category": "assertion failed"
         }
@@ -195,14 +195,14 @@
       "defect": "A span of one place is taken though its fraction is NaN.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/regions.rs",
+          "file": "datum/geometry/src/regions.rs",
           "find": "        if !is_number(fractions[from]) {",
           "replace": "        if false {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/regions.rs",
+          "file": "datum/geometry/src/regions.rs",
           "function": "rising",
           "category": "assertion failed"
         }
@@ -212,14 +212,14 @@
       "defect": "Spans are taken whatever their fractions are.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/regions.rs",
+          "file": "datum/geometry/src/regions.rs",
           "find": "pub(crate) fn rising(fractions: &[f64], spans: &[(usize, usize)]) -> bool {\n",
           "replace": "pub(crate) fn rising(fractions: &[f64], spans: &[(usize, usize)]) -> bool {\n    return true;\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/regions.rs",
+          "file": "datum/geometry/src/regions.rs",
           "function": "rising",
           "category": "postcondition not satisfied"
         }
@@ -246,14 +246,14 @@
       "defect": "Two spans with one common end stay two.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/regions.rs",
+          "file": "datum/geometry/src/regions.rs",
           "find": "if last > 0 && from <= out[last - 1].1 {",
           "replace": "if last > 0 && from < out[last - 1].1 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/regions.rs",
+          "file": "datum/geometry/src/regions.rs",
           "function": "merged",
           "category": "assertion failed"
         }
@@ -263,14 +263,14 @@
       "defect": "Two holes are told as apart though the other one starts inside the first.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/regions.rs",
+          "file": "datum/geometry/src/regions.rs",
           "find": "        Some(_) => Lie::Told(false),\n",
           "replace": "        Some(_) => Lie::Told(!inside),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/regions.rs",
+          "file": "datum/geometry/src/regions.rs",
           "function": "lying",
           "category": "postcondition not satisfied"
         }
@@ -297,14 +297,14 @@
       "defect": "A polygon with holes starts already admitted.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/regions.rs",
+          "file": "datum/geometry/src/regions.rs",
           "find": "            Self { count, i: 1, j: 1, phase: CheckPhase::Shell }",
           "replace": "            Self { count, i: 1, j: 1, phase: CheckPhase::Clean }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/regions.rs",
+          "file": "datum/geometry/src/regions.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -314,14 +314,14 @@
       "defect": "Checking a hole in the shell reports no defect without asking.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/regions.rs",
+          "file": "datum/geometry/src/regions.rs",
           "find": "    pub(crate) fn next(&self) -> RingCheck {\n        match self.phase {\n            CheckPhase::Shell => RingCheck::InShell(self.i),",
           "replace": "    pub(crate) fn next(&self) -> RingCheck {\n        match self.phase {\n            CheckPhase::Shell => RingCheck::Done(None),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/regions.rs",
+          "file": "datum/geometry/src/regions.rs",
           "function": "next",
           "category": "postcondition not satisfied"
         }
@@ -331,14 +331,14 @@
       "defect": "A hole that doesn't lie in the shell is admitted.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/regions.rs",
+          "file": "datum/geometry/src/regions.rs",
           "find": "                    self.phase = CheckPhase::Found(Defect::Shell);",
           "replace": "                    self.phase = CheckPhase::Clean;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/regions.rs",
+          "file": "datum/geometry/src/regions.rs",
           "function": "advance",
           "category": "postcondition not satisfied"
         }
@@ -348,14 +348,14 @@
       "defect": "Two holes with a common point are admitted.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/regions.rs",
+          "file": "datum/geometry/src/regions.rs",
           "find": "                    self.phase = CheckPhase::Found(Defect::Holes);",
           "replace": "                    self.phase = CheckPhase::Clean;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/regions.rs",
+          "file": "datum/geometry/src/regions.rs",
           "function": "advance",
           "category": "postcondition not satisfied"
         }
@@ -365,14 +365,14 @@
       "defect": "No hole is compared with the first one.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/regions.rs",
+          "file": "datum/geometry/src/regions.rs",
           "find": "                } else if self.i > 1 {\n                    self.j = 1;",
           "replace": "                } else if self.i > 1 {\n                    self.j = if self.i > 2 { 2 } else { 1 };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/regions.rs",
+          "file": "datum/geometry/src/regions.rs",
           "function": "advance",
           "category": "postcondition not satisfied"
         }
@@ -416,14 +416,14 @@
       "defect": "The spans of a trajectory come back as none.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/regions.rs",
+          "file": "datum/geometry/src/regions.rs",
           "find": "fn merged(ranges: &[(usize, usize)]) -> Vec<(usize, usize)> {\n",
           "replace": "fn merged(ranges: &[(usize, usize)]) -> Vec<(usize, usize)> {\n    return Vec::new();\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/regions.rs",
+          "file": "datum/geometry/src/regions.rs",
           "function": "merged",
           "category": "postcondition not satisfied"
         }

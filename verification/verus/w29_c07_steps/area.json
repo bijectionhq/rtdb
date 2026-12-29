@@ -2,7 +2,7 @@
   "summary": "Pure decisions for historical cuts, birth evidence, filtered fork births, encounter covers and disposal records.",
   "caller_sources": [
     "rust/crates/frame-evidence/src/historical_cut.rs",
-    "rust/crates/geometry/src/encounters.rs",
+    "datum/geometry/src/encounters.rs",
     "rust/crates/writer/src/pipeline/cut_evidence.rs",
     "rust/crates/writer/src/pipeline/fork.rs",
     "rust/crates/erasure/src/passes/collection/disposal_evidence.rs"
@@ -28,14 +28,14 @@
     "proof::historical_cut_step::birth_is_placed": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
     "proof::historical_cut_step::names_other_parent": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
     "proof::historical_cut_step::point_is_cut": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
-    "proof::encounters_w29_step::is_pole": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
-    "proof::encounters_w29_step::reaches_pole": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
-    "proof::encounters_w29_step::spans_world": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
-    "proof::encounters_w29_step::crosses_seam": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
-    "proof::encounters_w29_step::cuts_motion": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
-    "proof::encounters_w29_step::misses": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
-    "proof::encounters_w29_step::reserved_bytes": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
-    "proof::encounters_w29_step::sorted_count": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
+    "proof::encounters_w29_step::is_pole": "datum/geometry/src/encounters/encounters_w29_step.rs",
+    "proof::encounters_w29_step::reaches_pole": "datum/geometry/src/encounters/encounters_w29_step.rs",
+    "proof::encounters_w29_step::spans_world": "datum/geometry/src/encounters/encounters_w29_step.rs",
+    "proof::encounters_w29_step::crosses_seam": "datum/geometry/src/encounters/encounters_w29_step.rs",
+    "proof::encounters_w29_step::cuts_motion": "datum/geometry/src/encounters/encounters_w29_step.rs",
+    "proof::encounters_w29_step::misses": "datum/geometry/src/encounters/encounters_w29_step.rs",
+    "proof::encounters_w29_step::reserved_bytes": "datum/geometry/src/encounters/encounters_w29_step.rs",
+    "proof::encounters_w29_step::sorted_count": "datum/geometry/src/encounters/encounters_w29_step.rs",
     "proof::birth_place::birth_at": "rust/crates/writer/src/pipeline/cut_evidence/birth_place.rs",
     "proof::birth_place::is_own_birth": "rust/crates/writer/src/pipeline/cut_evidence/birth_place.rs",
     "proof::disposal_evidence_w29_step::same_admission": "rust/crates/gc/src/disposal_evidence_w29_step.rs",
@@ -316,14 +316,14 @@
       "defect": "Gives the south pole an east scale.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
+          "file": "datum/geometry/src/encounters/encounters_w29_step.rs",
           "find": "    latitude == 0x4056_8000_0000_0000 || latitude == 0xc056_8000_0000_0000\n",
           "replace": "    latitude == 0x4056_8000_0000_0000\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
+          "file": "datum/geometry/src/encounters/encounters_w29_step.rs",
           "function": "is_pole",
           "category": "postcondition not satisfied"
         }
@@ -333,14 +333,14 @@
       "defect": "Bounds the longitudes of a band that reaches a pole.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
+          "file": "datum/geometry/src/encounters/encounters_w29_step.rs",
           "find": "    at_most(90.0, outer)\n",
           "replace": "    at_most(outer, 90.0)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
+          "file": "datum/geometry/src/encounters/encounters_w29_step.rs",
           "function": "reaches_pole",
           "category": "postcondition not satisfied"
         }
@@ -350,14 +350,14 @@
       "defect": "Takes a narrow cover for the whole world.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
+          "file": "datum/geometry/src/encounters/encounters_w29_step.rs",
           "find": "    at_most(360.0, width)\n",
           "replace": "    at_most(width, 360.0)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
+          "file": "datum/geometry/src/encounters/encounters_w29_step.rs",
           "function": "spans_world",
           "category": "postcondition not satisfied"
         }
@@ -367,14 +367,14 @@
       "defect": "Splits a cover that ends before the seam.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
+          "file": "datum/geometry/src/encounters/encounters_w29_step.rs",
           "find": "    is_above(east, 180.0)\n",
           "replace": "    is_above(180.0, east)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
+          "file": "datum/geometry/src/encounters/encounters_w29_step.rs",
           "function": "crosses_seam",
           "category": "postcondition not satisfied"
         }
@@ -384,14 +384,14 @@
       "defect": "Cuts a motion after its end.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
+          "file": "datum/geometry/src/encounters/encounters_w29_step.rs",
           "find": "    is_above(at, 0.0) && is_above(1.0, at)\n",
           "replace": "    is_above(at, 0.0)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
+          "file": "datum/geometry/src/encounters/encounters_w29_step.rs",
           "function": "cuts_motion",
           "category": "postcondition not satisfied"
         }
@@ -401,14 +401,14 @@
       "defect": "Drops every contact within the radius.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
+          "file": "datum/geometry/src/encounters/encounters_w29_step.rs",
           "find": "    is_above(distance, within)\n",
           "replace": "    is_above(within, distance)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
+          "file": "datum/geometry/src/encounters/encounters_w29_step.rs",
           "function": "misses",
           "category": "postcondition not satisfied"
         }
@@ -418,14 +418,14 @@
       "defect": "Reserves nothing for the marks of the motions.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
+          "file": "datum/geometry/src/encounters/encounters_w29_step.rs",
           "find": "else { held + marks }",
           "replace": "else { held }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
+          "file": "datum/geometry/src/encounters/encounters_w29_step.rs",
           "function": "reserved_bytes",
           "category": "postcondition not satisfied"
         }
@@ -435,14 +435,14 @@
       "defect": "Takes the logarithm of an empty count.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
+          "file": "datum/geometry/src/encounters/encounters_w29_step.rs",
           "find": "    if motions < 2 { 2 } else { motions }\n",
           "replace": "    if motions < 2 { motions } else { motions }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
+          "file": "datum/geometry/src/encounters/encounters_w29_step.rs",
           "function": "sorted_count",
           "category": "postcondition not satisfied"
         }

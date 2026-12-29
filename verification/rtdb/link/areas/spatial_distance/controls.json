@@ -8,14 +8,14 @@
   },
   {
     "name": "a_signed_measurement_retains_negative_zero",
-    "file": "rust/crates/geometry/src/measurement_step.rs",
+    "file": "datum/geometry/src/measurement_step.rs",
     "find": "Some(if bits == 9223372036854775808 { 0 } else { bits })",
     "replace": "Some(bits)",
     "theorem": "link_canonical_finite_spec"
   },
   {
     "name": "a_signed_measurement_includes_negative_infinity",
-    "file": "rust/crates/geometry/src/measurement_step.rs",
+    "file": "datum/geometry/src/measurement_step.rs",
     "find": "bits >= 9223372036854775808 && bits < 18442240474082181120",
     "replace": "bits >= 9223372036854775808 && bits <= 18442240474082181120",
     "theorem": "link_canonical_finite_spec"
@@ -30,7 +30,7 @@
   },
   {
     "name": "a_radius_excludes_negative_zero",
-    "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+    "file": "datum/geometry/src/predicates/predicates_step.rs",
     "find": "bits <= 9218868437227405311 || bits == 9223372036854775808",
     "replace": "bits <= 9218868437227405311",
     "theorem": "link_valid_measure_spec",
@@ -38,21 +38,21 @@
   },
   {
     "name": "a_scale_allows_infinity",
-    "file": "rust/crates/geometry/src/space/space_step.rs",
+    "file": "datum/geometry/src/space/space_step.rs",
     "find": "0 < bits && bits < 9218868437227405312",
     "replace": "0 < bits && bits <= 9218868437227405312",
     "theorem": "link_is_positive_spec"
   },
   {
     "name": "the_equator_counts_as_north",
-    "file": "rust/crates/geometry/src/utm/utm_step.rs",
+    "file": "datum/geometry/src/utm/utm_step.rs",
     "find": "0 < bits && bits <= 9218868437227405312",
     "replace": "bits <= 9218868437227405312",
     "theorem": "link_is_north_spec"
   },
   {
     "name": "a_negative_zero_radius_misses_the_pole",
-    "file": "rust/crates/geometry/src/utm/utm_step.rs",
+    "file": "datum/geometry/src/utm/utm_step.rs",
     "find": "bits == 0 || bits == 9223372036854775808",
     "replace": "bits == 0",
     "theorem": "link_is_pole_spec",
@@ -60,84 +60,84 @@
   },
   {
     "name": "a_trajectory_tolerance_allows_the_encounter_radius",
-    "file": "rust/crates/geometry/src/admission_step.rs",
+    "file": "datum/geometry/src/admission_step.rs",
     "find": "bits <= 4681608360884174848",
     "replace": "bits <= 4726483295884279808",
     "theorem": "link_trajectory_allowance_spec"
   },
   {
     "name": "a_trajectory_request_counts_points_twice_instead_of_runs",
-    "file": "rust/crates/geometry/src/admission_step.rs",
+    "file": "datum/geometry/src/admission_step.rs",
     "find": "points <= 10000 && runs <= 10000",
     "replace": "points <= 10000 && points <= 10000",
     "theorem": "link_trajectory_allowance_spec"
   },
   {
     "name": "a_three_point_run_reserves_the_middle",
-    "file": "rust/crates/geometry/src/admission_step.rs",
+    "file": "datum/geometry/src/admission_step.rs",
     "find": "if points <= 2 { points } else { 2 }",
     "replace": "if points <= 3 { points } else { 2 }",
     "theorem": "link_trajectory_endpoints_spec"
   },
   {
     "name": "adjacent_endpoints_have_a_candidate",
-    "file": "rust/crates/geometry/src/trajectory/simplify_step.rs",
+    "file": "datum/geometry/src/trajectory/simplify_step.rs",
     "find": "first + 1 < last",
     "replace": "first + 1 <= last",
     "theorem": "link_splittable"
   },
   {
     "name": "last_endpoint_is_a_candidate",
-    "file": "rust/crates/geometry/src/trajectory/simplify_step.rs",
+    "file": "datum/geometry/src/trajectory/simplify_step.rs",
     "find": "last - first - 1 } else { 0 }",
     "replace": "last - first } else { 0 }",
     "theorem": "link_interior"
   },
   {
     "name": "right_child_uses_run_relative_indices",
-    "file": "rust/crates/geometry/src/trajectory/simplify_step.rs",
+    "file": "datum/geometry/src/trajectory/simplify_step.rs",
     "find": "{ first + 1 + offset }",
     "replace": "{ 1 + offset }",
     "theorem": "link_original"
   },
   {
     "name": "an_exact_fit_raises_the_tolerance",
-    "file": "rust/crates/geometry/src/admission_step.rs",
+    "file": "datum/geometry/src/admission_step.rs",
     "find": "if slots < above { Some(slots) } else { None }",
     "replace": "if slots <= above { Some(slots) } else { None }",
     "theorem": "link_tolerance_rank_spec"
   },
   {
     "name": "a_geodesic_encounter_excludes_the_upper_limit",
-    "file": "rust/crates/geometry/src/encounters/encounter_step.rs",
+    "file": "datum/geometry/src/encounters/encounter_step.rs",
     "find": "bits <= 4726483295884279808 || bits == 9223372036854775808",
     "replace": "bits < 4726483295884279808 || bits == 9223372036854775808",
     "theorem": "link_admits_radius_spec"
   },
   {
     "name": "a_fixed_latitude_metric_discards_the_polar_endpoint",
-    "file": "rust/crates/geometry/src/encounters/encounter_step.rs",
+    "file": "datum/geometry/src/encounters/encounter_step.rs",
     "find": "latitude <= 4636033603912859648",
     "replace": "latitude < 4636033603912859648",
     "theorem": "link_admits_metric_spec"
   },
   {
     "name": "a_fixed_latitude_metric_always_checks_zero_radius",
-    "file": "rust/crates/geometry/src/encounters/encounter_step.rs",
+    "file": "datum/geometry/src/encounters/encounter_step.rs",
     "find": "admits_radius_spec(radius) && (latitude",
     "replace": "admits_radius_spec(0) && (latitude",
     "theorem": "link_admits_metric_spec"
   },
   {
     "name": "a_moving_path_ends_away_from_the_shared_pole",
-    "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+    "file": "datum/geometry/src/encounters/geodesic_step.rs",
     "find": "a == b && b == c && c == d",
     "replace": "a == b && b == c",
     "theorem": "link_stands_on_pole_spec"
   },
   {
     "name": "a_contact_excludes_the_negative_precision_endpoint",
-    "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+    "file": "datum/geometry/src/encounters/geodesic_step.rs",
     "find": "delta <= 9223372036854775808 + precision",
     "replace": "delta < 9223372036854775808 + precision",
     "theorem": "link_contact_band_spec"

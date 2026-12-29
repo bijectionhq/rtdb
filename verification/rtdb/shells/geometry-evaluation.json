@@ -1,7 +1,7 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/geometry/src/predicates/evaluation.rs"],
+      "paths": ["datum/geometry/src/predicates/evaluation.rs"],
       "require": {
         "borrowing preserves the operand and both circle fields": "fn borrow\\(&self\\) -> Operand<'_> \\{\\s*match self \\{\\s*Self::Absent => Operand::Absent,\\s*Self::Geometry\\(value\\) => Operand::Geometry\\(value\\),\\s*Self::Position\\(value\\) => Operand::Position\\(value\\),\\s*Self::Box\\(value\\) => Operand::Box\\(\\*value\\),\\s*Self::Circle \\{ center, radius_m \\} => Operand::Circle \\{\\s*center: \\*center,\\s*radius_m: \\*radius_m,\\s*\\},\\s*\\}\\s*\\}",
         "only objects supply their actual number of fields": "fn field_count\\(value: &crate::Gv\\) -> Option<usize> \\{\\s*if let crate::Gv::Object\\(fields\\) = value \\{ Some\\(fields\\.len\\(\\)\\) \\} else \\{ None \\}\\s*\\}",

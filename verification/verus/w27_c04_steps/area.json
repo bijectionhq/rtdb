@@ -4,7 +4,7 @@
     "rust/crates/cell-membership/src/peer_protocol.rs",
     "rust/crates/storage-encoding/src/spatial_geometry.rs",
     "rust/crates/telemetry/src/metrics/accept.rs",
-    "rust/crates/geometry/src/centroid.rs"
+    "datum/geometry/src/centroid.rs"
   ],
   "flags": [
     "--edition",
@@ -22,15 +22,15 @@
     "proof::spatial_geometry_step::encoded_bytes": "rust/crates/storage-encoding/src/spatial_geometry_step.rs",
     "proof::spatial_geometry_step::framed": "rust/crates/storage-encoding/src/spatial_geometry_step.rs",
     "proof::accept_step::total_at": "rust/crates/telemetry/src/metrics/accept_step.rs",
-    "proof::centroid_step::higher": "rust/crates/geometry/src/centroid_step.rs",
-    "proof::centroid_step::weighing": "rust/crates/geometry/src/centroid_step.rs",
-    "proof::centroid_step::is_linear": "rust/crates/geometry/src/centroid_step.rs",
-    "proof::centroid_step::returns_to_origin": "rust/crates/geometry/src/centroid_step.rs",
-    "proof::centroid_step::meridian": "rust/crates/geometry/src/centroid_step.rs",
-    "proof::centroid_step::cancels": "rust/crates/geometry/src/centroid_step.rs",
-    "proof::centroid_step::visits": "rust/crates/geometry/src/centroid_step.rs",
-    "proof::centroid_step::held_bytes": "rust/crates/geometry/src/centroid_step.rs",
-    "proof::centroid_step::sort_work": "rust/crates/geometry/src/centroid_step.rs",
+    "proof::centroid_step::higher": "datum/geometry/src/centroid_step.rs",
+    "proof::centroid_step::weighing": "datum/geometry/src/centroid_step.rs",
+    "proof::centroid_step::is_linear": "datum/geometry/src/centroid_step.rs",
+    "proof::centroid_step::returns_to_origin": "datum/geometry/src/centroid_step.rs",
+    "proof::centroid_step::meridian": "datum/geometry/src/centroid_step.rs",
+    "proof::centroid_step::cancels": "datum/geometry/src/centroid_step.rs",
+    "proof::centroid_step::visits": "datum/geometry/src/centroid_step.rs",
+    "proof::centroid_step::held_bytes": "datum/geometry/src/centroid_step.rs",
+    "proof::centroid_step::sort_work": "datum/geometry/src/centroid_step.rs",
     "proof::laws::a_length_is_stated_in_one_way": "verification/verus/w27_c04_steps/laws.rs",
     "proof::laws::a_tag_names_one_layout": "verification/verus/w27_c04_steps/laws.rs",
     "proof::laws::an_encoding_begins_with_its_tag": "verification/verus/w27_c04_steps/laws.rs",
@@ -227,14 +227,14 @@
       "defect": "Lets a line hide the area beside it.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/centroid_step.rs",
+          "file": "datum/geometry/src/centroid_step.rs",
           "find": "        (Some(Support::Lines), _) => other,\n",
           "replace": "        (Some(Support::Lines), _) => one,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/centroid_step.rs",
+          "file": "datum/geometry/src/centroid_step.rs",
           "function": "higher",
           "category": "postcondition not satisfied"
         }
@@ -244,14 +244,14 @@
       "defect": "Weighs a line on the plane as an arc.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/centroid_step.rs",
+          "file": "datum/geometry/src/centroid_step.rs",
           "find": "{ Weighing::Arc } else { Weighing::Segment }",
           "replace": "{ Weighing::Arc } else { Weighing::Arc }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/centroid_step.rs",
+          "file": "datum/geometry/src/centroid_step.rs",
           "function": "weighing",
           "category": "postcondition not satisfied"
         }
@@ -261,14 +261,14 @@
       "defect": "Takes the edges of an area on the plane for lines.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/centroid_step.rs",
+          "file": "datum/geometry/src/centroid_step.rs",
           "find": "Weighing::Arc | Weighing::Segment)\n",
           "replace": "Weighing::Arc | Weighing::Triangle)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/centroid_step.rs",
+          "file": "datum/geometry/src/centroid_step.rs",
           "function": "is_linear",
           "category": "postcondition not satisfied"
         }
@@ -278,14 +278,14 @@
       "defect": "Moves the moment back where there is no mass.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/centroid_step.rs",
+          "file": "datum/geometry/src/centroid_step.rs",
           "find": "        Weighing::Segment | Weighing::Triangle => !massless,\n",
           "replace": "        Weighing::Segment | Weighing::Triangle => true,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/centroid_step.rs",
+          "file": "datum/geometry/src/centroid_step.rs",
           "function": "returns_to_origin",
           "category": "postcondition not satisfied"
         }
@@ -295,14 +295,14 @@
       "defect": "Leaves a point its longitude at the antimeridian.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/centroid_step.rs",
+          "file": "datum/geometry/src/centroid_step.rs",
           "find": "        Meridian::West\n    } else {",
           "replace": "        Meridian::Own\n    } else {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/centroid_step.rs",
+          "file": "datum/geometry/src/centroid_step.rs",
           "function": "meridian",
           "category": "postcondition not satisfied"
         }
@@ -312,14 +312,14 @@
       "defect": "Names a direction for a moment that is nothing beside its mass.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/centroid_step.rs",
+          "file": "datum/geometry/src/centroid_step.rs",
           "find": "    !finite || negligible\n",
           "replace": "    !finite\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/centroid_step.rs",
+          "file": "datum/geometry/src/centroid_step.rs",
           "function": "cancels",
           "category": "postcondition not satisfied"
         }
@@ -329,14 +329,14 @@
       "defect": "Charges nothing for a geometry that is too large to count.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/centroid_step.rs",
+          "file": "datum/geometry/src/centroid_step.rs",
           "find": "{ usize::MAX } else { components + positions }",
           "replace": "{ 0 } else { components + positions }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/centroid_step.rs",
+          "file": "datum/geometry/src/centroid_step.rs",
           "function": "visits",
           "category": "postcondition not satisfied"
         }
@@ -346,14 +346,14 @@
       "defect": "Charges nothing for positions that are too many to hold.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/centroid_step.rs",
+          "file": "datum/geometry/src/centroid_step.rs",
           "find": "        Some(bytes) => bytes,\n        None => usize::MAX,\n",
           "replace": "        Some(bytes) => bytes,\n        None => 0,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/centroid_step.rs",
+          "file": "datum/geometry/src/centroid_step.rs",
           "function": "held_bytes",
           "category": "postcondition not satisfied"
         }
@@ -363,14 +363,14 @@
       "defect": "Charges the comparisons and not the points.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/centroid_step.rs",
+          "file": "datum/geometry/src/centroid_step.rs",
           "find": "{ usize::MAX } else { compared + points },",
           "replace": "{ usize::MAX } else { compared },"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/centroid_step.rs",
+          "file": "datum/geometry/src/centroid_step.rs",
           "function": "sort_work",
           "category": "postcondition not satisfied"
         }

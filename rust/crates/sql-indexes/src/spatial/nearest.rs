@@ -13,7 +13,7 @@ pub(super) async fn read(
 ) -> Result<IndexAnswer> {
     let column = nearest_column(order_key, payload)?;
     let Some(max_radius) = radius_of(payload, partition.parameters)? else { return Ok(IndexAnswer::Primary); };
-    if payload.radius.is_some() && Predicate::parse("within_distance", max_radius, false).is_err() {
+    if payload.radius.is_some() && parse_predicate("within_distance", max_radius, false).is_err() {
         return Ok(IndexAnswer::Primary);
     }
     let mut charge = partition.partition.admission()?;

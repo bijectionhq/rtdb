@@ -18,7 +18,7 @@ mod cell_step;
 mod certificate_end_step;
 #[path = "../../../rust/crates/cell/src/peer/served_claims_step.rs"]
 mod served_claims_step;
-#[path = "../../../rust/crates/geometry/src/predicates/operation_step.rs"]
+#[path = "../../../datum/geometry/src/predicates/operation_step.rs"]
 mod operation_step;
 #[path = "../../../rust/crates/catalog/src/derived/entity_history_step.rs"]
 mod entity_history_step;

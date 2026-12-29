@@ -28,7 +28,7 @@ DEPENDENCIES = ROOT / "verification/rtdb/dependencies"
 TOOLS = "verification/rtdb/tools.env"
 SHARED = {
     "verification/run.py", "verification/mutants.py", "verification/control_scope.py",
-    "verification/rtdb/run_area.py",
+    "verification/rtdb/run_area.py", "verification/rtdb/datum_sources.py",
     "verification/rtdb/gate.py", TOOLS,
 }
 # Cargo resolves the derives of an area with `macros`. All four files name the pinned Logkeeper commit.
@@ -78,6 +78,8 @@ def area_inputs(manifest):
     config = json.loads(manifest.read_bytes())
     paths = {*run.verus_paths(manifest), *run.macro_inputs(config), *config.get("caller_sources", []),
              *(CARGO if config.get("macros") else ()), *(PINS if "logkeeper_sources" in config else ())}
+    if any(Path(path).is_relative_to(run.datum_sources.CRATE) for path in paths):
+        paths.update(CARGO)
     return {manifest, *(ROOT / path for path in paths)}
 
 
@@ -109,9 +111,9 @@ def area_input_digests(manifest, dep_blobs=None):
         if p.is_file():
             files.add(p)
     for path in sorted(files):
-        if path.is_file():
-            rel = path.relative_to(ROOT).as_posix()
-            digests[rel] = hashlib.sha256(path.read_bytes()).hexdigest()
+        rel = path.relative_to(ROOT)
+        if rel.is_relative_to(run.datum_sources.CRATE) or path.is_file():
+            digests[rel.as_posix()] = hashlib.sha256(run.datum_sources.read_bytes(ROOT, rel)).hexdigest()
     for rel, body in sorted((dep_blobs or {}).items()):
         digests[f"logkeeper:{rel}"] = hashlib.sha256(body).hexdigest()
     return digests

@@ -5,7 +5,7 @@
     "rust/crates/columnar/src/ipc.rs",
     "rust/crates/query/src/interest.rs",
     "rust/crates/query/src/sections/read.rs",
-    "rust/crates/geometry/src/space.rs",
+    "datum/geometry/src/space.rs",
     "rust/crates/host/src/key_births.rs"
   ],
   "flags": [
@@ -57,16 +57,16 @@
     "proof::select_step::shortfall": "rust/crates/query/src/sections/read/select_step.rs",
     "proof::select_step::seek_ranges": "rust/crates/query/src/sections/read/select_step.rs",
     "proof::select_step::uncounted": "rust/crates/query/src/sections/read/select_step.rs",
-    "proof::space_step::is_positive": "rust/crates/geometry/src/space/space_step.rs",
-    "proof::space_step::is_below_one": "rust/crates/geometry/src/space/space_step.rs",
-    "proof::space_step::is_geographic": "rust/crates/geometry/src/space/space_step.rs",
-    "proof::space_step::name_stands": "rust/crates/geometry/src/space/space_step.rs",
-    "proof::space_step::any_name_stands": "rust/crates/geometry/src/space/space_step.rs",
-    "proof::space_step::edges_fit": "rust/crates/geometry/src/space/space_step.rs",
-    "proof::space_step::ordinates_fit": "rust/crates/geometry/src/space/space_step.rs",
-    "proof::space_step::is_flat": "rust/crates/geometry/src/space/space_step.rs",
-    "proof::space_step::refusal": "rust/crates/geometry/src/space/space_step.rs",
-    "proof::space_step::retained": "rust/crates/geometry/src/space/space_step.rs",
+    "proof::space_step::is_positive": "datum/geometry/src/space/space_step.rs",
+    "proof::space_step::is_below_one": "datum/geometry/src/space/space_step.rs",
+    "proof::space_step::is_geographic": "datum/geometry/src/space/space_step.rs",
+    "proof::space_step::name_stands": "datum/geometry/src/space/space_step.rs",
+    "proof::space_step::any_name_stands": "datum/geometry/src/space/space_step.rs",
+    "proof::space_step::edges_fit": "datum/geometry/src/space/space_step.rs",
+    "proof::space_step::ordinates_fit": "datum/geometry/src/space/space_step.rs",
+    "proof::space_step::is_flat": "datum/geometry/src/space/space_step.rs",
+    "proof::space_step::refusal": "datum/geometry/src/space/space_step.rs",
+    "proof::space_step::retained": "datum/geometry/src/space/space_step.rs",
     "proof::births_step::revisits": "rust/crates/host/src/key_births/births_step.rs",
     "proof::births_step::current_birth": "rust/crates/host/src/key_births/births_step.rs",
     "proof::births_step::same_bytes": "rust/crates/host/src/key_births/births_step.rs",
@@ -826,14 +826,14 @@
       "defect": "Admits zero.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/space/space_step.rs",
+          "file": "datum/geometry/src/space/space_step.rs",
           "find": "    bits != 0 && bits < 0x7ff0_0000_0000_0000\n",
           "replace": "    bits < 0x7ff0_0000_0000_0000\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/space/space_step.rs",
+          "file": "datum/geometry/src/space/space_step.rs",
           "function": "is_positive",
           "category": "postcondition not satisfied"
         }
@@ -843,14 +843,14 @@
       "defect": "Admits an error as large as the distance.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/space/space_step.rs",
+          "file": "datum/geometry/src/space/space_step.rs",
           "find": "    bits < 0x3ff0_0000_0000_0000\n",
           "replace": "    bits <= 0x3ff0_0000_0000_0000\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/space/space_step.rs",
+          "file": "datum/geometry/src/space/space_step.rs",
           "function": "is_below_one",
           "category": "postcondition not satisfied"
         }
@@ -860,14 +860,14 @@
       "defect": "Reads the positions of a sphere as Cartesian.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/space/space_step.rs",
+          "file": "datum/geometry/src/space/space_step.rs",
           "find": "matches!(frame, Frame::Ellipsoid | Frame::Sphere)",
           "replace": "matches!(frame, Frame::Ellipsoid)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/space/space_step.rs",
+          "file": "datum/geometry/src/space/space_step.rs",
           "function": "is_geographic",
           "category": "postcondition not satisfied"
         }
@@ -877,14 +877,14 @@
       "defect": "Admits an empty name.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/space/space_step.rs",
+          "file": "datum/geometry/src/space/space_step.rs",
           "find": "    length != 0 && length <= 4096 && !control\n",
           "replace": "    length <= 4096 && !control\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/space/space_step.rs",
+          "file": "datum/geometry/src/space/space_step.rs",
           "function": "name_stands",
           "category": "postcondition not satisfied"
         }
@@ -894,14 +894,14 @@
       "defect": "Refuses a part that has no name.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/space/space_step.rs",
+          "file": "datum/geometry/src/space/space_step.rs",
           "find": "        None => true,\n",
           "replace": "        None => false,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/space/space_step.rs",
+          "file": "datum/geometry/src/space/space_step.rs",
           "function": "any_name_stands",
           "category": "postcondition not satisfied"
         }
@@ -911,14 +911,14 @@
       "defect": "Measures a sphere along the edges of the ellipsoid.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/space/space_step.rs",
+          "file": "datum/geometry/src/space/space_step.rs",
           "find": "matches!(edges, Edges::Circular)",
           "replace": "matches!(edges, Edges::Elliptic)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/space/space_step.rs",
+          "file": "datum/geometry/src/space/space_step.rs",
           "function": "edges_fit",
           "category": "postcondition not satisfied"
         }
@@ -928,14 +928,14 @@
       "defect": "Admits a height in a sphere frame.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/space/space_step.rs",
+          "file": "datum/geometry/src/space/space_step.rs",
           "find": "Frame::Sphere => matches!(ordinates, Ordinates::Flat),",
           "replace": "Frame::Sphere => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/space/space_step.rs",
+          "file": "datum/geometry/src/space/space_step.rs",
           "function": "ordinates_fit",
           "category": "postcondition not satisfied"
         }
@@ -945,14 +945,14 @@
       "defect": "Takes a Cartesian height for none.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/space/space_step.rs",
+          "file": "datum/geometry/src/space/space_step.rs",
           "find": "    matches!(ordinates, Ordinates::Flat)\n",
           "replace": "    matches!(ordinates, Ordinates::Flat | Ordinates::Other)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/space/space_step.rs",
+          "file": "datum/geometry/src/space/space_step.rs",
           "function": "is_flat",
           "category": "postcondition not satisfied"
         }
@@ -962,14 +962,14 @@
       "defect": "Blames the ordinates for the name of their reference.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/space/space_step.rs",
+          "file": "datum/geometry/src/space/space_step.rs",
           "find": "        Some(Refusal::VerticalName)\n",
           "replace": "        Some(Refusal::Ordinates)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/space/space_step.rs",
+          "file": "datum/geometry/src/space/space_step.rs",
           "function": "refusal",
           "category": "postcondition not satisfied"
         }
@@ -979,14 +979,14 @@
       "defect": "Leaves out the name of the vertical reference.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/space/space_step.rs",
+          "file": "datum/geometry/src/space/space_step.rs",
           "find": "{ own + frame + vertical }",
           "replace": "{ own + frame }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/space/space_step.rs",
+          "file": "datum/geometry/src/space/space_step.rs",
           "function": "retained",
           "category": "postcondition not satisfied"
         }

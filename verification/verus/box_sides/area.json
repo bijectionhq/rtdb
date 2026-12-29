@@ -1,7 +1,7 @@
 {
   "summary": "Every longitude of an edge, as it is written, that the box has, its sides included, is in a part of the edge between the box's meridians, and an edge between them is told as kept. So an edge on a side of the box is in it, as each of its positions is. Two meridians are told as opposite only where the cross product is small beside the scalar one, which is below zero, and wherever it is so small. Premises: the machine compares and rounds as IEEE 754 says (`ieee`), and a side that is moved by a turn is past every longitude as written.",
   "caller_sources": [
-    "rust/crates/geometry/src/predicates/box_relation.rs"
+    "datum/geometry/src/predicates/box_relation.rs"
   ],
   "flags": [
     "--edition",
@@ -11,10 +11,10 @@
     "silent"
   ],
   "required_functions": {
-    "proof::box_sides::on_every_turn": "rust/crates/geometry/src/predicates/box_sides.rs",
-    "proof::box_sides::clip": "rust/crates/geometry/src/predicates/box_sides.rs",
-    "proof::box_sides::keeps": "rust/crates/geometry/src/predicates/box_sides.rs",
-    "proof::box_sides::are_opposite": "rust/crates/geometry/src/predicates/box_sides.rs",
+    "proof::box_sides::on_every_turn": "datum/geometry/src/predicates/box_sides.rs",
+    "proof::box_sides::clip": "datum/geometry/src/predicates/box_sides.rs",
+    "proof::box_sides::keeps": "datum/geometry/src/predicates/box_sides.rs",
+    "proof::box_sides::are_opposite": "datum/geometry/src/predicates/box_sides.rs",
     "proof::laws::an_edge_on_a_side_is_in_the_box": "verification/verus/box_sides/laws.rs"
   },
   "controls": {
@@ -22,14 +22,14 @@
       "defect": "The east side of a box over the date line is moved on by a turn and back again, so it may round to beside the side as written.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_sides.rs",
+          "file": "datum/geometry/src/predicates/box_sides.rs",
           "find": "(lowered(west, TURN), east), (west, raised(east, TURN)),",
           "replace": "(lowered(west, TURN), lowered(raised(east, TURN), TURN)), (west, raised(east, TURN)),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_sides.rs",
+          "file": "datum/geometry/src/predicates/box_sides.rs",
           "function": "on_every_turn",
           "category": "assertion failed"
         }
@@ -39,14 +39,14 @@
       "defect": "The first two turns are not compared.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_sides.rs",
+          "file": "datum/geometry/src/predicates/box_sides.rs",
           "find": "    let mut parts: Vec<(f64, f64)> = Vec::with_capacity(1);\n    let mut at: usize = 0;",
           "replace": "    let mut parts: Vec<(f64, f64)> = Vec::with_capacity(1);\n    let mut at: usize = 2;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_sides.rs",
+          "file": "datum/geometry/src/predicates/box_sides.rs",
           "function": "clip",
           "category": "invariant not satisfied before loop"
         }
@@ -56,14 +56,14 @@
       "defect": "Whether an edge is kept is decided by its start alone.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_sides.rs",
+          "file": "datum/geometry/src/predicates/box_sides.rs",
           "find": "        if at_most(sides[at].0, from) && at_most(to, sides[at].1) {",
           "replace": "        if at_most(sides[at].0, from) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_sides.rs",
+          "file": "datum/geometry/src/predicates/box_sides.rs",
           "function": "keeps",
           "category": "postcondition not satisfied"
         }
@@ -73,14 +73,14 @@
       "defect": "The cross product is compared with the bare constant, which is right for directions of length one alone.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_sides.rs",
+          "file": "datum/geometry/src/predicates/box_sides.rs",
           "find": "    let bound = times(HALF_TURN_TANGENT, length);",
           "replace": "    let bound = HALF_TURN_TANGENT;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_sides.rs",
+          "file": "datum/geometry/src/predicates/box_sides.rs",
           "function": "are_opposite",
           "category": "assertion failed"
         }
@@ -90,14 +90,14 @@
       "defect": "No meridians are told as opposite, so an edge over the pole is taken round the earth.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_sides.rs",
+          "file": "datum/geometry/src/predicates/box_sides.rs",
           "find": "            assert(great_beside(cross, HALF_TURN_TANGENT, length));\n        }\n    }\n    out\n",
           "replace": "            assert(great_beside(cross, HALF_TURN_TANGENT, length));\n        }\n    }\n    false\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_sides.rs",
+          "file": "datum/geometry/src/predicates/box_sides.rs",
           "function": "are_opposite",
           "category": "postcondition not satisfied"
         }
@@ -124,14 +124,14 @@
       "defect": "The sides of the box are not moved by any turn.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_sides.rs",
+          "file": "datum/geometry/src/predicates/box_sides.rs",
           "find": "fn on_every_turn(west: f64, east: f64) -> [(f64, f64); 5] {\n",
           "replace": "fn on_every_turn(west: f64, east: f64) -> [(f64, f64); 5] {\n    return [(west, east); 5];\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_sides.rs",
+          "file": "datum/geometry/src/predicates/box_sides.rs",
           "function": "on_every_turn",
           "category": "postcondition not satisfied"
         }
@@ -141,14 +141,14 @@
       "defect": "No part of an edge is told to be between the sides.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_sides.rs",
+          "file": "datum/geometry/src/predicates/box_sides.rs",
           "find": "fn clip(west: f64, east: f64, from: f64, to: f64) -> Vec<(f64, f64)> {\n",
           "replace": "fn clip(west: f64, east: f64, from: f64, to: f64) -> Vec<(f64, f64)> {\n    return Vec::new();\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/box_sides.rs",
+          "file": "datum/geometry/src/predicates/box_sides.rs",
           "function": "clip",
           "category": "postcondition not satisfied"
         }

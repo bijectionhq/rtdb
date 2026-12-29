@@ -8,7 +8,7 @@ mod batch_step;
 mod picks;
 #[path = "../../../rust/crates/columnar/src/gather_step.rs"]
 mod gather_step;
-#[path = "../../../rust/crates/geometry/src/float.rs"]
+#[path = "../../../datum/geometry/src/float.rs"]
 mod float;
 #[path = "../../../rust/crates/cell/src/dues/due_runner/limits_step.rs"]
 mod limits_step;
@@ -16,9 +16,9 @@ mod limits_step;
 mod transaction_writes_step;
 #[path = "../../../rust/crates/unit-store/src/page_view_step.rs"]
 mod page_view_step;
-#[path = "../../../rust/crates/geometry/src/construction_step.rs"]
+#[path = "../../../datum/geometry/src/construction_step.rs"]
 mod construction_step;
-#[path = "../../../rust/crates/geometry/src/vector.rs"]
+#[path = "../../../datum/geometry/src/vector.rs"]
 mod vector;
 
 mod laws;

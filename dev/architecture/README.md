@@ -199,7 +199,8 @@ The `record-codec` feature of `rtdb-log` adds compressed record framing and repl
 Hosted readers opt into `lz4` and `zstd` independently of the storage format.
 It knows no stored object and no protocol.
 A crate that only carries Arrow messages depends on it and not on `rtdb-format`: `rtdb-grpc` holds the decoder of a Flight upload (`flight`), and `rtdb-pg-codec` holds the codecs of `COPY` (`copy_input` and `copy_stream`).
-`rtdb-geometry` owns the pure geometry kernel, coordinate spaces, WKB codec, exact and prepared predicates, envelopes, measures and spatial cover keys.
+`rtdb-geometry` adapts Datum’s `bijection-geometry` to RTDB’s spatial read errors and reference accounting.
+Datum owns the geometry kernel, coordinate spaces, WKB codec, exact and prepared predicates, envelopes, measures and spatial cover keys.
 `rtdb-wire-build` writes the table of message sizes for the build scripts of `rtdb-wire` and `rtdb-adapter-api`. No crate links it.
 `rtdb-read-token` seals and opens the read tokens whose payloads `rtdb-index` declares, over `rtdb-seal`, and holds no key.
 `rtdb-recovery-proof` owns what anyone can check about the recovery of a lost Cell from bytes and public keys alone: the certificates, cuts, fences and failover receipts, their COSE codec and the verified values that only their checks make.

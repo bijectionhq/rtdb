@@ -1,8 +1,8 @@
 {
   "summary": "The angles that several areas take at a pole are added up with no longitude counted twice and none left out, as long as they are given from west to east. An edge that ends at a pole runs along a meridian to it, and the area lies east or west of it as its direction and its side say. Premises: the machine compares and rounds as IEEE 754 says (`ieee`), and the standard library's sort puts the runs in order.",
   "caller_sources": [
-    "rust/crates/geometry/src/measure.rs",
-    "rust/crates/geometry/src/topology.rs"
+    "datum/geometry/src/measure.rs",
+    "datum/geometry/src/topology.rs"
   ],
   "flags": [
     "--edition",
@@ -12,10 +12,10 @@
     "silent"
   ],
   "required_functions": {
-    "proof::poles::in_more": "rust/crates/geometry/src/topology/poles.rs",
-    "proof::poles::pole_of": "rust/crates/geometry/src/topology/poles.rs",
-    "proof::poles::has_the_area_east": "rust/crates/geometry/src/topology/poles.rs",
-    "proof::poles::counted_once": "rust/crates/geometry/src/topology/poles.rs",
+    "proof::poles::in_more": "datum/geometry/src/topology/poles.rs",
+    "proof::poles::pole_of": "datum/geometry/src/topology/poles.rs",
+    "proof::poles::has_the_area_east": "datum/geometry/src/topology/poles.rs",
+    "proof::poles::counted_once": "datum/geometry/src/topology/poles.rs",
     "proof::laws::no_longitude_counts_twice": "verification/verus/pole_angles/laws.rs"
   },
   "controls": {
@@ -23,14 +23,14 @@
       "defect": "An edge that leaves a pole is told by the latitude of its other end.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/poles.rs",
+          "file": "datum/geometry/src/topology/poles.rs",
           "find": "{ return Some(p[1]); }",
           "replace": "{ return Some(q[1]); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/poles.rs",
+          "file": "datum/geometry/src/topology/poles.rs",
           "function": "pole_of",
           "category": "postcondition not satisfied"
         }
@@ -40,14 +40,14 @@
       "defect": "The area at the south pole is taken to lie on the side that it has at the north pole.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/poles.rs",
+          "file": "datum/geometry/src/topology/poles.rs",
           "find": "    (north == reaches) != on_the_left",
           "replace": "    reaches != on_the_left"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/poles.rs",
+          "file": "datum/geometry/src/topology/poles.rs",
           "function": "has_the_area_east",
           "category": "postcondition not satisfied"
         }
@@ -57,19 +57,19 @@
       "defect": "What two runs share is counted twice.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/poles.rs",
+          "file": "datum/geometry/src/topology/poles.rs",
           "find": "            if at_most(from, east) { pieces.push((from, east)); }",
           "replace": "            if at_most(west, east) { pieces.push((west, east)); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/poles.rs",
+          "file": "datum/geometry/src/topology/poles.rs",
           "function": "counted_once",
           "category": "assertion failed"
         },
         {
-          "file": "rust/crates/geometry/src/topology/poles.rs",
+          "file": "datum/geometry/src/topology/poles.rs",
           "function": "counted_once",
           "category": "precondition not satisfied"
         }
@@ -96,14 +96,14 @@
       "defect": "What the runs cover is told to be nothing.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/poles.rs",
+          "file": "datum/geometry/src/topology/poles.rs",
           "find": "fn counted_once(runs: &[(f64, f64)]) -> Vec<(f64, f64)> {\n",
           "replace": "fn counted_once(runs: &[(f64, f64)]) -> Vec<(f64, f64)> {\n    return Vec::new();\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/poles.rs",
+          "file": "datum/geometry/src/topology/poles.rs",
           "function": "counted_once",
           "category": "postcondition not satisfied"
         }

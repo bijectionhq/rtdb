@@ -1,7 +1,7 @@
 {
   "summary": "Production decisions in w15 c07 steps for the listed callers.",
   "caller_sources": [
-    "rust/crates/geometry/src/predicates/prepared.rs",
+    "datum/geometry/src/predicates/prepared.rs",
     "rust/crates/adapter-services/src/protocol/pages.rs",
     "rust/crates/pg-codec/src/text.rs",
     "rust/crates/storage-encoding/src/array_text.rs"
@@ -33,15 +33,15 @@
     "proof::pages_step::last_commit": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
     "proof::pages_step::cut_time": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
     "proof::pages_step::whole_read": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
-    "proof::prepared_step::builds_topology": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
-    "proof::prepared_step::added": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
-    "proof::prepared_step::all_bytes": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
-    "proof::prepared_step::derived_bytes": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
-    "proof::prepared_step::held_bytes": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
-    "proof::prepared_step::grown": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
-    "proof::prepared_step::asks_middle": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
-    "proof::prepared_step::distance_route": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
-    "proof::prepared_step::within_reach": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+    "proof::prepared_step::builds_topology": "datum/geometry/src/predicates/prepared/prepared_step.rs",
+    "proof::prepared_step::added": "datum/geometry/src/predicates/prepared/prepared_step.rs",
+    "proof::prepared_step::all_bytes": "datum/geometry/src/predicates/prepared/prepared_step.rs",
+    "proof::prepared_step::derived_bytes": "datum/geometry/src/predicates/prepared/prepared_step.rs",
+    "proof::prepared_step::held_bytes": "datum/geometry/src/predicates/prepared/prepared_step.rs",
+    "proof::prepared_step::grown": "datum/geometry/src/predicates/prepared/prepared_step.rs",
+    "proof::prepared_step::asks_middle": "datum/geometry/src/predicates/prepared/prepared_step.rs",
+    "proof::prepared_step::distance_route": "datum/geometry/src/predicates/prepared/prepared_step.rs",
+    "proof::prepared_step::within_reach": "datum/geometry/src/predicates/prepared/prepared_step.rs",
     "proof::text_step::infinity_from": "rust/crates/pg-codec/src/text/text_step.rs",
     "proof::text_step::float_word": "rust/crates/pg-codec/src/text/text_step.rs",
     "proof::text_step::begins_word": "rust/crates/pg-codec/src/text/text_step.rs",
@@ -342,14 +342,14 @@
       "defect": "Builds a topology over heights.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+          "file": "datum/geometry/src/predicates/prepared/prepared_step.rs",
           "find": "pub(super) fn builds_topology(ground: bool, raised: bool, asked: bool, area: bool) -> bool {\n    ground && !raised && (asked || area)\n}",
           "replace": "pub(super) fn builds_topology(ground: bool, raised: bool, asked: bool, area: bool) -> bool {\n    ground && (asked || area)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+          "file": "datum/geometry/src/predicates/prepared/prepared_step.rs",
           "function": "builds_topology",
           "category": "postcondition not satisfied"
         }
@@ -359,14 +359,14 @@
       "defect": "Forgets what a sum past the greatest amount holds.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+          "file": "datum/geometry/src/predicates/prepared/prepared_step.rs",
           "find": "{ left + right } else { usize::MAX }",
           "replace": "{ left + right } else { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+          "file": "datum/geometry/src/predicates/prepared/prepared_step.rs",
           "function": "added",
           "category": "postcondition not satisfied"
         }
@@ -376,14 +376,14 @@
       "defect": "Charges nothing for an amount past the greatest one.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+          "file": "datum/geometry/src/predicates/prepared/prepared_step.rs",
           "find": "None => usize::MAX",
           "replace": "None => 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+          "file": "datum/geometry/src/predicates/prepared/prepared_step.rs",
           "function": "all_bytes",
           "category": "postcondition not satisfied"
         }
@@ -393,14 +393,14 @@
       "defect": "Leaves out the value itself.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+          "file": "datum/geometry/src/predicates/prepared/prepared_step.rs",
           "find": "added(added(all_bytes(positions, 64), space), own)",
           "replace": "added(all_bytes(positions, 64), space)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+          "file": "datum/geometry/src/predicates/prepared/prepared_step.rs",
           "function": "derived_bytes",
           "category": "postcondition not satisfied"
         }
@@ -410,14 +410,14 @@
       "defect": "Leaves out the derived parts.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+          "file": "datum/geometry/src/predicates/prepared/prepared_step.rs",
           "find": "added(added(work, geometry), derived)",
           "replace": "added(work, geometry)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+          "file": "datum/geometry/src/predicates/prepared/prepared_step.rs",
           "function": "held_bytes",
           "category": "postcondition not satisfied"
         }
@@ -427,14 +427,14 @@
       "defect": "Counts one segment for all of them.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+          "file": "datum/geometry/src/predicates/prepared/prepared_step.rs",
           "find": "added(held, all_bytes(count, size))",
           "replace": "added(held, size)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+          "file": "datum/geometry/src/predicates/prepared/prepared_step.rs",
           "function": "grown",
           "category": "postcondition not satisfied"
         }
@@ -444,14 +444,14 @@
       "defect": "Asks for the middle of a cell in a line.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+          "file": "datum/geometry/src/predicates/prepared/prepared_step.rs",
           "find": "prepared && area\n}",
           "replace": "prepared\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+          "file": "datum/geometry/src/predicates/prepared/prepared_step.rs",
           "function": "asks_middle",
           "category": "postcondition not satisfied"
         }
@@ -461,14 +461,14 @@
       "defect": "Reads the edges of a shape with heights.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+          "file": "datum/geometry/src/predicates/prepared/prepared_step.rs",
           "find": "!ground || raised {",
           "replace": "!ground {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+          "file": "datum/geometry/src/predicates/prepared/prepared_step.rs",
           "function": "distance_route",
           "category": "postcondition not satisfied"
         }
@@ -478,14 +478,14 @@
       "defect": "Forgets what the search found.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+          "file": "datum/geometry/src/predicates/prepared/prepared_step.rs",
           "find": "Some(found) => everywhere || found",
           "replace": "Some(found) => everywhere"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+          "file": "datum/geometry/src/predicates/prepared/prepared_step.rs",
           "function": "within_reach",
           "category": "postcondition not satisfied"
         }

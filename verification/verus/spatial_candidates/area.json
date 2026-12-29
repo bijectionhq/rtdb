@@ -1,9 +1,9 @@
 {
   "summary": "A row that the exact test of a spatial query accepts is among the candidates. A position is keyed under the first class whose bound holds its accuracy, and each class is sought as far as its bound reaches. A shape is stored by the cover that `refine` gives, and one of its cells is sought. Premises: the reach of a class is no less than what the exact test asks for at an accuracy in it, and the promises of the ports: a cell that is told to miss holds nothing of its target, and a query's cover holds every leaf within its reach. Both rest on the rounding bounds of the arcs, which are not proved. A third premise: the machine compares as IEEE 754 says (`ieee`).",
   "caller_sources": [
-    "rust/crates/geometry/src/predicates/prepared.rs",
-    "rust/crates/geometry/src/spatial_index.rs",
-    "rust/crates/geometry/src/spatial_read.rs"
+    "datum/geometry/src/predicates/prepared.rs",
+    "datum/geometry/src/spatial_index.rs",
+    "datum/geometry/src/spatial_read.rs"
   ],
   "flags": [
     "--edition",
@@ -13,35 +13,35 @@
     "silent"
   ],
   "required_functions": {
-    "proof::spatial_sought::wider_reach": "rust/crates/geometry/src/spatial_index/sought.rs",
-    "proof::spatial_sought::query_reservation": "rust/crates/geometry/src/spatial_index/sought.rs",
-    "proof::spatial_sought::class_stays_sought": "rust/crates/geometry/src/spatial_index/sought.rs",
-    "proof::spatial_sought::empty_shape_keys": "rust/crates/geometry/src/spatial_index/sought.rs",
-    "proof::spatial_sought::shape_bytes": "rust/crates/geometry/src/spatial_index/sought.rs",
-    "proof::spatial_sought::stored_keys": "rust/crates/geometry/src/spatial_index/sought.rs",
-    "proof::predicates::valid_measure": "rust/crates/geometry/src/predicates/predicates_step.rs",
-    "proof::spatial_sought::point_class": "rust/crates/geometry/src/spatial_index/sought.rs",
-    "proof::spatial_sought::class_of": "rust/crates/geometry/src/spatial_index/sought.rs",
-    "proof::spatial_sought::append_below": "rust/crates/geometry/src/spatial_index/sought.rs",
-    "proof::spatial_sought::sought_ranges": "rust/crates/geometry/src/spatial_index/sought.rs",
+    "proof::spatial_sought::wider_reach": "datum/geometry/src/spatial_index/sought.rs",
+    "proof::spatial_sought::query_reservation": "datum/geometry/src/spatial_index/sought.rs",
+    "proof::spatial_sought::class_stays_sought": "datum/geometry/src/spatial_index/sought.rs",
+    "proof::spatial_sought::empty_shape_keys": "datum/geometry/src/spatial_index/sought.rs",
+    "proof::spatial_sought::shape_bytes": "datum/geometry/src/spatial_index/sought.rs",
+    "proof::spatial_sought::stored_keys": "datum/geometry/src/spatial_index/sought.rs",
+    "proof::predicates::valid_measure": "datum/geometry/src/predicates/predicates_step.rs",
+    "proof::spatial_sought::point_class": "datum/geometry/src/spatial_index/sought.rs",
+    "proof::spatial_sought::class_of": "datum/geometry/src/spatial_index/sought.rs",
+    "proof::spatial_sought::append_below": "datum/geometry/src/spatial_index/sought.rs",
+    "proof::spatial_sought::sought_ranges": "datum/geometry/src/spatial_index/sought.rs",
     "proof::laws::an_accepted_position_is_sought": "verification/verus/spatial_candidates/laws.rs",
     "proof::laws::an_accepted_shape_is_sought": "verification/verus/spatial_candidates/laws.rs"
   },
   "controls": {
     "wider_cover_reuses_the_exact_radius": {
       "defect": "The cover for a class requesting extra reach is computed at the exact reach.",
-      "mutate": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","find":"if at_most(reach, exact) { None } else { Some(reach) }","replace":"if at_most(reach, exact) { None } else { Some(exact) }"}],
-      "expect": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","function":"wider_reach","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"datum/geometry/src/spatial_index/sought.rs","find":"if at_most(reach, exact) { None } else { Some(reach) }","replace":"if at_most(reach, exact) { None } else { Some(exact) }"}],
+      "expect": [{"file":"datum/geometry/src/spatial_index/sought.rs","function":"wider_reach","category":"postcondition not satisfied"}]
     },
     "query_reservation_drops_unknown_points": {
       "defect": "The reserved ranges omit the class of points with no accuracy.",
-      "mutate": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","find":"(known + 1 + CELL_LEVELS as usize + 1)","replace":"(known + CELL_LEVELS as usize + 1)"}],
-      "expect": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","function":"query_reservation","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"datum/geometry/src/spatial_index/sought.rs","find":"(known + 1 + CELL_LEVELS as usize + 1)","replace":"(known + CELL_LEVELS as usize + 1)"}],
+      "expect": [{"file":"datum/geometry/src/spatial_index/sought.rs","function":"query_reservation","category":"postcondition not satisfied"}]
     },
     "a_cover_has_an_extra_range": {
       "defect": "The first cell adds a second range without a corresponding reservation.",
-      "mutate": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","find":"ranges.push(descendants(class, cover[at]));","replace":"ranges.push(descendants(class, cover[at])); ranges.push(descendants(class, cover[at]));"}],
-      "expect": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","function":"append_below","category":"invariant not satisfied at end of loop body"}]
+      "mutate": [{"file":"datum/geometry/src/spatial_index/sought.rs","find":"ranges.push(descendants(class, cover[at]));","replace":"ranges.push(descendants(class, cover[at])); ranges.push(descendants(class, cover[at]));"}],
+      "expect": [{"file":"datum/geometry/src/spatial_index/sought.rs","function":"append_below","category":"invariant not satisfied at end of loop body"}]
     },
     "the_query_reserves_for_no_known_classes": {
       "defect": "A full wider cover has no room in the charged arrays.",
@@ -50,23 +50,23 @@
     },
     "unknown_accuracy_means_exact": {
       "defect": "An absent accuracy is stored in the first known class.",
-      "mutate": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","find":"None => Some(bounds.len() as u8),","replace":"None => Some(0),"}],
-      "expect": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","function":"point_class","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"datum/geometry/src/spatial_index/sought.rs","find":"None => Some(bounds.len() as u8),","replace":"None => Some(0),"}],
+      "expect": [{"file":"datum/geometry/src/spatial_index/sought.rs","function":"point_class","category":"postcondition not satisfied"}]
     },
     "unrepresentable_accuracy_gets_an_index_key": {
       "defect": "A rejected binary64 word is inserted into the unknown class.",
-      "mutate": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","find":"if !valid_measure(word) { return None; }","replace":"if !valid_measure(word) { return Some(bounds.len() as u8); }"}],
-      "expect": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","function":"point_class","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"datum/geometry/src/spatial_index/sought.rs","find":"if !valid_measure(word) { return None; }","replace":"if !valid_measure(word) { return Some(bounds.len() as u8); }"}],
+      "expect": [{"file":"datum/geometry/src/spatial_index/sought.rs","function":"point_class","category":"postcondition not satisfied"}]
     },
     "a_known_radius_is_replaced_by_zero": {
       "defect": "The bound search loses the reported accuracy.",
-      "mutate": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","find":"Some(class_of(bounds, radius) as u8)","replace":"Some(class_of(bounds, 0.0) as u8)"}],
-      "expect": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","function":"point_class","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"datum/geometry/src/spatial_index/sought.rs","find":"Some(class_of(bounds, radius) as u8)","replace":"Some(class_of(bounds, 0.0) as u8)"}],
+      "expect": [{"file":"datum/geometry/src/spatial_index/sought.rs","function":"point_class","category":"postcondition not satisfied"}]
     },
     "negative_zero_is_not_an_indexable_accuracy": {
       "defect": "The index rejects the second encoding of zero.",
-      "mutate": [{"file":"rust/crates/geometry/src/predicates/predicates_step.rs","find":"bits < 0x7ff0_0000_0000_0000 || bits == 0x8000_0000_0000_0000","replace":"bits < 0x7ff0_0000_0000_0000"}],
-      "expect": [{"file":"rust/crates/geometry/src/predicates/predicates_step.rs","function":"valid_measure","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"datum/geometry/src/predicates/predicates_step.rs","find":"bits < 0x7ff0_0000_0000_0000 || bits == 0x8000_0000_0000_0000","replace":"bits < 0x7ff0_0000_0000_0000"}],
+      "expect": [{"file":"datum/geometry/src/predicates/predicates_step.rs","function":"valid_measure","category":"postcondition not satisfied"}]
     },
     "the_accepted_position_uses_an_absent_reading": {
       "defect": "A known reading is indexed without an accuracy even when the query omits unknowns.",
@@ -75,23 +75,23 @@
     },
     "nonempty_shape_gets_the_empty_key": {
       "defect": "Preparation is skipped for nonempty shapes.",
-      "mutate": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","find":"if !empty { return None; }","replace":"if empty { return None; }"}],
-      "expect": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","function":"empty_shape_keys","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"datum/geometry/src/spatial_index/sought.rs","find":"if !empty { return None; }","replace":"if empty { return None; }"}],
+      "expect": [{"file":"datum/geometry/src/spatial_index/sought.rs","function":"empty_shape_keys","category":"postcondition not satisfied"}]
     },
     "shape_reserves_only_half_a_key_per_cell": {
       "defect": "The reserved key array holds only half the cover.",
-      "mutate": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","find":"retained.saturating_add(MAX_SHAPE_CELLS * 8)","replace":"retained.saturating_add(MAX_SHAPE_CELLS * 4)"}],
-      "expect": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","function":"shape_bytes","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"datum/geometry/src/spatial_index/sought.rs","find":"retained.saturating_add(MAX_SHAPE_CELLS * 8)","replace":"retained.saturating_add(MAX_SHAPE_CELLS * 4)"}],
+      "expect": [{"file":"datum/geometry/src/spatial_index/sought.rs","function":"shape_bytes","category":"postcondition not satisfied"}]
     },
     "every_cell_uses_the_first_key": {
       "defect": "A multi-cell shape is indexed only at its first cell.",
-      "mutate": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","find":"keys.push(key(SHAPE_CLASS, cover[at]));","replace":"keys.push(key(SHAPE_CLASS, cover[0]));"}],
-      "expect": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","function":"stored_keys","category":"invariant not satisfied at end of loop body"}]
+      "mutate": [{"file":"datum/geometry/src/spatial_index/sought.rs","find":"keys.push(key(SHAPE_CLASS, cover[at]));","replace":"keys.push(key(SHAPE_CLASS, cover[0]));"}],
+      "expect": [{"file":"datum/geometry/src/spatial_index/sought.rs","function":"stored_keys","category":"invariant not satisfied at end of loop body"}]
     },
     "a_missing_cover_has_a_successful_empty_key_list": {
       "defect": "A nonempty shape without a cover vanishes from the index.",
-      "mutate": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","find":"if cover.is_empty() { return None; }","replace":"if cover.is_empty() { return Some(Vec::new()); }"}],
-      "expect": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","function":"stored_keys","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"datum/geometry/src/spatial_index/sought.rs","find":"if cover.is_empty() { return None; }","replace":"if cover.is_empty() { return Some(Vec::new()); }"}],
+      "expect": [{"file":"datum/geometry/src/spatial_index/sought.rs","function":"stored_keys","category":"postcondition not satisfied"}]
     },
     "the_query_cover_replaces_the_stored_cover": {
       "defect": "The candidate witness is a key of the query instead of a key of the shape.",
@@ -105,14 +105,14 @@
       "defect": "A position with an accuracy past every bound is keyed under the first class.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "file": "datum/geometry/src/spatial_index/sought.rs",
           "find": "        class += 1;\n    }\n    last\n",
           "replace": "        class += 1;\n    }\n    0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "file": "datum/geometry/src/spatial_index/sought.rs",
           "function": "class_of",
           "category": "postcondition not satisfied"
         }
@@ -122,14 +122,14 @@
       "defect": "The first cell of a cover is left out.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "file": "datum/geometry/src/spatial_index/sought.rs",
           "find": "        ranges.push(descendants(class, cover[at]));",
           "replace": "        ranges.push(if at > 0 { descendants(class, cover[at]) } else { KeyRange { start: 1, end: 0 } });"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "file": "datum/geometry/src/spatial_index/sought.rs",
           "function": "append_below",
           "category": "assertion failed"
         }
@@ -139,14 +139,14 @@
       "defect": "Positions of a poor accuracy are sought no farther than exact ones.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "file": "datum/geometry/src/spatial_index/sought.rs",
           "find": "                    append_below(&mut ranges, class as u8, cover.as_slice());",
           "replace": "                    append_below(&mut ranges, class as u8, exact);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "file": "datum/geometry/src/spatial_index/sought.rs",
           "function": "sought_ranges",
           "category": "assertion failed"
         }
@@ -156,14 +156,14 @@
       "defect": "Positions without an accuracy are not sought though the query asks for them.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "file": "datum/geometry/src/spatial_index/sought.rs",
           "find": "    if unknown {\n        append_below(",
           "replace": "    if !unknown {\n        append_below("
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "file": "datum/geometry/src/spatial_index/sought.rs",
           "function": "sought_ranges",
           "category": "assertion failed"
         }
@@ -173,14 +173,14 @@
       "defect": "A shape that is stored under a cell above the cover is not sought.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "file": "datum/geometry/src/spatial_index/sought.rs",
           "find": "    append_cover_ranges(&mut ranges, shapes, exact);",
           "replace": "    append_below(&mut ranges, shapes, exact);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "file": "datum/geometry/src/spatial_index/sought.rs",
           "function": "sought_ranges",
           "category": "assertion failed"
         }
@@ -190,14 +190,14 @@
       "defect": "The proof claims that a class stays sought in ranges that don't extend the earlier ones.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "file": "datum/geometry/src/spatial_index/sought.rs",
           "find": "    requires extends(before, after), class_sought(",
           "replace": "    requires class_sought("
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "file": "datum/geometry/src/spatial_index/sought.rs",
           "function": "class_stays_sought",
           "category": "precondition not satisfied"
         }
@@ -241,14 +241,14 @@
       "defect": "The cells of a cover give no range.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "file": "datum/geometry/src/spatial_index/sought.rs",
           "find": "fn append_below(ranges: &mut Vec<KeyRange>, class: u8, cover: &[CellId]) {\n",
           "replace": "fn append_below(ranges: &mut Vec<KeyRange>, class: u8, cover: &[CellId]) {\n    return;\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "file": "datum/geometry/src/spatial_index/sought.rs",
           "function": "append_below",
           "category": "postcondition not satisfied"
         }
@@ -258,14 +258,14 @@
       "defect": "No range is sought at all.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "file": "datum/geometry/src/spatial_index/sought.rs",
           "find": "fn sought_ranges(\n    exact: &[CellId], reaches: &[f64], exact_reach: f64, wider: &[Option<Vec<CellId>>], unknown: bool, shapes: u8, room: usize,\n) -> Vec<KeyRange> {\n",
           "replace": "fn sought_ranges(\n    exact: &[CellId], reaches: &[f64], exact_reach: f64, wider: &[Option<Vec<CellId>>], unknown: bool, shapes: u8, room: usize,\n) -> Vec<KeyRange> {\n    return Vec::new();\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "file": "datum/geometry/src/spatial_index/sought.rs",
           "function": "sought_ranges",
           "category": "postcondition not satisfied"
         }

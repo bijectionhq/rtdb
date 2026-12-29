@@ -6,7 +6,7 @@
     "rust/crates/format/src/parquet/decimals.rs",
     "rust/crates/query/src/sections/query/fuse.rs",
     "rust/crates/read/src/query/fuse.rs",
-    "rust/crates/geometry/src/measure.rs",
+    "datum/geometry/src/measure.rs",
     "rust/crates/plan/src/control.rs",
     "rust/crates/plan/src/statement_step.rs"
   ],
@@ -67,16 +67,16 @@
     "proof::fuse_step::outer_selection": "rust/crates/read/src/query/fuse_step.rs",
     "proof::fuse_step::cursor_allowed": "rust/crates/read/src/query/fuse_step.rs",
     "proof::fuse_step::same_selection": "rust/crates/read/src/query/fuse_step.rs",
-    "proof::measure_step::pole_turn": "rust/crates/geometry/src/measure_step.rs",
-    "proof::measure_step::meridian": "rust/crates/geometry/src/measure_step.rs",
-    "proof::measure_step::closed_ring": "rust/crates/geometry/src/measure_step.rs",
-    "proof::measure_step::previous": "rust/crates/geometry/src/measure_step.rs",
-    "proof::measure_step::following": "rust/crates/geometry/src/measure_step.rs",
-    "proof::measure_step::isolated_pole": "rust/crates/geometry/src/measure_step.rs",
-    "proof::measure_step::inspect_seam": "rust/crates/geometry/src/measure_step.rs",
-    "proof::measure_step::seam_state": "rust/crates/geometry/src/measure_step.rs",
-    "proof::measure_step::use_boundary": "rust/crates/geometry/src/measure_step.rs",
-    "proof::measure_step::scratch_bytes": "rust/crates/geometry/src/measure_step.rs",
+    "proof::measure_step::pole_turn": "datum/geometry/src/measure_step.rs",
+    "proof::measure_step::meridian": "datum/geometry/src/measure_step.rs",
+    "proof::measure_step::closed_ring": "datum/geometry/src/measure_step.rs",
+    "proof::measure_step::previous": "datum/geometry/src/measure_step.rs",
+    "proof::measure_step::following": "datum/geometry/src/measure_step.rs",
+    "proof::measure_step::isolated_pole": "datum/geometry/src/measure_step.rs",
+    "proof::measure_step::inspect_seam": "datum/geometry/src/measure_step.rs",
+    "proof::measure_step::seam_state": "datum/geometry/src/measure_step.rs",
+    "proof::measure_step::use_boundary": "datum/geometry/src/measure_step.rs",
+    "proof::measure_step::scratch_bytes": "datum/geometry/src/measure_step.rs",
     "proof::control_step::show_statement": "rust/crates/plan/src/control_step.rs",
     "proof::control_step::transaction_setting": "rust/crates/plan/src/control_step.rs",
     "proof::control_step::needs_read": "rust/crates/plan/src/control_step.rs",
@@ -667,14 +667,14 @@
       "defect": "Turns along a pole even for a departing edge.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/measure_step.rs",
+          "file": "datum/geometry/src/measure_step.rs",
           "find": "    equal_latitude && at_pole\n",
           "replace": "    at_pole\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/measure_step.rs",
+          "file": "datum/geometry/src/measure_step.rs",
           "function": "pole_turn",
           "category": "postcondition not satisfied"
         }
@@ -684,14 +684,14 @@
       "defect": "Misses arcs with one polar endpoint.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/measure_step.rs",
+          "file": "datum/geometry/src/measure_step.rs",
           "find": "    end_pole || start_pole\n",
           "replace": "    end_pole && start_pole\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/measure_step.rs",
+          "file": "datum/geometry/src/measure_step.rs",
           "function": "meridian",
           "category": "postcondition not satisfied"
         }
@@ -701,14 +701,14 @@
       "defect": "Omits triangles from pole correction.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/measure_step.rs",
+          "file": "datum/geometry/src/measure_step.rs",
           "find": "    joined && vertices >= 4\n",
           "replace": "    joined && vertices > 4\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/measure_step.rs",
+          "file": "datum/geometry/src/measure_step.rs",
           "function": "closed_ring",
           "category": "postcondition not satisfied"
         }
@@ -718,14 +718,14 @@
       "defect": "Loses the closing predecessor.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/measure_step.rs",
+          "file": "datum/geometry/src/measure_step.rs",
           "find": "    if index == 0 { count - 1 } else { index - 1 }\n",
           "replace": "    if index == 0 { 0 } else { index - 1 }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/measure_step.rs",
+          "file": "datum/geometry/src/measure_step.rs",
           "function": "previous",
           "category": "postcondition not satisfied"
         }
@@ -735,14 +735,14 @@
       "defect": "Loses the closing successor.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/measure_step.rs",
+          "file": "datum/geometry/src/measure_step.rs",
           "find": "    if index == count - 1 { 0 } else { index + 1 }\n",
           "replace": "    if index == count - 1 { index } else { index + 1 }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/measure_step.rs",
+          "file": "datum/geometry/src/measure_step.rs",
           "function": "following",
           "category": "postcondition not satisfied"
         }
@@ -752,14 +752,14 @@
       "defect": "Counts the start of a polar run.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/measure_step.rs",
+          "file": "datum/geometry/src/measure_step.rs",
           "find": "    vertex && !(before || after)\n",
           "replace": "    vertex && !before\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/measure_step.rs",
+          "file": "datum/geometry/src/measure_step.rs",
           "function": "isolated_pole",
           "category": "postcondition not satisfied"
         }
@@ -769,14 +769,14 @@
       "defect": "Charges a seam scan on planar perimeters.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/measure_step.rs",
+          "file": "datum/geometry/src/measure_step.rs",
           "find": "    perimeter && geographic\n",
           "replace": "    perimeter\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/measure_step.rs",
+          "file": "datum/geometry/src/measure_step.rs",
           "function": "inspect_seam",
           "category": "postcondition not satisfied"
         }
@@ -786,14 +786,14 @@
       "defect": "Forgets a previous western vertex.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/measure_step.rs",
+          "file": "datum/geometry/src/measure_step.rs",
           "find": "    (at_west || west, at_east || east)\n",
           "replace": "    (at_west, at_east || east)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/measure_step.rs",
+          "file": "datum/geometry/src/measure_step.rs",
           "function": "seam_state",
           "category": "postcondition not satisfied"
         }
@@ -803,14 +803,14 @@
       "defect": "Treats an isolated eastern vertex as a seam.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/measure_step.rs",
+          "file": "datum/geometry/src/measure_step.rs",
           "find": "    length || collection || (east && west)\n",
           "replace": "    length || collection || east\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/measure_step.rs",
+          "file": "datum/geometry/src/measure_step.rs",
           "function": "use_boundary",
           "category": "postcondition not satisfied"
         }
@@ -820,14 +820,14 @@
       "defect": "Drops the allocation charge on overflow.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/measure_step.rs",
+          "file": "datum/geometry/src/measure_step.rs",
           "find": "    let limit = usize::MAX / 16;\n    if positions > limit || components > limit - positions { usize::MAX } else { (positions + components) * 16 }\n",
           "replace": "    let limit = usize::MAX / 16;\n    if positions > limit || components > limit - positions { 0 } else { (positions + components) * 16 }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/measure_step.rs",
+          "file": "datum/geometry/src/measure_step.rs",
           "function": "scratch_bytes",
           "category": "postcondition not satisfied"
         }

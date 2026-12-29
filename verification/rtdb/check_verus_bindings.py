@@ -10,11 +10,15 @@ Each control must mutate at least one source and name at least one expected fail
 
 import argparse
 import json
+import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
+
+import datum_sources
 
 ROOT = Path(__file__).resolve().parents[2]
 PATH_ATTRIBUTE = re.compile(r'#\s*\[\s*path\s*=\s*"([^"]+)"\s*\]')
@@ -37,13 +41,15 @@ def harness_sources(root, area):
         relative = source.relative_to(root).as_posix()
         if relative in sources:
             continue
-        sources[relative] = text = source.read_text()
+        try:
+            sources[relative] = text = datum_sources.read_bytes(root, relative).decode()
+        except FileNotFoundError:
+            problems.append(f"{area.name}: harness includes missing {relative}")
+            continue
         for included in PATH_ATTRIBUTE.findall(text):
             target = (source.parent / included).resolve()
             if not target.is_relative_to(root):
                 problems.append(f"{area.name}: {relative} includes {included} outside the repository")
-            elif not target.is_file():
-                problems.append(f"{area.name}: {relative} includes missing {included}")
             else:
                 pending.append(target)
         if source.parent == area:
@@ -149,6 +155,41 @@ class BindingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root, _, _ = self.fixture(directory)
             self.assertEqual(check(root), [])
+
+    def test_datum_mount_reads_the_locked_commit_and_follows_nested_paths(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, area, source = self.fixture(directory)
+            repo = root / "verification/rtdb/.lake/packages/datum"
+            module = repo / "geometry/src/step.rs"
+            module.parent.mkdir(parents=True)
+            (repo / "Cargo.toml").write_text('[workspace]\nmembers = ["geometry"]\n')
+            module.write_text(source.read_text())
+            module.with_name("parent.rs").write_text('#[path = "step.rs"]\nmod step;\n')
+            env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=repo, env=env, text=True).strip()
+
+            git("init", "-q", "--object-format=sha1")
+            git("add", "Cargo.toml", "geometry")
+            git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.org",
+                "commit", "-qm", "mount", "--no-gpg-sign")
+            rev = git("rev-parse", "HEAD")
+            url = "https://github.com/bijectionhq/datum.git"
+            (root / "Cargo.toml").write_text(f'[workspace.dependencies.bijection-geometry]\ngit = "{url}"\nrev = "{rev}"\n')
+            lock = root / "Cargo.lock"
+            lock.write_text('[[package]]\nname = "bijection-geometry"\n')
+            with self.assertRaisesRegex(ValueError, "disagree"):
+                datum_sources.geometry(root)
+            lock.write_text(f'[[package]]\nname = "bijection-geometry"\nsource = "git+{url}?rev={rev}#{rev}"\n')
+            module.write_text("fn changed() {}")
+            proof = area / "proof.rs"
+            prefix = datum_sources.CRATE / "src"
+            proof.write_text(proof.read_text() + f'#[path = "../../../{prefix}/parent.rs"]\nmod parent;\n')
+            sources, problems = harness_sources(root, area)
+            self.assertEqual(problems, [])
+            self.assertEqual(sources[f"{prefix}/step.rs"], source.read_text())
+            self.assertEqual(sources[self.SOURCE], source.read_text())
 
     def test_renamed_required_function_fails(self):
         with tempfile.TemporaryDirectory() as directory:

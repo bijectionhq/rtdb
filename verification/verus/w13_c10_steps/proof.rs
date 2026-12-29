@@ -10,7 +10,7 @@ mod native_step;
 mod rows_step;
 #[path = "../../../rust/crates/read/src/read/arrow_rows_step.rs"]
 mod arrow_rows_step;
-#[path = "../../../rust/crates/geometry/src/topology/topology_step.rs"]
+#[path = "../../../datum/geometry/src/topology/topology_step.rs"]
 mod topology_step;
 #[path = "../../../rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs"]
 mod image_step;

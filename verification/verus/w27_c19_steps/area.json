@@ -1,7 +1,7 @@
 {
   "summary": "Pure steps for trajectory simplification, feed cursors, hash families, member admission, maintenance walks and interval decoding.",
   "caller_sources": [
-    "rust/crates/geometry/src/trajectory/simplify.rs",
+    "datum/geometry/src/trajectory/simplify.rs",
     "rust/crates/pool-feed/src/lib.rs",
     "rust/crates/columnar/src/hash/family.rs",
     "rust/crates/maintenance/src/walk.rs",

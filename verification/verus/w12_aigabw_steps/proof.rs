@@ -9,10 +9,10 @@ pub mod oidc_step;
 #[path = "../../../rust/crates/identity-records/src/subject_step.rs"]
 pub mod subject_step;
 
-#[path = "../../../rust/crates/geometry/src/topology/relation_step.rs"]
+#[path = "../../../datum/geometry/src/topology/relation_step.rs"]
 pub mod relation_step;
 
-#[path = "../../../rust/crates/geometry/src/planar_step.rs"]
+#[path = "../../../datum/geometry/src/planar_step.rs"]
 pub mod planar_step;
 
 #[path = "../../../rust/crates/blob/src/memory_step.rs"]

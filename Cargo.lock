@@ -1116,9 +1116,9 @@ dependencies = [
 [[package]]
 name = "bijection-effects"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/datum.git?rev=a58cd60a9528a352156ae52ee5a255d1a18782de#a58cd60a9528a352156ae52ee5a255d1a18782de"
+source = "git+https://github.com/bijectionhq/datum.git?rev=8cb94c60ff9301001306b5a010c3360d2f25f33d#8cb94c60ff9301001306b5a010c3360d2f25f33d"
 dependencies = [
- "bijection-primitives 0.1.0 (git+https://github.com/bijectionhq/datum.git?rev=a58cd60a9528a352156ae52ee5a255d1a18782de)",
+ "bijection-primitives 0.1.0 (git+https://github.com/bijectionhq/datum.git?rev=8cb94c60ff9301001306b5a010c3360d2f25f33d)",
  "bytes",
  "getrandom 0.4.4",
  "libc",
@@ -1127,15 +1127,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "bijection-geometry"
+version = "0.1.0"
+source = "git+https://github.com/bijectionhq/datum.git?rev=8cb94c60ff9301001306b5a010c3360d2f25f33d#8cb94c60ff9301001306b5a010c3360d2f25f33d"
+dependencies = [
+ "libm",
+ "num-rational",
+ "num-traits",
+ "serde",
+ "serde_json",
+ "ts-rs",
+]
+
+[[package]]
 name = "bijection-object-store"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/datum.git?rev=a58cd60a9528a352156ae52ee5a255d1a18782de#a58cd60a9528a352156ae52ee5a255d1a18782de"
+source = "git+https://github.com/bijectionhq/datum.git?rev=8cb94c60ff9301001306b5a010c3360d2f25f33d#8cb94c60ff9301001306b5a010c3360d2f25f33d"
 dependencies = [
  "aws-sdk-s3",
  "base64-simd",
  "bijection-effects",
  "bijection-outbound",
- "bijection-primitives 0.1.0 (git+https://github.com/bijectionhq/datum.git?rev=a58cd60a9528a352156ae52ee5a255d1a18782de)",
+ "bijection-primitives 0.1.0 (git+https://github.com/bijectionhq/datum.git?rev=8cb94c60ff9301001306b5a010c3360d2f25f33d)",
  "bytes",
  "fault-sites",
  "futures",
@@ -1154,7 +1167,7 @@ dependencies = [
 [[package]]
 name = "bijection-outbound"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/datum.git?rev=a58cd60a9528a352156ae52ee5a255d1a18782de#a58cd60a9528a352156ae52ee5a255d1a18782de"
+source = "git+https://github.com/bijectionhq/datum.git?rev=8cb94c60ff9301001306b5a010c3360d2f25f33d#8cb94c60ff9301001306b5a010c3360d2f25f33d"
 dependencies = [
  "aws-credential-types",
  "aws-sigv4",
@@ -1180,7 +1193,7 @@ dependencies = [
 [[package]]
 name = "bijection-primitives"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/datum.git?rev=a58cd60a9528a352156ae52ee5a255d1a18782de#a58cd60a9528a352156ae52ee5a255d1a18782de"
+source = "git+https://github.com/bijectionhq/datum.git?rev=8cb94c60ff9301001306b5a010c3360d2f25f33d#8cb94c60ff9301001306b5a010c3360d2f25f33d"
 
 [[package]]
 name = "bijection-primitives"
@@ -1190,7 +1203,7 @@ source = "git+https://github.com/bijectionhq/logkeeper.git?rev=dcf5ec839dc5cb5bb
 [[package]]
 name = "bijection-sim-wire"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/datum.git?rev=a58cd60a9528a352156ae52ee5a255d1a18782de#a58cd60a9528a352156ae52ee5a255d1a18782de"
+source = "git+https://github.com/bijectionhq/datum.git?rev=8cb94c60ff9301001306b5a010c3360d2f25f33d#8cb94c60ff9301001306b5a010c3360d2f25f33d"
 dependencies = [
  "parking_lot",
  "tokio",
@@ -1684,7 +1697,7 @@ dependencies = [
 [[package]]
 name = "dst-engine"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/datum.git?rev=a58cd60a9528a352156ae52ee5a255d1a18782de#a58cd60a9528a352156ae52ee5a255d1a18782de"
+source = "git+https://github.com/bijectionhq/datum.git?rev=8cb94c60ff9301001306b5a010c3360d2f25f33d#8cb94c60ff9301001306b5a010c3360d2f25f33d"
 dependencies = [
  "fault-sites",
  "libc",
@@ -1816,7 +1829,7 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 [[package]]
 name = "fault-sites"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/datum.git?rev=a58cd60a9528a352156ae52ee5a255d1a18782de#a58cd60a9528a352156ae52ee5a255d1a18782de"
+source = "git+https://github.com/bijectionhq/datum.git?rev=8cb94c60ff9301001306b5a010c3360d2f25f33d#8cb94c60ff9301001306b5a010c3360d2f25f33d"
 
 [[package]]
 name = "ff"
@@ -2472,12 +2485,12 @@ dependencies = [
 [[package]]
 name = "keyhome"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/datum.git?rev=a58cd60a9528a352156ae52ee5a255d1a18782de#a58cd60a9528a352156ae52ee5a255d1a18782de"
+source = "git+https://github.com/bijectionhq/datum.git?rev=8cb94c60ff9301001306b5a010c3360d2f25f33d#8cb94c60ff9301001306b5a010c3360d2f25f33d"
 dependencies = [
  "aws-sdk-kms",
  "bijection-effects",
  "bijection-object-store",
- "bijection-primitives 0.1.0 (git+https://github.com/bijectionhq/datum.git?rev=a58cd60a9528a352156ae52ee5a255d1a18782de)",
+ "bijection-primitives 0.1.0 (git+https://github.com/bijectionhq/datum.git?rev=8cb94c60ff9301001306b5a010c3360d2f25f33d)",
  "bytes",
  "fault-sites",
  "futures",
@@ -3344,7 +3357,7 @@ dependencies = [
 [[package]]
 name = "properties"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/datum.git?rev=a58cd60a9528a352156ae52ee5a255d1a18782de#a58cd60a9528a352156ae52ee5a255d1a18782de"
+source = "git+https://github.com/bijectionhq/datum.git?rev=8cb94c60ff9301001306b5a010c3360d2f25f33d#8cb94c60ff9301001306b5a010c3360d2f25f33d"
 dependencies = [
  "serde",
 ]
@@ -5224,15 +5237,9 @@ dependencies = [
 name = "rtdb-geometry"
 version = "0.1.0"
 dependencies = [
- "anyhow",
- "libm",
- "num-rational",
- "num-traits",
+ "bijection-geometry",
  "rtdb-storage-encoding",
  "rtdb-value",
- "serde",
- "serde_json",
- "ts-rs",
 ]
 
 [[package]]

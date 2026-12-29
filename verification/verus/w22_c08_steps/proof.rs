@@ -2,11 +2,11 @@
 
 #[path = "../../../rust/crates/telemetry/src/metrics/carry_step.rs"]
 mod carry_step;
-#[path = "../../../rust/crates/geometry/src/float.rs"]
+#[path = "../../../datum/geometry/src/float.rs"]
 mod float;
-#[path = "../../../rust/crates/geometry/src/encounters/geodesic_step.rs"]
+#[path = "../../../datum/geometry/src/encounters/geodesic_step.rs"]
 mod geodesic_step;
-#[path = "../../../rust/crates/geometry/src/encounters/pieces.rs"]
+#[path = "../../../datum/geometry/src/encounters/pieces.rs"]
 mod pieces;
 #[path = "../../../rust/crates/bounds/src/bound/ledger_step.rs"]
 mod ledger_step;

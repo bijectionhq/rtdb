@@ -7,7 +7,7 @@
     "rust/crates/adapter-services/src/protocol/native.rs",
     "rust/crates/adapter-api/src/typed/rows.rs",
     "rust/crates/read/src/read/arrow_rows.rs",
-    "rust/crates/geometry/src/topology.rs",
+    "datum/geometry/src/topology.rs",
     "rust/crates/dr-recovery/src/family_head/recovery/image.rs"
   ],
   "flags": [
@@ -75,22 +75,22 @@
     "proof::native_step::erase_has_scope": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
     "proof::native_step::outer_debits": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
     "proof::laws::validation_names_both_owners": "verification/verus/w13_c10_steps/laws.rs",
-    "proof::topology_step::next_vertex": "rust/crates/geometry/src/topology/topology_step.rs",
-    "proof::topology_step::is_hole": "rust/crates/geometry/src/topology/topology_step.rs",
-    "proof::topology_step::trim_closing_vertex": "rust/crates/geometry/src/topology/topology_step.rs",
-    "proof::topology_step::bounds_region": "rust/crates/geometry/src/topology/topology_step.rs",
-    "proof::topology_step::collect_points": "rust/crates/geometry/src/topology/topology_step.rs",
-    "proof::topology_step::ring_pair": "rust/crates/geometry/src/topology/topology_step.rs",
-    "proof::topology_step::new_contact": "rust/crates/geometry/src/topology/topology_step.rs",
-    "proof::topology_step::check_holes": "rust/crates/geometry/src/topology/topology_step.rs",
-    "proof::topology_step::shares_edge": "rust/crates/geometry/src/topology/topology_step.rs",
-    "proof::topology_step::no_pole_edges": "rust/crates/geometry/src/topology/topology_step.rs",
-    "proof::topology_step::planar_area": "rust/crates/geometry/src/topology/topology_step.rs",
-    "proof::topology_step::candidate": "rust/crates/geometry/src/topology/topology_step.rs",
-    "proof::topology_step::needs_middle": "rust/crates/geometry/src/topology/topology_step.rs",
-    "proof::topology_step::oriented_neighbor": "rust/crates/geometry/src/topology/topology_step.rs",
-    "proof::topology_step::drawn_before": "rust/crates/geometry/src/topology/topology_step.rs",
-    "proof::topology_step::interior_cut": "rust/crates/geometry/src/topology/topology_step.rs",
+    "proof::topology_step::next_vertex": "datum/geometry/src/topology/topology_step.rs",
+    "proof::topology_step::is_hole": "datum/geometry/src/topology/topology_step.rs",
+    "proof::topology_step::trim_closing_vertex": "datum/geometry/src/topology/topology_step.rs",
+    "proof::topology_step::bounds_region": "datum/geometry/src/topology/topology_step.rs",
+    "proof::topology_step::collect_points": "datum/geometry/src/topology/topology_step.rs",
+    "proof::topology_step::ring_pair": "datum/geometry/src/topology/topology_step.rs",
+    "proof::topology_step::new_contact": "datum/geometry/src/topology/topology_step.rs",
+    "proof::topology_step::check_holes": "datum/geometry/src/topology/topology_step.rs",
+    "proof::topology_step::shares_edge": "datum/geometry/src/topology/topology_step.rs",
+    "proof::topology_step::no_pole_edges": "datum/geometry/src/topology/topology_step.rs",
+    "proof::topology_step::planar_area": "datum/geometry/src/topology/topology_step.rs",
+    "proof::topology_step::candidate": "datum/geometry/src/topology/topology_step.rs",
+    "proof::topology_step::needs_middle": "datum/geometry/src/topology/topology_step.rs",
+    "proof::topology_step::oriented_neighbor": "datum/geometry/src/topology/topology_step.rs",
+    "proof::topology_step::drawn_before": "datum/geometry/src/topology/topology_step.rs",
+    "proof::topology_step::interior_cut": "datum/geometry/src/topology/topology_step.rs",
     "proof::image_step::ordered_audience": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
     "proof::image_step::suffix_valid": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
     "proof::image_step::suffix_complete": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
@@ -1023,14 +1023,14 @@
       "defect": "next_vertex returns `index` instead of enforcing its decision rule.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "file": "datum/geometry/src/topology/topology_step.rs",
           "find": "    if index + 1 == count { 0 } else { index + 1 }\n}",
           "replace": "    index\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "file": "datum/geometry/src/topology/topology_step.rs",
           "function": "next_vertex",
           "category": "postcondition not satisfied"
         }
@@ -1040,14 +1040,14 @@
       "defect": "is_hole returns `index > 1` instead of enforcing its decision rule.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "file": "datum/geometry/src/topology/topology_step.rs",
           "find": "    index != 0\n}",
           "replace": "    index > 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "file": "datum/geometry/src/topology/topology_step.rs",
           "function": "is_hole",
           "category": "postcondition not satisfied"
         }
@@ -1057,14 +1057,14 @@
       "defect": "trim_closing_vertex returns `equal` instead of enforcing its decision rule.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "file": "datum/geometry/src/topology/topology_step.rs",
           "find": "    count > 1 && equal\n}",
           "replace": "    equal\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "file": "datum/geometry/src/topology/topology_step.rs",
           "function": "trim_closing_vertex",
           "category": "postcondition not satisfied"
         }
@@ -1074,14 +1074,14 @@
       "defect": "bounds_region returns `vertices > 3` instead of enforcing its decision rule.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "file": "datum/geometry/src/topology/topology_step.rs",
           "find": "    vertices >= 3\n}",
           "replace": "    vertices > 3\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "file": "datum/geometry/src/topology/topology_step.rs",
           "function": "bounds_region",
           "category": "postcondition not satisfied"
         }
@@ -1091,14 +1091,14 @@
       "defect": "collect_points returns `enabled` instead of enforcing its decision rule.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "file": "datum/geometry/src/topology/topology_step.rs",
           "find": "    enabled && point_kind\n}",
           "replace": "    enabled\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "file": "datum/geometry/src/topology/topology_step.rs",
           "function": "collect_points",
           "category": "postcondition not satisfied"
         }
@@ -1108,14 +1108,14 @@
       "defect": "ring_pair returns `(a, b)` instead of enforcing its decision rule.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "file": "datum/geometry/src/topology/topology_step.rs",
           "find": "    if a <= b { (a, b) } else { (b, a) }\n}",
           "replace": "    (a, b)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "file": "datum/geometry/src/topology/topology_step.rs",
           "function": "ring_pair",
           "category": "postcondition not satisfied"
         }
@@ -1125,14 +1125,14 @@
       "defect": "new_contact returns `a != b` instead of enforcing its decision rule.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "file": "datum/geometry/src/topology/topology_step.rs",
           "find": "    a != b && !known\n}",
           "replace": "    a != b\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "file": "datum/geometry/src/topology/topology_step.rs",
           "function": "new_contact",
           "category": "postcondition not satisfied"
         }
@@ -1142,14 +1142,14 @@
       "defect": "check_holes returns `rings > 2` instead of enforcing its decision rule.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "file": "datum/geometry/src/topology/topology_step.rs",
           "find": "    rings > 1\n}",
           "replace": "    rings > 2\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "file": "datum/geometry/src/topology/topology_step.rs",
           "function": "check_holes",
           "category": "postcondition not satisfied"
         }
@@ -1159,14 +1159,14 @@
       "defect": "shares_edge returns `meetings > 2` instead of enforcing its decision rule.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "file": "datum/geometry/src/topology/topology_step.rs",
           "find": "    meetings >= 2\n}",
           "replace": "    meetings > 2\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "file": "datum/geometry/src/topology/topology_step.rs",
           "function": "shares_edge",
           "category": "postcondition not satisfied"
         }
@@ -1176,14 +1176,14 @@
       "defect": "no_pole_edges returns `east == 0` instead of enforcing its decision rule.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "file": "datum/geometry/src/topology/topology_step.rs",
           "find": "    east == 0 && west == 0\n}",
           "replace": "    east == 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "file": "datum/geometry/src/topology/topology_step.rs",
           "function": "no_pole_edges",
           "category": "postcondition not satisfied"
         }
@@ -1193,14 +1193,14 @@
       "defect": "planar_area returns `areas_only` instead of enforcing its decision rule.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "file": "datum/geometry/src/topology/topology_step.rs",
           "find": "    areas_only && !geographic\n}",
           "replace": "    areas_only\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "file": "datum/geometry/src/topology/topology_step.rs",
           "function": "planar_area",
           "category": "postcondition not satisfied"
         }
@@ -1210,14 +1210,14 @@
       "defect": "candidate returns `other != id` instead of enforcing its decision rule.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "file": "datum/geometry/src/topology/topology_step.rs",
           "find": "    other != id && !collapsed\n}",
           "replace": "    other != id\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "file": "datum/geometry/src/topology/topology_step.rs",
           "function": "candidate",
           "category": "postcondition not satisfied"
         }
@@ -1227,14 +1227,14 @@
       "defect": "needs_middle returns `overlaps` instead of enforcing its decision rule.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "file": "datum/geometry/src/topology/topology_step.rs",
           "find": "    overlaps || areas\n}",
           "replace": "    overlaps\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "file": "datum/geometry/src/topology/topology_step.rs",
           "function": "needs_middle",
           "category": "postcondition not satisfied"
         }
@@ -1244,14 +1244,14 @@
       "defect": "oriented_neighbor returns `area` instead of enforcing its decision rule.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "file": "datum/geometry/src/topology/topology_step.rs",
           "find": "    area && !point\n}",
           "replace": "    area\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "file": "datum/geometry/src/topology/topology_step.rs",
           "function": "oriented_neighbor",
           "category": "postcondition not satisfied"
         }
@@ -1261,14 +1261,14 @@
       "defect": "drawn_before returns `other < id` instead of enforcing its decision rule.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "file": "datum/geometry/src/topology/topology_step.rs",
           "find": "    other_area == area && other < id\n}",
           "replace": "    other < id\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "file": "datum/geometry/src/topology/topology_step.rs",
           "function": "drawn_before",
           "category": "postcondition not satisfied"
         }
@@ -1278,14 +1278,14 @@
       "defect": "interior_cut returns `!at_start` instead of enforcing its decision rule.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "file": "datum/geometry/src/topology/topology_step.rs",
           "find": "    !at_start && !at_end\n}",
           "replace": "    !at_start\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "file": "datum/geometry/src/topology/topology_step.rs",
           "function": "interior_cut",
           "category": "postcondition not satisfied"
         }

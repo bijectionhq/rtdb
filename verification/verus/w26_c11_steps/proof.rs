@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/domain/src/rendezvous_step.rs"]
 mod rendezvous_step;
-#[path = "../../../rust/crates/geometry/src/binding_step.rs"]
+#[path = "../../../datum/geometry/src/binding_step.rs"]
 mod binding_step;
 #[path = "../../../rust/crates/tx/src/replay/compared_step.rs"]
 mod compared_step;

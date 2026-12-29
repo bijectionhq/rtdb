@@ -2,7 +2,7 @@
   "summary": "Cached regions, spatial tests, fresh reads and outstanding erases.",
   "caller_sources": [
     "rust/crates/erasure/src/passes/erasure.rs",
-    "rust/crates/geometry/src/spatial_read.rs",
+    "datum/geometry/src/spatial_read.rs",
     "rust/crates/read-tiers/src/disk_cache.rs",
     "rust/crates/writer/src/pipeline/fresh.rs"
   ],
@@ -22,9 +22,9 @@
     "proof::disk_cache_w29_step::region_after": "rust/crates/read-tiers/src/disk_cache/disk_cache_w29_step.rs",
     "proof::disk_cache_w29_step::standing_tombstone": "rust/crates/read-tiers/src/disk_cache/disk_cache_w29_step.rs",
     "proof::disk_cache_w29_step::torn_log_length": "rust/crates/read-tiers/src/disk_cache/disk_cache_w29_step.rs",
-    "proof::spatial_read_w29_step::unscored": "rust/crates/geometry/src/spatial_read/spatial_read_w29_step.rs",
-    "proof::spatial_read_w29_step::classified": "rust/crates/geometry/src/spatial_read/spatial_read_w29_step.rs",
-    "proof::spatial_read_w29_step::tested_when_empty": "rust/crates/geometry/src/spatial_read/spatial_read_w29_step.rs",
+    "proof::spatial_read_w29_step::unscored": "datum/geometry/src/spatial_read/spatial_read_w29_step.rs",
+    "proof::spatial_read_w29_step::classified": "datum/geometry/src/spatial_read/spatial_read_w29_step.rs",
+    "proof::spatial_read_w29_step::tested_when_empty": "datum/geometry/src/spatial_read/spatial_read_w29_step.rs",
     "proof::fresh_w29_step::names_other_pool": "rust/crates/writer/src/pipeline/fresh/fresh_w29_step.rs",
     "proof::erasure_w29_step::pages": "rust/crates/erasure/src/passes/erasure/erasure_w29_step.rs",
     "proof::erasure_w29_step::unreceipted": "rust/crates/erasure/src/passes/erasure/erasure_w29_step.rs",
@@ -186,14 +186,14 @@
       "defect": "Matches a value that fails the test.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/spatial_read/spatial_read_w29_step.rs",
+          "file": "datum/geometry/src/spatial_read/spatial_read_w29_step.rs",
           "find": "if passes { Some(None) } else { None }",
           "replace": "Some(None)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/spatial_read/spatial_read_w29_step.rs",
+          "file": "datum/geometry/src/spatial_read/spatial_read_w29_step.rs",
           "function": "unscored",
           "category": "postcondition not satisfied"
         }
@@ -203,14 +203,14 @@
       "defect": "Matches a place that may be outside as one inside.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/spatial_read/spatial_read_w29_step.rs",
+          "file": "datum/geometry/src/spatial_read/spatial_read_w29_step.rs",
           "find": "Classification::Inside => matches!(found, Classification::Inside),",
           "replace": "Classification::Inside => !matches!(found, Classification::Outside),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/spatial_read/spatial_read_w29_step.rs",
+          "file": "datum/geometry/src/spatial_read/spatial_read_w29_step.rs",
           "function": "classified",
           "category": "postcondition not satisfied"
         }
@@ -220,14 +220,14 @@
       "defect": "Tests a region that is not empty against itself.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/spatial_read/spatial_read_w29_step.rs",
+          "file": "datum/geometry/src/spatial_read/spatial_read_w29_step.rs",
           "find": "if !empty { return None; }",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/spatial_read/spatial_read_w29_step.rs",
+          "file": "datum/geometry/src/spatial_read/spatial_read_w29_step.rs",
           "function": "tested_when_empty",
           "category": "postcondition not satisfied"
         }

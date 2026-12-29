@@ -2,7 +2,7 @@
   "summary": "Pure decisions for the ends of refused pin fences, the halving of geodesic motions and the count of versions read.",
   "caller_sources": [
     "rust/crates/history/src/history_pin.rs",
-    "rust/crates/geometry/src/encounters/geodesic.rs",
+    "datum/geometry/src/encounters/geodesic.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/reader.rs"
   ],
   "flags": [
@@ -16,13 +16,13 @@
     "proof::history_pin_w29_step::outlasts": "rust/crates/history/src/history_pin_w29_step.rs",
     "proof::history_pin_w29_step::extends_fence": "rust/crates/history/src/history_pin_w29_step.rs",
     "proof::history_pin_w29_step::earliest_end": "rust/crates/history/src/history_pin_w29_step.rs",
-    "proof::geodesic_w29_step::is_same": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
-    "proof::geodesic_w29_step::middle_of": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
-    "proof::geodesic_w29_step::is_shortest": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
-    "proof::geodesic_w29_step::is_unresolved": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
-    "proof::geodesic_w29_step::joins_root": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
-    "proof::geodesic_w29_step::reaches": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
-    "proof::geodesic_w29_step::half": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
+    "proof::geodesic_w29_step::is_same": "datum/geometry/src/encounters/geodesic_w29_step.rs",
+    "proof::geodesic_w29_step::middle_of": "datum/geometry/src/encounters/geodesic_w29_step.rs",
+    "proof::geodesic_w29_step::is_shortest": "datum/geometry/src/encounters/geodesic_w29_step.rs",
+    "proof::geodesic_w29_step::is_unresolved": "datum/geometry/src/encounters/geodesic_w29_step.rs",
+    "proof::geodesic_w29_step::joins_root": "datum/geometry/src/encounters/geodesic_w29_step.rs",
+    "proof::geodesic_w29_step::reaches": "datum/geometry/src/encounters/geodesic_w29_step.rs",
+    "proof::geodesic_w29_step::half": "datum/geometry/src/encounters/geodesic_w29_step.rs",
     "proof::reader_w29_step::add_versions": "rust/crates/fold-persisted/src/persisted/read_set/reader_w29_step.rs",
     "proof::laws::a_repeated_end_is_no_evidence": "verification/verus/w29_c15_steps/laws.rs",
     "proof::laws::a_fence_never_ends_sooner": "verification/verus/w29_c15_steps/laws.rs",
@@ -123,14 +123,14 @@
       "defect": "Takes a lower number for the same.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_w29_step.rs",
           "find": "    at_most(x, y) && at_most(y, x)\n",
           "replace": "    at_most(x, y)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_w29_step.rs",
           "function": "is_same",
           "category": "postcondition not satisfied"
         }
@@ -140,14 +140,14 @@
       "defect": "Gives the start of the interval for its middle.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_w29_step.rs",
           "find": "    times(sum, 0.5)\n",
           "replace": "    let _ = sum;\n    from\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_w29_step.rs",
           "function": "middle_of",
           "category": "postcondition not satisfied"
         }
@@ -157,14 +157,14 @@
       "defect": "Halves an interval whose middle is its end.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_w29_step.rs",
           "find": "    is_same(middle, from) || is_same(middle, to)\n",
           "replace": "    let _ = to;\n    is_same(middle, from)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_w29_step.rs",
           "function": "is_shortest",
           "category": "postcondition not satisfied"
         }
@@ -174,14 +174,14 @@
       "defect": "Stops while the interval is wide.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_w29_step.rs",
           "find": "    is_above(width, precision)\n",
           "replace": "    !is_above(width, precision)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_w29_step.rs",
           "function": "is_unresolved",
           "category": "postcondition not satisfied"
         }
@@ -191,14 +191,14 @@
       "defect": "Joins the critical points that lie far apart.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_w29_step.rs",
           "find": "    at_most(width, precision)\n",
           "replace": "    !at_most(width, precision)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_w29_step.rs",
           "function": "joins_root",
           "category": "postcondition not satisfied"
         }
@@ -208,14 +208,14 @@
       "defect": "Takes a separation outside the radius for one within it.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_w29_step.rs",
           "find": "    at_most(separation, reach)\n",
           "replace": "    !at_most(separation, reach)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_w29_step.rs",
           "function": "reaches",
           "category": "postcondition not satisfied"
         }
@@ -225,14 +225,14 @@
       "defect": "Searches the other half.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_w29_step.rs",
           "find": "pub(super) fn half(bounds: (f64, f64), middle: f64, upper: bool) -> (f64, f64) {\n    if upper {",
           "replace": "pub(super) fn half(bounds: (f64, f64), middle: f64, upper: bool) -> (f64, f64) {\n    if !upper {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
+          "file": "datum/geometry/src/encounters/geodesic_w29_step.rs",
           "function": "half",
           "category": "postcondition not satisfied"
         }
