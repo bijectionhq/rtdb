@@ -4367,7 +4367,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a split ends its parent only while nothing after the cut was decided",
              "decided <= cut && cut <= head", ("decided <= head", "cut <= head")),
             ('a terminal seal judges the parked head at the cut it names, once no owner counter is owed',
-             'if observed.head.version.0 != expected_version {', ("if false {",)),
+             'if observed.version() != expected_version {', ("if false {",)),
             # A child of a split takes over no counter, so the parent's would be lost.
             ('a terminal seal judges the parked head at the cut it names, once no owner counter is owed',
              "if folded.owed_owner_counters != 0 {", ('if folded.forked && folded.owed_owner_counters != 0 {',)),
@@ -4558,7 +4558,13 @@ class ControlPlaneShellTests(ShellCase):
              ("",)),
             ("only a confirmed fork admits the successor order",
              "forks_at(at, as_of, version.0, evidence.cut_time_micros)",
-             ("forks_at(at, as_of, recorded_at.0, evidence.cut_time_micros)",)),
+             ("forks_at(at, as_of, at, evidence.cut_time_micros)",)),
+            ("only a confirmed fork admits the successor order",
+             "self.verify_published_successor(db, version, evidence, pools).await",
+             ("self.verify_published_successor(db, Version(at.0), evidence, pools).await",)),
+            ("only a confirmed fork admits the successor order",
+             "point.cut.basis.version.0, point.time_micros(), evidence.cut_version.0, evidence.cut_time_micros,",
+             ("point.cut.basis.version.0, evidence.cut_time_micros, evidence.cut_version.0, evidence.cut_time_micros,",)),
         ):
             self.check_rejected_replacements("terminal-successor", law, original, mutants)
 
@@ -4574,8 +4580,12 @@ class ControlPlaneShellTests(ShellCase):
             ("terminal-split", opened, "position: kept_cut(log, db, &evidence)?.0", ("position: evidence.cut_version.0",)),
             ("terminal-successor", "a suspension or a terminal seal seats an unopened database once",
              "if !self.heads.is_unopened(db).await? { return Ok(version); }", ("return Ok(version);",)),
-            ("terminal-successor", "a database is unopened while it holds versions and no checkpoint",
-             "Ok(line.version(head.recorded())? != Version(0))", ("Ok(head.recorded().0 > 0)",)),
+            ("terminal-successor", "an unopened live database lacks a parked receipt or inherits versions at position zero",
+             "Ok(line.version(through)? != Version(0))", ("Ok(through.0 > 0)",)),
+            ("terminal-successor", "an unopened live database lacks a parked receipt or inherits versions at position zero",
+             "self.parked_receipt(db, through).await?.is_none()", ("true", "false")),
+            ("terminal-successor", "an unopened live database lacks a parked receipt or inherits versions at position zero",
+             "if observed.standing.is_ended() { return Ok(false); }", ("",)),
             ("terminal-successor", "a parked terminal seal checks time and successor before ordering",
              "let opened = self.sign_birth(db, &tenancy, version).await?;", ("let opened = version;",)),
             ("terminal-successor", "a parked terminal seal checks time and successor before ordering",
@@ -4588,13 +4598,16 @@ class ControlPlaneShellTests(ShellCase):
     def test_terminal_time_uses_the_checked_recorded_position(self):
         for law, original, mutant in (
             ("a terminal timestamp is available only at the observed physical position",
-             "line.version(observed.head.value.recorded()).ok().map(|version| version.0)",
-             "Some(observed.head.value.recorded().0)"),
-            ("a terminal timestamp is available only at the observed physical position",
-             "terminal_step::witnessed(translated, expected.0)",
-             "terminal_step::witnessed(Some(expected.0), expected.0)"),
-            ("terminal uses the recorded time carried with the checked position",
-             "recorded_cut.time_micros", "Some(head.0 as i64)"),
+             "self.record.value.parked_at(*through)", "self.record.value.parked_at(Lsn(0))"),
+            ("terminal checks the restore time of the logical fork version against the requested cut",
+             "self.line_at(&observed).await?.ok_or_else(no_head)?.version(at)?", "Version(at.0)"),
+            ("terminal checks the restore time of the logical fork version against the requested cut",
+             "terminal_step::witnessed(Some(head.0), evidence.cut_version.0)",
+             "terminal_step::witnessed(Some(evidence.cut_version.0), evidence.cut_version.0)"),
+            ("terminal checks the restore time of the logical fork version against the requested cut",
+             "reader.restore_cap_time(version).await?", "reader.restore_cap_time(Version(at.0)).await?"),
+            ("terminal checks the restore time of the logical fork version against the requested cut",
+             "expected_time_holds(evidence.cut_time_micros, recorded)", "true"),
             ("cell's cut time takes a logical version",
              "cut_time(&self, db: Db, version: Version)", "cut_time(&self, db: Db, version: u64)"),
             ("writer's restore time port carries a logical version",
@@ -4602,6 +4615,13 @@ class ControlPlaneShellTests(ShellCase):
              "RestoreCapTime { version: u64, reply: Reply<Option<Timestamp>> }"),
         ):
             self.check_rejected_replacements("terminal-cut-time", law, original, (mutant,))
+
+    def test_heads_reports_the_time_of_the_observed_parked_end(self):
+        law = "Heads delivers the cut time from the same head observation"
+        self.check_rejected_replacements("terminal-successor", law,
+            "time_micros: observed.parked_end().and_then(|end| end.time_micros),", ("time_micros: None,",))
+        self.check_rejected_replacements("terminal-successor", law,
+            "let position = observed.position(&log).await?.0;", ("let position = observed.version();",))
 
     def test_terminal_restore_marker_agrees_with_heads(self):
         for law, original, replacement in (
@@ -4637,8 +4657,6 @@ class ControlPlaneShellTests(ShellCase):
             ("exposing the restore checks its scope time against the staged cut",
              'retry: scope.retry_digest, cut: evidence, rewind: &last_restore,',
              "retry: scope.retry_digest, cut: evidence, rewind: None,"),
-            ("Heads delivers the cut time from the same head observation",
-             "time_micros: observed.cut.time_micros,", "time_micros: None,"),
         ):
             self.check_rejected_replacements("terminal-successor", law, original, (replacement,))
 

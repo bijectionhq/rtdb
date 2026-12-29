@@ -438,6 +438,15 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Terminal cut time and successor evidence
+
+`terminal-cut-time` follows the parked position into the standing record that supplies the time reported by Heads.
+For a seal, the seat translates the observed position to a logical head version and reads the restore time at the fork version derived from the checked root and folded history.
+Both the translated head and the recorded time must agree with the requested cut.
+
+`terminal-successor` checks the standing revision and outstanding owner counters before it accepts the child manifest and published branch.
+For a live parked database, the first writer is needed when a positive position lacks a receipt or when position zero translates to a nonzero inherited version.
+
 ## Receipt evidence after the scoped log cutover
 
 The writer now looks up a committed packet in memory and then in the archive.
