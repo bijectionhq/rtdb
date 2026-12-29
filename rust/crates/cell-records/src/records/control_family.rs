@@ -204,10 +204,10 @@ impl ControlFamily {
             | Self::PoolKekOrder | Self::PoolClockPolicy | Self::ServedLog | Self::ServedExit
             | Self::ServedLogGivenUp => 1,
             Self::RoutePoolClosure | Self::RoutePoolReference | Self::Name | Self::TerminalSealEvidence
-            | Self::QuarantineEvidence | Self::MembershipSummary | Self::Receipt
+            | Self::MembershipSummary | Self::Receipt
             | Self::ReservationLimits | Self::RegionImport | Self::DatabaseStanding => 2,
             Self::GenesisDatabase | Self::Member | Self::ReceiptSweep | Self::FounderAuthority
-            | Self::ParkedSeal => 3,
+            | Self::ParkedSeal | Self::QuarantineEvidence => 3,
             Self::RouteJournal | Self::PrincipalReceiptBirthFloor => 4,
             Self::LifecycleRetry => 5,
             Self::Route | Self::RouteJournalBounds | Self::PrincipalReceiptBirth => 6,
