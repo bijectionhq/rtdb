@@ -3111,3 +3111,69 @@ pub(super) fn alias_size(before: usize, after: usize, refused: bool) -> bool {
 pub(super) fn seeded_pairs(size: usize, first: bool, sibling: bool, retained: bool, missing: bool) -> bool {
     size == 3 && first && sibling && retained && !missing
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (front is None && back is None),
+))]
+pub(super) fn walk_exhausted<T>(front: Option<T>, back: Option<T>) -> bool {
+    front.is_none() && back.is_none()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((left is Some ==> left->Some_0.0 <= pivot)
+        && (right is Some ==> pivot < right->Some_0.0)),
+))]
+pub(super) fn partition_hits(left: Option<(u32, u32)>, right: Option<(u32, u32)>, pivot: u32) -> bool {
+    let lower = match left { None => true, Some((key, _)) => key <= pivot };
+    let upper = match right { None => true, Some((key, _)) => key > pivot };
+    lower && upper
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (lo < key <= hi && key as int == lo as int + visited + 1),
+))]
+pub(super) fn trace_position(lo: i32, hi: i32, visited: usize, key: i32) -> bool {
+    lo < key && key <= hi && key as i128 - lo as i128 - 1 == visited as i128
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if first is Some { 1int } else { 0int })
+        + (if second is Some { 1int } else { 0int })
+        + (if third is Some { 1int } else { 0int })
+        + (if fourth is Some { 1int } else { 0int }),
+))]
+pub(super) fn time_count(first: Option<i64>, second: Option<i64>, third: Option<i64>, fourth: Option<i64>) -> usize {
+    let head = (if first.is_some() { 1usize } else { 0 }) + (if second.is_some() { 1 } else { 0 });
+    let tail = (if third.is_some() { 1usize } else { 0 }) + (if fourth.is_some() { 1 } else { 0 });
+    head + tail
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (saved.held(key) == prior && live.held(key) == written),
+))]
+pub(super) fn map_fork<M: Tables<u32, u32>>(
+    saved: &M, live: &M, key: u32, prior: Option<u32>, written: Option<u32>,
+) -> bool {
+    read_value(saved, key) == prior && read_value(live, key) == written
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (saved == prior@.contains(item) && live == current@.contains(item)),
+))]
+pub(super) fn set_fork(prior: &[u32], current: &[u32], item: u32, saved: bool, live: bool) -> bool {
+    agrees_snapshot(prior, item, saved) && agrees_snapshot(current, item, live)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (before == after + 1 && !original && !alias),
+))]
+pub(super) fn removed_alias(before: usize, after: usize, original: bool, alias: bool) -> bool {
+    size_agrees(before, after, true, false) && !original && !alias
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (entries@.len() == 2 && entries@[0] == (3u32, 8u32) && entries@[1] == (1u32, 3u32)),
+))]
+pub(super) fn retained_rows(entries: &[(u32, u32)]) -> bool {
+    entries.len() == 2 && entries[0] == (3, 8) && entries[1] == (1, 3)
+}

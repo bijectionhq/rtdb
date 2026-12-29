@@ -635,8 +635,7 @@ mod tests {
             let item = if oracle::from_back(turn) { mixed.next_back() } else { mixed.next() };
             assert!(oracle::map_turn(&front, turn, item.map(|(&k, &v)| (k, v))), "{turn} {front:?}");
         }
-        assert!(mixed.next().is_none());
-        assert!(mixed.next_back().is_none());
+        assert!(oracle::walk_exhausted(mixed.next(), mixed.next_back()));
         assert!(oracle::outside_map(map));
         let failure = oracle::lookup_failure(map, plain);
         if let Some((key, expected, actual)) = failure {
@@ -661,7 +660,9 @@ mod tests {
             let left = map.first_where(after.as_ref(), end.as_ref(), accepts);
             let right = map.first_where(start.as_ref(), through.as_ref(), accepts);
             let (matches, found, expected) = oracle::check_range_case(plain, hit, case);
-            assert!(oracle::joined_hit(found, oracle::copy_hit(left), oracle::copy_hit(right)), "{case}");
+            let (left, right) = (oracle::copy_hit(left), oracle::copy_hit(right));
+            assert!(oracle::partition_hits(left, right, 12), "{case}");
+            assert!(oracle::joined_hit(found, left, right), "{case}");
             let (baseline, valid) = oracle::range_observation(map, case, unfiltered, found);
             assert!(valid, "{case} first={unfiltered:?} found={found:?}");
             assert!(oracle::filtered_map_hit(odd, unfiltered, found), "{case} {unfiltered:?} {found:?}");
@@ -706,6 +707,9 @@ mod tests {
         let (lookup, bounded, first) = oracle::erase_and_search(&mut plain, 7, Some(1));
         assert!(oracle::erased_duplicates(plain.len(), lookup, bounded, first));
         assert!(!oracle::erased_duplicates(3, lookup, bounded, first));
+        assert!(oracle::retained_rows(&plain));
+        assert!(!oracle::retained_rows(&[(1, 3), (3, 8)]));
+        assert!(!oracle::partition_hits(None, Some((12, 4)), 12));
         assert!(!oracle::joined_hit(odd, least, odd));
     }
 
@@ -723,6 +727,7 @@ mod tests {
                 |key, value| {
                     assert!(oracle::trace_payload(*key, *value));
                     assert!(oracle::can_visit(&visits.borrow()));
+                    assert!(oracle::trace_position(lo, hi, visits.borrow().len(), *key));
                     oracle::trace_visit(&mut visits.borrow_mut(), key, value)
                 },
             );
@@ -780,6 +785,9 @@ mod tests {
             assert!(oracle::shared_edit(&map, step, key, held), "{step} {key} {held:?}");
             let expected = oracle::scheduled_value(step, held);
             let (matches, written) = oracle::check_written(&plain, key, prior.len(), map.len(), held, expected);
+            if let Some((fork, _)) = before.get(saved) {
+                assert!(oracle::map_fork(fork, &map, key, held, written), "{step}");
+            }
             assert!(matches, "{step} written={written:?} expected={expected:?}");
             assert!(oracle::map_model(&plain, map.len()), "{step}");
             agrees_table(&map, &plain);
@@ -831,7 +839,7 @@ mod tests {
             let third = first(third_cut, through);
             let fourth = first(oracle::resume_after(third_cut, third), through);
             assert!(oracle::time_tail(after, through, third, fourth), "{case} {third:?} {fourth:?}");
-            let hits = [time, next, third, fourth].into_iter().flatten().count();
+            let hits = oracle::time_count(time, next, third, fourth);
             assert!(oracle::time_coverage(after, through, hits), "{case} {hits}");
             assert!(oracle::time_window(after, time, next, through));
             assert!(oracle::consecutive_times(after, time, next, through), "{time:?} {next:?} {through}");
@@ -875,6 +883,9 @@ mod tests {
             let displaced = map_replace(&mut map, key, step);
             assert!(oracle::standard_edit(&map, step, key, displaced, map.len()), "{step} {displaced:?}");
             let (matches, prior) = oracle::record_displacement(&map, &mut plain, key, displaced, step);
+            if let Some((fork, _)) = before.get(saved) {
+                assert!(oracle::map_fork(fork, &map, key, prior, Some(step)), "{step}");
+            }
             assert!(matches, "{step} prior={prior:?} displaced={displaced:?}");
             assert!(oracle::map_model(&plain, map.len()), "{step}");
             agrees_ascending(&map, &plain);
@@ -926,8 +937,7 @@ mod tests {
                 let item = if oracle::from_back(turn) { mixed.next_back() } else { mixed.next() };
                 assert!(oracle::set_turn(&front, turn, item.copied()), "{turn} {front:?}");
             }
-            assert!(mixed.next().is_none());
-            assert!(mixed.next_back().is_none());
+            assert!(oracle::walk_exhausted(mixed.next(), mixed.next_back()));
         };
         assert!(!oracle::set_walk(&[11, 0], &[0, 11], &[11]));
         assert!(!oracle::set_walk(&[11, 0], &[11, 0], &[0, 11]));
@@ -954,6 +964,9 @@ mod tests {
                 &mut plain, step, changed, holds(&set, item), holds(&set, 11),
             ), "{step}");
             assert!(oracle::set_model(&plain, size(&set)));
+            if let Some((fork, _)) = before.get(saved) {
+                assert!(oracle::set_fork(&prior, &plain, item, holds(fork, item), holds(&set, item)), "{step}");
+            }
             check_walk(&set, &plain);
             for probe in oracle::set_probes() {
                 let actual = holds(&set, probe);
@@ -996,7 +1009,11 @@ mod tests {
             pair_holds(&pairs, 1, &other), pair_holds(&pairs, 2, &other),
         ));
         let equal = one.clone();
+        let seeded = pair_size(&pairs);
         assert!(oracle::remove_existing(&mut pairs, (1, &equal)));
+        assert!(oracle::removed_alias(
+            seeded, pair_size(&pairs), pair_holds(&pairs, 1, &one), pair_holds(&pairs, 1, &equal),
+        ));
         assert!(oracle::borrowed_pair_fork(
             pair_size(&pairs),
             pair_holds(&pairs, 1, &one), pair_holds(&pairs, 2, &one),
