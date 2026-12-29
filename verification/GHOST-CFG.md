@@ -54,6 +54,8 @@ Each method must carry exactly one `verus_spec` under the same condition.
 Trait methods inherit their contracts with a bare `verus_spec`, while variant helpers supply a nonempty contract.
 After accounting for these attributes, the check walks the entire impl, including signatures and nested statements, allowing only ghost-only `::vstd::prelude::proof!` statements under `cfg`.
 Other macros and attributes in those impls fail the check because they could hide a build choice or rewrite a method.
+The visitor also rejects syntax that `syn` preserves as verbatim tokens in executable impls and ghost signatures.
+Its default traversal skips the contents of those tokens, including any nested build choices.
 The check also descends into the Verus tokens in helper contracts, proof statements, and the clauses and bodies of Image and inherent ghost methods.
 Both the Rust visitor and the Verus token check reject nested items, including imports that could rebind names and module declarations that could load uninspected source.
 The token check distinguishes a union declaration from a field named `union`.

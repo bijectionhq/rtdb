@@ -733,6 +733,11 @@ mod tests {
             // A macro can hide a build choice in tokens that syn does not visit.
             self.conditional = true;
         }
+
+        fn visit_token_stream(&mut self, _: &'ast Tokens) {
+            // syn preserves some Rust syntax verbatim, without visiting its children.
+            self.conditional = true;
+        }
     }
 
     #[test]
@@ -749,6 +754,9 @@ mod tests {
             "#[cfg_attr(verus_keep_ghost, ::vstd::prelude::verus_spec)] fn write() {}",
             "#[rewrite] fn write() {}",
             "if cfg!(verus_keep_ghost) { return; }",
+            "become write(cfg!(verus_keep_ghost));",
+            "let box select_pattern!() = value;",
+            "let _: builtin #select_type(cfg!(verus_keep_ghost)) = value;",
             "#[cfg(verus_keep_ghost)] other::proof! { write(out); }",
             "#[cfg(verus_keep_ghost)] ::vstd::prelude::proof! { if ok { fn read() {} } }",
             "#[cfg(verus_keep_ghost)] ::vstd::prelude::proof! { mod alternate; }",
@@ -774,6 +782,7 @@ mod tests {
             format!("{verify} impl Row {{ {explicit} fn write() {{}} fn read() {{}} }}"),
             format!("{verify} impl Row {{ {explicit} {explicit} fn read() {{}} }}"),
             format!("{verify} impl Row {{ {explicit} fn read(#[cfg(test)] bytes: &[u8]) {{}} }}"),
+            format!("{verify} impl Row {{ {explicit} fn read(bytes: builtin #select_type(cfg!(test))) {{}} }}"),
             format!("{verify} impl Row {{ #[cfg_attr(verus_keep_ghost, ::vstd::prelude::verus_spec(ensures cfg!(test)))] fn read() {{}} }}"),
             format!("{verify} impl Row {{ #[cfg_attr(verus_keep_ghost, ::vstd::prelude::verus_spec(ensures {{ mod alternate; true }}))] fn read() {{}} }}"),
         ] {
@@ -1067,6 +1076,7 @@ mod tests {
         for body in [
             "impl Row { spec fn pack(#[cfg(test)] v: u64) {} } impl ::rtdb_value::codec::Image for Row {}",
             "impl Row {} impl ::rtdb_value::codec::Image for Row { proof fn exact(v: select_type!()) {} }",
+            "impl Row { spec fn pack() -> builtin #select_type(cfg!(test)) {} } impl ::rtdb_value::codec::Image for Row {}",
         ] {
             let error = image_methods.parse_str(body).unwrap_err();
             assert!(error.to_string().contains("unexpected build choice in Image signature"), "{body}");
