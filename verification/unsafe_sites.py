@@ -11,9 +11,10 @@ and refuses
 - a file whose sites differ from its row, a row whose file holds none, and a
   row whose premise has no statement,
 - a site without its invariant: a `SAFETY:` comment on it, or a `# Safety`
-  section on a function or a trait. The functions of a foreign ABI, and the
-  blocks in them, may share one `//! # Safety` section at the head of their file.
-  An exported symbol is counted only, for its row gives the reason,
+  section on a function or a trait. Foreign functions may share one
+  `//! # Safety` section at the head of their file. Their blocks still need
+  local justification. A comment above each export must justify the symbol
+  or section independently of the caller's obligations,
 - a crate root that does not refuse unsafe code. It says `forbid`, or `deny`
   when a file of its package has a row. A root that is itself a foreign table
   may say `allow`, and then each file without a row says `forbid`,
@@ -66,7 +67,8 @@ SHIPPED = re.compile(r"#!\[\s*" + SHIPPED_ONLY + r"\s*(?:forbid|deny)\(\s*unsafe
 DENY = re.compile(r"#!\[\s*(?:cfg_attr\([^\]]*)?\bdeny\(\s*unsafe_code\b")
 OPEN = re.compile(r"#!\[\s*allow\(\s*unsafe_code\b")
 ALLOW = re.compile(r"\ballow\([^)]*\bunsafe_code\b")
-STATED = re.compile(r"\bSAFETY\b[^:\n]{0,40}:|#\s*Safety\b")
+SAFETY = re.compile(r"\bSAFETY\b[^:\n]{0,40}:")
+STATED = re.compile(SAFETY.pattern + r"|#\s*Safety\b")
 SHARED = re.compile(r"(?m)^//! # Safety\b")
 FOREIGN_FN = re.compile(r"\bunsafe\s+extern\s*(?:\"[^\"]*\"\s*)?fn\s+\w")
 
@@ -112,19 +114,21 @@ def shipped(blanked):
     return blanked
 
 
-def stated(lines, blanked, line):
+def stated(lines, blanked, line, kind):
     """Whether the invariant stands on the site's statement or first in its block."""
-    if STATED.search(lines[line]):
-        return True
-    for below in range(line + 1, len(lines)):
-        if not lines[below].lstrip().startswith("//"):
-            break
-        if STATED.search(lines[below]):
+    marker = STATED if kind in ("fn", "trait") else SAFETY
+    if kind != "export":
+        if marker.search(lines[line]):
             return True
+        for below in range(line + 1, len(lines)):
+            if not lines[below].lstrip().startswith("//"):
+                break
+            if marker.search(lines[below]):
+                return True
     for above in range(line - 1, -1, -1):
         text, rest = lines[above].strip(), blanked[above].strip()
         if text.startswith(("//", "*", "/*")):
-            if STATED.search(text):
+            if marker.search(text):
                 return True
         elif not rest or (rest[-1] in ";{}," and not rest.startswith("#[")):
             return False
@@ -136,10 +140,7 @@ def sites(text):
     blanked = shipped(code(text))
     lines, blanks = text.split("\n"), blanked.split("\n")
     starts = [0] + [found.end() for found in re.finditer("\n", text)]
-    entries = []
-    for found in FOREIGN_FN.finditer(blanked) if SHARED.search(text) else ():
-        body = blanked.find("{", found.end())
-        entries.append((found.start(), closing(blanked, body) if body >= 0 else found.end()))
+    shared = SHARED.search(text) is not None
     foreign, out = [], []
     for found in UNSAFE.finditer(blanked):
         kind = "export" if found["bare"] else next((name for name in ("pointer", *KINDS) if found.groupdict().get(name)), "other")
@@ -148,8 +149,8 @@ def sites(text):
         if kind == "extern":
             foreign.append((found.start(), closing(blanked, found.end() - 1)))
         line = bisect.bisect_right(starts, found.start()) - 1
-        said = (kind == "export" or stated(lines, blanks, line)
-                or kind in ("fn", "block") and any(first <= found.start() < last for first, last in entries))
+        said = (stated(lines, blanks, line, kind)
+                or kind == "fn" and shared and FOREIGN_FN.match(blanked, found.start()) is not None)
         out.append((line + 1, kind, said))
     return out
 
@@ -272,6 +273,12 @@ def self_test():
     said = "    // SAFETY: the pointer is live.\n"
     body = f"{allow}fn read(p: *const u8) -> u8 {{\n{said}    unsafe {{ *p }}\n}}\n"
     row = {"a/src/os.rs": ["block=1", "unsafe-os", "a call"]}
+    foreign = (f"//! # Safety\n//! The caller keeps p live.\n{allow}"
+               f'unsafe extern "C" fn read(p: *const u8) -> u8 {{\n\n{said}    unsafe {{ *p }}\n}}\n')
+    foreign_row = {"a/src/os.rs": ["block=1 fn=1", "unsafe-caller", "a table"]}
+    symbol = "// SAFETY: this crate alone defines the C entry point f.\n"
+    export = f'#![allow(unsafe_code)]\n{symbol}#[unsafe(no_mangle)]\nextern "C" fn f() {{}}\n'
+    export_row = {"a/src/lib.rs": ["export=1", "unsafe-host-abi", "the sole definition of f"]}
 
     assumptions = "\n".join(f"| `{name}` | A contract. |" for name in PREMISES)
 
@@ -285,14 +292,9 @@ def self_test():
                                                       "#[cfg(test)]\nmod tests {\n    fn t() { unsafe { x() } }\n}\n"}, None),
         "a contract that Verus writes out": ({"a/src/lib.rs": "#![cfg_attr(not(verus_keep_ghost), forbid(unsafe_code))]\n"
                                               "assume_specification [f](x: u8) -> u8;\n"}, None),
-        "functions that share one contract": (
-            {"a/src/lib.rs": deny, "a/src/os.rs": f"//! # Safety\n//! The caller keeps p live.\n{allow}"
-             "unsafe extern \"C\" fn read(p: *const u8) -> u8 {\n    unsafe { *p }\n}\n"},
-            {"a/src/os.rs": ["block=1 fn=1", "unsafe-caller", "a table"]}),
+        "a shared contract with a local block invariant": ({"a/src/lib.rs": deny, "a/src/os.rs": foreign}, foreign_row),
         "a file that only Verus compiles": ({"a/src/lib.rs": forbid, "a/src/os.rs": "#![cfg(verus_keep_ghost)]\nunsafe trait T {}\n"}, None),
-        "a crate that is one foreign table": (
-            {"a/src/lib.rs": "#![allow(unsafe_code)]\n#[unsafe(no_mangle)]\nextern \"C\" fn f() {}\n", "a/src/safe.rs": forbid},
-            {"a/src/lib.rs": ["export=1", "unsafe-caller", "a table"]}),
+        "a crate that is one foreign table": ({"a/src/lib.rs": export, "a/src/safe.rs": forbid}, export_row),
         "a pointer type": ({"a/src/lib.rs": forbid + "type F = unsafe extern \"C\" fn(u8);\n"}, None),
     }
     refused = {
@@ -307,9 +309,11 @@ def self_test():
         "the invariant of the statement before": ({"a/src/lib.rs": deny, "a/src/os.rs": body.replace(said, said + "    one();\n")}, row),
         "a row without its allowance": ({"a/src/lib.rs": deny, "a/src/os.rs": body.replace(allow, "")}, row),
         "an allowance without a row": ({"a/src/lib.rs": forbid, "a/src/os.rs": allow + "fn f() {}\n"}, None),
-        "an open file beside a foreign table": (
-            {"a/src/lib.rs": "#![allow(unsafe_code)]\n#[unsafe(no_mangle)]\nextern \"C\" fn f() {}\n", "a/src/safe.rs": "fn g() {}\n"},
-            {"a/src/lib.rs": ["export=1", "unsafe-caller", "a table"]}),
+        "an open file beside a foreign table": ({"a/src/lib.rs": export, "a/src/safe.rs": "fn g() {}\n"}, export_row),
+        "a registered export without a local invariant": ({"a/src/lib.rs": export.replace(symbol, "")}, export_row),
+        "a caller contract alone on an export": ({"a/src/lib.rs": export.replace(symbol, "/// # Safety\n")}, export_row),
+        "a shared contract alone on a foreign block": (
+            {"a/src/lib.rs": deny, "a/src/os.rs": foreign.replace(said, "")}, foreign_row),
         "an unknown premise": ({"a/src/lib.rs": deny, "a/src/os.rs": body}, {"a/src/os.rs": ["block=1", "trust", "a call"]}),
         "a plain forbid that Verus breaks": ({"a/src/lib.rs": forbid + "pub spec const A: u8 = 1;\n"}, None),
         "a needless exception for Verus": ({"a/src/lib.rs": "#![cfg_attr(not(verus_keep_ghost), forbid(unsafe_code))]\n"}, None),

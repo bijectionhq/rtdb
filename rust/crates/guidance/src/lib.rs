@@ -192,6 +192,7 @@ static SANCOV_RECORDING: AtomicBool = AtomicBool::new(true);
 /// # Safety
 /// Before the module runs, LLVM lends exclusive access to each initialized,
 /// aligned `u32` guard reachable from `start` up to but excluding `stop`.
+// SAFETY: this crate alone defines LLVM's trace-pc-guard initializer with its two-pointer C ABI.
 #[cfg(feature = "sancov")]
 #[unsafe(no_mangle)]
 #[allow(unsafe_code)]
