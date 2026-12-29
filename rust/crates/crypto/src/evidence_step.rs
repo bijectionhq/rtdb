@@ -1,7 +1,7 @@
 //! Pool signer admission, attestation lifetime and canonical statement framing.
 use crate::{SignatureAlgorithm, cbor::{Reader, Writer}};
 #[cfg(verus_keep_ghost)]
-use {crate::cbor::{Kind, begun, begun_whole, carried, head, part, whole}, vstd::prelude::*};
+use {crate::cbor::{Kind, begun, begun_whole, carried, one_head, one_part, one_whole}, vstd::prelude::*};
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 const ATTESTATION_MICROS: i64 = 30_000_000;
@@ -30,8 +30,16 @@ pub(crate) fn expiry(now: i64) -> Option<i64> {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+pub(crate) open spec fn last(statement: Seq<u8>) -> Seq<u8> {
+    carried(Kind::Bytes, statement, Seq::empty())
+}
+
+pub(crate) open spec fn fields(activation: u64, expires_at: i64, statement: Seq<u8>) -> Seq<u8> {
+    begun(Kind::Unsigned, activation, begun_whole(expires_at, last(statement)))
+}
+
 pub(crate) open spec fn form(activation: u64, expires_at: i64, statement: Seq<u8>) -> Seq<u8> {
-    head(Kind::List, 3) + head(Kind::Unsigned, activation) + whole(expires_at) + part(Kind::Bytes, statement)
+    begun(Kind::List, 3, fields(activation, expires_at, statement))
 }
 }
 
@@ -49,23 +57,87 @@ pub(crate) fn encode(activation: u64, expires_at: i64, statement: &[u8]) -> Vec<
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Some(statement) ==> old(input).rest() == last(statement@) && statement@.len() <= limit,
+    forall|s: Seq<u8>| s.len() <= limit && old(input).rest() == #[trigger] last(s)
+        ==> (out matches Some(statement) && statement@ == s),
+))]
+fn read_statement<'a>(input: &mut Reader<'a>, limit: usize) -> Option<&'a [u8]> {
+    let item = input.bytes();
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|s: Seq<u8>| s.len() <= limit && old(input).rest() == #[trigger] last(s)
+            implies (item matches Some(statement) && statement@ == s && input.rest() == Seq::<u8>::empty()) by {
+            assert(old(input).rest() == carried(Kind::Bytes, s, Seq::empty()));
+            if let Some(value) = item {
+                one_part(Kind::Bytes, value@, input.rest(), s, Seq::empty());
+            }
+        }
+    }
+    let statement = item?;
+    if statement.len() > limit || !input.finished() { return None; }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(input.rest() =~= Seq::empty()); }
+    Some(statement)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out matches Some((activation, expires_at, statement)) ==>
         bytes@ == form(activation, expires_at, statement@) && statement@.len() <= limit,
+    forall|a: u64, e: i64, s: Seq<u8>| s.len() <= limit && bytes@ == #[trigger] form(a, e, s)
+        ==> (out matches Some((activation, expires_at, statement)) &&
+            activation == a && expires_at == e && statement@ == s),
 ))]
 pub(crate) fn decode(bytes: &[u8], limit: usize) -> Option<(u64, i64, &[u8])> {
     let mut input = Reader::new(bytes);
-    if input.array()? != 3 { return None; }
-    let activation = input.u64()?;
-    let expires_at = input.i64()?;
-    let statement = input.bytes()?;
-    if statement.len() > limit || !input.finished() { return None; }
+    let count = input.array();
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert(input.rest() =~= Seq::empty());
-        let tail = carried(Kind::Bytes, statement@, Seq::empty());
-        assert(bytes@ == begun(Kind::List, 3, begun(Kind::Unsigned, activation, begun_whole(expires_at, tail))));
-        assert(bytes@ =~= form(activation, expires_at, statement@));
+        assert forall|a: u64, e: i64, s: Seq<u8>| bytes@ == #[trigger] form(a, e, s)
+            implies count == Some(3u64) && input.rest() == fields(a, e, s) by {
+            assert(fields(a, e, s).len() >= 3);
+            if let Some(n) = count {
+                one_head(Kind::List, n, input.rest(), 3, fields(a, e, s));
+            } else {
+                assert(bytes@ == begun(Kind::List, 3, fields(a, e, s)));
+            }
+        }
     }
+    if count? != 3 { return None; }
+    let activation = input.u64();
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|a: u64, e: i64, s: Seq<u8>| bytes@ == #[trigger] form(a, e, s)
+            implies activation == Some(a) && input.rest() == begun_whole(e, last(s)) by {
+            if let Some(n) = activation {
+                one_head(Kind::Unsigned, n, input.rest(), a, begun_whole(e, last(s)));
+            } else {
+                assert(input.rest() == begun(Kind::Unsigned, a, begun_whole(e, last(s))));
+            }
+        }
+    }
+    let activation = activation?;
+    let expires_at = input.i64();
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|a: u64, e: i64, s: Seq<u8>| bytes@ == #[trigger] form(a, e, s)
+            implies expires_at == Some(e) && input.rest() == last(s) by {
+            if let Some(n) = expires_at {
+                one_whole(n, input.rest(), e, last(s));
+            } else {
+                assert(input.rest() == begun_whole(e, last(s)));
+            }
+        }
+    }
+    let expires_at = expires_at?;
+    let statement = read_statement(&mut input, limit);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|a: u64, e: i64, s: Seq<u8>| s.len() <= limit && bytes@ == #[trigger] form(a, e, s)
+            implies (statement matches Some(value) && value@ == s) by {
+            assert(last(s) == begun(Kind::Bytes, s.len() as u64, s + Seq::empty()));
+        }
+    }
+    let statement = statement?;
     Some((activation, expires_at, statement))
 }
 
@@ -97,5 +169,17 @@ mod tests {
         assert_eq!(decode(&bytes, 1), None);
         assert_eq!(decode(&[0x83, 1, 0, 0x40, 0], 0), None);
         assert_eq!(decode(&[0x82, 1, 0, 0x40], 0), None);
+    }
+
+    #[test]
+    fn canonical_frames_round_trip_at_the_exact_limit() {
+        for (activation, deadline) in [(0, i64::MIN), (23, -1), (24, 0), (u64::MAX, i64::MAX)] {
+            for size in [0, 23, 24, 255, 256] {
+                let statement = vec![0x80; size];
+                let frame = encode(activation, deadline, &statement);
+                assert_eq!(decode(&frame, size), Some((activation, deadline, statement.as_slice())));
+                assert_eq!(decode(&frame, size + 1), Some((activation, deadline, statement.as_slice())));
+            }
+        }
     }
 }

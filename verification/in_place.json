@@ -36061,6 +36061,7 @@
         "rtdb_crypto::evidence_step::decode": "rust/crates/crypto/src/evidence_step.rs",
         "rtdb_crypto::evidence_step::encode": "rust/crates/crypto/src/evidence_step.rs",
         "rtdb_crypto::evidence_step::expiry": "rust/crates/crypto/src/evidence_step.rs",
+        "rtdb_crypto::evidence_step::read_statement": "rust/crates/crypto/src/evidence_step.rs",
         "rtdb_crypto::evidence_step::valid_slot": "rust/crates/crypto/src/evidence_step.rs",
         "rtdb_crypto::keyed_message::behind_domain": "rust/crates/crypto/src/keyed_message.rs",
         "rtdb_crypto::keyed_message::coordinate": "rust/crates/crypto/src/keyed_message.rs",
@@ -36142,11 +36143,53 @@
           "defect": "Signs with a truncated lifetime on overflow."
         },
         "evidence_unbounded_statement": {
-          "function": "rtdb_crypto::evidence_step::decode",
+          "function": "rtdb_crypto::evidence_step::read_statement",
           "file": "rust/crates/crypto/src/evidence_step.rs",
           "find": "statement.len() > limit || ",
           "replace": "",
           "defect": "Forwards oversized statement bytes to the codec."
+        },
+        "evidence_exclusive_limit": {
+          "function": "rtdb_crypto::evidence_step::read_statement",
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "find": "statement.len() > limit",
+          "replace": "statement.len() >= limit",
+          "defect": "Rejects a statement exactly at the permitted length."
+        },
+        "evidence_trailing_bytes": {
+          "function": "rtdb_crypto::evidence_step::read_statement",
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "find": " || !input.finished()",
+          "replace": "",
+          "defect": "Accepts bytes after the statement."
+        },
+        "evidence_reject_triple": {
+          "function": "rtdb_crypto::evidence_step::decode",
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "find": "if count? != 3",
+          "replace": "if count? != 4",
+          "defect": "Rejects the canonical three-item list."
+        },
+        "evidence_reject_zero_activation": {
+          "function": "rtdb_crypto::evidence_step::decode",
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "find": "let activation = activation?;",
+          "replace": "let activation = activation?;\n    if activation == 0 { return None; }",
+          "defect": "Rejects a canonical frame before slot admission can check its activation."
+        },
+        "evidence_reject_negative_time": {
+          "function": "rtdb_crypto::evidence_step::decode",
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "find": "let expires_at = expires_at?;",
+          "replace": "let expires_at = expires_at?;\n    if expires_at < 0 { return None; }",
+          "defect": "Rejects canonical deadlines before the epoch."
+        },
+        "evidence_wrong_arity": {
+          "function": "rtdb_crypto::evidence_step::encode",
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "find": "buffer.array(3);",
+          "replace": "buffer.array(4);",
+          "defect": "Declares four items while writing three."
         },
         "evidence_empty_frame": {
           "function": "rtdb_crypto::evidence_step::encode",
