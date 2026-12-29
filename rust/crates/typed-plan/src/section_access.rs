@@ -16,9 +16,8 @@ use crate::{
 use vstd::prelude::*;
 
 /// Physical scan strategy selected for one admitted single-table read.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScanPlan {
     NoAccess,
     UnitsSeek,
@@ -31,9 +30,8 @@ pub enum ScanPlan {
 }
 
 /// Legal and declarative inputs to unified single-table scan planning.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScanPlanInputs<'a> {
     pub properties: &'a Properties,
     pub allow_cost_alternatives: bool,
@@ -51,9 +49,8 @@ pub struct ScanPlanInputs<'a> {
 }
 
 /// Which ranking operator family is being planned.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RankKind {
     Vector,
     SpatialRegion,
@@ -63,9 +60,8 @@ pub enum RankKind {
 }
 
 /// Physical execution strategy for one ranked read.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RankStrategy {
     VectorApproximate,
     VectorExact { exact_fallback: Option<ExactFallback> },
@@ -76,9 +72,8 @@ pub enum RankStrategy {
 }
 
 /// Legal, scope admission, router, and continuation inputs to unified ranking planning.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RankPlanInputs<'a> {
     pub kind: RankKind,
     pub properties: &'a Properties,
@@ -90,18 +85,16 @@ pub struct RankPlanInputs<'a> {
 }
 
 /// An access that was not taken, and why.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rejected {
     pub strategy: PhysicalStrategy,
     pub reason: RejectionReason,
 }
 
 /// A plan with all that its receipt can tell, before the scope of the reader hides any of it.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Choice<T> {
     pub plan: T,
     pub chosen: PhysicalStrategy,
@@ -113,9 +106,8 @@ pub struct Choice<T> {
 }
 
 /// What a page reads, as far as the choice of its operator goes.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PageShape {
     Describe,
     Rows,
@@ -140,18 +132,16 @@ pub enum PageAccess<Unit, Ordered> {
 }
 
 /// Why a page cannot run on its operator.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OrderRefusal {
     UncoveredGroups,
     UnorderedCursor,
 }
 
 /// Decision verdict for the ordered-index branch of `plan_scan`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScanOrderedVerdict {
     Skip,
     UnitFilter,
@@ -163,9 +153,8 @@ pub enum ScanOrderedVerdict {
 }
 
 /// Decision verdict for `plan_rank` on `RankKind::Vector`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VectorRankVerdict {
     ExactRequested,
     DisallowedByScope,

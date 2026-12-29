@@ -7,9 +7,8 @@ use vstd::prelude::*;
 
 /// Closed vocabulary of native physical execution strategies across scans,
 /// grouping and ranking.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq, Ord, PartialOrd))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum PhysicalStrategy {
     // Scans
     NoAccess,

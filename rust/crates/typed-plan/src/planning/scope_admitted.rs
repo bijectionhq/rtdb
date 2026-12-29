@@ -12,9 +12,8 @@ use crate::algebra::AccessPredicate;
 use vstd::prelude::*;
 
 /// How the winning strategy was selected among legal candidates.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq, Ord, PartialOrd))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum SelectionBasis {
     /// Only one physical strategy satisfied algebra, scope admission, order, and memory legality.
     OnlyLegalCandidate,
@@ -31,9 +30,8 @@ pub enum SelectionBasis {
 }
 
 /// Closed, non-leaking reason why an alternative [`PhysicalStrategy`](super::PhysicalStrategy) was rejected.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq, Ord, PartialOrd))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum RejectionReason {
     DisallowedByScope,
     RequiresExactAnswer,
