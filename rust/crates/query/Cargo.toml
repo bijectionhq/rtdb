@@ -15,7 +15,6 @@ default = []
 persisted = [
     "dep:async-stream",
     "dep:async-trait",
-    "dep:bijection-effects",
     "dep:bytes",
     "dep:futures",
     "dep:rtdb-blob",
@@ -42,7 +41,7 @@ test-support = ["persisted", "dep:rtdb-keys", "rtdb-read/test-support"]
 verus = [
     "rtdb-schema/verus",
     "rtdb-format-keys?/verus",
-    "bijection-effects?/verus",
+    "bijection-effects/verus",
     "rtdb-blob?/verus",
     "rtdb-budget/verus",
     "rtdb-catalog?/verus",
@@ -82,7 +81,7 @@ rtdb-typed-plan.workspace = true
 rtdb-schema.workspace = true
 rtdb-format-keys = { workspace = true, optional = true }
 rtdb-buggify = { workspace = true, optional = true }
-bijection-effects = { workspace = true, optional = true }
+bijection-effects.workspace = true
 rtdb-domain.workspace = true
 rtdb-index.workspace = true
 rtdb-scalar.workspace = true

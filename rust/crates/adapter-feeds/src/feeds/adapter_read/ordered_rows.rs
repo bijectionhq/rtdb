@@ -18,7 +18,7 @@ use rtdb_read::{
 use rtdb_typed_index::index_projection::ordered_slices;
 use rtdb_typed_plan::planning::SelectionBasis;
 use rtdb_storage_encoding::zone_label::label_mask;
-use std::time::Instant;
+use bijection_effects::Tick;
 
 type Hit<'a> = Candidate<'a, &'a SignedEntry>;
 type Merge<'a> = OrderedMerge<'a, CoveringEntries<'a>, &'a SignedEntry>;
@@ -43,15 +43,15 @@ struct Scan<'a, 'head> {
     visibility: Option<&'a ScopeTagColumn>,
     access: RowAccess,
     executor: read::Executor,
-    started: Option<Instant>,
-    now: &'a (dyn Fn() -> Instant + Sync),
+    started: Option<Tick>,
+    now: &'a (dyn Fn() -> Tick + Sync),
 }
 
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn evaluate_rows(
     source: &DurableSections<'_>, read: DirectRead<'_>, planned: &TypedCoveringPlan,
     visibility: Option<&ScopeTagColumn>, access: RowAccess, fetch: Fetch<'_>,
-    started: Option<Instant>, now: &(dyn Fn() -> Instant + Sync), budget: &mut ReadBudget,
+    started: Option<Tick>, now: &(dyn Fn() -> Tick + Sync), budget: &mut ReadBudget,
 ) -> Result<PageAnswer> {
     let (executor, wrong_shape, missing_order) = match fetch {
         Fetch::Index => (read::Executor::IndexOnlyRows, "An index-only page answers a row query", "An index-only page has no order"),

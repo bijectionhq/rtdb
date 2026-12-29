@@ -398,6 +398,8 @@
 -- Feed cursors and drop notices use the same database positions as ordinary reads.
 -- A change feed's applied-batch read includes the table's offloaded cold runs covering its positions alongside the hot files, so a resume before an offload reads every write.
 -- It chooses those runs by position alone. A run is filed under a date of valid time, so a commit that writes into the past is read from its run however old that date is.
+-- An attachment poll measures its wait on the attachment's monotonic clock.
+-- Each progress wake and reread shares the deadline calculated before the first read.
 -- The typed feeds ask for the archived runs of every date up to their head, both to find the rows that a window changed and to read the histories of those rows.
 -- Ancestral erases keep their full valid interval.
 -- Data.Read, Data.Submit, Data.Changes and Data.Capabilities form the transactional interface.

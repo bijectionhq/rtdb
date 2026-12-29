@@ -3,7 +3,8 @@ use rtdb_read::{
     query::Answer,
     read::{AccessPath, AdapterRow, ExactFallback, Executor},
 };
-use std::{sync::Arc, time::{Duration, Instant}};
+use std::{sync::Arc, time::Duration};
+use bijection_effects::Tick;
 
 use parking_lot::Mutex;
 use rtdb_value::error::Anomaly;
@@ -50,7 +51,7 @@ pub struct QueryWork {
 }
 
 /// A caller-supplied monotonic clock, consulted only when reporting work.
-pub type WorkClock<'a> = &'a (dyn Fn() -> Instant + Sync);
+pub type WorkClock<'a> = &'a (dyn Fn() -> Tick + Sync);
 
 /// What the caller of a read presents of its answers later, in a guard or in a watch.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -216,7 +217,7 @@ impl QueryWork {
         self.sections_read = work_step::added(self.sections_read, u64::from(contributed));
     }
 
-    pub(super) fn elapsed(&mut self, clock: WorkClock<'_>, started: Instant) {
+    pub(super) fn elapsed(&mut self, clock: WorkClock<'_>, started: Tick) {
         self.add_duration(clock().saturating_duration_since(started));
     }
 

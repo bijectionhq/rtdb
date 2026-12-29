@@ -1033,7 +1033,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_projected_statement_keeps_its_original_deadline_across_progress() {
         let clock = rtdb_effects::system::monotonic();
-        let started = tokio::time::Instant::now();
+        let started = clock.now();
         let (head, watch) = watch::channel(applied(0, false));
         let mut progress = ReadCutProgress::Replica(watch);
         let attempts = Cell::new(0);
@@ -1052,7 +1052,7 @@ mod tests {
         let error = admit.await.unwrap_err();
         assert_eq!(error.code, behind(1, 0).code);
         assert_eq!(attempts.get(), 3);
-        assert!(started.elapsed() < READ_CUT_WAIT + last_second);
+        assert!(clock.now().saturating_duration_since(started) < READ_CUT_WAIT + last_second);
     }
 
     #[test]
@@ -1064,7 +1064,7 @@ mod tests {
             let (_head, watch) = watch::channel(applied(1, false));
             let mut progress = AppliedProgress::follow(clock.clone(), watch);
             let deadline = clock.now().saturating_add(READ_CUT_WAIT);
-            progress.changed(tokio::time::Instant::from_std(deadline.into_std())).await.unwrap();
+            progress.changed(deadline).await.unwrap();
             assert!(clock.now() >= deadline);
         });
     }
@@ -1072,9 +1072,10 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_feed_waits_for_what_the_replica_publishes_and_not_for_what_the_log_holds() {
         let (head, watch) = watch::channel(applied(1, false));
-        let mut progress = AppliedProgress::follow(rtdb_effects::system::monotonic(), watch);
+        let clock = rtdb_effects::system::monotonic();
+        let mut progress = AppliedProgress::follow(clock.clone(), watch);
         progress.mark_seen();
-        let until = tokio::time::Instant::now() + READ_CUT_WAIT;
+        let until = clock.now() + READ_CUT_WAIT;
         let mut waiting = Box::pin(progress.changed(until));
         assert!(futures::poll!(&mut waiting).is_pending());
         head.send_replace(applied(1, false));
@@ -1090,11 +1091,11 @@ mod tests {
     async fn a_change_page_rechecks_coalesced_progress_during_a_read_and_stops_on_cancellation() {
         use rtdb_adapter_feeds::feeds::{ChangeImages, ChangeOrder, ChangePage, Changes};
         use rtdb_query::changes::Interval;
-        use tokio::time::Instant;
         use tokio_util::sync::CancellationToken;
 
         let (head, watch) = watch::channel(applied(1, false));
-        let progress = AppliedProgress::follow(rtdb_effects::system::monotonic(), watch);
+        let clock = rtdb_effects::system::monotonic();
+        let progress = AppliedProgress::follow(clock.clone(), watch);
         let after = Basis::new([1; 16], 1);
         let request = Changes {
             tables: Default::default(), after: Some(after), until: None,
@@ -1102,7 +1103,7 @@ mod tests {
         };
         let cancel = CancellationToken::new();
         let reads = Cell::new(0_usize);
-        let mut waiting = Box::pin(request.poll_attachment(ready(progress), Instant::now, &cancel, crate::delivery::interrupted, || {
+        let mut waiting = Box::pin(request.poll_attachment(ready(progress), || clock.now(), &cancel, crate::delivery::interrupted, || {
             let position = head.borrow().position.0;
             assert_eq!([1, 3].get(reads.get()), Some(&position));
             reads.set(reads.get() + 1);

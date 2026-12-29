@@ -13,7 +13,6 @@ use rtdb_value::error::{public, Anomaly, ConflictKind, Kind, NotFoundKind, Resul
 use rtdb_value::timestamp::Timestamp;
 use rtdb_query::sections::read::{PageLoss, PageTold, page_told};
 use tokio::sync::watch;
-use tokio::time::Instant;
 
 use crate::replica::AppliedHead;
 pub(crate) const READ_CUT_WAIT: Duration = Duration::from_secs(30);
@@ -48,7 +47,7 @@ impl AppliedProgress {
         }
     }
 
-    pub async fn changed(&mut self, until: Instant) -> Result<()> {
+    pub async fn changed(&mut self, until: Tick) -> Result<()> {
         let clock = match &mut self.0 {
             Applied::Seat(applied) => return applied.changed(until).await,
             Applied::Replica { clock, .. } => clock.clone(),
@@ -56,7 +55,7 @@ impl AppliedProgress {
         tokio::select! {
             biased;
             changed = self.local_changed() => changed,
-            () = clock.sleep_until(Tick::from_std(until.into_std())) => Ok(()),
+            () = clock.sleep_until(until) => Ok(()),
         }
     }
 
@@ -139,7 +138,7 @@ impl ReadCutProgress {
                 changed = applied.changed() => changed.map_err(|_| crate::replica::replica_closed()),
                 () = clock.sleep_until(deadline) => Ok(()),
             },
-            Self::Attachment(applied) => applied.changed(tokio::time::Instant::from_std(deadline.into_std())).await,
+            Self::Attachment(applied) => applied.changed(deadline).await,
             Self::Fixed => Ok(()),
         }
     }
@@ -348,7 +347,7 @@ async fn a_read_that_an_erase_outran_runs_once_more_and_then_refuses() {
 impl rtdb_adapter_feeds::feeds::AttachmentProgress for AppliedProgress {
     fn mark_seen(&mut self) { AppliedProgress::mark_seen(self); }
 
-    async fn changed(&mut self, until: Instant) -> Result<()> {
+    async fn changed(&mut self, until: Tick) -> Result<()> {
         AppliedProgress::changed(self, until).await
     }
 }

@@ -13891,3 +13891,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
 
 - [ ] fix(storage-encoding): allow manual_map and manual_range_contains on the verified keyed oracle (unverified)
   - [ ] Run `cargo clippy --locked -p rtdb-storage-encoding --all-targets -- -D warnings`.
+
+- [ ] Pass 29B, monotonic read deadlines (unverified)
+  - [ ] Check the default and persisted query features, adapter-feeds, database, writer, embedded and session consumers.
+  - [ ] Run applied-watch closure and deterministic deadline tests, replica progress and feed cancellation tests, timed query work tests and affected read shell controls.

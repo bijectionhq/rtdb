@@ -141,7 +141,7 @@ pub async fn read_strict_scan_at(
 
     let window = CellRange::new(start, end)?;
     let work = started.map(|started| scan_work(examined, delivered.len(), plan_page_step::told_nanos(
-        storage.engine_files().monotonic().now().into_std().saturating_duration_since(started.into_std()).as_nanos(),
+        storage.engine_files().monotonic().now().saturating_duration_since(started).as_nanos(),
     ))).into_iter().collect();
     let answer = match resume {
         Some(next) => Answer::SectionRows {

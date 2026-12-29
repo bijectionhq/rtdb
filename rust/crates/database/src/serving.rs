@@ -31,7 +31,6 @@ use {
 use rtdb_domain::{
     tenant::TenantMember,
 };
-use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use rtdb_adapter_feeds::read_capture::analytical_read_only_refusal;
@@ -202,8 +201,6 @@ impl HostedDatabase {
 
     /// The writer this serves; the control plane drives its writer epoch through it.
     pub fn handle(&self) -> &DatabaseHandle { &self.handle }
-
-    pub fn runtime_now(&self) -> Instant { tokio::time::Instant::from_std(self.monotonic.now().into_std()) }
 
     /// Serves `database`, reading its files through the database's own pool, confined to its fork family.
     pub fn new(handle: impl Into<Arc<DatabaseHandle>>, memory: Arc<MemoryBudget>) -> Self {
@@ -474,7 +471,7 @@ impl HostedDatabase {
     ) -> Result<ChangePage> {
         request.require_limit()?;
         let request = &request;
-        request.poll_attachment(self.watch_applied(), || self.runtime_now(), cancellation, interrupted, || read_past_erase(None, move || async move {
+        request.poll_attachment(self.watch_applied(), || self.monotonic.now(), cancellation, interrupted, || read_past_erase(None, move || async move {
             let (head, floor) = self.admitted_change_head().await?;
             let page = change_page(self.change_source_with(&head, storage, floor), request, scope).await?;
             self.handle.require_current_family(&InflightBasis::of(&head)).await?;
@@ -1052,7 +1049,7 @@ impl HostedDatabase {
                 if watch.touched_feed(&head, after, through) || self.applied_router_touches(&watch, &head, after, through).await {
                     return Ok(FeedAdvance::Applied);
                 }
-                applied.changed(self.runtime_now() + Duration::from_secs(30)).await?;
+                applied.changed(self.monotonic.now() + Duration::from_secs(30)).await?;
             }
         }).await.ok_or_else(operation_cancelled)?
     }

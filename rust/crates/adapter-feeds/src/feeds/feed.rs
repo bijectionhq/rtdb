@@ -13,7 +13,7 @@ use {rtdb_storage_encoding::coord::TimedCut as Cut, rtdb_history::lineage::Resto
 #[async_trait::async_trait]
 pub trait AttachmentProgress: Send {
     fn mark_seen(&mut self);
-    async fn changed(&mut self, until: Instant) -> Result<()>;
+    async fn changed(&mut self, until: Tick) -> Result<()>;
 }
 
 use crate::read_capture::CapturedHead;
@@ -37,7 +37,7 @@ use {
     rtdb_storage_encoding::{id::{EntityId, TableRef}, ordered::StructFields, value::Value},
     rtdb_budget::memory::MemoryBudget,
 };
-use tokio::time::Instant;
+use bijection_effects::Tick;
 use tokio_util::sync::CancellationToken;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -67,26 +67,26 @@ impl Changes {
 
     /// Reads one held page per observed applied position until the request can answer or its wait expires.
     pub async fn poll_attachment<Answer: AsRef<ChangePage>, Page, Progress: AttachmentProgress>(
-        &self, watch: impl Future<Output = Progress>, now: impl Fn() -> Instant,
+        &self, watch: impl Future<Output = Progress>, now: impl Fn() -> Tick,
         cancellation: &CancellationToken, interrupted: impl FnOnce() -> Anomaly, mut read: impl FnMut() -> Page,
     ) -> Result<Answer>
     where
         Page: Future<Output = Result<Answer>>,
     {
         cancellation.run_until_cancelled(async {
-            let start = now();
+            let deadline = now().saturating_add(self.wait);
             let mut applied = watch.await;
             loop {
                 applied.mark_seen();
                 let answer = read().await?;
                 let page = answer.as_ref();
-                let remaining = self.wait.saturating_sub(now().saturating_duration_since(start));
+                let remaining = deadline.saturating_duration_since(now());
                 if !await_progress(
                     page.coverage.reach(), self.until.is_some(), page.groups.len(), page.restored.is_some(), remaining.as_nanos(),
                 ) {
                     return Ok(answer);
                 }
-                applied.changed(now() + remaining).await?;
+                applied.changed(deadline).await?;
             }
         }).await.ok_or_else(interrupted)?
     }

@@ -393,7 +393,7 @@ async fn evaluate_batch(
     let scope = source.scope;
     let storage = source.storage;
     let erasures = source.head.erasure_fingerprint();
-    let now = || storage.engine_files().monotonic().now().into_std();
+    let now = || storage.engine_files().monotonic().now();
     let clock = work.enabled().then_some(&now as engine_read::WorkClock<'_>);
     let batch = TypedBatch {
         definitions, cut, scope, erasures, incarnation: current_incarnation, clock, report: work,
@@ -874,7 +874,7 @@ impl DurableSections<'_> {
         else { return Ok(None); };
         self.resume_covering_page(read, &mut planned)?;
         self.record_plan(index, &planned.plan)?;
-        let now = || self.storage.engine_files().monotonic().now().into_std();
+        let now = || self.storage.engine_files().monotonic().now();
         let started = batch.clock.map(|now| now());
         let (answer, columns, work) = match &planned.plan {
             IndexCoveragePlan::IndexOnlyCount => {
@@ -907,7 +907,7 @@ impl DurableSections<'_> {
         let reads_cells = self.reads_point_cells(&defined.def.table.table_ref());
         let Some(plan) = engine_read::PrimaryColumnarPlan::try_new(query, defined, reads_cells, None, access) else { return Ok(None); };
         let can_record = read.records();
-        let now = || self.storage.engine_files().monotonic().now().into_std();
+        let now = || self.storage.engine_files().monotonic().now();
         let started = batch.clock.map(|now| now());
         let (columnar, erasure, examined) = eval_primary_columnar(self, &plan, visibility, access, can_record, budget).await?;
         let returned = columnar.num_rows() as u64;
@@ -3050,8 +3050,8 @@ async fn eval_index_only_count(
     visibility: Option<&ScopeTagColumn>,
     access: RowAccess,
     can_record: bool,
-    started: Option<std::time::Instant>,
-    now_clock: &(dyn Fn() -> std::time::Instant + Sync),
+    started: Option<bijection_effects::Tick>,
+    now_clock: &(dyn Fn() -> bijection_effects::Tick + Sync),
     budget: &mut ReadBudget,
 ) -> Result<(TypedAnswer, Option<QueryWork>)> {
     use rtdb_index_witness::witness::DerivedFootprint;

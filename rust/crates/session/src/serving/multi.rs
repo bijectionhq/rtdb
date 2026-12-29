@@ -38,10 +38,11 @@ impl Attachment {
     /// Admits a statement cut and retains its captured head through execution.
     async fn admit_query(&self, at: ReadSelector, cancellation: &CancellationToken) -> Result<HeldRead> {
         cancellation.run_until_cancelled(async {
-            let start = self.placed.runtime_now();
+            let clock = self.placed.handle().monotonic();
+            let start = clock.now();
             let read = self.placed.handle().admit_read(self.placed.files(), at).await?;
             tracing::debug!(target: "rtdb::session::commit",
-                query_cut_us = cut_step::micros(self.placed.runtime_now().saturating_duration_since(start).as_micros()));
+                query_cut_us = cut_step::micros(clock.now().saturating_duration_since(start).as_micros()));
             Ok(HeldRead::from(read))
         }).await.ok_or_else(interrupted)?
     }
@@ -53,15 +54,16 @@ impl Attachment {
     async fn write_read(&self, cancellation: &CancellationToken) -> Result<DatabaseRead> {
         cancellation.run_until_cancelled(async {
             let at = ReadSelector::linearizable();
-            let start = self.placed.runtime_now();
+            let clock = self.placed.handle().monotonic();
+            let start = clock.now();
             let admitted = self.placed.handle().admit_read(self.placed.files(), at).await?;
-            let cut = self.placed.runtime_now();
+            let cut = clock.now();
             let head = CapturedHead::from(&admitted);
             let tables = head.all_tables()?;
             let read = admitted.open_read(&tables).await?;
             tracing::debug!(target: "rtdb::session::commit", resident_tables = tables.len(),
                 write_cut_us = cut_step::micros(cut.saturating_duration_since(start).as_micros()),
-                residency_us = cut_step::micros(self.placed.runtime_now().saturating_duration_since(cut).as_micros()));
+                residency_us = cut_step::micros(clock.now().saturating_duration_since(cut).as_micros()));
             Ok(DatabaseRead::from(read))
         }).await.ok_or_else(interrupted)?
     }
@@ -70,16 +72,17 @@ impl Attachment {
     /// quorum round, falling back to [`Self::write_read`] whenever no live local head is available.
     async fn write_read_optimistic(&self, cancellation: &CancellationToken) -> Result<WriteRead<DatabaseRead>> {
         let local = cancellation.run_until_cancelled(async {
-            let start = self.placed.runtime_now();
+            let clock = self.placed.handle().monotonic();
+            let start = clock.now();
             let Some(admitted) = self.placed.handle().admit_local_write_cut(self.placed.files()).await? else {
                 return Ok(None);
             };
-            let cut = self.placed.runtime_now();
+            let cut = clock.now();
             let resident = CapturedHead::from(&admitted).all_tables()?;
             let read = admitted.open_read(&resident).await?;
             tracing::debug!(target: "rtdb::session::commit", resident_tables = resident.len(), local_write_cut = true,
                 write_cut_us = cut_step::micros(cut.saturating_duration_since(start).as_micros()),
-                residency_us = cut_step::micros(self.placed.runtime_now().saturating_duration_since(cut).as_micros()));
+                residency_us = cut_step::micros(clock.now().saturating_duration_since(cut).as_micros()));
             Ok::<_, Anomaly>(Some(DatabaseRead::from(read)))
         }).await.ok_or_else(interrupted)?;
         match cut_step::from_local(local)? {
