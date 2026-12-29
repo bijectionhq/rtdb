@@ -209,8 +209,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/algebra/page_hits.rs",
-          "find": "pub fn no_hits<K, T>() -> PageHits<K, T> { PageHits { kept: Vec::new(), next: None, bytes: 0 } }",
-          "replace": "pub fn no_hits<K, T>() -> PageHits<K, T> { PageHits { kept: Vec::new(), next: None, bytes: 1 } }"
+          "find": "PageHits { kept: Vec::new(), next: None, bytes: 0 }",
+          "replace": "PageHits { kept: Vec::new(), next: None, bytes: 1 }"
         }
       ],
       "expect": [

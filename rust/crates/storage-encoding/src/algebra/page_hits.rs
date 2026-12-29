@@ -61,6 +61,7 @@ verus! {
 pub open spec fn strictly<K>(before: Before<K>, a: K, b: K) -> bool { before(a, b) && !before(b, a) }
 
 /// The bytes that hits take of a page.
+#[verifier::opaque]
 pub open spec fn total<K, T>(hits: Seq<Hit<K, T>>) -> nat
     decreases hits.len(),
 {
@@ -171,6 +172,7 @@ proof fn a_total_is_small<K, T>(hits: Seq<Hit<K, T>>)
     ensures total(hits) <= hits.len() * 0xffff_ffff_ffff_ffff,
     decreases hits.len(),
 {
+    reveal(total);
     if hits.len() > 0 {
         a_total_is_small(hits.drop_last());
         let n = (hits.len() - 1) as nat;
@@ -196,6 +198,7 @@ proof fn a_hit_adds_its_bytes<K, T>(hits: Seq<Hit<K, T>>, at: int, hit: Hit<K, T
     ensures total(hits.insert(at, hit)) == total(hits) + hit.page_bytes,
     decreases hits.len(),
 {
+    reveal(total);
     let after = hits.insert(at, hit);
     if at == hits.len() {
         assert(after.drop_last() =~= hits);
@@ -294,7 +297,11 @@ pub open spec fn position_after<K>(before: Before<K>, position: K) -> spec_fn(K)
     with Ghost(before): Ghost<Before<K>>
     ensures out.sound(before), out.knows(before, |p: K| false), out.hits().len() == 0, out.turned_away() is None,
 ))]
-pub fn no_hits<K, T>() -> PageHits<K, T> { PageHits { kept: Vec::new(), next: None, bytes: 0 } }
+pub fn no_hits<K, T>() -> PageHits<K, T> {
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal(total); }
+    PageHits { kept: Vec::new(), next: None, bytes: 0 }
+}
 
 /// Whether a hit can still come into the page. One that can't is gone, and the page stays as it is.
 ///
@@ -399,6 +406,8 @@ pub fn turn_away<K, T, P: Fn(&K, &K) -> bool>(
     while page.kept.len() > 0 {
         let last = page.kept.len() - 1;
         if !later(&page.kept[last].position, &position) { break; }
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal(total); }
         if let Some(hit) = page.kept.pop() {
             page.bytes -= hit.page_bytes as u128;
             gone.push(hit);
@@ -564,6 +573,8 @@ pub fn evict_last<K, T>(page: &mut PageHits<K, T>) -> Option<Evicted<K, T>> {
     match page.kept.pop() {
         None => None,
         Some(hit) => {
+            #[cfg(verus_keep_ghost)]
+            proof! { reveal(total); }
             page.bytes -= hit.page_bytes as u128;
             #[cfg(verus_keep_ghost)]
             proof_decl! { let ghost last = hit.position; }
@@ -637,6 +648,8 @@ pub fn end<K, T, C: Fn(&K) -> Option<u64>, P: Fn(&K, &K) -> bool>(
         while hits.len() > 0 {
             let last = hits.len() - 1;
             if !later(&hits[last].position, stop) { break; }
+            #[cfg(verus_keep_ghost)]
+            proof! { reveal(total); }
             if let Some(hit) = hits.pop() { bytes -= hit.page_bytes as u128; }
         }
     }
@@ -752,6 +765,8 @@ pub fn end<K, T, C: Fn(&K) -> Option<u64>, P: Fn(&K, &K) -> bool>(
             }
             return Ended::Page { hits, more };
         }
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal(total); }
         match hits.pop() {
             Some(hit) => { bytes -= hit.page_bytes as u128; }
             None => return Ended::TooLarge,
