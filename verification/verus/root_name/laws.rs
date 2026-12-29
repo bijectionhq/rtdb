@@ -1,7 +1,7 @@
 //! What a reader of the names under the directory of a database learns.
 
-use crate::root_name::{a_name_is_shaped, one_name, read, text_of, RootName};
-use vstd::prelude::*;
+use crate::root_name::{a_name_is_shaped, one_name, read, shaped, text_of, write, RootName};
+use vstd::{prelude::*, utf8::encode_utf8};
 
 verus! {
 
@@ -29,6 +29,22 @@ fn a_cut_root_is_no_birth(name: &RootName, text: &[u8]) -> (out: bool)
         Some(RootName::Birth) => true,
         _ => false,
     }
+}
+
+fn written_root_reads_back(name: &RootName) -> (out: Option<RootName>)
+    ensures out == Some(*name),
+{
+    let written = write(name);
+    a_name_reads_back(name, written.as_str().as_bytes())
+}
+
+fn accepted_root_rewrites_exactly(text: &[u8]) -> (out: Option<String>)
+    ensures
+        (out is Some) == shaped(text@),
+        out matches Some(written) ==> encode_utf8(written@) == text@,
+{
+    let Some(name) = read(text) else { return None; };
+    Some(write(&name))
 }
 
 }

@@ -12,6 +12,20 @@
     "rust/crates/fold-persisted/src/durable_roots.rs"
   ],
   "required_functions": {
+    "proof::laws::written_root_reads_back": "verification/verus/root_name/laws.rs",
+    "proof::laws::accepted_root_rewrites_exactly": "verification/verus/root_name/laws.rs",
+    "proof::decimal20::encode": "rust/crates/scalar/src/decimal20.rs",
+    "proof::decimal20::parse": "rust/crates/scalar/src/decimal20.rs",
+    "proof::decimal20::text_of_a_number": "rust/crates/scalar/src/decimal20.rs",
+    "proof::decimal20::one_text": "rust/crates/scalar/src/decimal20.rs",
+    "proof::fixed::width": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+    "proof::fixed::equal_bytes": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+    "proof::fixed::write_digit": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+    "proof::fixed::ascii_push": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+    "proof::fixed::push_digit": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+    "proof::fixed::append": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+    "proof::fixed::digit_of": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+    "proof::fixed::decode_bytes": "rust/crates/scalar/src/ordered_hex/fixed.rs",
     "proof::root_name::a_place_is_two_numbers": "rust/crates/unit-store/src/passthrough/root_name.rs",
     "proof::root_name::an_identity_is_two_digests": "rust/crates/unit-store/src/passthrough/root_name.rs",
     "proof::root_name::a_name_is_shaped": "rust/crates/unit-store/src/passthrough/root_name.rs",
@@ -24,6 +38,126 @@
     "proof::laws::a_cut_root_is_no_birth": "verification/verus/root_name/laws.rs"
   },
   "controls": {
+    "read_birth_instead": {
+      "defect": "Serialize the birth root in place of the requested root.",
+      "mutate": [{"file": "verification/verus/root_name/laws.rs", "find": "let written = write(name);", "replace": "let written = write(&RootName::Birth);"}],
+      "expect": [{"file": "verification/verus/root_name/laws.rs", "function": "written_root_reads_back", "category": "precondition not satisfied"}]
+    },
+    "rewrite_as_birth": {
+      "defect": "Replace every accepted root with the birth name.",
+      "mutate": [{"file": "verification/verus/root_name/laws.rs", "find": "Some(write(&name))", "replace": "Some(write(&RootName::Birth))"}],
+      "expect": [{"file": "verification/verus/root_name/laws.rs", "function": "accepted_root_rewrites_exactly", "category": "postcondition not satisfied"}]
+    },
+    "drop_accepted_name": {
+      "defect": "Discard the result after decoding a valid name.",
+      "mutate": [{"file": "verification/verus/root_name/laws.rs", "find": "Some(write(&name))", "replace": "None"}],
+      "expect": [{"file": "verification/verus/root_name/laws.rs", "function": "accepted_root_rewrites_exactly", "category": "postcondition not satisfied"}]
+    },
+    "birth_with_publisher": {
+      "defect": "Accept a catalog-free birth with a nonzero publisher.",
+      "mutate": [{"file": "rust/crates/unit-store/src/passthrough/root_name.rs", "find": "return if position == 0 && publisher == 0 {", "replace": "return if position == 0 {"}],
+      "expect": [{"file": "rust/crates/unit-store/src/passthrough/root_name.rs", "function": "read", "category": "postcondition not satisfied"}]
+    },
+    "reject_cut_at_zero": {
+      "defect": "Reject a published root at position zero.",
+      "mutate": [{"file": "rust/crates/unit-store/src/passthrough/root_name.rs", "find": "    if text[41] != b'/' {", "replace": "    if position == 0 || text[41] != b'/' {"}],
+      "expect": [{"file": "rust/crates/unit-store/src/passthrough/root_name.rs", "function": "read", "category": "postcondition not satisfied"}]
+    },
+    "wrong_birth_publisher": {
+      "defect": "Write the birth as if it had a publisher.",
+      "mutate": [{"file": "rust/crates/unit-store/src/passthrough/root_name.rs", "find": "RootName::Birth => write_place(0, 0),", "replace": "RootName::Birth => write_place(0, 1),"}],
+      "expect": [{"file": "rust/crates/unit-store/src/passthrough/root_name.rs", "function": "write", "category": "postcondition not satisfied"}]
+    },
+    "repeat_catalog": {
+      "defect": "Write the catalog twice instead of appending the content digest.",
+      "mutate": [{"file": "rust/crates/unit-store/src/passthrough/root_name.rs", "find": "fixed::append(&mut out, digest);", "replace": "fixed::append(&mut out, catalog);"}],
+      "expect": [{"file": "rust/crates/unit-store/src/passthrough/root_name.rs", "function": "write", "category": "assertion failed"}]
+    },
+    "wrong_place_separator": {
+      "defect": "Use a dash between the position and publisher.",
+      "mutate": [{"file": "rust/crates/unit-store/src/passthrough/root_name.rs", "find": "    out.push('/');\n    #[cfg(verus_keep_ghost)]\n    proof! {\n        fixed::ascii_push(before, 47u8);", "replace": "    out.push('-');\n    #[cfg(verus_keep_ghost)]\n    proof! {\n        fixed::ascii_push(before, 47u8);"}],
+      "expect": [{"file": "rust/crates/unit-store/src/passthrough/root_name.rs", "function": "write_place", "category": "assertion failed"}]
+    },
+    "exclude_last_position": {
+      "defect": "Refuse the largest root position.",
+      "mutate": [{"file": "rust/crates/scalar/src/decimal20.rs", "find": "if value <= u64::MAX as u128 {", "replace": "if value < u64::MAX as u128 {"}],
+      "expect": [{"file": "rust/crates/scalar/src/decimal20.rs", "function": "parse", "category": "postcondition not satisfied"}]
+    },
+    "repeat_decimal_digit": {
+      "defect": "Reuse the least significant digit at every position.",
+      "mutate": [{"file": "rust/crates/scalar/src/decimal20.rs", "find": "        rest /= 10;", "replace": "        rest /= 1;"}],
+      "expect": [{"file": "rust/crates/scalar/src/decimal20.rs", "function": "encode", "category": "invariant not satisfied at end of loop body"}]
+    },
+    "publisher_needs_nineteen_digits": {
+      "defect": "Limit a publisher to nineteen decimal digits.",
+      "mutate": [{"file": "rust/crates/scalar/src/decimal20.rs", "find": "    digits_spell(value as int, 20);", "replace": "    assert((value as int) < extent(19));\n    digits_spell(value as int, 20);"}],
+      "expect": [{"file": "rust/crates/scalar/src/decimal20.rs", "function": "text_of_a_number", "category": "assertion failed"}]
+    },
+    "all_positions_padded": {
+      "defect": "Assume every canonical position starts with zero.",
+      "mutate": [{"file": "rust/crates/scalar/src/decimal20.rs", "find": "    text_of_a_number(value);", "replace": "    assert(text[0] == 48);\n    text_of_a_number(value);"}],
+      "expect": [{"file": "rust/crates/scalar/src/decimal20.rs", "function": "one_text", "category": "assertion failed"}]
+    },
+    "emit_uppercase": {
+      "defect": "Write uppercase digest digits.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "find": "b'a' - 10 + digit", "replace": "b'A' - 10 + digit"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "function": "write_digit", "category": "postcondition not satisfied"}]
+    },
+    "reject_hex_f": {
+      "defect": "Reject the largest lowercase hex digit.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "find": "b'a' <= byte && byte <= b'f'", "replace": "b'a' <= byte && byte < b'f'"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "function": "digit_of", "category": "postcondition not satisfied"}]
+    },
+    "swap_nibbles": {
+      "defect": "Decode the second digit as the high nibble.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "find": "out[i] = high * 16 + low;", "replace": "out[i] = low * 16 + high;"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "function": "decode_bytes", "category": "assertion failed"}]
+    },
+    "duplicate_high_nibble": {
+      "defect": "Write the high nibble twice.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "find": "push_digit(out, byte % 16);", "replace": "push_digit(out, byte / 16);"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "function": "append", "category": "assertion failed"}]
+    },
+    "drop_hex_zero": {
+      "defect": "Omit zero digits inside a digest.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "find": "    out.push(code as char);", "replace": "    if digit != 0 { out.push(code as char); }"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "function": "push_digit", "category": "postcondition not satisfied"}]
+    },
+    "ascii_replaces_prefix": {
+      "defect": "Discard the existing root path when appending an ASCII character.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "find": "        utf8::encode_utf8_push(text, code as char);", "replace": "        assert(encode_utf8(text.push(code as char)) == seq![code]);\n        utf8::encode_utf8_push(text, code as char);"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "function": "ascii_push", "category": "assertion failed"}]
+    },
+    "strip_zero_bytes": {
+      "defect": "Shorten a digest by suppressing its trailing zero byte.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "find": "            width(bytes.drop_last());", "replace": "            assert(bytes.last() == 0 ==> hex(bytes) == hex(bytes.drop_last()));\n            width(bytes.drop_last());"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "function": "width", "category": "assertion failed"}]
+    },
+    "digest_order_irrelevant": {
+      "defect": "Treat a digest and its reversal as the same spelling.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "find": "        width(left);", "replace": "        assert(left.len() == 2 && right.len() == 2 ==> left[0] == right[1] && left[1] == right[0]);\n        width(left);"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "function": "equal_bytes", "category": "assertion failed"}]
+    },
+    "order_root_fields_by_value": {
+      "defect": "Require the position to precede the publisher numerically.",
+      "mutate": [{"file": "rust/crates/unit-store/src/passthrough/root_name.rs", "find": "    decimal20::text_of_a_number(first);", "replace": "    assert(first <= second);\n    decimal20::text_of_a_number(first);"}],
+      "expect": [{"file": "rust/crates/unit-store/src/passthrough/root_name.rs", "function": "a_place_is_two_numbers", "category": "assertion failed"}]
+    },
+    "catalog_identifies_contents": {
+      "defect": "Treat the catalog and content digests as interchangeable.",
+      "mutate": [{"file": "rust/crates/unit-store/src/passthrough/root_name.rs", "find": "    fixed::width(catalog);", "replace": "    assert(catalog == digest);\n    fixed::width(catalog);"}],
+      "expect": [{"file": "rust/crates/unit-store/src/passthrough/root_name.rs", "function": "an_identity_is_two_digests", "category": "assertion failed"}]
+    },
+    "every_root_has_digests": {
+      "defect": "Assume every root name includes the two digests.",
+      "mutate": [{"file": "rust/crates/unit-store/src/passthrough/root_name.rs", "find": "    let text = text_of(name);", "replace": "    assert(text_of(name).len() == 171);\n    let text = text_of(name);"}],
+      "expect": [{"file": "rust/crates/unit-store/src/passthrough/root_name.rs", "function": "a_name_is_shaped", "category": "assertion failed"}]
+    },
+    "equal_names_must_be_published": {
+      "defect": "Rule out equal names for the birth root.",
+      "mutate": [{"file": "rust/crates/unit-store/src/passthrough/root_name.rs", "find": "    let text = text_of(one);", "replace": "    assert(one is Own);\n    let text = text_of(one);"}],
+      "expect": [{"file": "rust/crates/unit-store/src/passthrough/root_name.rs", "function": "one_name", "category": "assertion failed"}]
+    },
     "another_place_is_the_birth": {
       "defect": "A root without a catalog at a later position is read as the birth.",
       "mutate": [
