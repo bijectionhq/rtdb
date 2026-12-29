@@ -463,14 +463,17 @@ mod foreign {
             let header = schema_header(self.0);
             let count = usize::try_from(header.n_children)
                 .map_err(|_| invalid("Arrow schema nesting or child count is invalid"))?;
-            if count > 0 && header.children.is_null() {
-                return Err(invalid("Arrow schema children pointer is null"));
-            }
-            Ok((0..count).map(move |index| {
-                // SAFETY: the producer lends exactly this range of child pointers for 'a.
-                let child = unsafe { *header.children.add(index) };
-                // SAFETY: non-null children share the immutable tree borrow for 'a.
-                unsafe { child.as_ref() }.map(Self).ok_or_else(|| invalid("Arrow schema child is null"))
+            let children: &'a [Option<&'a FFI_ArrowSchema>] = if count == 0 {
+                &[]
+            } else {
+                if header.children.is_null() { return Err(invalid("Arrow schema children pointer is null")); }
+                // SAFETY: Option<&T> has the nullable pointer layout for sized T.
+                // The producer lends one aligned array of count pointers and every
+                // non-null child is live and immutable for the same tree borrow.
+                unsafe { std::slice::from_raw_parts(header.children.cast(), count) }
+            };
+            Ok(children.iter().copied().map(|child| {
+                child.map(Self).ok_or_else(|| invalid("Arrow schema child is null"))
             }))
         }
     }
@@ -851,6 +854,23 @@ fn foreign_carrier(schema: &FFI_ArrowSchema, decimals: &mut Vec<DecimalParameter
 }
 fn reserved_decimal_key(key: &str) -> bool { matches!(key, rtdb_storage_encoding::decimal_arrow::INTERNAL_DECIMAL_PRECISION_KEY | rtdb_storage_encoding::decimal_arrow::INTERNAL_DECIMAL_SCALE_KEY) }
 pub(crate) fn arrow_error(error: arrow_schema::ArrowError) -> Anomaly { Anomaly::from_code(crate::errors::ARROW, error.to_string()) }
+
+#[cfg(test)]
+#[test]
+#[allow(unsafe_code)]
+fn c_schema_children_borrow_each_slot_in_order_and_stop_at_leaves() {
+    let children = ["i", "u"].map(|format| FFI_ArrowSchema::try_new(format, vec![], None).unwrap());
+    let schema = FFI_ArrowSchema::try_new("+s", children.into(), None).unwrap();
+    // SAFETY: the live root owns both leaves and their pointer array throughout traversal.
+    let root = unsafe { ForeignSchema::borrow(&schema) };
+    let mut children = root.children().unwrap();
+    for index in 0..2 {
+        let child = children.next().unwrap().unwrap();
+        assert!(std::ptr::eq(child.as_ffi(), schema.child(index)));
+        assert!(child.children().unwrap().next().is_none());
+    }
+    assert!(children.next().is_none());
+}
 
 #[cfg(test)]
 #[test]

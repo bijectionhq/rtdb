@@ -161,7 +161,7 @@ unsafe extern "C" fn directory_query(database: u64, source: RtdbSlice, out: *mut
         call::<RtdbSqlAbi>(error, |handles| {
             let out = output(out)?.write(0);
             let durable = handles.durable(database)?;
-            let query = directory_sql::parse(text(source)?, durable.memory())?;
+            let query = directory_sql::parse(bytes(source).and_then(text)?, durable.memory())?;
             let cursor = durable::TypedCursor::read(durable, query, None)?;
             *out = handles.insert(Handle::TypedCursor(cursor))?;
             Ok(())
@@ -338,12 +338,18 @@ unsafe fn bytes<'a>(span: RtdbSlice) -> Result<&'a [u8]> {
     // SAFETY: the caller's contract. The pointer is not null and the length was checked.
     Ok(unsafe { std::slice::from_raw_parts(span.data, span.length) })
 }
-/// # Safety
-/// As for [`bytes`].
-#[allow(unsafe_code)]
-unsafe fn text<'a>(span: RtdbSlice) -> Result<&'a str> {
-    // SAFETY: the caller's contract.
-    std::str::from_utf8(unsafe { bytes(span) }?).map_err(|_| invalid("Text input is not UTF-8"))
+fn text(input: &[u8]) -> Result<&str> {
+    std::str::from_utf8(input).map_err(|_| invalid("Text input is not UTF-8"))
+}
+
+#[cfg(test)]
+#[test]
+fn text_borrows_the_whole_span_and_rejects_truncated_utf8() {
+    let input = "a\0é".as_bytes();
+    let decoded = text(input).unwrap();
+    assert_eq!(decoded, "a\0é");
+    assert_eq!(decoded.as_ptr(), input.as_ptr());
+    assert!(text(b"a\xc3").is_err());
 }
 /// Runs one slot. An `error` that is null or not aligned only loses the reason: the status is the same.
 ///
@@ -504,7 +510,7 @@ unsafe extern "C" fn database_open_ephemeral(name: RtdbSlice, memory_bytes: usiz
     unsafe {
         call::<RtdbAbi>(error, |handles| {
             let out = output(out)?.write(0);
-            let region = region::EmbeddedRegion::open_ephemeral(text(name)?, memory_bytes)?;
+            let region = region::EmbeddedRegion::open_ephemeral(bytes(name).and_then(text)?, memory_bytes)?;
             *out = handles.insert(Handle::Database(Arc::new(region::DatabaseHandle(region))))?;
             Ok(())
         })
@@ -567,7 +573,7 @@ unsafe extern "C" fn write_rows<L: Library>(
         call::<L>(error, |handles| {
             let write = handles.write(write)?;
             let rows = arrow::import_rows(input(array)?, input(schema)?, write.durable().memory())?;
-            write.rows(text(table)?, &rows.schema, rows.rows)
+            write.rows(bytes(table).and_then(text)?, &rows.schema, rows.rows)
         })
     }
 }

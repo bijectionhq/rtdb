@@ -53,8 +53,8 @@ pub(crate) unsafe extern "C" fn session_open(
             let out = output(out)?.write(0);
             let database = handles.database(database)?;
             *out = database.0.reads(|| {
-                let db_name = text(name)?;
-                let app_name = text(application_name)?;
+                let db_name = bytes(name).and_then(text)?;
+                let app_name = bytes(application_name).and_then(text)?;
                 if db_name.is_empty() {
                     return Err(invalid("session_open requires a non-empty database name").into());
                 }
@@ -306,7 +306,7 @@ pub(crate) unsafe extern "C" fn statement_new(
             }
             let session = handles.session(session)?;
             session.region.reads(|| {
-                let statement = statement::StatementHandle::new(Arc::clone(&session), text(source)?, bulk == 1)?;
+                let statement = statement::StatementHandle::new(Arc::clone(&session), bytes(source).and_then(text)?, bulk == 1)?;
                 *out = handles.insert(Handle::Statement(statement))?;
                 Ok(())
             })
@@ -319,7 +319,7 @@ pub(crate) unsafe extern "C" fn statement_set_sql(statement: u64, source: RtdbSl
     unsafe {
         call::<crate::RtdbAbi>(error, |handles| {
             let statement = handles.statement(statement)?;
-            statement.session.region.reads(|| Ok(statement.replace_source(text(source)?, false)?))
+            statement.session.region.reads(|| Ok(statement.replace_source(bytes(source).and_then(text)?, false)?))
         })
     }
 }
