@@ -10,7 +10,9 @@ use vstd::prelude::*;
 verus! {
 
 /// Splitting and reading back a microsecond preserves both extrema as well as ordinary times.
-pub fn epoch_parts_read_back(at: Timestamp) {
+pub fn epoch_parts_read_back(at: Timestamp) -> (out: Result<Timestamp, EpochError>)
+    ensures out matches Ok(recovered) && recovered.0 == at.0,
+{
     let (seconds, nanos) = at.epoch_parts();
     let read = Timestamp::epoch_micros(seconds, nanos);
     proof {
@@ -20,39 +22,48 @@ pub fn epoch_parts_read_back(at: Timestamp) {
             Err(EpochError::Overflow) => assert(false),
         }
     }
-    assert(read matches Ok(recovered) && recovered.0 == at.0);
+    read
 }
 
 /// Two intervals that only touch share no time.
-pub fn touching_intervals_never_meet(left: Interval, right: Interval)
+pub fn touching_intervals_never_meet(left: Interval, right: Interval) -> (out: bool)
     requires left.ends().1 <= right.ends().0,
+    ensures !out,
 {
-    let shared = left.intersects(right);
-    assert(!shared);
+    left.intersects(right)
 }
 
 /// A fragment that is clipped answers no valid time outside the request.
-pub fn a_clipped_fragment_stays_inside_the_request(request: TemporalBounds, fragment: TemporalBounds, time: Timestamp) {
-    if let Some(kept) = request.admit_fragment(fragment, true) {
-        if kept.valid_time.contains(time) {
-            assert(kept.valid_time.holds(time.0 as int));
-            assert(request.valid_time.holds(time.0 as int));
-            assert(fragment.valid_time.holds(time.0 as int));
-        }
+pub fn a_clipped_fragment_stays_inside_the_request(request: TemporalBounds, fragment: TemporalBounds, time: Timestamp)
+    -> (out: Option<bool>)
+    ensures
+        (out is Some) == (fragment.valid_time.meets(request.valid_time) && fragment.system_time.meets(request.system_time)),
+        out matches Some(hit) ==> hit == (request.valid_time.holds(time.0 as int) && fragment.valid_time.holds(time.0 as int)),
+{
+    match request.admit_fragment(fragment, true) {
+        Some(kept) => Some(kept.valid_time.contains(time)),
+        None => None,
     }
 }
 
 /// At most one transaction wrote an event, also among transactions that share a system time.
 pub fn one_transaction_wrote_an_event(
     position: Option<EventPosition>, system_from: Timestamp, first: TransactionKey, second: TransactionKey,
-) {
+) -> (out: (bool, bool))
+    ensures
+        out.0 == (position matches Some(at) && at.transaction.0 == first.tx_id.0 && system_from.0 == first.system_time.0),
+        out.1 == (position matches Some(at) && at.transaction.0 == second.tx_id.0 && system_from.0 == second.system_time.0),
+        out.0 && out.1 ==> first.tx_id.0 == second.tx_id.0 && first.system_time.0 == second.system_time.0,
+{
     let by_first = EventPosition::written_in(position, system_from, first);
     let by_second = EventPosition::written_in(position, system_from, second);
-    assert(by_first && by_second ==> first.tx_id.0 == second.tx_id.0 && first.system_time.0 == second.system_time.0);
+    (by_first, by_second)
 }
 
 /// An origin gives back the ordinal and the tail that it was made from.
-pub fn an_origin_reads_back(commit: [u8; 16], ordinal: u64, source: u64) {
+pub fn an_origin_reads_back(commit: [u8; 16], ordinal: u64, source: u64) -> (out: (u64, u64))
+    ensures out == (ordinal, source),
+{
     let bytes = origin_bytes::encode(commit, ordinal, source);
     let read_ordinal = origin_bytes::ordinal(bytes);
     let read_source = origin_bytes::source(bytes);
@@ -66,17 +77,17 @@ pub fn an_origin_reads_back(commit: [u8; 16], ordinal: u64, source: u64) {
         big_endian::value_bytes(ordinal);
         big_endian::value_bytes(source);
     }
-    assert(read_ordinal == ordinal);
-    assert(read_source == source);
+    (read_ordinal, read_source)
 }
 
 /// The interval from a time through a later one holds both, unless the later one is the unbounded end.
-pub fn an_inclusive_end_is_held(first: Timestamp, last: Timestamp)
+pub fn an_inclusive_end_is_held(first: Timestamp, last: Timestamp) -> (out: Result<Interval, ()>)
     requires first.0 <= last.0 < i64::MAX,
+    ensures out matches Ok(range) && range.holds(first.0 as int) && range.holds(last.0 as int)
+        && range.ends().0 == first.0 && range.ends().1 == last.0 + 1,
 {
     let refuse = || -> (out: ()) { () };
-    let made = Interval::ordered(first, last.following_or_last(), refuse);
-    assert(made matches Ok(range) && range.holds(first.0 as int) && range.holds(last.0 as int));
+    Interval::ordered(first, last.following_or_last(), refuse)
 }
 
 }

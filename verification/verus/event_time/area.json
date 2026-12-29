@@ -68,6 +68,51 @@
     "proof::header::EventHeader::rank": "rust/crates/storage-encoding/src/time/header.rs"
   },
   "controls": {
+    "epoch_round_trip_drops_the_fraction": {
+      "defect": "Return the whole second and lose the offset of a microsecond within it.",
+      "mutate": [{"file": "verification/verus/event_time/laws.rs", "find": "    read\n}", "replace": "    Timestamp::epoch_micros(seconds, 0)\n}"}],
+      "expect": [{"file": "verification/verus/event_time/laws.rs", "function": "epoch_parts_read_back", "category": "postcondition not satisfied"}]
+    },
+    "adjacency_counts_as_overlap": {
+      "defect": "Count a shared endpoint as a time in both half-open intervals.",
+      "mutate": [{"file": "verification/verus/event_time/laws.rs", "find": "left.intersects(right)", "replace": "left.upper().0 == right.lower().0 || left.intersects(right)"}],
+      "expect": [{"file": "verification/verus/event_time/laws.rs", "function": "touching_intervals_never_meet", "category": "postcondition not satisfied"}]
+    },
+    "an_unclipped_fragment_answers_outside_the_request": {
+      "defect": "Read membership in the original fragment even where its valid time extends beyond the request.",
+      "mutate": [{"file": "verification/verus/event_time/laws.rs", "find": "request.admit_fragment(fragment, true)", "replace": "request.admit_fragment(fragment, false)"}],
+      "expect": [{"file": "verification/verus/event_time/laws.rs", "function": "a_clipped_fragment_stays_inside_the_request", "category": "postcondition not satisfied"}]
+    },
+    "a_refused_fragment_becomes_a_miss": {
+      "defect": "Report an admitted fragment with no hit when the system or valid times are disjoint.",
+      "mutate": [{"file": "verification/verus/event_time/laws.rs", "find": "None => None,", "replace": "None => Some(false),"}],
+      "expect": [{"file": "verification/verus/event_time/laws.rs", "function": "a_clipped_fragment_stays_inside_the_request", "category": "postcondition not satisfied"}]
+    },
+    "a_tied_writer_inherits_the_first_answer": {
+      "defect": "Reuse the first transaction's answer for another transaction at the same system time.",
+      "mutate": [{"file": "verification/verus/event_time/laws.rs", "find": "(by_first, by_second)", "replace": "(by_first, if first.system_time.0 == second.system_time.0 { by_first } else { by_second })"}],
+      "expect": [{"file": "verification/verus/event_time/laws.rs", "function": "one_transaction_wrote_an_event", "category": "postcondition not satisfied"}]
+    },
+    "no_transaction_ever_writes": {
+      "defect": "Deny both writers even when one matches the transaction and system time.",
+      "mutate": [{"file": "verification/verus/event_time/laws.rs", "find": "(by_first, by_second)", "replace": "(false, false)"}],
+      "expect": [{"file": "verification/verus/event_time/laws.rs", "function": "one_transaction_wrote_an_event", "category": "postcondition not satisfied"}]
+    },
+    "origin_fields_trade_places": {
+      "defect": "Return the source as the ordinal and the ordinal as the source.",
+      "mutate": [{"file": "verification/verus/event_time/laws.rs", "find": "(read_ordinal, read_source)", "replace": "(read_source, read_ordinal)"}],
+      "expect": [{"file": "verification/verus/event_time/laws.rs", "function": "an_origin_reads_back", "category": "postcondition not satisfied"}]
+    },
+    "inclusive_range_loses_its_last_instant": {
+      "defect": "Use the last instant as the exclusive upper bound, emptying every singleton range.",
+      "mutate": [{"file": "verification/verus/event_time/laws.rs", "find": "last.following_or_last(), refuse", "replace": "last, refuse"}],
+      "expect": [{"file": "verification/verus/event_time/laws.rs", "function": "an_inclusive_end_is_held", "category": "postcondition not satisfied"}]
+    },
+    "inclusive_range_gains_an_extra_instant": {
+      "defect": "Advance twice and admit a time after the requested last instant.",
+      "mutate": [{"file": "verification/verus/event_time/laws.rs", "find": "last.following_or_last(), refuse", "replace": "last.following_or_last().following_or_last(), refuse"}],
+      "expect": [{"file": "verification/verus/event_time/laws.rs", "function": "an_inclusive_end_is_held", "category": "postcondition not satisfied"}]
+    },
     "touching_intervals_produce_a_fragment": {
       "defect": "Two intervals that only touch produce an empty intersection instead of no intersection.",
       "mutate": [{
@@ -249,7 +294,7 @@
         {
           "file": "verification/verus/event_time/laws.rs",
           "function": "epoch_parts_read_back",
-          "category": "assertion failed"
+          "category": "postcondition not satisfied"
         }
       ]
     },
