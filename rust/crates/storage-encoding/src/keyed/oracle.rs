@@ -3996,3 +3996,131 @@ pub(super) fn absent_tag(removed: bool, size: usize, first: bool, second: bool) 
 pub(super) fn group_isolation(saved: bool, live: bool, saved_other: bool, live_other: bool) -> bool {
     saved && live_other && !(live || saved_other)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if key == 0 { None } else { Some((key - 1) as u32) }),
+))]
+pub(super) fn singleton_start(key: u32) -> Option<u32> {
+    if key == 0 { None } else { Some(key - 1) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (found == (match held {
+        Some(v) => if v % 2 == 1 { Some((key, v)) } else { None },
+        None => None,
+    })),
+))]
+pub(super) fn odd_singleton(key: u32, held: Option<u32>, found: Option<(u32, u32)>) -> bool {
+    match held {
+        Some(v) if passes_filter(v, true) => found == Some((key, v)),
+        _ => found.is_none(),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if skip + 3 < rows@.len() {
+        low == Some(rows@[skip + 2]) && high == Some(rows@[rows@.len() - skip - 3])
+    } else { low is None && high is None }),
+))]
+pub(super) fn map_remainder(
+    rows: &[(u32, u32)], skip: usize, low: Option<(u32, u32)>, high: Option<(u32, u32)>,
+) -> bool {
+    let used = skip_used(rows.len(), skip);
+    if rows.len() - used <= 2 { return walk_exhausted(low, high); }
+    low == Some(rows[used + 1]) && high == Some(rows[rows.len() - used - 2])
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if skip + 3 < items@.len() {
+        low == Some(items@[skip + 2]) && high == Some(items@[items@.len() - skip - 3])
+    } else { low is None && high is None }),
+))]
+pub(super) fn set_remainder(items: &[u32], skip: usize, low: Option<u32>, high: Option<u32>) -> bool {
+    let used = skip_used(items.len(), skip);
+    if items.len() - used <= 2 { return walk_exhausted(low, high); }
+    low == Some(items[used + 1]) && high == Some(items[items.len() - used - 2])
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (first == Some(9u32) && least is None && odd is None),
+))]
+pub(super) fn excluded_duplicates(first: Option<u32>, least: Option<(u32, u32)>, odd: Option<(u32, u32)>) -> bool {
+    first == Some(9) && least.is_none() && odd.is_none()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (visited <= total && remaining == total - visited && (!hit ==> remaining == 0)),
+))]
+pub(super) fn scan_partition(total: usize, visited: usize, hit: bool, remaining: usize) -> bool {
+    visited <= total && total - visited == remaining && (hit || remaining == 0)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 == (if through < 0 { through } else { 0i64 }),
+        out.1 == (match after { Some(t) => if t > 0 { after } else { Some(0i64) }, None => Some(0i64) }),
+))]
+pub(super) fn split_time(after: Option<i64>, through: i64) -> (i64, Option<i64>) {
+    let end = if through < 0 { through } else { 0 };
+    let start = match after { Some(t) if t > 0 => after, _ => Some(0) };
+    (end, start)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (whole == (if left is Some { left } else { right })
+        && (left is Some ==> left->Some_0 <= 0) && (right is Some ==> right->Some_0 > 0)),
+))]
+pub(super) fn time_partition(whole: Option<i64>, left: Option<i64>, right: Option<i64>) -> bool {
+    let positive = match right { Some(t) => t > 0, None => true };
+    positive && match left { Some(t) => t <= 0 && whole == left, None => whole == right }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires key < 24,
+    ensures out == (if key == 23 { hit is None } else {
+        hit is Some && hit->Some_0.0 == key + 1 && 72 <= hit->Some_0.1 < 96
+            && (hit->Some_0.1 * 7) % 24 == key + 1
+    }),
+))]
+pub(super) fn standard_successor(key: u32, hit: Option<(u32, u32)>) -> bool {
+    match hit {
+        Some((next, value)) => key < 23 && next == key + 1 && final_standard_value(next, Some(value)),
+        None => key == 23,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (taken == Some(3u32) && size == 0 && original is None && alias is None),
+))]
+pub(super) fn alias_drained(taken: Option<u32>, size: usize, original: Option<u32>, alias: Option<u32>) -> bool {
+    size == 0 && taken == Some(3) && original.is_none() && alias.is_none()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (after == !removing && changed == (before != after)),
+))]
+pub(super) fn membership_transition(before: bool, removing: bool, changed: bool, after: bool) -> bool {
+    after != removing && changed == membership_changes(before, removing)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!added && size == 3 && first && second && other && !crossed),
+))]
+pub(super) fn repeated_pair(added: bool, size: usize, first: bool, second: bool, other: bool, crossed: bool) -> bool {
+    !added && first && second && other && !crossed && size == 3
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (displaced && size == 1 && original && !other),
+))]
+pub(super) fn group_displacement(displaced: bool, size: usize, original: bool, other: bool) -> bool {
+    displaced && size == 1 && original && !other
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (taken == Some(13u32) && repeated is None && live is None && saved == Some(10u32)),
+))]
+pub(super) fn overwrite_removed(
+    taken: Option<u32>, repeated: Option<u32>, live: Option<u32>, saved: Option<u32>,
+) -> bool {
+    taken == Some(13) && repeated.is_none() && live.is_none() && saved == Some(10)
+}
