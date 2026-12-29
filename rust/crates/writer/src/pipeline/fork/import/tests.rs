@@ -513,7 +513,7 @@ async fn imported_boundary_orders_five_files_and_keeps_the_covered_cut() {
     let entries: Vec<_> = state.retained_entries(Lsn(4), Lsn(11)).unwrap().map(|(_, sections)| sections).collect();
     let frontier = receipts[1].basis.version();
     assert_eq!(entries[0].decode_section::<FlushCut>().unwrap(), Some(FlushCut::Own {
-        end: Lsn(3), through_tx: Some(frontier),
+        through_tx: frontier,
     }));
     let names = [
         TableRef::new("rtdb", "batches"), TableRef::new("rtdb", "receipts"),
@@ -609,7 +609,7 @@ async fn imported_boundary_orders_five_files_and_keeps_the_covered_cut() {
             let state = third.state();
             let entries: Vec<_> = state.retained_entries(Lsn(12), Lsn(15)).unwrap().map(|(_, sections)| sections).collect();
             assert_eq!(entries[0].decode_section::<FlushCut>().unwrap(), Some(FlushCut::Own {
-                end: Lsn(11), through_tx: Some(sibling.basis.version()),
+                through_tx: sibling.basis.version(),
             }));
             for (entry, name) in entries[1..3].iter().zip(&names[..2]) {
                 let file = entry.decode_section::<CatalogPublish>().unwrap().unwrap().0;
