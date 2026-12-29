@@ -66276,6 +66276,146 @@
           "find": "fn join_time(left: Bounds<i64>, right: Bounds<i64>) -> Bounds<i64> {\n    Bounds {\n        lower: if left.lower <= right.lower",
           "replace": "fn join_time(left: Bounds<i64>, right: Bounds<i64>) -> Bounds<i64> {\n    Bounds {\n        lower: if left.lower >= right.lower",
           "defect": "Starts the joined times at the later of two lower bounds."
+        },
+        "unit_set_reads_the_tail_as_the_unit": {
+          "function": "rtdb_format::event::unit_set::a_unit_reads_back",
+          "file": "rust/crates/format/src/event/unit_set.rs",
+          "find": "== Some((unit, tail)),\n{",
+          "replace": "== Some((tail, unit)),\n{",
+          "defect": "Swaps a framed unit and the bytes behind it."
+        },
+        "page_facts_pushed_label_was_already_held": {
+          "function": "rtdb_format::page_facts::a_pushed_label_joins_the_rest",
+          "file": "rust/crates/format/src/page_facts.rs",
+          "find": "#[trigger] holds(tags, other) ==> holds(tags.push(tag), other),",
+          "replace": "#[trigger] holds(tags.push(tag), other) ==> holds(tags, other),",
+          "defect": "Says that every label was held before the last one was pushed."
+        },
+        "page_facts_held_tag_is_unnamed": {
+          "function": "rtdb_format::page_facts::a_held_tag_is_named",
+          "file": "rust/crates/format/src/page_facts.rs",
+          "find": "ensures names_of(tags).contains(tag),",
+          "replace": "ensures !names_of(tags).contains(tag),",
+          "defect": "Leaves a held tag out of the names."
+        },
+        "code_frame_no_first_bit": {
+          "function": "rtdb_format::series_pack::code_frame::place",
+          "file": "rust/crates/format/src/series_pack/code_frame.rs",
+          "find": "ensures 0 <= i * width + k < count * width,",
+          "replace": "ensures 0 < i * width + k < count * width,",
+          "defect": "Excludes the first bit of the first code."
+        },
+        "float_frame_exception_is_a_byte_short": {
+          "function": "rtdb_format::series_pack::float_frame::laid_out_length",
+          "file": "rust/crates/format/src/series_pack/float_frame.rs",
+          "find": "laid_out(listed).len() == 10 * listed.len(),",
+          "replace": "laid_out(listed).len() == 9 * listed.len(),",
+          "defect": "Counts nine bytes for each listed exception."
+        },
+        "stream_proper_pages_are_long": {
+          "function": "rtdb_format::series_pack::stream::proper_pages_are_short",
+          "file": "rust/crates/format/src/series_pack/stream.rs",
+          "find": "ensures short(pages),",
+          "replace": "ensures !short(pages),",
+          "defect": "Says that proper pages exceed the length limit."
+        },
+        "column_store_step_has_another_code": {
+          "function": "rtdb_format::timeseries::column_store::a_step_has_one_code",
+          "file": "rust/crates/format/src/timeseries/column_store.rs",
+          "find": "ensures followed(before, code) == Some(value) <==> code == code_of(before, value),",
+          "replace": "ensures followed(before, code) == Some(value) <==> code != code_of(before, value),",
+          "defect": "Says that every code but the right one leads to the value."
+        },
+        "retraction_bitmap_swaps_its_tail": {
+          "function": "rtdb_format::timeseries::retraction_frame::a_stored_bitmap_reads_back",
+          "file": "rust/crates/format/src/timeseries/retraction_frame.rs",
+          "find": "== Some((bitmap, tail)),",
+          "replace": "== Some((tail, bitmap)),",
+          "defect": "Swaps a stored bitmap and the bytes behind it."
+        },
+        "retraction_bitmap_has_another_form": {
+          "function": "rtdb_format::timeseries::retraction_frame::a_bitmap_has_one_stored_form",
+          "file": "rust/crates/format/src/timeseries/retraction_frame.rs",
+          "find": "&& written_bitmap(bitmap, tail) == input,",
+          "replace": "&& written_bitmap(bitmap, tail) != input,",
+          "defect": "Says that a bitmap that was read is written in another form."
+        },
+        "retraction_stored_delta_is_unreadable": {
+          "function": "rtdb_format::timeseries::retraction_frame::a_stored_delta_reads_back",
+          "file": "rust/crates/format/src/timeseries/retraction_frame.rs",
+          "find": "ensures delta_in(written_delta(delta, tail)) == Some((delta, tail)),",
+          "replace": "ensures delta_in(written_delta(delta, tail)) is None,",
+          "defect": "Says that a stored delta cannot be read."
+        },
+        "retraction_delta_has_another_form": {
+          "function": "rtdb_format::timeseries::retraction_frame::a_delta_has_one_stored_form",
+          "file": "rust/crates/format/src/timeseries/retraction_frame.rs",
+          "find": "&& written_delta(delta, tail) == input,",
+          "replace": "&& written_delta(delta, tail) != input,",
+          "defect": "Says that a delta that was read is written in another form."
+        },
+        "row_masks_gone_needs_both_masks": {
+          "function": "rtdb_format::timeseries::row_masks::gone_is_hidden",
+          "file": "rust/crates/format/src/timeseries/row_masks.rs",
+          "find": "== (names(base) || hidden(deltas, names, cut)),",
+          "replace": "== (names(base) && hidden(deltas, names, cut)),",
+          "defect": "Requires the base and a delta to both name a row that is gone."
+        },
+        "row_masks_one_more_needs_all": {
+          "function": "rtdb_format::timeseries::row_masks::one_more_among",
+          "file": "rust/crates/format/src/timeseries/row_masks.rs",
+          "find": "== (among(deltas, names, count) || names(deltas[count].1)),",
+          "replace": "== (among(deltas, names, count) && names(deltas[count].1)),",
+          "defect": "Requires the earlier deltas and the next one to both name the row."
+        },
+        "row_masks_gone_row_returns": {
+          "function": "rtdb_format::timeseries::row_masks::what_is_gone_stays_gone",
+          "file": "rust/crates/format/src/timeseries/row_masks.rs",
+          "find": "ensures gone(base, deltas, names, late),",
+          "replace": "ensures !gone(base, deltas, names, late),",
+          "defect": "Says that a row that is gone returns at a later cut."
+        },
+        "insert_step_leaf_forgets_its_log": {
+          "function": "rtdb_format::trie::insert_step::leaf_holds",
+          "file": "rust/crates/format/src/trie/insert_step.rs",
+          "find": "== times(node.shape()->Leaf_data + node.shape()->Leaf_log, row),",
+          "replace": "== times(node.shape()->Leaf_data, row),",
+          "defect": "Leaves the log out of the rows of a leaf."
+        },
+        "insert_step_joined_rows_drop_the_right": {
+          "function": "rtdb_format::trie::insert_step::times_add",
+          "file": "rust/crates/format/src/trie/insert_step.rs",
+          "find": "== times(left, row) + times(right, row),",
+          "replace": "== times(left, row),",
+          "defect": "Leaves the right side out of the count of joined rows."
+        },
+        "insert_step_reordered_rows_leave_the_path": {
+          "function": "rtdb_format::trie::insert_step::reordered_in_path",
+          "file": "rust/crates/format/src/trie/insert_step.rs",
+          "find": "ensures all_in_path(rows, path, iid_at),",
+          "replace": "ensures !all_in_path(rows, path, iid_at),",
+          "defect": "Says that reordered rows leave their path."
+        },
+        "reach_step_shown_version_is_skipped": {
+          "function": "rtdb_format::trie::reach_step::a_shown_version_is_read",
+          "file": "rust/crates/format/src/trie/reach_step.rs",
+          "find": "ensures meets(valid_from, valid_to, system_from, until, lo, hi, since, till),",
+          "replace": "ensures !meets(valid_from, valid_to, system_from, until, lo, hi, since, till),",
+          "defect": "Says that a page with a shown version is not read."
+        },
+        "select_step_item_held_before_its_push": {
+          "function": "rtdb_format::trie::select_step::pushed",
+          "file": "rust/crates/format/src/trie/select_step.rs",
+          "find": "ensures\n        s.push(x).contains(x),",
+          "replace": "ensures\n        s.contains(x),",
+          "defect": "Says that a sequence held the item before it was pushed."
+        },
+        "walk_step_grown_tree_drops_the_new_rows": {
+          "function": "rtdb_format::trie::walk_step::a_grown_tree_holds_both",
+          "file": "rust/crates/format/src/trie/walk_step.rs",
+          "find": "ensures forall |row: u32| #[trigger] holds(out, row) == times(held + rows, row),",
+          "replace": "ensures forall |row: u32| #[trigger] holds(out, row) == times(held, row),",
+          "defect": "Leaves the inserted rows out of a grown tree."
         }
       },
       "features": [
@@ -84451,6 +84591,55 @@
           "find": "ensures 0 <= found(trial, few) <= found(trial, many) <= trial.len(),",
           "replace": "ensures 0 <= found(trial, few) < found(trial, many) <= trial.len(),",
           "defect": "Finds more neighbours in the same number of cells."
+        },
+        "key_order_equal_sections_differ": {
+          "function": "rtdb_index::section::key_order::two_sections",
+          "file": "rust/crates/index/src/section/key_order.rs",
+          "find": "== (a.names() == b.names()),",
+          "replace": "== (a.names() != b.names()),",
+          "defect": "Says that sections of equal order have different names."
+        },
+        "page_rows_unfinished_page_is_full": {
+          "function": "rtdb_index::section::page_rows::PageRows::is_short",
+          "file": "rust/crates/index/src/section/page_rows.rs",
+          "find": "ensures rows(kept) < self.asks(),",
+          "replace": "ensures rows(kept) >= self.asks(),",
+          "defect": "Says that a page with rows left to ask for is full."
+        },
+        "run_read_rest_is_no_end": {
+          "function": "rtdb_index::section::run_read::a_part_leaves_an_end",
+          "file": "rust/crates/index/src/section/run_read.rs",
+          "find": "ensures is_end(whole, after),",
+          "replace": "ensures !is_end(whole, after),",
+          "defect": "Says that what follows a part is no end of the run."
+        },
+        "run_read_drops_a_chosen_key": {
+          "function": "rtdb_index::section::run_read::one_more_chosen",
+          "file": "rust/crates/index/src/section/run_read.rs",
+          "find": "{ chosen(read, lo, hi).push(one.key) }",
+          "replace": "{ chosen(read, lo, hi) }",
+          "defect": "Leaves out a key that lies within the range."
+        },
+        "selection_small_sum_has_no_room": {
+          "function": "rtdb_index::section::selection::a_sum_has_room",
+          "file": "rust/crates/index/src/section/selection.rs",
+          "find": "ensures has_room(net),",
+          "replace": "ensures !has_room(net),",
+          "defect": "Says that a bounded sum has no room left."
+        },
+        "leaf_range_needs_every_range": {
+          "function": "rtdb_index::spatial::leaf_range::taken",
+          "file": "rust/crates/index/src/spatial/leaf_range.rs",
+          "find": "== (within(ranges.take(n), leaf) || holds(ranges[n], leaf)),",
+          "replace": "== (within(ranges.take(n), leaf) && holds(ranges[n], leaf)),",
+          "defect": "Requires a leaf to lie in the earlier ranges and in the next one."
+        },
+        "leaf_range_holds_the_gap": {
+          "function": "rtdb_index::spatial::leaf_range::between",
+          "file": "rust/crates/index/src/spatial/leaf_range.rs",
+          "find": "ensures !within(ranges, leaf),",
+          "replace": "ensures within(ranges, leaf),",
+          "defect": "Says that a leaf between two ranges lies in one."
         }
       }
     },
@@ -122387,6 +122576,83 @@
           "find": "ensures bytes(value(data)) == data.take(8),",
           "replace": "ensures bytes(value(data)) != data.take(8),",
           "defect": "Writes other bytes than the ones the number was read from."
+        },
+        "byte_order_two_strings_both_less": {
+          "function": "rtdb_scalar::byte_order_keys::two_byte_strings",
+          "file": "rust/crates/scalar/src/byte_order_keys.rs",
+          "find": "<==> byte_order(b, a) == Ordering::Greater,",
+          "replace": "<==> byte_order(b, a) == Ordering::Less,",
+          "defect": "Says that each of two strings is less than the other."
+        },
+        "byte_order_chain_turns_back": {
+          "function": "rtdb_scalar::byte_order_keys::three_byte_strings",
+          "file": "rust/crates/scalar/src/byte_order_keys.rs",
+          "find": "ensures byte_order(a, c) == Ordering::Less,",
+          "replace": "ensures byte_order(a, c) == Ordering::Greater,",
+          "defect": "Says that the first of three rising strings is the greatest."
+        },
+        "decimal20_text_is_a_digit_short": {
+          "function": "rtdb_scalar::decimal20::text_of_a_number",
+          "file": "rust/crates/scalar/src/decimal20.rs",
+          "find": "digits(value as int, 20).len() == 20,",
+          "replace": "digits(value as int, 20).len() == 19,",
+          "defect": "Counts nineteen digits in a text of twenty."
+        },
+        "decimal20_number_has_another_text": {
+          "function": "rtdb_scalar::decimal20::one_text",
+          "file": "rust/crates/scalar/src/decimal20.rs",
+          "find": "ensures text == digits(value as int, 20),",
+          "replace": "ensures text != digits(value as int, 20),",
+          "defect": "Says that a number has a second text of twenty digits."
+        },
+        "key_bounds_later_start_admits_either": {
+          "function": "rtdb_scalar::key_bounds::from_the_later",
+          "file": "rust/crates/scalar/src/key_bounds.rs",
+          "find": "== (!lex::before(key, one) && !lex::before(key, other)),",
+          "replace": "== (!lex::before(key, one) || !lex::before(key, other)),",
+          "defect": "Lets a key pass the later start when it passes only one of the two."
+        },
+        "key_bounds_earlier_end_admits_either": {
+          "function": "rtdb_scalar::key_bounds::to_the_earlier",
+          "file": "rust/crates/scalar/src/key_bounds.rs",
+          "find": "== (lex::before(key, one) && lex::before(key, other)),",
+          "replace": "== (lex::before(key, one) || lex::before(key, other)),",
+          "defect": "Lets a key stay before the earlier end when it is before only one of the two."
+        },
+        "key_bounds_held_key_makes_a_range_improper": {
+          "function": "rtdb_scalar::key_bounds::a_range_with_a_key_is_proper",
+          "file": "rust/crates/scalar/src/key_bounds.rs",
+          "find": "ensures bounds.proper(),",
+          "replace": "ensures !bounds.proper(),",
+          "defect": "Says that a range that holds a key is improper."
+        },
+        "lex_equal_strings_are_ordered": {
+          "function": "rtdb_scalar::lex::order",
+          "file": "rust/crates/scalar/src/lex.rs",
+          "find": "pub proof fn order(a: Seq<u8>, b: Seq<u8>)\n    ensures\n        before(a, b) == (a != b && !before(b, a)),",
+          "replace": "pub proof fn order(a: Seq<u8>, b: Seq<u8>)\n    ensures\n        before(a, b) == !before(b, a),",
+          "defect": "Says that one of two equal strings comes before the other."
+        },
+        "signed_bytes_one_byte_short": {
+          "function": "rtdb_scalar::signed_bytes::sixteen_bytes",
+          "file": "rust/crates/scalar/src/signed_bytes.rs",
+          "find": "ensures bytes(number).len() == 16,",
+          "replace": "ensures bytes(number).len() == 15,",
+          "defect": "Counts fifteen bytes in a number of 128 bits."
+        },
+        "varint_width_excludes_ten_bytes": {
+          "function": "rtdb_scalar::varint::width",
+          "file": "rust/crates/scalar/src/varint.rs",
+          "find": "ensures 1 <= bytes(n).len() <= 10,",
+          "replace": "ensures 1 <= bytes(n).len() <= 9,",
+          "defect": "Excludes the ten bytes that the greatest numbers take."
+        },
+        "varint_signed_code_changes": {
+          "function": "rtdb_scalar::varint::signed_reencode",
+          "file": "rust/crates/scalar/src/varint.rs",
+          "find": "ensures encoded_signed(decoded_signed(code)) == code,",
+          "replace": "ensures encoded_signed(decoded_signed(code)) != code,",
+          "defect": "Says that a signed code changes when it is read and written again."
         }
       }
     },
@@ -137293,6 +137559,69 @@
           "file": "rust/crates/storage-encoding/src/index_key/prefix.rs",
           "find": "    Some(prefix)\n}",
           "replace": "    Some(key)\n}"
+        },
+        "cut_equal_cuts_are_refused": {
+          "function": "rtdb_storage_encoding::algebra::cut::cuts_rise",
+          "file": "rust/crates/storage-encoding/src/algebra/cut.rs",
+          "find": "ensures a <= b,",
+          "replace": "ensures a < b,",
+          "defect": "Says that a wider test always cuts later."
+        },
+        "cut_sees_one_item_too_many": {
+          "function": "rtdb_storage_encoding::algebra::cut::the_last_is_seen",
+          "file": "rust/crates/storage-encoding/src/algebra/cut.rs",
+          "find": "ensures 0 < a ==> a - 1 < b,",
+          "replace": "ensures 0 < a ==> a < b,",
+          "defect": "Says that the wider cut also covers the item behind the narrow one."
+        },
+        "join_mark_does_not_cover_itself": {
+          "function": "rtdb_storage_encoding::algebra::join::covers_itself",
+          "file": "rust/crates/storage-encoding/src/algebra/join.rs",
+          "find": "ensures covers(on, a, a),",
+          "replace": "ensures !covers(on, a, a),",
+          "defect": "Says that a mark does not cover itself."
+        },
+        "byte_reader_sixteen_bits_take_three_bytes": {
+          "function": "rtdb_storage_encoding::byte_reader::begins16",
+          "file": "rust/crates/storage-encoding/src/byte_reader.rs",
+          "find": "bytes16(n).len() == 2,",
+          "replace": "bytes16(n).len() == 3,",
+          "defect": "Counts three bytes in a number of sixteen bits."
+        },
+        "byte_reader_sixty_four_bits_take_seven_bytes": {
+          "function": "rtdb_storage_encoding::byte_reader::begins64_be",
+          "file": "rust/crates/storage-encoding/src/byte_reader.rs",
+          "find": "big_endian::bytes(n).len() == 8,",
+          "replace": "big_endian::bytes(n).len() == 7,",
+          "defect": "Counts seven bytes in a number of 64 bits."
+        },
+        "field_part_swaps_the_rest": {
+          "function": "rtdb_storage_encoding::field::a_part_is_taken",
+          "file": "rust/crates/storage-encoding/src/field.rs",
+          "find": "== Some((part, rest)),\n{",
+          "replace": "== Some((rest, part)),\n{",
+          "defect": "Swaps a part and the bytes behind it."
+        },
+        "field_split_joins_in_reverse": {
+          "function": "rtdb_storage_encoding::field::a_take_splits",
+          "file": "rust/crates/storage-encoding/src/field.rs",
+          "find": "==> part + rest == input",
+          "replace": "==> rest + part == input",
+          "defect": "Joins the parts of a split in reverse order."
+        },
+        "field_new_entry_goes_first": {
+          "function": "rtdb_storage_encoding::field::one_more_entry",
+          "file": "rust/crates/storage-encoding/src/field.rs",
+          "find": "ensures joined(entries.push(next)) == joined(entries) + next,",
+          "replace": "ensures joined(entries.push(next)) == next + joined(entries),",
+          "defect": "Places a pushed entry before the others."
+        },
+        "index_key_same_head_reverses_order": {
+          "function": "rtdb_storage_encoding::index_key::field::same_head_keeps_order",
+          "file": "rust/crates/storage-encoding/src/index_key/field.rs",
+          "find": "== lex::before(a.drop_first(), b.drop_first()),",
+          "replace": "== lex::before(b.drop_first(), a.drop_first()),",
+          "defect": "Reverses the order of two keys with the same first byte."
         }
       }
     },
