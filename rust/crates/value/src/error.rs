@@ -6,6 +6,8 @@ use std::{collections::BTreeMap, fmt};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod code;
 pub use code::Code;
+#[cfg(verus_keep_ghost)]
+pub use code::one_code;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod diagnostics;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -36,7 +38,7 @@ mod facts;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reading;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod same_kind;
+pub mod same_kind;
 use same_kind::same_kind;
 use facts::ROOT_VERSION;
 pub use facts::{HeldScope, HeldSuspension, MovedHead, UndoneBy};
