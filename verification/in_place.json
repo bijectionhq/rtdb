@@ -195660,6 +195660,7 @@
     },
     "rust/crates/writer": {
       "in_part": [
+        "rust/crates/writer/src/pipeline/writer/stages.rs",
         "rust/crates/writer/src/pipeline/writer/stages/answer.rs"
       ],
       "required": {
@@ -196659,6 +196660,7 @@
         "rtdb_writer::pipeline::flush::flush_step::publication_epoch": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
         "rtdb_writer::pipeline::fork::fork_step::published_here": "rust/crates/writer/src/pipeline/fork/fork_step.rs",
         "rtdb_writer::pipeline::flush::flush_step::needs_commit_margin": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
+        "rtdb_writer::pipeline::writer::stages::publish_order::HeldNow::of": "rust/crates/writer/src/pipeline/writer/stages.rs",
         "rtdb_writer::pipeline::writer::stages::publish_order::HeldNow::from_position": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs"
       },
       "controls": {
@@ -203456,6 +203458,13 @@
           "find": "    expires != 0\n",
           "replace": "    expires > 1\n",
           "defect": "Skips the fresh keeper check for the first positive deadline."
+        },
+        "held_now_cursor": {
+          "function": "rtdb_writer::pipeline::writer::stages::publish_order::HeldNow::of",
+          "file": "rust/crates/writer/src/pipeline/writer/stages.rs",
+          "find": "Self::from_position(end.database(), epoch, end.through())",
+          "replace": "Self::from_position(end.database(), epoch, rtdb_storage_encoding::coord::Lsn(epoch.0))",
+          "defect": "Use the sending epoch as the acknowledged log position."
         },
         "held_now_position": {
           "function": "rtdb_writer::pipeline::writer::stages::publish_order::HeldNow::from_position",

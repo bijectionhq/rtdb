@@ -34,8 +34,14 @@ pub(in crate::pipeline) struct Accepted {
     pub(super) packet: rtdb_log::CommittedPacket,
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 impl publish_order::HeldNow {
     /// The caller asked the seat whether it still owns the append acknowledged by this cursor.
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_spec(out => ensures
+        out.owner() == end.spec_database(),
+        out.tenure() == epoch,
+        out.at() == end.spec_through(),
+    ))]
     pub(super) fn of(end: &rtdb_log::LogCursor, epoch: rtdb_storage_encoding::coord::WriterEpoch) -> Self {
         Self::from_position(end.database(), epoch, end.through())
     }
