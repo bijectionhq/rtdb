@@ -1,12 +1,19 @@
 {
   "summary": "What a key of the total order shows without being compared: whether it is absent, the family that ranks it, the bytes that SQL compares and its place in time. Two keys have one rank exactly when the order compares them within a family. Which of two keys comes first is not part of this area.",
   "caller_sources": [
-    "rust/crates/storage-encoding/src/order.rs"
+    "rust/crates/storage-encoding/src/order.rs",
+    "rust/crates/storage-encoding/src/order/key_word.rs",
+    "rust/crates/storage-encoding/src/order/settled.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::instant::Instant::seconds": "rust/crates/storage-encoding/src/instant_text/instant.rs",
+    "proof::instant::Instant::nanos": "rust/crates/storage-encoding/src/instant_text/instant.rs",
+    "proof::local_time::TimePlace::at": "rust/crates/storage-encoding/src/order/local_time.rs",
+    "proof::local_time::TimePlace::of_day": "rust/crates/storage-encoding/src/order/local_time.rs",
+    "proof::local_time::LocalTime::place": "rust/crates/storage-encoding/src/order/local_time.rs",
     "proof::key::text_of": "rust/crates/storage-encoding/src/order/key.rs",
     "proof::key::bytes_of": "rust/crates/storage-encoding/src/order/key.rs",
     "proof::key::DecimalCoeff::as_borrowed": "rust/crates/storage-encoding/src/order/key.rs",
@@ -18,6 +25,31 @@
     "proof::laws::only_dates_have_a_place": "verification/verus/order_key/laws.rs"
   },
   "controls": {
+    "local_key_has_no_place": {
+      "defect": "A local timestamp falls through to the non-date hash path.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/key.rs", "find": "Self::Local(local) => Some(local.place()),", "replace": "Self::Local(_) => None,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/key.rs", "function": "time_place", "category": "postcondition not satisfied"}]
+    },
+    "ordinary_reading_ignores_zone": {
+      "defect": "A reading outside a gap hashes by its wall clock even when the zone resolves it to another instant.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/local_time.rs", "find": "None => TimePlace::at(self.instant),", "replace": "None => TimePlace::at(self.reading),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/local_time.rs", "function": "place", "category": "postcondition not satisfied"}]
+    },
+    "skipped_reading_loses_fraction": {
+      "defect": "Skipped readings in the same second lose their nanosecond distinction.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/local_time.rs", "find": "nanos: self.reading.nanos()", "replace": "nanos: 0"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/local_time.rs", "function": "place", "category": "postcondition not satisfied"}]
+    },
+    "midnight_is_late": {
+      "defect": "A day hashes one nanosecond after its UTC midnight.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/local_time.rs", "find": "Self::At { seconds: (day as i128) * 86_400, nanos: 0 }", "replace": "Self::At { seconds: (day as i128) * 86_400, nanos: 1 }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/local_time.rs", "function": "of_day", "category": "postcondition not satisfied"}]
+    },
+    "instant_marked_skipped": {
+      "defect": "An instant gets the tag reserved for a skipped reading.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/local_time.rs", "find": "Self::At { seconds: instant.seconds() as i128, nanos: instant.nanos() }", "replace": "Self::Skipped { seconds: instant.seconds() as i128, nanos: instant.nanos() }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/local_time.rs", "function": "at", "category": "postcondition not satisfied"}]
+    },
     "a_text_that_is_owned_is_empty": {
       "defect": "A text that the key owns is read as empty.",
       "mutate": [

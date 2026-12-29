@@ -1,5 +1,5 @@
 {
-  "summary": "Two keys of one kind that a short comparison settles: integers, booleans, texts and binary values. It gives the answer of the order over all values, whose equality of two heads this area mounts.",
+  "summary": "The short comparison of integers, booleans, texts and binary values agrees with the order over all values. Dates and times placed by one steady zone compare in a total order, and tied dates supply the same place to the hash.",
   "caller_sources": [
     "rust/crates/query-operators/src/scalar_key.rs",
     "rust/crates/query-operators/src/keys/batch.rs",
@@ -16,6 +16,8 @@
     "--verify-module",
     "node",
     "--verify-module",
+    "date_order",
+    "--verify-module",
     "key_word",
     "--verify-module",
     "gather",
@@ -25,7 +27,14 @@
     "word_step"
   ],
   "required_functions": {
+    "proof::date_order::utc_shows_each_reading": "rust/crates/storage-encoding/src/order/date_order.rs",
+    "proof::date_order::local_times_follow_their_rungs": "rust/crates/storage-encoding/src/order/date_order.rs",
+    "proof::date_order::dates_follow_their_rungs": "rust/crates/storage-encoding/src/order/date_order.rs",
+    "proof::date_order::dates_that_tie_have_one_place": "rust/crates/storage-encoding/src/order/date_order.rs",
+    "proof::date_order::dates_of_one_zone_stand": "rust/crates/storage-encoding/src/order/date_order.rs",
     "proof::word_step::hash_input_step": "rust/crates/query-operators/src/keys/equality/word_step.rs",
+    "proof::equality_step::signed_count": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+    "proof::equality_step::skipped_hash": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
     "proof::equality_step::truth_hash": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
     "proof::list_node::list": "rust/crates/query-operators/src/keys/batch/list_node.rs",
     "proof::list_node::ListNode::span_len": "rust/crates/query-operators/src/keys/batch/list_node.rs",
@@ -50,6 +59,36 @@
     "proof::gather::a_sum_forgets_the_order": "rust/crates/storage-encoding/src/gather.rs"
   },
   "controls": {
+    "skipped_hash_loses_tag": {
+      "defect": "The skipped reading uses the same hash as an ordinary reading with the same seconds and nanoseconds.",
+      "mutate": [{"file": "rust/crates/query-operators/src/keys/equality/equality_step.rs", "find": "    placed ^ 0x5a1f_93d7u32\n}", "replace": "    placed\n}"}],
+      "expect": [{"file": "rust/crates/query-operators/src/keys/equality/equality_step.rs", "function": "skipped_hash", "category": "postcondition not satisfied"}]
+    },
+    "seconds_narrowed_to_32_bits": {
+      "defect": "The hash reads seconds through a signed 32-bit count.",
+      "mutate": [{"file": "rust/crates/query-operators/src/keys/equality/equality_step.rs", "find": "    count as i64\n}", "replace": "    count as i32 as i64\n}"}],
+      "expect": [{"file": "rust/crates/query-operators/src/keys/equality/equality_step.rs", "function": "signed_count", "category": "postcondition not satisfied"}]
+    },
+    "dates_from_unrelated_zones": {
+      "defect": "The third key can come from another zone when chaining comparisons.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/date_order.rs", "find": "placed_by(zone, a), placed_by(zone, b), placed_by(zone, c),", "replace": "placed_by(zone, a), placed_by(zone, b),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/date_order.rs", "function": "dates_of_one_zone_stand", "category": "precondition not satisfied"}]
+    },
+    "instant_rung_loses_fraction": {
+      "defect": "Instants in the same second occupy the same position regardless of nanoseconds.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/date_order.rs", "find": "OrderKey::Instant(instant) => (instant.second() as int, 1, instant.nano() as int, 0),", "replace": "OrderKey::Instant(instant) => (instant.second() as int, 1, 0, 0),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/date_order.rs", "function": "dates_follow_their_rungs", "category": "postcondition not satisfied"}]
+    },
+    "time_word_discarded": {
+      "defect": "A date key supplies an absent word even when it has a time place.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/key_word.rs", "find": "if let Some(place) = self.time_place() { return Word::Time(place); }", "replace": "if self.time_place().is_some() { return Word::Absent; }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/key_word.rs", "function": "word", "category": "postcondition not satisfied"}]
+    },
+    "time_hash_discards_place": {
+      "defect": "The hash input replaces each time place with the code for an absent key.",
+      "mutate": [{"file": "rust/crates/query-operators/src/keys/equality/word_step.rs", "find": "Word::Time(place) => HashInput::Time(place),\n        Word::One(count) => HashInput::One(count),\n        Word::Two(first, second)", "replace": "Word::Time(_) => HashInput::Fixed(0),\n        Word::One(count) => HashInput::One(count),\n        Word::Two(first, second)"}],
+      "expect": [{"file": "rust/crates/query-operators/src/keys/equality/word_step.rs", "function": "hash_input_step", "category": "postcondition not satisfied"}]
+    },
     "interval_hash_swaps_months_and_days": {
       "defect": "The hash reads the signed day count before the month count.",
       "mutate": [{

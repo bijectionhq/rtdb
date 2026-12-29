@@ -1,12 +1,24 @@
 {
   "summary": "The order of two keys by their families and then within a family, wherever no decimal, float, URI or collection decides. Exchanging the keys reverses the answer, two byte buffers of one family tie exactly when their bytes are the same, and it is stated which pairs are left to OrderKey::cmp. The order of those pairs is not proved here.",
   "caller_sources": [
-    "rust/crates/storage-encoding/src/order.rs"
+    "rust/crates/storage-encoding/src/order.rs",
+    "rust/crates/storage-encoding/src/order/node.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::instant::Instant::seconds": "rust/crates/storage-encoding/src/instant_text/instant.rs",
+    "proof::instant::Instant::nanos": "rust/crates/storage-encoding/src/instant_text/instant.rs",
+    "proof::key::OrderKey::family_rank": "rust/crates/storage-encoding/src/order/key.rs",
+    "proof::key_order::by_rank": "rust/crates/scalar/src/key_order.rs",
+    "proof::scalar_order::integers": "rust/crates/scalar/src/scalar_order.rs",
+    "proof::scalar_order::then": "rust/crates/scalar/src/scalar_order.rs",
+    "proof::scalar_order::reversed": "rust/crates/scalar/src/scalar_order.rs",
+    "proof::local_time::instants": "rust/crates/storage-encoding/src/order/local_time.rs",
+    "proof::local_time::day_instant": "rust/crates/storage-encoding/src/order/local_time.rs",
+    "proof::local_time::LocalTime::reading": "rust/crates/storage-encoding/src/order/local_time.rs",
+    "proof::local_time::LocalTime::cmp_instant": "rust/crates/storage-encoding/src/order/local_time.rs",
     "proof::settled::bytes": "rust/crates/storage-encoding/src/order/settled.rs",
     "proof::settled::settled": "rust/crates/storage-encoding/src/order/settled.rs",
     "proof::laws::what_is_left": "verification/verus/settled_keys/laws.rs",
@@ -14,6 +26,31 @@
     "proof::laws::a_tie_has_the_same_bytes": "verification/verus/settled_keys/laws.rs"
   },
   "controls": {
+    "rank_tie_ends_comparison": {
+      "defect": "Matching family ranks settle the comparison before the values are read.",
+      "mutate": [{"file": "rust/crates/scalar/src/key_order.rs", "find": "else if left > right {\n        Some(Order::Greater)\n    } else {\n        None", "replace": "else if left > right {\n        Some(Order::Greater)\n    } else {\n        Some(Order::Equal)"}],
+      "expect": [{"file": "rust/crates/scalar/src/key_order.rs", "function": "by_rank", "category": "postcondition not satisfied"}]
+    },
+    "second_component_ignored": {
+      "defect": "Tied seconds settle the comparison without consulting nanoseconds.",
+      "mutate": [{"file": "rust/crates/scalar/src/scalar_order.rs", "find": "pub fn then(first: Order, second: Order) -> Order {\n    match first {\n        Order::Equal => second,", "replace": "pub fn then(first: Order, second: Order) -> Order {\n    match first {\n        Order::Equal => Order::Equal,"}],
+      "expect": [{"file": "rust/crates/scalar/src/scalar_order.rs", "function": "then", "category": "postcondition not satisfied"}]
+    },
+    "local_pair_uses_resolved_instants": {
+      "defect": "Two local readings compare by the instants they resolve to, collapsing distinct readings in a gap.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/settled.rs", "find": "instants(a.reading(), b.reading())", "replace": "instants(a.instant(), b.instant())"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/settled.rs", "function": "settled", "category": "postcondition not satisfied"}]
+    },
+    "local_instant_ignores_gap": {
+      "defect": "A skipped reading can tie with the instant it resolves to.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/settled.rs", "find": "=> local.cmp_instant(*instant),", "replace": "=> instants(local.instant(), *instant),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/settled.rs", "function": "settled", "category": "postcondition not satisfied"}]
+    },
+    "instant_local_keeps_forward_order": {
+      "defect": "Putting the instant first leaves the local comparison in the original direction.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/settled.rs", "find": "scalar_order::reversed(local.cmp_instant(*instant))", "replace": "local.cmp_instant(*instant)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/settled.rs", "function": "settled", "category": "postcondition not satisfied"}]
+    },
     "byte_strings_always_tie": {
       "defect": "Two byte strings always tie.",
       "mutate": [
