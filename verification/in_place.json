@@ -184111,6 +184111,11 @@
         "rtdb_tx_derive::publication::address::directory_end": "rust/crates/tx-derive/src/publication/address.rs",
         "rtdb_tx_derive::publication::address::parse_entry": "rust/crates/tx-derive/src/publication/address.rs",
         "rtdb_tx_derive::publication::address::parse_part": "rust/crates/tx-derive/src/publication/address.rs",
+        "rtdb_tx_derive::publication::admission::admission_step::absent_key": "rust/crates/tx-derive/src/publication/admission/admission_step.rs",
+        "rtdb_tx_derive::publication::admission::admission_step::agree_incarnation": "rust/crates/tx-derive/src/publication/admission/admission_step.rs",
+        "rtdb_tx_derive::publication::admission::admission_step::publishes": "rust/crates/tx-derive/src/publication/admission/admission_step.rs",
+        "rtdb_tx_derive::publication::admission::admission_step::strongest": "rust/crates/tx-derive/src/publication/admission/admission_step.rs",
+        "rtdb_tx_derive::publication::admission::admission_step::unchanged_key": "rust/crates/tx-derive/src/publication/admission/admission_step.rs",
         "rtdb_tx_derive::publication::gathered::gathered": "rust/crates/tx-derive/src/publication/gathered.rs",
         "rtdb_tx_derive::publication::publication_step::placement": "rust/crates/tx-derive/src/publication/publication_step.rs",
         "rtdb_tx_derive::publication::publication_step::single_cell": "rust/crates/tx-derive/src/publication/publication_step.rs",
@@ -184134,6 +184139,41 @@
         "rtdb_tx_derive::transact_step::version_subjects": "rust/crates/tx-derive/src/transact_step.rs"
       },
       "controls": {
+        "publication_admission_absent_key": {
+          "function": "rtdb_tx_derive::publication::admission::admission_step::absent_key",
+          "file": "rust/crates/tx-derive/src/publication/admission/admission_step.rs",
+          "find": "if pinned { None } else { Some(predicate) }",
+          "replace": "if pinned { Some(predicate) } else { None }",
+          "defect": "Accept only pinned absence predicates."
+        },
+        "publication_admission_agree_incarnation": {
+          "function": "rtdb_tx_derive::publication::admission::admission_step::agree_incarnation",
+          "file": "rust/crates/tx-derive/src/publication/admission/admission_step.rs",
+          "find": "!existing.database.same(expected.database) || existing.marker.0 != expected.marker.0",
+          "replace": "existing.marker.0 != expected.marker.0",
+          "defect": "Accept a different database with the same incarnation marker."
+        },
+        "publication_admission_publishes": {
+          "function": "rtdb_tx_derive::publication::admission::admission_step::publishes",
+          "file": "rust/crates/tx-derive/src/publication/admission/admission_step.rs",
+          "find": "submission.publication_manifest.is_some()",
+          "replace": "submission.publication_intent.is_some()",
+          "defect": "Accept a submission on its intent alone without requiring a manifest."
+        },
+        "publication_admission_strongest": {
+          "function": "rtdb_tx_derive::publication::admission::admission_step::strongest",
+          "file": "rust/crates/tx-derive/src/publication/admission/admission_step.rs",
+          "find": "if transact_step::proves_more(offered.0, held.0)",
+          "replace": "if offered.0 >= held.0",
+          "defect": "Replace the held mask when the offered prefix ends at the same position."
+        },
+        "publication_admission_unchanged_key": {
+          "function": "rtdb_tx_derive::publication::admission::admission_step::unchanged_key",
+          "file": "rust/crates/tx-derive/src/publication/admission/admission_step.rs",
+          "find": "Some((predicate, since)) } else { None }",
+          "replace": "Some((predicate, through)) } else { None }",
+          "defect": "Cache the guard under the prefix end instead of its original lower bound."
+        },
         "publication_repeats_first_row": {
           "function": "rtdb_tx_derive::publication::gathered::gathered",
           "file": "rust/crates/tx-derive/src/publication/gathered.rs",

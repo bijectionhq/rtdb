@@ -39025,6 +39025,11 @@ rust/crates/tx-derive/src/publication.rs	validate_cell	shell	passes scope and br
 rust/crates/tx-derive/src/publication.rs	validate_publish_cell	shell	passes scope and branch placement to the row address checks
 rust/crates/tx-derive/src/publication.rs	validate_stage	shell	Collects carried row units and binding locations after incarnation, erasure and cell admission, validating every resulting anchor.
 rust/crates/tx-derive/src/publication.rs	with_expected_incarnation	shell	projects part fields or attaches a supplied lease, claim or lookup
+rust/crates/tx-derive/src/publication/admission.rs	publication_admitted	shell	Computes the publish intent from the manifest, tail and history window and forwards the pair to typed_request.
+rust/crates/tx-derive/src/publication/admission.rs	reuse_absent	shell	Projects indexed absence guards and pinned key availability into absent_key and stores the prefix selected by strongest.
+rust/crates/tx-derive/src/publication/admission.rs	reuse_staged_guards	shell	Checks publishes and passes each part’s guards and staged prefix to reuse_unchanged and reuse_absent.
+rust/crates/tx-derive/src/publication/admission.rs	reuse_unchanged	shell	Projects indexed unchanged guards into unchanged_key and stores the prefix selected by strongest under the returned key.
+rust/crates/tx-derive/src/publication/admission.rs	with_publication_premises	shell	Checks publishes and folds declared part incarnations through agree_incarnation, mapping disagreement to INCARNATION_CHANGED.
 rust/crates/tx-derive/src/publication/stored_body.rs	seal	shell	read_back decides; encodes the part, decodes its bytes and compares the two
 rust/crates/tx-derive/src/publication/stored_body.rs	units	shell	asks the part for its units
 rust/crates/tx-derive/src/model.rs	adapter	shell	one call of adapter_admitted without a restriction

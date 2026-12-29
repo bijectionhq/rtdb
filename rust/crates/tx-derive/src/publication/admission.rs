@@ -3,20 +3,23 @@
 use rtdb_domain::scope::DecisionScope;
 use rtdb_value::error::Result;
 
-use crate::{errors::invalid_record, model::{AdapterSubmission, GuardedWrite}, transact_step as step};
+use crate::{errors::invalid_record, model::{AdapterSubmission, GuardedWrite}};
 use super::{Part, publish_intent};
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod admission_step;
 
 impl<Work, Replay> GuardedWrite<Work, Replay> {
     pub fn with_publication_premises<'a>(mut self, parts: impl IntoIterator<Item = &'a Part>) -> Result<Self> {
-        let adapter = self.adapter.as_mut().filter(|adapter| adapter.publication_manifest.is_some()).ok_or_else(invalid_record)?;
+        let adapter = self.adapter.as_mut().filter(|submission| admission_step::publishes(submission))
+            .ok_or_else(invalid_record)?;
         for part in parts {
             if let Some(expected) = part.expected_incarnation() {
-                if adapter.expected_incarnation.is_some_and(|existing| existing != expected) {
-                    return Err(rtdb_value::error::Anomaly::from_code(
+                let agreed = admission_step::agree_incarnation(adapter.expected_incarnation, expected)
+                    .ok_or_else(|| rtdb_value::error::Anomaly::from_code(
                         rtdb_schema::errors::INCARNATION_CHANGED, "Publication parts name different database incarnations",
-                    ));
-                }
-                adapter.expected_incarnation = Some(expected);
+                    ))?;
+                adapter.expected_incarnation = Some(agreed);
             }
         }
         Ok(self)
@@ -33,7 +36,7 @@ impl<Work, Replay> GuardedWrite<Work, Replay> {
     pub fn reuse_staged_guards<'a>(
         mut self, entries: impl IntoIterator<Item = (&'a Part, &'a rtdb_fold_persisted::history::StagedUnchangedPrefix)>,
     ) -> Result<Self> {
-        let submission = self.adapter.as_mut().filter(|submission| submission.publication_manifest.is_some())
+        let submission = self.adapter.as_mut().filter(|submission| admission_step::publishes(submission))
             .ok_or_else(invalid_record)?;
         for (part, prefix) in entries {
             let guards: Vec<_> = part.guards().collect();
@@ -50,9 +53,11 @@ impl<Work, Replay> GuardedWrite<Work, Replay> {
         for &index in &prefix.guards {
             let Some(rtdb_submit::submit::Guard::Unchanged { predicate, since }) = guards.get(index as usize).copied()
                 else { return Err(invalid_record()); };
-            if !step::proves_since(*since, prefix.through) { return Err(invalid_record()); }
-            let cached = submission.staged_unchanged.entry((predicate.clone(), *since)).or_insert((prefix.through, prefix.mask));
-            if step::proves_more(prefix.through, cached.0) { *cached = (prefix.through, prefix.mask); }
+            let (predicate, since) = admission_step::unchanged_key(predicate, *since, prefix.through)
+                .ok_or_else(invalid_record)?;
+            let offered = (prefix.through, prefix.mask);
+            let cached = submission.staged_unchanged.entry((predicate.clone(), since)).or_insert(offered);
+            *cached = admission_step::strongest(*cached, offered);
         }
         Ok(())
     }
@@ -64,9 +69,11 @@ impl<Work, Replay> GuardedWrite<Work, Replay> {
         for &index in &prefix.absent_guards {
             let Some(rtdb_submit::submit::Guard::Absent { predicate }) = guards.get(index as usize).copied()
                 else { return Err(invalid_record()); };
-            if predicate.pinned_keys().is_some() { return Err(invalid_record()); }
-            let cached = submission.staged_absent.entry(predicate.clone()).or_insert((prefix.through, prefix.mask));
-            if step::proves_more(prefix.through, cached.0) { *cached = (prefix.through, prefix.mask); }
+            let predicate = admission_step::absent_key(predicate, predicate.pinned_keys().is_some())
+                .ok_or_else(invalid_record)?;
+            let offered = (prefix.through, prefix.mask);
+            let cached = submission.staged_absent.entry(predicate.clone()).or_insert(offered);
+            *cached = admission_step::strongest(*cached, offered);
         }
         Ok(())
     }
