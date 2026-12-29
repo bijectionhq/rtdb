@@ -21,6 +21,74 @@
     "proof::laws::a_finding_is_never_a_pass": "verification/verus/audit_verdict/laws.rs"
   },
   "controls": {
+    "findings_are_read_as_a_pass": {
+      "defect": "The reading before the conclusion takes findings for a pass.",
+      "mutate": [
+        {
+          "file": "verification/verus/audit_verdict/laws.rs",
+          "find": "let clear = audit.passed();",
+          "replace": "let clear = audit.failed();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/audit_verdict/laws.rs",
+          "function": "finishing_preserves_findings_and_requires_complete_readings",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "unread_pages_are_only_paid_for": {
+      "defect": "Unread pages are paid for and never recorded as unread.",
+      "mutate": [
+        {
+          "file": "verification/verus/audit_verdict/laws.rs",
+          "find": "budget.leave_unread(pages);",
+          "replace": "budget.spend(pages);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/audit_verdict/laws.rs",
+          "function": "unreadable_units_block_a_pass",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_spent_budget_is_read_as_room": {
+      "defect": "The pass reads a refused object as an admitted one.",
+      "mutate": [
+        {
+          "file": "verification/verus/audit_verdict/laws.rs",
+          "find": "let admitted = budget.admit();",
+          "replace": "let admitted = !budget.admit();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/audit_verdict/laws.rs",
+          "function": "an_unread_object_fails_the_pass",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_finding_is_read_backwards": {
+      "defect": "A pass is also reported as a failure.",
+      "mutate": [
+        {
+          "file": "verification/verus/audit_verdict/laws.rs",
+          "find": "(audit.passed(), audit.failed())",
+          "replace": "(audit.passed(), !audit.failed())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/audit_verdict/laws.rs",
+          "function": "a_finding_is_never_a_pass",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "default_verdict_invents_a_finding": {
       "defect": "A fresh audit reports an unnamed file before reading any object.",
       "mutate": [

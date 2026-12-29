@@ -23,6 +23,125 @@
     "proof::a_kept_root_covers_what_goes": "verification/verus/point_withdrawal/proof.rs"
   },
   "controls": {
+    "a_live_database_answers_as_its_custodian": {
+      "defect": "The pass reads a refused release as a release.",
+      "mutate": [
+        {
+          "file": "verification/verus/point_withdrawal/proof.rs",
+          "find": "let released = production::released_by_custody(db);",
+          "replace": "let released = !production::released_by_custody(db);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/point_withdrawal/proof.rs",
+          "function": "the_live_database_cannot_release_a_recovery_point",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_overlapping_listing_counts_as_disjoint": {
+      "defect": "A listing that overlaps the point is reported as disjoint.",
+      "mutate": [
+        {
+          "file": "verification/verus/point_withdrawal/proof.rs",
+          "find": "production::may_need(whole, overlap)",
+          "replace": "production::may_need(whole, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/point_withdrawal/proof.rs",
+          "function": "collection_requires_a_complete_disjoint_listing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_claimed_object_is_asked_for_as_free": {
+      "defect": "The pass does not say that a point claims the object.",
+      "mutate": [
+        {
+          "file": "verification/verus/point_withdrawal/proof.rs",
+          "find": "let next = production::step(late, waits, released, true);",
+          "replace": "let next = production::step(late, waits, released, false);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/point_withdrawal/proof.rs",
+          "function": "no_object_goes_while_a_point_claims_it",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_custodian_is_taken_for_granted": {
+      "defect": "The pass assumes that the custodian released the object.",
+      "mutate": [
+        {
+          "file": "verification/verus/point_withdrawal/proof.rs",
+          "find": "production::step(late, waits, false, claimed)",
+          "replace": "production::step(late, waits, true, claimed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/point_withdrawal/proof.rs",
+          "function": "nothing_goes_without_the_custodian",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_withdrawn_claim_still_stands": {
+      "defect": "The next pass still counts the claim that was withdrawn.",
+      "mutate": [
+        {
+          "file": "verification/verus/point_withdrawal/proof.rs",
+          "find": "let second = production::step(late, waits, released, false);",
+          "replace": "let second = production::step(late, waits, released, true);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/point_withdrawal/proof.rs",
+          "function": "a_pass_after_a_withdrawal_goes_on",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_margin_is_taken_as_reached": {
+      "defect": "The pass acts as if the margin before the deadline had come.",
+      "mutate": [
+        {
+          "file": "verification/verus/point_withdrawal/proof.rs",
+          "find": "production::step(false, waits, released, claimed)",
+          "replace": "production::step(true, waits, released, claimed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/point_withdrawal/proof.rs",
+          "function": "nothing_goes_before_the_margin",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_oldest_root_is_compared_backwards": {
+      "defect": "An object above the oldest kept root counts as under it.",
+      "mutate": [
+        {
+          "file": "verification/verus/point_withdrawal/proof.rs",
+          "find": "production::falls_under(at, oldest)",
+          "replace": "production::falls_under(oldest, at)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/point_withdrawal/proof.rs",
+          "function": "a_kept_root_covers_what_goes",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_live_database_releases_its_own_point": {
       "defect": "A late erase may delete objects without a recorded hold decision.",
       "mutate": [{"file": "rust/crates/gc/src/withdrawal.rs", "find": "fn released_by_custody(_db: u128) -> bool { false }", "replace": "fn released_by_custody(_db: u128) -> bool { true }"}],

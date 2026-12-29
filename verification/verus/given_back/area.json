@@ -26,6 +26,108 @@
     "proof::laws::a_late_refusal_cannot_retract_an_intervening_write": "verification/verus/given_back/laws.rs"
   },
   "controls": {
+    "a_caller_that_left_is_still_asked": {
+      "defect": "The act goes on as if its caller still asked for it.",
+      "mutate": [
+        {
+          "file": "verification/verus/given_back/laws.rs",
+          "find": "goes_on(begun, false)",
+          "replace": "goes_on(begun, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/given_back/laws.rs",
+          "function": "a_caller_stops_only_what_has_not_begun",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_refusal_is_read_as_an_unknown_reply": {
+      "defect": "A refused write leaves its doubt behind.",
+      "mutate": [
+        {
+          "file": "verification/verus/given_back/laws.rs",
+          "find": "after_reply(sent(standing), true)",
+          "replace": "after_reply(sent(standing), false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/given_back/laws.rs",
+          "function": "a_refused_write_takes_only_its_own_doubt_away",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_open_act_forgets_its_write": {
+      "defect": "The act forgets the write that it just sent.",
+      "mutate": [
+        {
+          "file": "verification/verus/given_back/laws.rs",
+          "find": "left_open(sent(standing))",
+          "replace": "left_open(standing)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/given_back/laws.rs",
+          "function": "a_sent_write_leaves_the_act_open",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "other_users_are_not_counted": {
+      "defect": "Only the judges are counted as users of the writer.",
+      "mutate": [
+        {
+          "file": "verification/verus/given_back/laws.rs",
+          "find": "is_left(true, false, judges + others, judges)",
+          "replace": "is_left(true, false, judges, judges)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/given_back/laws.rs",
+          "function": "a_writer_that_somebody_uses_is_not_left",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_user_leaves_its_slot_twice": {
+      "defect": "One user of a slot is taken off twice.",
+      "mutate": [
+        {
+          "file": "verification/verus/given_back/laws.rs",
+          "find": "let after = left(entered(users));",
+          "replace": "let after = left(left(entered(users)));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/given_back/laws.rs",
+          "function": "a_slot_that_leaves_is_not_counted",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_intervening_write_is_forgotten": {
+      "defect": "The write between a send and its late refusal is not counted.",
+      "mutate": [
+        {
+          "file": "verification/verus/given_back/laws.rs",
+          "find": "let both = sent(sent(standing));",
+          "replace": "let both = sent(standing);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/given_back/laws.rs",
+          "function": "a_late_refusal_cannot_retract_an_intervening_write",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_full_count_goes_on": {
       "defect": "A new user of a slot is not counted.",
       "mutate": [

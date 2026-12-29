@@ -94,6 +94,125 @@
     "proof::laws::written_timeout_never_outlasts": "verification/verus/wire_rules/laws.rs"
   },
   "controls": {
+    "a_database_identity_has_the_wrong_width": {
+      "defect": "A database identity is read as 32 bytes.",
+      "mutate": [
+        {
+          "file": "verification/verus/wire_rules/laws.rs",
+          "find": "exact_bytes::<16>(bytes)",
+          "replace": "exact_bytes::<32>(bytes)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/wire_rules/laws.rs",
+          "function": "database_identity",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_child_field_is_read_as_a_scalar": {
+      "defect": "A delimited child field is routed as if it had no body.",
+      "mutate": [
+        {
+          "file": "verification/verus/wire_rules/laws.rs",
+          "find": "field_route(true, Some(index), depth)",
+          "replace": "field_route(false, Some(index), depth)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/wire_rules/laws.rs",
+          "function": "child_route_preserves_index",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_position_is_sent_as_the_interest": {
+      "defect": "A row carries its position where its interest belongs.",
+      "mutate": [
+        {
+          "file": "verification/verus/wire_rules/laws.rs",
+          "find": "match row_delivery(database, at, Some(time), Some((bytes, interest))) {",
+          "replace": "match row_delivery(database, at, Some(time), Some((bytes, at))) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/wire_rules/laws.rs",
+          "function": "row_bound_preserves_identity",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "genesis_is_reported_as_the_first_commit": {
+      "defect": "A row without a position is reported at the first one.",
+      "mutate": [
+        {
+          "file": "verification/verus/wire_rules/laws.rs",
+          "find": "row_delivery(database, position, time, Some((bytes, interest)))",
+          "replace": "row_delivery(database, 1, time, Some((bytes, interest)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/wire_rules/laws.rs",
+          "function": "malformed_event_key_never_crosses",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_recipe_is_left_out_of_the_evidence": {
+      "defect": "An answer without a witness hides the recipe that it carries.",
+      "mutate": [
+        {
+          "file": "verification/verus/wire_rules/laws.rs",
+          "find": "has_record(answer, recipe, contributors)",
+          "replace": "has_record(answer, 0, contributors)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/wire_rules/laws.rs",
+          "function": "evidence_requires_a_witness",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_head_and_its_source_change_places": {
+      "defect": "A cell item is sent with its head and its source exchanged.",
+      "mutate": [
+        {
+          "file": "verification/verus/wire_rules/laws.rs",
+          "find": "cell_delivery(bytes, head, source, sequence)",
+          "replace": "cell_delivery(bytes, source, head, sequence)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/wire_rules/laws.rs",
+          "function": "cell_coordinate_reencodes",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_sibling_is_walked_twice": {
+      "defect": "The second sibling is merged twice and the third is lost.",
+      "mutate": [
+        {
+          "file": "verification/verus/wire_rules/laws.rs",
+          "find": "merge_walks(ab, c)",
+          "replace": "merge_walks(ab, b)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/wire_rules/laws.rs",
+          "function": "sibling_grouping",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "reply_missing_field_invalid": {
       "defect": "A missing field no longer marks the answer unread.",
       "mutate": [{"file": "rust/crates/wire/src/reply/step.rs", "find": "    if missing_field { FieldRefusal::UnreadAnswer(detail) }", "replace": "    if missing_field { FieldRefusal::InvalidArgument(detail) }"}],

@@ -28,6 +28,108 @@
     "proof::laws::image_needs_designation_and_membership": "verification/verus/peer_order/laws.rs"
   },
   "controls": {
+    "the_elapsed_and_the_left_time_change_places": {
+      "defect": "A cached standing is reused once its time is over.",
+      "mutate": [
+        {
+          "file": "verification/verus/peer_order/laws.rs",
+          "find": "within_lifetime(elapsed, left)",
+          "replace": "within_lifetime(left, elapsed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/peer_order/laws.rs",
+          "function": "cached_standing_only_serves_unexpired_reads",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_sender_is_not_looked_up": {
+      "defect": "A sender is served as standing whatever the lookup found.",
+      "mutate": [
+        {
+          "file": "verification/verus/peer_order/laws.rs",
+          "find": "let served = admitted(needed, looked);\n    assert(served ==> asks is KeepClaims && starting);",
+          "replace": "let served = admitted(needed, Looked::Stands);\n    assert(served ==> asks is KeepClaims && starting);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/peer_order/laws.rs",
+          "function": "only_a_standing_sender_is_served",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_order_is_judged_as_a_read": {
+      "defect": "Every order from control is judged as a read.",
+      "mutate": [
+        {
+          "file": "verification/verus/peer_order/laws.rs",
+          "find": "needs(asks, starting, true);\n    assert(",
+          "replace": "needs(Asks::Read, starting, true);\n    assert("
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/peer_order/laws.rs",
+          "function": "a_kept_entry_admits_no_order",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_asker_and_the_asked_change_places": {
+      "defect": "The certificates are judged with the two pools exchanged.",
+      "mutate": [
+        {
+          "file": "verification/verus/peer_order/laws.rs",
+          "find": "may_ask(own, from, same_pool, writes, asks)",
+          "replace": "may_ask(from, own, same_pool, writes, asks)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/peer_order/laws.rs",
+          "function": "what_the_certificates_admit_can_be_served",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_node_orders_a_recovery_as_control": {
+      "defect": "A recovery that a node orders is judged as one from control.",
+      "mutate": [
+        {
+          "file": "verification/verus/peer_order/laws.rs",
+          "find": "needs(Asks::Recovery, starting, false)",
+          "replace": "needs(Asks::Recovery, starting, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/peer_order/laws.rs",
+          "function": "no_node_orders_for_control",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_node_without_the_role_is_published": {
+      "defect": "A node that is not the coordinator is answered as a published one.",
+      "mutate": [
+        {
+          "file": "verification/verus/peer_order/laws.rs",
+          "find": "order_step::Coordinator::Deny => Some(false)",
+          "replace": "order_step::Coordinator::Deny => Some(true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/peer_order/laws.rs",
+          "function": "image_needs_designation_and_membership",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "roster_keeps_exact_deadline": {
       "defect": "The old roster is usable at its deadline.",
       "mutate": [

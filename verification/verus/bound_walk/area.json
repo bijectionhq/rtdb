@@ -29,6 +29,91 @@
     "proof::laws::a_walk_of_several_pages_ends": "verification/verus/bound_walk/laws.rs"
   },
   "controls": {
+    "a_page_of_tombstones_ends_the_walk": {
+      "defect": "A page with only tombstones is settled as the last one.",
+      "mutate": [
+        {
+          "file": "verification/verus/bound_walk/laws.rs",
+          "find": "settle(Page::<u64>::Empty, false, next)",
+          "replace": "settle(Page::<u64>::Empty, true, next)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bound_walk/laws.rs",
+          "function": "tombstones_preserve_the_next_key",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_rejection_carries_the_cursor": {
+      "defect": "A rejected page answers with its cursor and not with its reason.",
+      "mutate": [
+        {
+          "file": "verification/verus/bound_walk/laws.rs",
+          "find": "Page::Rejected(reason)",
+          "replace": "Page::Rejected(cursor)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bound_walk/laws.rs",
+          "function": "a_rejection_preserves_the_failure",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_flushed_marker_is_not_told": {
+      "defect": "The walk does not learn that the marker was flushed.",
+      "mutate": [
+        {
+          "file": "verification/verus/bound_walk/laws.rs",
+          "find": "must_read(resident, true)",
+          "replace": "must_read(resident, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bound_walk/laws.rs",
+          "function": "a_flushed_marker_reopens_the_walk",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_full_page_reports_earlier_rows": {
+      "defect": "A full page reports the rows read before it and not its own.",
+      "mutate": [
+        {
+          "file": "verification/verus/bound_walk/laws.rs",
+          "find": "resume(Some(last), wanted, wanted)",
+          "replace": "resume(Some(last), read, wanted)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bound_walk/laws.rs",
+          "function": "a_full_page_preserves_the_generation",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_last_ledger_is_not_counted": {
+      "defect": "The walk ends without counting the ledger that it just finished.",
+      "mutate": [
+        {
+          "file": "verification/verus/bound_walk/laws.rs",
+          "find": "remove_end(ledger + 1, ledgers)",
+          "replace": "remove_end(ledger, ledgers)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bound_walk/laws.rs",
+          "function": "a_short_final_page_has_room",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "bound_walk_must_read": {
       "defect": "Skips a flushed ledger after eviction.",
       "mutate": [

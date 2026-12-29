@@ -41,6 +41,91 @@
     "proof::roster_step::retire_checkpoint": "rust/crates/cell-registers/src/records/roster_step.rs"
   },
   "controls": {
+    "a_stranger_is_named_as_the_holder": {
+      "defect": "The seat is said to name the node that asks for it.",
+      "mutate": [
+        {
+          "file": "verification/verus/control_words/laws.rs",
+          "find": "seating(Some(HeldSeat { named: false, expires_at_millis }), names_one, now_millis)",
+          "replace": "seating(Some(HeldSeat { named: true, expires_at_millis }), names_one, now_millis)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/control_words/laws.rs",
+          "function": "a_running_seat_is_given_only_to_its_holder",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_roster_exchanges_the_lease_and_the_clock": {
+      "defect": "The roster compares the end of a lease with the clock backwards.",
+      "mutate": [
+        {
+          "file": "verification/verus/control_words/laws.rs",
+          "find": "stays(expires_at_millis, now_millis)",
+          "replace": "stays(now_millis, expires_at_millis)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/control_words/laws.rs",
+          "function": "only_an_ended_lease_is_left_out",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_generation_is_compared_with_itself": {
+      "defect": "A replay is looked for at the current generation and not at the one that was seen.",
+      "mutate": [
+        {
+          "file": "verification/verus/control_words/laws.rs",
+          "find": "replay_candidate(current, seen, same)",
+          "replace": "replay_candidate(current, current, same)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/control_words/laws.rs",
+          "function": "a_new_generation_is_distinct_from_its_replay",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_older_round_is_judged_as_the_held_one": {
+      "defect": "A round settles whatever generation the register holds.",
+      "mutate": [
+        {
+          "file": "verification/verus/control_words/laws.rs",
+          "find": "    let ruling: Ruling<_, ()> = settling(",
+          "replace": "    let judged = held.generation;\n    let ruling: Ruling<_, ()> = settling("
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/control_words/laws.rs",
+          "function": "an_older_round_moves_no_floor",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_second_order_finds_no_first": {
+      "defect": "A second order is judged as if none stood.",
+      "mutate": [
+        {
+          "file": "verification/verus/control_words/laws.rs",
+          "find": "ordering(true)",
+          "replace": "ordering(false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/control_words/laws.rs",
+          "function": "the_first_order_and_the_first_word_stay",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "any_settled_exit_wins": {
       "defect": "The caller wins even when the settled register names another node.",
       "mutate": [

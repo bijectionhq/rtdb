@@ -27,6 +27,91 @@
     "proof::laws::a_written_row_moves_its_table": "verification/verus/epoch_step/laws.rs"
   },
   "controls": {
+    "a_moved_version_is_not_named": {
+      "defect": "The version that a record moved is left out of the comparison.",
+      "mutate": [
+        {
+          "file": "verification/verus/epoch_step/laws.rs",
+          "find": "compare(Some(read), in_force)",
+          "replace": "compare(None, in_force)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/epoch_step/laws.rs",
+          "function": "a_version_that_a_record_moved_never_holds",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_quiet_table_moves": {
+      "defect": "A table that no record touched gets a new version.",
+      "mutate": [
+        {
+          "file": "verification/verus/epoch_step/laws.rs",
+          "find": "next_version(read, false)",
+          "replace": "next_version(read, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/epoch_step/laws.rs",
+          "function": "a_version_that_stood_still_holds",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_closure_is_sent_as_a_keepsake": {
+      "defect": "A closure is reported as an entry that changes nothing.",
+      "mutate": [
+        {
+          "file": "verification/verus/epoch_step/laws.rs",
+          "find": "moves_erasure(Entry::Closes)",
+          "replace": "moves_erasure(Entry::Keeps)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/epoch_step/laws.rs",
+          "function": "a_closure_is_told",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_move_is_not_reported": {
+      "defect": "A version that moved is computed as one that stood still.",
+      "mutate": [
+        {
+          "file": "verification/verus/epoch_step/laws.rs",
+          "find": "next_version(version, true)",
+          "replace": "next_version(version, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/epoch_step/laws.rs",
+          "function": "a_moved_version_differs",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_written_row_is_sent_as_a_placement": {
+      "defect": "A written row is reported as the placement of a table.",
+      "mutate": [
+        {
+          "file": "verification/verus/epoch_step/laws.rs",
+          "find": "moves_table(Entry::Row)",
+          "replace": "moves_table(Entry::Places)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/epoch_step/laws.rs",
+          "function": "a_written_row_moves_its_table",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "retire_the_expected_epoch": {
       "defect": "The lower bound excludes the expected version itself.",
       "mutate": [{
