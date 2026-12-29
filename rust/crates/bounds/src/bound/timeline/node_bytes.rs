@@ -42,6 +42,7 @@ pub open spec fn point_rows(points: Seq<Point>) -> Seq<stored::Point> { points.m
 pub open spec fn child_rows(children: Seq<Child>) -> Seq<stored::Child> { children.map_values(|child: Child| child_row(child)) }
 
 /// The bytes of rows one after another, in front of `rest`.
+#[verifier::opaque]
 pub open spec fn laid<T: Image>(rows: Seq<T>, rest: Seq<u8>) -> Seq<u8>
     decreases rows.len(),
 {
@@ -69,6 +70,7 @@ proof fn laid_exact<T: Image>(a: Seq<T>, b: Seq<T>, rest: Seq<u8>, tail: Seq<u8>
     ensures forall|i: int| 0 <= i < a.len() ==> (#[trigger] a[i]).same(&b[i]), rest == tail,
     decreases a.len(),
 {
+    reveal(laid);
     if a.len() > 0 {
         let n = a.len() - 1;
         let (x, y) = (a.drop_last(), b.drop_last());
@@ -89,6 +91,7 @@ proof fn laid_next<T: Image>(items: Seq<T>, all: Seq<T>, rest: Seq<u8>, tail: Se
     ensures rest == all[items.len() as int].ahead(after),
     decreases all.len(),
 {
+    reveal(laid);
     let fewer = all.drop_last();
     assert forall|i: int| 0 <= i < fewer.len() implies (#[trigger] fewer[i]).fits() by { assert(fewer[i] == all[i]); }
     if items.len() == fewer.len() {
@@ -270,6 +273,8 @@ impl Place {
 fn read_rows<T: CanonicalCodec>(bytes: &[u8]) -> Option<Vec<T>> {
     let mut rows: Vec<T> = Vec::new();
     let mut rest = bytes;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(laid(rows@, rest@) == bytes@) by { reveal(laid); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant takes_bytes::<T>(), all_fit(rows@), laid(rows@, rest@) == bytes@,
         decreases rest@.len(),
@@ -284,6 +289,7 @@ fn read_rows<T: CanonicalCodec>(bytes: &[u8]) -> Option<Vec<T>> {
                 proof! {
                     assert(rows@.drop_last() =~= held);
                     assert(rows@.last() == row);
+                    assert(laid(rows@, after@) == laid(held, row.ahead(after@))) by { reveal(laid); }
                     assert(row.ahead(after@).len() > after@.len());
                 }
                 rest = after;
@@ -449,6 +455,9 @@ impl Node {
                 proof! {
                     assert(bytes@ =~= seq![0u8]);
                     assert(point_rows(points@.take(0)).len() == 0);
+                    assert forall|rest: Seq<u8>| #[trigger] (bytes@ + rest) == tagged(0, laid(point_rows(points@.take(0)), rest)) by {
+                        reveal(laid);
+                    }
                 }
                 let mut at: usize = 0;
                 #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -469,6 +478,7 @@ impl Node {
                         assert(more.drop_last() =~= point_rows(points@.take(at as int)));
                         assert(more.last() == row);
                         assert forall|rest: Seq<u8>| #[trigger] (bytes@ + rest) == tagged(0, laid(more, rest)) by {
+                            reveal(laid);
                             assert(bytes@ + rest == before + row.ahead(rest));
                         }
                     }
@@ -486,6 +496,9 @@ impl Node {
                 proof! {
                     assert(bytes@ =~= seq![1u8]);
                     assert(child_rows(children@.take(0)).len() == 0);
+                    assert forall|rest: Seq<u8>| #[trigger] (bytes@ + rest) == tagged(1, laid(child_rows(children@.take(0)), rest)) by {
+                        reveal(laid);
+                    }
                 }
                 let mut at: usize = 0;
                 #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -510,6 +523,7 @@ impl Node {
                         assert(more.last().depth =~= row.depth);
                         assert(more.last() == row);
                         assert forall|rest: Seq<u8>| #[trigger] (bytes@ + rest) == tagged(1, laid(more, rest)) by {
+                            reveal(laid);
                             assert(bytes@ + rest == before + row.ahead(rest));
                         }
                     }
