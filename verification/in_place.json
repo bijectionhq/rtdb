@@ -14523,6 +14523,62 @@
         "rtdb_budget::workspace::workspace_step::try_absorb_checked": "rust/crates/budget/src/workspace/workspace_step.rs"
       },
       "controls": {
+        "room_vector_ignores_entry_size": {
+          "function": "rtdb_budget::memory::room::Kind::claim",
+          "file": "rust/crates/budget/src/memory/room.rs",
+          "find": "let claim = container_bytes::vector(entries, entry);",
+          "replace": "let claim = container_bytes::vector(entries, 1);",
+          "defect": "Budget one byte per vector entry regardless of element size."
+        },
+        "room_starts_with_capacity": {
+          "function": "rtdb_budget::memory::room::Room::none",
+          "file": "rust/crates/budget/src/memory/room.rs",
+          "find": "fn none() -> Self { Self { entries: 0 } }",
+          "replace": "fn none() -> Self { Self { entries: 1 } }",
+          "defect": "Give an unfunded room one entry of capacity."
+        },
+        "room_reports_half_capacity": {
+          "function": "rtdb_budget::memory::room::Room::entries",
+          "file": "rust/crates/budget/src/memory/room.rs",
+          "find": "fn entries(&self) -> usize { self.entries }",
+          "replace": "fn entries(&self) -> usize { self.entries / 2 }",
+          "defect": "Report only half the available entries."
+        },
+        "room_omits_moving_buffer": {
+          "function": "rtdb_budget::memory::room::Room::make",
+          "file": "rust/crates/budget/src/memory/room.rs",
+          "find": "claim.bytes.checked_add(beside)",
+          "replace": "claim.bytes.checked_add(0)",
+          "defect": "Grow without reserving the bytes of the old buffer during the move."
+        },
+        "room_trim_releases_all_bytes": {
+          "function": "rtdb_budget::memory::room::Room::trim",
+          "file": "rust/crates/budget/src/memory/room.rs",
+          "find": "held.keep(claim.bytes, account);",
+          "replace": "held.keep(0, account);",
+          "defect": "Release all funding even when the trimmed container retains entries."
+        },
+        "budget_count_raises_by_zero": {
+          "function": "rtdb_budget::memory::levels::count",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "let next = match raise_target(level, current, bytes) {",
+          "replace": "let next = match raise_target(level, current, 0) {",
+          "defect": "Accept a positive request without adding it to the counter."
+        },
+        "budget_open_lease_skips_charge": {
+          "function": "rtdb_budget::memory::levels::take_prepaid",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "let out = count(level, books, observed, bytes);",
+          "replace": "let out = count(level, books, observed, 0);",
+          "defect": "Leave the local counter unchanged on a successful draw from an unsettled lease."
+        },
+        "budget_return_keeps_local_charge": {
+          "function": "rtdb_budget::memory::levels::give_at",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "let _ = books.lower(level, bytes);",
+          "replace": "let _ = books.lower(level, 0);",
+          "defect": "Return bytes to the parent while retaining the charge at the child."
+        },
         "fair_share_invalid_key": {
           "function": "rtdb_budget::fair_share::databases_are_keys",
           "file": "rust/crates/budget/src/fair_share.rs",
@@ -30936,6 +30992,132 @@
         "rust/crates/changes/src/interest/ordered_key.rs"
       ],
       "controls": {
+        "erase_join_drops_second_span": {
+          "function": "rtdb_changes::changes::erase_marks::joined_oldest",
+          "file": "rust/crates/changes/src/changes/erase_marks.rs",
+          "find": "first: spans[0].first, last: spans[1].last",
+          "replace": "first: spans[0].first, last: spans[0].last",
+          "defect": "Lose coverage of the second oldest erase span during compaction."
+        },
+        "erase_clip_discards_singleton": {
+          "function": "rtdb_changes::changes::erase_marks::EraseMarks::kept",
+          "file": "rust/crates/changes/src/changes/erase_marks.rs",
+          "find": "if first <= last { spans.push(EraseSpan { first, last }); }",
+          "replace": "if first < last { spans.push(EraseSpan { first, last }); }",
+          "defect": "Discard a clipped span that covers exactly one position."
+        },
+        "erase_search_misses_through": {
+          "function": "rtdb_changes::changes::erase_marks::EraseMarks::newest_within",
+          "file": "rust/crates/changes/src/changes/erase_marks.rs",
+          "find": "if reaches && span.first <= through { found = Some(span.last); }",
+          "replace": "if reaches && span.first < through { found = Some(span.last); }",
+          "defect": "Skip an erase starting at the inclusive upper bound."
+        },
+        "erase_spans_hidden": {
+          "function": "rtdb_changes::changes::erase_marks::EraseMarks::spans",
+          "file": "rust/crates/changes/src/changes/erase_marks.rs",
+          "find": "self.spans.as_slice()",
+          "replace": "&[]",
+          "defect": "Expose an empty slice even when erase marks exist."
+        },
+        "erase_requires_named_table": {
+          "function": "rtdb_changes::changes::erase_notice::reaches_table",
+          "file": "rust/crates/changes/src/changes/erase_notice.rs",
+          "find": "fn reaches_table(resolved: bool, names: bool) -> bool { !resolved || names }",
+          "replace": "fn reaches_table(resolved: bool, names: bool) -> bool { names }",
+          "defect": "Exclude unresolved erases until a row names the table."
+        },
+        "feed_repeats_superseded_rows": {
+          "function": "rtdb_changes::changes::feed_page::last_of_each",
+          "file": "rust/crates/changes/src/changes/feed_page.rs",
+          "find": "told[row] = true;",
+          "replace": "told[row] = false;",
+          "defect": "Forget the later change and keep earlier changes for the same row."
+        },
+        "window_before_unclipped": {
+          "function": "rtdb_changes::changes::window_step::WindowEdge::reach",
+          "file": "rust/crates/changes/src/changes/window_step.rs",
+          "find": "EdgeSide::Before => if span.1 < self.to { span.1 } else { self.to },",
+          "replace": "EdgeSide::Before => span.1,",
+          "defect": "Return a span end beyond the window limit."
+        },
+        "window_prunes_without_bound": {
+          "function": "rtdb_changes::changes::window_step::WindowEdge::may_improve",
+          "file": "rust/crates/changes/src/changes/window_step.rs",
+          "find": "match found {\n            None => true,",
+          "replace": "match found {\n            None => false,",
+          "defect": "Skip a page that could supply the first matching bound."
+        },
+        "window_includes_touching_span": {
+          "function": "rtdb_changes::changes::window_step::within",
+          "file": "rust/crates/changes/src/changes/window_step.rs",
+          "find": "span.0 < span.1 && span.0 < to && from < span.1 && from < to",
+          "replace": "span.0 < span.1 && span.0 <= to && from < span.1 && from < to",
+          "defect": "Admit a span starting at the exclusive window end."
+        },
+        "window_holder_includes_end": {
+          "function": "rtdb_changes::changes::window_step::first_holder",
+          "file": "rust/crates/changes/src/changes/window_step.rs",
+          "find": "if span.0 <= at && at < span.1 { return Some(k); }",
+          "replace": "if span.0 <= at && at <= span.1 { return Some(k); }",
+          "defect": "Treat a version as current at its exclusive end."
+        },
+        "window_prefers_earlier_end": {
+          "function": "rtdb_changes::changes::window_step::latest_end",
+          "file": "rust/crates/changes/src/changes/window_step.rs",
+          "find": "(if held < hi { held } else { hi }) <= (if span.1 < hi { span.1 } else { hi })",
+          "replace": "(if held < hi { held } else { hi }) >= (if span.1 < hi { span.1 } else { hi })",
+          "defect": "Select the earliest clipped end among newer versions."
+        },
+        "window_keeps_local_rank": {
+          "function": "rtdb_changes::changes::window_step::kept",
+          "file": "rust/crates/changes/src/changes/window_step.rs",
+          "find": "out.push(meeting[k].0);",
+          "replace": "out.push(k);",
+          "defect": "Use the filtered list position as the original history index."
+        },
+        "writer_after_finishes_partial_commit": {
+          "function": "rtdb_changes::changes::writer_cursor::WriterChangeCursor::after",
+          "file": "rust/crates/changes/src/changes/writer_cursor.rs",
+          "find": "Some(receipt) => Self::event(version, receipt),",
+          "replace": "Some(_) => Self::commit(version),",
+          "defect": "Treat a cursor inside a commit as covering the whole commit."
+        },
+        "writer_cursor_hides_receipt": {
+          "function": "rtdb_changes::changes::writer_cursor::WriterChangeCursor::receipt",
+          "file": "rust/crates/changes/src/changes/writer_cursor.rs",
+          "find": "pub fn receipt(self) -> Option<[u8; 32]> {\n        match self.end {\n            WriterCommitEnd::Receipt(receipt) => Some(receipt),",
+          "replace": "pub fn receipt(self) -> Option<[u8; 32]> {\n        match self.end {\n            WriterCommitEnd::Receipt(_) => None,",
+          "defect": "Hide the receipt identifying the last consumed event."
+        },
+        "writer_resume_replays_commit": {
+          "function": "rtdb_changes::changes::writer_cursor::WriterChangeCursor::first_version",
+          "file": "rust/crates/changes/src/changes/writer_cursor.rs",
+          "find": "WriterCommitEnd::Complete if self.version.0 < u64::MAX => Version(self.version.0 + 1),",
+          "replace": "WriterCommitEnd::Complete if self.version.0 < u64::MAX => self.version,",
+          "defect": "Resume at the completed version when a successor exists."
+        },
+        "writer_complete_uses_min_receipt": {
+          "function": "rtdb_changes::changes::writer_cursor::WriterChangeCursor::last_receipt",
+          "file": "rust/crates/changes/src/changes/writer_cursor.rs",
+          "find": "let last = [u8::MAX; 32];",
+          "replace": "let last = [0u8; 32];",
+          "defect": "Use the smallest receipt as the end of a completed commit."
+        },
+        "interest_scan_revisits_position": {
+          "function": "rtdb_changes::interest::scan::next",
+          "file": "rust/crates/changes/src/interest/scan.rs",
+          "find": "{ Some(compared + 1) } else { None }",
+          "replace": "{ Some(compared) } else { None }",
+          "defect": "Compare the same position again while scan budget remains."
+        },
+        "interest_partial_counts_as_complete": {
+          "function": "rtdb_changes::interest::scan::told_through",
+          "file": "rust/crates/changes/src/interest/scan.rs",
+          "find": "let out = position > observed || (position == observed && !partial);",
+          "replace": "let out = position >= observed;",
+          "defect": "Release a pending invalidation at a partially delivered commit."
+        },
         "an_erased_key_stays_with_a_standing_sample": {
           "function": "rtdb_changes::changes::told::edit_keeps",
           "file": "rust/crates/changes/src/changes/told.rs",
