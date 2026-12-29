@@ -62,7 +62,14 @@
     "proof::laws::a_new_statement_was_not_stopped": "verification/verus/w19_c09_steps/laws.rs",
     "proof::laws::minutes_follow_the_time": "verification/verus/w19_c09_steps/laws.rs",
     "proof::firing_step::warns": "rust/crates/cell/src/maintenance/due_runner/firing/firing_step.rs",
-    "proof::join_key_step::gather_failures_step": "rust/crates/query-operators/src/join_key/join_key_step.rs"
+    "proof::join_key_step::gather_failures_step": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+    "proof::parking_step::park_tenure_step": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+    "proof::parking_step::suspension_readback_step": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+    "proof::parking_step::selected_here": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+    "proof::parking_step::suspension_selected": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+    "proof::parking_step::end_recorded": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+    "proof::parking_step::retry_end": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+    "proof::parking_step::retired_before": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs"
   },
   "controls": {
     "section_discards_authenticated_cursor": {
@@ -826,6 +833,125 @@
         {
           "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
           "function": "gather_failures_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "park_an_unobserved_tenure": {
+      "defect": "An absent tenure observation permits parking.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+          "find": "matches!(held, Some(true))",
+          "replace": "!matches!(held, Some(false))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+          "function": "park_tenure_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lose_confirmed_revision": {
+      "defect": "A confirmed suspension returns no revision.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+          "find": "if confirmed { Ok(Some(revision)) } else if same_seat { Ok(None) } else { Err(SeatChanged) }",
+          "replace": "if confirmed { Ok(None) } else if same_seat { Ok(None) } else { Err(SeatChanged) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+          "function": "suspension_readback_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "select_a_remote_seat": {
+      "defect": "A matching revision and identity select a seat at another location.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+          "find": "here && seen == expected && same",
+          "replace": "seen == expected && same"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+          "function": "selected_here",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "accept_a_stale_suspension": {
+      "defect": "The right database suffices even at a different revision.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+          "find": "seen == expected && same_db",
+          "replace": "same_db"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+          "function": "suspension_selected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "accept_a_different_end": {
+      "defect": "Any vacant seat confirms the requested end.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+          "find": "!occupied && same_end",
+          "replace": "!occupied"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+          "function": "end_recorded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retry_for_a_different_writer": {
+      "defect": "A different writer may retry the same end order.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+          "find": "same_writer && (idle || same_order)",
+          "replace": "idle || same_order"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+          "function": "retry_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skip_retired_epoch": {
+      "defect": "The retirement boundary skips the immediately preceding epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+          "find": "epoch.saturating_sub(1)",
+          "replace": "epoch.saturating_sub(2)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+          "function": "retired_before",
           "category": "postcondition not satisfied"
         }
       ]

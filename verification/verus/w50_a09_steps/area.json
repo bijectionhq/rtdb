@@ -20,7 +20,8 @@
     "proof::laws::consecutive_images_partition_the_prefix": "verification/verus/w50_a09_steps/laws.rs",
     "proof::laws::no_image_starts_after_the_erase_prefix": "verification/verus/w50_a09_steps/laws.rs",
     "proof::seats_step::standing_floor_epoch": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
-    "proof::tenure::SealedTenure::select": "rust/crates/cell/src/tenure.rs"
+    "proof::tenure::SealedTenure::select": "rust/crates/cell/src/tenure.rs",
+    "proof::seats_step::applied_revision": "rust/crates/cell/src/lifecycle/seats/seats_step.rs"
   },
   "controls": {
     "w50-a09-final-image": {
@@ -104,6 +105,23 @@
         {
           "file": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
           "function": "standing_floor_epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "advance_revision_twice": {
+      "defect": "One application spends two revisions.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
+          "find": "prior.saturating_add(1)",
+          "replace": "prior.saturating_add(2)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
+          "function": "applied_revision",
           "category": "postcondition not satisfied"
         }
       ]

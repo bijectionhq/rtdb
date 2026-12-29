@@ -89,7 +89,9 @@
     "proof::observation_step::head_stage": "rust/crates/cell/src/observed/observation_step.rs",
     "proof::receipt_step::has_record": "rust/crates/cell/src/lifecycle/seats/evidence/receipt_step.rs",
     "proof::receipt_step::cut_proven": "rust/crates/cell/src/lifecycle/seats/evidence/receipt_step.rs",
-    "proof::observation_step::position_source": "rust/crates/cell/src/observed/observation_step.rs"
+    "proof::observation_step::position_source": "rust/crates/cell/src/observed/observation_step.rs",
+    "proof::succession::refusal_selection_step": "rust/crates/cell/src/lifecycle/succession.rs",
+    "proof::succession::retire_selection_step": "rust/crates/cell/src/lifecycle/succession.rs"
   },
   "controls": {
     "due_retry_waits_an_extra_tick": {
@@ -1416,6 +1418,40 @@
         {
           "file": "rust/crates/cell/src/observed/observation_step.rs",
           "function": "position_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "refuse_the_selected_move": {
+      "defect": "A selected move is reported as a competing move.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "Some(true) => Ok(Some(MoveStep::Fenced)),",
+          "replace": "Some(true) => Err(OtherMove),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "function": "refusal_selection_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fence_an_adopted_move": {
+      "defect": "Retirement reports a present selected move as fenced.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "Some(true) => Ok(Some(MoveStep::Adopted)),",
+          "replace": "Some(true) => Ok(Some(MoveStep::Fenced)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "function": "retire_selection_step",
           "category": "postcondition not satisfied"
         }
       ]

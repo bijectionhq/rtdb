@@ -24,7 +24,9 @@
     "proof::movement_step::found_at": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
     "proof::movement_step::take": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
     "proof::movement_step::is_as_parked": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
-    "proof::movement_step::move_gone": "rust/crates/cell/src/lifecycle/seats/movement_step.rs"
+    "proof::movement_step::move_gone": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+    "proof::movement_step::retire_seen_step": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+    "proof::movement_step::parked_for_move": "rust/crates/cell/src/lifecycle/seats/movement_step.rs"
   },
   "controls": {
     "leave_run_repeats_without_progress": {
@@ -317,6 +319,40 @@
         {
           "file": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
           "function": "move_gone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retire_on_missing_standing": {
+      "defect": "A successful read with no standing confirms retirement.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+          "find": "Ok(selected) => move_gone(selected),",
+          "replace": "Ok(selected) => selected.is_none() || move_gone(selected),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+          "function": "retire_seen_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "move_without_parking": {
+      "defect": "A matching seat allows the move even before parking.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+          "find": "parked && (same || (suspended && was_suspended && !quarantined))",
+          "replace": "same || (suspended && was_suspended && !quarantined)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+          "function": "parked_for_move",
           "category": "postcondition not satisfied"
         }
       ]
