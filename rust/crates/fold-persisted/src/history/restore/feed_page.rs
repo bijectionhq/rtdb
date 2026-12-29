@@ -221,9 +221,10 @@ pub(super) fn page<'a, 'b, A: 'a, B: 'b, Older: Fn(&'a A) -> Named + Copy, Recen
     compact: &'a [A], full: &'b [B], older: Older, recent: Recent, after: u64, upper: u64,
 ) -> Page {
     #[cfg(verus_keep_ghost)]
-    let first: Ghost<Seq<Named>> = verus_exec_expr!(Ghost(named_seq(compact@, older)));
-    #[cfg(verus_keep_ghost)]
-    let last: Ghost<Seq<Named>> = verus_exec_expr!(Ghost(named_seq(full@, recent)));
+    proof_decl! {
+        let ghost first = named_seq(compact@, older);
+        let ghost last = named_seq(full@, recent);
+    }
     #[cfg(verus_keep_ghost)]
     proof! {
         total_named_projects(compact@, older);
@@ -231,14 +232,14 @@ pub(super) fn page<'a, 'b, A: 'a, B: 'b, Older: Fn(&'a A) -> Named + Copy, Recen
     }
     let restored = newest(compact, full, older, recent, Asked::RestoredTo(after));
     #[cfg(verus_keep_ghost)]
-    let rows: Ghost<Seq<Named>> = verus_exec_expr!(Ghost(first@ + last@));
+    proof_decl! { let ghost rows = first + last; }
     #[cfg(verus_keep_ghost)]
     proof! {
         if restored is Some {
-            let k = last_picked(spans(rows@), Asked::RestoredTo(after), rows@.len() as int);
-            assert(chosen(spans(rows@), Asked::RestoredTo(after), k));
-            assert(rows@[k].1 == restored.unwrap());
-            assert(spans(rows@)[k].cap == after && after < spans(rows@)[k].marker);
+            let k = last_picked(spans(rows), Asked::RestoredTo(after), rows.len() as int);
+            assert(chosen(spans(rows), Asked::RestoredTo(after), k));
+            assert(rows[k].1 == restored.unwrap());
+            assert(spans(rows)[k].cap == after && after < spans(rows)[k].marker);
         }
     }
     let from = match restored {
@@ -249,22 +250,22 @@ pub(super) fn page<'a, 'b, A: 'a, B: 'b, Older: Fn(&'a A) -> Named + Copy, Recen
         None => if after < upper { after + 1 } else { upper },
     };
     #[cfg(verus_keep_ghost)]
-    proof_with! { last, rows, Ghost(first@.len() as int) }
+    proof_with! { Ghost(last), Ghost(rows), Ghost(first.len() as int) }
     let best = lowest(full, recent, from, upper, None);
     #[cfg(verus_keep_ghost)]
-    proof_with! { first, rows, Ghost(0int) }
+    proof_with! { Ghost(first), Ghost(rows), Ghost(0int) }
     let stop = lowest(compact, older, from, upper, best);
     let through = match stop { Some(link) => link.cap.0, None => upper };
     #[cfg(verus_keep_ghost)]
     proof! {
         if let Some(link) = stop {
-            let n = choose|n: int| #[trigger] nearest(spans(rows@), from, upper, 0, n) && rows@[n].1 == link;
-            assert(spans(rows@)[n].cap == link.cap.0);
+            let n = choose|n: int| #[trigger] nearest(spans(rows), from, upper, 0, n) && rows[n].1 == link;
+            assert(spans(rows)[n].cap == link.cap.0);
         }
-        if legal(rows@) && unpicked(spans(rows@), Asked::Undone(after), 0) {
+        if legal(rows) && unpicked(spans(rows), Asked::Undone(after), 0) {
             assert forall|version: u64| start(after, restored) < version <= through implies
-                #[trigger] clear(spans(rows@), version, 0) by {
-                reads_nothing_undone(rows@, after, upper, restored, stop, version);
+                #[trigger] clear(spans(rows), version, 0) by {
+                reads_nothing_undone(rows, after, upper, restored, stop, version);
             }
         }
     }

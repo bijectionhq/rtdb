@@ -1145,7 +1145,7 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
-          "find": "    #[cfg(verus_keep_ghost)]\n    proof_with! { first }\n    let out = scan(compact, older, asked);\n",
+          "find": "    #[cfg(verus_keep_ghost)]\n    proof_with! { Ghost(first) }\n    let out = scan(compact, older, asked);\n",
           "replace": "    let out = None;\n"
         }
       ],

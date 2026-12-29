@@ -287,25 +287,26 @@ pub(super) fn newest<'a, 'b, A: 'a, B: 'b, Older: Fn(&'a A) -> Named, Recent: Fn
     compact: &'a [A], full: &'b [B], older: Older, recent: Recent, asked: Asked,
 ) -> Option<RestoreLink> {
     #[cfg(verus_keep_ghost)]
-    let first: Ghost<Seq<Named>> = verus_exec_expr!(Ghost(named_seq(compact@, older)));
-    #[cfg(verus_keep_ghost)]
-    let last: Ghost<Seq<Named>> = verus_exec_expr!(Ghost(named_seq(full@, recent)));
+    proof_decl! {
+        let ghost first = named_seq(compact@, older);
+        let ghost last = named_seq(full@, recent);
+    }
     #[cfg(verus_keep_ghost)]
     proof! {
         total_named_projects(compact@, older);
         total_named_projects(full@, recent);
-        joined(first@, last@, asked);
-        if let Asked::Undone(version) = asked { undone_is_covered(spans(first@ + last@), version); }
+        joined(first, last, asked);
+        if let Asked::Undone(version) = asked { undone_is_covered(spans(first + last), version); }
     }
     #[cfg(verus_keep_ghost)]
-    proof_with! { last }
+    proof_with! { Ghost(last) }
     let whole = scan(full, recent, asked);
     if whole.is_some() {
         #[cfg(verus_keep_ghost)]
         proof! {
-            let k = choose|k: int| 0 <= k < full@.len() && #[trigger] chosen(spans(last@), asked, k)
-                && whole == Some(last@[k].1)
-                && forall|j: int| k <= j < full@.len() ==> #[trigger] call_ensures(recent, (&full@[j],), last@[j]);
+            let k = choose|k: int| 0 <= k < full@.len() && #[trigger] chosen(spans(last), asked, k)
+                && whole == Some(last[k].1)
+                && forall|j: int| k <= j < full@.len() ==> #[trigger] call_ensures(recent, (&full@[j],), last[j]);
             assert forall|f2: Seq<Named>, l2: Seq<Named>|
                 #[trigger] projects(compact@, older, f2) && #[trigger] projects(full@, recent, l2) implies {
                 &&& whole is None <==> unpicked(spans(f2 + l2), asked, 0)
@@ -318,12 +319,12 @@ pub(super) fn newest<'a, 'b, A: 'a, B: 'b, Older: Fn(&'a A) -> Named, Recent: Fn
                 joined(f2, l2, asked);
                 if let Asked::Undone(version) = asked { undone_is_covered(spans(f2 + l2), version); }
                 assert(chosen(spans(l2), asked, k)) by {
-                    assert(call_ensures(recent, (&full@[k],), last@[k]));
-                    assert(l2[k] == last@[k]);
+                    assert(call_ensures(recent, (&full@[k],), last[k]));
+                    assert(l2[k] == last[k]);
                     assert forall|j: int| k + 1 <= j < l2.len() implies !asked.picks(#[trigger] spans(l2)[j]) by {
-                        assert(call_ensures(recent, (&full@[j],), last@[j]));
-                        assert(l2[j] == last@[j]);
-                        assert(!asked.picks(spans(last@)[j]));
+                        assert(call_ensures(recent, (&full@[j],), last[j]));
+                        assert(l2[j] == last[j]);
+                        assert(!asked.picks(spans(last)[j]));
                     }
                 }
                 assert(spans(f2 + l2) =~= spans(f2) + spans(l2));
@@ -333,8 +334,8 @@ pub(super) fn newest<'a, 'b, A: 'a, B: 'b, Older: Fn(&'a A) -> Named, Recent: Fn
                         assert(spans(f2 + l2)[j] == spans(l2)[j - f2.len()]);
                     }
                 }
-                assert(call_ensures(recent, (&full@[k],), last@[k]));
-                assert(l2[k] == last@[k]);
+                assert(call_ensures(recent, (&full@[k],), last[k]));
+                assert(l2[k] == last[k]);
                 assert((f2 + l2)[f2.len() + k] == l2[k]);
                 assert(asked.picks(spans(f2 + l2)[f2.len() + k]));
                 assert(whole == Some((f2 + l2)[f2.len() + k].1));
@@ -351,7 +352,7 @@ pub(super) fn newest<'a, 'b, A: 'a, B: 'b, Older: Fn(&'a A) -> Named, Recent: Fn
         return whole;
     }
     #[cfg(verus_keep_ghost)]
-    proof_with! { first }
+    proof_with! { Ghost(first) }
     let out = scan(compact, older, asked);
     #[cfg(verus_keep_ghost)]
     proof! {
@@ -366,18 +367,18 @@ pub(super) fn newest<'a, 'b, A: 'a, B: 'b, Older: Fn(&'a A) -> Named, Recent: Fn
         } by {
             joined(f2, l2, asked);
             if let Asked::Undone(version) = asked { undone_is_covered(spans(f2 + l2), version); }
-            assert(l2 =~= last@) by {
-                assert forall|j: int| 0 <= j < full@.len() implies l2[j] == last@[j] by {
-                    assert(call_ensures(recent, (&full@[j],), last@[j]));
+            assert(l2 =~= last) by {
+                assert forall|j: int| 0 <= j < full@.len() implies l2[j] == last[j] by {
+                    assert(call_ensures(recent, (&full@[j],), last[j]));
                 }
             }
             if out is None {
-                assert(f2 =~= first@) by {
-                    assert forall|j: int| 0 <= j < compact@.len() implies f2[j] == first@[j] by {
-                        assert(call_ensures(older, (&compact@[j],), first@[j]));
+                assert(f2 =~= first) by {
+                    assert forall|j: int| 0 <= j < compact@.len() implies f2[j] == first[j] by {
+                        assert(call_ensures(older, (&compact@[j],), first[j]));
                     }
                 }
-                assert(f2 + l2 =~= first@ + last@);
+                assert(f2 + l2 =~= first + last);
                 assert(unpicked(spans(f2 + l2), asked, 0));
                 assert forall|i: int| #[trigger] chosen(spans(f2 + l2), asked, i) implies false by {
                     assert(!asked.picks(spans(f2 + l2)[i]));
@@ -389,16 +390,16 @@ pub(super) fn newest<'a, 'b, A: 'a, B: 'b, Older: Fn(&'a A) -> Named, Recent: Fn
                     }
                 }
             } else {
-                let k = choose|k: int| 0 <= k < compact@.len() && #[trigger] chosen(spans(first@), asked, k)
-                    && out == Some(first@[k].1)
-                    && forall|j: int| k <= j < compact@.len() ==> #[trigger] call_ensures(older, (&compact@[j],), first@[j]);
+                let k = choose|k: int| 0 <= k < compact@.len() && #[trigger] chosen(spans(first), asked, k)
+                    && out == Some(first[k].1)
+                    && forall|j: int| k <= j < compact@.len() ==> #[trigger] call_ensures(older, (&compact@[j],), first[j]);
                 assert(chosen(spans(f2), asked, k)) by {
-                    assert(call_ensures(older, (&compact@[k],), first@[k]));
-                    assert(f2[k] == first@[k]);
+                    assert(call_ensures(older, (&compact@[k],), first[k]));
+                    assert(f2[k] == first[k]);
                     assert forall|j: int| k + 1 <= j < f2.len() implies !asked.picks(#[trigger] spans(f2)[j]) by {
-                        assert(call_ensures(older, (&compact@[j],), first@[j]));
-                        assert(f2[j] == first@[j]);
-                        assert(!asked.picks(spans(first@)[j]));
+                        assert(call_ensures(older, (&compact@[j],), first[j]));
+                        assert(f2[j] == first[j]);
+                        assert(!asked.picks(spans(first)[j]));
                     }
                 }
                 assert(spans(f2 + l2) =~= spans(f2) + spans(l2));
@@ -409,12 +410,12 @@ pub(super) fn newest<'a, 'b, A: 'a, B: 'b, Older: Fn(&'a A) -> Named, Recent: Fn
                             assert(spans(f2 + l2)[j] == spans(f2)[j]);
                         } else {
                             assert(spans(f2 + l2)[j] == spans(l2)[j - f2.len()]);
-                            assert(spans(l2)[j - f2.len()] == spans(last@)[j - f2.len()]);
+                            assert(spans(l2)[j - f2.len()] == spans(last)[j - f2.len()]);
                         }
                     }
                 }
-                assert(call_ensures(older, (&compact@[k],), first@[k]));
-                assert(f2[k] == first@[k]);
+                assert(call_ensures(older, (&compact@[k],), first[k]));
+                assert(f2[k] == first[k]);
                 assert(asked.picks(spans(f2 + l2)[k]));
                 assert((f2 + l2)[k] == f2[k]);
                 assert(out == Some((f2 + l2)[k].1));
@@ -487,20 +488,16 @@ pub(super) fn last_undo<'a, 'b, A: 'a, B: 'b, Older: Fn(&'a A) -> Named, Recent:
     compact: &'a [A], full: &'b [B], older: Older, recent: Recent, inherited: Option<UndoneSpan>,
 ) -> Option<u64> {
     #[cfg(verus_keep_ghost)]
-    let first: Ghost<Seq<Named>> = verus_exec_expr!(Ghost(named_seq(compact@, older)));
-    #[cfg(verus_keep_ghost)]
-    let last: Ghost<Seq<Named>> = verus_exec_expr!(Ghost(named_seq(full@, recent)));
-    #[cfg(verus_keep_ghost)]
     proof! {
         total_named_projects(compact@, older);
         total_named_projects(full@, recent);
     }
     let born = match inherited { Some(span) => Some(span.marker), None => None };
     #[cfg(verus_keep_ghost)]
-    proof_with! { first }
+    proof_with! { Ghost(named_seq(compact@, older)) }
     let evicted = highest(compact, older, born);
     #[cfg(verus_keep_ghost)]
-    proof_with! { last }
+    proof_with! { Ghost(named_seq(full@, recent)) }
     highest(full, recent, evicted)
 }
 
@@ -523,13 +520,10 @@ pub(super) fn done<'a, 'b, A: 'a, B: 'b, Older: Fn(&'a A) -> Named, Recent: Fn(&
     compact: &'a [A], full: &'b [B], older: Older, recent: Recent, inherited: &[UndoneSpan], asked: Asked,
 ) -> bool {
     #[cfg(verus_keep_ghost)]
-    let first: Ghost<Seq<Named>> = verus_exec_expr!(Ghost(named_seq(compact@, older)));
-    #[cfg(verus_keep_ghost)]
-    let last: Ghost<Seq<Named>> = verus_exec_expr!(Ghost(named_seq(full@, recent)));
-    #[cfg(verus_keep_ghost)]
     proof! {
         if let Asked::Undone(version) = asked {
-            undone_is_covered(spans(first@ + last@), version);
+            let rows = named_seq(compact@, older) + named_seq(full@, recent);
+            undone_is_covered(spans(rows), version);
             undone_is_covered(inherited@, version);
         }
     }
