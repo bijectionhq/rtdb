@@ -207,6 +207,176 @@
     "proof::window::HistoryWindow::judge": "rust/crates/submit/src/submit/window.rs"
   },
   "controls": {
+    "omit_canceling_change": {
+      "defect": "Drop the offsetting change at the same instant.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "let ok = changes.over((at, amount), Some((at, -amount)));", "replace": "let ok = changes.over((at, amount), None);"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "coincident_changes_cancel", "category": "assertion failed"}]
+    },
+    "lookup_next_group": {
+      "defect": "Expect lookup to advance the group number after opening.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "assert(found == Some(opened));", "replace": "assert(found matches Some(n) && n as int == opened as int + 1);"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "opening_a_group_keeps_its_number", "category": "assertion failed"}]
+    },
+    "invert_registry_presence": {
+      "defect": "Report the opposite registry standing to the history read.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "let answer = crate::guard_reads::reads(claim, present, crate::guard_reads::Places::Registry(Some(places)));", "replace": "let answer = crate::guard_reads::reads(claim, !present, crate::guard_reads::Places::Registry(Some(places)));"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "registry_and_history_share_the_basis", "category": "assertion failed"}]
+    },
+    "trust_unordered_active_index": {
+      "defect": "Pass an unordered active index to the count reader as ordered.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "Some(crate::unique_read::Named { index: active, ordered: false }),", "replace": "Some(crate::unique_read::Named { index: active, ordered: true }),"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "staged_index_cannot_mask_an_unordered_active_one", "category": "assertion failed"}]
+    },
+    "include_basis_in_disclosure": {
+      "defect": "Disclose a registry change at the excluded lower bound.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "assert(registry == (since < at && at <= through));", "replace": "assert(registry == (since <= at && at <= through));"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "disclosure_is_inside_the_checked_window", "category": "assertion failed"}]
+    },
+    "ignore_changed_keys": {
+      "defect": "Check the opening count without the key changes that contradict it.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "let answer = crate::evidence::holds_once(count, keys);", "replace": "let answer = crate::evidence::holds_once(count, &[]);"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "unique_count_needs_every_prefix", "category": "assertion failed"}]
+    },
+    "erase_first_ordinal_only": {
+      "defect": "Encode every erasure as the first operation of its batch.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "let id = erasure_id(position, ordinal);", "replace": "let id = erasure_id(position, 0);"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "erasure_round_trip", "category": "assertion failed"}]
+    },
+    "reuse_first_ordinal": {
+      "defect": "Reuse the first coordinate’s ordinal for the second identifier.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "let two = erasure_id(b, j);", "replace": "let two = erasure_id(b, i);"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "erasure_identity", "category": "assertion failed"}]
+    },
+    "replay_regenerated_id": {
+      "defect": "Decode the regenerated identifier in place of the supplied replay identifier.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "let actual = erasure_of(id);", "replace": "let actual = erasure_of(expected);"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "erasure_replay", "category": "assertion failed"}]
+    },
+    "accept_truncated_erasure_id": {
+      "defect": "Accept any identifier with at least twelve bytes, ignoring the exact width.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "assert(raw.is_some() == (data@.len() == 16));", "replace": "assert(raw.is_some() == (data@.len() >= 12));"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "erasure_receipt", "category": "assertion failed"}]
+    },
+    "discard_live_expiry": {
+      "defect": "Evaluate an existing counter as a new counter with only the requested expiry.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "let result = counter_expiry(opening, requested);", "replace": "let result = counter_expiry(None, requested);"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "condition_expiry_uses_the_opening", "category": "assertion failed"}]
+    },
+    "repeat_stage_prefix": {
+      "defect": "Count prefix images again in the suffix.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "let suffix = image_in_window(stage, head, at);", "replace": "let suffix = image_in_window(since, head, at);"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "stage_and_suffix_partition_images", "category": "assertion failed"}]
+    },
+    "invent_window_ceiling": {
+      "defect": "Impose an exclusive ceiling at the assigned time on an unbounded request.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "let decision = judge_within(None, assigned);", "replace": "let decision = judge_within(Some(WindowBounds::Before(assigned)), assigned);"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "no_window_admits_every_time", "category": "assertion failed"}]
+    },
+    "exclude_window_start": {
+      "defect": "Exclude the lower endpoint of a valid window.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "assert(between == WindowDecision::Admitted);", "replace": "assert((between == WindowDecision::Admitted) == (not_before < assigned));"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "a_time_inside_the_window_is_admitted", "category": "assertion failed"}]
+    },
+    "reverse_window_bounds": {
+      "defect": "Swap the endpoints before checking an inverted window.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "let valid = valid_between(not_before, before);", "replace": "let valid = valid_between(before, not_before);"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "an_inverted_window_is_refused_at_construction", "category": "assertion failed"}]
+    },
+    "ignore_retry_occupancy": {
+      "defect": "Route an occupied retry key as vacant.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "let route = retry_route(expired, occupied);", "replace": "let route = retry_route(expired, false);"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "route_refines_receipt", "category": "assertion failed"}]
+    },
+    "expire_absent_key": {
+      "defect": "Refuse an unseen retry key as expired.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "let step = decide_receipt::<u64>(ReceiptState::Absent);", "replace": "let step = decide_receipt::<u64>(ReceiptState::Expired);"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "an_absent_receipt_proceeds", "category": "assertion failed"}]
+    },
+    "zero_replay_outcome": {
+      "defect": "Lose the recorded outcome when a fingerprint matches.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "let step = decide_receipt(ReceiptState::Comparable { retained: Some(bytes), requested: bytes, recorded });", "replace": "let step = decide_receipt(ReceiptState::Comparable { retained: Some(bytes), requested: bytes, recorded: 0u64 });"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "a_matching_receipt_replays_its_recorded_outcome", "category": "assertion failed"}]
+    },
+    "compare_request_to_itself": {
+      "defect": "Mask a fingerprint conflict by replacing the retained digest with the request.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "let step = decide_receipt(ReceiptState::Comparable { retained: Some(original), requested, recorded });", "replace": "let step = decide_receipt(ReceiptState::Comparable { retained: Some(requested), requested, recorded });"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "a_mismatched_fingerprint_is_a_key_conflict", "category": "assertion failed"}]
+    },
+    "invent_retained_fingerprint": {
+      "defect": "Give a publish intent the inline request’s fingerprint.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "let step = decide_receipt(ReceiptState::Comparable { retained: None, requested, recorded });", "replace": "let step = decide_receipt(ReceiptState::Comparable { retained: Some(requested), requested, recorded });"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "an_inline_body_cannot_replay_a_publish_intent", "category": "assertion failed"}]
+    },
+    "lose_redaction_cut": {
+      "defect": "Replace the retained redaction position with genesis.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "let step = decide_receipt::<u64>(ReceiptState::Redacted { position });", "replace": "let step = decide_receipt::<u64>(ReceiptState::Redacted { position: 0 });"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "a_redacted_receipt_cannot_be_verified", "category": "assertion failed"}]
+    },
+    "reuse_expired_key": {
+      "defect": "Spend an expired retry key as a fresh key.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "let step = decide_receipt::<u64>(ReceiptState::Expired);", "replace": "let step = decide_receipt::<u64>(ReceiptState::Absent);"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "an_expired_receipt_refuses_the_key", "category": "assertion failed"}]
+    },
+    "drop_maximum_time": {
+      "defect": "Forget that the head has exhausted the time range.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "let next = next_position(head_through, Some(i64::MAX));", "replace": "let next = next_position(head_through, None);"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "the_maximum_time_has_no_next_position", "category": "assertion failed"}]
+    },
+    "restart_position_at_genesis": {
+      "defect": "Allocate from genesis even when the head has advanced.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "let next = next_position(head_through, head_time);", "replace": "let next = next_position(0, head_time);"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "the_next_position_follows_the_head", "category": "assertion failed"}]
+    },
+    "report_future_basis": {
+      "defect": "Report the requested future basis as the last available position.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "assert(checked == Err::<(), u64>(predecessor));", "replace": "assert(checked == Err::<(), u64>(since));"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "a_basis_after_the_predecessor_refuses", "category": "assertion failed"}]
+    },
+    "reverse_basis_check": {
+      "defect": "Reverse the predecessor and the requested basis for a retained read.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "let checked = check_unchanged_basis(predecessor, since);\n    assert(checked is Ok);", "replace": "let checked = check_unchanged_basis(since, predecessor);\n    assert(checked is Ok);"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "a_basis_at_or_before_the_predecessor_passes", "category": "assertion failed"}]
+    },
+    "reject_empty_guards": {
+      "defect": "Require a nonempty guard list for admission.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "assert(folded is Ok);", "replace": "assert((folded is Ok) == (checks@.len() > 0));"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "guards_that_all_pass_admit", "category": "assertion failed"}]
+    },
+    "lose_retirement_floor": {
+      "defect": "Reset the first retired guard’s reported floor to genesis.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "assert(folded == Err::<(), GuardRefusal>(GuardRefusal::BasisRetired { guard, floor }));", "replace": "assert(folded == Err::<(), GuardRefusal>(GuardRefusal::BasisRetired { guard, floor: 0 }));"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "a_retired_basis_refuses_before_any_later_guard_or_conflict", "category": "assertion failed"}]
+    },
+    "skip_retired_guard": {
+      "defect": "Fold an empty guard list despite a known retired basis.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "let folded = fold_guards(checks);\n    assert(!(folded is Ok));", "replace": "let folded = fold_guards(&[]);\n    assert(!(folded is Ok));"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "a_retired_basis_is_never_passed_over", "category": "assertion failed"}]
+    },
+    "retire_genesis_as_first_write": {
+      "defect": "Apply the first committed position’s retirement rule to genesis.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "let retired = retired_basis(0, time_at_since, head_time, window);", "replace": "let retired = retired_basis(1, time_at_since, head_time, window);"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "genesis_never_retires", "category": "assertion failed"}]
+    },
+    "discard_readable_window": {
+      "defect": "Collapse the readable window to the head instant.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "let retired = retired_basis(since, time_at_since, head_time, window);\n    assert(!retired);", "replace": "let retired = retired_basis(since, time_at_since, head_time, 0);\n    assert(!retired);"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "a_basis_inside_the_window_is_retained", "category": "assertion failed"}]
+    },
+    "refresh_old_basis": {
+      "defect": "Substitute the head time for the expired basis time.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "let retired = retired_basis(since, time_at_since, head_time, window);\n    assert(retired);", "replace": "let retired = retired_basis(since, head_time, head_time, window);\n    assert(retired);"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "a_basis_older_than_the_window_retires", "category": "assertion failed"}]
+    },
+    "require_gap_before_floor": {
+      "defect": "Exclude a retired basis immediately preceding the reported floor.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "assert(since < floor);", "replace": "assert(since + 1 < floor);"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "a_retired_basis_is_older_than_the_reported_floor", "category": "assertion failed"}]
+    },
+    "anchor_at_epoch": {
+      "defect": "Use the epoch as the time of a guard reanchored at the head.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "let retired = retired_basis(floor, head_time, head_time, window);", "replace": "let retired = retired_basis(floor, 0, head_time, window);"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "a_guard_reanchored_at_the_reported_floor_is_retained", "category": "assertion failed"}]
+    },
     "adapter_submit_judge_generation_holds": {
       "defect": "A missing folded generation satisfies a named global guard.",
       "mutate": [
