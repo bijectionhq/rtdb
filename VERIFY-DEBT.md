@@ -13819,3 +13819,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - [ ] Pass 28A host entry points and persisted contracts (unverified, 2026-12-29)
   - [ ] Check the locked host and deployment builds, the host memory fixtures and the release evidence for the pinned Logkeeper format.
   - [ ] Exercise the operator incident and loss messages and the replacement lifecycle records on a fresh deployment.
+
+- [ ] Pass 28A history window wire code (unverified, 2026-12-29)
+  - [ ] Run the locked history-window tests in `rtdb-fold-persisted`, `rtdb-cell` and `rtdb-writer`, plus the trimmed follower test in `rtdb-tx`.
+  - [ ] Check `spec/history.allium` and the affected proof areas against the shared name and invalid-request kind.

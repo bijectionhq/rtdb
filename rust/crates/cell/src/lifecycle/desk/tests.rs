@@ -570,7 +570,7 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
     let LifecycleRequest::Create { history_window, .. } = &mut short_window else { unreachable!() };
     *history_window = Some(Duration::from_secs(3_599));
     for refused in [bad_window, short_window] {
-        assert_eq!(desk.admit(&caller, &key2, 1_002, refused).await.unwrap_err().code.name, "rtdb.multi/history-window");
+        assert_eq!(desk.admit(&caller, &key2, 1_002, refused).await.unwrap_err().code.name, rtdb_value::error::HISTORY_WINDOW);
     }
     assert_eq!(dispatcher.0.load(Ordering::SeqCst), 1);
 }

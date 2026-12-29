@@ -1053,7 +1053,7 @@ mod tests {
         let set = meta.fold_control(&window(most), 1)?;
         assert_eq!(set.retention().history_window(), rtdb_history::history_pin::MAX_HISTORY_WINDOW);
         assert_eq!(set.fold_control(&window(0), 2)?.retention().history_window(), Duration::ZERO, "a window can shrink");
-        assert_eq!(set.fold_control(&window(most + 1), 2).unwrap_err().code.name, "rtdb.multi/history-window");
+        assert_eq!(set.fold_control(&window(most + 1), 2).unwrap_err().code.name, rtdb_value::error::HISTORY_WINDOW);
         assert_eq!(set.head(), meta.head(), "a control record folds at the head's cut");
         Ok(())
     }

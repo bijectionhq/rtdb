@@ -1046,7 +1046,6 @@
    "rtdb.multi/fork-retry-time",
    "rtdb.multi/fork-statement",
    "rtdb.multi/grant-roots",
-   "rtdb.multi/history-window",
    "rtdb.multi/index-declaration",
    "rtdb.multi/invalid-request",
    "rtdb.multi/keeper-hints",

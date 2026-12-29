@@ -90,7 +90,7 @@ pub const WRITER_QUARANTINED: &str = "rtdb/writer-quarantined";
 /// A terminal decision is waiting for evidence of its cut.
 pub const TERMINAL_UNSEALED: &str = "rtdb/terminal-unsealed";
 
-/// A read below the history window its database retains.
+/// An invalid history window or a read below the window the database retains.
 pub const HISTORY_WINDOW: &str = "rtdb/history-window";
 
 /// An adapter point read named a position below the published history floor.

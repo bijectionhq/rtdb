@@ -210,7 +210,23 @@
         "rust/crates/history/src/errors.rs"
       ],
       "require": {
-        "HISTORY_WINDOW is declared rtdb.multi/history-window with kind Kind::Incorrect(IncorrectKind::Invalid)": "pub\\s+const\\s+HISTORY_WINDOW:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.multi/history\\-window\",\\s*Kind::Incorrect\\(IncorrectKind::Invalid\\),?\\s*\\);"
+        "HISTORY_WINDOW uses the shared wire name with kind Kind::Incorrect(IncorrectKind::Invalid)": "pub\\s+const\\s+HISTORY_WINDOW:\\s*Code\\s*=\\s*Code::new\\(\\s*rtdb_value::error::HISTORY_WINDOW,\\s*Kind::Incorrect\\(IncorrectKind::Invalid\\),?\\s*\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/errors.rs"
+      ],
+      "require": {
+        "The log HISTORY_WINDOW uses the shared wire name with kind Kind::Incorrect(IncorrectKind::Invalid)": "pub\\s+const\\s+HISTORY_WINDOW:\\s*Code\\s*=\\s*Code::new\\(\\s*rtdb_value::error::HISTORY_WINDOW,\\s*Kind::Incorrect\\(IncorrectKind::Invalid\\),?\\s*\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/value/src/error.rs"
+      ],
+      "require": {
+        "HISTORY_WINDOW has the wire name rtdb/history-window": "pub\\s+const\\s+HISTORY_WINDOW:\\s*&str\\s*=\\s*\"rtdb/history-window\";"
       }
     },
     {

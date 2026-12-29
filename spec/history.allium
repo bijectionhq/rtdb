@@ -47,6 +47,7 @@
 -- The same handle reopens from durable history before its next operation.
 -- Only a handle with database scope may raise the retained floor or inspect a pending erase.
 -- A standalone embedded checkpoint freezes the materialized head and the suffix from the oldest feed hold, as if collecting through the head.
+-- An invalid history window and a read below the retained time floor both return rtdb/history-window with kind Incorrect(Invalid).
 -- A local retention window uses the stored lower bound and surviving cuts strictly after the floor.
 -- A cut qualifies when its stamp plus the window is at most that bound, with exact arithmetic even before the epoch.
 -- A missing bound holds the floor. A missing or fresh stamp ends the prefix. The policy may select only its first cut.

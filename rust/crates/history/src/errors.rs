@@ -8,7 +8,7 @@ use rtdb_value::error::{Code, FaultKind, IncorrectKind, Kind};
 pub const ABSENT_SNAPSHOT: Code = Code::new("rtdb.history/absent-snapshot", Kind::Incorrect(IncorrectKind::Invalid));
 pub const DUPLICATE_CLAIM: Code = Code::new("rtdb.history/duplicate-claim", Kind::Incorrect(IncorrectKind::Invalid));
 /// A history window that no database or pool policy can keep.
-pub const HISTORY_WINDOW: Code = Code::new("rtdb.multi/history-window", Kind::Incorrect(IncorrectKind::Invalid));
+pub const HISTORY_WINDOW: Code = Code::new(rtdb_value::error::HISTORY_WINDOW, Kind::Incorrect(IncorrectKind::Invalid));
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
 pub const FORK_RANGE: Code = Code { detail: None, name: "rtdb/fork-range", kind: Kind::Incorrect(IncorrectKind::Invalid) };
 pub const INVALID_ADMISSION: Code =

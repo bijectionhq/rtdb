@@ -942,7 +942,7 @@ async fn a_birth_window_out_of_bounds_is_refused_and_nothing_is_created() {
     let cell = Cell::new();
     for window in [Duration::ZERO, rtdb_history::history_pin::MAX_HISTORY_WINDOW + Duration::from_micros(1)] {
         let refused = cell.logs.create_windowed(DATABASE, window).await.unwrap_err();
-        assert_eq!(refused.code.name, "rtdb.multi/history-window");
+        assert_eq!(refused.code.name, rtdb_value::error::HISTORY_WINDOW);
         assert!(cell.logs.state(DATABASE).await.is_err(), "no head was created");
         assert!(rtdb_fold_persisted::durable_roots::newest_cold(cell.store.as_ref(), DATABASE).await.unwrap().is_none(), "no root object was written");
     }
@@ -4523,7 +4523,7 @@ async fn a_history_window_survives_failover_from_a_root_and_a_follower_reads_it(
     let mut first = cell.writer(DATABASE, 1).await;
     assert_eq!(first.history_window().unwrap(), rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, "a database is born with its window");
     let refused = first.set_history_window(rtdb_history::history_pin::MAX_HISTORY_WINDOW + Duration::from_micros(1)).await.unwrap_err();
-    assert_eq!(refused.code.name, "rtdb.multi/history-window");
+    assert_eq!(refused.code.name, rtdb_value::error::HISTORY_WINDOW);
     assert_eq!(first.history_window().unwrap(), rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, "a refused window appends nothing");
 
     let window = Duration::from_secs(60 * 60);

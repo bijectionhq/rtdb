@@ -1667,7 +1667,7 @@ mod tests {
         assert_eq!(one_day.resolve(None).unwrap(), day);
         assert_eq!(standard.resolve(None).unwrap(), 7 * day);
         assert_eq!(standard.resolve(Some(35 * day)).unwrap(), 35 * day);
-        assert_eq!(one_day.resolve(Some(2 * day)).unwrap_err().code.name, "rtdb.multi/history-window");
+        assert_eq!(one_day.resolve(Some(2 * day)).unwrap_err().code.name, rtdb_value::error::HISTORY_WINDOW);
     }
 }
 

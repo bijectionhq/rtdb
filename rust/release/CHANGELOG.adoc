@@ -2,6 +2,10 @@
 
 == Unreleased
 
+=== History window refusals
+
+Invalid history windows now return the same `rtdb/history-window` code as reads below the retained time floor.
+
 === Opaque erasure scope keys
 
 Require the feature `typed.scope-keys` and supply opaque erasure-key IDs in the scope_keys field of each Put, Delete or Retract.
@@ -682,7 +686,7 @@ Both now answer `Gone` without a cause. That holds for `Heads`, `Route`, `Servin
 
 `set_history_window` and `window_secs` of a create or a fork took any time above zero.
 A retry key may name a horizon of up to one hour, but none longer than the history window, so with a window of ten minutes every write with a horizon of 30 minutes was refused.
-A window below one hour is now refused `rtdb.multi/history-window`, and `CreateRequest.window_micros` follows the same rule.
+A window below one hour is now refused `rtdb/history-window`, and `CreateRequest.window_micros` follows the same rule.
 
 * A database that already keeps a shorter window opens and goes on with it, and a fork of it that names no window inherits it. Set a longer one with `set_history_window`.
 

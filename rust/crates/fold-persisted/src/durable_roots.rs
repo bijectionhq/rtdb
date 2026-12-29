@@ -589,7 +589,7 @@ pub struct ColdImage {
 
 impl ColdImage {
     /// The root that a database is created with, keeping superseded versions for `window` from its first
-    /// cut. Refuses `rtdb.multi/history-window` for a zero window or one past [`MAX_HISTORY_WINDOW`] before anything
+    /// cut. Refuses `rtdb/history-window` for a zero window or one past [`MAX_HISTORY_WINDOW`] before anything
     /// is written.
     pub fn empty(window: Duration, terms: BirthTerms) -> Result<Self> {
         Self::empty_birth(window, terms)
@@ -2391,8 +2391,9 @@ pub(crate) mod tests {
 
     #[test]
     fn a_birth_window_of_zero_or_past_the_bound_is_refused_before_any_bytes() {
-        assert_eq!(ColdImage::empty(Duration::ZERO, terms()).unwrap_err().code.name, "rtdb.multi/history-window");
-        assert_eq!(ColdImage::empty(MAX_HISTORY_WINDOW + Duration::from_micros(1), terms()).unwrap_err().code.name, "rtdb.multi/history-window");
+        assert_eq!(rtdb_history::errors::HISTORY_WINDOW, rtdb_log::errors::HISTORY_WINDOW);
+        assert_eq!(ColdImage::empty(Duration::ZERO, terms()).unwrap_err().code.name, rtdb_value::error::HISTORY_WINDOW);
+        assert_eq!(ColdImage::empty(MAX_HISTORY_WINDOW + Duration::from_micros(1), terms()).unwrap_err().code.name, rtdb_value::error::HISTORY_WINDOW);
         assert_eq!(ColdImage::empty(DAY, terms()).unwrap().birth_window().unwrap(), Some(DAY));
     }
 
