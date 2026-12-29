@@ -21,6 +21,26 @@
     "proof::laws::set_bits_need_no_validity": "verification/verus/bit_run/laws.rs"
   },
   "controls": {
+    "flags_count_set_bits": {
+      "defect": "Report the number of set flags as the number of clear flags.",
+      "mutate": [{"file": "verification/verus/bit_run/laws.rs", "find": "set_flags(bytes, len, flags)", "replace": "flags.len() - set_flags(bytes, len, flags)"}],
+      "expect": [{"file": "verification/verus/bit_run/laws.rs", "function": "flags_read_back", "category": "postcondition not satisfied"}]
+    },
+    "fitting_runs_refused": {
+      "defect": "Refuse a second run even when both runs fit.",
+      "mutate": [{"file": "verification/verus/bit_run/laws.rs", "find": "Ok(both) => Some((both.len(), both.clear())),", "replace": "Ok(_) => None,"}],
+      "expect": [{"file": "verification/verus/bit_run/laws.rs", "function": "set_bits_need_no_validity", "category": "postcondition not satisfied"}]
+    },
+    "overflow_keeps_first_run": {
+      "defect": "Report the first run as a complete append when the second run overflows.",
+      "mutate": [{"file": "verification/verus/bit_run/laws.rs", "find": "Err(()) => None,", "replace": "Err(()) => Some((filled.len(), filled.clear())),"}],
+      "expect": [{"file": "verification/verus/bit_run/laws.rs", "function": "set_bits_need_no_validity", "category": "postcondition not satisfied"}]
+    },
+    "second_run_counted_as_clear": {
+      "defect": "Charge every bit in the second set run as a clear bit.",
+      "mutate": [{"file": "verification/verus/bit_run/laws.rs", "find": "filled.after(second, 0, refuse)", "replace": "filled.after(second, second, refuse)"}],
+      "expect": [{"file": "verification/verus/bit_run/laws.rs", "function": "set_bits_need_no_validity", "category": "postcondition not satisfied"}]
+    },
     "a_neighbour_is_cleared": {
       "defect": "Setting a bit replaces the other seven of its byte.",
       "mutate": [
@@ -235,8 +255,8 @@
       "mutate": [
         {
           "file": "verification/verus/bit_run/laws.rs",
-          "find": "set_flags(bytes, len, flags);",
-          "replace": "set_flags(bytes, 0, flags);"
+          "find": "set_flags(bytes, len, flags)",
+          "replace": "set_flags(bytes, 0, flags)"
         }
       ],
       "expect": [
