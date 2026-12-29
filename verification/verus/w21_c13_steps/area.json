@@ -77,6 +77,56 @@
     "proof::laws::restaging_keeps_the_certified_seal": "verification/verus/w21_c13_steps/laws.rs"
   },
   "controls": {
+    "w21_c13_partial_birth": {
+      "defect": "Select a birth when either its identity or its terms match.",
+      "mutate": [{"file": "verification/verus/w21_c13_steps/laws.rs", "find": "genesis_step::identifies(id, name) && genesis_step::terms(access, statement)", "replace": "genesis_step::identifies(id, name) || genesis_step::terms(access, statement)"}],
+      "expect": [{"file": "verification/verus/w21_c13_steps/laws.rs", "function": "a_conflicting_birth_cannot_be_selected", "category": "postcondition not satisfied"}]
+    },
+    "w21_c13_resume_created": {
+      "defect": "Resume only declarations already marked created.",
+      "mutate": [{"file": "verification/verus/w21_c13_steps/laws.rs", "find": "genesis_step::unfinished(created, db)", "replace": "genesis_step::unfinished(!created, db)"}],
+      "expect": [{"file": "verification/verus/w21_c13_steps/laws.rs", "function": "only_unfinished_declarations_can_resume", "category": "postcondition not satisfied"}]
+    },
+    "w21_c13_retry_finished": {
+      "defect": "Ignore the creation flag when selecting a pool for retry.",
+      "mutate": [{"file": "verification/verus/w21_c13_steps/laws.rs", "find": "genesis_step::unfinished(created, pool)", "replace": "genesis_step::unfinished(false, pool)"}],
+      "expect": [{"file": "verification/verus/w21_c13_steps/laws.rs", "function": "a_retry_cannot_adopt_another_origin", "category": "postcondition not satisfied"}]
+    },
+    "w21_c13_reset_route_age": {
+      "defect": "Restart the route lifetime at the later observation.",
+      "mutate": [{"file": "verification/verus/w21_c13_steps/laws.rs", "find": "routing_step::age(later, at)", "replace": "routing_step::age(later, later)"}],
+      "expect": [{"file": "verification/verus/w21_c13_steps/laws.rs", "function": "later_observations_cannot_revive_expired_routes", "category": "postcondition not satisfied"}]
+    },
+    "w21_c13_reuse_attempt": {
+      "defect": "Use the previous attempt count to permit another refresh.",
+      "mutate": [{"file": "verification/verus/w21_c13_steps/laws.rs", "find": "routing_step::attempt(next)", "replace": "routing_step::attempt(completed)"}],
+      "expect": [{"file": "verification/verus/w21_c13_steps/laws.rs", "function": "only_the_first_lookup_can_refresh", "category": "postcondition not satisfied"}]
+    },
+    "w21_c13_repeat_arc_endpoint": {
+      "defect": "Test the end twice when reversing the arc.",
+      "mutate": [{"file": "verification/verus/w21_c13_steps/laws.rs", "find": "sphere_step::inside(end, start)", "replace": "sphere_step::inside(end, end)"}],
+      "expect": [{"file": "verification/verus/w21_c13_steps/laws.rs", "function": "reversing_the_arc_keeps_the_projection_test", "category": "postcondition not satisfied"}]
+    },
+    "w21_c13_require_both_places": {
+      "defect": "Require a row to match both home and placement.",
+      "mutate": [{"file": "verification/verus/w21_c13_steps/laws.rs", "find": "lineage_step::reaches(Some(home || placed))", "replace": "lineage_step::reaches(Some(home && placed))"}],
+      "expect": [{"file": "verification/verus/w21_c13_steps/laws.rs", "function": "missing_place_evidence_covers_every_matching_row", "category": "postcondition not satisfied"}]
+    },
+    "w21_c13_include_byte_sixteen": {
+      "defect": "Include the byte just past the placement field.",
+      "mutate": [{"file": "verification/verus/w21_c13_steps/laws.rs", "find": "lineage_step::placed_at(i) < 16", "replace": "lineage_step::placed_at(i) <= 16"}],
+      "expect": [{"file": "verification/verus/w21_c13_steps/laws.rs", "function": "placed_bytes_skip_exactly_the_locality_prefix", "category": "postcondition not satisfied"}]
+    },
+    "w21_c13_skip_unit": {
+      "defect": "Advance two slots when checking for the end of traversal.",
+      "mutate": [{"file": "verification/verus/w21_c13_steps/laws.rs", "find": "memory_step::slot(at + 1, count)", "replace": "memory_step::slot(at + 2, count)"}],
+      "expect": [{"file": "verification/verus/w21_c13_steps/laws.rs", "function": "traversal_ends_exactly_after_the_last_unit", "category": "postcondition not satisfied"}]
+    },
+    "w21_c13_certify_staged": {
+      "defect": "Use the first staged seal as the certified source on restaging.",
+      "mutate": [{"file": "verification/verus/w21_c13_steps/laws.rs", "find": "memory_step::seals(source, first).0", "replace": "memory_step::seals(source, first).1"}],
+      "expect": [{"file": "verification/verus/w21_c13_steps/laws.rs", "function": "restaging_keeps_the_certified_seal", "category": "postcondition not satisfied"}]
+    },
     "retry_uses_issuer_twice": {
       "defect": "The issuer is substituted for the resolving member.",
       "mutate": [{"file":"rust/crates/tx/src/request_step.rs","find":"let own = append(prefix, member);","replace":"let own = append(prefix, issuer);"}],

@@ -79,6 +79,56 @@
     "proof::laws::one_submit_in_each_append_gives_the_rate": "verification/verus/w21_c06_steps/laws.rs"
   },
   "controls": {
+    "w21_c06_zero_scratch": {
+      "defect": "Reserve no scratch space when the initial count is zero.",
+      "mutate": [{"file": "verification/verus/w21_c06_steps/laws.rs", "find": "let count = believed_step::grown_by(held);", "replace": "let count = held;"}],
+      "expect": [{"file": "verification/verus/w21_c06_steps/laws.rs", "function": "a_size_is_capped_only_where_it_has_no_address", "category": "assertion failed"}]
+    },
+    "w21_c06_open_at_one": {
+      "defect": "Start an open row at position one.",
+      "mutate": [{"file": "verification/verus/w21_c06_steps/laws.rs", "find": "believed_step::position_of(None)", "replace": "believed_step::position_of(Some(1))"}],
+      "expect": [{"file": "verification/verus/w21_c06_steps/laws.rs", "function": "an_open_row_has_the_least_position", "category": "assertion failed"}]
+    },
+    "w21_c06_reverse_check": {
+      "defect": "Swap the checked and requested lengths when scheduling the next check.",
+      "mutate": [{"file": "verification/verus/w21_c06_steps/laws.rs", "find": "believed_step::after_check(located, wanted)", "replace": "believed_step::after_check(wanted, located)"}],
+      "expect": [{"file": "verification/verus/w21_c06_steps/laws.rs", "function": "each_check_looks_further", "category": "assertion failed"}]
+    },
+    "w21_c06_ordered_row": {
+      "defect": "Allow a prefix check on an unordered row by treating it as newest first.",
+      "mutate": [{"file": "verification/verus/w21_c06_steps/laws.rs", "find": "LiveRun::Row { newest_first: false }", "replace": "LiveRun::Row { newest_first: true }"}],
+      "expect": [{"file": "verification/verus/w21_c06_steps/laws.rs", "function": "feeds_and_unordered_rows_never_stop_early", "category": "assertion failed"}]
+    },
+    "w21_c06_nonnull_left": {
+      "defect": "Treat a null left operand as present during concatenation.",
+      "mutate": [{"file": "verification/verus/w21_c06_steps/laws.rs", "find": "text_step::joined(Some(false), right)", "replace": "text_step::joined(Some(true), right)"}],
+      "expect": [{"file": "verification/verus/w21_c06_steps/laws.rs", "function": "a_null_decides_before_the_right_operand", "category": "postcondition not satisfied"}]
+    },
+    "w21_c06_ignore_negation": {
+      "defect": "Answer NOT LIKE with the positive match result.",
+      "mutate": [{"file": "verification/verus/w21_c06_steps/laws.rs", "find": "text_step::answered(matched, true)", "replace": "text_step::answered(matched, false)"}],
+      "expect": [{"file": "verification/verus/w21_c06_steps/laws.rs", "function": "a_negated_like_is_the_other_answer", "category": "postcondition not satisfied"}]
+    },
+    "w21_c06_serve_as_process": {
+      "defect": "Give every leaf the server role of a process certificate.",
+      "mutate": [{"file": "verification/verus/w21_c06_steps/laws.rs", "find": "local_step::serves(local_step::leaf(process))", "replace": "local_step::serves(local_step::leaf(true))"}],
+      "expect": [{"file": "verification/verus/w21_c06_steps/laws.rs", "function": "a_leaf_never_issues", "category": "postcondition not satisfied"}]
+    },
+    "w21_c06_ignore_draining": {
+      "defect": "Count every live node as available after more nodes start draining.",
+      "mutate": [{"file": "verification/verus/w21_c06_steps/laws.rs", "find": "envelope_step::placeable(live, more)", "replace": "envelope_step::placeable(live, 0)"}],
+      "expect": [{"file": "verification/verus/w21_c06_steps/laws.rs", "function": "draining_never_adds_room", "category": "postcondition not satisfied"}]
+    },
+    "w21_c06_omit_third_rate": {
+      "defect": "Ignore the third node when computing the regrouped minimum.",
+      "mutate": [{"file": "verification/verus/w21_c06_steps/laws.rs", "find": "envelope_step::lower(one, envelope_step::lower(other, third))", "replace": "envelope_step::lower(one, other)"}],
+      "expect": [{"file": "verification/verus/w21_c06_steps/laws.rs", "function": "the_lowest_rate_ignores_the_order_of_nodes", "category": "postcondition not satisfied"}]
+    },
+    "w21_c06_unscaled_group": {
+      "defect": "Use an unscaled unit grouping for one submit per append.",
+      "mutate": [{"file": "verification/verus/w21_c06_steps/laws.rs", "find": "envelope_step::whole_submits(appends, scale, scale)", "replace": "envelope_step::whole_submits(appends, 1, scale)"}],
+      "expect": [{"file": "verification/verus/w21_c06_steps/laws.rs", "function": "one_submit_in_each_append_gives_the_rate", "category": "postcondition not satisfied"}]
+    },
     "one_row_restricts_a_batch": {
       "defect": "The first point restricts the files seen by all requested rows.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs", "find": "if ids.len() == 1", "replace": "if ids.len() > 0"}],
