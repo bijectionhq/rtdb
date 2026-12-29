@@ -1,7 +1,27 @@
 {
   "summary": "The compaction heap initializes one head per ordered page, extracts the minimum occurrence by the order of the stored keys, and retains exactly the remaining cursors. A run drawn until no cursor is left holds each row of the pages once, in merge order, and the events of one entity fall strictly by position and ordinal in it.",
-  "flags": ["--no-external-by-default", "--verify-module", "production", "--verify-module", "version_rank", "--verify-module", "laws", "--rlimit", "90"],
+  "caller_sources": [
+    "rust/crates/maintenance/src/merge/planner.rs",
+    "rust/crates/maintenance/src/compact/key.rs",
+    "rust/crates/storage-encoding/src/time/header.rs"
+  ],
+  "flags": ["--no-external-by-default", "--verify-module", "production", "--verify-module", "version_rank", "--verify-module", "algebra_heap", "--verify-module", "laws", "--rlimit", "90"],
   "required_functions": {
+    "proof::algebra_heap::comparable": "rust/crates/storage-encoding/src/algebra/heap.rs",
+    "proof::algebra_heap::chained": "rust/crates/storage-encoding/src/algebra/heap.rs",
+    "proof::algebra_heap::swap_keeps_occurrences": "rust/crates/storage-encoding/src/algebra/heap.rs",
+    "proof::algebra_heap::move_hole": "rust/crates/storage-encoding/src/algebra/heap.rs",
+    "proof::algebra_heap::root_is_no_later": "rust/crates/storage-encoding/src/algebra/heap.rs",
+    "proof::algebra_heap::root_is_least": "rust/crates/storage-encoding/src/algebra/heap.rs",
+    "proof::algebra_heap::least_survives": "rust/crates/storage-encoding/src/algebra/heap.rs",
+    "proof::algebra_heap::sift": "rust/crates/storage-encoding/src/algebra/heap.rs",
+    "proof::algebra_heap::arrange": "rust/crates/storage-encoding/src/algebra/heap.rs",
+    "proof::algebra_heap::replace_least": "rust/crates/storage-encoding/src/algebra/heap.rs",
+    "proof::production::row_order_is_lawful": "rust/crates/maintenance/src/merge/row_heap.rs",
+    "proof::production::heap_has_minimum": "rust/crates/maintenance/src/merge/row_heap.rs",
+    "proof::laws::remaining_coordinate_came_from_a_page": "verification/verus/compaction_heap/laws.rs",
+    "proof::laws::old_head_is_no_earlier": "verification/verus/compaction_heap/laws.rs",
+    "proof::laws::adjacent_rows_are_ordered": "verification/verus/compaction_heap/laws.rs",
     "proof::version_rank::precedes": "rust/crates/storage-encoding/src/time/row_rank.rs",
     "proof::version_rank::one_order": "rust/crates/storage-encoding/src/time/row_rank.rs",
     "proof::production::from_pages": "rust/crates/maintenance/src/merge/row_heap.rs",
@@ -23,6 +43,46 @@
     "proof::laws::every_remaining_head_is_at_or_after_the_minimum": "verification/verus/compaction_heap/laws.rs"
   },
   "controls": {
+    "reverse_entity_order": {
+      "defect": "Merge larger entity ids before smaller ones.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/time/row_rank.rs", "find": "return left.0 < right.0;", "replace": "return left.0 > right.0;"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/time/row_rank.rs", "function": "precedes", "category": "postcondition not satisfied"}]
+    },
+    "reverse_page_ordinal": {
+      "defect": "Reverse tied events from the same source by page ordinal.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/time/row_rank.rs", "find": "return left.4 < right.4;", "replace": "return left.4 > right.4;"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/time/row_rank.rs", "function": "precedes", "category": "postcondition not satisfied"}]
+    },
+    "reverse_stream_order": {
+      "defect": "Prefer the later stream when all other rank fields tie.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/time/row_rank.rs", "find": "    left.5 < right.5\n}", "replace": "    left.5 > right.5\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/time/row_rank.rs", "function": "precedes", "category": "postcondition not satisfied"}]
+    },
+    "skip_root": {
+      "defect": "Skip the root when arranging the initial page heads.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "find": "while start > 0 {\n        start -= 1;", "replace": "while start > 1 {\n        start -= 1;"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "function": "arrange", "category": "postcondition not satisfied"}]
+    },
+    "reinsert_emitted_head": {
+      "defect": "Put the emitted head back in place of its successor.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "find": "heads[0] = follower;", "replace": "heads[0] = head;"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "function": "replace_least", "category": "assertion failed"}]
+    },
+    "omit_singleton_page": {
+      "defect": "Omit every page containing a single row.",
+      "mutate": [{"file": "rust/crates/maintenance/src/merge/row_heap.rs", "find": "if length != 0 { heads.push((stream, 0)); }", "replace": "if length > 1 { heads.push((stream, 0)); }"}],
+      "expect": [{"file": "rust/crates/maintenance/src/merge/row_heap.rs", "function": "from_pages", "category": "assertion failed"}]
+    },
+    "drop_unread_suffix": {
+      "defect": "Retire a page even when it still has unread rows.",
+      "mutate": [{"file": "rust/crates/maintenance/src/merge/row_heap.rs", "find": "heap::replace_least(heads, next, key_of, before)", "replace": "heap::replace_least(heads, None, key_of, before)"}],
+      "expect": [{"file": "rust/crates/maintenance/src/merge/row_heap.rs", "function": "take_minimum", "category": "assertion failed"}]
+    },
+    "report_wrong_stream": {
+      "defect": "Report the correct row offset but always select stream zero.",
+      "mutate": [{"file": "rust/crates/maintenance/src/merge/row_heap.rs", "find": "\n    result\n}", "replace": "\n    (0, result.1)\n}"}],
+      "expect": [{"file": "rust/crates/maintenance/src/merge/row_heap.rs", "function": "take_minimum", "category": "postcondition not satisfied"}]
+    },
     "reverse_transaction": {
       "mutate": [{
         "file": "rust/crates/storage-encoding/src/time/row_rank.rs",
