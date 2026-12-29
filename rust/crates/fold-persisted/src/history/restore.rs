@@ -279,7 +279,7 @@ impl Lineage {
     /// The restore that a database born from this history at `cut` reports as inherited: the newest of this database whose cap
     /// the cut reaches, else the one that this database inherited itself.
     pub(crate) fn heritable_restore(&self, cut: u64) -> Option<UndoneSpan> {
-        self.newest(Asked::ReachedBy(cut)).map(RestoreLink::span).or(self.inherited_restore)
+        restore_step::preferred_restore(self.newest(Asked::ReachedBy(cut)).map(RestoreLink::span), self.inherited_restore)
     }
 
     /// Whether a restore undid the `rtdb$receipts` row recorded at `position`. The row itself is the evidence that its key
@@ -428,7 +428,7 @@ impl DbHead {
     /// The cap of the restore that undid `position`, if [`Self::check_not_undone`] refuses it.
     pub(crate) fn undone_cap(&self, position: u64) -> Option<u64> {
         let lineage = &self.index.lineage;
-        restore_step::undone_cap(
+        restore_step::preferred_restore(
             lineage.undone_restore(position).map(|mark| mark.position),
             lineage.undone_before_birth(position).map(|span| span.cap),
         )

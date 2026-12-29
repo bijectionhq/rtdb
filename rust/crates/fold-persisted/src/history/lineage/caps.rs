@@ -61,7 +61,7 @@ impl Caps {
     pub(crate) fn births(&self) -> &[ForkCap] {
         let all = self.all.as_slice();
         #[cfg(all(verus_keep_ghost, fold_area))]
-        proof! { assert(all@.subrange(self.restores as int, all@.len() as int) =~= self.born()); }
+        proof! { assert(all@.subrange(self.restores as int, all@.len() as int) =~= self.born()); };
         &all[self.restores..]
     }
 

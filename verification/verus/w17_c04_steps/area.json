@@ -22,7 +22,7 @@
     "proof::restore_step::staging_release": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
     "proof::restore_step::birth_cut": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
     "proof::restore_step::incarnation": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
-    "proof::restore_step::undone_cap": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
+    "proof::restore_step::preferred_restore": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
     "proof::restore_step::feed_report": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
     "proof::search_step::knows_payload": "rust/crates/sql-indexes/src/search/search_step.rs",
     "proof::search_step::ends_here": "rust/crates/sql-indexes/src/search/search_step.rs",
@@ -189,7 +189,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
-          "function": "undone_cap",
+          "function": "preferred_restore",
           "category": "postcondition not satisfied"
         }
       ]

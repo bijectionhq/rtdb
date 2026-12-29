@@ -13945,6 +13945,7 @@ rust/crates/fold-persisted/src/head.rs	check_answer_erasure	shell	thin head-stat
 rust/crates/fold-persisted/src/head.rs	check_cold_archive	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
 rust/crates/fold-persisted/src/head.rs	check_cold_successor	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
 rust/crates/fold-persisted/src/head.rs	check_not_undone	shell	2 functions of this name, each: gives back what `check_not_undone` answers for its own arguments and fields
+rust/crates/fold-persisted/src/head.rs	cold_archive	shell	Forwards the table lookup to the captured fold metadata.
 rust/crates/fold-persisted/src/head.rs	counting_present_tables	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
 rust/crates/fold-persisted/src/head.rs	coverage	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
 rust/crates/fold-persisted/src/head.rs	empty	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
@@ -13956,6 +13957,7 @@ rust/crates/fold-persisted/src/head.rs	fold_tail_metadata	shell	thin head-state 
 rust/crates/fold-persisted/src/head.rs	following	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
 rust/crates/fold-persisted/src/head.rs	from_parts	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
 rust/crates/fold-persisted/src/head.rs	generation_at	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
+rust/crates/fold-persisted/src/head.rs	has_erase_above	shell	Gives the newest erase and requested position to head_step::has_own_erase_above.
 rust/crates/fold-persisted/src/head.rs	holds_cold_successor	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
 rust/crates/fold-persisted/src/head.rs	holds_full_history	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
 rust/crates/fold-persisted/src/head.rs	incarnation	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
@@ -14057,6 +14059,7 @@ rust/crates/fold-persisted/src/history.rs	changed_tables_after	shell	thin index-
 rust/crates/fold-persisted/src/history.rs	check_series_history	shell	opens the cut, retention and lineage snapshots and delegates value and history checks to the series manifest
 rust/crates/fold-persisted/src/history.rs	check_table_versions	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
 rust/crates/fold-persisted/src/history.rs	checkpoint_admissions	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
+rust/crates/fold-persisted/src/history.rs	cold_archive	shell	Looks up the requested table in the history cold archive index.
 rust/crates/fold-persisted/src/history.rs	declares_accelerators	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
 rust/crates/fold-persisted/src/history.rs	decode	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
 rust/crates/fold-persisted/src/history.rs	decode_evidence_definitions	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
@@ -14152,9 +14155,12 @@ rust/crates/fold-persisted/src/history/address_history.rs	trim_below	shell	moves
 rust/crates/fold-persisted/src/history/address_history.rs	try_decode	shell	hands the bytes to the decoder and names its error; the decoder decides what is refused
 rust/crates/fold-persisted/src/history/address_history.rs	validate	shell	Checks the start and continuation order with started and turns_within, then compares each stored database with expected_signer_step.
 rust/crates/fold-persisted/src/history/addresses.rs	iid	shell	Forwards the entity ID to TableIids::of under the supplied table's lineage key.
+rust/crates/fold-persisted/src/history/addresses.rs	oid	shell	Converts a missing registered oid to UNREGISTERED_ADDRESS with the table name.
+rust/crates/fold-persisted/src/history/addresses.rs	registered	shell	Forwards the table reference to the catalog TableOids port.
 rust/crates/fold-persisted/src/history/addresses.rs	table	shell	gives back what `table_of` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history/cold_archive.rs	decode_summary	shell	Decodes keys, fixed-width digests and required fields before root validation.
 rust/crates/fold-persisted/src/history/cold_archive.rs	encode	shell	Validates nonempty roots and projects manifest summaries to the wire schema.
+rust/crates/fold-persisted/src/history/cold_archive.rs	get	shell	Passes the keyed archive and its length to cold_archive_step::retained.
 rust/crates/fold-persisted/src/history/cold_archive.rs	is_empty	shell	Projects the table count to checkpoint presence.
 rust/crates/fold-persisted/src/history/cold_archive.rs	lies_under	shell	Checks every manifest against the restore marker.
 rust/crates/fold-persisted/src/history/cold_archive.rs	manifest_keys	shell	gives back what `manifest_keys` answers for its own arguments and fields
@@ -14211,6 +14217,7 @@ rust/crates/fold-persisted/src/history/erasure.rs	kept_count_timeline	shell	sums
 rust/crates/fold-persisted/src/history/erasure.rs	kept_erased_places	shell	admitted_through of erasure_step.rs decides; walks the section's range
 rust/crates/fold-persisted/src/history/erasure.rs	kept_erased_total	shell	gives back what `kept_total`, `kept_count_timeline` answer for its own arguments and fields
 rust/crates/fold-persisted/src/history/erasure.rs	kept_event_admitted_at	shell	gives back what `get`, `id` answer for its own arguments and fields
+rust/crates/fold-persisted/src/history/erasure.rs	last_erase	shell	Reads the newest erase position from the open erase register.
 rust/crates/fold-persisted/src/history/erasure.rs	last_erase_through	shell	open::last_erase decides; reads the last reflection for it
 rust/crates/fold-persisted/src/history/erasure.rs	last_reflection	shell	reads the greatest version in the map
 rust/crates/fold-persisted/src/history/erasure.rs	last_reflection_of	shell	open::last_reflection decides; reads its two arguments from the map
@@ -14257,6 +14264,7 @@ rust/crates/fold-persisted/src/history/global_generations.rs	definition_generati
 rust/crates/fold-persisted/src/history/global_generations.rs	encode	shell	2 functions of this name, each: puts each value in the field that names it; every field is written and none has a default
 rust/crates/fold-persisted/src/history/global_generations.rs	fold	shell	enters the version for each key with `enter_or_keep`
 rust/crates/fold-persisted/src/history/global_generations.rs	global_generation_at	shell	one lookup for each kind of name
+rust/crates/fold-persisted/src/history/global_generations.rs	named_generation	shell	Looks up the generation line by key and forwards the requested cut to since.
 rust/crates/fold-persisted/src/history/global_generations.rs	ordered_key	shell	compares the last stored key and passes the ordering and byte limit to the step
 rust/crates/fold-persisted/src/history/global_generations.rs	out_of_order	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/history/global_generations.rs	require_through	shell	refuses the version of which `ends_by` says that a line passes it
@@ -14386,6 +14394,8 @@ rust/crates/fold-persisted/src/history/reservation.rs	hold	shell	gives back what
 rust/crates/fold-persisted/src/history/reservation.rs	holds_turn_from	shell	looks for the first turn at or below a position
 rust/crates/fold-persisted/src/history/reservation.rs	is_empty	shell	compares both numbers with the ones of an empty book
 rust/crates/fold-persisted/src/history/reservation.rs	lapsed_turns	shell	names each live turn that `standing::stands` refuses
+rust/crates/fold-persisted/src/history/reservation.rs	live_turns	shell	Enumerates the reservation register using standing::stands for each sequence, lapse, clock and incarnation.
+rust/crates/fold-persisted/src/history/reservation.rs	receipt	shell	Reads the redemption receipt stored under the conflict key.
 rust/crates/fold-persisted/src/history/reservation.rs	record	shell	keeps a receipt and its turn; `superseded` says which turn goes
 rust/crates/fold-persisted/src/history/reservation.rs	recorded	shell	one edit for each event; refuses a footprint that `within_budget` or `guards` refuses
 rust/crates/fold-persisted/src/history/reservation.rs	redeemed	shell	gives back what `contains` answers for its own arguments and fields
@@ -14398,11 +14408,14 @@ rust/crates/fold-persisted/src/history/reservation.rs	snapshot	shell	lists each 
 rust/crates/fold-persisted/src/history/reservation.rs	snapshot_bytes	shell	folds the turns by `with_turn` and hands the sum to `book_size`
 rust/crates/fold-persisted/src/history/reservation.rs	snapshot_too_large	shell	Formats the book counts and history floor for the capacity refusal selected by folded.
 rust/crates/fold-persisted/src/history/reservation.rs	try_decode	shell	names each refusal of the proved `listed::canonical`
+rust/crates/fold-persisted/src/history/reservation.rs	turn	shell	Reads the turn stored under the requested sequence.
 rust/crates/fold-persisted/src/history/restore.rs	check_not_undone	shell	refuses the position that `undone_restore` or else `undone_before_birth` finds
 rust/crates/fold-persisted/src/history/restore.rs	definitions_set_by	shell	keeps the definitions that `reached_by` admits
 rust/crates/fold-persisted/src/history/restore.rs	feed_restore	shell	gives the restore that `feed_report` picks
 rust/crates/fold-persisted/src/history/restore.rs	floor_held	shell	hands the refusal to `floor_held`
+rust/crates/fold-persisted/src/history/restore.rs	heritable_undone	shell	Collects the local restore spans followed by every inherited span without filtering.
 rust/crates/fold-persisted/src/history/restore.rs	last_restore_commit	shell	the newest commit time among the links
+rust/crates/fold-persisted/src/history/restore.rs	may_hold_undone	shell	Skips lookup on empty lineage evidence from undid_versions and passes the range, lookup result and inherited span to lineage_step::may_hold.
 rust/crates/fold-persisted/src/history/restore.rs	require_goes_back	shell	hands the head and the restore to `RestoreCut::goes_back`
 rust/crates/fold-persisted/src/history/restore.rs	restore	shell	rewinds the definitions, or folds a restore whose chain `follows` and the lookup have judged
 rust/crates/fold-persisted/src/history/restore.rs	restore_coverage	shell	names the answer of the lookup
@@ -15086,6 +15099,7 @@ rust/crates/fold-persisted/src/meta/fold_meta.rs	check	shell	thin DbHead fold-me
 rust/crates/fold-persisted/src/meta/fold_meta.rs	closed_own_erase	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
 rust/crates/fold-persisted/src/meta/fold_meta.rs	closing_names_table	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
 rust/crates/fold-persisted/src/meta/fold_meta.rs	closings_reaching	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
+rust/crates/fold-persisted/src/meta/fold_meta.rs	cold_archive	shell	Delegates to the cold archive index held by this metadata snapshot.
 rust/crates/fold-persisted/src/meta/fold_meta.rs	cold_manifest_keys	shell	gives back what `manifest_keys` answers for its own arguments and fields
 rust/crates/fold-persisted/src/meta/fold_meta.rs	columns	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
 rust/crates/fold-persisted/src/meta/fold_meta.rs	compact_below	shell	hands the floor to each register

@@ -50342,7 +50342,7 @@
         "rtdb_fold_persisted::history::restore::restore_step::releases_all": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
         "rtdb_fold_persisted::history::restore::restore_step::resume": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
         "rtdb_fold_persisted::history::restore::restore_step::staging_release": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
-        "rtdb_fold_persisted::history::restore::restore_step::undone_cap": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
+        "rtdb_fold_persisted::history::restore::restore_step::preferred_restore": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
         "rtdb_fold_persisted::history::retention::floor::RaisedFloor::above": "rust/crates/fold-persisted/src/history/retention/floor.rs",
         "rtdb_fold_persisted::history::retention::floor::floor_passes": "rust/crates/fold-persisted/src/history/retention/floor.rs",
         "rtdb_fold_persisted::history::retention::floor::floor_position": "rust/crates/fold-persisted/src/history/retention/floor.rs",
@@ -55347,7 +55347,7 @@
           "replace": "None => if charged == 0 { StagingRelease::Keep } else { StagingRelease::Keep }"
         },
         "w17_c04_restore_undone_cap": {
-          "function": "rtdb_fold_persisted::history::restore::restore_step::undone_cap",
+          "function": "rtdb_fold_persisted::history::restore::restore_step::preferred_restore",
           "file": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
           "find": "Some(cap) => Some(cap), None => inherited",
           "replace": "Some(cap) => Some(cap), None => { let _ = inherited; None }"

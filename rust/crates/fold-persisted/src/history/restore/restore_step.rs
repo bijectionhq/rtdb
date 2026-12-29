@@ -87,14 +87,14 @@ pub(super) fn incarnation(marker: Option<u64>) -> u64 {
     match marker { Some(marker) => marker, None => 0 }
 }
 
-/// The cap that a reader of an undone position goes back to: the one of a restore of this database before an `inherited` one.
+/// Prefer the local restore span or cap over an inherited one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is None <==> here is None && inherited is None,
         here is Some ==> out == here,
         here is None ==> out == inherited,
 ))]
-pub(super) fn undone_cap(here: Option<u64>, inherited: Option<u64>) -> Option<u64> {
+pub(super) fn preferred_restore<T>(here: Option<T>, inherited: Option<T>) -> Option<T> {
     match here { Some(cap) => Some(cap), None => inherited }
 }
 
