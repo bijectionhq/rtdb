@@ -283,6 +283,11 @@ impl RootImage {
         crate::history::StagingRoot::restore_snapshot(&sections)
     }
 
+    fn cold_archive_image(&self) -> Result<crate::history::ColdArchiveIndex> {
+        let Some(sections) = self.head_sections()? else { return Ok(crate::history::ColdArchiveIndex::default()) };
+        Ok(sections.decode_section::<crate::history::ColdArchiveIndex>()?.unwrap_or_default())
+    }
+
     /// The head the image records, with the separate census rows installed.
     fn head(
         &self, extension: &dyn HeadExtension, inventory: &SchemaInventory,
@@ -796,6 +801,11 @@ impl BoundedCatalog {
     /// The staging directory recorded by the authenticated checkpoint.
     pub fn staging_image(&self) -> Result<crate::history::StagingRoot> {
         self.root.staging_image()
+    }
+
+    /// The cold archive manifest index recorded by the authenticated checkpoint.
+    pub fn cold_archive_image(&self) -> Result<crate::history::ColdArchiveIndex> {
+        self.root.cold_archive_image()
     }
 
     /// Reads a standalone persisted census snapshot written under `database` before a restore or register edit.

@@ -2251,7 +2251,10 @@ impl Committed {
         let carries = |family: SectionFamily| entry.sections.section(family.name()).is_some();
         match family {
             SectionFamily::Punctured => {
-                let _punctured: rtdb_fold_persisted::sections::Punctured = section.decode()?;
+                let punctured: rtdb_fold_persisted::sections::Punctured = section.decode()?;
+                if !self.rooted(frame_version) {
+                    self.transactions.fold_control(|meta| Ok(meta.record_punctured(punctured)))?;
+                }
             }
             SectionFamily::CensusSnapshot => {
                 let _snapshot: rtdb_fold_persisted::sections::CensusSnapshot = section.decode()?;

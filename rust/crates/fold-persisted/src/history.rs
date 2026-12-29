@@ -1199,6 +1199,13 @@ impl Head<HostRegisters> {
         index.require_limits()?;
         Ok(next)
     }
+
+    /// Records a logged [`Punctured`] marker in the catalog head state without advancing the head cut.
+    pub fn record_punctured(&self, punctured: Punctured) -> Self {
+        let mut next = self.clone();
+        Arc::make_mut(&mut next.index).catalog.puncture(punctured);
+        next
+    }
 }
 
 impl<R: RegisterSet<IndexHead>> Head<R> {

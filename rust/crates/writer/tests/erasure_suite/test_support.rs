@@ -22,7 +22,7 @@ use super::cell_logs::{CellLogs, OBSERVER, cell_keepers};
 
 impl CellLogs {
     pub async fn writer(&self, db: Uuid, node: u8) -> Result<WriterHandle> {
-        self.open_core(self.opener(node), db, None, |_| {}).await.map(WriterHandle::new)
+        self.open_core(self.opener(node), db, Some(rtdb_writer::SeatGrant::default()), |_| {}).await.map(WriterHandle::new)
     }
 
     pub async fn writer_with_grant(&self, db: Uuid, node: u8, grant: rtdb_writer::SeatGrant) -> Result<WriterHandle> {
@@ -635,7 +635,17 @@ impl Cell {
 
     /// Node `node`'s writer of `db_id`: it wakes `db_id`, or fails it over from the writer that holds it.
     pub async fn writer(&self, db_id: Uuid, node: u8) -> WriterHandle {
-        self.logs.writer(db_id, node).await.unwrap()
+        loop {
+            match self.logs.writer(db_id, node).await {
+                Ok(handle) => return handle,
+                Err(error) if error.code == rtdb_writer::errors::FAMILY_ERASE_UNRESOLVED
+                    && error.message.as_deref().is_some_and(|m| m.contains(rtdb_tx::errors::ERASE_STAMP_PENDING.name)) =>
+                {
+                    self.advance_by(1);
+                }
+                Err(error) => panic!("opening writer for {db_id} failed: {error:?}"),
+            }
+        }
     }
 
     pub async fn writer_with_grant(&self, db_id: Uuid, node: u8, grant: rtdb_writer::SeatGrant) -> WriterHandle {

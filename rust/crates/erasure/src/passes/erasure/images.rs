@@ -700,6 +700,7 @@ impl Collector {
         // retires objects of a root that reflects it.
         let mut superseded = BTreeSet::new();
         for (_, record) in CollectionRecords::new(self.storage.store().as_ref()).retirements(member).await? {
+            if record.retired.is_empty() { continue; }
             if !bounds.follows(record.at) { return Ok(Err(ImagesHeld::Retired)); }
             superseded.extend(record.retired_keys());
         }

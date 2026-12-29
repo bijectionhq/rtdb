@@ -127,6 +127,7 @@ impl SeatLifecycle<'_> {
                 "A write is still applying or awaiting settlement; park again once it settles"));
         }
         self.database.flush_writer().cover_before_park(writer_epoch).await?;
+        self.database.flush_writer().log_punctures(writer_epoch).await?;
         self.database.flush_writer().open_for_checkpoint(writer_epoch).await?;
         let end = self.database.require_prefix()?.head;
         let non_erase_at = self.database.write_view().non_erase_through(end).await?;

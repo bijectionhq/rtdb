@@ -33,8 +33,31 @@ fn published(names: BTreeSet<ObjectName>) -> Result<BTreeSet<ObjectKey>> {
     names.into_iter().map(|name| Ok(ObjectKey::new(published_object_key(name)?)?)).collect()
 }
 
-/// What `next` retires and adds of one image, without its own top page: its pages, its published objects and the staging
-/// objects its head names.
+/// All object keys referenced by a cold archive index: its manifests and every physical object of their runs.
+async fn cold_archive_objects(index: &crate::history::ColdArchiveIndex, store: &UnitStore) -> Result<BTreeSet<ObjectKey>> {
+    let mut keys = BTreeSet::new();
+    for archive in index.tables().values() {
+        for summary in &archive.manifests {
+            keys.insert(summary.manifest_key.clone());
+            let bytes = store.read_object(&summary.manifest_key, rtdb_store::ObjectRead::Whole).await?;
+            let manifest = rtdb_catalog::ColdManifest::decode(&bytes)?;
+            for entry in manifest.entries {
+                if let Some(source) = entry.source {
+                    for key in source.file()?.physical_keys() {
+                        keys.insert(key?);
+                    }
+                } else {
+                    keys.insert(entry.data_key);
+                    keys.insert(entry.meta_key);
+                }
+            }
+        }
+    }
+    Ok(keys)
+}
+
+/// What `next` retires and adds of one image, without its own top page: its pages, its published objects, its cold
+/// archive manifests and runs, and the staging objects its head names.
 async fn image_changes(since: &BoundedCatalog, next: &BoundedCatalog, store: &UnitStore, into: &mut RootChanges) -> Result<()> {
     let changes = since.changes_to(next).await?;
     into.retired.extend(changes.retired_pages);
@@ -44,6 +67,12 @@ async fn image_changes(since: &BoundedCatalog, next: &BoundedCatalog, store: &Un
     }
     into.added.extend(changes.added_pages);
     into.added.extend(published(changes.added_objects)?);
+    let (old_cold, new_cold) = (since.cold_archive_image()?, next.cold_archive_image()?);
+    if old_cold != new_cold {
+        let (old, new) = (cold_archive_objects(&old_cold, store).await?, cold_archive_objects(&new_cold, store).await?);
+        into.retired.extend(old.difference(&new).cloned());
+        into.added.extend(new.difference(&old).cloned());
+    }
     let (old, new) = (since.staging_image()?, next.staging_image()?);
     if old == new { return Ok(()); }
     let pages = StagingPageReader::new(store);

@@ -1469,7 +1469,7 @@ type DecidedProbe = (ObjectKey, RetirementProbe, rtdb_reclaim::Unneeded);
 enum ProbeDecision {
     Remove(rtdb_reclaim::Unneeded),
     Wait,
-    Transferred,
+    Transferred { keeps_record: bool },
     Stop,
 }
 
@@ -2787,7 +2787,7 @@ impl Reclamation<'_> {
             match self.decide_probe(family, db, &key, at, &no_claims, readers, withdrawn).await? {
                 ProbeDecision::Remove(unneeded) => decided.push((key, probe, unneeded)),
                 ProbeDecision::Wait => { originals.replacement_waits(&key); *left = true; }
-                ProbeDecision::Transferred => *left = true,
+                ProbeDecision::Transferred { keeps_record } => *left |= keeps_record,
                 ProbeDecision::Stop => { *left = true; break; }
             }
         }
@@ -2811,7 +2811,10 @@ impl Reclamation<'_> {
                 ProbeDecision::Remove(unneeded.earliest(withdrawn.since)),
             RemovalDecision::Delete(_) | RemovalDecision::Keep(KeepReason::LiveClaim) => ProbeDecision::Wait,
             RemovalDecision::Keep(KeepReason::UnsettledRetirement | KeepReason::UnknownCoverage) => ProbeDecision::Stop,
-            RemovalDecision::Keep(KeepReason::ReachableBy(_)) => ProbeDecision::Transferred,
+            RemovalDecision::Keep(KeepReason::ReachableBy(reader)) => {
+                let own_page = key.as_str().starts_with(page_directory(database_id(db))?.as_str());
+                ProbeDecision::Transferred { keeps_record: at.is_none() || reader == db || own_page }
+            }
         })
     }
 
