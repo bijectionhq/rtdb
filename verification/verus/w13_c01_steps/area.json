@@ -100,7 +100,15 @@
     "proof::seal_archive_step::slot_end": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
     "proof::seal_archive_step::ends_at": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
     "proof::seal_archive_step::indexed_packet": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
-    "proof::seal_archive_step::packet_fits": "rust/crates/reclaim-ledger/src/seal_archive_step.rs"
+    "proof::seal_archive_step::packet_fits": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::page_packet": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::page_start": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::page_complete": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::home_candidate": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::midpoint": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::search_right": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::search_left": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::packet_owner": "rust/crates/reclaim-ledger/src/seal_archive_step.rs"
   },
   "controls": {
     "w13_c01_execute_slice_count": {
@@ -1544,6 +1552,142 @@
         {
           "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
           "function": "packet_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "archive_page_excludes_bound": {
+      "defect": "The page refuses a packet ending exactly at the requested bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "if last > bound { return false; }",
+          "replace": "if last >= bound { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "page_packet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "archive_page_rewinds_twice": {
+      "defect": "A resumed page rewinds two slots whenever there is room.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "if past == 0 { 0 } else { past - 1 }",
+          "replace": "if past < 2 { 0 } else { past - 2 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "page_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "archive_page_finishes_early": {
+      "defect": "The page reports completion while its last position is still below the target.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "last >= through",
+          "replace": "last <= through"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "page_complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "archive_home_checks_wrong_position": {
+      "defect": "The home candidate compares the slot position with the request instead of the packet start.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "(made == requested, at == first)",
+          "replace": "(made == requested, at == requested)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "home_candidate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "archive_search_rounds_up": {
+      "defect": "The search rounds an odd span toward the upper endpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "low + (high - low) / 2",
+          "replace": "high - (high - low) / 2"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "midpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "archive_right_revisits_middle": {
+      "defect": "A right search revisits the midpoint even when a successor exists.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "if middle == u64::MAX { None } else { Some(middle + 1) }",
+          "replace": "if middle == u64::MAX { None } else { Some(middle) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "search_right",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "archive_left_skips_interval": {
+      "defect": "The left search jumps to the lower bound and skips intervening positions.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "if middle > low { Some(middle - 1) } else { None }",
+          "replace": "if middle > low { Some(low) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "search_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "archive_owner_ordered": {
+      "defect": "A smaller owner identifier admits a packet from another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "owner == database",
+          "replace": "owner <= database"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "packet_owner",
           "category": "postcondition not satisfied"
         }
       ]
