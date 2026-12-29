@@ -39,6 +39,7 @@
     "proof::erasure_step::staging_hit": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
     "proof::laws::empty_work_and_staging_do_not_excuse_missing_evidence": "verification/verus/w9_we_steps/laws.rs",
     "proof::erasure_step::departed": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "proof::erasure_step::loss_credit": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
     "proof::erasure_step::can_retire": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
     "proof::erasure_step::disposal_credit": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
     "proof::laws::retirement_needs_disposal": "verification/verus/w9_we_steps/laws.rs",
@@ -133,6 +134,56 @@
     "proof::evidence_step::unknown_predecessor": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs"
   },
   "controls": {
+    "credit_undeclared_loss": {
+      "defect": "A positive cut end earns credit without final retirement for declared loss.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs", "find": "    if declared { Some(end) } else { None }\n", "replace": "    if declared || end > 0 { Some(end) } else { None }\n"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs", "function": "loss_credit", "category": "postcondition not satisfied"}]
+    },
+    "credit_loss_at_zero": {
+      "defect": "Declaring loss resets the credited terminal position to zero.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs", "find": "    if declared { Some(end) } else { None }\n", "replace": "    if declared { Some(0) } else { None }\n"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs", "function": "loss_credit", "category": "postcondition not satisfied"}]
+    },
+    "withheld_receipt_uses_ordinary_cutoff": {
+      "defect": "Loses a withheld receipt exactly at the erase cutoff.",
+      "mutate": [{"file": "verification/verus/w9_we_steps/laws.rs", "find": "let withheld = withheld_receipt(recorded, below);", "replace": "let withheld = precedes_erase(recorded, below);"}],
+      "expect": [{"file": "verification/verus/w9_we_steps/laws.rs", "function": "receipt_cutoffs_and_shared_sources", "category": "assertion failed"}]
+    },
+    "forget_prior_dependency": {
+      "defect": "A later receipt source displaces an earlier source inside the shared prefix.",
+      "mutate": [{"file": "verification/verus/w9_we_steps/laws.rs", "find": "first_dependency_source(prior, source)", "replace": "first_dependency_source(source, source)"}],
+      "expect": [{"file": "verification/verus/w9_we_steps/laws.rs", "function": "receipt_cutoffs_and_shared_sources", "category": "assertion failed"}]
+    },
+    "empty_sweep_ignores_loss": {
+      "defect": "Records a claim even when the page was lost and the sweep did no work.",
+      "mutate": [{"file": "verification/verus/w9_we_steps/laws.rs", "find": "record_sweep(0, 0, 0, 0, claimed, lost)", "replace": "record_sweep(0, 0, 0, 0, claimed, false)"}],
+      "expect": [{"file": "verification/verus/w9_we_steps/laws.rs", "function": "empty_work_and_staging_do_not_excuse_missing_evidence", "category": "assertion failed"}]
+    },
+    "held_member_counts_as_predecessor": {
+      "defect": "Counts a staging intersection for a member already protected by the root.",
+      "mutate": [{"file": "verification/verus/w9_we_steps/laws.rs", "find": "let member = staging_hit(true, hit);", "replace": "let member = staging_hit(false, hit);"}],
+      "expect": [{"file": "verification/verus/w9_we_steps/laws.rs", "function": "empty_work_and_staging_do_not_excuse_missing_evidence", "category": "assertion failed"}]
+    },
+    "replacement_discards_later_overlay": {
+      "defect": "Treats the first overlay after replacement as another data write.",
+      "mutate": [{"file": "verification/verus/w9_we_steps/laws.rs", "find": "overlay_after(replaced, later, false)", "replace": "overlay_after(replaced, later, true)"}],
+      "expect": [{"file": "verification/verus/w9_we_steps/laws.rs", "function": "data_replacement_forgets_older_overlays", "category": "assertion failed"}]
+    },
+    "retire_current_clear_member": {
+      "defect": "A claimant still in the clear set qualifies as departed.",
+      "mutate": [{"file": "verification/verus/w9_we_steps/laws.rs", "find": "departed(holding, clear)", "replace": "departed(holding, false)"}],
+      "expect": [{"file": "verification/verus/w9_we_steps/laws.rs", "function": "retirement_needs_disposal", "category": "assertion failed"}]
+    },
+    "retire_before_disposal": {
+      "defect": "Treats every interrupted birth as admitted to disposal.",
+      "mutate": [{"file": "verification/verus/w9_we_steps/laws.rs", "find": "can_retire(admitted, settled)", "replace": "can_retire(true, settled)"}],
+      "expect": [{"file": "verification/verus/w9_we_steps/laws.rs", "function": "retirement_needs_disposal", "category": "assertion failed"}]
+    },
+    "credit_before_copy_clearance": {
+      "defect": "Issues disposal credit without checking the late copy reading.",
+      "mutate": [{"file": "verification/verus/w9_we_steps/laws.rs", "find": "disposal_credit(member, end, copies)", "replace": "disposal_credit(member, end, Some(true))"}],
+      "expect": [{"file": "verification/verus/w9_we_steps/laws.rs", "function": "disposal_pays_only_its_own_terminal_position", "category": "assertion failed"}]
+    },
     "issuer_counts_as_descendant": {
       "defect": "Treat the issuer as a different database when checking the member chain.",
       "mutate": [{"file": "verification/verus/w9_we_steps/laws.rs", "find": "condemned_member_eligible(same_as_issuer, in_chain, disposed)", "replace": "condemned_member_eligible(false, in_chain, disposed)"}],

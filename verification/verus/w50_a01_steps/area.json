@@ -27,6 +27,7 @@
     "proof::collection_w50_step::landed_object": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
     "proof::collection_w50_step::writer_transfer_work": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
     "proof::collection_w50_step::root_generation": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+    "proof::collection_w50_step::defer_parked_floor": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
     "proof::collection_w50_step::same_parked_root": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
     "proof::collection_w50_step::lost_log_waits": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
     "proof::collection_w50_step::claim_waits": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
@@ -56,6 +57,31 @@
     "proof::laws::clean_sections_do_not_release_a_dependency": "verification/verus/w50_a01_steps/laws.rs"
   },
   "controls": {
+    "w50-a01-defer-parked-floor": {
+      "defect": "Requires both malformed data and damage before deferring a parked floor read.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs", "find": "    malformed || damaged\n", "replace": "    malformed && damaged\n"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs", "function": "defer_parked_floor", "category": "postcondition not satisfied"}]
+    },
+    "w50-a01-swallow-unrelated-error": {
+      "defect": "Defers a parked floor read even when the failure is unrelated to root integrity.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs", "find": "    malformed || damaged\n", "replace": "    true\n"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs", "function": "defer_parked_floor", "category": "postcondition not satisfied"}]
+    },
+    "w50-a01-ignore-upload-lease": {
+      "defect": "An unrecorded claim stops waiting while its upload lease is active.",
+      "mutate": [{"file": "verification/verus/w50_a01_steps/laws.rs", "find": "claim_waits_spec(false, true, false)", "replace": "claim_waits_spec(false, false, false)"}],
+      "expect": [{"file": "verification/verus/w50_a01_steps/laws.rs", "function": "leased_upload_still_waits", "category": "postcondition not satisfied"}]
+    },
+    "w50-a01-preparation-implies-removal": {
+      "defect": "Counts a prepared log as gone before removal finishes.",
+      "mutate": [{"file": "verification/verus/w50_a01_steps/laws.rs", "find": "!log_complete_spec(prepared, false)", "replace": "!log_complete_spec(prepared, prepared)"}],
+      "expect": [{"file": "verification/verus/w50_a01_steps/laws.rs", "function": "sweep_precedes_completion", "category": "postcondition not satisfied"}]
+    },
+    "w50-a01-clean-sections-hide-page": {
+      "defect": "Drops a page dependency when the section check succeeds.",
+      "mutate": [{"file": "verification/verus/w50_a01_steps/laws.rs", "find": "conflicts_spec(whole, page)", "replace": "conflicts_spec(whole, false)"}],
+      "expect": [{"file": "verification/verus/w50_a01_steps/laws.rs", "function": "clean_sections_do_not_release_a_dependency", "category": "postcondition not satisfied"}]
+    },
     "w50-a01-retire-checkpoint": {
       "defect": "Skips an owed retirement at the recorded floor.",
       "mutate": [
