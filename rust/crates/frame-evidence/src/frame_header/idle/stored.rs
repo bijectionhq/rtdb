@@ -129,7 +129,7 @@ fn put_items<T: Committed>(items: &[T], out: &mut Framing) {
     proof! {
         assert(items@.take(0) =~= Seq::<T>::empty());
         assert forall|rest: Seq<u8>| #[trigger] (out@ + rest) == old(out)@ + list_ahead(items@.take(0), rest) by {
-            assert(list_ahead(items@.take(0), rest) == rest);
+            assert(list_ahead(items@.take(0), rest) == rest) by { reveal(list_ahead); }
         }
     }
     #[cfg_attr(verus_keep_ghost, verus_spec(invariant
@@ -169,6 +169,8 @@ fn put_items<T: Committed>(items: &[T], out: &mut Framing) {
 fn take_items<T: CanonicalCodec>(bytes: &[u8], count: usize) -> Result<(Vec<T>, &[u8]), ImageError> {
     let mut items: Vec<T> = Vec::new();
     let mut rest = bytes;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(list_ahead(items@, rest@) == bytes@) by { reveal(list_ahead); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(invariant
         items@.len() <= count, each_fits(items@), list_ahead(items@, rest@) == bytes@,
         decreases count - items@.len(),

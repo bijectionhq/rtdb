@@ -235,6 +235,7 @@ impl<T: Image> Image for &T {
     }
 }
 
+#[verifier::opaque]
 pub open spec fn list_ahead<T: Image>(items: Seq<T>, rest: Seq<u8>) -> Seq<u8>
     decreases items.len(),
 {
@@ -245,6 +246,7 @@ pub proof fn list_push<T: Image>(items: Seq<T>, item: T, rest: Seq<u8>)
     ensures list_ahead(items.push(item), rest) == list_ahead(items, item.ahead(rest)),
     decreases items.len(),
 {
+    reveal(list_ahead);
     let longer = items.push(item);
     if items.len() == 0 {
         assert(longer.drop_first() =~= Seq::<T>::empty());
@@ -267,6 +269,7 @@ pub proof fn list_exact<T: Image>(a: Seq<T>, b: Seq<T>, rest: Seq<u8>, tail: Seq
         rest == tail,
     decreases a.len(),
 {
+    reveal(list_ahead);
     if a.len() > 0 {
         let (x, y) = (a.drop_first(), b.drop_first());
         a[0].exact(&b[0], list_ahead(x, rest), list_ahead(y, tail));
@@ -289,6 +292,7 @@ pub proof fn list_next<T: Image>(items: Seq<T>, all: Seq<T>, rest: Seq<u8>, tail
     ensures rest == all[items.len() as int].ahead(after),
     decreases items.len(),
 {
+    reveal(list_ahead);
     let others = all.drop_first();
     if items.len() == 0 {
         list_ahead(others, tail)
@@ -706,7 +710,7 @@ impl<T: Committed> Committed for Vec<T> {
             assert(self@.take(0) =~= Seq::<T>::empty());
             assert forall|rest: Seq<u8>| #[trigger] (out@ + rest)
                 == old(out)@ + (self@.len() as u64).ahead(list_ahead(self@.take(0), rest)) by {
-                assert(list_ahead(self@.take(0), rest) == rest);
+                assert(list_ahead(self@.take(0), rest) == rest) by { reveal(list_ahead); }
             }
         }
         #[cfg_attr(verus_keep_ghost, verus_spec(invariant
@@ -758,6 +762,8 @@ impl<T: CanonicalCodec> CanonicalCodec for Vec<T> {
         let mut items: Vec<T> = Vec::new();
         let mut rest = body;
         let mut at = 0u64;
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(list_ahead(items@, rest@) == body@) by { reveal(list_ahead); } }
         #[cfg_attr(verus_keep_ghost, verus_spec(invariant
             at <= count,
             items@.len() == at,

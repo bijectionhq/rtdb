@@ -25,6 +25,7 @@ pub proof fn a_pushed_part_is_the_last(parts: Seq<Seq<u8>>, part: Seq<u8>)
     ensures place(parts.push(part)) == place(parts) + framed_layout(part)
     decreases parts.len()
 {
+    reveal(place);
     let more = parts.push(part);
     if parts.len() == 0 {
         assert(more.drop_first() =~= Seq::<Seq<u8>>::empty());
@@ -44,7 +45,7 @@ pub proof fn a_place_begins_with_its_purpose(purpose: Seq<u8>)
 {
     assert(Seq::<Seq<u8>>::empty().push(purpose) =~= seq![purpose]);
     a_pushed_part_is_the_last(Seq::empty(), purpose);
-    assert(place(Seq::<Seq<u8>>::empty()) =~= Seq::<u8>::empty());
+    assert(place(Seq::<Seq<u8>>::empty()) =~= Seq::<u8>::empty()) by { reveal(place); }
     assert(place(seq![purpose]) =~= framed_layout(purpose));
 }
 
@@ -53,6 +54,7 @@ pub proof fn one_encoding_has_one_place(one: Seq<Seq<u8>>, other: Seq<Seq<u8>>)
     ensures one == other
     decreases one.len()
 {
+    reveal(place);
     if one.len() == 0 || other.len() == 0 {
         if one.len() != 0 { assert(place(one).len() >= 8); }
         if other.len() != 0 { assert(place(other).len() >= 8); }

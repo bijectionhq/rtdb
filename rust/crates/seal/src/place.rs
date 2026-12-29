@@ -22,6 +22,7 @@ pub(crate) struct Place {
 verus! {
 
 /// What the parts of a place are encoded as.
+#[verifier::opaque]
 pub open spec fn place(parts: Seq<Seq<u8>>) -> Seq<u8>
     decreases parts.len()
 {
