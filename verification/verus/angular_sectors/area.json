@@ -342,8 +342,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/topology/sectors.rs",
-          "find": "    rays: Vec<Flat<N>>, by: &ExactOps<Plus, Minus, Times, Over, Opposite, Copied, Sign>, keeper: &mut K,\n) -> Result<Vec<Flat<N>>, E> {\n",
-          "replace": "    rays: Vec<Flat<N>>, by: &ExactOps<Plus, Minus, Times, Over, Opposite, Copied, Sign>, keeper: &mut K,\n) -> Result<Vec<Flat<N>>, E> {\n    return Ok(Vec::new());\n"
+          "find": "    rays: Vec<Flat<N>>, by: &ExactOps<Plus, Minus, Times, Over, Opposite, Copied, Sign>, budget: &mut K,\n) -> Result<Vec<Flat<N>>, E> {\n",
+          "replace": "    rays: Vec<Flat<N>>, by: &ExactOps<Plus, Minus, Times, Over, Opposite, Copied, Sign>, budget: &mut K,\n) -> Result<Vec<Flat<N>>, E> {\n    return Ok(Vec::new());\n"
         }
       ],
       "expect": [
