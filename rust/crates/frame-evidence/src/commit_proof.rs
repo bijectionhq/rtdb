@@ -24,7 +24,7 @@ impl CommitProof {
 
     /// The segment genesis and writer batch seal carried by an append proof.
     pub fn sealed_batch(&self) -> Option<(SegmentGenesis, BatchSeal)> {
-        if self.kind != ProofKind::Append { return None; }
+        if !commit_proof_step::is_append(self.kind) { return None; }
         let (genesis, seal, _) = append_packet(&self.bytes)?;
         Some((genesis, seal))
     }
@@ -53,6 +53,8 @@ mod tests {
 
     #[test]
     fn parsing_preserves_the_kind_and_never_authenticates_the_payload() {
+        assert!(commit_proof_step::is_append(ProofKind::Append));
+        assert!(!commit_proof_step::is_append(ProofKind::Loss));
         let bytes = Bytes::from_static(b"untrusted");
         assert_eq!(CommitProof::from_wire(2, bytes.clone()), Some(CommitProof { kind: ProofKind::Loss, bytes: bytes.clone() }));
         assert!(CommitProof::from_wire(0, bytes).is_none());

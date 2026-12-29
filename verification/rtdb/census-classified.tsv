@@ -17621,6 +17621,7 @@ rust/crates/frame-evidence/src/certificate.rs	decode_opening	shell	Logkeeper wir
 rust/crates/frame-evidence/src/certificate.rs	decode_with	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	forked_birth	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	from_authenticated	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
+rust/crates/frame-evidence/src/certificate.rs	from_payload	shell	Decodes AppendedPayload, maps a decoding failure to Invalid::Malformed and retains the original bytes with the decoded opening.
 rust/crates/frame-evidence/src/certificate.rs	genesis_root	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	id	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	judge	shell	Dispatches the evidence route to the single-log verifier or judge_embedded.
@@ -17647,6 +17648,7 @@ rust/crates/frame-evidence/src/certificate.rs	verify_writer	shell	Logkeeper wire
 rust/crates/frame-evidence/src/certificate.rs	without_window	shell	names the refusal by the kind of read
 rust/crates/frame-evidence/src/commit.rs	verify_at	shell	Passes optional path metadata to admits_envelope, forwards the original proof to the verifier and returns its evidence only through matches_frame.
 rust/crates/frame-evidence/src/commit_proof.rs	append_packet	shell	commit_proof_step::packet_parts cuts the bytes; Logkeeper decodes each part
+rust/crates/frame-evidence/src/commit_proof.rs	sealed_batch	shell	Checks is_append before projecting the genesis and seal from append_packet.
 rust/crates/frame-evidence/src/commit_proof.rs	verify	shell	refuses another kind of proof or the genesis of another segment, and hands the votes for this batch or the next one to HeldVotes::check of Logkeeper, which judges them
 rust/crates/frame-evidence/src/fence_evidence.rs	anchor	shell	Reads the segment and through position from a verified checkpoint.
 rust/crates/frame-evidence/src/fence_evidence.rs	bind	shell	Decodes the Logkeeper checkpoint, projects its coordinates into checkpoint_matches and maps the refusal.
@@ -17736,8 +17738,11 @@ rust/crates/frame-evidence/src/retained.rs	verify_page	shell	Forwards authentica
 rust/crates/frame-evidence/src/retained.rs	verify_retained	shell	Supplies nonempty retained evidence to ChainPage under a verified tip.
 rust/crates/frame-evidence/src/retained.rs	walk	shell	Starts from ClaimedEnd::after_head, bounds each fetched page and submits it to ChainPage with the issued continuation.
 rust/crates/frame-evidence/src/stored_frame.rs	decode	shell	Reads the record tag and big-endian length, delegates the partition to record_step::split_opening and decodes the opening.
+rust/crates/frame-evidence/src/stored_frame.rs	decode_frame_bytes	shell	Projects the prefix comparison and length to frame_header_fits before reading the fixed fields and returning the remaining Bytes.
 rust/crates/frame-evidence/src/stored_frame.rs	encode	shell	Projects the canonical readback and header facts to record_step for admission and byte assembly.
+rust/crates/frame-evidence/src/stored_frame.rs	encode_frame_bytes	shell	Converts the coordinates to big-endian bytes and delegates envelope assembly to record_step::frame_bytes.
 rust/crates/frame-evidence/src/stored_frame.rs	invalid	shell	Constructs the typed STORED_FRAME anomaly for an invalid opening.
+rust/crates/frame-evidence/src/stored_frame.rs	opaque_tag	shell	Feeds the Logkeeper opaque domain and payload into SHA-256.
 rust/crates/frame-evidence/src/unborn.rs	bytes	shell	writes the parts of a receipt in their order
 rust/crates/frame-evidence/src/unborn.rs	child	shell	reads the names and the id of the database
 rust/crates/frame-evidence/src/unborn.rs	decode	shell	reads the parts of a receipt in their order; is_whole refuses more bytes

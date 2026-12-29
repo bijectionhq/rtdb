@@ -3,7 +3,7 @@
 //! The payload tag of the log covers both. An opening alone therefore proves nothing of a commit, and a packet stays
 //! provable after the keys of its records are gone, because the ciphertext stays.
 
-use bytes::{Buf, BufMut, Bytes, BytesMut};
+use bytes::{Buf, Bytes};
 use rtdb_value::{canonical, error::{Anomaly, Result}};
 
 use crate::frame_header::{CONTINUING_FRAME_OVERHEAD_MAX, FRAME_OVERHEAD_MAX, FrameOpening};
@@ -47,18 +47,13 @@ impl AppendedPayload {
 }
 
 pub fn encode_frame_bytes(database: [u8; 16], at: u64, version: u64, epoch: u64, body: &[u8]) -> Bytes {
-    let mut bytes = BytesMut::with_capacity(FRAME_HEADER_BYTES + body.len());
-    bytes.put_slice(FRAME_FORMAT);
-    bytes.put_slice(&database);
-    bytes.put_u64(at);
-    bytes.put_u64(version);
-    bytes.put_u64(epoch);
-    bytes.put_slice(body);
-    bytes.freeze()
+    record_step::frame_bytes(
+        FRAME_FORMAT, &database, &at.to_be_bytes(), &version.to_be_bytes(), &epoch.to_be_bytes(), body,
+    ).into()
 }
 
 pub fn decode_frame_bytes(bytes: &Bytes) -> Result<([u8; 16], u64, u64, u64, Bytes)> {
-    if bytes.len() < FRAME_HEADER_BYTES || !bytes.starts_with(FRAME_FORMAT) {
+    if !record_step::frame_header_fits(bytes.len(), FRAME_HEADER_BYTES, bytes.starts_with(FRAME_FORMAT)) {
         return Err(invalid());
     }
     let mut rest = bytes.slice(FRAME_FORMAT.len()..);
@@ -132,6 +127,21 @@ mod tests {
         assert_eq!(&bytes[16..], &opening[..]);
         assert_eq!(StoredFrame::decode(&bytes).unwrap(), stored);
         assert!(StoredFrame::decode(&bytes.slice(..bytes.len() - 1)).is_err());
+    }
+
+    #[test]
+    fn frame_header_is_big_endian_and_may_end_at_the_last_byte() {
+        let header = encode_frame_bytes([7; 16], 1, 2, 3, &[]);
+        assert_eq!(header.len(), FRAME_HEADER_BYTES);
+        assert_eq!(&header[FRAME_FORMAT.len() + 16..], &[0, 0, 0, 0, 0, 0, 0, 1,
+            0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 3]);
+        assert_eq!(decode_frame_bytes(&header).unwrap(), ([7; 16], 1, 2, 3, Bytes::new()));
+        assert!(decode_frame_bytes(&header.slice(..FRAME_HEADER_BYTES - 1)).is_err());
+        let mut foreign = header.to_vec();
+        foreign[0] ^= 1;
+        assert!(decode_frame_bytes(&foreign.into()).is_err());
+        let full = encode_frame_bytes([7; 16], 1, 2, 3, b"body");
+        assert_eq!(decode_frame_bytes(&full).unwrap().4, Bytes::from_static(b"body"));
     }
 
     fn frame() -> StoredFrame {

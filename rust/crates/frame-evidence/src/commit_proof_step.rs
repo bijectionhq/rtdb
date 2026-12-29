@@ -83,6 +83,13 @@ pub(crate) open spec fn packet(bytes: Seq<u8>, width: int) -> Option<(Seq<u8>, S
 }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> kind == ProofKind::Append,
+))]
+pub(super) fn is_append(kind: ProofKind) -> bool {
+    matches!(kind, ProofKind::Append)
+}
+
 /// The kind that the wire names. An empty proof has none.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == Some(ProofKind::Append) <==> kind == 1 && !empty,

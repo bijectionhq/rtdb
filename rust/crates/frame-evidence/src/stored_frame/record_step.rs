@@ -57,3 +57,29 @@ pub(super) fn record_bytes(tag: &[u8; 12], length: &[u8; 4], opening: &[u8], cip
     proof! { assert(bytes@ =~= tag@ + length@ + opening@ + ciphertext@); }
     bytes
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> format_matches && header <= available,
+))]
+pub(super) fn frame_header_fits(available: usize, header: usize, format_matches: bool) -> bool {
+    available >= header && format_matches
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out@ == format@ + database@ + at@ + version@ + epoch@ + body@,
+))]
+pub(super) fn frame_bytes(
+    format: &[u8], database: &[u8; 16], at: &[u8; 8], version: &[u8; 8], epoch: &[u8; 8], body: &[u8],
+) -> Vec<u8> {
+    let capacity = format.len().saturating_add(16 + 8 + 8 + 8).saturating_add(body.len());
+    let mut frame = Vec::with_capacity(capacity);
+    frame.extend_from_slice(format);
+    frame.extend_from_slice(database.as_slice());
+    frame.extend_from_slice(at.as_slice());
+    frame.extend_from_slice(version.as_slice());
+    frame.extend_from_slice(epoch.as_slice());
+    frame.extend_from_slice(body);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(frame@ =~= format@ + database@ + at@ + version@ + epoch@ + body@); }
+    frame
+}

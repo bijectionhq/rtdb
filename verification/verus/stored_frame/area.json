@@ -14,7 +14,9 @@
     "proof::record_step::split_opening": "rust/crates/frame-evidence/src/stored_frame/record_step.rs",
     "proof::record_step::overhead_limit": "rust/crates/frame-evidence/src/stored_frame/record_step.rs",
     "proof::record_step::opening_length": "rust/crates/frame-evidence/src/stored_frame/record_step.rs",
-    "proof::record_step::record_bytes": "rust/crates/frame-evidence/src/stored_frame/record_step.rs"
+    "proof::record_step::record_bytes": "rust/crates/frame-evidence/src/stored_frame/record_step.rs",
+    "proof::record_step::frame_bytes": "rust/crates/frame-evidence/src/stored_frame/record_step.rs",
+    "proof::record_step::frame_header_fits": "rust/crates/frame-evidence/src/stored_frame/record_step.rs"
   },
   "controls": {
     "a_record_without_ciphertext_is_refused": {
@@ -98,6 +100,57 @@
         {
           "file": "rust/crates/frame-evidence/src/stored_frame/record_step.rs",
           "function": "record_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stored_frame_frame_bytes": {
+      "defect": "The encoder appends an extra byte after the frame body.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/stored_frame/record_step.rs",
+          "find": "    frame\n}",
+          "replace": "    frame.push(0);\n    frame\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/stored_frame/record_step.rs",
+          "function": "frame_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stored_frame_frame_header_fits": {
+      "defect": "The decoder rejects an exact header with an empty body.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/stored_frame/record_step.rs",
+          "find": "available >= header && format_matches",
+          "replace": "available > header && format_matches"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/stored_frame/record_step.rs",
+          "function": "frame_header_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stored_frame_frame_header_fits_foreign": {
+      "defect": "The decoder accepts a foreign format with enough bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/stored_frame/record_step.rs",
+          "find": "available >= header && format_matches",
+          "replace": "available >= header"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/stored_frame/record_step.rs",
+          "function": "frame_header_fits",
           "category": "postcondition not satisfied"
         }
       ]

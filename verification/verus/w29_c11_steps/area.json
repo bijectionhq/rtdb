@@ -30,7 +30,8 @@
     "proof::laws::a_wave_never_overfills_the_pipeline": "verification/verus/w29_c11_steps/laws.rs",
     "proof::commit_proof_step::proof_kind": "rust/crates/frame-evidence/src/commit_proof_step.rs",
     "proof::commit_proof_step::packet_parts": "rust/crates/frame-evidence/src/commit_proof_step.rs",
-    "proof::laws::a_packet_is_read_to_its_last_byte": "verification/verus/w29_c11_steps/laws.rs"
+    "proof::laws::a_packet_is_read_to_its_last_byte": "verification/verus/w29_c11_steps/laws.rs",
+    "proof::commit_proof_step::is_append": "rust/crates/frame-evidence/src/commit_proof_step.rs"
   },
   "controls": {
     "w29_c11_foreign_path": {
@@ -335,6 +336,23 @@
         {
           "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
           "function": "packet_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c11_steps_is_append": {
+      "defect": "A loss proof is treated as an append packet.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+          "find": "matches!(kind, ProofKind::Append)",
+          "replace": "matches!(kind, ProofKind::Loss)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+          "function": "is_append",
           "category": "postcondition not satisfied"
         }
       ]
