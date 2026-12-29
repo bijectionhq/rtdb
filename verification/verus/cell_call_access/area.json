@@ -2,19 +2,53 @@
   "summary": "Each lifecycle call requires its own access bit over exactly one database. Neither Read and Write nor pool retirement alone authorizes it.",
   "caller_sources": [
     "rust/crates/adapter-services/src/cell/service.rs",
-    "rust/crates/adapter-services/src/cell/lifecycle.rs"
+    "rust/crates/adapter-services/src/cell/lifecycle.rs",
+    "rust/crates/trust/src/session.rs",
+    "rust/crates/trust/src/access/bits.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
     "proof::verb_step::needed": "rust/crates/adapter-services/src/cell/lifecycle/verb_step.rs",
+    "proof::access_step::admits": "rust/crates/trust/src/access_step.rs",
+    "proof::access_step::is_act": "rust/crates/trust/src/access_step.rs",
+    "proof::access_step::orders_databases": "rust/crates/trust/src/access_step.rs",
+    "proof::access_step::lifecycle_admits": "rust/crates/trust/src/access_step.rs",
     "proof::laws::a_served_verb_has_its_access": "verification/verus/cell_call_access/laws.rs",
     "proof::laws::a_reader_and_writer_orders_nothing": "verification/verus/cell_call_access/laws.rs",
     "proof::laws::who_only_retires_pools_orders_nothing": "verification/verus/cell_call_access/laws.rs",
     "proof::laws::each_act_is_ordered_with_its_own_bit": "verification/verus/cell_call_access/laws.rs"
   },
   "controls": {
+    "drop_and_its_contract_take_resume": {
+      "defect": "The mapping and its contract agree on the wrong act for Drop.",
+      "mutate": [
+        {"file": "rust/crates/adapter-services/src/cell/lifecycle/verb_step.rs", "find": "out == match verb {\n        Verb::Drop => AccessVerb::Drop,", "replace": "out == match verb {\n        Verb::Drop => AccessVerb::Resume,"},
+        {"file": "rust/crates/adapter-services/src/cell/lifecycle/verb_step.rs", "find": "-> AccessVerb {\n    match verb {\n        Verb::Drop => AccessVerb::Drop,", "replace": "-> AccessVerb {\n    match verb {\n        Verb::Drop => AccessVerb::Resume,"}
+      ],
+      "expect": [{"file": "verification/verus/cell_call_access/laws.rs", "function": "each_act_is_ordered_with_its_own_bit", "category": "assertion failed"}]
+    },
+    "write_permits_restore": {
+      "defect": "An ordinary writer can restore a database without the Restore bit.",
+      "mutate": [{"file": "rust/crates/trust/src/access_step.rs", "find": "AccessVerb::Restore => bits & RESTORE != 0,", "replace": "AccessVerb::Restore => bits & (RESTORE | WRITE) != 0,"}],
+      "expect": [{"file": "rust/crates/trust/src/access_step.rs", "function": "admits", "category": "postcondition not satisfied"}]
+    },
+    "resume_loses_database_scope": {
+      "defect": "Resume is classified as a cell-wide operation.",
+      "mutate": [{"file": "rust/crates/trust/src/access_step.rs", "find": "AccessVerb::ReadSuspension | AccessVerb::Resume | AccessVerb::Restore", "replace": "AccessVerb::ReadSuspension | AccessVerb::Restore"}, {"file": "rust/crates/trust/src/access_step.rs", "find": "AccessVerb::Read | AccessVerb::Write | AccessVerb::Feed", "replace": "AccessVerb::Resume | AccessVerb::Read | AccessVerb::Write | AccessVerb::Feed"}],
+      "expect": [{"file": "rust/crates/trust/src/access_step.rs", "function": "is_act", "category": "postcondition not satisfied"}]
+    },
+    "retire_pool_counts_as_database_authority": {
+      "defect": "A role signed only for pool retirement can order a database act.",
+      "mutate": [{"file": "rust/crates/trust/src/access_step.rs", "find": "rights & !RETIRE_POOL != 0", "replace": "rights != 0"}],
+      "expect": [{"file": "rust/crates/trust/src/access_step.rs", "function": "orders_databases", "category": "postcondition not satisfied"}]
+    },
+    "range_grant_orders_an_act": {
+      "defect": "A range grant with the act bit can order an operation on the whole database.",
+      "mutate": [{"file": "rust/crates/trust/src/access_step.rs", "find": "},\n        Reach::Range => false,", "replace": "},\n        Reach::Range => admits(bits, verb),"}],
+      "expect": [{"file": "rust/crates/trust/src/access_step.rs", "function": "lifecycle_admits", "category": "postcondition not satisfied"}]
+    },
     "wrong_grant_for_drop": {
       "defect": "Drop uses the access bit for Resume.",
       "mutate": [

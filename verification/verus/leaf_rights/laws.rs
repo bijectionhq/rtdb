@@ -1,9 +1,23 @@
 use vstd::prelude::*;
 
+use crate::access_step::{AccessVerb, Reach, act};
 use crate::bits::{Access, Asked, RoleRights};
 use crate::rights::{Right, RightSet};
 
 verus! {
+
+/// An assigned role can exercise a held database act exactly over a single database.
+fn a_held_act_still_requires_database_coverage(
+    signed: RightSet, access: Option<Access>, reach: Reach, verb: AccessVerb,
+)
+    requires act(verb),
+{
+    let role = RoleRights::assigned(signed, access);
+    let held = role.holds_lifecycle(verb);
+    let allowed = role.admits_lifecycle(reach, verb);
+    assert(allowed <==> held && reach is Database);
+    assert(held ==> access is Some);
+}
 
 /// What a leaf holds at any birth, and on whatever is asked without one, was signed for it, and it held it at some birth.
 fn no_question_adds_a_right(leaf: RoleRights, asked: Asked, erase: bool, export: bool, right: Right) {

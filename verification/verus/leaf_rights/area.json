@@ -11,6 +11,13 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::a_held_act_still_requires_database_coverage": "verification/verus/leaf_rights/laws.rs",
+    "proof::access_step::admits": "rust/crates/trust/src/access_step.rs",
+    "proof::access_step::is_act": "rust/crates/trust/src/access_step.rs",
+    "proof::access_step::orders_databases": "rust/crates/trust/src/access_step.rs",
+    "proof::access_step::lifecycle_admits": "rust/crates/trust/src/access_step.rs",
+    "proof::access_step::lifecycle_holds": "rust/crates/trust/src/access_step.rs",
+    "proof::set::RightSet::bits": "rust/crates/trust/src/rights/set.rs",
     "proof::bits::Access::from_bits": "rust/crates/trust/src/access/bits.rs",
     "proof::bits::Access::bits": "rust/crates/trust/src/access/bits.rs",
     "proof::bits::Access::union": "rust/crates/trust/src/access/bits.rs",
@@ -38,6 +45,31 @@
     "proof::bits::RoleRights::holds_lifecycle": "rust/crates/trust/src/access/bits.rs"
   },
   "controls": {
+    "possession_substitutes_for_coverage": {
+      "defect": "The caller treats a held act as permission to execute it over any scope.",
+      "mutate": [{"file": "verification/verus/leaf_rights/laws.rs", "find": "let allowed = role.admits_lifecycle(reach, verb);", "replace": "let allowed = role.holds_lifecycle(verb);"}],
+      "expect": [{"file": "verification/verus/leaf_rights/laws.rs", "function": "a_held_act_still_requires_database_coverage", "category": "assertion failed"}]
+    },
+    "role_forgets_the_assigned_act": {
+      "defect": "The role drops its assigned access when checking possession.",
+      "mutate": [{"file": "verification/verus/leaf_rights/laws.rs", "find": "let held = role.holds_lifecycle(verb);", "replace": "let held = RoleRights::assigned(signed, None).holds_lifecycle(verb);"}],
+      "expect": [{"file": "verification/verus/leaf_rights/laws.rs", "function": "a_held_act_still_requires_database_coverage", "category": "assertion failed"}]
+    },
+    "signed_mask_gains_write": {
+      "defect": "Reading the signed mask adds Write to a role that only retires pools.",
+      "mutate": [{"file": "rust/crates/trust/src/rights/set.rs", "find": "pub const fn bits(self) -> u16 { self.0 }", "replace": "pub const fn bits(self) -> u16 { self.0 | 2 }"}],
+      "expect": [{"file": "rust/crates/trust/src/rights/set.rs", "function": "bits", "category": "postcondition not satisfied"}]
+    },
+    "any_signed_right_holds_every_act": {
+      "defect": "Possession ignores the assigned access bits.",
+      "mutate": [{"file": "rust/crates/trust/src/access_step.rs", "find": "orders_databases(rights) && admits(bits, verb)", "replace": "orders_databases(rights)"}],
+      "expect": [{"file": "rust/crates/trust/src/access_step.rs", "function": "lifecycle_holds", "category": "postcondition not satisfied"}]
+    },
+    "database_coverage_supplies_missing_act": {
+      "defect": "An assigned role over one database can order an act without its access bit.",
+      "mutate": [{"file": "rust/crates/trust/src/access_step.rs", "find": "_ => is_act(verb) && admits(bits, verb),", "replace": "_ => is_act(verb),"}],
+      "expect": [{"file": "rust/crates/trust/src/access_step.rs", "function": "lifecycle_admits", "category": "postcondition not satisfied"}]
+    },
     "an_unknown_access_bit_is_read": {
       "defect": "An access with a bit that this version does not know is taken, and nobody learns that a limit was lost.",
       "mutate": [

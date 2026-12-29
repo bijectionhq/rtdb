@@ -1096,7 +1096,7 @@ Between `rtdb-log` and `rtdb-reclaim-ledger` the edge does not separate modules:
 
 | Prior law of `lifecycle-receipts` | What enforces it now |
 | --- | --- |
-| The part of `hosted database lifecycle checks the verb in trust before dispatch` that names the access of each verb, and the four mutants of it | Verus `cell_call_access` over `needed` and `gate` in `cell/lifecycle/verb_step.rs`. The law still binds the calls and their order. |
+| The part of `hosted database lifecycle checks the verb in trust before dispatch` that names the access of each verb, and the four mutants of it | Verus `cell_call_access` pairs `verb_step::needed` with `access_step::lifecycle_admits`. Verus `leaf_rights` checks how `RoleRights::admits_lifecycle` applies coverage to a held act. The shell law still binds the calls and their order. |
 
 | Prior law of `authz-erasure`, `staged-publication` and `suspension` | What enforces it now |
 | --- | --- |
