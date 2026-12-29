@@ -17,13 +17,12 @@
 
 //! Utilities for converting between IPC types and native Arrow types
 
+#![forbid(unsafe_code)]
+
 use arrow_buffer::Buffer;
 use arrow_schema::*;
 use core::panic;
-use flatbuffers::{
-    FlatBufferBuilder, ForwardsUOffset, UnionWIPOffset, Vector, Verifiable, Verifier,
-    VerifierOptions, WIPOffset,
-};
+use flatbuffers::{FlatBufferBuilder, ForwardsUOffset, UnionWIPOffset, Vector, WIPOffset};
 use std::fmt::{Debug, Formatter};
 use std::sync::Arc;
 
@@ -1065,17 +1064,13 @@ pub(crate) fn get_fb_dictionary<'a>(
 
 /// An owned container for a validated [`Message`]
 ///
-/// Safely decoding a flatbuffer requires validating the various embedded offsets,
-/// see [`Verifier`]. This is a potentially expensive operation, and it is therefore desirable
-/// to only do this once. [`crate::root_as_message`] performs this validation on construction,
-/// however, it returns a [`Message`] borrowing the provided byte slice. This prevents
-/// storing this [`Message`] in the same data structure that owns the buffer, as this
-/// would require self-referential borrows.
-///
-/// [`MessageBuffer`] solves this problem by providing a safe API for a [`Message`]
-/// without a lifetime bound.
+/// Keep the root position returned by [`crate::root_as_message`] together with
+/// the immutable bytes it verified. Each borrow checks only the table header.
 #[derive(Clone)]
-pub struct MessageBuffer(Buffer);
+pub struct MessageBuffer {
+    buf: Buffer,
+    loc: usize,
+}
 
 impl Debug for MessageBuffer {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
@@ -1086,26 +1081,53 @@ impl Debug for MessageBuffer {
 impl MessageBuffer {
     /// Try to create a [`MessageBuffer`] from the provided [`Buffer`]
     pub fn try_new(buf: Buffer) -> Result<Self, ArrowError> {
-        let opts = VerifierOptions::default();
-        let mut v = Verifier::new(&opts, &buf);
-        <ForwardsUOffset<Message>>::run_verifier(&mut v, 0).map_err(|err| {
+        let message = crate::root_as_message(&buf).map_err(|err| {
             ArrowError::ParseError(format!("Unable to get root as message: {err:?}"))
         })?;
-        Ok(Self(buf))
+        let loc = message.table().loc();
+        Ok(Self { buf, loc })
+    }
+
+    pub(crate) fn verified_root(&self) -> (&[u8], usize) {
+        (&self.buf, self.loc)
     }
 
     /// Return the [`Message`]
     #[inline]
-    #[allow(unsafe_code)]
     pub fn as_ref(&self) -> Message<'_> {
-        // SAFETY: try_new verified this Message root and the private buffer is immutable.
-        unsafe { flatbuffers::root_unchecked::<Message>(&self.0) }
+        Message::from_buffer(self)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retained_message_uses_the_verified_slice_origin_after_cloning() {
+        let mut builder = FlatBufferBuilder::new();
+        let header = crate::Schema::create(&mut builder, &Default::default());
+        let message = Message::create(&mut builder, &crate::MessageArgs {
+            header_type: crate::MessageHeader::Schema,
+            header: Some(header.as_union_value()),
+            bodyLength: 42,
+            ..Default::default()
+        });
+        builder.finish(message, None);
+        let mut bytes = vec![0xff; 8];
+        bytes.extend_from_slice(builder.finished_data());
+        let buf = Buffer::from(bytes).slice(8);
+        let origin = buf.as_ptr();
+        let loc = crate::root_as_message(&buf).unwrap().table().loc();
+        let retained = MessageBuffer::try_new(buf).unwrap();
+        let cloned = retained.clone();
+        drop(retained);
+        let message = cloned.as_ref();
+        assert_eq!(message.table().buf().as_ptr(), origin);
+        assert_eq!(message.table().loc(), loc);
+        assert_eq!(message.bodyLength(), 42);
+        assert!(message.header_as_schema().is_some());
+    }
 
     #[test]
     fn empty_message_requires_both_vtable_words_and_room_for_the_signed_offset() {

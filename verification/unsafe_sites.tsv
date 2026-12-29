@@ -1,5 +1,4 @@
 # Files with unsafe Rust: path, sites by kind, premise, why it stands. Read by unsafe_sites.py.
-rust/crates/arrow-ipc/src/convert.rs	block=1	unsafe-memory	MessageBuffer retains the immutable bytes verified at construction.
 rust/crates/arrow-ipc/src/gen/mod.rs	block=1	unsafe-memory	WireTable checks the signed offset and complete vtable header and extent in the same immutable buffer before constructing a raw table.
 rust/crates/arrow-ipc/src/gen/File.rs	block=1 fn=3	unsafe-memory	Block borrows a complete alignment-one byte array. Follow and Push require valid input locations and correctly sized output slots.
 rust/crates/arrow-ipc/src/gen/Message.rs	block=1 fn=4	unsafe-memory	FieldNode borrows a complete alignment-one byte array. Follow and Push require valid input locations and correctly sized output slots.

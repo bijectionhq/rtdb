@@ -866,6 +866,12 @@ impl<'a> flatbuffers::Follow<'a> for Message<'a> {
 }
 
 impl<'a> Message<'a> {
+    #[inline]
+    pub(crate) fn from_buffer(message: &'a crate::convert::MessageBuffer) -> Self {
+        let (buf, loc) = message.verified_root();
+        Self { _tab: super::WireTable { buf, loc }.raw() }
+    }
+
     /// Borrow the verified table to locate fields in the original IPC bytes.
     pub fn table(&self) -> &flatbuffers::Table<'a> {
         &self._tab

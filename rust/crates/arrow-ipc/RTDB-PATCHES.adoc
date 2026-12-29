@@ -39,7 +39,8 @@ Dictionary and sparse index types follow the slot's little-endian forward offset
 Typed record and dictionary batch headers follow checked offsets in the original message buffer.
 Standalone record batches and dictionary data use the same checked slot reader for scalars, vectors and compression.
 Fields and both tensor formats share one mapping from type tags to wrappers.
-`MessageBuffer` rechecks the root table header and relies on the immutable bytes it verified at construction for the nested schema.
+`MessageBuffer` retains the verified root position with its immutable buffer and rechecks the table header on each borrow.
+The conversion module forbids unsafe code.
 Message, Schema and Decimal expose shared table references for locating fields.
 An unrecognized union tag still requires a structurally valid table because raw union accessors can follow its offset.
 Every table verifier checks the vtable's object size word even for an empty table, whose inline object still contains a signed offset.
@@ -61,4 +62,4 @@ Fixed structs use safe little-endian byte conversions and bounded slice copies.
 Only the fixed struct types implement `Follow` for their layouts, returning references into the verified bytes.
 Inline tensor buffers and vector elements share a checked 16-byte slice conversion to a borrowed `Buffer`.
 The reader checks column counts, types and row counts against the projected schema.
-The crate denies unsafe code except in individual FlatBuffers trait methods, verified table accessors and the verified message accessor in `convert`.
+The crate denies unsafe code except in individual FlatBuffers trait methods and checked table and fixed struct accessors.
