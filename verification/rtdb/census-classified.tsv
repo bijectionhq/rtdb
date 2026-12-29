@@ -17615,7 +17615,6 @@ rust/crates/frame-evidence/src/certificate.rs	authenticate	shell	Logkeeper wire 
 rust/crates/frame-evidence/src/certificate.rs	begins_segment	shell	first_batch, birth_matches_database and predecessor_allowed decide; names each refusal
 rust/crates/frame-evidence/src/certificate.rs	birth	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	cell	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
-rust/crates/frame-evidence/src/certificate.rs	commit_verifier	shell	Pairs the authenticated frame and the supplied trust verifier in FrameVerifier. Its ProofVerifier implementation checks the evidence.
 rust/crates/frame-evidence/src/certificate.rs	committed	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	database	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	decode	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
@@ -17651,7 +17650,6 @@ rust/crates/frame-evidence/src/certificate.rs	verify_writer	shell	Logkeeper wire
 rust/crates/frame-evidence/src/certificate.rs	without_window	shell	names the refusal by the kind of read
 rust/crates/frame-evidence/src/commit.rs	verify_at	shell	Passes optional path metadata to admits_envelope, forwards the original proof to the verifier and returns its evidence only through matches_frame.
 rust/crates/frame-evidence/src/commit_proof.rs	append_packet	shell	commit_proof_step::packet_parts cuts the bytes; Logkeeper decodes each part
-rust/crates/frame-evidence/src/commit_proof.rs	from_wire	shell	Passes the wire kind and payload emptiness to proof_kind and pairs an admitted kind with the original bytes.
 rust/crates/frame-evidence/src/commit_proof.rs	sealed_batch	shell	Checks is_append before projecting the genesis and seal from append_packet.
 rust/crates/frame-evidence/src/commit_proof.rs	verify	shell	Delegates proof kind to is_append and segment and batch equality to vote_path, then passes the selected seals to Logkeeper HeldVotes::check.
 rust/crates/frame-evidence/src/fence_evidence.rs	anchor	shell	Reads the segment and through position from a verified checkpoint.
@@ -17704,7 +17702,6 @@ rust/crates/frame-evidence/src/frame_header/idle.rs	cert_digest	shell	RoundJudge
 rust/crates/frame-evidence/src/frame_header/idle.rs	check_memberships	shell	collects the older segments; rounds_step::memberships_named judges them
 rust/crates/frame-evidence/src/frame_header/idle.rs	decode	shell	reads the image and puts its parts together; rounds_step::asked_stands and is_whole judge them
 rust/crates/frame-evidence/src/frame_header/idle.rs	encode	shell	gathers the parts of a stored opening and writes their image
-rust/crates/frame-evidence/src/frame_header/idle.rs	keeper_bounds	shell	Copies the behind, ahead and rate limits into the corresponding Logkeeper clock fields.
 rust/crates/frame-evidence/src/frame_header/idle.rs	parts	shell	pairs the credential tag with borrowed certificate slices or a single raw public key slice
 rust/crates/frame-evidence/src/frame_header/idle.rs	read_append	shell	restores one append with its votes
 rust/crates/frame-evidence/src/frame_header/idle.rs	read_certificates	shell	hashes each certificate; rounds_step::digest_follows judges their order
@@ -17742,14 +17739,12 @@ rust/crates/frame-evidence/src/retained.rs	walk	shell	Fetches each continuation 
 rust/crates/frame-evidence/src/stored_frame.rs	decode	shell	Reads the record tag and big-endian length, delegates the partition to record_step::split_opening and decodes the opening.
 rust/crates/frame-evidence/src/stored_frame.rs	decode_frame_bytes	shell	Projects the prefix comparison and length to frame_header_fits before reading the fixed fields and returning the remaining Bytes.
 rust/crates/frame-evidence/src/stored_frame.rs	encode	shell	Projects the canonical readback and header facts to record_step for admission and byte assembly.
-rust/crates/frame-evidence/src/stored_frame.rs	encode_frame_bytes	shell	Converts physical position, version and epoch to big-endian bytes and passes them with the database and body to record_step::frame_bytes.
 rust/crates/frame-evidence/src/stored_frame.rs	invalid	shell	Constructs the typed STORED_FRAME anomaly for an invalid opening.
 rust/crates/frame-evidence/src/stored_frame.rs	opaque_tag	shell	Feeds the Logkeeper opaque domain and payload into SHA-256.
 rust/crates/frame-evidence/src/unborn.rs	bytes	shell	writes the parts of a receipt in their order
 rust/crates/frame-evidence/src/unborn.rs	child	shell	reads the names and the id of the database
 rust/crates/frame-evidence/src/unborn.rs	decode	shell	reads the parts of a receipt in their order; is_whole refuses more bytes
 rust/crates/frame-evidence/src/unborn.rs	name	shell	reads one part as a name of its grammar
-rust/crates/frame-evidence/src/writer_evidence.rs	alone	shell	Constructs the opening for a singleton batch with the supplied tag at index zero. opens_tag checks it against the commitment and seal.
 rust/crates/frame-evidence/src/writer_evidence.rs	authenticate_frame	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
 rust/crates/frame-evidence/src/writer_evidence.rs	before_first_batch	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
 rust/crates/frame-evidence/src/writer_evidence.rs	cell	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
@@ -26505,7 +26500,6 @@ rust/crates/reclaim-ledger/src/collection/lost_cut.rs	close_claims	shell	closes 
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	decode	shell	Deserializes the cut and passes its format and pin count to lost_cut_header_step.
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	encode	shell	versioned encoding
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	has_lost_cut	shell	reads the record and refuses another loss through is_of
-rust/crates/reclaim-ledger/src/collection/lost_cut.rs	is_of	shell	Projects durable identities and the separate version evidence for loss_match_step.
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	lost_cut	shell	reads one record
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	name_and_release_pins	shell	Uses pin_write_step and attempts a hold release only for an unchanged list or a replacement under the observed tag.
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	new	shell	Checks distinct_successor before pairing the lost cursor with its successor.
