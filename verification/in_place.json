@@ -52742,6 +52742,216 @@
         "rtdb_fold_persisted::unread_cell::unread_cell_step::on_page_number": "rust/crates/fold-persisted/src/unread_cell_step.rs"
       },
       "controls": {
+        "fold_name_parts_append_part": {
+          "function": "rtdb_fold_persisted::history::group_counts::name_parts::append_part",
+          "file": "rust/crates/fold-persisted/src/history/group_counts/name_parts.rs",
+          "find": "id.extend_from_slice(part);",
+          "replace": "id.extend_from_slice(&[]);",
+          "defect": "Writes the length of a count key component but drops its bytes."
+        },
+        "fold_name_parts_count_id": {
+          "function": "rtdb_fold_persisted::history::group_counts::name_parts::count_id",
+          "file": "rust/crates/fold-persisted/src/history/group_counts/name_parts.rs",
+          "find": "append_part(&mut id, table);",
+          "replace": "append_part(&mut id, schema);",
+          "defect": "Repeats the schema in place of the table in the count key."
+        },
+        "fold_name_parts_one_count_id": {
+          "function": "rtdb_fold_persisted::history::group_counts::name_parts::one_count_id",
+          "file": "rust/crates/fold-persisted/src/history/group_counts/name_parts.rs",
+          "find": "ensures schema == s, table == t, rule == r, group == g, epoch == e,",
+          "replace": "ensures schema == s, table == t, rule == r, group == g, epoch != e,",
+          "defect": "Requires identical count keys to carry different epochs."
+        },
+        "fold_group_steps_total_splits": {
+          "function": "rtdb_fold_persisted::history::group_steps::total_splits",
+          "file": "rust/crates/fold-persisted/src/history/group_steps.rs",
+          "find": "ensures total(a + b, at) == total(a, at) + total(b, at),",
+          "replace": "ensures total(a + b, at) == total(a, at) - total(b, at),",
+          "defect": "Subtracts the suffix total when joining step sequences."
+        },
+        "fold_group_steps_total_pushes": {
+          "function": "rtdb_fold_persisted::history::group_steps::total_pushes",
+          "file": "rust/crates/fold-persisted/src/history/group_steps.rs",
+          "find": "ensures total(steps.push(step), at) == total(steps, at) + share(step, at),",
+          "replace": "ensures total(steps.push(step), at) == total(steps, at),",
+          "defect": "Drops the contribution of an appended step."
+        },
+        "fold_group_steps_total_inserts": {
+          "function": "rtdb_fold_persisted::history::group_steps::total_inserts",
+          "file": "rust/crates/fold-persisted/src/history/group_steps.rs",
+          "find": "ensures total(steps.insert(i, step), at) == total(steps, at) + share(step, at),",
+          "replace": "ensures total(steps.insert(i, step), at) == total(steps, at) - share(step, at),",
+          "defect": "Reverses the sign of the inserted step."
+        },
+        "fold_group_steps_total_updates": {
+          "function": "rtdb_fold_persisted::history::group_steps::total_updates",
+          "file": "rust/crates/fold-persisted/src/history/group_steps.rs",
+          "find": "ensures total(steps.update(i, step), at) == total(steps, at) - share(steps[i], at) + share(step, at),",
+          "replace": "ensures total(steps.update(i, step), at) == total(steps, at) + share(step, at),",
+          "defect": "Counts both the old step and its replacement."
+        },
+        "fold_group_steps_total_settles": {
+          "function": "rtdb_fold_persisted::history::group_steps::total_settles",
+          "file": "rust/crates/fold-persisted/src/history/group_steps.rs",
+          "find": "ensures total(steps, a) == total(steps, b),",
+          "replace": "ensures total(steps, a) < total(steps, b),",
+          "defect": "Requires growth after both cuts have included every step."
+        },
+        "fold_value_line_part_rises": {
+          "function": "rtdb_fold_persisted::history::value_line::part_rises",
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "ensures rising(entries.subrange(from, to)),",
+          "replace": "ensures !rising(entries.subrange(from, to)),",
+          "defect": "Denies that a slice of increasing versions stays ordered."
+        },
+        "fold_value_line_entry_rises": {
+          "function": "rtdb_fold_persisted::history::value_line::entry_rises",
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "ensures rising(entries.push(entry)),",
+          "replace": "ensures !rising(entries.push(entry)),",
+          "defect": "Claims that appending a later version breaks the order."
+        },
+        "fold_value_line_reached_stands": {
+          "function": "rtdb_fold_persisted::history::value_line::reached_stands",
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "ensures standing(entries, through) == if count == 0 { None } else { Some(entries[count - 1]) },",
+          "replace": "ensures standing(entries, through) == if count == 0 { None } else { Some(entries[0]) },",
+          "defect": "Selects the first reached version instead of the last."
+        },
+        "fold_value_line_same_side": {
+          "function": "rtdb_fold_persisted::history::value_line::same_side",
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "ensures standing(entries, a) == standing(entries, b),",
+          "replace": "ensures standing(entries, a) != standing(entries, b),",
+          "defect": "Requires different readings at cuts that reach the same entries."
+        },
+        "fold_value_line_rewound": {
+          "function": "rtdb_fold_persisted::history::value_line::rewound",
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "ensures standing(entries.take(count), through) == standing(entries, lower(through, cap)),",
+          "replace": "ensures standing(entries.take(count), through) == standing(entries, through),",
+          "defect": "Ignores the rewind cap when reading the original history."
+        },
+        "fold_value_line_kept_reads": {
+          "function": "rtdb_fold_persisted::history::value_line::kept_reads",
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "standing(kept(entries, floor), through) == standing(entries, through),",
+          "replace": "standing(kept(entries, floor), through) == standing(entries, floor),",
+          "defect": "Freezes later reads at the retention floor."
+        },
+        "fold_admitted_cut_an_admitted_cut_misses_no_sample": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::admitted_cut::an_admitted_cut_misses_no_sample",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/admitted_cut.rs",
+          "find": "ensures end.absorbed(cut.floor()).visible(cut.at()) == end.visible(cut.at()),",
+          "replace": "ensures end.absorbed(cut.floor()).visible(cut.at()) != end.visible(cut.at()),",
+          "defect": "Requires absorption to change visibility at an admitted cut."
+        },
+        "fold_admitted_cut_a_retired_cut_can_miss_a_sample": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::admitted_cut::a_retired_cut_can_miss_a_sample",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/admitted_cut.rs",
+          "find": "!SlotEnd::At(floor).absorbed(floor.0).visible(cut),",
+          "replace": "SlotEnd::At(floor).absorbed(floor.0).visible(cut),",
+          "defect": "Keeps a sample visible at a retired cut after absorbing its end."
+        },
+        "fold_nomination_sooner_is_an_order": {
+          "function": "rtdb_fold_persisted::persisted::read_set::nomination::sooner_is_an_order",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/nomination.rs",
+          "find": "sooner(reverse, a, b) ==> !sooner(reverse, b, a),",
+          "replace": "sooner(reverse, a, b) ==> sooner(reverse, b, a),",
+          "defect": "Makes strict precedence between page bounds symmetric."
+        },
+        "fold_nomination_pages_are_ordered": {
+          "function": "rtdb_fold_persisted::persisted::read_set::nomination::pages_are_ordered",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/nomination.rs",
+          "find": "ensures orders(by_bound(reverse)), orders(reads_first(reverse)),",
+          "replace": "ensures orders(by_bound(reverse)), !orders(reads_first(reverse)),",
+          "defect": "Denies that the page read comparator defines an order."
+        },
+        "fold_nomination_pages_that_tie_are_one": {
+          "function": "rtdb_fold_persisted::persisted::read_set::nomination::pages_that_tie_are_one",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/nomination.rs",
+          "find": "ensures a.trie == b.trie, a.page == b.page,",
+          "replace": "ensures a.trie == b.trie, a.page != b.page,",
+          "defect": "Requires tied nominations to identify different pages."
+        },
+        "fold_waiting_comes_before_what_does_not": {
+          "function": "rtdb_fold_persisted::persisted::read_set::waiting::comes_before_what_does_not",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+          "find": "ensures comes(reverse, a, c),",
+          "replace": "ensures comes(reverse, c, a),",
+          "defect": "Places the key at or beyond the pivot ahead of the earlier key."
+        },
+        "fold_waiting_the_rows_of_a_join": {
+          "function": "rtdb_fold_persisted::persisted::read_set::waiting::the_rows_of_a_join",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+          "find": "ensures forall|iid: [u8; 16]| #[trigger] waits(after, iid) <==> waits(before, iid) || waits(incoming, iid),",
+          "replace": "ensures forall|iid: [u8; 16]| #[trigger] waits(after, iid) <==> waits(before, iid) && waits(incoming, iid),",
+          "defect": "Keeps only row IDs present in both waiting lists."
+        },
+        "fold_waiting_a_walk_orders_its_keys": {
+          "function": "rtdb_fold_persisted::persisted::read_set::waiting::a_walk_orders_its_keys",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+          "find": "ensures orders(ahead(reverse)),",
+          "replace": "ensures !orders(ahead(reverse)),",
+          "defect": "Denies that the walk orders its waiting keys."
+        },
+        "fold_walk_payloads_order_their_keys": {
+          "function": "rtdb_fold_persisted::persisted::read_set::walk::payloads_order_their_keys",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "ensures comes(reverse, a, b),",
+          "replace": "ensures comes(reverse, b, a),",
+          "defect": "Reverses payload order when both keys have the same tag."
+        },
+        "fold_walk_no_later_than_what_comes": {
+          "function": "rtdb_fold_persisted::persisted::read_set::walk::no_later_than_what_comes",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "ensures comes(reverse, a, c),",
+          "replace": "ensures comes(reverse, c, a),",
+          "defect": "Moves the last key before a key no later than its predecessor."
+        },
+        "fold_walk_no_key_leads_itself": {
+          "function": "rtdb_fold_persisted::persisted::read_set::walk::no_key_leads_itself",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "ensures !comes(reverse, key, key),",
+          "replace": "ensures comes(reverse, key, key),",
+          "defect": "Lets a key strictly precede itself."
+        },
+        "fold_walk_the_nearer_key_comes_first": {
+          "function": "rtdb_fold_persisted::persisted::read_set::walk::the_nearer_key_comes_first",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "ensures comes(reverse, a.0@, b.0@), a.1 != b.1,",
+          "replace": "ensures comes(reverse, a.0@, b.0@), a.1 == b.1,",
+          "defect": "Assigns the same row ID to two strictly ordered stored keys."
+        },
+        "fold_fields_maybe_form": {
+          "function": "rtdb_fold_persisted::sections::fields::maybe_form",
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "requires maybe_one(a) == maybe_one(b),\n    ensures a == b,",
+          "replace": "requires maybe_one(a) == maybe_one(b),\n    ensures a != b,",
+          "defect": "Requires unequal optional fields for identical encodings."
+        },
+        "fold_fields_rows_form": {
+          "function": "rtdb_fold_persisted::sections::fields::rows_form",
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "requires rows_at(number, a) == rows_at(number, b), rows_at(number, a).len() <= u64::MAX,\n    ensures a == b,",
+          "replace": "requires rows_at(number, a) == rows_at(number, b), rows_at(number, a).len() <= u64::MAX,\n    ensures a != b,",
+          "defect": "Requires unequal row sequences for identical numbered fields."
+        },
+        "fold_fields_many_form": {
+          "function": "rtdb_fold_persisted::sections::fields::many_form",
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "requires many(a) == many(b), many(a).len() <= u64::MAX,\n    ensures a == b,",
+          "replace": "requires many(a) == many(b), many(a).len() <= u64::MAX,\n    ensures a != b,",
+          "defect": "Requires different rows for identical repeated field encodings."
+        },
+        "fold_fields_headed_form": {
+          "function": "rtdb_fold_persisted::sections::fields::headed_form",
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "requires headed(a.0, a.1) == headed(b.0, b.1), headed(a.0, a.1).len() <= u64::MAX,\n    ensures a == b,",
+          "replace": "requires headed(a.0, a.1) == headed(b.0, b.1), headed(a.0, a.1).len() <= u64::MAX,\n    ensures a != b,",
+          "defect": "Requires distinct header and row pairs for identical encodings."
+        },
         "The second pass may lose a named version.": {
           "function": "rtdb_fold_persisted::persisted::read_set::feed::feed_step::confirms_count",
           "file": "rust/crates/fold-persisted/src/persisted/read_set/feed_step.rs",
