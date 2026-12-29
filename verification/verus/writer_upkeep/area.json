@@ -12,7 +12,8 @@
     "proof::upkeep_step::cuts_again": "rust/crates/writer/src/pipeline/writer/upkeep_step.rs",
     "proof::laws::a_doubt_stays_a_doubt": "verification/verus/writer_upkeep/laws.rs",
     "proof::laws::a_leaving_writer_begins_nothing": "verification/verus/writer_upkeep/laws.rs",
-    "proof::laws::an_unsettled_prefix_waits": "verification/verus/writer_upkeep/laws.rs"
+    "proof::laws::an_unsettled_prefix_waits": "verification/verus/writer_upkeep/laws.rs",
+    "proof::attempt_error::AttemptError::log_refusal_step": "rust/crates/writer/src/pipeline/writer/attempt_error.rs"
   },
   "controls": {
     "a_refusal_settles_a_held_batch": {
@@ -124,6 +125,23 @@
           "file": "verification/verus/writer_upkeep/laws.rs",
           "function": "an_unsettled_prefix_waits",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "writer_loses_doubtful_log_diagnostic": {
+      "defect": "Hides a log fault from recovery when the batch may have landed.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/attempt_error.rs",
+          "find": "Self::Log(why) | Self::MayHold(why) => Some(why),",
+          "replace": "Self::Log(why) => Some(why), Self::MayHold(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/attempt_error.rs",
+          "function": "log_refusal_step",
+          "category": "postcondition not satisfied"
         }
       ]
     }

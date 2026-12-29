@@ -37715,6 +37715,7 @@ rust/crates/writer/src/pipeline/restore.rs	open_restore_basis	shell	Passes inher
 rust/crates/writer/src/pipeline/restore.rs	ordered_restore	shell	thin shell; delegates decision to verified order_step
 rust/crates/writer/src/pipeline/restore.rs	own_last_restore	shell	Reads the last marker and resolves its local LSN only when own_marker admits it.
 rust/crates/writer/src/pipeline/restore.rs	packet_bytes	shell	Encodes the packet and translates encoding failure to invalid_restore.
+rust/crates/writer/src/pipeline/restore.rs	packet_seal	shell	Pairs the supplied frame digest with the bytes from packet_bytes.
 rust/crates/writer/src/pipeline/restore.rs	place	shell	reads the place that the next record takes
 rust/crates/writer/src/pipeline/restore.rs	raise_answer_floor	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	record_restore	shell	Uses source_end and already_recorded around revision-checked standing writes and retries Changed.

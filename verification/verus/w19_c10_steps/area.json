@@ -93,7 +93,8 @@
     "proof::laws::either_hold_signal_requires_redaction": "verification/verus/w19_c10_steps/laws.rs",
     "proof::laws::a_settled_block_cannot_also_be_deleted": "verification/verus/w19_c10_steps/laws.rs",
     "proof::laws::a_join_never_loses_an_unbounded_end": "verification/verus/w19_c10_steps/laws.rs",
-    "proof::suspension_step::scan_predecessor": "rust/crates/writer/src/pipeline/suspension_step.rs"
+    "proof::suspension_step::scan_predecessor": "rust/crates/writer/src/pipeline/suspension_step.rs",
+    "proof::suspension_step::scan_end_step": "rust/crates/writer/src/pipeline/suspension_step.rs"
   },
   "controls": {
     "w19_c10_partition_installed": {
@@ -1248,6 +1249,23 @@
         {
           "file": "rust/crates/writer/src/pipeline/suspension_step.rs",
           "function": "scan_predecessor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_scan_misses_last_frame": {
+      "defect": "Accepts a suspended scan missing its final record.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/suspension_step.rs",
+          "find": "if next > head { Scanned::Erasure }",
+          "replace": "if next >= head { Scanned::Erasure }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/suspension_step.rs",
+          "function": "scan_end_step",
           "category": "postcondition not satisfied"
         }
       ]

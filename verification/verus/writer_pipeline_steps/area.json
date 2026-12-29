@@ -61,7 +61,16 @@
     "proof::flush_plan::same_table_cut": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
     "proof::writer_plan::reuse_receipt_read": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
     "proof::writer_plan::retry_ledger_matches": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
-    "proof::writer_plan::horizon_visible": "rust/crates/writer/src/pipeline/writer/plan_step.rs"
+    "proof::writer_plan::horizon_visible": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+    "proof::restore_evidence_step::own_marker": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+    "proof::restore_evidence_step::source_end": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+    "proof::restore_evidence_step::already_recorded": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+    "proof::restore_evidence_step::answers_cut": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+    "proof::restore_evidence_step::marker_coordinates": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+    "proof::restore_evidence_step::unwoken_fork": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+    "proof::restore_evidence_step::beyond_heads": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+    "proof::restore_evidence_step::through_birth": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+    "proof::restore_evidence_step::inherited_floor": "rust/crates/writer/src/pipeline/restore_evidence_step.rs"
   },
   "controls": {
     "writer_ignores_installed_answer_holds": {
@@ -997,6 +1006,159 @@
         {
           "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
           "function": "root_erasure_is_current",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_evidence_step_own_marker": {
+      "defect": "Skips the first local restore at birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+          "find": "{ version >= birth }",
+          "replace": "{ version > birth }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+          "function": "own_marker",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_evidence_step_source_end": {
+      "defect": "Includes the restore marker in its own source prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+          "find": "{ if marker == 0 { None } else { Some(marker - 1) } }",
+          "replace": "{ if marker == 0 { None } else { Some(marker - 0) } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+          "function": "source_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_evidence_step_already_recorded": {
+      "defect": "Rewrites a standing that already records this restore.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+          "find": "{ match held { Some(at) => at >= marker, None => false } }",
+          "replace": "{ match held { Some(at) => at > marker, None => false } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+          "function": "already_recorded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_evidence_step_answers_cut": {
+      "defect": "Lets an agreeing time answer a different cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+          "find": "{ position == asked && scoped_time_agrees }",
+          "replace": "{ position == asked || scoped_time_agrees }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+          "function": "answers_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_evidence_step_marker_coordinates": {
+      "defect": "Accepts the right marker with a different cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+          "find": "{ marker == expected_marker && cap == expected_cap }",
+          "replace": "{ marker == expected_marker || cap == expected_cap }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+          "function": "marker_coordinates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_evidence_step_unwoken_fork": {
+      "defect": "Uses the inherited version after the first local commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+          "find": "{ forked && head == 0 }",
+          "replace": "{ forked && head != 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+          "function": "unwoken_fork",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_evidence_step_beyond_heads": {
+      "defect": "Rejects a cut reached by only one head.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+          "find": "{ target > applied && target > restore }",
+          "replace": "{ target > applied || target > restore }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+          "function": "beyond_heads",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_evidence_step_through_birth": {
+      "defect": "Excludes the birth version from inherited evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+          "find": "{ match inherited { Some(birth) => target <= birth, None => false } }",
+          "replace": "{ match inherited { Some(birth) => target < birth, None => false } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+          "function": "through_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_evidence_step_inherited_floor": {
+      "defect": "Supplies a birth proof for the wrong floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+          "find": "{ match birth { Some(at) if at == floor => Some(at), _ => None } }",
+          "replace": "{ match birth { Some(at) if at != floor => Some(at), _ => None } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+          "function": "inherited_floor",
           "category": "postcondition not satisfied"
         }
       ]
