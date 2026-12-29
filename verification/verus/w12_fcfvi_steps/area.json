@@ -17,6 +17,15 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::section_state_machine_invariants_hold": "verification/verus/w12_fcfvi_steps/laws.rs",
+    "proof::laws::transaction_state_machine_invariants_hold": "verification/verus/w12_fcfvi_steps/laws.rs",
+    "proof::laws::snapshots_state_machine_invariants_hold": "verification/verus/w12_fcfvi_steps/laws.rs",
+    "proof::laws::tables_state_machine_invariants_hold": "verification/verus/w12_fcfvi_steps/laws.rs",
+    "proof::laws::projection_state_machine_invariants_hold": "verification/verus/w12_fcfvi_steps/laws.rs",
+    "proof::laws::router_state_machine_invariants_hold": "verification/verus/w12_fcfvi_steps/laws.rs",
+    "proof::laws::numeric_list_state_machine_invariants_hold": "verification/verus/w12_fcfvi_steps/laws.rs",
+    "proof::laws::cell_state_machine_invariants_hold": "verification/verus/w12_fcfvi_steps/laws.rs",
+    "proof::laws::parquet_read_state_machine_invariants_hold": "verification/verus/w12_fcfvi_steps/laws.rs",
     "proof::numeric_list_step::admits_scalar": "rust/crates/storage-encoding/src/numeric_list_step.rs",
     "proof::numeric_list_step::numeric_or_null": "rust/crates/storage-encoding/src/numeric_list_step.rs",
     "proof::cell_step::cell_is_null_value": "rust/crates/columnar/src/cell_step.rs",
@@ -132,6 +141,51 @@
     "proof::transaction_step::table_visible_in_buffer": "rust/crates/fold-persisted/src/live/transaction/transaction_step.rs"
   },
   "controls": {
+    "occupancy_rejects_limit": {
+      "defect": "A section entry exactly at the valid limit counts as exceeding it.",
+      "mutate": [{"file": "verification/verus/w12_fcfvi_steps/laws.rs", "find": "!oevn && !oeve && oevg", "replace": "!oevn && oeve && oevg"}],
+      "expect": [{"file": "verification/verus/w12_fcfvi_steps/laws.rs", "function": "section_state_machine_invariants_hold", "category": "assertion failed"}]
+    },
+    "event_charge_omits_admission": {
+      "defect": "The staged event charge leaves out the admission bytes.",
+      "mutate": [{"file": "verification/verus/w12_fcfvi_steps/laws.rs", "find": "doc as int + adm as int + 4096", "replace": "doc as int + 4096"}],
+      "expect": [{"file": "verification/verus/w12_fcfvi_steps/laws.rs", "function": "transaction_state_machine_invariants_hold", "category": "assertion failed"}]
+    },
+    "restore_exceeds_cap": {
+      "defect": "A snapshot with six entries passes a cap of five.",
+      "mutate": [{"file": "verification/verus/w12_fcfvi_steps/laws.rs", "find": "rcc1 && !rcc0a && !rcc0b", "replace": "rcc1 && rcc0a && !rcc0b"}],
+      "expect": [{"file": "verification/verus/w12_fcfvi_steps/laws.rs", "function": "snapshots_state_machine_invariants_hold", "category": "assertion failed"}]
+    },
+    "double_decrement": {
+      "defect": "Releasing one reference drops the count from three to one.",
+      "mutate": [{"file": "verification/verus/w12_fcfvi_steps/laws.rs", "find": "rd3 == 2usize", "replace": "rd3 == 1usize"}],
+      "expect": [{"file": "verification/verus/w12_fcfvi_steps/laws.rs", "function": "tables_state_machine_invariants_hold", "category": "assertion failed"}]
+    },
+    "expiry_tags_collapse": {
+      "defect": "Folded expiry projections use the same tag whether or not they keep erased rows.",
+      "mutate": [{"file": "verification/verus/w12_fcfvi_steps/laws.rs", "find": "t_exp1 == 10u8", "replace": "t_exp1 == t_exp0"}],
+      "expect": [{"file": "verification/verus/w12_fcfvi_steps/laws.rs", "function": "projection_state_machine_invariants_hold", "category": "assertion failed"}]
+    },
+    "split_with_short_child": {
+      "defect": "A split leaves one child a point below the minimum leaf size.",
+      "mutate": [{"file": "verification/verus/w12_fcfvi_steps/laws.rs", "find": "spv1 && !spv0", "replace": "spv1 && spv0"}],
+      "expect": [{"file": "verification/verus/w12_fcfvi_steps/laws.rs", "function": "router_state_machine_invariants_hold", "category": "assertion failed"}]
+    },
+    "slice_includes_end": {
+      "defect": "A slice accepts the index immediately past its final element.",
+      "mutate": [{"file": "verification/verus/w12_fcfvi_steps/laws.rs", "find": "position is Some <==> index < cnt", "replace": "position is Some <==> index <= cnt"}],
+      "expect": [{"file": "verification/verus/w12_fcfvi_steps/laws.rs", "function": "numeric_list_state_machine_invariants_hold", "category": "assertion failed"}]
+    },
+    "timestamp_omits_zone": {
+      "defect": "Timestamp storage omits the bytes of the time zone name.",
+      "mutate": [{"file": "verification/verus/w12_fcfvi_steps/laws.rs", "find": "tb as int == 32 + tz as int", "replace": "tb as int == 32"}],
+      "expect": [{"file": "verification/verus/w12_fcfvi_steps/laws.rs", "function": "cell_state_machine_invariants_hold", "category": "assertion failed"}]
+    },
+    "parquet_excludes_exact_end": {
+      "defect": "A byte range that ends exactly at the file length is rejected.",
+      "mutate": [{"file": "verification/verus/w12_fcfvi_steps/laws.rs", "find": "end <= file_len", "replace": "end < file_len"}],
+      "expect": [{"file": "verification/verus/w12_fcfvi_steps/laws.rs", "function": "parquet_read_state_machine_invariants_hold", "category": "assertion failed"}]
+    },
     "packed_scalar_accepts_active_metadata": {
       "defect": "A scalar with an extension or invalid decimal metadata is admitted.",
       "mutate": [

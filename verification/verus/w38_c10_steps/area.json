@@ -12,6 +12,12 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::a_lane_keeps_states_apart": "verification/verus/w38_c10_steps/laws.rs",
+    "proof::laws::a_turned_lane_turns_back": "verification/verus/w38_c10_steps/laws.rs",
+    "proof::laws::the_upper_bits_keep_states_apart": "verification/verus/w38_c10_steps/laws.rs",
+    "proof::laws::a_byte_that_goes_on_begins_nothing": "verification/verus/w38_c10_steps/laws.rs",
+    "proof::laws::two_bytes_spell_no_shorter_code": "verification/verus/w38_c10_steps/laws.rs",
+    "proof::laws::three_bytes_spell_no_shorter_code": "verification/verus/w38_c10_steps/laws.rs",
     "proof::murmur3_step::mixed": "rust/crates/scalar/src/murmur3/murmur3_step.rs",
     "proof::murmur3_step::absorbed": "rust/crates/scalar/src/murmur3/murmur3_step.rs",
     "proof::murmur3_step::advanced": "rust/crates/scalar/src/murmur3/murmur3_step.rs",
@@ -31,6 +37,36 @@
     "proof::utf8_step::whole": "rust/crates/scalar/src/utf8/utf8_step.rs"
   },
   "controls": {
+    "recover_mixed_state": {
+      "defect": "Undoing a shared lane leaves one state mixed.",
+      "mutate": [{"file": "verification/verus/w38_c10_steps/laws.rs", "find": "ensures one == other,", "replace": "ensures one == (other ^ murmur3_step::mix_of(lane)),"}],
+      "expect": [{"file": "verification/verus/w38_c10_steps/laws.rs", "function": "a_lane_keeps_states_apart", "category": "postcondition not satisfied"}]
+    },
+    "inverse_rotation_off_by_one": {
+      "defect": "The inverse rotation puts the wrapped bits one place too low.",
+      "mutate": [{"file": "verification/verus/w38_c10_steps/laws.rs", "find": "murmur3_step::left_15(word) << 17u32", "replace": "murmur3_step::left_15(word) << 16u32"}],
+      "expect": [{"file": "verification/verus/w38_c10_steps/laws.rs", "function": "a_turned_lane_turns_back", "category": "postcondition not satisfied"}]
+    },
+    "compare_different_shifts": {
+      "defect": "The comparison applies different upper-bit shifts to the two states.",
+      "mutate": [{"file": "verification/verus/w38_c10_steps/laws.rs", "find": "high_13(one) == murmur3_step::high_13(other)", "replace": "high_13(one) == murmur3_step::high_16(other)"}],
+      "expect": [{"file": "verification/verus/w38_c10_steps/laws.rs", "function": "the_upper_bits_keep_states_apart", "category": "postcondition not satisfied"}]
+    },
+    "continuation_starts_character": {
+      "defect": "A continuation byte starts a one-byte character.",
+      "mutate": [{"file": "verification/verus/w38_c10_steps/laws.rs", "find": "utf8_step::width_of(next) == 0", "replace": "utf8_step::width_of(next) == 1"}],
+      "expect": [{"file": "verification/verus/w38_c10_steps/laws.rs", "function": "a_byte_that_goes_on_begins_nothing", "category": "postcondition not satisfied"}]
+    },
+    "exclude_first_two_byte_code": {
+      "defect": "The two-byte lower bound excludes U+0080.",
+      "mutate": [{"file": "verification/verus/w38_c10_steps/laws.rs", "find": "next) >= 0x80,", "replace": "next) > 0x80,"}],
+      "expect": [{"file": "verification/verus/w38_c10_steps/laws.rs", "function": "two_bytes_spell_no_shorter_code", "category": "postcondition not satisfied"}]
+    },
+    "exclude_first_three_byte_code": {
+      "defect": "The three-byte lower bound excludes U+0800.",
+      "mutate": [{"file": "verification/verus/w38_c10_steps/laws.rs", "find": "third) >= 0x800,", "replace": "third) > 0x800,"}],
+      "expect": [{"file": "verification/verus/w38_c10_steps/laws.rs", "function": "three_bytes_spell_no_shorter_code", "category": "postcondition not satisfied"}]
+    },
     "w38_c10_murmur3_mixed": {
       "defect": "Leaves out the second factor of a lane.",
       "mutate": [

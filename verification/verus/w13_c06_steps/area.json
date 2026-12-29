@@ -14,6 +14,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::retained_float_is_covered": "verification/verus/w13_c06_steps/laws.rs",
+    "proof::laws::expansion_preserves_scoring": "verification/verus/w13_c06_steps/laws.rs",
+    "proof::laws::document_coverage_needs_a_footprint": "verification/verus/w13_c06_steps/laws.rs",
     "proof::projection_step::needs_slices": "rust/crates/typed-index/src/index_projection/projection_step.rs",
     "proof::projection_step::sample_suffix": "rust/crates/typed-index/src/index_projection/projection_step.rs",
     "proof::projection_step::retain_measure": "rust/crates/typed-index/src/index_projection/projection_step.rs",
@@ -41,6 +44,21 @@
     "proof::text_step::staged_order": "rust/crates/query/src/sections/text/text_step.rs"
   },
   "controls": {
+    "float_requires_integer": {
+      "defect": "A retained float only counts as covered if the integer flag is also set.",
+      "mutate": [{"file": "verification/verus/w13_c06_steps/laws.rs", "find": "<==> !key,", "replace": "<==> (integer && !key),"}],
+      "expect": [{"file": "verification/verus/w13_c06_steps/laws.rs", "function": "retained_float_is_covered", "category": "postcondition not satisfied"}]
+    },
+    "score_requires_both_matches": {
+      "defect": "A scoring term must match both the literal and the expanded pattern.",
+      "mutate": [{"file": "verification/verus/w13_c06_steps/laws.rs", "find": "score_term_rule(documents, literal) || text_step::score_term_rule(documents, pattern)", "replace": "score_term_rule(documents, literal) && text_step::score_term_rule(documents, pattern)"}],
+      "expect": [{"file": "verification/verus/w13_c06_steps/laws.rs", "function": "expansion_preserves_scoring", "category": "postcondition not satisfied"}]
+    },
+    "discard_prior_coverage": {
+      "defect": "Extending coverage forgets documents covered by an earlier term.",
+      "mutate": [{"file": "verification/verus/w13_c06_steps/laws.rs", "find": "text_step::extend_coverage_rule(prior, current)", "replace": "current"}],
+      "expect": [{"file": "verification/verus/w13_c06_steps/laws.rs", "function": "document_coverage_needs_a_footprint", "category": "postcondition not satisfied"}]
+    },
     "w13_c06_needs_slices": {
       "defect": "Break the needs slices rule by returning valid_time && expires.",
       "mutate": [
