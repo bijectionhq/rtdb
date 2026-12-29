@@ -119,6 +119,41 @@
     "proof::seats_step::unopened_matches": "rust/crates/cell/src/lifecycle/seats/seats_step.rs"
   },
   "controls": {
+    "peak_updates_on_tie": {
+      "defect": "Treat a sample equal to the existing peak as a new peak.",
+      "mutate": [{"file": "verification/verus/w11_cchb_steps/laws.rs", "find": "!eq_peak && hi_peak", "replace": "eq_peak && hi_peak"}],
+      "expect": [{"file": "verification/verus/w11_cchb_steps/laws.rs", "function": "memory_step_invariants_hold", "category": "assertion failed"}]
+    },
+    "reclaim_shared_entry": {
+      "defect": "Reclaim an entry while another tenancy still holds it.",
+      "mutate": [{"file": "verification/verus/w11_cchb_steps/laws.rs", "find": "!reclaim_inc && !reclaim_shared", "replace": "!reclaim_inc && reclaim_shared"}],
+      "expect": [{"file": "verification/verus/w11_cchb_steps/laws.rs", "function": "residency_step_invariants_hold", "category": "assertion failed"}]
+    },
+    "reuse_retired_epoch": {
+      "defect": "Allow a live seat to reuse its retired epoch.",
+      "mutate": [{"file": "verification/verus/w11_cchb_steps/laws.rs", "find": "live_fl == retired + 1u64", "replace": "live_fl == retired"}],
+      "expect": [{"file": "verification/verus/w11_cchb_steps/laws.rs", "function": "seats_step_invariants_hold", "category": "assertion failed"}]
+    },
+    "reject_minimum_otlp_interval": {
+      "defect": "Reject the exact minimum OTLP interval.",
+      "mutate": [{"file": "verification/verus/w11_cchb_steps/laws.rs", "find": "!otlp_short && otlp_min", "replace": "!otlp_short && !otlp_min"}],
+      "expect": [{"file": "verification/verus/w11_cchb_steps/laws.rs", "function": "config_step_invariants_hold", "category": "assertion failed"}]
+    },
+    "live_standing_uses_ended_floor": {
+      "defect": "Apply the ended standing floor to a live standing.",
+      "mutate": [{"file": "verification/verus/w11_cchb_steps/laws.rs", "find": "stand_retired_floor(false, service_retired)", "replace": "stand_retired_floor(true, service_retired)"}],
+      "expect": [{"file": "verification/verus/w11_cchb_steps/laws.rs", "function": "standing_step_invariants_hold", "category": "assertion failed"}]
+    },
+    "drop_counts_as_sealed": {
+      "defect": "Report a dropped or lost seat as sealed.",
+      "mutate": [{"file": "verification/verus/w11_cchb_steps/laws.rs", "find": "out_over is Over", "replace": "out_over is Sealed"}],
+      "expect": [{"file": "verification/verus/w11_cchb_steps/laws.rs", "function": "terminal_step_invariants_hold", "category": "assertion failed"}]
+    },
+    "member_reads_sealed_end": {
+      "defect": "Give an ended member the sealed reader mode.",
+      "mutate": [{"file": "verification/verus/w11_cchb_steps/laws.rs", "find": "rd_mem is EndedMember", "replace": "rd_mem is SealedEnd"}],
+      "expect": [{"file": "verification/verus/w11_cchb_steps/laws.rs", "function": "fork_step_invariants_hold", "category": "assertion failed"}]
+    },
     "a_read_forgets_its_initial_reservation": {
       "defect": "The owner's charge excludes the bytes already held.",
       "mutate": [

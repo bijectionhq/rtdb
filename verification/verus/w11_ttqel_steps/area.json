@@ -162,6 +162,51 @@
     "proof::laws::column_step_invariants_hold": "verification/verus/w11_ttqel_steps/laws.rs"
   },
   "controls": {
+    "admit_nested_timestamp": {
+      "defect": "Admit a timestamp child as a mark key.",
+      "mutate": [{"file": "verification/verus/w11_ttqel_steps/laws.rs", "find": "ts_top && !ts_child", "replace": "ts_top && ts_child"}],
+      "expect": [{"file": "verification/verus/w11_ttqel_steps/laws.rs", "function": "mark_step_invariants_hold", "category": "assertion failed"}]
+    },
+    "exclude_exact_batch_limit": {
+      "defect": "Exclude a block bound when the requested limit equals the row count.",
+      "mutate": [{"file": "verification/verus/w11_ttqel_steps/laws.rs", "find": "source is Some <==> 0 < limit && limit <= rows", "replace": "source is Some <==> 0 < limit && limit < rows"}],
+      "expect": [{"file": "verification/verus/w11_ttqel_steps/laws.rs", "function": "batches_step_invariants_hold", "category": "assertion failed"}]
+    },
+    "missing_string_at_first_position": {
+      "defect": "Report a missing substring at the first one-based position.",
+      "mutate": [{"file": "verification/verus/w11_ttqel_steps/laws.rs", "find": "pos_absent == Some(0usize)", "replace": "pos_absent == Some(1usize)"}],
+      "expect": [{"file": "verification/verus/w11_ttqel_steps/laws.rs", "function": "string_step_invariants_hold", "category": "assertion failed"}]
+    },
+    "six_digits_use_milliseconds": {
+      "defect": "Interpret six fractional digits as milliseconds.",
+      "mutate": [{"file": "verification/verus/w11_ttqel_steps/laws.rs", "find": "u6 is Microsecond", "replace": "u6 is Millisecond"}],
+      "expect": [{"file": "verification/verus/w11_ttqel_steps/laws.rs", "function": "temporal_step_invariants_hold", "category": "assertion failed"}]
+    },
+    "delivery_assumes_receipt": {
+      "defect": "Validate a positioned delivery as if a receipt were always present.",
+      "mutate": [{"file": "verification/verus/w11_ttqel_steps/laws.rs", "find": "delivery_shape(action, positioned, receipt, admission, place, id, before, limit)", "replace": "delivery_shape(action, positioned, true, admission, place, id, before, limit)"}],
+      "expect": [{"file": "verification/verus/w11_ttqel_steps/laws.rs", "function": "a_projected_delivery_discloses_only_its_address", "category": "assertion failed"}]
+    },
+    "coalesce_schema_changes": {
+      "defect": "Treat schema changes as coalescible puts.",
+      "mutate": [{"file": "verification/verus/w11_ttqel_steps/laws.rs", "find": "!coal_schema && coal_put", "replace": "coal_schema && coal_put"}],
+      "expect": [{"file": "verification/verus/w11_ttqel_steps/laws.rs", "function": "changes_step_invariants_hold", "category": "assertion failed"}]
+    },
+    "region_accepts_repeated_hit": {
+      "defect": "Allow the previous region hit to recur on continuation.",
+      "mutate": [{"file": "verification/verus/w11_ttqel_steps/laws.rs", "find": "last && !repeated && !tied", "replace": "last && repeated && !tied"}],
+      "expect": [{"file": "verification/verus/w11_ttqel_steps/laws.rs", "function": "only_regions_admit_hidden_candidates", "category": "assertion failed"}]
+    },
+    "ranked_uses_spatial_cap": {
+      "defect": "Use the spatial hit ceiling for ordinary ranked results.",
+      "mutate": [{"file": "verification/verus/w11_ttqel_steps/laws.rs", "find": "rk_cap == 128usize", "replace": "rk_cap == 1000usize"}],
+      "expect": [{"file": "verification/verus/w11_ttqel_steps/laws.rs", "function": "ranked_step_invariants_hold", "category": "assertion failed"}]
+    },
+    "pair_materializes_single": {
+      "defect": "Materialize a two-row scalar as a single value without broadcasting.",
+      "mutate": [{"file": "verification/verus/w11_ttqel_steps/laws.rs", "find": "p2 is Broadcast", "replace": "p2 is Single"}],
+      "expect": [{"file": "verification/verus/w11_ttqel_steps/laws.rs", "function": "column_step_invariants_hold", "category": "assertion failed"}]
+    },
     "w11_ttqel_steps_distance_hit": {
       "defect": "A new distance page repeats its lower cursor.",
       "mutate": [

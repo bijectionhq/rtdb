@@ -115,6 +115,36 @@
     "proof::runner_step::due_destination": "rust/crates/cell/src/dues/due_runner/runner_step.rs"
   },
   "controls": {
+    "overflowed_duration_resets": {
+      "defect": "Reset an overflowing microsecond count to zero instead of saturating.",
+      "mutate": [{"file": "verification/verus/w10_wte_steps/laws.rs", "find": "micros as u64 } else { u64::MAX }", "replace": "micros as u64 } else { 0u64 }"}],
+      "expect": [{"file": "verification/verus/w10_wte_steps/laws.rs", "function": "pipeline_authority_follower_and_saturating_sound", "category": "postcondition not satisfied"}]
+    },
+    "preload_ignores_loss": {
+      "defect": "Preload the root erase ledgers despite a declared loss.",
+      "mutate": [{"file": "verification/verus/w10_wte_steps/laws.rs", "find": "!(depth == 0 && !has_lost)", "replace": "!(depth == 0)"}],
+      "expect": [{"file": "verification/verus/w10_wte_steps/laws.rs", "function": "seat_preload_sound", "category": "postcondition not satisfied"}]
+    },
+    "local_head_ignores_failure": {
+      "defect": "Allow a failed writer to serve a local committed head.",
+      "mutate": [{"file": "verification/verus/w10_wte_steps/laws.rs", "find": "!(!input_closed && is_writer && !has_failure)", "replace": "!(!input_closed && is_writer)"}],
+      "expect": [{"file": "verification/verus/w10_wte_steps/laws.rs", "function": "ports_local_head_and_exposure_sound", "category": "postcondition not satisfied"}]
+    },
+    "predecessor_discards_override": {
+      "defect": "Use the head cut even when the override is higher.",
+      "mutate": [{"file": "verification/verus/w10_wte_steps/laws.rs", "find": "{ override_through } else { head_through }) >= override_through", "replace": "{ head_through } else { head_through }) >= override_through"}],
+      "expect": [{"file": "verification/verus/w10_wte_steps/laws.rs", "function": "predecessor_through_and_unchanged_sound", "category": "postcondition not satisfied"}]
+    },
+    "disposed_still_owes_audit": {
+      "defect": "Require a disposed database to supply an audit root while judgments remain.",
+      "mutate": [{"file": "verification/verus/w10_wte_steps/laws.rs", "find": "!(!is_disposed && !all_judged)", "replace": "!(!all_judged)"}],
+      "expect": [{"file": "verification/verus/w10_wte_steps/laws.rs", "function": "progress_disposal_and_counter_sound", "category": "postcondition not satisfied"}]
+    },
+    "runner_keeps_zero_clamp": {
+      "defect": "Let a zero runner limit survive the positive clamp.",
+      "mutate": [{"file": "verification/verus/w10_wte_steps/laws.rs", "find": "if raw == 0u32 { 1u32 }", "replace": "if raw == 0u32 { 0u32 }"}],
+      "expect": [{"file": "verification/verus/w10_wte_steps/laws.rs", "function": "due_runner_retention_and_index_sound", "category": "postcondition not satisfied"}]
+    },
     "writer_mask_snapshot_ignores_closure": {
       "defect": "Refresh masks locally after the writer input closes.",
       "mutate": [

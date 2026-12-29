@@ -104,6 +104,36 @@
     "proof::expression_execution_step::sleep_step": "rust/crates/query-operators/src/expression_execution_step.rs"
   },
   "controls": {
+    "skip_single_table": {
+      "defect": "Require more than one table before opening work begins.",
+      "mutate": [{"file": "verification/verus/w12_qtqtls_steps/laws.rs", "find": "has_work <==> table_count > 0", "replace": "has_work <==> table_count > 1"}],
+      "expect": [{"file": "verification/verus/w12_qtqtls_steps/laws.rs", "function": "context_step_invariants_hold", "category": "assertion failed"}]
+    },
+    "trim_rejects_zero": {
+      "defect": "Reject a zero trim count.",
+      "mutate": [{"file": "verification/verus/w12_qtqtls_steps/laws.rs", "find": "trim_ok <==> count >= 0i128", "replace": "trim_ok <==> count > 0i128"}],
+      "expect": [{"file": "verification/verus/w12_qtqtls_steps/laws.rs", "function": "collection_step_invariants_hold", "category": "assertion failed"}]
+    },
+    "float64_uses_short_width": {
+      "defect": "Allocate four bytes for a 64-bit float.",
+      "mutate": [{"file": "verification/verus/w12_qtqtls_steps/laws.rs", "find": "w64 == 8usize", "replace": "w64 == 4usize"}],
+      "expect": [{"file": "verification/verus/w12_qtqtls_steps/laws.rs", "function": "value_ops_step_invariants_hold", "category": "assertion failed"}]
+    },
+    "arity_accepts_extra_argument": {
+      "defect": "Accept five arguments for an optional signature capped at four.",
+      "mutate": [{"file": "verification/verus/w12_qtqtls_steps/laws.rs", "find": "opt_in && !opt_out", "replace": "opt_in && opt_out"}],
+      "expect": [{"file": "verification/verus/w12_qtqtls_steps/laws.rs", "function": "catalog_step_invariants_hold", "category": "assertion failed"}]
+    },
+    "zero_ordinal_has_index": {
+      "defect": "Resolve ordinal zero to a column index.",
+      "mutate": [{"file": "verification/verus/w12_qtqtls_steps/laws.rs", "find": "zero_idx is None", "replace": "zero_idx is Some"}],
+      "expect": [{"file": "verification/verus/w12_qtqtls_steps/laws.rs", "function": "bind_step_invariants_hold", "category": "assertion failed"}]
+    },
+    "depth_includes_outer_length": {
+      "defect": "Allow a correlated lookup one slot past the last outer binding.",
+      "mutate": [{"file": "verification/verus/w12_qtqtls_steps/laws.rs", "find": "in_d <==> depth < outer_len", "replace": "in_d <==> depth <= outer_len"}],
+      "expect": [{"file": "verification/verus/w12_qtqtls_steps/laws.rs", "function": "expression_execution_step_invariants_hold", "category": "assertion failed"}]
+    },
     "ignore_reported_cancellation": {
       "defect": "A cancelled expression reports success.",
       "mutate": [
