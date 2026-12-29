@@ -132,7 +132,7 @@
         "<rtdb_flight_sql::service::Service as arrow_flight::r#gen::flight_service_server::FlightService>::list_actions": "client",
         "<rtdb_flight_sql::service::Service as arrow_flight::r#gen::flight_service_server::FlightService>::list_flights": "client",
         "<rtdb_flight_sql::service::Service as arrow_flight::r#gen::flight_service_server::FlightService>::poll_flight_info": "client",
-        "<rtdb_grpc::router::GrpcPathRouter as tower_service::Service<http::request::Request<B>>>::call": "client",
+        "<rtdb_grpc_transport::router::GrpcPathRouter as tower_service::Service<http::request::Request<B>>>::call": "client",
         "<rtdb_host::process::PoolGrpc as rtdb_cell::peer::node::AdapterIngress>::accept_cell_ingress": "client",
         "<rtdb_host::process::PoolGrpc as rtdb_cell::peer::node::AdapterIngress>::peer": "client",
         "rtdb_adapter_services::admin::operator::OperatorService::dispatch": "host",

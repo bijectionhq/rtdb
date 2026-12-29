@@ -14,7 +14,7 @@ Refused:
 It reads text and builds nothing. It does not see a tag that is put together from parts or that has another form.
 
 usage:
-  domain_tags.py [--root ROOT]
+  domain_tags.py [--root ROOT | --meta META]
   domain_tags.py --selftest
 """
 import argparse
@@ -139,12 +139,16 @@ def selftest():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--root", type=Path, default=ROOT)
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--root", type=Path, default=ROOT)
+    source.add_argument("--meta", type=Path, help="read the workspace root from this metadata file")
     parser.add_argument("--selftest", action="store_true")
     options = parser.parse_args()
     if options.selftest:
         selftest()
         return 0
+    if options.meta:
+        options.root = Path(json.loads(options.meta.read_text(encoding="utf-8"))["workspace_root"])
     manifest = json.loads((options.root / MANIFEST).read_text(encoding="utf-8"))
     contexts = [unescaped(row["context"]) for row in manifest["contexts"]]
     crates = options.root / "rust/crates"

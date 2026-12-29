@@ -13866,3 +13866,6 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - [ ] Pass 29B, cell stage and agent ports (unverified)
   - [ ] Compile cell, host and their test-support consumers and exercise handoff reply holds, replacement opening, idle-owner admission and parked family maintenance.
   - [ ] Replay seat_ownership, cell_head_checks, loss_run, retire_run, peer and maintenance controls and in-place verification.
+
+- [ ] Pass 29A, frame format and live references (unverified)
+  - [ ] Exercise the log frame round trip and malformed frame tests, run the authorization route audit and review witness sampling against the current writer.

@@ -2,12 +2,11 @@
 //! The record position belongs to the stream and never comes from the version.
 
 use bytes::{Buf, BufMut, Bytes, BytesMut};
+use rtdb_frame_evidence::stored_frame::FRAME_FORMAT;
+pub use rtdb_frame_evidence::stored_frame::FRAME_HEADER_BYTES;
 use rtdb_storage_encoding::coord::{Cut, DatabaseId, Lsn, WriterEpoch};
 
 use crate::{StorageRefusal, adapter_step};
-
-const FORMAT: &[u8] = b"rtdb/frame/v1\0";
-pub const FRAME_HEADER_BYTES: usize = FORMAT.len() + 16 + 8 + 8 + 8;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Frame {
@@ -19,7 +18,7 @@ pub struct Frame {
 impl Frame {
     fn encode(&self, at: Lsn) -> Bytes {
         let mut bytes = BytesMut::with_capacity(FRAME_HEADER_BYTES + self.body.len());
-        bytes.put_slice(FORMAT);
+        bytes.put_slice(FRAME_FORMAT);
         bytes.put_slice(&self.cut.database_id());
         bytes.put_u64(at.0);
         bytes.put_u64(self.cut.version().0);
@@ -29,10 +28,10 @@ impl Frame {
     }
 
     pub(crate) fn decode(database: DatabaseId, at: Lsn, mut bytes: Bytes) -> Result<Self, StorageRefusal> {
-        if !adapter_step::frame_held(bytes.len(), FRAME_HEADER_BYTES, bytes.starts_with(FORMAT)) {
+        if !adapter_step::frame_held(bytes.len(), FRAME_HEADER_BYTES, bytes.starts_with(FRAME_FORMAT)) {
             return Err(StorageRefusal::IntegrityFault);
         }
-        bytes.advance(FORMAT.len());
+        bytes.advance(FRAME_FORMAT.len());
         let mut id = [0; 16];
         bytes.copy_to_slice(&mut id);
         if !adapter_step::frame_stands(id == database.0, bytes.get_u64(), at.0) {
