@@ -17570,6 +17570,10 @@
         "rtdb_cell::agent::residency_step::held_seat_serves": "rust/crates/cell/src/agent/residency_step.rs",
         "rtdb_cell::agent::residency_step::node_may_hold": "rust/crates/cell/src/agent/residency_step.rs",
         "rtdb_cell::agent::residency_step::parking_due": "rust/crates/cell/src/agent/residency_step.rs",
+        "rtdb_cell::agent::residency_step::job_delay_millis": "rust/crates/cell/src/agent/residency_step.rs",
+        "rtdb_cell::agent::residency_step::job_report_needed": "rust/crates/cell/src/agent/residency_step.rs",
+        "rtdb_cell::agent::residency_step::job_root_progress": "rust/crates/cell/src/agent/residency_step.rs",
+        "rtdb_cell::agent::residency_step::job_seat_matches": "rust/crates/cell/src/agent/residency_step.rs",
         "rtdb_cell::agent::residency_step::plan_jobs_candidate_eligible": "rust/crates/cell/src/agent/residency_step.rs",
         "rtdb_cell::agent::residency_step::plan_jobs_epoch_still_active": "rust/crates/cell/src/agent/residency_step.rs",
         "rtdb_cell::agent::residency_step::pressure_evict_needs_plan": "rust/crates/cell/src/agent/residency_step.rs",
@@ -20916,6 +20920,30 @@
           "file": "rust/crates/cell/src/agent/residency_step.rs",
           "find": "    !is_draining && standing_may_hold\n}",
           "replace": "    standing_may_hold\n}"
+        },
+        "residency_job_delay_millis_delays_backlog": {
+          "function": "rtdb_cell::agent::residency_step::job_delay_millis",
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "    if immediate { 0 } else { clamp_nonnegative_i64(millis) }\n}",
+          "replace": "    clamp_nonnegative_i64(millis)\n}"
+        },
+        "residency_job_report_needed_suppresses_urgent_repeat": {
+          "function": "rtdb_cell::agent::residency_step::job_report_needed",
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "    immediate || !already_reported\n}",
+          "replace": "    !already_reported\n}"
+        },
+        "residency_job_root_progress_ignores_backlog": {
+          "function": "rtdb_cell::agent::residency_step::job_root_progress",
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "    appended || backlogged\n}",
+          "replace": "    appended\n}"
+        },
+        "residency_job_seat_matches_ignores_epoch": {
+          "function": "rtdb_cell::agent::residency_step::job_seat_matches",
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "    same_seat && epoch_matches\n}",
+          "replace": "    same_seat\n}"
         },
         "residency_plan_jobs_admits_erase_only": {
           "function": "rtdb_cell::agent::residency_step::plan_jobs_candidate_eligible",

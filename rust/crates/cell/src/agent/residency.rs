@@ -1365,7 +1365,8 @@ impl NodeServing {
         let (seated, tenancy) = holdings.get(&db_id)?;
         let expected_matches = expected.is_none_or(|expected| Arc::ptr_eq(&seated.seat, expected));
         let backlogged = seated.seat.writer().status().compaction_backlog;
-        if !residency_step::plan_jobs_candidate_eligible(expected_matches, tenancy.erase_only.is_some(), tenancy.jobs.wants_root(tenancy.appended.is_some() || backlogged)) {
+        let progress = residency_step::job_root_progress(tenancy.appended.is_some(), backlogged);
+        if !residency_step::plan_jobs_candidate_eligible(expected_matches, tenancy.erase_only.is_some(), tenancy.jobs.wants_root(progress)) {
             return None;
         }
         Some((Arc::clone(&seated.seat), seated.writer_epoch(), tenancy.appended))
@@ -1373,7 +1374,7 @@ impl NodeServing {
 
     fn holding_still_seated(&self, db_id: DatabaseId, serving: &Arc<Seat>, seated_epoch: u64) -> bool {
         let (same_seat, epoch_matches) = self.holding_seat_match(db_id, serving, seated_epoch);
-        same_seat && epoch_matches
+        residency_step::job_seat_matches(same_seat, epoch_matches)
     }
 
     fn needs_job_report(&self, db_id: DatabaseId, serving: &Arc<Seat>, seated_epoch: u64, inputs: &JobInputs, immediate: bool) -> bool {
@@ -1386,12 +1387,13 @@ impl NodeServing {
         if !residency_step::plan_jobs_epoch_still_active(Arc::ptr_eq(&seated.seat, serving), seated_epoch, seated.writer_epoch(), writer_epoch) {
             return false;
         }
-        immediate || !matches!(&current.jobs, JobPlan::Reported(previous) if *previous == *inputs)
+        let already_reported = matches!(&current.jobs, JobPlan::Reported(previous) if *previous == *inputs);
+        residency_step::job_report_needed(immediate, already_reported)
     }
 
     async fn arm_maintenance_due(&self, db: Db, immediate: bool) -> Result<()> {
         let now = rtdb_cell_registers::timing::wall_millis(self.presence.wall.as_ref());
-        let delay = if immediate { 0 } else { residency_step::clamp_nonnegative_i64(self.job_delay.as_millis()) };
+        let delay = residency_step::job_delay_millis(immediate, self.job_delay.as_millis());
         let due = [crate::maintenance::database_dues::DatabaseDue::after(
             self.seats.pool(), db, DueKind::Maintenance, now, delay, self.presence.node().as_str(),
         )];
@@ -1401,7 +1403,7 @@ impl NodeServing {
     fn record_job_report(&self, db_id: DatabaseId, serving: &Arc<Seat>, seated_epoch: u64, inputs: JobInputs) {
         let mut holdings = self.residency.holdings.lock();
         if let Some((seated, current)) = holdings.get_mut(&db_id)
-            && Arc::ptr_eq(&seated.seat, serving) && seated.writer_epoch() == seated_epoch
+            && residency_step::job_seat_matches(Arc::ptr_eq(&seated.seat, serving), seated.writer_epoch() == seated_epoch)
         {
             current.jobs = JobPlan::Reported(inputs);
         }

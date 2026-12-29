@@ -4892,6 +4892,7 @@ rust/crates/cell/src/agent.rs	bind_residency	shell	keeps the residency once, and
 rust/crates/cell/src/agent.rs	default	shell	gives each option its fixed value
 rust/crates/cell/src/agent.rs	enter	shell	passes the utilization on and enters the pool; open callees: utilization (cell/src/agent/admission.rs or cell/src/agent/residency.rs)
 rust/crates/cell/src/agent.rs	heartbeat	shell	a third of the member lifetime, which paced bounds
+rust/crates/cell/src/agent.rs	held	shell	Forwards the idle owner lookup to Seats::held in lifecycle/seats.rs.
 rust/crates/cell/src/agent.rs	is_draining	shell	one atomic load; open callees: load (cell/src/agent/residency.rs)
 rust/crates/cell/src/agent.rs	key	shell	names the ring position of its rank id and its node; open callees: ring_position (cell-registers/src/registers.rs)
 rust/crates/cell/src/agent.rs	maintain_here	shell	passes the call on to the mover
@@ -5032,7 +5033,7 @@ rust/crates/cell/src/agent/residency.rs	active_scope_matches	shell	thin residenc
 rust/crates/cell/src/agent/residency.rs	adaptive_idle_park	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	admit	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	appended	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
-rust/crates/cell/src/agent/residency.rs	arm_maintenance_due	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
+rust/crates/cell/src/agent/residency.rs	arm_maintenance_due	shell	Arms the maintenance due using the saturated delay from job_delay_millis.
 rust/crates/cell/src/agent/residency.rs	attach_holding	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	await_park	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	carry_out	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
@@ -5054,9 +5055,9 @@ rust/crates/cell/src/agent/residency.rs	follow	shell	thin residency orchestratio
 rust/crates/cell/src/agent/residency.rs	handed_off_to	shell	Supplies the seated key and local identity comparison to successor_key.
 rust/crates/cell/src/agent/residency.rs	held_databases	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	held_page	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
-rust/crates/cell/src/agent/residency.rs	held_verdict	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
+rust/crates/cell/src/agent/residency.rs	held_verdict	shell	Drives Asking for the held seat and boxes the optional hold at the peer port.
 rust/crates/cell/src/agent/residency.rs	holding_seat_match	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
-rust/crates/cell/src/agent/residency.rs	holding_still_seated	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
+rust/crates/cell/src/agent/residency.rs	holding_still_seated	shell	Samples the seat and epoch under the holdings lock for job_seat_matches.
 rust/crates/cell/src/agent/residency.rs	home_receipt_work	shell	reads the receipt work of the newest root
 rust/crates/cell/src/agent/residency.rs	invite_row_expiry	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	key_seat	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
@@ -5072,7 +5073,7 @@ rust/crates/cell/src/agent/residency.rs	maintenance_seat	shell	thin residency or
 rust/crates/cell/src/agent/residency.rs	may_hold_now	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	nanos	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	nanos_from	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
-rust/crates/cell/src/agent/residency.rs	needs_job_report	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
+rust/crates/cell/src/agent/residency.rs	needs_job_report	shell	Checks plan_jobs_epoch_still_active before job_report_needed decides whether to repeat a report.
 rust/crates/cell/src/agent/residency.rs	new	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	next_deadline	shell	asks the holdings for their next due time; open callees: next_due (cell/src/residency.rs)
 rust/crates/cell/src/agent/residency.rs	not_held	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
@@ -5081,7 +5082,7 @@ rust/crates/cell/src/agent/residency.rs	park_due	shell	thin residency orchestrat
 rust/crates/cell/src/agent/residency.rs	park_idle_seat	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	park_left	shell	Dispatches parking for the left holdings outside drain and logs failures.
 rust/crates/cell/src/agent/residency.rs	plan_jobs	shell	passes the call to plan_jobs_for; open callees: plan_jobs_for (this file)
-rust/crates/cell/src/agent/residency.rs	plan_jobs_candidate	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
+rust/crates/cell/src/agent/residency.rs	plan_jobs_candidate	shell	Combines job_root_progress with the job plan and checks plan_jobs_candidate_eligible under the lock.
 rust/crates/cell/src/agent/residency.rs	plan_jobs_for	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	plan_jobs_for_epoch	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	prove_keys	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
@@ -5090,7 +5091,7 @@ rust/crates/cell/src/agent/residency.rs	prune_parked_history	shell	thin residenc
 rust/crates/cell/src/agent/residency.rs	prune_seated	shell	flushes the seat, prunes its history and reclaims its keys, in that order
 rust/crates/cell/src/agent/residency.rs	read_standing_for	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	reclaim_birth_floor	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
-rust/crates/cell/src/agent/residency.rs	record_job_report	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
+rust/crates/cell/src/agent/residency.rs	record_job_report	shell	Writes the report only when job_seat_matches confirms the sampled seat and epoch.
 rust/crates/cell/src/agent/residency.rs	refresh_park_recovery	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	refresh_parked	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	register_progress_hook	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
@@ -5126,6 +5127,7 @@ rust/crates/cell/src/agent/residency.rs	visit_soon_for	shell	thin residency orch
 rust/crates/cell/src/agent/residency.rs	wake	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	wake_admitted	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	wake_basis	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
+rust/crates/cell/src/agent/residency.rs	wake_demand	shell	Calls wake with Demand and boxes any returned hold through held_verdict.
 rust/crates/cell/src/agent/residency.rs	wake_until	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/analytical_pool.rs	advertised_endpoint	shell	is_listed and endpoint_refusal decide whether a member is an endpoint; reads the fields of its role
 rust/crates/cell/src/analytical_pool.rs	assign_slice_uris	shell	gives each slice the reader that reader_of_slice names

@@ -255,6 +255,42 @@ pub fn visit_runs_maintenance(transient_erase: bool, is_parking: bool) -> bool {
     !transient_erase && !is_parking
 }
 
+/// A backlog warrants reading the job root even before the first local append.
+#[cfg_attr(verus_keep_ghost, verus_spec(progress =>
+    ensures !progress <==> !appended && !backlogged,
+))]
+pub fn job_root_progress(appended: bool, backlogged: bool) -> bool {
+    appended || backlogged
+}
+
+/// Both the turn acquisition and the report write must still refer to the sampled seat.
+#[cfg_attr(verus_keep_ghost, verus_spec(current =>
+    ensures !current <==> !same_seat || !epoch_matches,
+))]
+pub fn job_seat_matches(same_seat: bool, epoch_matches: bool) -> bool {
+    same_seat && epoch_matches
+}
+
+/// Only a nonurgent report with unchanged inputs can be suppressed.
+#[cfg_attr(verus_keep_ghost, verus_spec(report =>
+    ensures !report <==> !immediate && already_reported,
+))]
+pub fn job_report_needed(immediate: bool, already_reported: bool) -> bool {
+    immediate || !already_reported
+}
+
+/// Backlog bypasses the configured delay, including delays beyond the clock range.
+#[cfg_attr(verus_keep_ghost, verus_spec(delay =>
+    ensures
+        delay >= 0,
+        immediate ==> delay == 0,
+        !immediate && millis <= i64::MAX as u128 ==> delay as u128 == millis,
+        !immediate && millis > i64::MAX as u128 ==> delay == i64::MAX,
+))]
+pub fn job_delay_millis(immediate: bool, millis: u128) -> i64 {
+    if immediate { 0 } else { clamp_nonnegative_i64(millis) }
+}
+
 /// Whether a held seat is eligible to publish maintenance job demand.
 #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
     ensures

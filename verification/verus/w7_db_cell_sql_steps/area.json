@@ -71,6 +71,10 @@
     "proof::residency_step::unserved_seat_action": "rust/crates/cell/src/agent/residency_step.rs",
     "proof::residency_step::serve_woken_action": "rust/crates/cell/src/agent/residency_step.rs",
     "proof::residency_step::visit_runs_maintenance": "rust/crates/cell/src/agent/residency_step.rs",
+    "proof::residency_step::job_delay_millis": "rust/crates/cell/src/agent/residency_step.rs",
+    "proof::residency_step::job_report_needed": "rust/crates/cell/src/agent/residency_step.rs",
+    "proof::residency_step::job_root_progress": "rust/crates/cell/src/agent/residency_step.rs",
+    "proof::residency_step::job_seat_matches": "rust/crates/cell/src/agent/residency_step.rs",
     "proof::residency_step::plan_jobs_candidate_eligible": "rust/crates/cell/src/agent/residency_step.rs",
     "proof::residency_step::plan_jobs_epoch_still_active": "rust/crates/cell/src/agent/residency_step.rs",
     "proof::residency_step::clamp_nonnegative_i64": "rust/crates/cell/src/agent/residency_step.rs",
@@ -1150,6 +1154,74 @@
         {
           "file": "rust/crates/cell/src/agent/residency_step.rs",
           "function": "visit_runs_maintenance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "residency_job_delay_millis_delays_backlog": {
+      "defect": "A backlog waits for the configured maintenance delay.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "    if immediate { 0 } else { clamp_nonnegative_i64(millis) }\n}",
+          "replace": "    clamp_nonnegative_i64(millis)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "function": "job_delay_millis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "residency_job_report_needed_suppresses_urgent_repeat": {
+      "defect": "A repeated report suppresses immediate compaction demand.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "    immediate || !already_reported\n}",
+          "replace": "    !already_reported\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "function": "job_report_needed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "residency_job_root_progress_ignores_backlog": {
+      "defect": "A backlog without a local append leaves job planning dormant.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "    appended || backlogged\n}",
+          "replace": "    appended\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "function": "job_root_progress",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "residency_job_seat_matches_ignores_epoch": {
+      "defect": "A replacement epoch inherits the old report.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "    same_seat && epoch_matches\n}",
+          "replace": "    same_seat\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "function": "job_seat_matches",
           "category": "postcondition not satisfied"
         }
       ]
