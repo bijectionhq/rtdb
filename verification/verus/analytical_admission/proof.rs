@@ -34,6 +34,8 @@ pub mod v1 {
     }
 }
 
+#[path = "../../../rust/crates/client/src/arrow/arrow_w39_step.rs"]
+mod arrow_w39_step;
 #[path = "../../../rust/crates/client/src/arrow/refusal/refusal_step.rs"]
 mod refusal_step;
 

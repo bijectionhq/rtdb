@@ -36,6 +36,8 @@
     "proof::refusal_step::admit_refusal_step": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
     "proof::refusal_step::read_envelope": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
     "proof::refusal_step::smaller_page": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+    "proof::arrow_w39_step::told": "rust/crates/client/src/arrow/arrow_w39_step.rs",
+    "proof::refusal_step::ReadError::page_step": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
     "proof::refusal_step::ReadError::page_size_exceeded": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
     "proof::reply_step::progress": "rust/crates/client/src/arrow/admission/reply_step.rs",
     "proof::laws::reissued_cursor_cannot_restart": "verification/verus/analytical_admission/laws.rs",
@@ -51,6 +53,23 @@
     "proof::refusal_step::status_detail_step": "rust/crates/client/src/arrow/refusal/refusal_step.rs"
   },
   "controls": {
+    "primary_rows_loses_protocol_fault": {
+      "defect": "Treat a malformed refusal as an ordinary rejection in the scan.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "find": "arrow_w39_step::told(matches!(self, Self::Protocol(_)), self.page_size_exceeded())",
+          "replace": "arrow_w39_step::told(false, self.page_size_exceeded())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "function": "page_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "primary_rows_invalid_envelope_as_size": {
       "defect": "Treat a rejected envelope as permission to retry a smaller page.",
       "mutate": [

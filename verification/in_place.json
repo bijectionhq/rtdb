@@ -30733,6 +30733,7 @@
         "rtdb_client::arrow::admission::reply_step::within_budget": "rust/crates/client/src/arrow/admission/reply_step.rs",
         "rtdb_client::arrow::arrow_w39_step::told": "rust/crates/client/src/arrow/arrow_w39_step.rs",
         "rtdb_client::arrow::refusal::refusal_step::read_cause_step": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+        "rtdb_client::arrow::refusal::refusal_step::ReadError::page_step": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
         "rtdb_client::arrow::refusal::refusal_step::ReadError::page_size_exceeded": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
         "rtdb_client::arrow::refusal::refusal_step::diagnose_step": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
         "rtdb_client::arrow::refusal::refusal_step::erased_since_basis": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
@@ -31197,6 +31198,13 @@
           "file": "rust/crates/client/src/window_step.rs",
           "find": "fn registration(at_cursor: bool, awaited: bool) -> Registration {\n    if !at_cursor {\n        Registration::Reopen\n    } else if awaited {\n        Registration::Take\n    } else {\n        Registration::Foreign\n    }\n}",
           "replace": "fn registration(at_cursor: bool, awaited: bool) -> Registration {\n    if !at_cursor {\n        Registration::Reopen\n    } else if awaited {\n        Registration::Take\n    } else {\n        Registration::Take\n    }\n}"
+        },
+        "primary_rows_loses_protocol_fault": {
+          "function": "rtdb_client::arrow::refusal::refusal_step::ReadError::page_step",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "find": "arrow_w39_step::told(matches!(self, Self::Protocol(_)), self.page_size_exceeded())",
+          "replace": "arrow_w39_step::told(false, self.page_size_exceeded())",
+          "defect": "Treat a malformed refusal as an ordinary rejection in the scan."
         },
         "primary_rows_exposes_recorded_refusal": {
           "function": "rtdb_client::arrow::refusal::refusal_step::admit_refusal_step",

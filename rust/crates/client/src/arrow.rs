@@ -42,8 +42,7 @@ impl HostedDatabase {
             let reply = crate::database::only(&mut replies).await?;
             match asked.admit(reply).map_err(|_| malformed())? {
                 Reply::Refused(refusal) => {
-                    let error = ReadError::from(refusal.clone());
-                    match arrow_w39_step::told(matches!(error, ReadError::Protocol(_)), error.page_size_exceeded()) {
+                    match ReadError::from(refusal.clone()).page_step() {
                         Told::Malformed => Err(malformed()),
                         Told::TooLarge => Ok(Reply::Refused(refusal)),
                         Told::Refused => Err(answers::rejection(&refusal)),

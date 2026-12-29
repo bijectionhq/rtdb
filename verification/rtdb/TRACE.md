@@ -767,7 +767,7 @@ The table says what is registered. A run record says what passed.
 | [`aggregate_types`](../verus/aggregate_types/area.json) | 7 | 9 | `rust/crates/query-operators/src/aggregate_types.rs`, `rust/crates/sql/src/expression/sum_step.rs` |
 | [`algebra`](../verus/algebra/area.json) | 46 | 18 | `rust/crates/storage-encoding/src/algebra/cut.rs`, `rust/crates/storage-encoding/src/algebra/fold.rs`, `rust/crates/storage-encoding/src/algebra/heap.rs`, `rust/crates/storage-encoding/src/algebra/join.rs`, `rust/crates/storage-encoding/src/algebra/members.rs` |
 | [`aligned_frame`](../verus/aligned_frame/area.json) | 19 | 20 | `rust/crates/storage-encoding/src/aligned/layout.rs`, `rust/crates/storage-encoding/src/aligned_step.rs` |
-| [`analytical_admission`](../verus/analytical_admission/area.json) | 40 | 60 | `rust/crates/client/src/arrow/admission/reply_step.rs`, `rust/crates/client/src/arrow/refusal/refusal_step.rs`, `rust/crates/client/src/arrow/request_step.rs`, `rust/crates/wire/src/fields_rule.rs` |
+| [`analytical_admission`](../verus/analytical_admission/area.json) | 42 | 61 | `rust/crates/client/src/arrow/admission/reply_step.rs`, `rust/crates/client/src/arrow/arrow_w39_step.rs`, `rust/crates/client/src/arrow/refusal/refusal_step.rs`, `rust/crates/client/src/arrow/request_step.rs`, `rust/crates/wire/src/fields_rule.rs` |
 | [`anchored_request`](../verus/anchored_request/area.json) | 4 | 3 | `rust/crates/tx/src/family/request/placed.rs` |
 | [`angular_sectors`](../verus/angular_sectors/area.json) | 30 | 15 | `rust/crates/geometry/src/topology/sectors.rs` |
 | [`anomaly_kind`](../verus/anomaly_kind/area.json) | 7 | 8 | `rust/crates/value/src/error/kind.rs` |

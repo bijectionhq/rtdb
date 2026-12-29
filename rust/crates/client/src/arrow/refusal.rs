@@ -1,6 +1,7 @@
 use rtdb_value::error::{Anomaly, BusyKind, Kind};
 use rtdb_wire::{error::v1::Error, error_codec::decode_error_bytes, fields};
 use rtdb_adapter_api::{v1::tables::{self as wire, Reason, refusal::{LimitKind}}, evidence::limit::Bound};
+use super::arrow_w39_step;
 
 pub use rtdb_wire::error_codec::ERROR_HEADER;
 
@@ -84,13 +85,16 @@ mod tests {
             kind: LimitKind::MessageSize as i32, limit: Some(13), feed_item: None,
         });
         let refusal = wire::Refusal::new(reason, wire::RefusalEffect::NotApplied);
-        assert!(ReadError::from(refusal.clone()).page_size_exceeded());
+        let admitted = ReadError::from(refusal.clone());
+        assert!(admitted.page_size_exceeded());
+        assert!(matches!(admitted.page_step(), arrow_w39_step::Told::TooLarge));
         let mut recorded = refusal.clone();
         recorded.recorded_cut = Some(Default::default());
         let mut reported = refusal;
         reported.work.push(Default::default());
         for error in [ReadError::from(recorded), ReadError::from(reported)] {
             assert_eq!(error, ReadError::Protocol("invalid Data.Read refusal envelope"));
+            assert!(matches!(error.page_step(), arrow_w39_step::Told::Malformed));
             assert!(!error.page_size_exceeded());
         }
     }
@@ -135,5 +139,6 @@ mod tests {
         assert_eq!(read(Reason::ReadOvertaken(Default::default())), ReadError::ErasedSinceBasis);
         assert_eq!(read(Reason::CutRetired(Default::default())), ReadError::SelectionUnavailable);
         assert_eq!(read(Reason::Internal(Default::default())), ReadError::Other);
+        assert!(matches!(read(Reason::SpanBusy(Default::default())).page_step(), arrow_w39_step::Told::Refused));
     }
 }

@@ -7284,7 +7284,7 @@ rust/crates/client/src/answers.rs	unreadable	shell	gives the same anomaly for a 
 rust/crates/client/src/answers.rs	unrecorded	shell	answers_step::stands decides
 rust/crates/client/src/answers.rs	validated_at	shell	copies the head and names the branch
 rust/crates/client/src/answers.rs	witnessed	shell	takes the witnessed time of a page, or says that no round gave one
-rust/crates/client/src/arrow.rs	arrow_once	shell	asks once within the time of the call; admit judges the reply and told what a refusal says
+rust/crates/client/src/arrow.rs	arrow_once	shell	Calls admit and renders the page_step decision on the diagnosed refusal.
 rust/crates/client/src/arrow.rs	arrow_page	shell	builds the request, asks it through the session and its hedges, and unpacks the page
 rust/crates/client/src/arrow.rs	batches	shell	decodes an Arrow stream and words its failure
 rust/crates/client/src/arrow/admission.rs	admit	shell	projects envelope, cut, witness, rows and cursor into the admission steps and maps their verdicts to an admitted page, a refusal or a protocol error

@@ -8,6 +8,7 @@ use vstd::{prelude::*, utf8::encode_utf8};
 
 use {rtdb_value::error::{IncorrectKind, Kind, LimitKind, NotFoundKind}, rtdb_scalar::lex};
 use std::cmp::Ordering;
+use super::arrow_w39_step::{self, Told};
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(super) const NOT_APPLIED: i32 = 1;
@@ -255,6 +256,16 @@ fn smaller_page(kind: i32) -> bool {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ReadError {
+    /// The scan may return a smaller-page request only for a diagnosed byte ceiling.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Malformed <==> (*self) is Protocol,
+        out is TooLarge <==> (*self matches ReadError::LimitExceeded { kind, limit }
+            && smaller_page_spec(kind as int)),
+    ))]
+    pub(crate) fn page_step(&self) -> Told {
+        arrow_w39_step::told(matches!(self, Self::Protocol(_)), self.page_size_exceeded())
+    }
+
     /// Only these bounds can be addressed by making the same page smaller.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out <==> (*self matches ReadError::LimitExceeded { kind, limit }

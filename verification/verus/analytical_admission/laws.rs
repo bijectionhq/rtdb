@@ -52,6 +52,9 @@ fn retry_keeps_the_ordinary_bound<C, W>(
     let admitted = admit_refusal_step(effect, recorded, work, cause);
     let error = diagnose_step(admitted, erased);
     let shrink = error.page_size_exceeded();
+    let action = error.page_step();
+    assert(action is TooLarge <==> shrink);
+    assert(action is Malformed <==> error is Protocol);
     assert(shrink <==> (effect == 1 && recorded is None && work@.len() == 0
         && (cause matches Some(Cause::OrdinaryLimit(kind, limit))
         && (kind == PAGE_BYTES || kind == MESSAGE_SIZE))));

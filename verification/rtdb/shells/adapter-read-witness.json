@@ -25,6 +25,7 @@
     {
       "paths": ["rust/crates/client/src/arrow.rs"],
       "require": {
+        "PrimaryRows returns only diagnosed byte ceilings for a smaller page": "Reply::Refused\\(refusal\\) => \\{\\s*match ReadError::from\\(refusal\\.clone\\(\\)\\)\\.page_step\\(\\) \\{\\s*Told::Malformed => Err\\(malformed\\(\\)\\),\\s*Told::TooLarge => Ok\\(Reply::Refused\\(refusal\\)\\),\\s*Told::Refused => Err\\(answers::rejection\\(\\&refusal\\)\\),\\s*\\}\\s*\\}",
         "PrimaryRows reissues every cursor field in order with its original tag": "typed::query_to_wire\\(&scan\\.query\\(rows, after\\), None\\)"
       }
     },

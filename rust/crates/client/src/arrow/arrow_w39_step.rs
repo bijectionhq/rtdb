@@ -8,7 +8,8 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-pub(super) enum Told {
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Told {
     /// The refusal itself breaks the protocol.
     Malformed,
     /// The page was larger than asked, so the scan goes on with fewer rows.
