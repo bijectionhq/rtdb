@@ -916,6 +916,8 @@ mod tests {
             }
     }
 
+    const EXPLICIT_TAGS: &str = "pub enum Act { #[codec(tag = 255)] Start, #[codec(tag = 4)] Stop(u64) }";
+
     #[test]
     fn only_image_specs_and_proofs_depend_on_the_ghost_build() {
         use GhostMethod::{Proof, Spec};
@@ -930,6 +932,7 @@ mod tests {
             ("enum Act { Start, Stop(u64) }", 2),
             ("enum Act { A, B { at: u64 }, C(u64, bool) }", 3),
             ("enum Act { #[codec(tag = 7)] A }", 1),
+            (EXPLICIT_TAGS, 2),
             (all_tags.as_str(), 256),
         ] {
             let declaration = syn::parse_str::<DeriveInput>(source).unwrap();
@@ -969,6 +972,53 @@ mod tests {
                 assert_eq!(executable, methods, "{source}");
                 assert!(checked_codec_impl(block), "{source}");
             }
+        }
+    }
+
+    #[test]
+    fn image_writer_and_reader_use_the_declared_tag_of_each_variant() {
+        let input: DeriveInput = syn::parse_str(EXPLICIT_TAGS).unwrap();
+        let Data::Enum(data) = &input.data else { panic!() };
+        let mut arms = TaggedArms::default();
+        let openness = Openness::of(&input);
+        for (tag, shape) in variant_arms(&input.ident, data).unwrap() {
+            arms.push_variant(&input.ident, &openness.inherent, tag, &shape, true);
+        }
+        for (index, (variant, tag)) in [(quote!(Act::Start), 255u8), (quote!(Act::Stop), 4u8)].into_iter().enumerate() {
+            let pack = format_ident!("__codec_pack_{index}");
+            let write = format_ident!("__codec_write_{index}");
+            let read = format_ident!("__codec_read_{index}");
+            let pattern = quote! { #variant { .. } };
+            let ahead = quote! { ::rtdb_value::codec::Image::ahead(&self.#pack(), rest) };
+            assert_eq!(arms.tags[index].to_string(), quote!(#pattern => #tag).to_string());
+            assert_eq!(arms.aheads[index].to_string(),
+                quote!(#pattern => ::rtdb_value::codec::tagged(#tag, #ahead)).to_string());
+            assert_eq!(arms.writes[index].to_string(), quote!(#pattern => self.#write(out)).to_string());
+            assert_eq!(arms.reads[index].to_string(), quote!(#tag => Self::#read(__body)).to_string());
+
+            let writer: syn::ImplItemFn = syn::parse2(arms.execs[2 * index].clone()).unwrap();
+            assert_eq!(writer.sig.ident, write);
+            let [syn::Stmt::Expr(syn::Expr::Match(dispatch), _)] = writer.block.stmts.as_slice() else { panic!() };
+            let syn::Pat::Struct(from) = &dispatch.arms[0].pat else { panic!() };
+            let source = &from.path;
+            assert_eq!(quote!(#source).to_string(), variant.to_string());
+            let syn::Expr::Block(body) = &*dispatch.arms[0].body else { panic!() };
+            let Some(syn::Stmt::Expr(syn::Expr::Call(commit), _)) = body.block.stmts.last() else { panic!() };
+            let target = &commit.func;
+            let byte = &commit.args[1];
+            assert_eq!(quote!(#target).to_string(), quote!(::rtdb_value::codec::tag_commit).to_string());
+            assert_eq!(quote!(#byte).to_string(), quote!(#tag).to_string());
+
+            let reader: syn::ImplItemFn = syn::parse2(arms.execs[2 * index + 1].clone()).unwrap();
+            assert_eq!(reader.sig.ident, read);
+            let value = reader.block.stmts.iter().find_map(|stmt| {
+                let syn::Stmt::Local(local) = stmt else { return None };
+                let syn::Pat::Ident(binding) = &local.pat else { return None };
+                (binding.ident == "__value").then_some(&*local.init.as_ref()?.expr)
+            });
+            let Some(syn::Expr::Struct(to)) = value else { panic!() };
+            let destination = &to.path;
+            assert_eq!(quote!(#destination).to_string(), variant.to_string());
         }
     }
 

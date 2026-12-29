@@ -62,3 +62,6 @@ The check also descends into the Verus tokens in helper contracts, proof stateme
 Both the Rust visitor and the Verus token check reject nested items, including imports that could rebind names and module declarations that could load uninspected source.
 The token check distinguishes a union declaration from a field named `union`.
 It rejects macro calls and allows only `#[trigger]` as an expression attribute, distinguishing `!=` from a macro invocation.
+
+The test `image_writer_and_reader_use_the_declared_tag_of_each_variant` checks the generated match arms and helpers for a public enum with explicit tags 255 and 4.
+It checks each variant's ghost tag and image prefix against the declared byte, follows the writer to `tag_commit`, and checks that the reader dispatches that byte to the constructor of the same variant.
