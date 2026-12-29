@@ -619,6 +619,28 @@ mod foreign {
     #[derive(Clone, Copy)]
     pub(crate) struct ForeignSchema<'a>(&'a FFI_ArrowSchema);
 
+    /// Validate the header address before lookup, then inspect release only
+    /// after the statement and operation have been admitted.
+    #[cfg(feature = "ephemeral")]
+    pub(crate) struct ParameterInput<'a>(&'a FFI_ArrowSchema);
+
+    #[cfg(feature = "ephemeral")]
+    #[forbid(unsafe_code)]
+    impl<'a> ParameterInput<'a> {
+        pub(crate) fn new(pointer: crate::boundary::Argument<'a, *const FFI_ArrowSchema>) -> Result<Self> {
+            pointer.input().map(Self)
+        }
+
+        pub(super) fn live(self) -> Result<ForeignSchema<'a>> {
+            if self.0.release().is_none() {
+                return Err(invalid("Arrow parameter schema has already been released"));
+            }
+            // Only CallScope can supply the argument. Its live schema contract
+            // covers the full immutable tree for the lifetime of this borrow.
+            Ok(ForeignSchema(self.0))
+        }
+    }
+
     impl<'a> ForeignSchema<'a> {
         /// # Safety
         /// The producer keeps the C Data tree immutable for `'a`, including readable
@@ -630,7 +652,7 @@ mod foreign {
         /// contain that many readable pointers in one allocation. Every aligned
         /// non-null child and dictionary must satisfy this contract recursively.
         #[allow(unsafe_code)]
-        pub(crate) unsafe fn borrow(schema: &'a FFI_ArrowSchema) -> Self {
+        pub(super) unsafe fn borrow(schema: &'a FFI_ArrowSchema) -> Self {
             Self(schema)
         }
 
@@ -696,7 +718,9 @@ mod foreign {
     }
 }
 
-pub(crate) use foreign::ForeignSchema;
+use foreign::ForeignSchema;
+#[cfg(feature = "ephemeral")]
+pub(crate) use foreign::ParameterInput;
 
 fn charge_schema(schema: ForeignSchema<'_>, memory: &Arc<MemoryBudget>) -> Result<Arc<MemoryReservation>> {
     memory.reserve(foreign_schema_bound(schema, 0)?)
@@ -764,12 +788,16 @@ pub(crate) struct ParameterTypes {
 }
 
 #[cfg(feature = "ephemeral")]
-pub(crate) fn read_parameter_types(schema: ForeignSchema<'_>, memory: &Arc<MemoryBudget>) -> Result<ParameterTypes> {
-    let _import = charge_schema(schema, memory)?;
-    let schema = import_foreign_schema(schema)?;
-    let reservation = memory.reserve(rtdb_columnar::ipc::schema_translation_bound(&schema)?)?;
-    let types = schema.fields().iter().map(|field| rtdb_columnar::from_field(field)).collect::<Result<_>>()?;
-    Ok(ParameterTypes { types, _reservation: reservation })
+#[forbid(unsafe_code)]
+impl ParameterInput<'_> {
+    pub(crate) fn read_types(self, memory: &Arc<MemoryBudget>) -> Result<ParameterTypes> {
+        let schema = self.live()?;
+        let _import = charge_schema(schema, memory)?;
+        let schema = import_foreign_schema(schema)?;
+        let reservation = memory.reserve(rtdb_columnar::ipc::schema_translation_bound(&schema)?)?;
+        let types = schema.fields().iter().map(|field| rtdb_columnar::from_field(field)).collect::<Result<_>>()?;
+        Ok(ParameterTypes { types, _reservation: reservation })
+    }
 }
 
 pub(crate) enum RowInput<'a, 's> {

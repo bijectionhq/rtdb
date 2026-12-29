@@ -276,6 +276,22 @@ fn typed_schema_checks_pointer_equality_before_borrowing_either_slot() {
 }
 
 #[test]
+fn typed_schema_checks_the_input_address_before_lookup_and_release_after_lookup() {
+    let mut out = FFI_ArrowSchema::empty();
+    let mut error = 0;
+    let status = unsafe { (abi().statement_schema_with_parameters)(0, 0, std::ptr::null(), &mut out, &mut error) };
+    let refusal = diagnostic(status, error);
+    assert_eq!(refusal.code, errors::INVALID_ARGUMENT);
+    assert_eq!(refusal.message.as_deref(), Some("Input pointer is null"));
+    assert!(out.release().is_none());
+
+    let released = FFI_ArrowSchema::empty();
+    let status = unsafe { (abi().statement_schema_with_parameters)(0, 0, &released, &mut out, &mut error) };
+    assert_eq!(diagnostic(status, error).code, errors::INVALID_HANDLE);
+    assert!(out.release().is_none());
+}
+
+#[test]
 fn typed_statement_schema_borrows_fields_by_position_and_exports_independent_metadata() {
     let mut native = Native::open_ephemeral();
     let operation = native.operation();

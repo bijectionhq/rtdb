@@ -249,7 +249,7 @@ static ABI: RtdbAbi = RtdbAbi {
     cursor_next_array: slot_three::<RtdbAbi, slots::CursorNext, _, _, _>,
     cursor_consumer_error: handle_action::<RtdbAbi, slots::CursorConsumerError>,
     session_open: slot_four::<RtdbAbi, sql::OpenSession, _, _, _, _>,
-    session_configure: sql::operation_inputs::<RtdbSlice, RtdbSlice>,
+    session_configure: slot_four::<RtdbAbi, sql::Configure, _, _, _, _>,
     session_action: slot_three::<RtdbAbi, sql::SessionAction, _, _, _>,
     session_commit_result: slot_four::<RtdbAbi, sql::Commit, _, _, _, _>,
     session_driver_info: handle_slot::<RtdbAbi, sql::DriverInfo, _>,
@@ -259,8 +259,8 @@ static ABI: RtdbAbi = RtdbAbi {
     statement_prepare: handle_slot::<RtdbAbi, slots::Prepare, _>,
     statement_bind: sql::statement_bind::<*const FFI_ArrowArray, *const FFI_ArrowSchema>,
     statement_bind_retained: sql::statement_bind::<*mut FFI_ArrowArray, *mut FFI_ArrowSchema>,
-    statement_schema: sql::operation_inputs::<u32, *mut FFI_ArrowSchema>,
-    statement_schema_with_parameters: sql::operation_inputs::<*const FFI_ArrowSchema, *mut FFI_ArrowSchema>,
+    statement_schema: slot_four::<RtdbAbi, sql::Describe, _, _, _, _>,
+    statement_schema_with_parameters: slot_four::<RtdbAbi, sql::DescribeWithParameters, _, _, _, _>,
     statement_query: slot_three::<RtdbAbi, sql::Query, _, _, _>,
     statement_update: slot_three::<RtdbAbi, sql::Update, _, _, _>,
 };
@@ -327,6 +327,8 @@ mod boundary {
         /// Through this call each non-null aligned const pointer lends an initialized
         /// immutable value and each non-null aligned mutable pointer lends exclusive
         /// storage disjoint from all other arguments, with Arrow release initialized.
+        /// A live const Arrow schema lends its entire immutable C Data tree
+        /// under the contract of ForeignSchema::borrow for the call lifetime.
         /// A non-null span of representable length lends immutable initialized bytes
         /// in one allocation for the same lifetime.
         #[allow(unsafe_code)]
@@ -507,7 +509,8 @@ unsafe extern "C" fn slot_four<L: Library, S, A: Copy, B: Copy, C: Copy, D: Copy
 ) -> i32
 where for<'a> S: slots::Slot<slots::Four<'a, A, B, C, D>> {
     // SAFETY: the caller lends immutable spans and distinct exclusive result
-    // and diagnostic slots. Both cursor headers have release initialized.
+    // and diagnostic slots. Arrow outputs have release initialized and a live
+    // parameter schema lends its entire immutable tree through conversion.
     // Each original argument enters the same call scope exactly once.
     unsafe {
         call::<L>(error, |handles, scope| {

@@ -151,76 +151,44 @@ fn deliver_schema(
     })
 }
 
-pub(super) enum OperationInputs<'a> {
-    Configure { settings: Argument<'a, RtdbSlice>, characteristics: Argument<'a, RtdbSlice> },
-    Schema { request: SchemaRequest<'a>, out: Argument<'a, *mut FFI_ArrowSchema> },
-}
-
-pub(super) enum SchemaRequest<'a> {
-    Describe { parameters: bool },
-    WithParameters(Argument<'a, *const FFI_ArrowSchema>),
-}
-
-impl<'a> From<Pair<'a, RtdbSlice, RtdbSlice>> for OperationInputs<'a> {
-    fn from((settings, characteristics): Pair<'a, RtdbSlice, RtdbSlice>) -> Self {
-        Self::Configure { settings, characteristics }
+pub(super) enum Configure {}
+#[forbid(unsafe_code)]
+impl<'a> Slot<Four<'a, u64, u64, RtdbSlice, RtdbSlice>> for Configure {
+    fn invoke(handles: &'static Handles, (session, operation, settings, characteristics): Four<'a, u64, u64, RtdbSlice, RtdbSlice>) -> Answer<()> {
+        session::configure_request(handles, session.value(), operation.value(), || {
+            Ok(session::Configuration {
+                settings: settings.optional_bytes()?,
+                characteristics: characteristics.optional_bytes()?,
+            })
+        })
     }
 }
 
-impl<'a> From<Pair<'a, u32, *mut FFI_ArrowSchema>> for OperationInputs<'a> {
-    fn from((flag, out): Pair<'a, u32, *mut FFI_ArrowSchema>) -> Self {
-        Self::Schema { request: SchemaRequest::Describe { parameters: flag.value() != 0 }, out }
+type DescribeArgs<'a, T> = Four<'a, u64, u64, T, *mut FFI_ArrowSchema>;
+
+pub(super) enum Describe {}
+#[forbid(unsafe_code)]
+impl<'a> Slot<DescribeArgs<'a, u32>> for Describe {
+    fn invoke(handles: &'static Handles, (statement, operation, flag, out): DescribeArgs<'a, u32>) -> Answer<()> {
+        let out = out.output()?.empty_schema()?;
+        deliver_schema(handles, statement.value(), operation.value(), out, |statement, running| {
+            statement.schema(flag.value() != 0, running.token())
+        })
     }
 }
 
-impl<'a> From<Pair<'a, *const FFI_ArrowSchema, *mut FFI_ArrowSchema>> for OperationInputs<'a> {
-    fn from((parameters, out): Pair<'a, *const FFI_ArrowSchema, *mut FFI_ArrowSchema>) -> Self {
-        Self::Schema { request: SchemaRequest::WithParameters(parameters), out }
-    }
-}
-
-#[allow(unsafe_code)]
-pub(super) unsafe extern "C" fn operation_inputs<A: Copy, B: Copy>(
-    target: u64, operation: u64, first: A, second: B, error: *mut u64,
-) -> i32
-where for<'a> OperationInputs<'a>: From<Pair<'a, A, B>> {
-    // SAFETY: the table lends either two immutable spans or an exclusive schema
-    // output with release initialized and an optional immutable input tree.
-    // The diagnostic is disjoint. Reject identical headers before borrowing either.
-    unsafe {
-        call::<crate::RtdbAbi>(error, |handles, scope| {
-            let (request, out) = match OperationInputs::from((scope.argument(first), scope.argument(second))) {
-                OperationInputs::Configure { settings, characteristics } => {
-                    return session::configure_request(handles, target, operation, || {
-                        Ok(session::Configuration {
-                            settings: settings.optional_bytes()?,
-                            characteristics: characteristics.optional_bytes()?,
-                        })
-                    });
-                }
-                OperationInputs::Schema { request, out } => (request, out),
-            };
-            if matches!(&request, SchemaRequest::WithParameters(pointer) if pointer.aliases(&out)) {
-                return Err(invalid("Parameter and output schemas must be distinct").into());
-            }
-            let out = out.output()?.empty_schema()?;
-            match request {
-                SchemaRequest::Describe { parameters } => deliver_schema(handles, target, operation, out, |statement, running| {
-                    statement.schema(parameters, running.token())
-                }),
-                SchemaRequest::WithParameters(pointer) => {
-                    let parameters = pointer.input()?;
-                    deliver_schema(handles, target, operation, out, |statement, running| {
-                        if parameters.release().is_none() {
-                            return Err(invalid("Arrow parameter schema has already been released"));
-                        }
-                        // SAFETY: the producer lends this live tree immutably through conversion.
-                        let schema = arrow::ForeignSchema::borrow(parameters);
-                        let types = arrow::read_parameter_types(schema, statement.session.region.memory())?;
-                        statement.schema_with_types(false, Some(types), running.token())
-                    })
-                }
-            }
+pub(super) enum DescribeWithParameters {}
+#[forbid(unsafe_code)]
+impl<'a> Slot<DescribeArgs<'a, *const FFI_ArrowSchema>> for DescribeWithParameters {
+    fn invoke(handles: &'static Handles, (statement, operation, parameters, out): DescribeArgs<'a, *const FFI_ArrowSchema>) -> Answer<()> {
+        if parameters.aliases(&out) {
+            return Err(invalid("Parameter and output schemas must be distinct").into());
+        }
+        let out = out.output()?.empty_schema()?;
+        let parameters = arrow::ParameterInput::new(parameters)?;
+        deliver_schema(handles, statement.value(), operation.value(), out, |statement, running| {
+            let types = parameters.read_types(statement.session.region.memory())?;
+            statement.schema_with_types(false, Some(types), running.token())
         })
     }
 }
