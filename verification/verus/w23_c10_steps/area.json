@@ -92,6 +92,161 @@
     "proof::laws::a_grown_charge_covers_the_need": "verification/verus/w23_c10_steps/laws.rs"
   },
   "controls": {
+    "w23_c10_asked_has_predecessor_range": {
+      "defect": "Exclude transaction one from predecessor searches.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs", "find": "    version != 0\n", "replace": "    version > 1\n"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs", "function": "has_predecessor_range", "category": "postcondition not satisfied"}]
+    },
+    "w23_c10_asked_shared_basis": {
+      "defect": "Let private overlays populate the shared index.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs", "find": "!overlays && !staged && shares_stream", "replace": "!staged && shares_stream"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs", "function": "shared_basis", "category": "postcondition not satisfied"}]
+    },
+    "w23_c10_asked_asked": {
+      "defect": "Reject a transaction exactly at the snapshot time cap.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs", "find": "if time > cap { return None; }", "replace": "if time >= cap { return None; }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs", "function": "asked", "category": "postcondition not satisfied"}]
+    },
+    "w23_c10_asked_confirms": {
+      "defect": "Confirm an earlier recorded timestamp.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs", "find": "Some(time) => time == requested, None => false", "replace": "Some(time) => time <= requested, None => false"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs", "function": "confirms", "category": "postcondition not satisfied"}]
+    },
+    "w23_c10_asked_recorded_time": {
+      "defect": "Read milliseconds as microseconds.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs", "find": "TimeUnit::Microsecond => Some(ticks),\n        TimeUnit::Second | TimeUnit::Millisecond | TimeUnit::Nanosecond => None,", "replace": "TimeUnit::Microsecond | TimeUnit::Millisecond => Some(ticks),\n        TimeUnit::Second | TimeUnit::Nanosecond => None,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs", "function": "recorded_time", "category": "postcondition not satisfied"}]
+    },
+    "w23_c10_admission_decide_spatial_progress": {
+      "defect": "Resume between rows with an underfilled page of pairs.",
+      "mutate": [{"file": "rust/crates/read/src/query/answer_admission.rs", "find": "pairs == (limit as usize)", "replace": "pairs <= (limit as usize)"}],
+      "expect": [{"file": "rust/crates/read/src/query/answer_admission.rs", "function": "decide_spatial_progress", "category": "postcondition not satisfied"}]
+    },
+    "w23_c10_admission_join_limit": {
+      "defect": "Admit an empty join budget.",
+      "mutate": [{"file": "rust/crates/read/src/query/answer_admission.rs", "find": "requested != 0 && requested <= cap", "replace": "requested <= cap"}],
+      "expect": [{"file": "rust/crates/read/src/query/answer_admission.rs", "function": "join_limit", "category": "postcondition not satisfied"}]
+    },
+    "w23_c10_admission_nearest_cursor_clean": {
+      "defect": "Allow an unfinished right probe at the first row.",
+      "mutate": [{"file": "rust/crates/read/src/query/answer_admission.rs", "find": "    skip == 0 && !has_right\n", "replace": "    skip == 0\n"}],
+      "expect": [{"file": "rust/crates/read/src/query/answer_admission.rs", "function": "nearest_cursor_clean", "category": "postcondition not satisfied"}]
+    },
+    "w23_c10_admission_valid_distance": {
+      "defect": "Accept positive infinity as a distance.",
+      "mutate": [{"file": "rust/crates/read/src/query/answer_admission.rs", "find": "bits < 0x7ff0_0000_0000_0000", "replace": "bits <= 0x7ff0_0000_0000_0000"}],
+      "expect": [{"file": "rust/crates/read/src/query/answer_admission.rs", "function": "valid_distance", "category": "postcondition not satisfied"}]
+    },
+    "w23_c10_join_names_places": {
+      "defect": "Allow a membership filter on the right input.",
+      "mutate": [{"file": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs", "find": "!(scope.left_membership || scope.right_membership)", "replace": "!scope.left_membership"}],
+      "expect": [{"file": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs", "function": "names_places", "category": "postcondition not satisfied"}]
+    },
+    "w23_c10_join_distance_is_sound": {
+      "defect": "Require an explicit distance even for an unbounded join.",
+      "mutate": [{"file": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs", "find": "Some(bits) => admission::valid_distance(bits),\n        None => true,", "replace": "Some(bits) => admission::valid_distance(bits),\n        None => false,"}],
+      "expect": [{"file": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs", "function": "distance_is_sound", "category": "postcondition not satisfied"}]
+    },
+    "w23_c10_join_cursor_is_on_page": {
+      "defect": "Allow a cursor one row beyond the page.",
+      "mutate": [{"file": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs", "find": "Some(done) => done < rows,\n        None => true,", "replace": "Some(done) => done <= rows,\n        None => true,"}],
+      "expect": [{"file": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs", "function": "cursor_is_on_page", "category": "postcondition not satisfied"}]
+    },
+    "w23_c10_join_page_fits": {
+      "defect": "Apply the left page limit without checking the available rows.",
+      "mutate": [{"file": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs", "find": "LeftPage::Ranked(limit) => admission::join_limit(limit, rows)", "replace": "LeftPage::Ranked(limit) => admission::join_limit(limit, limit)"}],
+      "expect": [{"file": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs", "function": "page_fits", "category": "postcondition not satisfied"}]
+    },
+    "w23_c10_join_left_page_fault": {
+      "defect": "Report an embedded cursor as a limit violation.",
+      "mutate": [{"file": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs", "find": "LeftPage::EmbeddedCursor => LeftFault::EmbeddedCursor,", "replace": "LeftPage::EmbeddedCursor => LeftFault::Limit,"}],
+      "expect": [{"file": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs", "function": "left_page_fault", "category": "postcondition not satisfied"}]
+    },
+    "w23_c10_join_is_inside": {
+      "defect": "Forget a pending right probe when checking a nearest cursor.",
+      "mutate": [{"file": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs", "find": "!admission::nearest_cursor_clean(skip, right)", "replace": "!admission::nearest_cursor_clean(skip, false)"}],
+      "expect": [{"file": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs", "function": "is_inside", "category": "postcondition not satisfied"}]
+    },
+    "w23_c10_join_join_fault": {
+      "defect": "Let a bad cursor override the section refusal.",
+      "mutate": [{"file": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs", "find": "if scope.section_cursor { return Some(JoinFault::Section); }", "replace": "if scope.section_cursor && cursor_is_on_page(skip, rows) { return Some(JoinFault::Section); }"}],
+      "expect": [{"file": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs", "function": "join_fault", "category": "postcondition not satisfied"}]
+    },
+    "w23_c10_join_nearest_fault": {
+      "defect": "Check the per-row budget against the left row count.",
+      "mutate": [{"file": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs", "find": "!admission::join_limit(per, cap)", "replace": "!admission::join_limit(per, rows)"}],
+      "expect": [{"file": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs", "function": "nearest_fault", "category": "postcondition not satisfied"}]
+    },
+    "w23_c10_laws_a_live_time_settles_the_search": {
+      "defect": "Look up the live timestamp using itself as the request.",
+      "mutate": [{"file": "verification/verus/w23_c10_steps/laws.rs", "find": "asked::after_live(Some(time), requested)", "replace": "asked::after_live(Some(time), time)"}],
+      "expect": [{"file": "verification/verus/w23_c10_steps/laws.rs", "function": "a_live_time_settles_the_search", "category": "assertion failed"}]
+    },
+    "w23_c10_laws_a_row_of_the_segments_settles_the_search": {
+      "defect": "Discard the row timestamp before consulting the file.",
+      "mutate": [{"file": "verification/verus/w23_c10_steps/laws.rs", "find": "asked::after_files(Evidence::Row(time), requested)", "replace": "asked::after_files(Evidence::Row(None), requested)"}],
+      "expect": [{"file": "verification/verus/w23_c10_steps/laws.rs", "function": "a_row_of_the_segments_settles_the_search", "category": "assertion failed"}]
+    },
+    "w23_c10_laws_only_absence_reaches_an_older_file": {
+      "defect": "Treat a malformed row as a segment miss.",
+      "mutate": [{"file": "verification/verus/w23_c10_steps/laws.rs", "find": "let malformed = asked::after_segments(Evidence::Row(None), requested);", "replace": "let malformed = asked::after_segments(Evidence::Missing, requested);"}],
+      "expect": [{"file": "verification/verus/w23_c10_steps/laws.rs", "function": "only_absence_reaches_an_older_file", "category": "assertion failed"}]
+    },
+    "w23_c10_laws_a_page_with_a_pending_fact_keeps_its_left_page": {
+      "defect": "Use the between-probe admission rule for a pending probe.",
+      "mutate": [{"file": "verification/verus/w23_c10_steps/laws.rs", "find": "admitted(start, true, next, right_len, pairs, limit, rows)", "replace": "admitted(start, false, next, right_len, pairs, limit, rows)"}],
+      "expect": [{"file": "verification/verus/w23_c10_steps/laws.rs", "function": "a_page_with_a_pending_fact_keeps_its_left_page", "category": "postcondition not satisfied"}]
+    },
+    "w23_c10_laws_a_nonzero_skip_without_a_probe_accounts_for_the_page": {
+      "defect": "Allow a fresh ranking to stand for a nonzero skip.",
+      "mutate": [{"file": "verification/verus/w23_c10_steps/laws.rs", "find": "        next.skip > 0,", "replace": "        next.skip < rows,"}],
+      "expect": [{"file": "verification/verus/w23_c10_steps/laws.rs", "function": "a_nonzero_skip_without_a_probe_accounts_for_the_page", "category": "postcondition not satisfied"}]
+    },
+    "w23_c10_laws_an_absent_key_ends_a_walk": {
+      "defect": "Reuse the prior open flag after an absent key.",
+      "mutate": [{"file": "verification/verus/w23_c10_steps/laws.rs", "find": "token_keys_step::taken(walk, next, None).open", "replace": "walk.open"}],
+      "expect": [{"file": "verification/verus/w23_c10_steps/laws.rs", "function": "an_absent_key_ends_a_walk", "category": "postcondition not satisfied"}]
+    },
+    "w23_c10_laws_a_walk_never_goes_back": {
+      "defect": "Check the successor against the start of the key space.",
+      "mutate": [{"file": "verification/verus/w23_c10_steps/laws.rs", "find": "token_keys_step::following(walk.number, walk.open)", "replace": "token_keys_step::following(0, walk.open)"}],
+      "expect": [{"file": "verification/verus/w23_c10_steps/laws.rs", "function": "a_walk_never_goes_back", "category": "postcondition not satisfied"}]
+    },
+    "w23_c10_laws_a_place_does_not_depend_on_who_asks": {
+      "defect": "Keep the original tie break when swapping members.",
+      "mutate": [{"file": "verification/verus/w23_c10_steps/laws.rs", "find": "rank_step::flipped(score), rank_step::flipped(key)", "replace": "rank_step::flipped(score), key"}],
+      "expect": [{"file": "verification/verus/w23_c10_steps/laws.rs", "function": "a_place_does_not_depend_on_who_asks", "category": "postcondition not satisfied"}]
+    },
+    "w23_c10_laws_every_draw_is_a_proper_share": {
+      "defect": "Exclude the maximum draw from the allowed shares.",
+      "mutate": [{"file": "verification/verus/w23_c10_steps/laws.rs", "find": "rank_step::draw(u64::MAX as int) + 1", "replace": "rank_step::draw(u64::MAX as int)"}],
+      "expect": [{"file": "verification/verus/w23_c10_steps/laws.rs", "function": "every_draw_is_a_proper_share", "category": "postcondition not satisfied"}]
+    },
+    "w23_c10_laws_a_draw_grows_with_its_score": {
+      "defect": "Require a strictly larger draw even within the same score bucket.",
+      "mutate": [{"file": "verification/verus/w23_c10_steps/laws.rs", "find": "rank_step::draw(one as int) <= rank_step::draw(other as int)", "replace": "rank_step::draw(one as int) < rank_step::draw(other as int)"}],
+      "expect": [{"file": "verification/verus/w23_c10_steps/laws.rs", "function": "a_draw_grows_with_its_score", "category": "postcondition not satisfied"}]
+    },
+    "w23_c10_laws_an_expiry_is_found_behind_its_fields": {
+      "defect": "Decode every payload as if it carried an expiry.",
+      "mutate": [{"file": "verification/verus/w23_c10_steps/laws.rs", "find": "encoding_step::expiry_bytes(expires), expires)", "replace": "encoding_step::expiry_bytes(expires), true)"}],
+      "expect": [{"file": "verification/verus/w23_c10_steps/laws.rs", "function": "an_expiry_is_found_behind_its_fields", "category": "postcondition not satisfied"}]
+    },
+    "w23_c10_laws_an_expiry_is_told_as_it_was_stored": {
+      "defect": "Compare expiry presence alone when identifying stored times.",
+      "mutate": [{"file": "verification/verus/w23_c10_steps/laws.rs", "find": "encoding_step::told_expiry(one) == encoding_step::told_expiry(other)", "replace": "(encoding_step::told_expiry(one) is Some) == (encoding_step::told_expiry(other) is Some)"}],
+      "expect": [{"file": "verification/verus/w23_c10_steps/laws.rs", "function": "an_expiry_is_told_as_it_was_stored", "category": "postcondition not satisfied"}]
+    },
+    "w23_c10_laws_more_versions_never_take_less": {
+      "defect": "Drop the key bytes from the larger read charge.",
+      "mutate": [{"file": "verification/verus/w23_c10_steps/laws.rs", "find": "entity_history_step::versions_take(more as int, longer as int)", "replace": "entity_history_step::versions_take(more as int, 0)"}],
+      "expect": [{"file": "verification/verus/w23_c10_steps/laws.rs", "function": "more_versions_never_take_less", "category": "postcondition not satisfied"}]
+    },
+    "w23_c10_laws_a_grown_charge_covers_the_need": {
+      "defect": "Grow the charge using only the previously held bytes.",
+      "mutate": [{"file": "verification/verus/w23_c10_steps/laws.rs", "find": "entity_history_step::grown_to(held as int, needed as int) >= needed", "replace": "entity_history_step::grown_to(held as int, held as int) >= needed"}],
+      "expect": [{"file": "verification/verus/w23_c10_steps/laws.rs", "function": "a_grown_charge_covers_the_need", "category": "postcondition not satisfied"}]
+    },
     "w23_live_time_mismatch_falls_through": {
       "defect": "A live batch leaves an older timestamp eligible.",
       "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/batch_times/asked.rs","find":"Some(time) => Some(confirms(Some(time), requested))","replace":"Some(time) => if time == requested { Some(true) } else { None }"}],
