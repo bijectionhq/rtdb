@@ -1,37 +1,9 @@
 //! Composition of the decisions used by production callers.
 
-use crate::{column_step, coverage_step, name_step};
+use crate::coverage_step;
 use vstd::prelude::*;
 
 verus! {
-
-proof fn the_plain_string_oids_use_the_string_fallback(oid: u32)
-    requires oid == 25 || oid == 1042 || oid == 1043,
-    ensures
-        column_step::column(oid) == column_step::Layout::Other,
-        column_step::plain_text(oid, true),
-{
-}
-
-proof fn float_arrays_keep_the_child_type_even_when_all_null(oid: u32, len: usize)
-    requires oid == 1021 || oid == 1022,
-    ensures
-        column_step::column(oid) is Array,
-        !column_step::erase_type(true, len, len),
-{
-}
-
-proof fn either_invalid_digit_rejects_a_timer_byte(high: u8, low: u8)
-    ensures (name_step::pair(high, low) is Some) <==>
-        (name_step::digit(high) is Some && name_step::digit(low) is Some),
-{
-}
-
-proof fn a_capital_letter_is_never_canonical(c: u8, other: u8)
-    requires 65 <= c <= 70,
-    ensures name_step::pair(c, other) is None, name_step::pair(other, c) is None,
-{
-}
 
 proof fn a_drop_incident_is_specific_to_its_end(end: u64, other: u64)
     requires other != end,

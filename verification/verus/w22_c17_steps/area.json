@@ -1,5 +1,5 @@
 {
-  "summary": "Arrow column layouts, timer names and disposal coverage.",
+  "summary": "Arrow list validity and disposal coverage.",
   "caller_sources": [
     "rust/crates/pg-codec/src/text/column.rs",
     "rust/crates/gc/src/coverage.rs"
@@ -23,10 +23,6 @@
     "proof::column_step::null_child": "rust/crates/pg-codec/src/text/column_step.rs",
     "proof::column_step::child_nullable": "rust/crates/pg-codec/src/text/column_step.rs",
     "proof::column_step::needs_validity": "rust/crates/pg-codec/src/text/column_step.rs",
-    "proof::laws::the_plain_string_oids_use_the_string_fallback": "verification/verus/w22_c17_steps/laws.rs",
-    "proof::laws::float_arrays_keep_the_child_type_even_when_all_null": "verification/verus/w22_c17_steps/laws.rs",
-    "proof::laws::either_invalid_digit_rejects_a_timer_byte": "verification/verus/w22_c17_steps/laws.rs",
-    "proof::laws::a_capital_letter_is_never_canonical": "verification/verus/w22_c17_steps/laws.rs",
     "proof::laws::a_drop_incident_is_specific_to_its_end": "verification/verus/w22_c17_steps/laws.rs",
     "proof::laws::a_tombstone_controls_the_incident": "verification/verus/w22_c17_steps/laws.rs",
     "proof::laws::ordered_ranges_stay_ordered_across_a_middle_range": "verification/verus/w22_c17_steps/laws.rs"
@@ -215,6 +211,57 @@
         {
           "file": "rust/crates/pg-codec/src/text/column_step.rs",
           "function": "needs_validity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_neighbor_excuses_the_drop": {
+      "defect": "Lets an incident for a different end excuse the drop.",
+      "mutate": [
+        {
+          "file": "verification/verus/w22_c17_steps/laws.rs",
+          "find": "!coverage_step::recorded(other,",
+          "replace": "coverage_step::recorded(other,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w22_c17_steps/laws.rs",
+          "function": "a_drop_incident_is_specific_to_its_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retirement_overrides_the_tombstone": {
+      "defect": "Consults retirement even when a tombstone settles the lookup.",
+      "mutate": [
+        {
+          "file": "verification/verus/w22_c17_steps/laws.rs",
+          "find": "coverage_step::Lookup::Resolved(answer) => answer,",
+          "replace": "coverage_step::Lookup::Resolved(_) => coverage_step::drop_end(retirement),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w22_c17_steps/laws.rs",
+          "function": "a_tombstone_controls_the_incident",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_last_range_precedes_the_first": {
+      "defect": "Reverses the endpoints of the composed range order.",
+      "mutate": [
+        {
+          "file": "verification/verus/w22_c17_steps/laws.rs",
+          "find": "ensures coverage_step::in_order(a, c),",
+          "replace": "ensures coverage_step::in_order(c, a),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w22_c17_steps/laws.rs",
+          "function": "ordered_ranges_stay_ordered_across_a_middle_range",
           "category": "postcondition not satisfied"
         }
       ]

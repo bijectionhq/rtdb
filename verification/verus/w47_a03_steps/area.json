@@ -14,7 +14,9 @@
     "proof::column_w47_step::layout": "rust/crates/pg-codec/src/text/column_w47_step.rs",
     "proof::column_w47_step::can_copy_text": "rust/crates/pg-codec/src/text/column_w47_step.rs",
     "proof::laws::plain_text_needs_no_typed_builder": "verification/verus/w47_a03_steps/laws.rs",
-    "proof::laws::array_and_element_layouts_agree": "verification/verus/w47_a03_steps/laws.rs"
+    "proof::laws::array_and_element_layouts_agree": "verification/verus/w47_a03_steps/laws.rs",
+    "proof::laws::plain_strings_use_the_string_fallback": "verification/verus/w47_a03_steps/laws.rs",
+    "proof::laws::float_arrays_keep_the_child_type_even_when_all_null": "verification/verus/w47_a03_steps/laws.rs"
   },
   "controls": {
     "w47-a03-column-layout": {
@@ -47,6 +49,74 @@
         {
           "file": "rust/crates/pg-codec/src/text/column_w47_step.rs",
           "function": "can_copy_text",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_plain_string_needs_a_boolean_builder": {
+      "defect": "Routes a plain string to the Boolean builder.",
+      "mutate": [
+        {
+          "file": "verification/verus/w47_a03_steps/laws.rs",
+          "find": "ensures layout_for(ty) == Layout::Other,",
+          "replace": "ensures layout_for(ty) == Layout::Boolean,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w47_a03_steps/laws.rs",
+          "function": "plain_text_needs_no_typed_builder",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_array_is_plain_text": {
+      "defect": "Allows a typed array to bypass the list builder.",
+      "mutate": [
+        {
+          "file": "verification/verus/w47_a03_steps/laws.rs",
+          "find": "!plain_text(Some(ty)),",
+          "replace": "plain_text(Some(ty)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w47_a03_steps/laws.rs",
+          "function": "array_and_element_layouts_agree",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_string_requires_general_decoding": {
+      "defect": "Rejects direct copying of string columns.",
+      "mutate": [
+        {
+          "file": "verification/verus/w47_a03_steps/laws.rs",
+          "find": "ensures plain_text(ty) &&",
+          "replace": "ensures !plain_text(ty) &&"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w47_a03_steps/laws.rs",
+          "function": "plain_strings_use_the_string_fallback",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "all_null_floats_lose_their_type": {
+      "defect": "Discards the float child type when every element is null.",
+      "mutate": [
+        {
+          "file": "verification/verus/w47_a03_steps/laws.rs",
+          "find": "!erase_type(true, len, len),",
+          "replace": "!erase_type(false, len, len),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w47_a03_steps/laws.rs",
+          "function": "float_arrays_keep_the_child_type_even_when_all_null",
           "category": "postcondition not satisfied"
         }
       ]
