@@ -439,6 +439,13 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Collection dues across retirement and retry
+
+The `due-report` shell follows a missing standing or log state to the retirement row of the requested database.
+For a standing database, the pending count includes parked retirement even when checkpoint shipment needs another pass.
+The executor returns the collected counts after follow-up and passes the pending count and revisit time to `after_collection`.
+The shell checks that decision in `collection_step`, where pending work takes precedence over the revisit time and only an empty pass without a revisit is done.
+
 ## Erase review after a declared loss
 
 The `shared-reach` shell follows the patch reader decision into the review of outstanding erases before the disposal sweep.
