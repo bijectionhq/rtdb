@@ -3377,6 +3377,48 @@
         }
       }
     },
+    "rust/crates/client-api": {
+      "source": "75ec80b0c8f6360b260f2f193a9fe23bb48aa295944dd06fbb6c7956ae3e2612",
+      "functions": {
+        "rust/crates/client-api/src/client_api_step.rs": {
+          "22": "rtdb_client_api::client_api_step::same_log",
+          "49": "rtdb_client_api::client_api_step::page_start",
+          "58": "rtdb_client_api::client_api_step::commit_cursor"
+        },
+        "rust/crates/client-api/src/decision/decision_step.rs": {
+          "43": "rtdb_client_api::decision::decision_step::settles",
+          "53": "rtdb_client_api::decision::decision_step::closes",
+          "65": "rtdb_client_api::decision::decision_step::recovery"
+        },
+        "rust/crates/client-api/src/decision/decision_w41_step.rs": {
+          "22": "rtdb_client_api::decision::decision_w41_step::receipt_after"
+        },
+        "rust/crates/client-api/src/decision/decision_w50_step.rs": {
+          "30": "rtdb_client_api::decision::decision_w50_step::report",
+          "45": "rtdb_client_api::decision::decision_w50_step::disclosed_class"
+        },
+        "rust/crates/client-api/src/lease/pin_step.rs": {
+          "19": "rtdb_client_api::lease::pin_step::extends",
+          "30": "rtdb_client_api::lease::pin_step::Cleanup::handed_off",
+          "43": "rtdb_client_api::lease::pin_step::Cleanup::settled",
+          "51": "rtdb_client_api::lease::pin_step::Cleanup::release_due"
+        },
+        "rust/crates/client-api/src/retry_key/retry_step.rs": {
+          "16": "rtdb_client_api::retry_key::retry_step::spend",
+          "40": "rtdb_client_api::retry_key::retry_step::pin_effect"
+        },
+        "rust/crates/client-api/src/schema/schema_step.rs": {
+          "47": "rtdb_client_api::schema::schema_step::ends_at",
+          "54": "rtdb_client_api::schema::schema_step::missed",
+          "63": "rtdb_client_api::schema::schema_step::rest",
+          "72": "rtdb_client_api::schema::schema_step::longer",
+          "78": "rtdb_client_api::schema::schema_step::is_each_once"
+        },
+        "rust/crates/client-api/src/view/view_step.rs": {
+          "20": "rtdb_client_api::view::view_step::is_filled"
+        }
+      }
+    },
     "rust/crates/clock": {
       "source": "62317ae0ee6ce4637f5f3781c82badb340215052cbadefd77e79b76091fe91b4",
       "functions": {
