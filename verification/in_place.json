@@ -136688,6 +136688,37 @@
         "rtdb_reclaim_ledger::collection::staged_payload::unit_order::canonical": "rust/crates/reclaim-ledger/src/collection/staged_payload/unit_order.rs",
         "rtdb_reclaim_ledger::collection::validation::before": "rust/crates/reclaim-ledger/src/collection/validation.rs",
         "rtdb_reclaim_ledger::collection::validation::words": "rust/crates/reclaim-ledger/src/collection/validation.rs",
+        "rtdb_reclaim_ledger::collection::codec::root_ends": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+        "rtdb_reclaim_ledger::collection::codec::entry_ends": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+        "rtdb_reclaim_ledger::collection::codec::separated": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+        "rtdb_reclaim_ledger::collection::codec::run_ends": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+        "rtdb_reclaim_ledger::collection::codec::list_ends": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+        "rtdb_reclaim_ledger::collection::codec::run_joins": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+        "rtdb_reclaim_ledger::collection::codec::run_push": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+        "rtdb_reclaim_ledger::collection::codec::continues": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+        "rtdb_reclaim_ledger::collection::codec::started": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+        "rtdb_reclaim_ledger::collection::codec::finished": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+        "rtdb_reclaim_ledger::collection::codec::advanced": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+        "rtdb_reclaim_ledger::collection::codec::refuted": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+        "rtdb_reclaim_ledger::collection::register::RootRegister::injective": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+        "rtdb_reclaim_ledger::collection::register::RootRegister::empty_register": "rust/crates/reclaim-ledger/src/collection/register.rs",
+        "rtdb_reclaim_ledger::collection::register::RootRegister::found": "rust/crates/reclaim-ledger/src/collection/register.rs",
+        "rtdb_reclaim_ledger::collection::register::RootRegister::publication_at": "rust/crates/reclaim-ledger/src/collection/register.rs",
+        "rtdb_reclaim_ledger::collection::register::RootRegister::same_publications": "rust/crates/reclaim-ledger/src/collection/register.rs",
+        "rtdb_reclaim_ledger::collection::register::RootRegister::earliest": "rust/crates/reclaim-ledger/src/collection/register.rs",
+        "rtdb_reclaim_ledger::collection::register::RootRegister::seal_covers": "rust/crates/reclaim-ledger/src/collection/register.rs",
+        "rtdb_reclaim_ledger::collection::register::RootRegister::exact_cost": "rust/crates/reclaim-ledger/src/collection/register.rs",
+        "rtdb_reclaim_ledger::collection::register::RootRegister::membership": "rust/crates/reclaim-ledger/src/collection/register.rs",
+        "rtdb_reclaim_ledger::collection::register::RootRegister::occurrence": "rust/crates/reclaim-ledger/src/collection/register.rs",
+        "rtdb_reclaim_ledger::collection::register::RootRegister::publication_iff": "rust/crates/reclaim-ledger/src/collection/register.rs",
+        "rtdb_reclaim_ledger::collection::register::observation_iff": "rust/crates/reclaim-ledger/src/collection/register.rs",
+        "rtdb_reclaim_ledger::collection::register::projection_residual": "rust/crates/reclaim-ledger/src/collection/register.rs",
+        "rtdb_reclaim_ledger::collection::validation::reconstruct": "rust/crates/reclaim-ledger/src/collection/validation.rs",
+        "rtdb_reclaim_ledger::collection::validation::identity": "rust/crates/reclaim-ledger/src/collection/validation.rs",
+        "rtdb_reclaim_ledger::collection::validation::compared": "rust/crates/reclaim-ledger/src/collection/validation.rs",
+        "rtdb_reclaim_ledger::collection::validation::chained": "rust/crates/reclaim-ledger/src/collection/validation.rs",
+        "rtdb_reclaim_ledger::collection::validation::same_members": "rust/crates/reclaim-ledger/src/collection/validation.rs",
+        "rtdb_reclaim_ledger::collection::validation::placed": "rust/crates/reclaim-ledger/src/collection/validation.rs",
         "rtdb_reclaim_ledger::collection::boundary::max_entry": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
         "rtdb_reclaim_ledger::collection::boundary::kept_by_cuts": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
         "rtdb_reclaim_ledger::collection::boundary::newest_decides": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
@@ -137925,6 +137956,223 @@
           "find": "(root.0, a, b, c, d)",
           "replace": "(root.0, a, b, d, c)",
           "defect": "Swaps the last two words of a root digest."
+        },
+        "codec_root_ends_different_root": {
+          "function": "rtdb_reclaim_ledger::collection::codec::root_ends",
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "find": "requires root(a) + x == root(b) + y,\n    ensures a == b, x == y,",
+          "replace": "requires root(a) + x == root(b) + y,\n    ensures a != b, x == y,",
+          "defect": "Claim that identical root encodings decode to distinct roots."
+        },
+        "codec_entry_ends_different_tail": {
+          "function": "rtdb_reclaim_ledger::collection::codec::entry_ends",
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "find": "requires entry(a) + x == entry(b) + y,\n    ensures a == b, x == y,",
+          "replace": "requires entry(a) + x == entry(b) + y,\n    ensures a == b, x != y,",
+          "defect": "Require unequal tails after decoding the same entry."
+        },
+        "codec_separated_ambiguous_entries": {
+          "function": "rtdb_reclaim_ledger::collection::codec::separated",
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "find": "ensures separates(roots()), separates(entries()),",
+          "replace": "ensures separates(roots()), !separates(entries()),",
+          "defect": "Deny that entry encodings determine their boundaries."
+        },
+        "codec_run_ends_extra_byte": {
+          "function": "rtdb_reclaim_ledger::collection::codec::run_ends",
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "find": "ensures s == t, x == y,\n    decreases s.len(),",
+          "replace": "ensures s == t, x == y.push(0u8),\n    decreases s.len(),",
+          "defect": "Append a spurious zero byte to the trailing data after an equal-length run."
+        },
+        "codec_list_ends_different_items": {
+          "function": "rtdb_reclaim_ledger::collection::codec::list_ends",
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "find": "list(s, item) + x == list(t, item) + y,\n    ensures s == t, x == y,",
+          "replace": "list(s, item) + x == list(t, item) + y,\n    ensures s != t, x == y,",
+          "defect": "Require identical count-prefixed encodings to yield different lists."
+        },
+        "codec_run_joins_reverse_runs": {
+          "function": "rtdb_reclaim_ledger::collection::codec::run_joins",
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "find": "ensures run(s + t, item) == run(s, item) + run(t, item),",
+          "replace": "ensures run(s + t, item) == run(t, item) + run(s, item),",
+          "defect": "Emit the second run before the first."
+        },
+        "codec_run_push_omit_last": {
+          "function": "rtdb_reclaim_ledger::collection::codec::run_push",
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "find": "ensures run(s.push(last), item) == run(s, item) + item(last),",
+          "replace": "ensures run(s.push(last), item) == run(s, item),",
+          "defect": "Omit the appended item from the encoded run."
+        },
+        "codec_continues_skip_remaining_items": {
+          "function": "rtdb_reclaim_ledger::collection::codec::continues",
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "find": "ensures exists|next: T, y: Seq<u8>| #[trigger] (item(next) + y) == rest,",
+          "replace": "ensures exists|next: T, y: Seq<u8>| #[trigger] (item(next) + y) == x,",
+          "defect": "Look for the next item in the suffix beyond the list."
+        },
+        "codec_started_extra_header_byte": {
+          "function": "rtdb_reclaim_ledger::collection::codec::started",
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "find": "#[trigger] (list(items, item) + x).len() >= 8,",
+          "replace": "#[trigger] (list(items, item) + x).len() > 8,",
+          "defect": "Reject the eight-byte encoding of an empty list."
+        },
+        "codec_finished_drop_suffix": {
+          "function": "rtdb_reclaim_ledger::collection::codec::finished",
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "find": "ensures word::bytes(count) + (run(read, item) + rest) == list(read, item) + rest,",
+          "replace": "ensures word::bytes(count) + (run(read, item) + rest) == list(read, item),",
+          "defect": "Drop all bytes following a completed list."
+        },
+        "codec_advanced_repeat_last": {
+          "function": "rtdb_reclaim_ledger::collection::codec::advanced",
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "find": "ensures data == word::bytes(count) + (run(read.push(last), item) + rest),",
+          "replace": "ensures data == word::bytes(count) + (run(read.push(last).push(last), item) + rest),",
+          "defect": "Count the last decoded item twice in the consumed prefix."
+        },
+        "codec_refuted_accept_truncation": {
+          "function": "rtdb_reclaim_ledger::collection::codec::refuted",
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "find": "#[trigger] (list(items, item) + x) != data,",
+          "replace": "#[trigger] (list(items, item) + x) == data,",
+          "defect": "Claim a missing required item permits every candidate list."
+        },
+        "codec_injective_ignore_write": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::injective",
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "find": "ensures (self.encoded(write) == other.encoded(peer)) == (self.same(*other) && write == peer),",
+          "replace": "ensures (self.encoded(write) == other.encoded(peer)) == (self.same(*other)),",
+          "defect": "Ignore write identity when comparing encoded registers."
+        },
+        "register_empty_register_pending_hold": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::empty_register",
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "ensures self.covered@.len() == 0, self.pending@.len() == 0,",
+          "replace": "ensures self.covered@.len() == 0, self.pending@.len() == 1,",
+          "defect": "Give an empty register one pending hold."
+        },
+        "register_found_lose_constraint": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::found",
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "ensures self.lookup(root) == Some(PublishedRoot(&self.covered@[i]).constraint()),",
+          "replace": "ensures self.lookup(root) == Some(None),",
+          "defect": "Treat every first match as an unconstrained publication."
+        },
+        "register_publication_at_discard_seal": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::publication_at",
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "ensures self.lookup(self.covered@[i].root) == Some(match self.covered@[i].evidence {\n            ImageConstraint::Seal { object } => Some(object),",
+          "replace": "ensures self.lookup(self.covered@[i].root) == Some(match self.covered@[i].evidence {\n            ImageConstraint::Seal { object } => None,",
+          "defect": "Discard the required object at a sealed publication."
+        },
+        "register_same_publications_different_lookup": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::same_publications",
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "ensures self.lookup(root) == other.lookup(root),",
+          "replace": "ensures self.lookup(root) != other.lookup(root),",
+          "defect": "Require different lookups for identical covered entries."
+        },
+        "register_earliest_miss": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::earliest",
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "ensures self.lookup(root).is_some(),",
+          "replace": "ensures self.lookup(root).is_none(),",
+          "defect": "Report a miss despite a matching covered entry."
+        },
+        "register_seal_covers_skip_first": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::seal_covers",
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "ensures exists|i: int| 0 <= i < self.covered@.len() && (#[trigger] self.covered@[i]).root.0 == at,",
+          "replace": "ensures exists|i: int| 0 < i < self.covered@.len() && (#[trigger] self.covered@[i]).root.0 == at,",
+          "defect": "Exclude a seal whose only witness is at index zero."
+        },
+        "register_exact_cost_extra_probe": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::exact_cost",
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "ensures n == m,",
+          "replace": "ensures n == m + 1,",
+          "defect": "Charge one extra inspection for the same lookup."
+        },
+        "register_membership_invert_presence": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::membership",
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "ensures self.lookup(root).is_some() == self.listed(root),",
+          "replace": "ensures self.lookup(root).is_none() == self.listed(root),",
+          "defect": "Equate listing a root with a lookup miss."
+        },
+        "register_occurrence_skip_first": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::occurrence",
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "ensures self.lookup(root).is_some() ==\n            (exists|i: int| 0 <= i < self.covered@.len() && self.covered@[i].root == root),",
+          "replace": "ensures self.lookup(root).is_some() ==\n            (exists|i: int| 0 < i < self.covered@.len() && self.covered@[i].root == root),",
+          "defect": "Ignore a root occurring only at the first covered position."
+        },
+        "register_publication_iff_allow_all": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::publication_iff",
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "ensures self.listed(root) == (exists|d: [u8; 32]| #[trigger] allows(self.lookup(root), d)),",
+          "replace": "ensures self.listed(root) == (forall|d: [u8; 32]| #[trigger] allows(self.lookup(root), d)),",
+          "defect": "Require every listed root to authorize every object, even under a seal."
+        },
+        "register_observation_iff_invert_observation": {
+          "function": "rtdb_reclaim_ledger::collection::register::observation_iff",
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "#[trigger] accepts(right, root, image)) == (observed(left) == observed(right)),",
+          "replace": "#[trigger] accepts(right, root, image)) == (observed(left) != observed(right)),",
+          "defect": "Require unequal observations for identical acceptance decisions."
+        },
+        "register_projection_residual_one_object": {
+          "function": "rtdb_reclaim_ledger::collection::register::projection_residual",
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "(forall|d: [u8; 32]| #[trigger] allows(a, d) == allows(b, d)) == (a == b),",
+          "replace": "(exists|d: [u8; 32]| #[trigger] allows(a, d) == allows(b, d)) == (a == b),",
+          "defect": "Infer equal constraints from agreement on just one object."
+        },
+        "validation_reconstruct_swap_words": {
+          "function": "rtdb_reclaim_ledger::collection::validation::reconstruct",
+          "file": "rust/crates/reclaim-ledger/src/collection/validation.rs",
+          "find": "+ word::bytes(key(root).3) + word::bytes(key(root).4) == root.1@,",
+          "replace": "+ word::bytes(key(root).4) + word::bytes(key(root).3) == root.1@,",
+          "defect": "Reverse the last two digest words during reconstruction."
+        },
+        "validation_identity_position_only": {
+          "function": "rtdb_reclaim_ledger::collection::validation::identity",
+          "file": "rust/crates/reclaim-ledger/src/collection/validation.rs",
+          "find": "ensures (key(a) == key(b)) == (a == b),",
+          "replace": "ensures (key(a).0 == key(b).0) == (a == b),",
+          "defect": "Identify roots by position alone, ignoring their digests."
+        },
+        "validation_compared_allow_equal": {
+          "function": "rtdb_reclaim_ledger::collection::validation::compared",
+          "file": "rust/crates/reclaim-ledger/src/collection/validation.rs",
+          "find": "precedes(a, b) ==> a != b,",
+          "replace": "precedes(a, b) ==> a == b,",
+          "defect": "Require strictly ordered roots to be equal."
+        },
+        "validation_chained_reverse_order": {
+          "function": "rtdb_reclaim_ledger::collection::validation::chained",
+          "file": "rust/crates/reclaim-ledger/src/collection/validation.rs",
+          "find": "ensures precedes(a, c),",
+          "replace": "ensures precedes(c, a),",
+          "defect": "Reverse the endpoints of a strict ordering chain."
+        },
+        "validation_same_members_extra_root": {
+          "function": "rtdb_reclaim_ledger::collection::validation::same_members",
+          "file": "rust/crates/reclaim-ledger/src/collection/validation.rs",
+          "find": "ensures a == b,\n    decreases a.len(),",
+          "replace": "ensures a.len() == b.len() + 1,\n    decreases a.len(),",
+          "defect": "Give the first ascending list an extra root despite identical membership."
+        },
+        "validation_placed_intersection": {
+          "function": "rtdb_reclaim_ledger::collection::validation::placed",
+          "file": "rust/crates/reclaim-ledger/src/collection/validation.rs",
+          "find": "s.insert(i, root).contains(r) == (s.contains(r) || r == root),",
+          "replace": "s.insert(i, root).contains(r) == (s.contains(r) && r == root),",
+          "defect": "Keep only roots that were already present and equal the inserted root."
         },
         "boundary_max_entry_strict_maximum": {
           "function": "rtdb_reclaim_ledger::collection::boundary::max_entry",
