@@ -2,7 +2,7 @@
   "$comment": "Written by in_place.py after a run whose report named each of these functions. Never edit it.",
   "crates": {
     "rust/crates/adapter-api": {
-      "source": "b0dc472975c0b32d9523321eaefcf78c7bdd193208bfd2a556e888ce4d60dd69",
+      "source": "a9ad05521664ef645fd9839a1df13b30d8067452ebb5054104b25722be873780",
       "functions": {
         "rust/crates/adapter-api/src/certificate_step.rs": {
           "33": "rtdb_adapter_api::certificate_step::registry_base",
@@ -28571,7 +28571,7 @@
       }
     },
     "rust/crates/tx": {
-      "source": "c0045c0592bb7aea8ead45d28d84b8a838211459e99b7ab852539570bd699767",
+      "source": "43a4c6276d332f1b2288d38daca71c7f4f7538ca27338708a322d0653f9d38e5",
       "functions": {
         "rust/crates/tx/src/decide_step.rs": {
           "25": "rtdb_tx::decide::decide_step::dispatch_route",
@@ -28795,8 +28795,8 @@
           "35": "rtdb_tx::replay::rows_below::resident"
         },
         "rust/crates/tx/src/replay/staged.rs": {
-          "47": "rtdb_tx::replay::staged::BoundRows::as_slice",
-          "63": "rtdb_tx::replay::staged::bound"
+          "48": "rtdb_tx::replay::staged::BoundRows::as_slice",
+          "64": "rtdb_tx::replay::staged::bound"
         },
         "rust/crates/tx/src/replay/standing.rs": {
           "113": "rtdb_tx::replay::standing::Standing::opened",
@@ -29583,7 +29583,7 @@
       }
     },
     "rust/crates/tx-contract": {
-      "source": "b42a0e2d485c3359b3a5652f64e223899b31ac36f27a34fb67d7be09b6883201",
+      "source": "4a98ade4ddb14fcc58f7afd9f1c9b844a0903d5a548e700d1f9ca2e3b076bc1d",
       "functions": {
         "rust/crates/tx-contract/src/adapter/clock.rs": {
           "42": "rtdb_tx_contract::adapter::clock::submit_refusal"
@@ -29769,7 +29769,7 @@
       }
     },
     "rust/crates/tx-derive": {
-      "source": "c5514e6701f6f12d63293c8fdac961e72269bbbba267a4109489c1f87ea15e87",
+      "source": "e8791d467edcee9888df9ae1c687645c0eceb8dc414c41e557011e635432de2d",
       "functions": {
         "rust/crates/tx-derive/src/adapter/fingerprint_step.rs": {
           "26": "rtdb_tx_derive::adapter::fingerprint::fingerprint_step::field_bytes",
