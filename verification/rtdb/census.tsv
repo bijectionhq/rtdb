@@ -1884,8 +1884,8 @@ rust/crates/erasure/src/footprint_step.rs	rust/crates/erasure	kernel	10	8	0	0	0	
 rust/crates/erasure/src/incidents.rs	rust/crates/erasure	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-
 rust/crates/erasure/src/joins.rs	rust/crates/erasure	kernel+test	21	8	4	0	0	0	0	0	8	1	12	0	erase_joins;outside_readers
 rust/crates/erasure/src/overlooked.rs	rust/crates/erasure	kernel+test	5	3	0	0	0	0	0	0	2	0	3	0	overlooked_erase
-rust/crates/erasure/src/passes/collection.rs	rust/crates/erasure	kernel	323	0	0	16	0	0	0	298	0	9	0	0	-
-rust/crates/erasure/src/passes/collection/collection_w50_step.rs	rust/crates/erasure	kernel+test	23	13	2	0	0	0	0	0	8	0	15	0	w50_a01_steps
+rust/crates/erasure/src/passes/collection.rs	rust/crates/erasure	kernel	324	0	0	16	0	0	0	299	0	9	0	0	-
+rust/crates/erasure/src/passes/collection/collection_w50_step.rs	rust/crates/erasure	kernel+test	25	14	2	0	0	0	0	0	9	0	15	0	w50_a01_steps
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	rust/crates/erasure	kernel+test	53	0	0	4	0	0	0	38	7	4	0	0	-
 rust/crates/erasure/src/passes/collection/disposal_evidence/disposal_evidence_w50_step.rs	rust/crates/erasure	kernel	2	1	0	0	0	0	0	0	0	1	1	0	w50_a01_steps
 rust/crates/erasure/src/passes/collection/disposal_evidence/uncertified.rs	rust/crates/erasure	kernel	9	0	0	0	0	0	0	6	0	3	0	0	-
@@ -1904,7 +1904,7 @@ rust/crates/erasure/src/passes/collection/unrooted_uploads.rs	rust/crates/erasur
 rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_uploads_w50_step.rs	rust/crates/erasure	kernel	2	2	0	0	0	0	0	0	0	0	2	0	w50_a12_steps
 rust/crates/erasure/src/passes/collector.rs	rust/crates/erasure	kernel	25	0	0	2	0	0	0	23	0	0	0	0	-
 rust/crates/erasure/src/passes/collector/collector_w50_step.rs	rust/crates/erasure	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w50_a01_steps
-rust/crates/erasure/src/passes/erasure.rs	rust/crates/erasure	kernel+test	102	0	0	3	0	0	0	92	4	3	0	0	-
+rust/crates/erasure/src/passes/erasure.rs	rust/crates/erasure	kernel+test	104	0	0	3	0	0	0	94	4	3	0	0	-
 rust/crates/erasure/src/passes/erasure/answers.rs	rust/crates/erasure	kernel+test	4	0	0	1	0	0	0	2	1	0	0	0	-
 rust/crates/erasure/src/passes/erasure/answers/retirement.rs	rust/crates/erasure	kernel+test	6	4	0	0	0	0	0	0	1	1	4	0	erase_joins
 rust/crates/erasure/src/passes/erasure/audit.rs	rust/crates/erasure	kernel	46	0	0	2	0	0	0	44	0	0	0	0	-
@@ -1915,7 +1915,7 @@ rust/crates/erasure/src/passes/erasure/audit/verdict.rs	rust/crates/erasure	kern
 rust/crates/erasure/src/passes/erasure/content.rs	rust/crates/erasure	kernel	7	0	0	1	0	0	0	6	0	0	0	0	-
 rust/crates/erasure/src/passes/erasure/deadline.rs	rust/crates/erasure	kernel+test	7	2	2	0	0	0	0	0	3	0	4	0	erase_deadline
 rust/crates/erasure/src/passes/erasure/ended_issuer.rs	rust/crates/erasure	kernel	7	0	0	0	0	0	0	7	0	0	0	0	-
-rust/crates/erasure/src/passes/erasure/erasure_step.rs	rust/crates/erasure	kernel+test	26	11	10	0	0	0	0	0	4	1	21	0	w50_a01_steps;w9_we_steps
+rust/crates/erasure/src/passes/erasure/erasure_step.rs	rust/crates/erasure	kernel+test	27	12	10	0	0	0	0	0	4	1	21	0	w50_a01_steps;w9_we_steps
 rust/crates/erasure/src/passes/erasure/erasure_w29_step.rs	rust/crates/erasure	kernel	3	2	0	0	0	0	0	0	0	1	2	0	w29_c16_steps
 rust/crates/erasure/src/passes/erasure/erasure_w31_step.rs	rust/crates/erasure	kernel	2	2	0	0	0	0	0	0	0	0	2	0	w31_c04_steps
 rust/crates/erasure/src/passes/erasure/erasure_w51_step.rs	rust/crates/erasure	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w51_a03_steps
