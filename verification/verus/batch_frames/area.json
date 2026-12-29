@@ -192,13 +192,13 @@
         }
       ]
     },
-    "truncated_header_reported_as_bad_version": {
-      "defect": "A truncated compact frame header is reported as an unsupported version.",
+    "definition_reserved_bytes_blame_header": {
+      "defect": "Nonzero reserved bytes in the schema definition are attributed to the frame header.",
       "mutate": [
         {
           "file": "rust/crates/format/src/batch_ipc/frames.rs",
-          "find": "Self::Header => \"A compact fragment frame header is truncated\",",
-          "replace": "Self::Header => \"Unsupported compact fragment frame version\","
+          "find": "Self::DefinitionReserved => \"Compact fragment schema definition has nonzero reserved bytes\",",
+          "replace": "Self::DefinitionReserved => \"Compact fragment frame has nonzero reserved header bytes\","
         }
       ],
       "expect": [

@@ -85,13 +85,13 @@
         }
       ]
     },
-    "truncated_header_reported_as_bad_length": {
-      "defect": "A truncated run index header is reported as a bad prefix length.",
+    "truncated_directory_blames_header": {
+      "defect": "A truncated index directory is reported as a truncated header.",
       "mutate": [
         {
           "file": "rust/crates/format/src/run_index/header.rs",
-          "find": "Self::Truncated => \"Run index header is truncated\",",
-          "replace": "Self::Truncated => \"Run index prefix has an invalid length\","
+          "find": "Self::Directory => \"Run index directory is truncated\",",
+          "replace": "Self::Directory => \"Run index header is truncated\","
         }
       ],
       "expect": [

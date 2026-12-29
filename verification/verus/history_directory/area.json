@@ -221,13 +221,13 @@
         }
       ]
     },
-    "root_length_reported_as_placement": {
-      "defect": "A wrong root length is reported as an out-of-bounds root.",
+    "foreign_trie_reported_as_bad_range": {
+      "defect": "A directory from a different primary trie is reported as a bad page range.",
       "mutate": [
         {
           "file": "rust/crates/format/src/entity_history/directory.rs",
-          "find": "Self::RootLength => \"Entity history root has the wrong length\",",
-          "replace": "Self::RootLength => \"Entity history root lies outside its object\","
+          "find": "Self::Foreign => \"Entity history directory belongs to another primary trie\",",
+          "replace": "Self::Foreign => \"Entity history directory has an invalid page range\","
         }
       ],
       "expect": [

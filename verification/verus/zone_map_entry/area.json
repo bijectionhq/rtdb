@@ -88,13 +88,13 @@
         }
       ]
     },
-    "unknown_flag_reported_as_field_mismatch": {
-      "defect": "An unknown zone map flag is reported as a disagreement with the fields.",
+    "unstated_field_reported_as_truncation": {
+      "defect": "Bytes in an omitted zone map field are reported as truncation.",
       "mutate": [
         {
           "file": "rust/crates/format/src/zone_map/entry.rs",
-          "find": "Self::UnknownFlag => \"Unknown PageZoneMap flags\",",
-          "replace": "Self::UnknownFlag => \"PageZoneMap flags differ from its fields\","
+          "find": "Self::Unstated => \"PageZoneMap has bytes in a field that its flags leave out\",",
+          "replace": "Self::Unstated => \"Truncated PageZoneMap\","
         }
       ],
       "expect": [

@@ -85,13 +85,13 @@
         }
       ]
     },
-    "unknown_format_reported_as_truncation": {
-      "defect": "An unknown directory format is reported as a truncated directory.",
+    "zone_count_blames_audit_entries": {
+      "defect": "A zone map count mismatch is attributed to the audit entries.",
       "mutate": [
         {
           "file": "rust/crates/format/src/page_directory/parts.rs",
-          "find": "Self::Unknown => \"Unknown page directory format\",",
-          "replace": "Self::Unknown => \"Run directory is truncated\","
+          "find": "Self::ZoneCount => \"Zone map page count differs from page count\",",
+          "replace": "Self::ZoneCount => \"Audit page entry count differs from page count\","
         }
       ],
       "expect": [

@@ -95,13 +95,13 @@
         }
       ]
     },
-    "malformed_shape_reported_as_truncation": {
-      "defect": "A malformed spatial index specification is reported as truncated.",
+    "truncation_reported_as_bad_shape": {
+      "defect": "A truncated spatial encoding is reported as a malformed specification.",
       "mutate": [
         {
           "file": "rust/crates/format-keys/src/spatial_index_spec/frame.rs",
-          "find": "Self::Shape => \"Malformed spatial index specification\",",
-          "replace": "Self::Shape => \"Truncated spatial encoding specification\","
+          "find": "Self::Length => \"Truncated spatial encoding specification\",",
+          "replace": "Self::Length => \"Malformed spatial index specification\","
         }
       ],
       "expect": [

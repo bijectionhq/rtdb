@@ -107,13 +107,13 @@
         }
       ]
     },
-    "excess_nodes_reported_as_truncation": {
-      "defect": "An excessive node count is reported as a truncated topology.",
+    "excess_edges_reported_as_nodes": {
+      "defect": "An excessive recency count is reported as an excessive node count.",
       "mutate": [
         {
           "file": "rust/crates/format/src/run_index/topology.rs",
-          "find": "Self::Nodes => \"Run index node count exceeds the topology\",",
-          "replace": "Self::Nodes => \"Run index topology is truncated\","
+          "find": "Self::Edges => \"Run index recency count exceeds the topology\",",
+          "replace": "Self::Edges => \"Run index node count exceeds the topology\","
         }
       ],
       "expect": [

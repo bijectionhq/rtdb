@@ -288,13 +288,13 @@
         }
       ]
     },
-    "missing_columns_reported_as_overflow": {
-      "defect": "A block with no value columns is reported as having too many.",
+    "duplicate_name_reported_as_bad_length": {
+      "defect": "A duplicate column name is reported as a name length violation.",
       "mutate": [
         {
           "file": "rust/crates/format/src/timeseries/block_shape.rs",
-          "find": "Self::NoColumns => \"TimeSeriesBlock must contain at least one value column\",",
-          "replace": "Self::NoColumns => \"TimeSeriesBlock column count exceeds u16\","
+          "find": "Self::SameName => \"Duplicate column name in TimeSeriesBlock\",",
+          "replace": "Self::SameName => \"TimeSeriesBlock column name must be 1..=65535 UTF-8 bytes\","
         }
       ],
       "expect": [

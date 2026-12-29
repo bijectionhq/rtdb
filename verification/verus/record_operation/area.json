@@ -71,13 +71,13 @@
         }
       ]
     },
-    "invalid_key_reported_as_reservation": {
-      "defect": "A malformed operation key is reported as a retired reservation.",
+    "operation_length_reported_as_key": {
+      "defect": "A bad operation length is reported as a malformed key.",
       "mutate": [
         {
           "file": "rust/crates/format-keys/src/log_record/operation.rs",
-          "find": "Self::Key => \"The key of the log record's operation is cut or not canonical\",",
-          "replace": "Self::Key => \"The log record carries a retired reservation event\","
+          "find": "Self::Length => \"The length of the log record's operation is cut or not canonical\",",
+          "replace": "Self::Length => \"The key of the log record's operation is cut or not canonical\","
         }
       ],
       "expect": [
