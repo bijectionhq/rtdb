@@ -48,6 +48,7 @@ pub proof fn zeros_are_transitive(a: bool, b: bool, c: bool)
 
 /// [`zero_order`] over the numbers of two collections, one pair after the other: the first pair that differs decides, and
 /// only between collections that tie. Each list says of every number whether it is a negative zero.
+#[verifier::opaque]
 pub open spec fn zeros_order(order: Order, left: Seq<bool>, right: Seq<bool>) -> Order
     decreases left.len(),
 {
@@ -61,6 +62,7 @@ pub proof fn zeros_change_no_order(order: Order, left: Seq<bool>, right: Seq<boo
     ensures zeros_order(order, left, right) == order,
     decreases left.len(),
 {
+    reveal(zeros_order);
     if left.len() > 0 && right.len() > 0 { zeros_change_no_order(order, left.skip(1), right.skip(1)); }
 }
 
@@ -75,6 +77,7 @@ pub proof fn zeros_of_collections_are_transitive(a: Seq<bool>, b: Seq<bool>, c: 
         zeros_order(Order::Equal, a, c) == Order::Equal ==> a == b && b == c,
     decreases a.len(),
 {
+    reveal(zeros_order);
     if a.len() == 0 {
         assert(a =~= b && b =~= c);
     } else {
@@ -123,12 +126,15 @@ pub fn by_zeros(order: Order, left: &[bool], right: &[bool]) -> Order {
     while at < left.len() && at < right.len() {
         #[cfg(verus_keep_ghost)]
         proof! {
+            reveal(zeros_order);
             assert(left@.skip(at as int).skip(1) =~= left@.skip(at + 1));
             assert(right@.skip(at as int).skip(1) =~= right@.skip(at + 1));
         }
         decided = by_zero(decided, left[at], right[at]);
         at += 1;
     }
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal(zeros_order); }
     decided
 }
 

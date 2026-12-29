@@ -47,6 +47,7 @@ proof fn member_decreases(zeros: Zeros, members: Vec<Zeros>, at: int)
 }
 
 /// The scalars below the members from `at` on.
+#[verifier::opaque]
 pub(super) open spec fn listed_from(zeros: Zeros, at: int) -> Seq<bool>
     decreases zeros, width(zeros) - at,
 {
@@ -57,6 +58,7 @@ pub(super) open spec fn listed_from(zeros: Zeros, at: int) -> Seq<bool>
     }
 }
 
+#[verifier::opaque]
 pub(super) open spec fn one_shape(a: Zeros, b: Zeros, at: int) -> bool
     decreases a, width(a) - at,
 {
@@ -76,6 +78,8 @@ pub(super) proof fn one_shape_has_one_length(a: Zeros, b: Zeros, at: int)
     ensures listed_from(a, at).len() == listed_from(b, at).len(),
     decreases a, width(a) - at,
 {
+    reveal(one_shape);
+    reveal(listed_from);
     if let (Zeros::Members(x), Zeros::Members(y)) = (a, b) {
         if 0 <= at < x.len() {
             one_shape_has_one_length(x[at], y[at], 0);
@@ -91,6 +95,7 @@ verus! {
 
 /// Whether `zeros` has the shape of `key`: a scalar for a key without members, and else a tree for each member. An entry
 /// of a map has two, and a field shows its value alone.
+#[verifier::opaque]
 pub(super) open spec fn shaped(key: OrderKey<'_>, zeros: Zeros) -> bool
     decreases key,
 {
@@ -133,6 +138,7 @@ proof fn members_make_the_shape(a: Zeros, b: Zeros, at: int)
     ensures one_shape(a, b, at),
     decreases width(a) - at,
 {
+    reveal(one_shape);
     if at < width(a) {
         assert(one_shape(members_of(a)[at], members_of(b)[at], 0));
         members_make_the_shape(a, b, at + 1);
@@ -160,6 +166,7 @@ proof fn keys_that_tie_match_shape<'a>(rest: Rest<'a>, a: OrderKey<'a>, b: Order
     ensures one_shape(left, right, 0),
     decreases a,
 {
+    reveal(shaped);
     let rule = tied_rule(rest);
     let (one, other) = (key_tree(a), key_tree(b));
     tied_heads(rest, a, b);
@@ -216,6 +223,8 @@ proof fn keys_that_tie_match_shape<'a>(rest: Rest<'a>, a: OrderKey<'a>, b: Order
             }
         }
         members_make_the_shape(left, right, 0);
+    } else {
+        assert(one_shape(left, right, 0)) by { reveal(one_shape); }
     }
 }
 
@@ -240,7 +249,10 @@ fn list(zeros: &Zeros, out: &mut Vec<bool>) {
         Zeros::Scalar(negative) => {
             out.push(*negative);
             #[cfg(verus_keep_ghost)]
-            proof! { assert(out@ =~= old(out)@ + seq![*negative]); }
+            proof! {
+                reveal(listed_from);
+                assert(out@ =~= old(out)@ + seq![*negative]);
+            }
             return;
         }
         Zeros::Members(members) => members,
@@ -260,13 +272,17 @@ fn list(zeros: &Zeros, out: &mut Vec<bool>) {
         list(&members[at], out);
         #[cfg(verus_keep_ghost)]
         proof! {
+            reveal(listed_from);
             let (first, rest) = (listed_from(members@[at as int], 0), listed_from(*zeros, at + 1));
             assert(before + (first + rest) =~= (before + first) + rest);
         }
         at += 1;
     }
     #[cfg(verus_keep_ghost)]
-    proof! { assert(out@ + Seq::<bool>::empty() =~= out@); }
+    proof! {
+        reveal(listed_from);
+        assert(out@ + Seq::<bool>::empty() =~= out@);
+    }
 }
 
 /// `order`, and where it ties, that of the first scalar where one side alone is a negative zero.
