@@ -189,7 +189,8 @@ static SANCOV_RECORDING: AtomicBool = AtomicBool::new(true);
 /// Assigns unique non-zero guard IDs to every basic-block / edge guard slot in `[start, stop)`.
 ///
 /// # Safety
-/// `[start, stop)` is the guard section of one loaded module, which LLVM alone passes, before the module runs.
+/// Before the module runs, LLVM lends exclusive access to each initialized,
+/// aligned `u32` guard reachable from `start` up to but excluding `stop`.
 #[cfg(feature = "sancov")]
 #[unsafe(no_mangle)]
 #[allow(unsafe_code)]
@@ -197,21 +198,20 @@ pub unsafe extern "C" fn __sanitizer_cov_trace_pc_guard_init(start: *mut u32, st
     if start.is_null() || stop.is_null() || start == stop {
         return;
     }
-    // SAFETY: LLVM invokes this hook at startup with a valid `[start, stop)` guard slice.
-    if unsafe { *start } != 0 {
-        return;
-    }
     let mut cur = start;
     while cur < stop {
+        // SAFETY: LLVM lends this initialized slot exclusively. The cursor
+        // advances one aligned guard at a time and never borrows the end slot.
+        let guard = unsafe { &mut *cur };
+        if cur == start && *guard != 0 {
+            return;
+        }
         let mut id = SANCOV_GUARD_COUNT.fetch_add(1, Ordering::Relaxed);
         if id == 0 {
             id = SANCOV_GUARD_COUNT.fetch_add(1, Ordering::Relaxed);
         }
-        // SAFETY: `cur` is in-bounds of `[start, stop)` and properly aligned for `u32`.
-        unsafe {
-            *cur = id;
-            cur = cur.add(1);
-        }
+        *guard = id;
+        cur = cur.wrapping_add(1);
     }
 }
 
@@ -1443,15 +1443,21 @@ mod tests {
             sancov_reset();
             sancov_set_recording(true);
             let mut guards = [0u32; 4];
-            unsafe {
-                __sanitizer_cov_trace_pc_guard_init(
-                    guards.as_mut_ptr(),
-                    guards.as_mut_ptr().add(guards.len()),
-                );
-                for g in &mut guards {
-                    assert_ne!(*g, 0);
-                    __sanitizer_cov_trace_pc_guard(g as *mut u32);
-                }
+            let initialize = |slots: &mut [u32]| {
+                let range = slots.as_mut_ptr_range();
+                // SAFETY: the slice lends its initialized slots exclusively through the call.
+                unsafe { __sanitizer_cov_trace_pc_guard_init(range.start, range.end) };
+            };
+            initialize(&mut guards[..0]);
+            assert_eq!(guards, [0; 4]);
+            initialize(&mut guards);
+            let initialized = guards;
+            initialize(&mut guards);
+            assert_eq!(guards, initialized);
+            for g in &mut guards {
+                assert_ne!(*g, 0);
+                // SAFETY: this slot was initialized above and stays live through the hit.
+                unsafe { __sanitizer_cov_trace_pc_guard(g) };
             }
             let mut snap = EdgeBitmap::new();
             let captured = sancov_snapshot_into(&mut snap, true);
