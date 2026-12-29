@@ -270,11 +270,10 @@ mod tests {
 
     #[test]
     fn a_restricted_primary_plan_needs_points_or_a_narrower_window() {
-        assert!(admits_point_key_query(true, false, true, true));
-        assert!(!admits_point_key_query(false, false, true, true));
-        assert!(!admits_point_key_query(true, true, true, true));
-        assert!(!admits_point_key_query(true, false, false, true));
-        assert!(!admits_point_key_query(true, false, true, false));
+        assert!(admits_point_key_query(true, true, true));
+        assert!(!admits_point_key_query(false, true, true));
+        assert!(!admits_point_key_query(true, false, true));
+        assert!(!admits_point_key_query(true, true, false));
         assert!(restricts_primary(true, None));
         assert!(restricts_primary(false, Some(true)));
         assert!(!restricts_primary(false, Some(false)));

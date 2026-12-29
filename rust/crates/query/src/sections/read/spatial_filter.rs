@@ -193,7 +193,7 @@ pub(super) async fn answer<S: SectionSource>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_read::{filter::{Filter, Predicate, ValidSelect}, query::SpatialArea};
+    use rtdb_read::{filter::{Filter, Predicate, ValidSelect}, query::{MAX_SPATIAL_CANDIDATES, SpatialArea}};
     use rtdb_budget::workspace::Workspace;
     use rtdb_schema::model::{ColumnDef, ColumnType, F64, IndexDef, IndexKind, TableDef, TableName, ValidTime};
 

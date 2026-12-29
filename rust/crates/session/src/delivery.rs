@@ -29,7 +29,7 @@ impl StatementRead {
     }
 }
 
-fn guarded(guard: &DeliveryGuard) -> Result<()> {
+pub(crate) fn guarded(guard: &DeliveryGuard) -> Result<()> {
     let absence = match guard {
         DeliveryGuard::Judged(_) => None,
         DeliveryGuard::Unguarded(why) => Some(why),

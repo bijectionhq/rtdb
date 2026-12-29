@@ -119,7 +119,7 @@ impl Database for Model {
             staged: stored.staged.clone(),
         };
         Ok(ReadPage {
-            cut: crate::Cut { basis: Cut::new(ID, 1), timestamp: Timestamp(stored.now) }, versions: None, verified: None,
+            cut: crate::Cut { basis: Cut::new(ID.0, 1), timestamp: Timestamp(stored.now) }, versions: None, verified: None,
             answers: vec![Answered { def: def.into(), answer: Answer::Described(described), observation: None }],
         })
     }

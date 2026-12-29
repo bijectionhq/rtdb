@@ -68,6 +68,16 @@ pub struct ContinuingHeader {
     pub commitment: Option<HeaderCommitment>,
 }
 
+#[cfg(not(verus_keep_ghost))]
+impl ContinuingHeader {
+    /// A continuing header carrying no idle rounds on segment 0, for tests that do not depend on `logkeeper_contract`.
+    pub fn unsegmented(
+        time: ContinuingTime, coordinates: FrameCoordinates, digest: [u8; 32], commitment: Option<HeaderCommitment>,
+    ) -> Self {
+        Self { segment: SegmentId(0), idle_rounds: Vec::new(), time, coordinates, digest, commitment }
+    }
+}
+
 /// Authenticated widening floor and rolled-over predecessor segment headers
 /// attached to an idle Beacon frame (`IDLE_BEACON`).
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]

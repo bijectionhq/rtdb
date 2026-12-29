@@ -1,4 +1,5 @@
 use arrow_array::ArrayRef;
+use arrow_schema::Schema;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_query::{PreparedQuery, QueryCursor, QueryOptions};
 use rtdb_fold_persisted::read::over_bare_snapshot;

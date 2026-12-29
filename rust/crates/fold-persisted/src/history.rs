@@ -1580,7 +1580,7 @@ mod tests {
 
     #[test]
     fn genesis_has_no_floor_and_accepts_a_first_witness_before_the_epoch() {
-        let head = initial(());
+        let head = DbHead::genesis([1; 16]);
         assert_eq!(head.index().witnessed_lo(), None);
         assert_eq!(head.witnessed(Timestamp(-1)).index().witnessed_lo(), Some(Timestamp(-1)));
     }

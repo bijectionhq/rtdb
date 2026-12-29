@@ -488,7 +488,7 @@ impl MaskingMarks {
 
     /// The entries of `db`'s ledger, listed as `positions` after `mark` was read, that count for a reader. Refuses a ledger
     /// that lacks any entry that the mark covers.
-    async fn committed(
+    pub(crate) async fn committed(
         &self, store: &UnitStore, db: Uuid, mark: MaskingMark, retired: Option<retirement::Retirement>, positions: Vec<u64>,
     ) -> Result<(Vec<u64>, Option<Relied>)> {
         let (mark, positions) = self.whole(store, db, mark, retired, positions).await?;
@@ -1317,7 +1317,7 @@ async fn write(
 ) -> Result<()> {
     let number = 1 + listed(sealing, domain, issuer).await?.into_iter().filter(|&at| at < position).count() as u64;
     write_entry(
-        sealing, domain, issuer, position, number, t_e, erase_by, None, erased, versions, &BTreeSet::new(), units, resolves, scope,
+        sealing, domain, issuer, position, number, t_e, erase_by, erased, versions, &BTreeSet::new(), units, resolves, scope,
         inflight, BTreeSet::new(), BTreeSet::new(), false, None,
     ).await
 }
@@ -1380,7 +1380,7 @@ pub(crate) async fn enter_units(
     sealing: &UnitStore, domain: &str, issuer: Uuid, position: u64, number: u64, units: &[[u8; 32]],
 ) -> Result<()> {
     write_entry(
-        sealing, domain, issuer, position, number, Timestamp(60), Timestamp(95), None, &[], &[], &BTreeSet::new(), units, &[], &[issuer],
+        sealing, domain, issuer, position, number, Timestamp(60), Timestamp(95), &[], &[], &BTreeSet::new(), units, &[], &[issuer],
         EraseInflight::DEFAULT, BTreeSet::new(), BTreeSet::new(), false, None,
     ).await
 }
@@ -4204,7 +4204,7 @@ mod tests {
             ];
             for (number, (position, erase_by, versions, units, resolves, rows_owed, part_of)) in (1..).zip(entries) {
                 write_entry(
-                    store.as_ref(), "test", root, position, number, Timestamp(30), Timestamp(erase_by), None, &[], versions, &BTreeSet::new(), units, resolves,
+                    store.as_ref(), "test", root, position, number, Timestamp(30), Timestamp(erase_by), &[], versions, &BTreeSet::new(), units, resolves,
                     &[root], EraseInflight::default(), BTreeSet::new(), BTreeSet::new(), rows_owed, part_of,
                 ).await.unwrap();
                 marks.advance(&store, root, position).await.unwrap();
@@ -4236,7 +4236,7 @@ mod tests {
             let row = |iid: u8| [(docs.clone(), Iid([iid; 16]), EraseMark { time: Timestamp(20), version: 0, ordinal: 1 })];
             for (number, (position, part_of)) in (1..).zip([(3, None), (4, Some((*parent.as_bytes(), 2)))]) {
                 write_entry(
-                    store.as_ref(), "test", fork, position, number, Timestamp(30), Timestamp(60), None, &[], &row(number as u8), &BTreeSet::new(), &[], &[],
+                    store.as_ref(), "test", fork, position, number, Timestamp(30), Timestamp(60), &[], &row(number as u8), &BTreeSet::new(), &[], &[],
                     &[fork], EraseInflight::default(), BTreeSet::new(), BTreeSet::new(), false, part_of,
                 ).await.unwrap();
                 marks.advance(&store, fork, position).await.unwrap();

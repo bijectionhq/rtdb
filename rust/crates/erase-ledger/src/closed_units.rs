@@ -851,7 +851,13 @@ mod tests {
                 let before = (entry > 1).then(|| 10 * (entry - 1));
                 register.advance_masking_mark(DOMAIN, Db(ISSUER), 10 * entry, before, entry).await.unwrap();
             }
-            let relied = async || marks.relied_on(&ledger.store, ISSUER).await;
+            let relied = async || -> Result<Relied> {
+                let mark = marks.read(ISSUER).await?;
+                let retired = crate::retirement::frontier(&ledger.store, DOMAIN, ISSUER).await?;
+                let positions = crate::erase_ledger::listed(&ledger.store, DOMAIN, ISSUER).await?;
+                marks.committed(&ledger.store, ISSUER, mark, retired, positions).await
+                    .map(|(_, relied)| relied.expect("mark covers retired entries"))
+            };
             assert_eq!(relied().await.unwrap_err().code, crate::errors::ERASE_LEDGER, "two entries are missing and no head counts them");
 
             let head = |entry: u64| Retirement { through: 10 * entry, floor: 10 * entry + 1, digest: [0; 32], entries: entry };

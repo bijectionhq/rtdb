@@ -532,7 +532,7 @@ impl Cell {
             wall: Arc::clone(effects.wall()),
             identity: identity.clone(),
             registers,
-            logs: rtdb_cell_registers::pool_logs::LifecycleLogs { pools: logs, parent_roots: Some(parent_roots) },
+            logs: rtdb_cell_registers::pool_logs::LifecycleLogs { pools: Arc::clone(&logs), parent_roots: Some(parent_roots) },
             databases: Arc::clone(&databases) as Arc<dyn WriterDatabases>,
             disposal,
             opened,

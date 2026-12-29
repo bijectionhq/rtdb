@@ -980,7 +980,7 @@ mod tests {
         assert_eq!(statement_read_step::require_guard::<Unguarded>(None), Ok(()));
         for reason in [Unguarded::Transport, Unguarded::Fragment, Unguarded::Internal] {
             assert_eq!(statement_read_step::require_guard(Some(reason)), Err(reason));
-            let refusal = guarded(&DeliveryGuard::Unguarded(reason)).unwrap_err();
+            let refusal = crate::delivery::guarded(&DeliveryGuard::Unguarded(reason)).unwrap_err();
             assert_eq!(refusal.code, crate::errors::UNGUARDED_DELIVERY);
         }
     }

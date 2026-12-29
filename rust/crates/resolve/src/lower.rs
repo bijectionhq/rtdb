@@ -445,11 +445,13 @@ mod tests {
         let [CatalogEffect::Declare { table, change: Declaration::DropIndex(name) }] = ops.as_slice() else { panic!("{ops:?}") };
         assert_eq!((table, name.as_str()), (&docs(), "body_text"));
 
-        dropping.declare_index(IndexDeclaration {
+        let mut redeclaring = self::buffer(now);
+        redeclaring.drop_index(docs(), "body_text".into()).unwrap();
+        redeclaring.declare_index(IndexDeclaration {
             table: docs(), name: "body_text".into(), kind: ORDERED_KIND, columns: vec!["body".into()],
             partition_columns: Vec::new(), generation: 0, spec: vec![1],
         }).unwrap();
-        let (ops, _) = session_ops(&dropping.stage().unwrap(), &BTreeMap::new(), &BTreeMap::new()).unwrap();
+        let (ops, _) = session_ops(&redeclaring.stage().unwrap(), &BTreeMap::new(), &BTreeMap::new()).unwrap();
         assert!(matches!(ops.as_slice(), [
             CatalogEffect::Declare { change: Declaration::DropIndex(dropped), .. },
             CatalogEffect::Declare { change: Declaration::Index(declared), .. },
@@ -457,14 +459,15 @@ mod tests {
 
         let made = TableRef::new("public", "made");
         let columns = [("_id".to_owned(), rtdb_storage_encoding::logical::LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::I64))];
-        dropping.declare_table(made.clone(), ["_id".to_owned()]).unwrap();
-        dropping.create_sql_table(&made, &columns, Vec::new(), Default::default()).unwrap();
-        dropping.declare_index(IndexDeclaration {
+        let mut creating = self::buffer(now);
+        creating.declare_table(made.clone(), ["_id".to_owned()]).unwrap();
+        creating.create_sql_table(&made, &columns, Vec::new(), Default::default()).unwrap();
+        creating.declare_index(IndexDeclaration {
             table: made.clone(), name: "made_key".into(), kind: ORDERED_KIND, columns: vec!["_id".into()],
             partition_columns: Vec::new(), generation: 0, spec: vec![1],
         }).unwrap();
-        let (ops, _) = session_ops(&dropping.stage().unwrap(), &BTreeMap::new(), &BTreeMap::new()).unwrap();
-        assert!(matches!(&ops[2..], [
+        let (ops, _) = session_ops(&creating.stage().unwrap(), &BTreeMap::new(), &BTreeMap::new()).unwrap();
+        assert!(matches!(ops.as_slice(), [
             CatalogEffect::Declare { table: created, change: Declaration::Schema(..) },
             CatalogEffect::Declare { table: indexed, change: Declaration::Index(_) },
         ] if *created == made && *indexed == made), "a table is created before the index that follows it: {ops:?}");

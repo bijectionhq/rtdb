@@ -323,7 +323,7 @@ mod tests {
                 let key = directory(DOMAIN, ISSUER).unwrap().object(name(Settled { through: 9, entries: 2 }, Uuid::from_u128(5))).unwrap();
                 put_unit(store.as_ref(), key, Bytes::from(bytes)).await.unwrap();
                 let read = frontier(store.as_ref(), DOMAIN, ISSUER).await;
-                assert_eq!(read.as_ref().err().map(|error| error.code), refused.then_some(crate::errors::ERASE_LEDGER));
+                assert_eq!(read.as_ref().err().map(|error| error.code.clone()), refused.then_some(crate::errors::ERASE_LEDGER));
                 assert_eq!(raise(store.as_ref(), store.as_ref(), DOMAIN, ISSUER, finished(12, 3), Vec::new()).await.is_err(), refused);
             }
         })

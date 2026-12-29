@@ -247,8 +247,8 @@ async fn only_a_full_cold_file_that_an_erase_patched_is_rewritten_alone() {
     let plan = |tries: &rtdb_fold_persisted::catalog::TableTries| {
         crate::job::plan_full_file_jobs(tries, erased.at(), Version(7), None, &Default::default(), None, TARGET, 0).unwrap()
     };
-    assert!(plan(&patched(&[]).await).is_empty(), "an erase with rows in no full file has none written again");
-    let jobs = plan(&patched(&[2, 4]).await);
+    assert!(plan(patched(&[]).await.as_ref()).is_empty(), "an erase with rows in no full file has none written again");
+    let jobs = plan(patched(&[2, 4]).await.as_ref());
     assert_eq!(taken(&jobs), [vec![2]], "a small file waits for a merge");
     assert_eq!((jobs[0].output().epoch(), jobs[0].absorbs_erase), (1, Some(Version(7))));
 

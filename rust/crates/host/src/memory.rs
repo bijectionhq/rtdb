@@ -20,7 +20,8 @@ use rtdb_keys::memory::LocalKeyService;
 use rtdb_identity::UrnSubjectCodec;
 use rtdb_net::{MemoryNetwork, Network};
 use rtdb_cell_membership::pool_envelope::{DEFAULT_POOL_LIMITS, LogLimits};
-use rtdb_domain::{MEMORY_CELL, MEMORY_DOMAIN, storage_domain::StorageDomain};
+pub use rtdb_domain::MEMORY_CELL;
+use rtdb_domain::{MEMORY_DOMAIN, storage_domain::StorageDomain};
 use rtdb_value::error::{Anomaly, Result};
 use rustls::pki_types::CertificateDer;
 

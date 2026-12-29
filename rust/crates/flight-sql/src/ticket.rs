@@ -1018,7 +1018,7 @@ mod tests {
                 (crate::VALID_TO_HEADER, "150"),
             ],
         ] {
-            let conflict = tonic::metadata::MetadataMap::new();
+            let mut conflict = tonic::metadata::MetadataMap::new();
             for (k, v) in pair {
                 conflict.insert(k, v.parse().unwrap());
             }

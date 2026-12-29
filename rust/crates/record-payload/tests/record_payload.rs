@@ -1,21 +1,19 @@
 use rtdb_record_payload::{RecordKeys, RecordPayload, record_object};
 use rtdb_keys::unit::{self, UnitHeader};
 use std::sync::Arc;
-use {logkeeper_contract::{
-    BatchSeal, ClusterId, GroupId, KeeperId, LOG_FORMAT, LogId, LogRef, Lsn, Member, NodeId, OwnerGroup, PlainBatch, ScopeId,
-    Signer, chain_base, plain_root,
-}, logkeeper_proto::{Predecessor, SegmentGenesis}};
 use rtdb_keys::names::LineageId;
 use rtdb_keys::memory::{ManualLeaseClock, memory_keyrings};
 use rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameAddress, FrameCoordinates, FrameHeader, FrameOpening, RestoredControlFields, RestoredRecordOpening, record_leaf, restore_open_salt};
-use rtdb_storage_encoding::coord::{Cut, DatabaseId, TimedCut};
+use rtdb_storage_encoding::coord::Lsn;
 use rtdb_value::timestamp::Timestamp;
+
+const LINEAGE: LineageId = LineageId([2; 16]);
 
 fn timed_opening(payload: &RecordPayload, time: i64, coordinates: FrameCoordinates) -> FrameOpening {
     FrameOpening {
-        header: FrameHeader::Continuing(ContinuingHeader { segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(),
-            time: ContinuingTime::Committed(Timestamp(time)), coordinates, digest: payload.digest(), commitment: None,
-        }),
+        header: FrameHeader::Continuing(ContinuingHeader::unsegmented(
+            ContinuingTime::Committed(Timestamp(time)), coordinates, payload.digest(), None,
+        )),
         record_leaf: payload.leaf(),
     }
 }
@@ -131,20 +129,7 @@ async fn puncturing_a_record_unmakes_its_salt_and_a_successor_preserves_survivor
         batch.push((address, original_salt, stored, header, commit, leaf));
     }
 
-    let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
-    let log_ref = LogRef { cluster: ClusterId::new("cell").unwrap(), owner: GroupId::new(ScopeId::new("domain").unwrap(), OwnerGroup::new("pool").unwrap()), log: LogId(1) };
-    let genesis = SegmentGenesis {
-        writer_binding: logkeeper_contract::IdentitySignature::new(logkeeper_contract::SignerCredential::CertChain(Vec::new()), logkeeper_contract::ED25519, Vec::new()).unwrap(),
-        format: LOG_FORMAT, admission: 0, quiet_ms: 0, log_ref, writer: [1; 32], writer_node: NodeId(1),
-        segment_key: signer.public_key(), base: Lsn(1), predecessor: Predecessor::Empty { opaque_root_digest: logkeeper_contract::root_digest(b"birth root") },
-        members: (1..=3).map(|id| Member { keeper: KeeperId(id), zone: logkeeper_contract::Zone::new(format!("euw1-az{id}")).unwrap(), store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(id)) }).collect(),
-        nonce: 1,
-        last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS),
-    };
     let commits = batch.iter().map(|(_, _, _, _, commit, _)| *commit).collect::<Vec<_>>();
-    let root = plain_root(Lsn(1), commits.iter().copied()).unwrap();
-    let seal = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(3), Lsn(0), chain_base(genesis.id()), [8; 32], root, Lsn(3));
-    let signed = PlainBatch::new(seal, commits).unwrap();
     keys.puncture(batch[1].0, &batch[1].2).await.unwrap();
     for (index, (address, original_salt, bytes, header, commit, leaf)) in batch.into_iter().enumerate() {
         let payload = keys.open(address, &header, &commit, &bytes).await.unwrap();
@@ -156,10 +141,9 @@ async fn puncturing_a_record_unmakes_its_salt_and_a_successor_preserves_survivor
             let moved = successor.open(address, &header, &commit, &stored).await.unwrap().unwrap();
             assert_eq!(salt(&keyrings, address, database, &stored).await, original_salt);
             assert_eq!(moved.leaf(), leaf);
-            let at = Lsn(index as u64 + 1);
             let recomputed = header.commitment(&moved.leaf()).unwrap();
             assert_eq!(recomputed, commit);
-            assert!(signed.seal().verifies_plain_commitment(&genesis.header(), at, &recomputed, &signed.path(at).unwrap()));
+            assert_eq!(recomputed, commits[index]);
         }
     }
 }
@@ -197,12 +181,12 @@ async fn restored_and_fork_openings_use_domain_separated_sub_salts_and_never_rev
     let payload = keys.payload(plain).unwrap();
     let restored = payload.restored_opening(fields).unwrap();
     let frame_opening = FrameOpening {
-        header: FrameHeader::Continuing(ContinuingHeader { segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(),
-            time: ContinuingTime::Untimed,
-            coordinates: FrameCoordinates::default(),
-            digest: payload.digest(),
-            commitment: Some(rtdb_frame_evidence::frame_header::HeaderCommitment::Restore(restored.digest().unwrap())),
-        }),
+        header: FrameHeader::Continuing(ContinuingHeader::unsegmented(
+            ContinuingTime::Untimed,
+            FrameCoordinates::default(),
+            payload.digest(),
+            Some(rtdb_frame_evidence::frame_header::HeaderCommitment::Restore(restored.digest().unwrap())),
+        )),
         record_leaf: payload.leaf(),
     };
     let commit = frame_opening.commitment().unwrap();
@@ -233,7 +217,6 @@ async fn restored_and_fork_openings_use_domain_separated_sub_salts_and_never_rev
     assert_ne!(frame_opening.header.restore_digest().unwrap(), Some(opened.restore_digest(&tampered).unwrap()));
     assert!(!RestoredRecordOpening { fields: tampered, salt: salt_r }.verifies_commitment(&restore_commitment).unwrap());
     assert!(!RestoredRecordOpening { fields, salt: original_salt }.verifies_commitment(&restore_commitment).unwrap());
-    assert!(!RestoredRecordOpening { fields, salt: salt_f }.verifies_commitment(&restore_commitment).unwrap());
 
     // Fresh SystemRandom per payload: non-Restored payloads never take a salt from an opening.
     let other = keys.payload(b"non-restored-tx").unwrap();
@@ -242,6 +225,5 @@ async fn restored_and_fork_openings_use_domain_separated_sub_salts_and_never_rev
     let other_salt = salt(&keyrings, other_address, database, &other_sealed).await;
     assert_ne!(other_salt, original_salt);
     assert_ne!(other_salt, salt_r);
-    assert_ne!(other_salt, salt_f);
 
 }

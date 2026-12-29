@@ -658,14 +658,14 @@ mod tests {
             (rtdb_adapter_api::v1::tables::HistoryWindow { start: Some(Start::NotBefore(10)), end: Some(End::Before(25)) }, (Some(Timestamp(10)), Some(Timestamp(25)))),
         ] {
             let wire = rtdb_adapter_api::v1::TransactRequest { retry_identity: Some(encode_retry_key(&key)), within: Some(window), ..Default::default() };
-            let client = request(wire, None, &memory, no_specs).unwrap();
+            let client = request(wire, &memory, no_specs).unwrap();
             assert_eq!((client.window.not_before, client.window.before), expected_window);
             assert_eq!(client.key, key.native_ledger_key());
             assert_eq!(client.key.horizon(), Some(Timestamp(40)));
         }
         for lost in [None, Some(rtdb_adapter_api::v1::tables::HistoryWindow { start: Some(Start::FromAny(Default::default())), end: None }), Some(rtdb_adapter_api::v1::tables::HistoryWindow { start: None, end: Some(End::ToAny(Default::default())) })] {
             let wire = rtdb_adapter_api::v1::TransactRequest { retry_identity: Some(encode_retry_key(&key)), within: lost, ..Default::default() };
-            assert_eq!(request(wire, None, &memory, no_specs).err().map(|status| status.code()), Some(tonic::Code::InvalidArgument));
+            assert_eq!(request(wire, &memory, no_specs).err().map(|status| status.code()), Some(tonic::Code::InvalidArgument));
         }
         assert_eq!(decode_retry_key(None).unwrap_err().code(), tonic::Code::InvalidArgument);
         assert_eq!(decode_retry_key(Some(&rtdb_adapter_api::v1::tables::RetryKey { kind: None })).unwrap_err().code(), tonic::Code::InvalidArgument);
@@ -688,7 +688,7 @@ mod tests {
         let no_specs: IndexSpecValidator<'_> = &|_, _, _, _, _, _| Ok(Vec::new());
         let decoded = rtdb_adapter_api::v1::TransactRequest::decode(bytes.as_slice()).unwrap();
         assert_eq!(decoded.anchor, None);
-        assert_eq!(request(decoded, None, &memory, no_specs).unwrap().anchor, None);
+        assert_eq!(request(decoded, &memory, no_specs).unwrap().anchor, None);
 
         let anchored = rtdb_adapter_api::v1::TransactRequest {
             anchor: Some(proto::Anchor { group: "accounts".into(), locality: Some(wire(Arc::new(Int64Array::from(vec![42])))) }),
@@ -696,18 +696,18 @@ mod tests {
         };
         let decoded = rtdb_adapter_api::v1::TransactRequest::decode(anchored.encode_to_vec().as_slice()).unwrap();
         assert_eq!(decoded, anchored);
-        assert_eq!(request(decoded, None, &memory, no_specs).unwrap().anchor,
+        assert_eq!(request(decoded, &memory, no_specs).unwrap().anchor,
             Some(Anchor { group: "accounts".into(), locality: EntityId::Integer(42) }));
 
         let ungrouped = rtdb_adapter_api::v1::TransactRequest {
             anchor: Some(proto::Anchor { group: String::new(), locality: Some(wire(Arc::new(Int64Array::from(vec![5])))) }),
             ..unanchored.clone()
         };
-        assert_eq!(request(ungrouped, None, &memory, no_specs).unwrap().anchor,
+        assert_eq!(request(ungrouped, &memory, no_specs).unwrap().anchor,
             Some(Anchor { group: String::new(), locality: EntityId::Integer(5) }));
 
         let missing = rtdb_adapter_api::v1::TransactRequest { anchor: Some(proto::Anchor { group: "accounts".into(), locality: None }), ..unanchored };
-        assert_eq!(request(missing, None, &memory, no_specs).err().map(|status| status.code()), Some(tonic::Code::InvalidArgument));
+        assert_eq!(request(missing, &memory, no_specs).err().map(|status| status.code()), Some(tonic::Code::InvalidArgument));
     }
 
     #[test]
@@ -729,7 +729,7 @@ mod tests {
         assert_eq!(decoded, anchored);
         assert_eq!(status_anchor(&mut decoded, &memory).unwrap(),
             Some(Anchor { group: "accounts".into(), locality: EntityId::Integer(42) }));
-        assert_eq!(decode_retry_key(decoded.retry_key.as_ref()).unwrap(), key);
+        assert_eq!(decode_retry_key(decoded.retry_identity.as_ref()).unwrap(), key);
 
         let mut missing = rtdb_adapter_api::v1::TxStatusRequest { anchor: Some(proto::Anchor { group: "accounts".into(), locality: None }), ..unanchored };
         assert_eq!(status_anchor(&mut missing, &memory).err().map(|status| status.code()), Some(tonic::Code::InvalidArgument));

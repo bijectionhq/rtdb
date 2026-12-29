@@ -169,7 +169,7 @@ fn structured_commit_keeps_the_abort_after_the_session_closes() {
     let operation = native.operation();
     let (mut result, mut error) = (0, 0);
     ok(unsafe { (abi().session_commit_result)(native.session, operation, 0, &mut result, &mut error) }, error);
-    assert_eq!(read(result), wire::CommitResult { outcome: Outcome::NoTransaction.into(), ..Default::default() });
+    assert_eq!(read(result), wire::CommitResult { outcome: Outcome::None.into(), ..Default::default() });
     EPHEMERAL.release(result).unwrap();
 
     let expiry = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() + 300;

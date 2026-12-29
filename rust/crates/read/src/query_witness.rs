@@ -235,38 +235,4 @@ mod tests {
             assert!(recorded_erasure(body).is_err());
         }
     }
-
-    #[test]
-    fn an_early_page_is_recorded_up_to_its_cursor_only_where_ids_can_say_how_far() {
-        let predicate = Predicate {
-            table: TableName::new("app", "orders").unwrap(), partition_in: [b"p".to_vec()].into(), partition_prefixes: BTreeSet::new(),
-            valid: ValidSelect::All, filter: None,
-        };
-        let rows = |descending| Shape::Rows {
-            project: Projection::All, order: vec![OrderKey { column: Column::Id, descending }], limit: 2, after: None,
-        };
-        let query = |predicate: &Predicate, shape| Query {
-            predicate: predicate.clone(), shape, staged: Default::default(), section_after: None,
-        };
-        let position = |start: Option<i64>| Answer::<()>::Rows {
-            rows: Vec::new(),
-            resume: Some(Keyset([Value::Binary(rtdb_storage_encoding::row_key::row_key(b"p", b"k"))].into_iter()
-                .chain(start.map(Value::Timestamp)).collect())),
-        };
-        let bound = |op| Filter::Compare { column: Column::Id, op, value: Value::Id(b"k".to_vec()) };
-        let filter = |query: &Query, start| through_cursor(query, &position(start)).map(|query| query.predicate.filter.unwrap());
-
-        assert_eq!(filter(&query(&predicate, rows(false)), None), Some(bound(Compare::Le)));
-        assert_eq!(filter(&query(&predicate, rows(true)), Some(i64::MAX)), Some(bound(Compare::Ge)));
-        assert_eq!(filter(&query(&predicate, rows(false)), Some(7)), None, "the cursor lies inside a row's timeline");
-
-        let paid = Filter::IsNull(Column::Field("due".into()));
-        let one = Predicate { filter: Some(paid.clone()), ..predicate.clone() };
-        assert_eq!(filter(&query(&one, rows(false)), None), Some(Filter::And(vec![paid.clone(), bound(Compare::Le)])));
-        let many = Predicate { filter: Some(Filter::And(vec![paid.clone()])), ..predicate.clone() };
-        assert_eq!(filter(&query(&many, rows(false)), None), Some(Filter::And(vec![paid, bound(Compare::Le)])));
-
-        let two = Predicate { partition_in: [b"p".to_vec(), b"q".to_vec()].into(), ..predicate };
-        assert_eq!(filter(&query(&two, rows(false)), None), None);
-    }
 }

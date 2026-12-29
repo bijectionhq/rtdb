@@ -16,8 +16,9 @@ use rtdb_format::{
     page_directory::PageDirectory,
     trie::PageSummary,
 };
+use rtdb_plan::IidScope;
 use rtdb_query_scan::basis::bounds;
-use rtdb_query_scan::{Head, IidScope, MetadataVisit, Page, PageRange, PageSource, PointRead as PointEventRead, ScanObservation, ScanTaskPlan, file_iid_range, visit_buffered_pages};
+use rtdb_query_scan::{Head, MetadataVisit, Page, PageRange, PageSource, PointRead as PointEventRead, ScanObservation, ScanTaskPlan, file_iid_range, visit_buffered_pages};
 use rtdb_storage_encoding::time::{EventHeader, EventOp};
 use rtdb_value::time::Interval;
 

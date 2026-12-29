@@ -569,7 +569,7 @@ mod tests {
 
     #[test]
     fn an_order_with_a_range_on_its_leading_column_claims_only_the_range() {
-        use rtdb_plan::{ColumnId, Field, QualifiedTable, SortExpr, TableBinding};
+        use rtdb_plan::{BinaryOp, ColumnId, Field, QualifiedTable, SortExpr, TableBinding};
         use rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, ordered::StructFields};
 
         let table = TableRef::new("public", "scores");

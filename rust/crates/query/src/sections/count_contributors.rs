@@ -322,7 +322,7 @@ fn in_fragment(row: &Row, order: Option<&[String]>, lower: Option<&[u8]>, upper:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_read::count_contributors::{Contributor, Occurrence, PAGE_BYTES, Page};
+    use rtdb_read::count_contributors::{Contributor, Occurrence, PAGE_BYTES, Page, frames, open};
     use rtdb_schema::model::ValidTime;
     use rtdb_storage_encoding::row_key::row_key;
 
@@ -335,6 +335,10 @@ mod tests {
 
     fn at(row: &Row, delivered: u64) -> Position {
         Position { key: row.key(), valid_from: row.valid.from, delivered }
+    }
+
+    fn occurrence() -> Occurrence {
+        Occurrence { version: VersionId { iid: [1; 16], system_from: 4, version: 5, ordinal: 3 }, database: Some([2; 16]), position: 5 }
     }
 
     fn every_value() -> BTreeMap<String, Value> {

@@ -158,7 +158,7 @@ mod tests {
             valid_time: Interval::from_micros(20, 30)?, op: EventOp::Redacted,
         };
         let resolve = |scope: ScopeFilter| {
-            let visibility = RowVisibility { column: Some("label".into()), visibility: scope.into(), live_at: None, shown: ShownRows::ALL };
+            let visibility = RowVisibility { visibility: scope.into(), live_at: None, shown: ShownRows::ALL };
             let mut resolver = crate::partition::point_resolver(bounds, false, None)?.unwrap();
             resolver.resolve(EventHeader { op: visibility.project_operation(header.op), ..header })
         };

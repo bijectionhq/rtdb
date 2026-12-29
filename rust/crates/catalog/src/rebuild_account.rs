@@ -221,7 +221,7 @@ mod tests {
     fn an_empty_source_settles_without_contributing_a_row() {
         let empty = RebuildTally::default();
         let account = RebuildAccount::over(2).settle(&empty, &WHOLE, 0).unwrap();
-        assert!(!account.closes(0));
+        assert!(!RebuildAccount::over(2).settle(&empty, &WHOLE, 0).unwrap().closes(0));
         assert!(account.settle(&empty.keeping(), &WHOLE, 1).unwrap().closes(1));
     }
 

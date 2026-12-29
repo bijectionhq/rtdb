@@ -626,10 +626,11 @@ mod oracle;
 mod tests {
     use super::*;
 
-    fn agrees_table<M: Tables<u32, u32>>(map: &M, plain: &[(u32, u32)])
+    fn agrees_table<'a, M, I>(map: &'a M, plain: &[(u32, u32)])
     where
-        for<'a> &'a M: IntoIterator<Item = (&'a u32, &'a u32)>,
-        for<'a> <&'a M as IntoIterator>::IntoIter: DoubleEndedIterator,
+        M: Tables<u32, u32>,
+        &'a M: IntoIterator<Item = (&'a u32, &'a u32), IntoIter = I>,
+        I: DoubleEndedIterator<Item = (&'a u32, &'a u32)>,
     {
         let front: Vec<_> = map.into_iter().map(|(&k, &v)| (k, v)).collect();
         let back: Vec<_> = map.into_iter().rev().map(|(&k, &v)| (k, v)).collect();
@@ -719,10 +720,11 @@ mod tests {
         }
     }
 
-    fn agrees_ascending<M: Ascending<u32, u32>>(map: &M, plain: &[(u32, u32)])
+    fn agrees_ascending<'a, M, I>(map: &'a M, plain: &[(u32, u32)])
     where
-        for<'a> &'a M: IntoIterator<Item = (&'a u32, &'a u32)>,
-        for<'a> <&'a M as IntoIterator>::IntoIter: DoubleEndedIterator,
+        M: Ascending<u32, u32>,
+        &'a M: IntoIterator<Item = (&'a u32, &'a u32), IntoIter = I>,
+        I: DoubleEndedIterator<Item = (&'a u32, &'a u32)>,
     {
         agrees_table(map, plain);
         for key in oracle::map_probes() {

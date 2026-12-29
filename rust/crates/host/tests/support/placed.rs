@@ -43,6 +43,7 @@ const PARKING_NODE: u8 = 245;
 
 pub fn transient_writer_error(error: &Anomaly) -> bool {
     matches!(error.kind, Kind::Unavailable(_) | Kind::Interrupted(_) | Kind::Route(_))
+        || error.code == rtdb_log::errors::LOG_CONFLICT
         || error.code == rtdb_writer::errors::ROOT_OVERTAKEN
         || error.code == rtdb_maintenance::errors::JOB_LATE
 }

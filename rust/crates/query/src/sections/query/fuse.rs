@@ -152,6 +152,11 @@ mod tests {
         })
     }
 
+    fn page<R>(answer: Answer<R>) -> RankedPage<rtdb_read::query::FusedHit<R>> {
+        let Answer::Fused { page, .. } = answer else { unreachable!("expected fused page") };
+        page
+    }
+
     #[test]
     fn only_a_full_leg_charges_wide_notes_again_at_merge() {
         let docs = predicate("docs");
@@ -199,5 +204,331 @@ mod tests {
         assert!(!all.rows[0].0.row.0.columns.contains_key("seller"));
         assert!(query.fuse_rank_bounded(cut, None, unranked, &wide, None, |_, _| false,
             &mut workspace::Workspace::unlimited()).is_err());
+    }
+
+    #[test]
+    fn a_vector_ceiling_bounds_text_hits_of_its_table_and_excludes_rows_without_a_vector() {
+        use rtdb_read::query::{Nearness, VectorRoute, VectorServed, fuse::meets_ceiling};
+        use rtdb_schema::model::F32;
+
+        let predicate = Predicate {
+            table: TableName::new("app", "docs").unwrap(), partition_in: [b"one".to_vec()].into(), partition_prefixes: Default::default(),
+            valid: rtdb_read::filter::ValidSelect::All, filter: None,
+        };
+        let text = FuseComponent {
+            project: Projection::All,
+            predicate: predicate.clone(), rank: FuseRank::Text { index: "search".into(), query: "fox".into() },
+            weight: F64(1.0), staged: Staged::default(),
+        };
+        let vector = FuseComponent {
+            project: Projection::All,
+            predicate: predicate.clone(),
+            rank: FuseRank::Vector { index: "near".into(), vector: vec![F32(1.0), F32(0.0)], near: Some(Nearness::Exact), within: Some(F64(1.0)) },
+            weight: F64(1.0), staged: Staged::default(),
+        };
+        let query = Query {
+            predicate: predicate.clone(),
+            shape: Shape::Fuse { components: vec![text, vector], limit: 8, after: None },
+            staged: Staged::default(), section_after: None,
+        };
+        let row = |id: &[u8], stored: Option<[f32; 2]>| Row {
+            key: rtdb_schema::model::PrimaryKey { prefix: b"one".to_vec(), suffix: id.to_vec() }, units: Default::default(),
+            valid: rtdb_schema::model::ValidTime { from: 0, to: None }, expires: None,
+            columns: stored.map(|stored| ("v".to_owned(), Value::Vector(stored.map(F32).to_vec()))).into_iter().collect(),
+        };
+        let near = row(b"near", Some([1.0, 0.0]));
+        let edge = row(b"edge", Some([0.0, 1.0]));
+        let far = row(b"far", Some([-1.0, 0.0]));
+        let missing = row(b"missing", None);
+        for unread in [[0.0, -0.0], [f32::NAN, 1.0]] {
+            assert!(meets_ceiling(&row(b"damaged", Some(unread)), "v", [1.0, 0.0].into_iter(), F64(1.0)).is_err());
+        }
+        let text_window = Answer::Ranked(RankedPage {
+            rows: [&far, &missing, &edge, &near].into_iter().map(|row| ((row.clone(), ()), F64(1.0))).collect(),
+            resume: None, footprint: (&predicate).into(), meta: None,
+        });
+        let vector_window = Answer::Nearest {
+            page: RankedPage { rows: vec![((near.clone(), ()), F64(0.0))], resume: None, footprint: (&predicate).into(), meta: None },
+            served: VectorServed { route: VectorRoute::Unknown, mode: Nearness::Exact, exact: true, bound: F64(2.0), examined: 4, beyond: 1, after_approximate: false },
+        };
+        let column = |table: &TableName, index: &str| (table.name == "docs" && index == "near").then(|| "v".to_owned());
+        let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(10) };
+        let Answer::Fused { page, .. } = query.fuse_rank(cut, None, column, [text_window, vector_window]).unwrap()
+            else { unreachable!() };
+        let ids: Vec<_> = page.rows.iter().map(|(hit, _)| hit.row.0.key.suffix.clone()).collect();
+        assert_eq!(ids, [b"near".to_vec(), b"edge".to_vec()]);
+        let error = query.fuse_rank(cut, None, unranked, [
+            Answer::Ranked(RankedPage { rows: Vec::<((Row, ()), F64)>::new(), resume: None, footprint: (&predicate).into(), meta: None }),
+            Answer::Ranked(RankedPage { rows: Vec::new(), resume: None, footprint: (&predicate).into(), meta: None }),
+        ]).unwrap_err();
+        assert!(error.has_detail(public::INVALID_PREDICATE));
+    }
+
+    #[test]
+    fn overlapping_fusion_images_must_agree_before_projection() {
+        let table = TableName::new("app", "docs").unwrap();
+        let predicate = Predicate {
+            table, partition_in: [b"one".to_vec()].into(), partition_prefixes: Default::default(),
+            valid: rtdb_read::filter::ValidSelect::All, filter: None,
+        };
+        let components = [1.0, 0.0].into_iter().map(|weight| FuseComponent {
+            project: Projection::Columns(Default::default()),
+            predicate: predicate.clone(),
+            rank: FuseRank::Text { index: "search".into(), query: "fox".into() },
+            weight: F64(weight),
+            staged: Staged::default(),
+        }).collect();
+        let mut query = Query {
+            predicate: predicate.clone(),
+            shape: Shape::Fuse { components, limit: 4, after: None },
+            staged: Staged::default(),
+            section_after: None,
+        };
+        let image = |value| Row {
+            key: rtdb_schema::model::PrimaryKey { prefix: b"one".to_vec(), suffix: b"id".to_vec() }, units: Default::default(),
+            valid: rtdb_schema::model::ValidTime { from: 0, to: None }, expires: None,
+            columns: [("value".into(), rtdb_schema::model::Value::Int64(value))].into(),
+        };
+        let answer = |row, origin| Answer::Ranked(RankedPage {
+            rows: vec![((row, origin), F64(1.0))], resume: None, footprint: (&predicate).into(), meta: None,
+        });
+        let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(10) };
+        let error = public::FUSION_IMAGE_CONFLICT;
+        assert!(query.fuse_rank(cut, None, unranked, [answer(image(1), 0), answer(image(2), 0)])
+            .unwrap_err().has_detail(error));
+        let Shape::Fuse { components, .. } = &mut query.shape else { unreachable!() };
+        components.reverse();
+        assert!(query.fuse_rank(cut, None, unranked, [answer(image(2), 0), answer(image(1), 0)])
+            .unwrap_err().has_detail(error));
+        assert!(query.fuse_rank(cut, None, unranked, [answer(image(1), 0), answer(image(1), 1)])
+            .unwrap_err().has_detail(error));
+        let Answer::Fused { page, .. } = query.fuse_rank(cut, None, unranked, [
+            answer(image(1), 0), answer(image(1), 0),
+        ]).unwrap() else { unreachable!() };
+        assert!(page.rows[0].0.row.0.columns.is_empty());
+        assert_eq!(page.rows[0].0.ranks, [None, Some(1)]);
+    }
+
+    #[test]
+    fn fused_scores_sum_ascending_terms_for_any_window_order() {
+        let docs = predicate("docs");
+        let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(10) };
+        let windows = [&["x"][..], &["y", "x"][..], &["y", "z", "x"][..]];
+        let canonical: f64 = 0.3 / 63.0 + 0.3 / 62.0 + 0.3 / 61.0;
+        assert_ne!(canonical, 0.3 / 61.0 + 0.3 / 62.0 + 0.3 / 63.0);
+        let forward = fused((0..3).map(|_| component(&docs, 0.3)).collect(), 4);
+        let hits = page(forward.fuse_rank(cut, None, unranked, windows.iter().map(|ids| window(&docs, ids))).unwrap());
+        let reversed = page(forward.fuse_rank(cut, None, unranked, windows.iter().rev().map(|ids| window(&docs, ids))).unwrap());
+        assert_eq!(hits.rows[0].0.row.0.key.suffix, b"x");
+        assert_eq!(hits.rows[0].0.ranks, [Some(1), Some(2), Some(3)]);
+        assert_eq!(hits.rows[0].1.0.to_bits(), canonical.to_bits());
+        assert_eq!(reversed.rows[0].0.ranks, [Some(3), Some(2), Some(1)]);
+        assert_eq!(reversed.rows[0].1.0.to_bits(), canonical.to_bits());
+    }
+
+    #[test]
+    fn fusion_unions_repeated_legs_only_within_their_physical_table() {
+        let docs = predicate("docs");
+        let other = predicate("other");
+        let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(10) };
+        let inputs = || [&docs, &other, &docs].map(|selection| {
+            let mut image = row("same");
+            image.columns = [
+                ("region".into(), Value::Utf8("west".into())),
+                ("title".into(), Value::Utf8("lamp".into())),
+                ("notes".into(), Value::Utf8("x".repeat(8192))),
+            ].into();
+            Answer::Ranked(RankedPage {
+                rows: vec![((image, ()), F64(1.0))], resume: None, footprint: selection.into(), meta: None,
+            })
+        });
+        let mut query = fused(vec![component(&docs, 1.0), component(&other, 2.0), component(&docs, 1.0)], 2);
+        let full = page(query.fuse_rank(cut, Some([1; 32]), unranked, inputs()).unwrap());
+        let Shape::Fuse { components, .. } = &mut query.shape else { unreachable!() };
+        components[0].project = Projection::Columns(["region".into()].into());
+        components[1].project = Projection::Columns(["title".into()].into());
+        components[2].project = Projection::Columns(["title".into(), "seller".into()].into());
+        let picked = page(query.fuse_rank(cut, Some([1; 32]), unranked, inputs()).unwrap());
+        assert_eq!(picked.rows.len(), 2);
+        for ((hit, score), (expected, wide_score)) in picked.rows.iter().zip(&full.rows) {
+            assert_eq!((&hit.table, &hit.ranks, score), (&expected.table, &expected.ranks, wide_score));
+            assert_eq!(hit.row.0.columns["title"], expected.row.0.columns["title"]);
+            assert!(!hit.row.0.columns.contains_key("notes"));
+        }
+        let first = &picked.rows[0].0;
+        assert_eq!(first.table, docs.table);
+        assert_eq!(first.ranks, [Some(1), None, Some(1)]);
+        assert_eq!(first.row.0.columns["region"], Value::Utf8("west".into()));
+        assert_eq!(first.row.0.columns["seller"], Value::Null);
+        assert_eq!(picked.rows[1].0.row.0.columns.len(), 1);
+    }
+
+    #[test]
+    fn staged_disagreement_on_a_disabled_leg_precedes_distance_exclusion() {
+        use rtdb_read::{query::{Nearness, VectorRoute, VectorServed}, read::AdapterOrigin};
+        use rtdb_schema::model::F32;
+
+        let docs = predicate("docs");
+        let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(10) };
+        let mut text = component(&docs, 1.0);
+        text.project = Projection::Columns(["title".into()].into());
+        let mut first = row("same");
+        first.columns.insert("title".into(), Value::Utf8("Lamp".into()));
+        first.columns.insert("notes".into(), Value::Utf8("private".into()));
+        first.columns.insert("v".into(), Value::Vector(vec![F32(-1.0), F32(0.0)]));
+        text.staged = Staged::new(vec![first.clone()], vec![]).unwrap();
+        let mut disabled = text.clone();
+        disabled.weight = F64(0.0);
+        let mut vector = text.clone();
+        vector.rank = FuseRank::Vector {
+            index: "near".into(), vector: vec![F32(1.0), F32(0.0)], near: Some(Nearness::Exact), within: Some(F64(0.5)),
+        };
+        let query = fused(vec![text, disabled, vector], 1);
+        let expanded = query.fuse_queries().unwrap().next().unwrap();
+        let Shape::Fuse { components, .. } = &query.shape else { unreachable!() };
+        assert!(std::ptr::eq(expanded.staged.additions(0).next().unwrap(), components[0].staged.additions(0).next().unwrap()));
+        let staged = AdapterOrigin::Staged;
+        let answer = |row, origin| Answer::Ranked(RankedPage {
+            rows: vec![((row, origin), F64(1.0))], resume: None, footprint: (&docs).into(), meta: None,
+        });
+        let merge = |other, origin| {
+            let near = Answer::Nearest {
+                page: RankedPage { rows: vec![], resume: None, footprint: (&docs).into(), meta: None },
+                served: VectorServed {
+                    route: VectorRoute::Unknown, mode: Nearness::Exact, exact: true,
+                    bound: F64(2.0), examined: 1, beyond: 1, after_approximate: false,
+                },
+            };
+            query.fuse_rank(cut, None, |_, _| Some("v".into()), [answer(first.clone(), staged), answer(other, origin), near])
+        };
+        let mut second = first.clone();
+        second.columns.insert("notes".into(), Value::Utf8("different".into()));
+        let conflict = public::FUSION_IMAGE_CONFLICT;
+        assert!(merge(second, staged).unwrap_err().has_detail(conflict));
+        assert!(merge(first.clone(), AdapterOrigin::Committed { database: None, position: 4 }).unwrap_err().has_detail(conflict));
+        let Answer::Fused { page, .. } = merge(first.clone(), staged).unwrap() else { unreachable!() };
+        assert!(page.rows.is_empty());
+    }
+
+    #[test]
+    fn fused_ties_order_by_table_and_page_until_the_windows_are_exhausted() {
+        use rtdb_value::error::{ConflictKind, Kind};
+
+        let (first, second) = (predicate("alpha"), predicate("beta"));
+        let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(10) };
+        let mut query = fused(vec![component(&second, 1.0), component(&first, 1.0)], 1);
+        let inputs = || [window(&second, &["same"]), window(&first, &["same"])];
+        let head = page(query.fuse_rank(cut, Some([1; 32]), unranked, inputs()).unwrap());
+        assert_eq!(head.rows.len(), 1);
+        assert_eq!(head.rows[0].0.table, first.table);
+        assert_eq!(head.rows[0].0.ranks, [None, Some(1)]);
+        let cursor = head.resume.expect("a full page continues");
+        assert_eq!(cursor.position.table.as_ref(), Some(&first.table));
+
+        let Shape::Fuse { after, .. } = &mut query.shape else { unreachable!() };
+        *after = Some(cursor);
+        let tail = page(query.fuse_rank(cut, Some([1; 32]), unranked, inputs()).unwrap());
+        assert_eq!(tail.rows.len(), 1);
+        assert_eq!(tail.rows[0].0.table, second.table);
+        assert_eq!(tail.rows[0].0.ranks, [Some(1), None]);
+        assert_eq!(tail.rows[0].1, head.rows[0].1);
+        assert!(tail.resume.is_none());
+
+        let mut changed_pick = query.clone();
+        let Shape::Fuse { components, .. } = &mut changed_pick.shape else { unreachable!() };
+        components[1].project = Projection::Columns(Default::default());
+        let error = changed_pick.fuse_rank(cut, Some([1; 32]), unranked, inputs()).unwrap_err();
+        assert!(error.has_detail(public::INVALID_PREDICATE));
+
+        let changed = || [window(&second, &["same", "other"]), window(&first, &["same"])];
+        let error = query.fuse_rank(cut, Some([1; 32]), unranked, changed()).unwrap_err();
+        assert!(error.has_detail(public::INVALID_PREDICATE));
+        let error = query.fuse_rank(cut, Some([2; 32]), unranked, inputs()).unwrap_err();
+        assert!(error.is(&Kind::Conflict(ConflictKind::RankedContinuationStale)));
+    }
+
+    #[test]
+    fn each_component_ranks_to_the_fusion_depth_and_reports_a_cut_ranking() {
+        use rtdb_read::query::{MAX_FUSE_WINDOW, RankedCursor, RankedPosition};
+
+        let docs = predicate("docs");
+        let query = fused(vec![component(&docs, 1.0), component(&docs, 1.0)], 1);
+        for component in query.fuse_queries().unwrap() {
+            let Shape::Text { limit, .. } = component.shape else { unreachable!() };
+            assert_eq!(limit, MAX_FUSE_WINDOW);
+        }
+        let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(10) };
+        let mut continued = window(&docs, &["x"]);
+        let Answer::Ranked(page) = &mut continued else { unreachable!() };
+        page.resume = Some(RankedCursor {
+            cut: cut.basis, generation: [1; 32], ranking: [2; 32],
+            position: RankedPosition {
+                table: None, score: F64(1.0), cell: 0, key: rtdb_schema::model::PrimaryKey { prefix: b"one".to_vec(), suffix: b"x".to_vec() },
+                version: rtdb_storage_encoding::coord::Version(0), ordinal: 0, valid_from: 0,
+            },
+        });
+        let Answer::Fused { truncated, .. } = query.fuse_rank(cut, None, unranked, [window(&docs, &["x"]), continued]).unwrap()
+            else { unreachable!() };
+        assert_eq!(truncated, [false, true]);
+    }
+
+    #[test]
+    fn a_shared_empty_fusion_still_consumes_each_window_once() {
+        let docs = predicate("docs");
+        let query = fused(vec![component(&docs, 1.0), component(&docs, 0.0)], 1);
+        let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(10) };
+        let empty = || window(&docs, &[]);
+        let merge = |inputs: Vec<_>| query.fuse_rank(cut, None, unranked, inputs);
+        assert!(merge(vec![empty()]).is_err());
+        assert!(merge(vec![empty(), empty(), empty()]).is_err());
+        assert!(merge(vec![empty(), window(&predicate("other"), &[])]).is_err());
+        assert!(page(merge(vec![empty(), empty()]).unwrap()).rows.is_empty());
+    }
+
+    #[test]
+    fn fusion_keeps_every_component_footprint_and_only_combines_shared_selections() {
+        use rtdb_index::section::SectionKey;
+        use rtdb_index_witness::witness::DerivedFootprint;
+
+        let table = TableName::new("app", "docs").unwrap();
+        let predicate = Predicate {
+            table: table.clone(), partition_in: [b"one".to_vec()].into(), partition_prefixes: Default::default(),
+            valid: rtdb_read::filter::ValidSelect::All, filter: None,
+        };
+        let components: Vec<_> = (1..=3).map(|number| FuseComponent {
+            project: Projection::All,
+            predicate: predicate.clone(),
+            rank: FuseRank::Text { index: format!("index{number}"), query: "fox".into() },
+            weight: F64(if number == 3 { 0.0 } else { 1.0 }),
+            staged: Staged::default(),
+        }).collect();
+        let mut query = Query {
+            predicate: predicate.clone(),
+            shape: Shape::Fuse { components, limit: 4, after: None },
+            staged: Staged::default(), section_after: None,
+        };
+        let sections: Vec<_> = (1..=3).map(|number| SectionKey {
+            table: table.table_ref(), identity: [number; 32], generation: 1,
+        }).collect();
+        let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(10) };
+        let rank = |query: &Query| {
+            let inputs = query.predicates().zip(&sections).map(|(predicate, section)| {
+                let mut footprint = ReadFootprint::from(predicate);
+                footprint.derived = Some(DerivedFootprint::ranges(section.clone(), Vec::new()));
+                Answer::<(Row, ())>::Ranked(RankedPage { rows: Vec::new(), resume: None, footprint, meta: None })
+            });
+            query.fuse_rank(cut, Some([1; 32]), unranked, inputs).unwrap()
+        };
+        let Answer::Fused { page, footprints, .. } = rank(&query) else { unreachable!() };
+        assert_eq!(page.footprint.derived.unwrap().sections().collect::<Vec<_>>(), sections.iter().collect::<Vec<_>>());
+        assert_eq!(footprints.len(), 3);
+
+        let Shape::Fuse { components, .. } = &mut query.shape else { unreachable!() };
+        components[2].predicate.partition_in = [b"two".to_vec()].into();
+        let Answer::Fused { page, footprints, .. } = rank(&query) else { unreachable!() };
+        assert!(page.footprint.derived.is_none());
+        assert_eq!(footprints[2].partition_in, std::collections::BTreeSet::from([b"two".to_vec()]));
+        assert_eq!(footprints.iter().flat_map(|input| input.derived.as_ref().unwrap().sections()).collect::<Vec<_>>(),
+            sections.iter().collect::<Vec<_>>());
     }
 }

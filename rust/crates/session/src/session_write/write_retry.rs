@@ -484,7 +484,7 @@ mod tests {
         let writer = FakeWriter::default();
         writer.0.lock().unwrap().decisions = [Outcome::Then].into();
         let memory = MemoryBudget::new(1 << 20);
-        let (_, first) = decide(&writer, &mut submitting(client_key()), &ALICE, [9; 32], None, FirstAttempt::None, &mut AnchoredAt(AT), clocks(), &InteractiveConflicts::default(), &memory, &CancellationToken::new())
+        let (_, first) = decide(&writer, &mut submitting(client_key()), &ALICE, [9; 32], FirstAttempt::None, &mut AnchoredAt(AT), clocks(), &InteractiveConflicts::default(), &memory, &CancellationToken::new())
             .await.unwrap();
         assert!(matches!(first, Decided::Receipt(_)));
         assert_eq!(writer.0.lock().unwrap().anchors, vec![Place::Home], "before any resolution the write's anchor is unknown");
@@ -520,7 +520,7 @@ mod tests {
 
     async fn run_within(writer: &FakeWriter, resolutions: &mut Resolutions, timeout: Option<Duration>) -> Result<(rtdb_domain::retry_identity::RetryIdentity, Decided)> {
         let mut submitting = Submitting::new(client_key(), now(), timeout, clocks().monotonic.now());
-        decide(writer, &mut submitting, &ALICE, [9; 32], None, FirstAttempt::None, resolutions, clocks(), &InteractiveConflicts::default(), &MemoryBudget::new(1 << 20), &CancellationToken::new()).await
+        decide(writer, &mut submitting, &ALICE, [9; 32], FirstAttempt::None, resolutions, clocks(), &InteractiveConflicts::default(), &MemoryBudget::new(1 << 20), &CancellationToken::new()).await
     }
 
     #[tokio::test]
@@ -693,7 +693,7 @@ mod tests {
             }
             let first = FirstAttempt::Unread(Resolutions::default().resolve().await.unwrap());
             let mut fresh = Resolutions::default();
-            let result = decide(&writer, &mut submitting(client_key()), &ALICE, [9; 32], None, first,
+            let result = decide(&writer, &mut submitting(client_key()), &ALICE, [9; 32], first,
                 &mut fresh, clocks(), &InteractiveConflicts::default(), &MemoryBudget::new(1 << 20),
                 &CancellationToken::new()).await;
             assert_eq!(fresh.0, 15);
@@ -718,7 +718,7 @@ mod tests {
         let mut resolutions = Resolutions::default();
         let read = FirstAttempt::Read(ClaimedWrite { ops: ResolvedEffects::from((Vec::new(), Vec::new())), claim: Claim::from_bytes(vec![1]), visibility: DecisionScope::unrestricted() });
         let mut minted = submitting(SubmissionKey::for_commit(rtdb_effects::system::entropy().as_ref(), None, now(), None).unwrap());
-        let refused = decide(&writer, &mut minted, &ALICE, [9; 32], None, read, &mut resolutions, clocks(), &conflicts, &MemoryBudget::new(1 << 20), &CancellationToken::new()).await.err().unwrap();
+        let refused = decide(&writer, &mut minted, &ALICE, [9; 32], read, &mut resolutions, clocks(), &conflicts, &MemoryBudget::new(1 << 20), &CancellationToken::new()).await.err().unwrap();
         assert_eq!(refused.code.name, "rtdb.session/serialization-failure");
         assert_eq!(refused.kind, Kind::Conflict(ConflictKind::SerializationFailure));
         assert_eq!(resolutions.0, 0, "the transaction is not resolved again");
@@ -747,7 +747,7 @@ mod tests {
         let writer = FakeWriter::default();
         writer.0.lock().unwrap().decisions = [Outcome::Then].into();
         run(&writer, &mut Resolutions::default()).await.unwrap();
-        let other = decide(&writer, &mut submitting(client_key()), &ALICE, [8; 32], None, FirstAttempt::None, &mut Resolutions::default(), clocks(), &InteractiveConflicts::default(), &MemoryBudget::new(1 << 20), &CancellationToken::new()).await;
+        let other = decide(&writer, &mut submitting(client_key()), &ALICE, [8; 32], FirstAttempt::None, &mut Resolutions::default(), clocks(), &InteractiveConflicts::default(), &MemoryBudget::new(1 << 20), &CancellationToken::new()).await;
         assert!(matches!(other, Ok((_, Decided::TakenKey(Place::Home)))));
     }
 
