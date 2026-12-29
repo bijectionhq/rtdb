@@ -36,6 +36,7 @@ fn every_use_keeps_the_chain<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
                 && out.seen()[i].held[level.depth as int] >= books.sheet().held[level.depth as int]
         },
 {
+    proof { reveal(stands); }
     let ghost initial = books.consistent();
     let ghost at_first = books.sheet().held[level.depth as int];
     let ghost earlier = books.seen();
@@ -126,6 +127,7 @@ fn a_claim_goes_back_once<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
             &&& out.sheet().held[level.depth as int] == books.sheet().held[level.depth as int]
         },
 {
+    proof { reveal(stands); }
     let mut books = books;
     if take_at(level, &mut books, bytes).is_ok() {
         give_at(level, &mut books, bytes);
@@ -149,6 +151,7 @@ proof fn a_new_budget_stands<C, T, E, L>(child: Level<C, T, E, L>, parent: Level
         if child.up is Prepaid { 0 <= paid <= sheet.held[parent.depth as int] } else { paid == 0 },
     ensures stands(child, opened(child, parent, sheet, paid)),
 {
+    reveal(stands);
     let after = opened(child, parent, sheet, paid);
     let shifted = Sheet { others: after.others, ..sheet };
     others_below_do_not_matter(parent, sheet, shifted);
@@ -199,6 +202,8 @@ proof fn concurrent_snapshots<C, T, E, L>(
         stands(level, one) && stands(level, two) ==> (stands(level, total) <==> fit_together(level, one, two)),
     decreases level.depth,
 {
+    reveal(stands);
+    reveal(covered);
     reveal_with_fuel(contributions, 1);
     reveal_with_fuel(fit_together, 1);
     if let Some(parent) = above(level) {
@@ -249,6 +254,7 @@ proof fn combined_path<C, T, E, L>(level: Level<C, T, E, L>, one: Sheet, two: Sh
     ensures contributions(level, one, two, combined(one, two, depth)),
     decreases level.depth,
 {
+    reveal(covered);
     reveal_with_fuel(contributions, 1);
     combined_at(one, two, depth, level.depth as int);
     if let Some(parent) = above(level) { combined_path(parent, one, two, depth); }
@@ -322,6 +328,7 @@ fn delayed_root_charge<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
             &&& out.0.seen().len() == books.seen().len() + (if out.1 { 1int } else { 0 }) + (if out.2 { 2int } else { 0 })
         },
 {
+    proof { reveal(stands); reveal(counters); }
     let mut books = books;
     let competing = take_at(level, &mut books, rival).is_ok();
     let charged = count(level, &mut books, observed, bytes).is_ok();
@@ -345,6 +352,8 @@ proof fn paired_changes<'a, C, T, E, L>(
         },
     decreases level.depth,
 {
+    reveal(counters);
+    reveal(rolled_back);
     if no_room(level, bytes, why) && changes == 2 * (counters(level) - 1) { return; }
     match level.up {
         Up::Under(_) => paired_changes(crate::levels::above(level)->Some_0, bytes, why, changes),
@@ -375,6 +384,7 @@ fn charge_and_return<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
         },
 {
     let ghost start = books.seen().len();
+    proof { reveal(stands); }
     let mut books = books;
     match take_at(level, &mut books, amount) {
         Ok(()) => {
@@ -429,6 +439,9 @@ proof fn retained_along_path<C, T, E, L>(
     ensures retains(level, before, now, change), fits_everywhere(level, before, change),
     decreases level.depth,
 {
+    reveal(stands);
+    reveal(covered);
+    reveal(counters);
     reveal_with_fuel(retains, 1);
     reveal_with_fuel(fits_everywhere, 1);
     if let Some(parent) = above(level) {
@@ -457,6 +470,7 @@ fn overlapping_claims<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
                 ==> retains(*level, books.sheet(), #[trigger] out.0.seen()[i], first as int)
         },
 {
+    proof { reveal(stands); }
     let ghost start = books.sheet();
     let mut books = books;
     let kept = take_at(level, &mut books, first).is_ok();
@@ -518,6 +532,7 @@ fn live_across_uses<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
                 ==> retains(*level, books.sheet(), #[trigger] out.0.seen()[i], live as int)
         },
 {
+    proof { reveal(stands); }
     let ghost start = books.sheet();
     let mut books = books;
     let admitted = take_at(level, &mut books, live).is_ok();
@@ -569,6 +584,7 @@ fn prepaid_round_trip<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
                 ==> out.0.sheet().beside[level.depth as int] >= books.sheet().held[level.depth as int]
         },
 {
+    proof { reveal(stands); }
     let ghost start = books.sheet();
     let mut books = books;
     let charged = take_at(level, &mut books, request).is_ok();

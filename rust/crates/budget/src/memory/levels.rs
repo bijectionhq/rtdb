@@ -169,6 +169,7 @@ pub open spec fn covers<C, T, E, L>(level: Level<C, T, E, L>, sheet: Sheet, give
 }
 
 /// No claim is half done: over the whole chain what is held is what was taken, and no budget is over its limit.
+#[verifier::opaque]
 pub open spec fn stands<C, T, E, L>(level: Level<C, T, E, L>, sheet: Sheet) -> bool
     decreases level.depth,
 {
@@ -197,6 +198,7 @@ pub open spec fn ahead<C, T, E, L>(level: Level<C, T, E, L>, sheet: Sheet, more:
 }
 
 /// What anybody may see at any moment: nowhere less above than below, and no budget over its limit.
+#[verifier::opaque]
 pub open spec fn covered<C, T, E, L>(level: Level<C, T, E, L>, sheet: Sheet) -> bool
     decreases level.depth,
 {
@@ -268,6 +270,7 @@ pub open spec fn no_room<'a, C, T, E, L>(
 
 /// Number of counters updated by one admission through ordinary and shared levels.
 /// A share charges a second counter. Overdrafts and prepayments have no fixed cost.
+#[verifier::opaque]
 pub open spec fn counters<C, T, E, L>(level: Level<C, T, E, L>) -> int
     decreases level.depth,
 {
@@ -285,6 +288,7 @@ pub open spec fn counters<C, T, E, L>(level: Level<C, T, E, L>) -> int
 
 /// Every counter reached before the refusing one was charged and then refunded.
 /// A share is taken before the parent, but a level's own counter is taken after it.
+#[verifier::opaque]
 pub open spec fn rolled_back<'a, C, T, E, L>(
     level: Level<C, T, E, L>, bytes: usize, why: Denied<'a, C, T, E, L>, changes: int,
 ) -> bool
@@ -309,6 +313,8 @@ pub proof fn same_above<C, T, E, L>(level: Level<C, T, E, L>, before: Sheet, aft
     ensures stands(level, after) == stands(level, before), covered(level, after) == covered(level, before),
     decreases level.depth,
 {
+    reveal(stands);
+    reveal(covered);
     if let Some(parent) = above(level) {
         if parent.depth + 1 == level.depth { same_above(parent, before, after); }
     }
@@ -319,6 +325,8 @@ pub proof fn at_rest_covers<C, T, E, L>(level: Level<C, T, E, L>, sheet: Sheet)
     ensures covered(level, sheet), ahead(level, sheet, 0),
     decreases level.depth,
 {
+    reveal(stands);
+    reveal(covered);
     if let Some(parent) = above(level) { at_rest_covers(parent, sheet); }
 }
 
@@ -326,6 +334,8 @@ pub proof fn ahead_covers<C, T, E, L>(level: Level<C, T, E, L>, sheet: Sheet, mo
     requires ahead(level, sheet, more), more >= 0,
     ensures covered(level, sheet), more == 0 ==> stands(level, sheet),
 {
+    reveal(stands);
+    reveal(covered);
     if let Some(parent) = above(level) { at_rest_covers(parent, sheet); }
 }
 
@@ -363,6 +373,7 @@ pub proof fn seen_from_below<C, T, E, L>(
 {
     assert forall|i: int| earlier.len() <= i < later.len()
         implies passes(level, before, #[trigger] later[i], before.held[level.depth as int]) by {
+        reveal(covered);
         let now = later[i];
         assert(passes(parent, before, now, least));
         assert(now.held[level.depth as int] == before.held[level.depth as int]);
@@ -687,7 +698,13 @@ fn take_above<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost start = books.sheet(); let ghost first = books.seen(); let ghost own = start.held[level.depth as int]; }
     #[cfg(verus_keep_ghost)]
-    proof! { if books.consistent() { at_rest_covers(*level, start); } }
+    proof! {
+        reveal(stands);
+        reveal(covered);
+        reveal(counters);
+        reveal(rolled_back);
+        if books.consistent() { at_rest_covers(*level, start); }
+    }
     match &level.up {
         Up::Root | Up::TooDeep => Ok(()),
         // Its lease was paid before, and `take_prepaid` moves it.
@@ -782,6 +799,8 @@ fn take_above<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
 fn give_above<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(level: &'a Level<C, T, E, L>, books: &mut Journal<B>, bytes: usize) {
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost start = books.sheet(); let ghost first = books.seen(); let ghost own = start.held[level.depth as int]; }
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal(stands); reveal(counters); }
     match &level.up {
         Up::Root | Up::TooDeep | Up::Prepaid(_, _) => {}
         Up::Under(parent) => {
@@ -883,6 +902,8 @@ fn take_prepaid<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
 ) -> Result<(), Denied<'a, C, T, E, L>> {
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost start = books.sheet(); let ghost first = books.seen(); let ghost own = start.held[level.depth as int]; }
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal(stands); }
     let (opened, before) = books.lease_of(level, lease, false);
     let Opened::Settled(mut paid) = opened else {
         let observed = books.io.shown(level);
@@ -969,6 +990,8 @@ fn shrink<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
 ) {
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost start = books.sheet(); let ghost first = books.seen(); let ghost own = start.held[level.depth as int]; }
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal(stands); reveal(covered); }
     let rest = remaining(paid_bytes, bytes);
     books.set_lease(level, paid, bytes);
     #[cfg(verus_keep_ghost)]
@@ -1023,6 +1046,8 @@ pub(super) fn take_at<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
 ) -> Result<(), Denied<'a, C, T, E, L>> {
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost start = books.sheet(); let ghost first = books.seen(); let ghost own = start.held[level.depth as int]; }
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal(stands); reveal(counters); reveal(rolled_back); }
     match &level.up {
         Up::Prepaid(payer, lease) => return take_prepaid(level, &**payer, lease, books, bytes),
         // Its own limit answers first, so that an erase that is too large never asks for the turn.
@@ -1089,6 +1114,8 @@ pub(super) fn give_at<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
 ) {
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost start = books.sheet(); let ghost first = books.seen(); let ghost own = start.held[level.depth as int]; }
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal(stands); reveal(counters); }
     if let Up::Prepaid(payer, lease) = &level.up {
         let payer = &**payer;
         let (opened, paid_bytes) = books.lease_of(level, lease, false);
@@ -1190,6 +1217,7 @@ pub proof fn others_below_do_not_matter<C, T, E, L>(level: Level<C, T, E, L>, be
     ensures stands(level, after),
     decreases level.depth,
 {
+    reveal(stands);
     if let Some(parent) = above(level) { others_below_do_not_matter(parent, before, after); }
 }
 
