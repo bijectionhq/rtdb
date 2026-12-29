@@ -439,6 +439,13 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Seek index rows during erasure compaction
+
+After `346451fe381`, `held-image-erasure` checks the fork cap and held attachment selection before a source put can contribute an index key.
+Compaction must apply the page mask and keep only entries allowed by the survivor set when one is present.
+`erasure-removal` follows that set from the job basis through spill retries and the merge run to the reader for the requested segment and page.
+The controls bypass the cap or mask, drop the survivor set at each handoff, or read the wrong segment.
+
 ## Session admission and receipt lookup
 
 After `cd2ecd5a1fa`, `exact-replica-admission` checks tenant membership before either authorization path.

@@ -1072,6 +1072,20 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_compaction_carries_index_survivors_to_the_requested_page(self):
+        law = 'a redaction origin uses the authenticated input digest and the original page'
+        for original, mutant in (
+            ('let survivors = self.index_survivors(job, basis, cancellation).await?;', 'let survivors = None;'),
+            ('rebuild.as_ref(), survivors.as_ref(), cancellation', 'rebuild.as_ref(), None, cancellation'),
+            ('survivors: survivors.cloned(),', 'survivors: None,'),
+            ('let survivors = run.survivors.clone();', 'let survivors = None;'),
+            ('let input = readers.get_mut(page.segment)', 'let input = readers.get_mut(0)'),
+            ('indexed, survivors.as_deref(), &mut charges', 'indexed, None, &mut charges'),
+            ('self.unmasked_rows(job, input, page, events, survivors, tally)',
+             'self.unmasked_rows(job, input, page, events, None, tally)'),
+        ):
+            self.check_rejected_replacements('erasure-removal', law, original, (mutant,))
+
     def test_mixed_position_compaction_retains_both_layouts(self):
         shell = "erasure-removal"
         self.check_forbidden_replacements(shell, 'a mixed-position merge must not refuse on layout alone',
