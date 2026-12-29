@@ -263,7 +263,7 @@ impl PoolWatch {
         request: DecodedPoolWatch,
     ) -> Reply<Cleared<proto::PoolWatchPage>> {
         // One poll reads no head, so it could only stay silent about a database asked for by id.
-        if !request.follow.is_empty() { return Err(Reason::InvalidRequest(Default::default())); }
+        if !pool_watch_step::poll_supported(request.follow.len()) { return Err(Reason::InvalidRequest(Default::default())); }
         let cursors = database_cursors(request.databases);
         let ranges = key_ranges(&request.feed.intervals)?;
         if !principal.has_role_session() { return Err(Reason::Forbidden(Empty {})); }
@@ -371,7 +371,7 @@ impl PoolWatch {
                 listed: None,
             }.counted();
             // One database's part is read for a subscription, whose events carry their own evidence.
-            if database.is_none() {
+            if pool_watch_step::needs_page_signature(database) {
                 self.state_page(node, &capability, &mut page)?;
             }
             changes.check_transport(prost::encoding::message::encoded_len(1, &page))?;

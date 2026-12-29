@@ -243,3 +243,137 @@ pub(super) fn cut_time(position: u64, micros: i64) -> Option<i64> {
 pub(super) fn whole_read(scans: bool, sections: bool) -> bool {
     !scans || !sections
 }
+
+/// A private rescan replaces both components of the public cursor together.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match scanned {
+        Some((at, key)) => out == (at, Some(key)),
+        None => out == (after, receipt),
+    },
+))]
+pub(super) fn scan_cursor<K>(after: u64, receipt: Option<K>, scanned: Option<(u64, K)>) -> (u64, Option<K>) {
+    match scanned {
+        Some((at, key)) => (at, Some(key)),
+        None => (after, receipt),
+    }
+}
+
+/// The lower event is exclusive and the frontier is inclusive.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (
+        (start matches Some((first, later_key)) ==> at > first || (at == first && later_key))
+        && (at < end || (at == end && covered_key))
+    ),
+))]
+pub(super) fn in_window(at: u64, start: Option<(u64, bool)>, end: u64, covered_key: bool) -> bool {
+    let after_start = match start {
+        None => true,
+        Some((first, later_key)) => at > first || (at == first && later_key),
+    };
+    after_start && (at < end || (at == end && covered_key))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (owed && inside && !withheld && (visible || images)),
+))]
+pub(super) fn deliver_touch(owed: bool, inside: bool, withheld: bool, visible: bool, images: bool) -> bool {
+    owed && inside && tellable(withheld, visible, images)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (empty_key && unplaced_erase),
+))]
+pub(super) fn any_place(empty_key: bool, unplaced_erase: bool) -> bool {
+    empty_key && unplaced_erase
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same_table && inside && owed),
+))]
+pub(super) fn deliver_marker(same_table: bool, inside: bool, owed: bool) -> bool {
+    same_table && inside && owed
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same_scope && owed),
+))]
+pub(super) fn deliver_interest(same_scope: bool, owed: bool) -> bool {
+    same_scope && owed
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same_database && position == event),
+))]
+pub(super) fn transition_commit(same_database: bool, position: u64, event: u64) -> bool {
+    same_database && position == event
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (partial && at == after),
+))]
+pub(super) fn resumed_commit(at: u64, after: u64, partial: bool) -> bool {
+    at == after && partial
+}
+
+/// An empty partial scan resumes privately at its event, never at the end of the commit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match boundary {
+        Some(key) => out == if empty { Some((through, key)) } else { None },
+        None => out is None,
+    },
+))]
+pub(super) fn private_resume<K>(through: u64, boundary: Option<K>, empty: bool) -> Option<(u64, K)> {
+    match boundary {
+        Some(key) if empty => Some((through, key)),
+        Some(_) | None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (partial && last == frontier && !has_cursor),
+))]
+pub(super) fn needs_event_cursor(partial: bool, last: u64, frontier: u64, has_cursor: bool) -> bool {
+    partial && last == frontier && !has_cursor
+}
+
+/// Only keyed reads contribute a naming line to the omission evidence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if keyed { line } else { None },
+))]
+pub(super) fn naming_line<L>(keyed: bool, line: Option<L>) -> Option<L> {
+    if keyed { line } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <= requested, out <= available, out == requested || out == available,
+))]
+pub(super) fn delivery_limit(requested: usize, available: usize) -> usize {
+    if requested < available { requested } else { available }
+}
+
+/// The count is in deliveries, including all fragments of a single event only once.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires remaining <= limit,
+    ensures out + remaining == limit,
+))]
+pub(super) fn delivery_count(limit: usize, remaining: usize) -> usize {
+    limit - remaining
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn private_scan_excludes_its_cursor_and_includes_the_frontier() {
+        assert_eq!(scan_cursor(3, Some(4), Some((5, 6))), (5, Some(6)));
+        assert!(!in_window(5, Some((5, false)), 5, true));
+        assert!(in_window(5, Some((5, true)), 5, true));
+        assert!(!in_window(5, Some((5, true)), 5, false));
+        assert!(in_window(6, Some((5, false)), 7, false));
+        assert_eq!(private_resume(5, Some(6), true), Some((5, 6)));
+        assert_eq!(private_resume(5, Some(6), false), None);
+        assert!(!needs_event_cursor(true, 5, 5, true));
+        assert!(needs_event_cursor(true, 5, 5, false));
+    }
+}

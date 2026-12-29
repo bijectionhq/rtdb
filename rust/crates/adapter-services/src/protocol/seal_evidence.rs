@@ -22,7 +22,9 @@ use rtdb_value::error::{Anomaly, Result};
 use crate::protocol::proto;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[allow(clippy::indexing_slicing, reason = "The loop invariant bounds both indices.")]
 mod seal_evidence_step;
+pub(crate) use seal_evidence_step::same_evidence_bytes;
 pub(crate) use seal_evidence_step::{FloorProof, write_floor};
 
 /// The first record of a log, which states the birth of its database.
@@ -51,8 +53,9 @@ pub fn exact_frame(packet: &CommittedPacket, at: Lsn) -> Result<ExactFrame> {
 
 /// The place of the frame that made `version`. A control frame after it repeats the version.
 pub fn frame_of_version(packet: &CommittedPacket, version: Version) -> Option<Lsn> {
-    (packet.first().0..=packet.last().0).map(Lsn).zip(packet.frames())
-        .find(|(_, frame)| frame.cut.version() == version).map(|(at, _)| at)
+    (packet.first().0..=packet.last().0).zip(packet.frames())
+        .find_map(|(at, frame)| seal_evidence_step::version_candidate(at, frame.cut.version().0, version.0))
+        .map(Lsn)
 }
 
 /// The public opening of the frame at `at`.
@@ -141,9 +144,12 @@ pub fn last_restore_evidence(
 ) -> Result<proto::LastRestoreEvidence> {
     let proto::SealedRestore { sealed, frame, opening: opened } = sealed_restore(database_id, packet, opening)?;
     let fields = &opening.fields;
+    let (marker, cap) = seal_evidence_step::restore_coordinates(
+        fields.marker_position.0, fields.cap_position.0, fields.cap_time_micros,
+    );
     Ok(proto::LastRestoreEvidence {
-        marker: Some(restored_cut(database_id, fields.marker_position.0, fields.cap_time_micros)),
-        cap: Some(restored_cut(database_id, fields.cap_position.0, fields.cap_time_micros)),
+        marker: Some(restored_cut(database_id, marker.0, marker.1)),
+        cap: Some(restored_cut(database_id, cap.0, cap.1)),
         sealed, frame, opening: opened,
     })
 }
@@ -164,7 +170,9 @@ impl OpenedEvidence {
     pub fn at(&self) -> Lsn { self.opening.at() }
 }
 
-fn required<T>(field: Option<&T>) -> Result<&T> { field.ok_or_else(malformed) }
+fn required<T>(field: Option<&T>) -> Result<&T> {
+    seal_evidence_step::required_field(field).map_err(|()| malformed())
+}
 
 pub fn verify_frame(sealed: &proto::SealEvidence, frame: &proto::FrameEvidence) -> Result<OpenedEvidence> {
     let sealed = sealed_frame(sealed, frame)?;
@@ -177,7 +185,7 @@ pub fn exact_version_frame(
     database: &[u8], version: Version, sealed: &proto::SealEvidence, frame: &proto::FrameEvidence, facts: &dyn FrameFacts,
 ) -> Result<OpenedEvidence> {
     let opened = verify_frame(sealed, frame)?;
-    if opened.database().as_slice() != database || facts.home_version(&opened.opening)? != version {
+    if !same_evidence_bytes(opened.database().as_slice(), database) || facts.home_version(&opened.opening)? != version {
         return Err(Invalid::SingleLog.anomaly());
     }
     Ok(opened)
@@ -218,7 +226,7 @@ pub fn verify_birth(evidence: &proto::BirthEvidence) -> Result<(Birth, OpenedEvi
 pub fn batch_end(database: &DatabaseId, sealed: &proto::SealEvidence) -> Result<Lsn> {
     let [segment, genesis, seal] = sealed.batch_fields().ok_or_else(malformed)?;
     let segment = segment.try_into().map_err(|_| malformed())?;
-    if sealed.kind() != proto::SealKind::Exact || genesis.len() > MAX_GENESIS_BYTES { return Err(malformed()); }
+    if !seal_evidence_step::batch_admissible(sealed.kind() == proto::SealKind::Exact, genesis.len(), MAX_GENESIS_BYTES) { return Err(malformed()); }
     let batch = WriterSegment::decode(database.0, segment, genesis).and_then(|writer| writer.verify(seal)).map_err(Invalid::anomaly)?;
     Ok(Lsn(batch.end()))
 }
@@ -226,7 +234,7 @@ pub fn batch_end(database: &DatabaseId, sealed: &proto::SealEvidence) -> Result<
 /// The fields that a wire opening states of a restore of `database_id`, with its salt.
 fn stated_restore(database_id: &[u8], opening: &proto::RestoredRecordOpening) -> Result<(RestoredControlFields, [u8; 32])> {
     let cap = required(opening.cap.as_ref())?.told().map_err(|_| malformed())?;
-    if cap.database.as_slice() != database_id { return Err(malformed()); }
+    if !same_evidence_bytes(cap.database.as_slice(), database_id) { return Err(malformed()); }
     let fields = RestoredControlFields {
         marker_position: Lsn(opening.marker_position),
         marker_version: Version(opening.marker_version.ok_or_else(malformed)?),

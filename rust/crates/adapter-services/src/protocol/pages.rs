@@ -114,8 +114,7 @@ async fn project_change_window<A>(
 ) -> Outcome<ProjectedChanges> {
     let after_event = read.after_event.map(|after| after.event_key.as_ref().try_into()).transpose()
         .map_err(|_| Reason::InvalidRequest(Default::default()))?;
-    let scan_after = scanned.map_or(read.after, |(at, _)| at);
-    let scan_receipt = scanned.map(|(_, key)| key).or(after_event);
+    let (scan_after, scan_receipt) = pages_step::scan_cursor(read.after, after_event, scanned);
     let mut tables = BTreeMap::new();
     let mut opened = std::collections::BTreeSet::new();
     let mut page_end = read.through;
@@ -193,7 +192,7 @@ async fn project_change_window<A>(
             // A place that moved owners changes where its touches were read, never which touches the page holds: interests
             // select by place, so the placement events (`placements`) need no re-routing here and the page's wire shape is unchanged.
             AdapterChanges::Touches { seen: table_seen, through: table_through, through_event, touches, markers, times: table_times, memory, named_by } => {
-                if let Some(line) = named_by.filter(|_| keyed.is_some()) {
+                if let Some(line) = pages_step::naming_line(keyed.is_some(), named_by) {
                     // The page starts at the caller's cursor, also where an internal scan went on from a later one.
                     let start = after_event.map_or_else(
                         || WriterChangeCursor::commit(Version(read.after)),
@@ -222,8 +221,10 @@ async fn project_change_window<A>(
     }
     let (mut through, end) = frontier;
     let within_scan = |at, key| {
-        scanned.is_none_or(|position| (at, key) > position)
-            && (at, CommitEnd::Event(key)) <= frontier
+        pages_step::in_window(
+            at, scanned.map(|(first, prior)| (first, key > prior)),
+            frontier.0, CommitEnd::Event(key) <= end,
+        )
     };
     // Another interest may still be owed the event that the cursor names.
     let owes_event = |at| owed(at, read.after, read.after_event.map(|_| true));
@@ -243,9 +244,10 @@ async fn project_change_window<A>(
         let mut defaults = memory.projection().map_err(|error| crate::protocol::lifecycle::refusal(&error))?;
         let def = tables.get(name);
         for mut touch in touches {
-            if !owes_event(touch.at) || !within_scan(touch.at, touch.event_key)
-                || !pages_step::tellable(touch.withheld, touch.visible, !touch.before.is_empty())
-            {
+            if !pages_step::deliver_touch(
+                owes_event(touch.at), within_scan(touch.at, touch.event_key),
+                touch.withheld, touch.visible, !touch.before.is_empty(),
+            ) {
                 continue;
             }
             if def.is_none() {
@@ -256,7 +258,10 @@ async fn project_change_window<A>(
             let touch = &touch;
             // The lower bound of a whole table is the empty key, below every stored one. The least key a place can have names it.
             // An erased edit of a series that lost its place has the empty key as well, and so has an erase before it names its rows.
-            let any_place = touch.key.is_empty() && matches!(touch.change, AdapterChange::Erase { end: None } | AdapterChange::ErasedSample | AdapterChange::ErasedUnnamed);
+            let any_place = pages_step::any_place(
+                touch.key.is_empty(),
+                matches!(touch.change, AdapterChange::Erase { end: None } | AdapterChange::ErasedSample | AdapterChange::ErasedUnnamed),
+            );
             let (place, id) = if any_place || matches!(touch.change, AdapterChange::Schema) { (Vec::new(), &[][..]) } else {
                 rtdb_storage_encoding::row_key::split_key(&touch.key).ok_or_else(incomplete)?
             };
@@ -306,10 +311,10 @@ async fn project_change_window<A>(
             };
             let transition_cut = touch.transition_cut.filter(|cut| {
                 pages_step::states_transition(
-                    cut.database == database && cut.position() == touch.at,
+                    pages_step::transition_commit(cut.database == database, cut.position(), touch.at),
                     touch.visible, touch.origin.masked(),
                     def.is_some_and(|def| def.added.values().all(|added| *added < touch.at)),
-                    touch.at == read.after && read.after_event.is_some(),
+                    pages_step::resumed_commit(touch.at, read.after, read.after_event.is_some()),
                 )
             });
             let selected = keyed.map(|(id, interest)| (id, interest.rows(), scope));
@@ -325,8 +330,7 @@ async fn project_change_window<A>(
                 .filter_map(|id| Some((id, read.interests.get(id)?, scope)));
             let mut shared = None;
             for (interest, selection, read_as) in selected.into_iter().chain(ordinary).chain(every) {
-                if read_as != scope { continue; }
-                if !owes(touch.at, &touch.event_key, interest) { continue; }
+                if !pages_step::deliver_interest(read_as == scope, owes(touch.at, &touch.event_key, interest)) { continue; }
                 let time = times.get(&touch.at).ok_or_else(incomplete)?;
                 let selected = match &change {
                     HostedChange::Row(row) => {
@@ -356,11 +360,11 @@ async fn project_change_window<A>(
         for marker in markers {
             let at = marker.position.at.0;
             let key = marker.position.key;
-            if marker.table != name.table_ref() || !within_scan(at, key) || !owes_event(at) { continue; }
+            if !pages_step::deliver_marker(marker.table == name.table_ref(), within_scan(at, key), owes_event(at)) { continue; }
             let selected = keyed.map(|(id, _)| (id, scope));
             let ordinary = keyed.is_none().then(|| read.interests.reading_markers(name)).into_iter().flatten();
             for (interest, read_as) in selected.into_iter().chain(ordinary) {
-                if read_as != scope || !owes(at, &key, interest) { continue; }
+                if !pages_step::deliver_interest(read_as == scope, owes(at, &key, interest)) { continue; }
                 groups.entry(at).or_default().push(InterestChange {
                     transition: None, replaced: Replaced::NotStated, interest, change: HostedChange::ErasedAddress { table: name.clone() },
                     writer_receipt: Some(writer_receipt(at, key)?),
@@ -368,11 +372,12 @@ async fn project_change_window<A>(
             }
         }
     }
-    if let CommitEnd::Event(key) = end
-        && groups.is_empty()
-    {
-        // A private scan boundary may name an event no interest can read. Resume it internally.
-        return Ok(ProjectedChanges::Continue((through, key)));
+    let boundary = match end {
+        CommitEnd::Event(key) => Some(key),
+        CommitEnd::Complete => None,
+    };
+    if let Some(cursor) = pages_step::private_resume(through, boundary, groups.is_empty()) {
+        return Ok(ProjectedChanges::Continue(cursor));
     }
     if let Some(last) = pages_step::last_commit(groups.len(), group_limit(read.limit_groups)) {
         let last = groups.keys().nth(last).copied().ok_or_else(incomplete)?;
@@ -389,7 +394,7 @@ async fn project_change_window<A>(
                 (groups, through, None, 0)
             }
         };
-        if matches!(end, CommitEnd::Event(_)) && last == frontier.0 && through_event.is_none() {
+        if pages_step::needs_event_cursor(boundary.is_some(), last, frontier.0, through_event.is_some()) {
             let group = encoded.groups.last().ok_or_else(incomplete)?;
             let event = group.events.last().ok_or_else(incomplete)?;
             let receipt = event.writer_receipt.as_ref().ok_or_else(incomplete)?;
@@ -480,7 +485,7 @@ fn delivery_prefix(
         }
         if end > 0 { prefix.push((Version(at), events.split_at(end).0)); }
     }
-    let count = limit - remaining;
+    let count = pages_step::delivery_count(limit, remaining);
     Ok((prefix, count))
 }
 
@@ -510,7 +515,7 @@ fn bounded_groups<'p>(
         events.dedup();
     }
     let total = groups.values().map(|events| events.chunk_by(same_delivery).count()).sum::<usize>();
-    let mut limit = limits.event_limit().min(total);
+    let mut limit = pages_step::delivery_limit(limits.event_limit(), total);
     let internal = || Reason::Internal(proto::Empty {});
     loop {
         let (prefix, count) = delivery_prefix(groups, limit)?;

@@ -159,9 +159,31 @@ pub(crate) fn ranges_present(count: usize) -> bool {
     count > 0
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (follow_count == 0),
+))]
+pub(super) fn poll_supported(follow_count: usize) -> bool {
+    follow_count == 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (database is None),
+))]
+pub(super) fn needs_page_signature<D>(database: Option<D>) -> bool {
+    database.is_none()
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn directory_polls_follow_no_head_and_sign_their_own_page() {
+        assert!(poll_supported(0));
+        assert!(!poll_supported(1));
+        assert!(needs_page_signature(None::<u128>));
+        assert!(!needs_page_signature(Some(1u128)));
+    }
 
     #[test]
     fn disclosure_requires_membership() {

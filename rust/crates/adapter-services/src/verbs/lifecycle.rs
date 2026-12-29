@@ -39,7 +39,7 @@ pub(crate) fn matching_scope(answer: Option<&proto::ServingScope>, asked: Option
 }
 
 fn names_frame(record: &proto::read_cut_evidence::Record, opened: &OpenedEvidence) -> bool {
-    record.frame_digest.as_ref() == opened.opening.opening().header.digest().as_slice()
+    seal_evidence::same_evidence_bytes(record.frame_digest.as_ref(), opened.opening.opening().header.digest().as_slice())
 }
 
 /// Whether `anchor` names the frame that a fence opened, or the genesis where it opened none.

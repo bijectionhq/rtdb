@@ -1788,12 +1788,15 @@ rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	incomplete	shell
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	keeper_fault	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	key_ranges	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	opened	shell	copies the cursor of a database or begins an empty one
+rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	poll	shell	Checks poll_supported and the role session, reads the interval and releases the feed.
+rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	poll_interval	shell	Opens the authorized ranges, reads the feed page, applies needs_page_signature and checks transport size.
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	position	shell	reads the feed position and releases it under the renewed principal
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	position_bytes	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	publish	shell	puts one change on the page under the rechecked capability and passes the page verdict to notify_due
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	push	shell	accounts for replaced lifecycle fields and delegates page admission to room
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	read_applied	shell	looks up the tail once under sample_tail and retain_sample and passes the fixed start to read_sampled
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	reads_change	shell	asks whether the change lies in the intervals and the capability reads it
+rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	refused_feed	shell	Maps the keeper fault through feed_reason and forwards the storage anomaly when requested.
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	release_directory	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	release_feed	shell	passes the call on with its own arguments
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	request_position	shell	checks the prior cell and interval coverage before borrowing the cursor
@@ -1864,6 +1867,7 @@ rust/crates/adapter-services/src/cell/heads/route/seal_history.rs	history_refusa
 rust/crates/adapter-services/src/cell/heads/route/seal_history.rs	invalid	shell	constructs the InvalidRequest refusal for an unreadable or unrelated history anchor
 rust/crates/adapter-services/src/cell/heads/route/seal_history.rs	restore_chain_page	shell	reads the chain between scope checks, serializes the recorded end and obtains the directory release
 rust/crates/adapter-services/src/cell/heads/route/seal_history.rs	seal_history	shell	resolves the birth, reads one page and rechecks authority before release, using history_opens and history_goes_on for continuation
+rust/crates/adapter-services/src/cell/heads/route/seal_history.rs	sealed_frames	shell	Encodes each packet position in order with exact_frame and carries the batch seal.
 rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	archive_refusal	shell	needs_cut_certificate decides which refusal is worded
 rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	attach_opening	shell	Checks the through cut belongs to the requested database, attaches nonempty evidence and returns its timed frontier.
 rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	below_archive_floor	shell	words the expiry of a cursor with what end_below_floor answers
@@ -1953,6 +1957,7 @@ rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	kept_evidence	shell	Ho
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	new	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	now_millis	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	of	shell	names the acts of a caller by whether a capability was admitted
+rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	packet	shell	Decodes copied packet bytes and forwards the storage anomaly.
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	placed_scope	shell	puts each value in the field that names it
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	receipt_key	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	receipt_salt	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
@@ -1969,10 +1974,12 @@ rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	require_own_order	shel
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	require_reach_or_own_order	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	restore_cut_proof	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	restore_imported_birth	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
+rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	salt_wire	shell	Copies the audience salt bytes into the reply.
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	scope_proto	shell	puts each value in the field that names it
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	sender	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	serving	shell	reads the serving head and names its scope
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	told_cut	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
+rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	wire	shell	Copies the database UUID bytes into the reply.
 rust/crates/adapter-services/src/cell/lifecycle/in_place.rs	begin	shell	orders the suspension and reads its fence
 rust/crates/adapter-services/src/cell/lifecycle/in_place.rs	cut	shell	reads a cut from its message
 rust/crates/adapter-services/src/cell/lifecycle/in_place.rs	follow	shell	names the head that in_place_w40_step::followed chooses
@@ -2525,7 +2532,9 @@ rust/crates/adapter-services/src/protocol/pages.rs	delivery_prefix	shell	Walks w
 rust/crates/adapter-services/src/protocol/pages.rs	encode_groups	shell	passes the groups on to the wire encoder
 rust/crates/adapter-services/src/protocol/pages.rs	executor_to_wire	shell	maps each executor to its wire variant
 rust/crates/adapter-services/src/protocol/pages.rs	fallback_to_wire	shell	maps each fallback to its wire variant
+rust/crates/adapter-services/src/protocol/pages.rs	frame_cut_evidence	shell	Packages the exact frame, seal and digest from the same packet position.
 rust/crates/adapter-services/src/protocol/pages.rs	frame_sealed_exactly	shell	encodes the seal, the frame and the commit, or refuses without them
+rust/crates/adapter-services/src/protocol/pages.rs	genesis_cut_evidence	shell	Encodes the empty genesis anchor.
 rust/crates/adapter-services/src/protocol/pages.rs	keyed_touches	shell	refuses a feed that this source does not serve
 rust/crates/adapter-services/src/protocol/pages.rs	of	shell	maps the opening of a cut to what its page shows, or refuses it
 rust/crates/adapter-services/src/protocol/pages.rs	oversized_row_page	shell	names the first event of the page in the refusal
@@ -2533,8 +2542,11 @@ rust/crates/adapter-services/src/protocol/pages.rs	prefix_cursor	shell	Passes th
 rust/crates/adapter-services/src/protocol/pages.rs	project_typed_changes	shell	projects windows until one gives an answer, and reads again after a restore
 rust/crates/adapter-services/src/protocol/pages.rs	query_work	shell	copies the counters of the work to the wire
 rust/crates/adapter-services/src/protocol/pages.rs	read_cut	shell	passes the call on with its own arguments; open callees: timed_cut_to_wire (this file)
+rust/crates/adapter-services/src/protocol/pages.rs	requires_certificate	shell	Looks up the version frame and forwards its header extension requirement or the cut refusal.
+rust/crates/adapter-services/src/protocol/pages.rs	restore_marker	shell	Projects the expired restore into the shared wire encoder.
 rust/crates/adapter-services/src/protocol/pages.rs	row_item_bytes_refusal	shell	builds the refusal of one row that is too large
 rust/crates/adapter-services/src/protocol/pages.rs	same_delivery	shell	compares the positions of two deliveries
+rust/crates/adapter-services/src/protocol/pages.rs	seal_unavailable	shell	Attaches the requested cut to the seal refusal.
 rust/crates/adapter-services/src/protocol/pages.rs	section_resume	shell	seals the cursor of an answer whose section goes on
 rust/crates/adapter-services/src/protocol/pages.rs	strict_scan_evidence	shell	builds the certificate of a scan, or refuses without its seal
 rust/crates/adapter-services/src/protocol/pages.rs	timed_cut_to_wire	shell	gathers the inputs and acts on the result; pages_step::cut_time decides
@@ -2557,19 +2569,35 @@ rust/crates/adapter-services/src/protocol/requirement.rs	judge_requirements	shel
 rust/crates/adapter-services/src/protocol/requirement.rs	require	shell	Hands a name, whether the release has it and the offer to judge, and renders a refusal as the corresponding RPC status
 rust/crates/adapter-services/src/protocol/requirement.rs	require_data_features	shell	Uses the Data callee and the listener offer for each required name
 rust/crates/adapter-services/src/protocol/requirement.rs	require_known_features	shell	Uses the non-Data callee and no listener offer for each required name
+rust/crates/adapter-services/src/protocol/seal_evidence.rs	at	shell	Projects the verified opening position.
+rust/crates/adapter-services/src/protocol/seal_evidence.rs	batch_end	shell	Checks batch_admissible and returns the end reported by writer verification.
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	birth_evidence	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	birth_evidence_bytes	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
+rust/crates/adapter-services/src/protocol/seal_evidence.rs	birth_of	shell	Projects the birth from the opened header or reports malformed evidence.
+rust/crates/adapter-services/src/protocol/seal_evidence.rs	birth_opening	shell	Reads the opening at the fixed birth position.
+rust/crates/adapter-services/src/protocol/seal_evidence.rs	cell	shell	Borrows the cluster name from the sealed genesis.
+rust/crates/adapter-services/src/protocol/seal_evidence.rs	committed_frame	shell	Combines the sealed batch and packet opening, propagating missing evidence.
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	created_birth	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
-rust/crates/adapter-services/src/protocol/seal_evidence.rs	decode	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
+rust/crates/adapter-services/src/protocol/seal_evidence.rs	database	shell	Encodes the genesis log identifier in big-endian order.
+rust/crates/adapter-services/src/protocol/seal_evidence.rs	discontinuous	shell	Maps a chain discontinuity to the downgrade anomaly.
+rust/crates/adapter-services/src/protocol/seal_evidence.rs	exact_frame	shell	Encodes the committed frame and its packet proof.
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	exact_version_frame	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	floor_proof	shell	Projects the protobuf evidence oneof and the actual optional frame into read_floor
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	fork_birth	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
-rust/crates/adapter-services/src/protocol/seal_evidence.rs	from	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
+rust/crates/adapter-services/src/protocol/seal_evidence.rs	frame_of_version	shell	Traverses packet frames in log order and returns the first version_candidate.
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	last_restore_evidence	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
+rust/crates/adapter-services/src/protocol/seal_evidence.rs	malformed	shell	Maps a malformed wire field to the existing Invalid anomaly.
+rust/crates/adapter-services/src/protocol/seal_evidence.rs	opened_fork_birth	shell	Opens the required seal and frame, then obtains the fork birth from the verified batch.
+rust/crates/adapter-services/src/protocol/seal_evidence.rs	opening_at	shell	Decodes the selected frame body and projects its opening.
+rust/crates/adapter-services/src/protocol/seal_evidence.rs	parked_seal	shell	Serializes the retained batch proof as an exact seal when present.
+rust/crates/adapter-services/src/protocol/seal_evidence.rs	pool	shell	Borrows the owner group from the sealed genesis.
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	read_restore_chain_page	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
+rust/crates/adapter-services/src/protocol/seal_evidence.rs	required	shell	Maps the missing case of required_field to malformed evidence.
+rust/crates/adapter-services/src/protocol/seal_evidence.rs	restored_cut	shell	Copies the database, position and optional time into the restore cut.
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	restored_record_opening	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	sealed_restore	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	signed_cut	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
+rust/crates/adapter-services/src/protocol/seal_evidence.rs	stated_restore	shell	Checks cap identity with same_evidence_bytes and decodes the restore fields and fixed-width salt.
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	verify_birth	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	verify_created_birth	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	verify_fork_birth	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
@@ -2743,6 +2771,7 @@ rust/crates/adapter-services/src/verbs/lifecycle.rs	invalid_restore_evidence	she
 rust/crates/adapter-services/src/verbs/lifecycle.rs	is_anchored	shell	compares the frame digest of an anchor and asks receipt_step::anchor_fits
 rust/crates/adapter-services/src/verbs/lifecycle.rs	matching_scope	shell	compares the served scope with the one asked
 rust/crates/adapter-services/src/verbs/lifecycle.rs	names_cut	shell	hands the fields of two cuts to receipt_step::cut_matches
+rust/crates/adapter-services/src/verbs/lifecycle.rs	names_frame	shell	Passes the wire digest and opened header digest to same_evidence_bytes.
 rust/crates/adapter-services/src/verbs/lifecycle.rs	restore_done	shell	Projects pool and cell agreement to restore_scope and passes the evidence selected by restore_proof and restores_cut to cold_restore_marker.
 rust/crates/adapter-services/src/verbs/lifecycle.rs	restore_source	shell	Opens exact, declared-loss or fork evidence and checks the source through source_frame, loss_source or source_covers.
 rust/crates/adapter-services/src/verbs/lifecycle.rs	resumption_receipt	shell	Projects the key, writer epochs, fence and named cut into resumes before calling sealed_version.

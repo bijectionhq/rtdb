@@ -5744,6 +5744,26 @@
         "rust/crates/adapter-services/src/protocol/native/typed_rights.rs"
       ],
       "required": {
+        "rtdb_adapter_services::protocol::seal_evidence::seal_evidence_step::version_candidate": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+        "rtdb_adapter_services::protocol::seal_evidence::seal_evidence_step::batch_admissible": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+        "rtdb_adapter_services::protocol::seal_evidence::seal_evidence_step::required_field": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+        "rtdb_adapter_services::protocol::seal_evidence::seal_evidence_step::same_evidence_bytes": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+        "rtdb_adapter_services::protocol::seal_evidence::seal_evidence_step::restore_coordinates": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+        "rtdb_adapter_services::cell::heads::route::pool_watch::pool_watch_step::poll_supported": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "rtdb_adapter_services::cell::heads::route::pool_watch::pool_watch_step::needs_page_signature": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "rtdb_adapter_services::protocol::pages::pages_step::scan_cursor": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+        "rtdb_adapter_services::protocol::pages::pages_step::in_window": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+        "rtdb_adapter_services::protocol::pages::pages_step::deliver_touch": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+        "rtdb_adapter_services::protocol::pages::pages_step::any_place": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+        "rtdb_adapter_services::protocol::pages::pages_step::deliver_marker": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+        "rtdb_adapter_services::protocol::pages::pages_step::deliver_interest": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+        "rtdb_adapter_services::protocol::pages::pages_step::transition_commit": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+        "rtdb_adapter_services::protocol::pages::pages_step::resumed_commit": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+        "rtdb_adapter_services::protocol::pages::pages_step::private_resume": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+        "rtdb_adapter_services::protocol::pages::pages_step::needs_event_cursor": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+        "rtdb_adapter_services::protocol::pages::pages_step::naming_line": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+        "rtdb_adapter_services::protocol::pages::pages_step::delivery_limit": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+        "rtdb_adapter_services::protocol::pages::pages_step::delivery_count": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_services::verbs::answer_step::witness_progress": "rust/crates/adapter-services/src/verbs/answer_step.rs",
         "rtdb_adapter_services::verbs::answer_step::floor_position": "rust/crates/adapter-services/src/verbs/answer_step.rs",
         "rtdb_adapter_services::verbs::answer_step::collection_observation": "rust/crates/adapter-services/src/verbs/answer_step.rs",
@@ -6368,6 +6388,146 @@
         "rtdb_adapter_services::verbs::verbs_step::watch_event_valid": "rust/crates/adapter-services/src/verbs/verbs_step.rs"
       },
       "controls": {
+        "version_candidate_drift": {
+          "function": "rtdb_adapter_services::protocol::seal_evidence::seal_evidence_step::version_candidate",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "find": "    if actual == requested { Some(at) }",
+          "replace": "    if actual >= requested { Some(at) }",
+          "defect": "A later version answers for a missing one."
+        },
+        "batch_admissible_drift": {
+          "function": "rtdb_adapter_services::protocol::seal_evidence::seal_evidence_step::batch_admissible",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "find": "    exact && genesis_bytes <= maximum\n}",
+          "replace": "    exact && genesis_bytes < maximum\n}",
+          "defect": "A genesis at the byte ceiling is refused."
+        },
+        "required_field_drift": {
+          "function": "rtdb_adapter_services::protocol::seal_evidence::seal_evidence_step::required_field",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "find": "        Some(value) => Ok(value),",
+          "replace": "        Some(_value) => Err(()),",
+          "defect": "Present evidence is rejected as missing."
+        },
+        "same_evidence_bytes_drift": {
+          "function": "rtdb_adapter_services::protocol::seal_evidence::seal_evidence_step::same_evidence_bytes",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "find": "    if left.len() != right.len() { return false; }",
+          "replace": "    if left.len() != right.len() { return true; }",
+          "defect": "A truncated identifier matches its full representation."
+        },
+        "restore_coordinates_drift": {
+          "function": "rtdb_adapter_services::protocol::seal_evidence::seal_evidence_step::restore_coordinates",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "find": "    ((marker, cap_time), (cap, cap_time))",
+          "replace": "    ((marker, None), (cap, cap_time))",
+          "defect": "The marker loses the cap instant."
+        },
+        "poll_supported_drift": {
+          "function": "rtdb_adapter_services::cell::heads::route::pool_watch::pool_watch_step::poll_supported",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "    follow_count == 0\n}",
+          "replace": "    follow_count <= 1\n}",
+          "defect": "A poll accepts a database whose head it cannot read."
+        },
+        "needs_page_signature_drift": {
+          "function": "rtdb_adapter_services::cell::heads::route::pool_watch::pool_watch_step::needs_page_signature",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "    database.is_none()\n}",
+          "replace": "    database.is_some()\n}",
+          "defect": "A directory page skips its signature while subscription events are signed twice."
+        },
+        "scan_cursor_drift": {
+          "function": "rtdb_adapter_services::protocol::pages::pages_step::scan_cursor",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "        Some((at, key)) => (at, Some(key)),",
+          "replace": "        Some((_at, key)) => (after, Some(key)),",
+          "defect": "An internal event is resumed at the public commit."
+        },
+        "in_window_drift": {
+          "function": "rtdb_adapter_services::protocol::pages::pages_step::in_window",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "    after_start && (at < end || (at == end && covered_key))\n}",
+          "replace": "    after_start && at < end\n}",
+          "defect": "The scan drops the entire frontier commit, including its covered events."
+        },
+        "deliver_touch_drift": {
+          "function": "rtdb_adapter_services::protocol::pages::pages_step::deliver_touch",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "    owed && inside && tellable(withheld, visible, images)\n}",
+          "replace": "    owed && inside && (visible || images)\n}",
+          "defect": "A withheld change reaches the reader."
+        },
+        "any_place_drift": {
+          "function": "rtdb_adapter_services::protocol::pages::pages_step::any_place",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "    empty_key && unplaced_erase\n}",
+          "replace": "    unplaced_erase\n}",
+          "defect": "A placed erase is broadcast to other places."
+        },
+        "deliver_marker_drift": {
+          "function": "rtdb_adapter_services::protocol::pages::pages_step::deliver_marker",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "    same_table && inside && owed\n}",
+          "replace": "    inside && owed\n}",
+          "defect": "A marker from a different table is published."
+        },
+        "deliver_interest_drift": {
+          "function": "rtdb_adapter_services::protocol::pages::pages_step::deliver_interest",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "    same_scope && owed\n}",
+          "replace": "    owed\n}",
+          "defect": "An event is delivered under a different label scope."
+        },
+        "transition_commit_drift": {
+          "function": "rtdb_adapter_services::protocol::pages::pages_step::transition_commit",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "    same_database && position == event\n}",
+          "replace": "    same_database && position >= event\n}",
+          "defect": "A later cut is attached to an earlier transition."
+        },
+        "resumed_commit_drift": {
+          "function": "rtdb_adapter_services::protocol::pages::pages_step::resumed_commit",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "    at == after && partial\n}",
+          "replace": "    at == after || partial\n}",
+          "defect": "A partial cursor suppresses transitions in later commits."
+        },
+        "private_resume_drift": {
+          "function": "rtdb_adapter_services::protocol::pages::pages_step::private_resume",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "        Some(key) if empty => Some((through, key)),",
+          "replace": "        Some(key) if !empty => Some((through, key)),",
+          "defect": "A nonempty page is skipped by a private rescan."
+        },
+        "needs_event_cursor_drift": {
+          "function": "rtdb_adapter_services::protocol::pages::pages_step::needs_event_cursor",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "    partial && last == frontier && !has_cursor\n}",
+          "replace": "    partial && !has_cursor\n}",
+          "defect": "A page ending before the partial frontier invents an event cursor."
+        },
+        "naming_line_drift": {
+          "function": "rtdb_adapter_services::protocol::pages::pages_step::naming_line",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "    if keyed { line } else { None }",
+          "replace": "    if !keyed { line } else { None }",
+          "defect": "An ordinary scan contributes keyed omission evidence."
+        },
+        "delivery_limit_drift": {
+          "function": "rtdb_adapter_services::protocol::pages::pages_step::delivery_limit",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "    if requested < available { requested } else { available }",
+          "replace": "    if requested > available { requested } else { available }",
+          "defect": "The page takes the larger of available and requested deliveries."
+        },
+        "delivery_count_drift": {
+          "function": "rtdb_adapter_services::protocol::pages::pages_step::delivery_count",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "    limit - remaining\n}",
+          "replace": "    limit\n}",
+          "defect": "An unfilled page charges all requested slots."
+        },
         "interval_self_ranks_lower": {
           "function": "rtdb_adapter_services::protocol::interests::interval_tree::two",
           "file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs",

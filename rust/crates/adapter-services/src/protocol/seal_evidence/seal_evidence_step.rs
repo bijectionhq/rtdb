@@ -110,9 +110,80 @@ pub fn fork_floor_matches(
     db_matches && birth_position == start_position && birth_time_micros == start_time_micros
 }
 
+/// The packet is traversed in log order, so the first match precedes any repeated version.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if actual == requested { Some(at) } else { None },
+))]
+pub(super) fn version_candidate(at: u64, actual: u64, requested: u64) -> Option<u64> {
+    if actual == requested { Some(at) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (exact && genesis_bytes <= maximum),
+))]
+pub(super) fn batch_admissible(exact: bool, genesis_bytes: usize, maximum: usize) -> bool {
+    exact && genesis_bytes <= maximum
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match field {
+        Some(value) => out == Ok(value),
+        None => out == Err(()),
+    },
+))]
+pub(super) fn required_field<T>(field: Option<T>) -> Result<T, ()> {
+    match field {
+        Some(value) => Ok(value),
+        None => Err(()),
+    }
+}
+
+/// Wire identifiers and frame digests must match in length and in every byte.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> left@ == right@))]
+pub(crate) fn same_evidence_bytes(left: &[u8], right: &[u8]) -> bool {
+    if left.len() != right.len() { return false; }
+    let mut i = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= left@.len(),
+            left@.len() == right@.len(),
+            forall|j: int| 0 <= j < i ==> #[trigger] left@[j] == right@[j],
+        decreases left@.len() - i,
+    ))]
+    while i < left.len() {
+        if left[i] != right[i] {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(left@[i as int] != right@[i as int]); }
+            return false;
+        }
+        i += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(left@ =~= right@); }
+    true
+}
+
+/// Both coordinates in a restore receipt carry the time of its cap.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((marker, cap_time), (cap, cap_time)),
+))]
+pub(super) fn restore_coordinates(marker: u64, cap: u64, cap_time: Option<i64>) -> ((u64, Option<i64>), (u64, Option<i64>)) {
+    ((marker, cap_time), (cap, cap_time))
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
-    use super::{FloorProof, read_floor, write_floor};
+    use super::*;
+
+    #[test]
+    fn an_exact_batch_includes_the_limit_and_identity_requires_every_byte() {
+        assert!(batch_admissible(true, 64, 64));
+        assert!(!batch_admissible(true, 65, 64));
+        assert!(!batch_admissible(false, 64, 64));
+        assert!(same_evidence_bytes(&[1, 2], &[1, 2]));
+        assert!(!same_evidence_bytes(&[1, 2], &[1]));
+        assert!(!same_evidence_bytes(&[1, 2], &[1, 3]));
+    }
 
     #[test]
     fn only_a_floor_proved_by_an_exact_seal_carries_a_frame() {
