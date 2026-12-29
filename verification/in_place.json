@@ -156636,6 +156636,13 @@
         "rtdb_writer::pipeline::kept_evidence::stock_step::owes_measure": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
         "rtdb_writer::pipeline::kept_evidence::stock_step::raised": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
         "rtdb_writer::pipeline::kept_evidence::stock_step::unmeasured": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
+        "rtdb_writer::pipeline::kept_packets::kept_packets_step::contains": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+        "rtdb_writer::pipeline::kept_packets::kept_packets_step::continues": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+        "rtdb_writer::pipeline::kept_packets::kept_packets_step::covered": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+        "rtdb_writer::pipeline::kept_packets::kept_packets_step::evict": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+        "rtdb_writer::pipeline::kept_packets::kept_packets_step::forgettable": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+        "rtdb_writer::pipeline::kept_packets::kept_packets_step::full": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+        "rtdb_writer::pipeline::kept_packets::kept_packets_step::remaining": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
         "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::Refresh::confirms": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
         "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::admits_corrections": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
         "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::after_models": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
@@ -156657,6 +156664,7 @@
         "rtdb_writer::pipeline::log_headroom::stock": "rust/crates/writer/src/pipeline/log_headroom.rs",
         "rtdb_writer::pipeline::log_pressure::log_pressure_w33_step::asked_step": "rust/crates/writer/src/pipeline/log_pressure/log_pressure_w33_step.rs",
         "rtdb_writer::pipeline::log_pressure::relief_step::cached_below": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+        "rtdb_writer::pipeline::log_pressure::relief_step::due_bytes": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
         "rtdb_writer::pipeline::log_pressure::relief_step::exhausted": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
         "rtdb_writer::pipeline::log_pressure::relief_step::has_share": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
         "rtdb_writer::pipeline::log_pressure::relief_step::quiet_probe_goes": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
@@ -156671,6 +156679,8 @@
         "rtdb_writer::pipeline::park::park_step::follows_install": "rust/crates/writer/src/pipeline/park_step.rs",
         "rtdb_writer::pipeline::park::park_step::holds_tail": "rust/crates/writer/src/pipeline/park_step.rs",
         "rtdb_writer::pipeline::park::park_step::masked_through": "rust/crates/writer/src/pipeline/park_step.rs",
+        "rtdb_writer::pipeline::park::park_step::of_tenure": "rust/crates/writer/src/pipeline/park_step.rs",
+        "rtdb_writer::pipeline::park::park_step::rest": "rust/crates/writer/src/pipeline/park_step.rs",
         "rtdb_writer::pipeline::park::park_step::root_moved": "rust/crates/writer/src/pipeline/park_step.rs",
         "rtdb_writer::pipeline::park::park_step::still_seated": "rust/crates/writer/src/pipeline/park_step.rs",
         "rtdb_writer::pipeline::pipeline_step::drop_precedes": "rust/crates/writer/src/pipeline/pipeline_step.rs",
@@ -157331,6 +157341,76 @@
         "rtdb_writer::token_keys::token_keys_step::went_on": "rust/crates/writer/src/token_keys_step.rs"
       },
       "controls": {
+        "leave_after_a_nonterminal_refusal": {
+          "function": "rtdb_writer::pipeline::park::park_step::rest",
+          "file": "rust/crates/writer/src/pipeline/park_step.rs",
+          "find": "Reply::Refused { ends: false } => Rest::Stays,",
+          "replace": "Reply::Refused { ends: false } => Rest::Leaves,",
+          "defect": "Abandons the seat on a refusal that leaves it held."
+        },
+        "lose_the_winning_epoch": {
+          "function": "rtdb_writer::pipeline::park::park_step::of_tenure",
+          "file": "rust/crates/writer/src/pipeline/park_step.rs",
+          "find": "    epoch >= won\n}",
+          "replace": "    epoch > won\n}",
+          "defect": "Excludes the winning epoch from its own tenure."
+        },
+        "delay_relief_until_half_quota": {
+          "function": "rtdb_writer::pipeline::log_pressure::relief_step::due_bytes",
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "if quota >= 4 { quota / 4 } else { 1 }",
+          "replace": "if quota >= 4 { quota / 2 } else { 1 }",
+          "defect": "Asks for relief at half the quota instead of one quarter."
+        },
+        "reject_exact_packet_fit": {
+          "function": "rtdb_writer::pipeline::kept_packets::kept_packets_step::remaining",
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "find": "if incoming > limit { None }",
+          "replace": "if incoming >= limit { None }",
+          "defect": "Refuses a packet equal to the full budget."
+        },
+        "fill_both_packet_limits": {
+          "function": "rtdb_writer::pipeline::kept_packets::kept_packets_step::full",
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "find": "{ records >= PACK_RECORDS || bytes >= PACK_BYTES }",
+          "replace": "{ records >= PACK_RECORDS && bytes >= PACK_BYTES }",
+          "defect": "Keeps filling a pack after one of its limits is reached."
+        },
+        "keep_the_last_archived_packet": {
+          "function": "rtdb_writer::pipeline::kept_packets::kept_packets_step::forgettable",
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "find": "{ last <= archived }",
+          "replace": "{ last < archived }",
+          "defect": "Keeps a packet whose last position the archive just reached."
+        },
+        "evict_at_capacity": {
+          "function": "rtdb_writer::pipeline::kept_packets::kept_packets_step::evict",
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "find": "{ held > available }",
+          "replace": "{ held >= available }",
+          "defect": "Evicts packets when they still fit exactly."
+        },
+        "cover_only_the_packet_start": {
+          "function": "rtdb_writer::pipeline::kept_packets::kept_packets_step::covered",
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "find": "    contains(start, end, first) && contains(start, end, last)",
+          "replace": "    contains(start, end, first)",
+          "defect": "Reports coverage when the packet extends beyond the pack."
+        },
+        "join_packets_across_a_gap": {
+          "function": "rtdb_writer::pipeline::kept_packets::kept_packets_step::continues",
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "find": "{ last < first && first - last == 1 }",
+          "replace": "{ last < first }",
+          "defect": "Joins packets that skip a position."
+        },
+        "skip_the_first_packet_position": {
+          "function": "rtdb_writer::pipeline::kept_packets::kept_packets_step::contains",
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "find": "{ first <= at && at <= last }",
+          "replace": "{ first < at && at <= last }",
+          "defect": "Excludes the first position of a packet."
+        },
         "confirm_another_group": {
           "function": "rtdb_writer::pipeline::writer::stages::publish_order::AuthorizedNow::confirmed",
           "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
