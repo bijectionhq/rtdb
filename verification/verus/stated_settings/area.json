@@ -12,6 +12,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::setting_step::engine_document": "rust/crates/host-config/src/config/setting_step.rs",
     "proof::setting_step::authentication_step": "rust/crates/host-config/src/config/setting_step.rs",
     "proof::setting_step::cache_size": "rust/crates/host-config/src/config/setting_step.rs",
     "proof::setting_step::threads": "rust/crates/host-config/src/config/setting_step.rs",
@@ -26,6 +27,23 @@
     "proof::laws::a_plain_section_is_taken": "verification/verus/stated_settings/laws.rs"
   },
   "controls": {
+    "discard_engine_document": {
+      "defect": "Apply engine defaults to a non-null document.",
+      "mutate": [
+        {
+          "file": "rust/crates/host-config/src/config/setting_step.rs",
+          "find": "    if is_null { None } else { Some(document) }",
+          "replace": "    if is_null { Some(document) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host-config/src/config/setting_step.rs",
+          "function": "engine_document",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "analytical_slices_blame_memory": {
       "defect": "Reports a zero parallel slice count as a memory size error.",
       "mutate": [
@@ -43,13 +61,30 @@
         }
       ]
     },
+    "ignore_authentication_refusal": {
+      "defect": "Disable authentication when the supplied policy is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/host-config/src/config/setting_step.rs",
+          "find": "        Some(result) => result,",
+          "replace": "        Some(Ok(policy)) => Ok(policy),\n        Some(Err(_)) => Ok(disabled),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host-config/src/config/setting_step.rs",
+          "function": "authentication_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "configured_authentication": {
       "defect": "Discard explicitly configured authentication.",
       "mutate": [
         {
           "file": "rust/crates/host-config/src/config/setting_step.rs",
-          "find": "        Some(policy) => policy,\n        None => disabled,",
-          "replace": "        Some(policy) => disabled,\n        None => disabled,"
+          "find": "        Some(result) => result,",
+          "replace": "        Some(Ok(_)) => Ok(disabled),\n        Some(Err(error)) => Err(error),"
         }
       ],
       "expect": [

@@ -18,14 +18,22 @@ pub(super) enum SizeFault {
     NotPositive,
 }
 
-/// An absent authentication section disables authentication. A supplied policy is kept intact.
+/// Only a null engine document takes the empty mapping default.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == match configured { Some(policy) => policy, None => disabled },
+    ensures out == if is_null { None } else { Some(document) },
 ))]
-pub(super) fn authentication_step<T>(configured: Option<T>, disabled: T) -> T {
+pub(super) fn engine_document<T>(is_null: bool, document: T) -> Option<T> {
+    if is_null { None } else { Some(document) }
+}
+
+/// Only omission disables authentication. Preserve both policies and decoder refusals.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match configured { Some(result) => result, None => Ok(disabled) },
+))]
+pub(super) fn authentication_step<T, E>(configured: Option<Result<T, E>>, disabled: T) -> Result<T, E> {
     match configured {
-        Some(policy) => policy,
-        None => disabled,
+        Some(result) => result,
+        None => Ok(disabled),
     }
 }
 

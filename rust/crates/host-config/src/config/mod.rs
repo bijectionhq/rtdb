@@ -176,8 +176,8 @@ impl NodeConfiguration {
     }
 
     /// Decodes engine settings using the launcher's role membership parser.
-    pub fn from_engine_with_roles(mut value: Yaml, _wall: std::time::SystemTime, parse_roles: RoleParser) -> Result<Self> {
-        if value.is_null() { value = Yaml::Mapping(Default::default()); }
+    pub fn from_engine_with_roles(value: Yaml, _wall: std::time::SystemTime, parse_roles: RoleParser) -> Result<Self> {
+        let value = setting_step::engine_document(value.is_null(), value).unwrap_or_else(empty);
         reject_retired_compactor_setting(&value)?;
         hosted::check(&value)?;
         let mut fields = YamlFields::new(value, "node")?;
@@ -261,7 +261,7 @@ fn decode_serving_config(
     let compactor = compactor(fields.take("compactor"))?;
     let garbage = garbage(fields.take("garbageCollector"))?;
     let search = search(fields.take("search"))?;
-    let auth = setting_step::authentication_step(fields.take("authn").map(|value| authentication::decode(value, parse_roles)).transpose()?, AuthConfig::Disabled);
+    let auth = configured_access_with_roles(fields.take("authn"), parse_roles)?;
     #[cfg(feature = "servers")]
     let database_admin = authentication::database_administrators(
         fields.sequence("databaseAdminPrincipals")?, fields.sequence("databaseCreatePrincipals")?,
@@ -535,10 +535,8 @@ pub fn configured_access(value: Option<Yaml>) -> Result<AuthConfig> {
 
 /// Decodes control policy with the same parser as the node engine.
 pub fn configured_access_with_roles(value: Option<Yaml>, parse_roles: RoleParser) -> Result<AuthConfig> {
-    match value {
-        Some(value) => authentication::decode(value, parse_roles),
-        None => Ok(AuthConfig::Disabled),
-    }
+    let configured = value.map(|value| authentication::decode(value, parse_roles));
+    setting_step::authentication_step(configured, AuthConfig::Disabled)
 }
 
 /// Decodes the engine settings of a control process, which has no engine: only `modules` may be given.

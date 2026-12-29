@@ -96378,6 +96378,8 @@
         "servers"
       ],
       "required": {
+        "rtdb_host_config::config::authentication::authentication_step::membership_edit": "rust/crates/host-config/src/config/authentication_step.rs",
+        "rtdb_host_config::config::setting_step::engine_document": "rust/crates/host-config/src/config/setting_step.rs",
         "rtdb_host_config::config::authentication::authentication_step::table_reader_step": "rust/crates/host-config/src/config/authentication_step.rs",
         "rtdb_host_config::config::authentication::authentication_step::database_admin_enabled": "rust/crates/host-config/src/config/authentication_step.rs",
         "rtdb_host_config::config::authentication::authentication_step::disjoint": "rust/crates/host-config/src/config/authentication_step.rs",
@@ -96472,11 +96474,32 @@
         "rtdb_host_config::spec::listener_step::outsider": "rust/crates/host-config/src/spec/listener_step.rs"
       },
       "controls": {
+        "revoke_as_grant": {
+          "function": "rtdb_host_config::config::authentication::authentication_step::membership_edit",
+          "file": "rust/crates/host-config/src/config/authentication_step.rs",
+          "find": "        MembershipEdit::Revoke { role, member }",
+          "replace": "        MembershipEdit::Grant { role, member }",
+          "defect": "Turn a role revocation into a grant."
+        },
+        "discard_engine_document": {
+          "function": "rtdb_host_config::config::setting_step::engine_document",
+          "file": "rust/crates/host-config/src/config/setting_step.rs",
+          "find": "    if is_null { None } else { Some(document) }",
+          "replace": "    if is_null { Some(document) } else { None }",
+          "defect": "Apply engine defaults to a non-null document."
+        },
+        "ignore_authentication_refusal": {
+          "function": "rtdb_host_config::config::setting_step::authentication_step",
+          "file": "rust/crates/host-config/src/config/setting_step.rs",
+          "find": "        Some(result) => result,",
+          "replace": "        Some(Ok(policy)) => Ok(policy),\n        Some(Err(_)) => Ok(disabled),",
+          "defect": "Disable authentication when the supplied policy is refused."
+        },
         "configured_authentication": {
           "function": "rtdb_host_config::config::setting_step::authentication_step",
           "file": "rust/crates/host-config/src/config/setting_step.rs",
-          "find": "        Some(policy) => policy,\n        None => disabled,",
-          "replace": "        Some(policy) => disabled,\n        None => disabled,",
+          "find": "        Some(result) => result,",
+          "replace": "        Some(Ok(_)) => Ok(disabled),\n        Some(Err(error)) => Err(error),",
           "defect": "Discard explicitly configured authentication."
         },
         "named_tables_erase": {

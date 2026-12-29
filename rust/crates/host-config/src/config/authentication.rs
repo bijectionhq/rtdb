@@ -17,10 +17,7 @@ use super::{invalid, stated_grant::{self, Access, Stated}};
 /// The launcher supplies the membership grammar. The same parser handles node and control policy.
 pub type RoleParser = fn(&str) -> Result<Vec<MembershipEdit>>;
 
-pub enum MembershipEdit {
-    Grant { role: String, member: String },
-    Revoke { role: String, member: String },
-}
+pub use authentication_step::MembershipEdit;
 
 #[cfg(any(test, feature = "role-sql"))]
 pub fn sql_roles(script: &str) -> Result<Vec<MembershipEdit>> {
@@ -30,9 +27,12 @@ pub fn sql_roles(script: &str) -> Result<Vec<MembershipEdit>> {
         RoleScriptRefusal::Syntax => "Invalid role membership SQL",
         RoleScriptRefusal::NotARoleEdit => "Expected GRANT role TO user or REVOKE role FROM user",
     }))?;
-    Ok(edits.into_iter().map(|edit| match edit.change {
-        RoleChange::Add => MembershipEdit::Grant { role: edit.role, member: edit.member },
-        RoleChange::Remove => MembershipEdit::Revoke { role: edit.role, member: edit.member },
+    Ok(edits.into_iter().map(|edit| {
+        let grant = match edit.change {
+            RoleChange::Add => true,
+            RoleChange::Remove => false,
+        };
+        step::membership_edit(grant, edit.role, edit.member)
     }).collect())
 }
 

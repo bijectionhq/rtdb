@@ -17,6 +17,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::authentication_step::membership_edit": "rust/crates/host-config/src/config/authentication_step.rs",
     "proof::decimal_patch::write": "rust/crates/ipc/src/decimal/patch.rs",
     "proof::ipc_decimal_step::write_root": "rust/crates/ipc/src/decimal_step.rs",
     "proof::laws::decimal_root_preserves_words": "verification/verus/w20_c15_steps/laws.rs",
@@ -92,6 +93,23 @@
     "proof::count_contributors_step::selected_commit": "rust/crates/read/src/count_contributors_step.rs"
   },
   "controls": {
+    "revoke_as_grant": {
+      "defect": "Turn a role revocation into a grant.",
+      "mutate": [
+        {
+          "file": "rust/crates/host-config/src/config/authentication_step.rs",
+          "find": "        MembershipEdit::Revoke { role, member }",
+          "replace": "        MembershipEdit::Grant { role, member }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host-config/src/config/authentication_step.rs",
+          "function": "membership_edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "binary_like_needs_both_starts": {
       "defect": "Requires a second match even when the current suffix matches.",
       "mutate": [

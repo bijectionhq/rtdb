@@ -6,6 +6,26 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+pub enum MembershipEdit {
+    Grant { role: String, member: String },
+    Revoke { role: String, member: String },
+}
+
+/// Preserve both names and the direction of a parsed membership change.
+#[cfg_attr(not(any(test, feature = "role-sql")), allow(dead_code))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        grant ==> out == (MembershipEdit::Grant { role, member }),
+        !grant ==> out == (MembershipEdit::Revoke { role, member }),
+))]
+pub(super) fn membership_edit(grant: bool, role: String, member: String) -> MembershipEdit {
+    if grant {
+        MembershipEdit::Grant { role, member }
+    } else {
+        MembershipEdit::Revoke { role, member }
+    }
+}
+
 pub(super) enum PasswordKind { Argon2id, BCrypt }
 
 #[cfg(verus_keep_ghost)]
