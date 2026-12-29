@@ -39,9 +39,9 @@ pub mod tally;
 
 #[path = "../../../rust/crates/budget/src/fair_share.rs"]
 mod fair_share;
-#[path = "../../../rust/crates/budget/src/fair/share_step.rs"]
+#[path = "../../../rust/crates/budget/src/memory/fair/share_step.rs"]
 mod share_step;
-#[path = "../../../rust/crates/budget/src/fair/shares.rs"]
+#[path = "../../../rust/crates/budget/src/memory/fair/shares.rs"]
 mod shares;
 
 mod laws;

@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/trust/src/authorization.rs",
     "rust/crates/trust/src/policy.rs",
-    "rust/crates/trust/src/session.rs"
+    "rust/crates/trust/src/authorization/admission.rs"
   ],
   "flags": [
     "--no-external-by-default",

@@ -16,28 +16,9 @@ use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::logical::{Logi
 
 use crate::aggregate_absence::{Leaves, may_be_null};
 use crate::aggregate_inputs;
+pub use crate::catalog::AggregateDef;
 use crate::catalog::{AggregateId, Nameable};
 use crate::types::{is_numeric_scalar, least_upper_bound};
-
-/// Single definition of one aggregate callable.
-#[derive(Clone)]
-pub struct AggregateDef {
-    pub id: AggregateId,
-    pub names: Nameable,
-    /// The type of an answer that is not NULL.
-    pub output_type: fn(&LogicalType) -> Result<LogicalType>,
-    /// What it answers where no row is left for it.
-    pub leaves: Leaves,
-}
-
-impl std::fmt::Debug for AggregateDef {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("AggregateDef")
-            .field("id", &self.id)
-            .field("names", &self.names)
-            .finish()
-    }
-}
 
 // ---------------------------------------------------------------------------
 // Output type rules (called once at bind and stored on the plan)

@@ -11,6 +11,11 @@ pub const MAX_TOKEN_BYTES: usize = 2048;
 mod coverage;
 pub use coverage::{AccessTarget, Coverage, MAX_COVERAGE_RANGES};
 
+pub(crate) fn invalid_grant() -> Anomaly {
+    Anomaly::from_code(crate::errors::WORKLOAD_GRANT, "The database role does not admit this operation")
+}
+
+
 impl RightSet {
     pub fn reader_scope(self) -> ScopeFilter {
         if self.contains(Right::Read) { ScopeFilter::Database } else { ScopeFilter::Denied }
@@ -41,7 +46,7 @@ impl TryFrom<Vec<PoolName>> for NonemptyPools {
     fn try_from(mut pools: Vec<PoolName>) -> Result<Self> {
         pools.sort_unstable();
         if !coverage::pool_set_valid(pools.len(), pools.is_sorted_by(|left, right| left < right)) {
-            return Err(crate::session::invalid_grant());
+            return Err(invalid_grant());
         }
         Ok(Self(pools))
     }

@@ -22,7 +22,7 @@ mod platform {
 
     use super::*;
     use crate::{
-        blob_store::require_read_caller,
+        directory_io::require_read_caller,
         settled::{directory_read, regular_hint},
     };
 
@@ -349,7 +349,7 @@ mod platform {
     use rtdb_blob::error::Error;
 
     use super::*;
-    use crate::blob_store::require_read_caller;
+    use crate::directory_io::require_read_caller;
 
     const FILE_SHARE_READ: u32 = 0x0000_0001;
     const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
@@ -531,7 +531,7 @@ mod platform {
     use rtdb_blob::error::Error;
 
     use super::*;
-    use crate::blob_store::{inspect_read_path, require_read_caller};
+    use crate::directory_io::{inspect_read_path, require_read_caller};
 
     pub(crate) struct Directory(fs::ReadDir);
     pub(crate) struct Entry(fs::DirEntry);

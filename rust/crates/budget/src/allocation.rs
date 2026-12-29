@@ -5,7 +5,6 @@ use std::sync::{Arc, Mutex};
 
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::arena::FundedArena;
 use crate::credit::{BudgetAlloc, Credit, allocation_size_overflow};
 use crate::memory::{MemoryBudget, MemoryReservation};
 use allocation_step as step;
@@ -47,11 +46,6 @@ impl AllocationScope {
     /// Returns a [`BudgetAlloc`] charging general containers to this scope's [`Credit`].
     pub fn allocator(&self) -> BudgetAlloc {
         self.credit.allocator()
-    }
-
-    /// Opens a [`FundedArena`] drawing from this scope's [`Credit`].
-    pub fn arena(&self) -> FundedArena {
-        FundedArena::new(self.credit.clone())
     }
 
     /// Transfers the charge for retained allocations to their next owner.

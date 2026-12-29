@@ -7,10 +7,8 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_log::{CommittedPacket, RtdbLog, StorageRefusal};
 use rtdb_frame_evidence::{frame_header::RestoredRecordOpening, stored_frame::StoredFrame};
 use rtdb_storage_encoding::{coord::{Lsn, Version}, format_tag};
-use rtdb_value::{codec::{image, read_image}, error::Result};
+use rtdb_value::{codec::{image, read_image}, error::{Anomaly, Result}};
 use uuid::Uuid;
-
-use crate::seal_archive::malformed;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod address;
@@ -18,6 +16,11 @@ mod stored;
 
 const RESTORE_VERSION: &[u8] = format_tag::named(b"rtdb/restore-version/v1\0");
 const RESTORE_OPENING: &[u8] = format_tag::named(b"rtdb/restore-opening/v2\0");
+
+/// What a damaged pack, index or restore opening is refused with.
+pub(crate) fn malformed() -> Anomaly {
+    Anomaly::from_code(rtdb_log::errors::CUT_EVIDENCE, "The kept evidence of the log does not read back")
+}
 
 /// Everything `database` keeps here, which its disposal sweeps.
 pub fn prefix(domain: &str, database: Uuid) -> Result<ScopedObjectPath> {
@@ -30,7 +33,7 @@ pub fn owns(domain: &str, database: Uuid, key: &ObjectKey) -> bool {
 }
 
 fn restore_key(domain: &str, database: Uuid, retry: &[u8; 32]) -> Result<ObjectKey> {
-    Ok(prefix(domain, database)?.object(format!("restores/{}", crate::collection::hex(retry)))?)
+    Ok(prefix(domain, database)?.object(format!("restores/{}", crate::key_segment::hex(retry)))?)
 }
 
 pub async fn restore(store: &UnitStore, domain: &str, database: Uuid, retry: &[u8; 32]) -> Result<Option<Bytes>> {

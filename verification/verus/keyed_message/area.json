@@ -1,7 +1,7 @@
 {
   "summary": "What the keyed digests of rows, places, ranges and column values are taken over. Every name follows its length, so two rows, two places, two ranges or two values never give one message. That the digest is HMAC-SHA256 is the premise.",
   "caller_sources": [
-    "rust/crates/crypto/src/keyed_hmac.rs",
+    "rust/crates/crypto/src/keyed_message/provider.rs",
     "rust/crates/crypto/src/row_iid.rs",
     "rust/crates/keys/src/lineage.rs"
   ],

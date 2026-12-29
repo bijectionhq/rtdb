@@ -8,7 +8,7 @@ use rtdb_columnar::ChargedColumn;
 use {rtdb_value::error::Result, rtdb_storage_encoding::{logical::LogicalType, value::Value}};
 
 use crate::context::EvalContext;
-use crate::kernel::{ColumnFn, Operand};
+use crate::operand::{ColumnFn, Operand};
 use crate::kernel_step;
 
 pub(crate) fn check_row(row: usize, ctx: &EvalContext<'_>) -> Result<()> {

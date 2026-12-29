@@ -14026,3 +14026,10 @@ Verify directory create and restart, independent wall and monotonic clock overri
     Served-ledger replay alone does not exercise that backend history.
 
 - [ ] Host imports and trace counts (unverified) — `cargo check --locked -p rtdb-host --no-default-features` and `python3 verification/rtdb/proof_index.py --check`.
+
+- [ ] Pure DAG phase 1B, group B module moves (unverified).
+  - [ ] Compile and run focused tests for rtdb-query with and without persisted, rtdb-budget fair shares and arenas, rtdb-xtql identifier binding and rtdb-trust session grants.
+  - [ ] Compile and test rtdb-sim link delivery and handles, rtdb-lang with and without eval, and rtdb-store-fs directory reads on Unix, Windows and the portable path.
+  - [ ] Compile and test rtdb-crypto keyed messages and symmetric providers with defaults, test-support and dst-fast-crypto, and rtdb-reclaim-ledger register, recovery and receipt seals with and without test-support.
+  - [ ] Replay affected Verus areas and in-place checks for all nine crates, including fair_shares, tenant_share, sim_values, keyed_message, lang_kernel, decimal_row, decimal_total, capability_admission, settled_names and segment_collection.
+    Run the mutation controls, Lean links and proof census refresh after the moves.

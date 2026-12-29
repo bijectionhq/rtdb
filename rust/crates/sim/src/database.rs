@@ -13,7 +13,7 @@ use rtdb_value::{error::{Anomaly, Kind, UnavailableKind}, timestamp::Timestamp};
 use tokio::sync::watch;
 
 use crate::{
-    clock::{SimClock, SimWall}, faults::{FaultProfile, PerMille}, handle::SimHandle, link::{self, Lost},
+    clock::{SimClock, SimWall}, faults::{FaultProfile, PerMille}, link::{self, Lost},
     trace::{Call, Effect, EffectKind, EffectTrace, crash_effect, follow_effect, link_effect, opened_effect, power_effect, profile_effect, restart_effect, tend_effect},
 };
 
@@ -25,7 +25,7 @@ const BIRTH: u64 = 4;
 const CALLER: u64 = 5;
 
 /// The principal of [`SimDatabase::handle`].
-const OWNER: [u8; 32] = [1; 32];
+pub(crate) const OWNER: [u8; 32] = [1; 32];
 
 /// Everything that a run depends on, beside the calls that are made.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -204,7 +204,7 @@ impl Machine {
 
 /// One simulated database. Its handles and its [`FaultController`] stay valid across crashes.
 pub struct SimDatabase {
-    machine: Arc<Machine>,
+    pub(crate) machine: Arc<Machine>,
 }
 
 impl SimDatabase {
@@ -237,14 +237,6 @@ impl SimDatabase {
             machine.record(&mut state, kind);
         }
         Ok(Self { machine: Arc::new(machine) })
-    }
-
-    /// The database under an authority over all of it.
-    pub fn handle(&self) -> SimHandle { self.handle_as(OWNER, ScopeFilter::Database) }
-
-    /// The database under another authority, which the caller has established.
-    pub fn handle_as(&self, principal: [u8; 32], scope: ScopeFilter) -> SimHandle {
-        SimHandle::new(self.machine.clone(), principal, scope)
     }
 
     pub fn faults(&self) -> FaultController { FaultController { machine: self.machine.clone() } }

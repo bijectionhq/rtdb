@@ -1,6 +1,47 @@
 use std::fs::File;
 use std::io;
 use std::path::Path;
+use std::sync::Weak;
+
+use rtdb_blob::error::{Error, Result};
+
+#[cfg(not(any(target_os = "linux", target_vendor = "apple", windows)))]
+use std::{fs, path::PathBuf};
+#[cfg(not(any(target_os = "linux", target_vendor = "apple", windows)))]
+use rtdb_blob::ObjectKey;
+#[cfg(not(any(target_os = "linux", target_vendor = "apple", windows)))]
+use crate::settled::{ReadPathStep, inspect_path_step};
+
+pub(super) fn require_read_caller(caller: &Weak<()>) -> Result<()> {
+    if caller.strong_count() == 0 {
+        return Err(Error::Closed("filesystem read has no caller".into()));
+    }
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "linux", target_vendor = "apple", windows)))]
+pub(super) fn inspect_read_path(
+    root: &Path, prefix: &ObjectKey, caller: &Weak<()>,
+) -> Result<Option<(PathBuf, fs::FileType)>> {
+    let mut path = root.to_path_buf();
+    let mut segments = prefix.as_str().split('/').peekable();
+    while let Some(segment) = segments.next() {
+        path.push(segment);
+        require_read_caller(caller)?;
+        let metadata = match fs::symlink_metadata(&path) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(Error::io(&path, error)),
+        };
+        let kind = metadata.file_type();
+        match inspect_path_step(kind.is_symlink(), kind.is_dir(), segments.peek().is_some()) {
+            ReadPathStep::Reject => return Err(Error::InvalidKey(prefix.to_string())),
+            ReadPathStep::Descend => {}
+            ReadPathStep::Found => return Ok(Some((path, kind))),
+        }
+    }
+    Ok(None)
+}
 
 /// Opens a directory for flushing its namespace updates.
 pub fn open_for_sync(path: &Path) -> io::Result<File> {

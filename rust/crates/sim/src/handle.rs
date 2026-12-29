@@ -11,7 +11,7 @@ use rtdb_read::filter::Keyset;
 use rtdb_submit::submit::Submit;
 use {rtdb_storage_encoding::coord::{DatabaseId, Version}, rtdb_value::{error::{Anomaly, Kind, UnavailableKind}, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
 
-use crate::{database::Machine, link::{self, Lost}, trace::Call};
+use crate::{database::{Machine, OWNER, SimDatabase}, link::{self, Lost}, trace::Call};
 
 /// The simulated database under one authority. A call can be lost on its way, as one to a hosted database can.
 #[derive(Clone)]
@@ -47,9 +47,17 @@ fn now<F: Future>(call: F) -> Option<F::Output> {
     }
 }
 
-impl SimHandle {
-    pub(crate) fn new(machine: Arc<Machine>, principal: [u8; 32], scope: ScopeFilter) -> Self { Self { machine, principal, scope } }
+impl SimDatabase {
+    /// The database under an authority over all of it.
+    pub fn handle(&self) -> SimHandle { self.handle_as(OWNER, ScopeFilter::Database) }
 
+    /// The database under another authority, which the caller has established.
+    pub fn handle_as(&self, principal: [u8; 32], scope: ScopeFilter) -> SimHandle {
+        SimHandle { machine: self.machine.clone(), principal, scope }
+    }
+}
+
+impl SimHandle {
     fn seat(&self, session: &EmbeddedDatabase) -> EmbeddedDatabase { session.with_authority(self.principal, self.scope.clone()) }
 
     fn ask<T, E: From<Lost>>(&self, call: Call, work: impl FnOnce(&EmbeddedDatabase) -> Option<Result<T, E>>) -> Result<T, E> {

@@ -3,12 +3,10 @@ use aws_lc_rs::{
     aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey},
     error::Unspecified,
     hkdf::{HKDF_SHA256, KeyType, Salt},
-    hmac::{self, HMAC_SHA256},
 };
 use zeroize::Zeroizing;
 
-pub const GCM_NONCE_BYTES: usize = 12;
-pub const GCM_TAG_BYTES: usize = 16;
+pub use crate::symmetric_primitives::{GCM_NONCE_BYTES, GCM_TAG_BYTES, HmacSha256, HmacSha256Context, SIV_TAG_BYTES, same_secret};
 
 pub struct Aes256Gcm(FrameCipher);
 
@@ -92,8 +90,6 @@ impl Aes256Gcm {
 
 }
 
-pub const SIV_TAG_BYTES: usize = aes_siv::siv::IV_SIZE;
-
 /// AES-256-SIV with separate authenticated data components and a 64-byte key.
 pub struct Aes256Siv(RecordKey);
 
@@ -152,47 +148,6 @@ fn expand_sha256<const N: usize>(salt: &[u8], key: &[u8], info: &[&[u8]]) -> Res
     let mut output = Zeroizing::new([0; N]);
     extract.expand(info, Length::<N>)?.fill(output.as_mut())?;
     Ok(output)
-}
-
-/// Whether two secrets are the same, in a time that tells only whether their lengths are.
-pub fn same_secret(left: &[u8], right: &[u8]) -> bool {
-    use subtle::ConstantTimeEq;
-    bool::from(left.ct_eq(right))
-}
-
-pub struct HmacSha256(hmac::Key);
-
-impl HmacSha256 {
-    pub fn new(key: &[u8]) -> Self {
-        Self(hmac::Key::new(HMAC_SHA256, key))
-    }
-
-    #[allow(clippy::expect_used, reason = "The tag of HMAC-SHA256 is always 32 bytes.")]
-    pub fn sign(&self, data: &[u8]) -> [u8; 32] {
-        hmac::sign(&self.0, data).as_ref().try_into().expect("HMAC-SHA256 produces 32 bytes")
-    }
-
-    pub fn context(&self) -> HmacSha256Context {
-        HmacSha256Context(hmac::Context::with_key(&self.0))
-    }
-}
-
-pub struct HmacSha256Context(hmac::Context);
-
-impl HmacSha256Context {
-    /// Compare a completed streaming MAC with the supplied tag in constant time.
-    pub fn verify(self, tag: &[u8; 32]) -> bool {
-        same_secret(&self.sign(), tag)
-    }
-
-    pub fn update(&mut self, data: &[u8]) {
-        self.0.update(data);
-    }
-
-    #[allow(clippy::expect_used, reason = "The tag of HMAC-SHA256 is always 32 bytes.")]
-    pub fn sign(self) -> [u8; 32] {
-        self.0.sign().as_ref().try_into().expect("HMAC-SHA256 produces 32 bytes")
-    }
 }
 
 #[cfg(test)]

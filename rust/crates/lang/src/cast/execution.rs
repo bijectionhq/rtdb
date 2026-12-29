@@ -29,7 +29,7 @@ use crate::context::EvalContext;
 use crate::errors::overflow;
 use crate::kernel::Operand;
 use crate::types::{CastTarget, CastTimezone, SqlInteger};
-use crate::value_ops::{decimal_at, decimal_from_text};
+use crate::decimal::{decimal_at, decimal_from_text};
 
 impl CastPlan {
     /// Applies this cast plan to one [`Value`] under `ctx`.

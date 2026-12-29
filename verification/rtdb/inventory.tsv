@@ -710,11 +710,11 @@ rust/crates/budget/src/arena.rs	w19_c08_steps	verus	keep	r-w1-core	W19-C08: Pure
 rust/crates/budget/src/arena/arena_step.rs	w19_c08_steps	verus	keep	r-w1-core	W19-C08: Pure decisions for expiry sweeps, query work and plan receipts, grouped aggregates, ordered claims, arena chunks and refused opens. (w19_c08_steps)	design	active
 rust/crates/budget/src/credit.rs	w15_c06_steps	verus	keep	r-w1-core	W15-C06: Pure decisions for run index files, head port reads, router training, probe faults, keyring names and memory credits. (w15_c06_steps)	inferred	active
 rust/crates/budget/src/credit_step.rs	w15_c06_steps	verus	keep	r-w1-core	W15-C06: Pure decisions for run index files, head port reads, router training, probe faults, keyring names and memory credits. (w15_c06_steps)	design	active
-rust/crates/budget/src/fair.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	inferred	active
-rust/crates/budget/src/fair/share_step.rs	tenant_share	verus	keep	r-w1-core	The share of a database in the memory of a node (no Lean rule): the pool counts what the budgets of the database hold together (tenant_share)	design	active
-rust/crates/budget/src/fair/shares.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
-rust/crates/budget/src/fair/shares.rs	tenant_share	verus	keep	r-w1-core	Shared input of tenant_share	design	active
-rust/crates/budget/src/fair/tenant.rs	tenant_share	verus	keep	r-w1-core	The share of a database in the memory of a node (no Lean rule): the pool counts what the budgets of the database hold together (tenant_share)	design	active
+rust/crates/budget/src/memory/fair.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	inferred	active
+rust/crates/budget/src/memory/fair/share_step.rs	tenant_share	verus	keep	r-w1-core	The share of a database in the memory of a node (no Lean rule): the pool counts what the budgets of the database hold together (tenant_share)	design	active
+rust/crates/budget/src/memory/fair/shares.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
+rust/crates/budget/src/memory/fair/shares.rs	tenant_share	verus	keep	r-w1-core	Shared input of tenant_share	design	active
+rust/crates/budget/src/memory/fair/tenant.rs	tenant_share	verus	keep	r-w1-core	The share of a database in the memory of a node (no Lean rule): the pool counts what the budgets of the database hold together (tenant_share)	design	active
 rust/crates/budget/src/fair_share.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
 rust/crates/budget/src/fair_share.rs	tenant_share	verus	keep	r-w1-core	Shared input of tenant_share	design	active
 rust/crates/budget/src/lru.rs	w24_c04_steps	verus	keep	r-w1-core	A cache hit and insertion issue fresh ages after ordered compaction while eviction releases the stored charge [spec/rtdb.allium]	design	active
@@ -2203,7 +2203,7 @@ rust/crates/crypto/src/der_step.rs	pool_attestation	verus	keep	r-w1-core	A pool 
 rust/crates/crypto/src/envelope_step.rs	signed_envelope	verus	keep	r-w10-system	a signature speaks for one statement of one domain [crypto]	design	active
 rust/crates/crypto/src/evidence.rs	pool_attestation	verus	keep	r-w1-core	A pool attestation is one canonical frame of its activation, deadline and statement, and lives thirty seconds (pool_attestation)	design	active
 rust/crates/crypto/src/evidence_step.rs	pool_attestation	verus	keep	r-w1-core	A pool attestation is one canonical frame of its activation, deadline and statement, and lives thirty seconds (pool_attestation)	design	active
-rust/crates/crypto/src/keyed_hmac.rs	keyed_message	verus	keep	r-w1-core	Stream the ordered slices of each keyed message to the HMAC provider (keyed_message)	design	active
+rust/crates/crypto/src/keyed_message/provider.rs	keyed_message	verus	keep	r-w1-core	Stream the ordered slices of each keyed message to the HMAC provider (keyed_message)	design	active
 rust/crates/crypto/src/keyed_message.rs	keyed_message	verus	keep	r-w1-core	Keyed identities of rows and places (no Lean rule): every name follows its length, so two rows, places, ranges or values never give one message (keyed_message)	design	active
 rust/crates/crypto/src/keyed_message.rs	w26_c18_steps	verus	keep	r-w1-core	W26-C18: Mark frame admission, keyed message parts, listener probes, row due gauges, decimal cells and held version accounting. (w26_c18_steps)	inferred	active
 rust/crates/crypto/src/keyed_message_step.rs	keyed_message	verus	keep	r-w1-core	Keyed identities of rows and places (no Lean rule): every name follows its length, so two rows, places, ranges or values never give one message [rtdb-crypto]	inferred	active
@@ -5855,6 +5855,7 @@ rust/crates/lang/src/interval_fields.rs	interval_fields	verus	keep	r-w4-query	Ch
 rust/crates/lang/src/junction.rs	junction	verus	keep	r-w4-query	RTDB.Query.Aggregates junction, junctionFold_none_iff, every_all, any_any, junctionFold_perm, reduceTyped_refuses_iff (link junction)	design	active
 rust/crates/lang/src/kernel.rs	lang_kernel	verus	keep	r-w4-query	Evaluation invokes the callback selected for the requested row or column (lang_kernel).	design	active
 rust/crates/lang/src/kernel/execution.rs	lang_kernel	verus	keep	r-w4-query	Evaluation invokes the callback selected for the requested row or column (lang_kernel).	inferred	active
+rust/crates/lang/src/operand.rs	lang_kernel	verus	keep	r-w4-query	Row and column callback signatures and operand reads shared by kernels and lifts	inferred	active
 rust/crates/lang/src/kernel_step.rs	lang_kernel	verus	keep	r-w4-query	Dispatch selects the row or column implementation, bounds arguments and counts, and charges text expansion without wraparound. Lifted rows preserve operand order and each check, read or evaluation refusal after a successful prefix (lang_kernel).	design	active
 rust/crates/lang/src/lift.rs	lang_kernel	verus	keep	r-w4-query	Lifted evaluators use the same constant absence and cancellation rules as native kernels, retaining the declared result unless its type is Nothing (lang_kernel).	design	active
 rust/crates/lang/src/like.rs	like_runs	verus	keep	r-w4-query	A text is LIKE a pattern exactly where its runs stand in it in order, the first at the start and the last at the end (like_runs).	design	active
@@ -5914,11 +5915,12 @@ rust/crates/lang/src/types.rs	common_type	verus	keep	r-w4-query	The common type 
 rust/crates/lang/src/types.rs	operator_type	verus	keep	r-w4-query	Planner and row give an operator the same type, and no moved time loses a tick (operator_type)	design	active
 rust/crates/lang/src/types.rs	w8_qlss_steps	verus	keep	r-w1-core	Pure cursor-lifecycle, explain-region, type-interval/comparison, eval-conjunction/short-circuit, SQL-parse, session-control, and statement-prepare state machines carved from query, plan, lang, eval, sql, and session (w8_qlss_steps)	inferred	active
 rust/crates/lang/src/types_step.rs	w8_qlss_steps	verus	keep	r-w1-core	Interval validation, precision bounds, decimal width, comparison and nullability decisions. Both interval fields, source class and precision select the storage unit shared by typing and casting (w8_qlss_steps).	design	active
-rust/crates/lang/src/value_ops.rs	decimal_row	verus	keep	r-w4-query	The four operators and the casts over decimals are exact, rounded once and never cut (decimal_row)	design	active
-rust/crates/lang/src/value_ops.rs	decimal_total	verus	keep	r-w4-query	A SUM of decimals or durations is judged once, at its exact total, so its outcome is a function of the multiset of its rows (decimal_total; Lean RTDB.Query.Aggregates.sumNarrowed_perm)	design	active
+rust/crates/lang/src/decimal.rs	decimal_row	verus	keep	r-w4-query	The four operators and the casts over decimals are exact, rounded once and never cut (decimal_row)	design	active
+rust/crates/lang/src/decimal.rs	decimal_total	verus	keep	r-w4-query	A SUM of decimals or durations is judged once, at its exact total, so its outcome is a function of the multiset of its rows (decimal_total; Lean RTDB.Query.Aggregates.sumNarrowed_perm)	design	active
 rust/crates/lang/src/value_ops.rs	three_valued	verus	keep	r-w4-query	RTDB.Query.Relational conj/disj/neg (link three_valued)	design	active
 rust/crates/lang/src/value_ops.rs	timestamp_floor	verus	keep	r-w1-core	A tick of any unit is in the last microsecond that is not after it, and rounding keeps order.	inferred	active
 rust/crates/lang/src/value_ops.rs	w12_qtqtls_steps	verus	keep	r-w1-core	W12-QTQTLS: pure Verus decision steps and state machines for query (context), lang (functions/collection, value_ops, catalog), sql (bind), query-operators (expression_execution), and typed (maintained/fused_top_k, query/window) (w12_qtqtls_steps)	inferred	active
+rust/crates/lang/src/decimal.rs	w12_qtqtls_steps	verus	keep	r-w1-core	Decimal term scale and width checks for sum inputs	inferred	active
 rust/crates/lang/src/value_ops_step.rs	w12_qtqtls_steps	verus	keep	r-w1-core	W12-QTQTLS: pure Verus decision steps and state machines for query (context), lang (functions/collection, value_ops, catalog), sql (bind), query-operators (expression_execution), and typed (maintained/fused_top_k, query/window) (w12_qtqtls_steps)	design	active
 rust/crates/lang/src/volatility.rs	volatility	verus	keep	r-w4-query	Combining two expressions preserves the higher volatility and only stable or immutable values pass the stability predicate (volatility).	design	active
 rust/crates/lineage/src/lib.rs	w47_a09_steps	verus	keep	r-w1-core	W47-A09: Fork positions, system and valid time cuts, and the evidence required for a birth retry. (w47_a09_steps)	inferred	active
@@ -8403,6 +8405,7 @@ rust/crates/storage-encoding/src/position/key.rs	session_values	verus	keep	r-w1-
 rust/crates/storage-encoding/src/time/event_op.rs	w22_c01_steps	verus	keep	r-w2-fold	Shared input of projected recovery, the operation of the retained version	inferred	active
 rust/crates/store-fs/src/blob_store.rs	paging	verus	keep	r-w1-core	Pages of a listing tell each item once, and a merged page stops at the first stop of its parts (paging)	design	active
 rust/crates/store-fs/src/blob_store.rs	settled_names	verus	keep	r-w1-core	Conditional writes, deletion and completion of an exact filesystem generation	inferred	active
+rust/crates/store-fs/src/directory_io.rs	settled_names	verus	keep	r-w1-core	Check read caller liveness and classify each filesystem path component	inferred	active
 rust/crates/store-fs/src/bucket.rs	settled_names	verus	keep	r-w1-core	Local bucket name encoding and directory inventory under the root lock	inferred	active
 rust/crates/store-fs/src/bucket_step.rs	settled_names	verus	keep	r-w1-core	Local bucket name encoding and directory inventory under the root lock	design	active
 rust/crates/store-fs/src/member_directory.rs	settled_names	verus	keep	r-w1-core	POSIX directory read errors and entry type observations for direct-member listings	inferred	active
@@ -8627,7 +8630,7 @@ rust/crates/trust/src/rights/set.rs	configured_grant	verus	keep	r-w4-query	Share
 rust/crates/trust/src/rights/set.rs	leaf_rights	verus	keep	r-w10-system	a leaf never holds a right that was not signed for it [rtdb-trust]	design	active
 rust/crates/trust/src/rights/set.rs	w46_a07_steps	verus	keep	r-w10-system	A covered table read grants exactly Read for the call [spec/trust.allium]	design	active
 rust/crates/trust/src/rights/set.rs	write_rights	verus	keep	r-w10-system	RTDB.Trust: every path takes the rights of a write from one table, and none asks less than what the write does [spec/trust.allium; rtdb-trust rights]	design	active
-rust/crates/trust/src/session.rs	capability_admission	verus	keep	eg-w8-access	Copy export requests and binds exactly Read and Export for the verified member [spec/trust.allium]	design	active
+rust/crates/trust/src/authorization/admission.rs	capability_admission	verus	keep	eg-w8-access	Copy export requests and binds exactly Read and Export for the verified member [spec/trust.allium]	design	active
 rust/crates/trust/src/session.rs	capability_narrowing	verus	keep	eg-w8-access	Session coverage checks the database identifier and birth key against the signed role	design	active
 rust/crates/trust/src/session.rs	cell_call_access	verus	keep	r-w10-system	The session checks role validity and passes coverage reach and the requested verb to lifecycle admission	design	active
 rust/crates/trust/src/session.rs	leaf_rights	verus	keep	r-w10-system	a leaf never holds a right that was not signed for it [rtdb-trust]	design	active

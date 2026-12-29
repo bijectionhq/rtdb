@@ -2,7 +2,8 @@
 //! A fresh HMAC context signs the concatenation of its updates under its original key.
 //! The streaming and framing tests in `keyed_message` exercise this premise against the one-shot provider.
 
-use crate::{keyed_message::{place_with, row_with, value_with}, symmetric::{HmacSha256, HmacSha256Context}};
+use crate::symmetric_primitives::{HmacSha256, HmacSha256Context};
+use super::{place_with, row_with, value_with};
 
 /// A digest that is still taking its message.
 pub trait Running: Sized {

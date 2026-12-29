@@ -5,7 +5,7 @@
         "rust/crates/trust/src/acl.rs"
       ],
       "require": {
-        "an explicit pool list must be nonempty and strictly ordered after sorting": "pools\\.sort_unstable\\(\\);\\s*if !coverage::pool_set_valid\\(pools\\.len\\(\\), pools\\.is_sorted_by\\(\\|left, right\\| left < right\\)\\) \\{\\s*return Err\\(crate::session::invalid_grant\\(\\)\\);\\s*\\}\\s*Ok\\(Self\\(pools\\)\\)",
+        "an explicit pool list must be nonempty and strictly ordered after sorting": "pools\\.sort_unstable\\(\\);\\s*if !coverage::pool_set_valid\\(pools\\.len\\(\\), pools\\.is_sorted_by\\(\\|left, right\\| left < right\\)\\) \\{\\s*return Err\\(invalid_grant\\(\\)\\);\\s*\\}\\s*Ok\\(Self\\(pools\\)\\)",
         "a single pool stays restricted to that pool": "pub fn only\\(pool: PoolName\\) -> Self \\{\\s*Self::Pools \\{ pools: NonemptyPools\\(vec!\\[pool\\]\\) \\}",
         "only a cell-wide pool ceiling omits the membership check": "coverage::pool_allowed\\(match self \\{\\s*Self::CellWide => None,\\s*Self::Pools \\{ pools \\} => Some\\(pools\\.0\\.contains\\(pool\\)\\),\\s*\\}\\)"
       }

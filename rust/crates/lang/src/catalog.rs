@@ -18,7 +18,7 @@ use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{
 }};
 use serde::{Deserialize, Serialize};
 
-use crate::aggregate::AggregateDef;
+use crate::aggregate_absence::Leaves;
 use crate::catalog_step;
 use crate::kernel::{ArgumentOrder, ArrayAccess, EvaluationPolicy, Kernel, LiteralNull, OperandAccess};
 use crate::overload_choice::{Fit, choose};
@@ -27,6 +27,26 @@ use crate::volatility::Volatility;
 
 pub use crate::call_id::{AggregateId, Resolved, TableFnId, WindowId};
 pub use crate::scalar_id::{ExtensionFnId, ScalarId};
+
+/// Single definition of one aggregate callable.
+#[derive(Clone)]
+pub struct AggregateDef {
+    pub id: AggregateId,
+    pub names: Nameable,
+    /// The type of an answer that is not NULL.
+    pub output_type: fn(&LogicalType) -> Result<LogicalType>,
+    /// What it answers where no row is left for it.
+    pub leaves: Leaves,
+}
+
+impl std::fmt::Debug for AggregateDef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AggregateDef")
+            .field("id", &self.id)
+            .field("names", &self.names)
+            .finish()
+    }
+}
 
 /// Built-in effect kind awaited by operators through pass G's effect port (Pass I M12a).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

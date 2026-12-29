@@ -1,5 +1,6 @@
 use rtdb_storage_encoding::ordered::StructFields;
 use rtdb_lang::{FunctionCatalog, Resolved, ScalarId, Selected};
+use crate::ast::normalize_xtql_ident;
 use crate::bind_step::{self, ArgDemandKind, SleepDemandAction};
 use crate::{Binding, Clause, Expr, From, Query, RelationInput, SubqueryKind, Tail, TemporalFilter, error};
 use rtdb_plan::{AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, Binder, Catalog, Expr as PExpr, Field, JoinKind, NamedExpr, PreparedStatement, QualifiedTable, Relation, RelationNode, Scan, Schema, SetOperator, SortExpr, Statement, TableBinding, TemporalFilter as PTemporal, UnaryOp};
@@ -803,13 +804,6 @@ impl Compiler<'_, '_> {
             other => self.rewrite_aggregates_collection(other, bound, parameters, aggregates)?,
         })
     }
-}
-
-/// XTQL lexical identifier normalization: kebab-to-snake and `xt/` system prefix (Pass I M5, §3.5).
-pub(crate) fn normalize_xtql_ident(name: &str) -> String {
-    let text = name.replace('-', "_");
-    let text = text.strip_prefix("xt/").map_or_else(|| text.clone(), |rest| format!("_{rest}"));
-    text.replace(['.', '/', '$'], "$").to_lowercase()
 }
 
 fn normal(name: &str) -> String { normalize_xtql_ident(name) }

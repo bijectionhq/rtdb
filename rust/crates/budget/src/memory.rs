@@ -20,7 +20,8 @@ pub const ERASE_PAGE_BYTES: usize = 512 * 1024 * 1024;
 
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::fair::TenantShare;
+pub mod fair;
+use fair::TenantShare;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod held;

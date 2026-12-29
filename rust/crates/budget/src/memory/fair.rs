@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use rtdb_storage_encoding::coord::DatabaseId;
 
-use crate::memory::MemoryBudget;
+use super::MemoryBudget;
 use shares::MemoryShares;
 pub(crate) use tenant::TenantShare;
 

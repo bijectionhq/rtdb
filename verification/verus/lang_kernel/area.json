@@ -6,6 +6,7 @@
     "rust/crates/lang/src/text_kernel.rs",
     "rust/crates/lang/src/kernel.rs",
     "rust/crates/lang/src/kernel/execution.rs",
+    "rust/crates/lang/src/operand.rs",
     "rust/crates/lang/src/lift.rs"
   ],
   "flags": ["--no-external-by-default"],

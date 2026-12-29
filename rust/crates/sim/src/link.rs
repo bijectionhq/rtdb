@@ -6,6 +6,8 @@ use vstd::prelude::*;
 
 use rtdb_client_api::schema::Awaited;
 
+#[cfg(verus_keep_ghost)]
+use crate::trace::can_reach;
 use crate::trace::{Call, CallEnd, EffectKind};
 
 #[cfg(verus_keep_ghost)]
@@ -23,11 +25,6 @@ pub open spec fn sample_enabled(chance: u32) -> bool {
 // lean-link: sim_values = RTDB.Serve.SimValues.injects
 pub open spec fn injects_spec(chance: u32, draw: u64) -> bool {
     draw % 1000 < chance
-}
-
-// lean-link: sim_values = RTDB.Serve.SimValues.reachable
-pub open spec fn can_reach(cut: bool, running: bool) -> bool {
-    !cut && running
 }
 
 // lean-link: sim_values = RTDB.Serve.SimValues.executes

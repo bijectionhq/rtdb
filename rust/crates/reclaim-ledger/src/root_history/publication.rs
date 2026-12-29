@@ -3,7 +3,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use crate::collection::RegisteredRoot;
+use super::coverage::RegisteredRoot;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]

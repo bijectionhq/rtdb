@@ -3313,7 +3313,7 @@ rust/crates/budget/src/admission.rs	charge	shell	admission_w41_step::is_within d
 rust/crates/budget/src/admission.rs	headroom	shell	tells nothing by default
 rust/crates/budget/src/admission.rs	over_allowance	shell	words one refusal
 rust/crates/budget/src/allocation.rs	allocation_overflow	shell	puts one fixed error code and its text together
-rust/crates/budget/src/allocation.rs	arena	shell	gives a copy of the credit to a new arena
+rust/crates/budget/src/arena.rs	arena	shell	gives a copy of the credit to a new arena
 rust/crates/budget/src/allocation.rs	checked_add	shell	ByteSum decides the sum; names the refusal
 rust/crates/budget/src/allocation.rs	checked_mul	shell	ByteSum decides the product; names the refusal
 rust/crates/budget/src/allocation.rs	drop	shell	owes_release of allocation_step.rs decides; gives the debt back
@@ -3366,8 +3366,8 @@ rust/crates/budget/src/credit.rs	try_reserve	shell	passes the call to the vector
 rust/crates/budget/src/credit.rs	try_reserve_exact	shell	passes the call to the vector and words its failure
 rust/crates/budget/src/credit.rs	try_resize	shell	reserves by credit_step::resize_room, then resizes
 rust/crates/budget/src/credit.rs	with_chunk	shell	builds an empty credit
-rust/crates/budget/src/fair/tenant.rs	admit	shell	lock the pool and forward the database, request and root readings to share_step::grant
-rust/crates/budget/src/fair/tenant.rs	available_bytes	shell	lock the pool and pass the database and root readings to share_step::available
+rust/crates/budget/src/memory/fair/tenant.rs	admit	shell	lock the pool and forward the database, request and root readings to share_step::grant
+rust/crates/budget/src/memory/fair/tenant.rs	available_bytes	shell	lock the pool and pass the database and root readings to share_step::available
 rust/crates/budget/src/future.rs	boxed	shell	pins the one future returned by the supplied constructor
 rust/crates/budget/src/future.rs	boxed_with	shell	passes the receiver to the constructor once and pins its future
 rust/crates/budget/src/lru.rs	compact_ages	shell	budget-counters checks that compact_to gates an ascending traversal and next_age supplies both indexes with the same rank for each key
@@ -9088,13 +9088,13 @@ rust/crates/crypto/src/evidence.rs	new	shell	PoolSignerSlot delegates to checked
 rust/crates/crypto/src/evidence.rs	sign	shell	Forwards the message to SigningKey::sign.
 rust/crates/crypto/src/evidence.rs	sign_cose	shell	Forwards the message to SigningKey::sign_cose.
 rust/crates/crypto/src/evidence.rs	verify_at	shell	Checks slot validity before Signed::verify and maps a failed evidence_step::current check to the signature anomaly.
-rust/crates/crypto/src/keyed_hmac.rs	begin	shell	Calls HmacSha256::context to start an independent stream under the supplied key.
-rust/crates/crypto/src/keyed_hmac.rs	end	shell	Consumes HmacSha256Context and returns its sign result unchanged.
-rust/crates/crypto/src/keyed_hmac.rs	place	shell	Binds the key to sign_parts and delegates all framing to place_with.
-rust/crates/crypto/src/keyed_hmac.rs	row	shell	Binds the key to sign_parts and delegates all framing to row_with.
-rust/crates/crypto/src/keyed_hmac.rs	sign_parts	shell	Streams each supplied slice to a fresh provider context in array order and finishes it once.
-rust/crates/crypto/src/keyed_hmac.rs	take	shell	Forwards the entire slice, including an empty slice, to HmacSha256Context::update.
-rust/crates/crypto/src/keyed_hmac.rs	value	shell	Binds the key to sign_parts and delegates all framing to value_with.
+rust/crates/crypto/src/keyed_message/provider.rs	begin	shell	Calls HmacSha256::context to start an independent stream under the supplied key.
+rust/crates/crypto/src/keyed_message/provider.rs	end	shell	Consumes HmacSha256Context and returns its sign result unchanged.
+rust/crates/crypto/src/keyed_message/provider.rs	place	shell	Binds the key to sign_parts and delegates all framing to place_with.
+rust/crates/crypto/src/keyed_message/provider.rs	row	shell	Binds the key to sign_parts and delegates all framing to row_with.
+rust/crates/crypto/src/keyed_message/provider.rs	sign_parts	shell	Streams each supplied slice to a fresh provider context in array order and finishes it once.
+rust/crates/crypto/src/keyed_message/provider.rs	take	shell	Forwards the entire slice, including an empty slice, to HmacSha256Context::update.
+rust/crates/crypto/src/keyed_message/provider.rs	value	shell	Binds the key to sign_parts and delegates all framing to value_with.
 rust/crates/crypto/src/local.rs	derive	shell	signs the message of the step with the secret and takes the result as an Ed25519 seed
 rust/crates/crypto/src/local.rs	public	shell	reads the public half of the key pair
 rust/crates/crypto/src/local.rs	sign	shell	signs the message with the key pair
@@ -9145,18 +9145,19 @@ rust/crates/crypto/src/signing_key.rs	sign	shell	dispatches to the signing provi
 rust/crates/crypto/src/signing_key.rs	sign_cose	shell	dispatches to the signing provider and checks the fixed width with cose_signature
 rust/crates/crypto/src/signing_key.rs	signed	shell	hashes the message and hands it to the signing provider
 rust/crates/crypto/src/signing_key.rs	unsigned	shell	gives the anomaly of a signature that the provider refused
-rust/crates/crypto/src/symmetric.rs	context	shell	thin FFI wrapper creating aws-lc-rs HMAC-SHA256 streaming context
+rust/crates/crypto/src/symmetric_primitives.rs	context	shell	thin FFI wrapper creating aws-lc-rs HMAC-SHA256 streaming context
 rust/crates/crypto/src/symmetric.rs	expand_sha256	shell	thin FFI wrapper over aws-lc-rs HKDF-SHA256 extract/expand
 rust/crates/crypto/src/symmetric.rs	hkdf_sha256	shell	thin wrapper over expand_sha256
 rust/crates/crypto/src/symmetric.rs	len	shell	const KeyType length adapter for aws-lc-rs HKDF
+rust/crates/crypto/src/symmetric_primitives.rs	new	shell	Wraps the provider HMAC key constructor.
 rust/crates/crypto/src/symmetric.rs	new	shell	thin FFI constructor wrapping aws-lc-rs or aes-siv cipher
 rust/crates/crypto/src/symmetric.rs	open	shell	thin FFI wrapper over aws-lc-rs AES-256-GCM or aes-siv open
-rust/crates/crypto/src/symmetric.rs	same_secret	shell	Delegates secret comparison to subtle's constant-time slice comparison.
+rust/crates/crypto/src/symmetric_primitives.rs	same_secret	shell	Delegates secret comparison to subtle's constant-time slice comparison.
 rust/crates/crypto/src/symmetric.rs	seal	shell	thin FFI wrapper over aes-siv encrypt
 rust/crates/crypto/src/symmetric.rs	seal_in_place_append_tag	shell	thin FFI wrapper over aws-lc-rs AES-256-GCM seal
-rust/crates/crypto/src/symmetric.rs	sign	shell	thin FFI wrapper over aws-lc-rs HMAC-SHA256 sign
-rust/crates/crypto/src/symmetric.rs	update	shell	thin FFI wrapper updating aws-lc-rs HMAC-SHA256 streaming context
-rust/crates/crypto/src/symmetric.rs	verify	shell	subtle compares the finished HMAC-SHA256 tag in constant time
+rust/crates/crypto/src/symmetric_primitives.rs	sign	shell	thin FFI wrapper over aws-lc-rs HMAC-SHA256 sign
+rust/crates/crypto/src/symmetric_primitives.rs	update	shell	thin FFI wrapper updating aws-lc-rs HMAC-SHA256 streaming context
+rust/crates/crypto/src/symmetric_primitives.rs	verify	shell	subtle compares the finished HMAC-SHA256 tag in constant time
 rust/crates/database/src/adapter.rs	adapter_cut_evidence	shell	asks the followed replica for the frame of one position where there is one, else the writer
 rust/crates/database/src/adapter.rs	adapter_handoff	shell	passes the call to the writer
 rust/crates/database/src/adapter.rs	adapter_scope	shell	asks the reader about the epoch and the pool where there is one, else the writer
@@ -21625,7 +21626,7 @@ rust/crates/lang/src/series.rs	series_value	shell	projects absent and signed inp
 rust/crates/lang/src/series.rs	timestamp	shell	Unpacks timestamp ticks or asks TimeUnit for midnight ticks, then delegates epoch splitting to date_shift::series_point.
 rust/crates/lang/src/text_kernel.rs	eval_column	shell	Passes the selected text operand to the funded text or integer builder, reserving text_scratch per present value. Unreadable operands use the same lift_rows path as scalar callbacks.
 rust/crates/lang/src/text_kernel.rs	eval_row	shell	Projects a single text or missing constant through constant_cell, invokes the declared callback and wraps counts through functions::count.
-rust/crates/lang/src/text_kernel.rs	text_input	shell	Passes a UTF-8 constant projection to ArrowInput::new.
+rust/crates/lang/src/arrow_kernel.rs	text_input	shell	Passes a UTF-8 constant projection to ArrowInput::new.
 rust/crates/lang/src/types.rs	arithmetic_result	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	arithmetic_scalar	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	bind_timezone	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
@@ -21743,30 +21744,30 @@ rust/crates/lang/src/value_ops.rs	convert_f32_array	shell	thin value-ops wrapper
 rust/crates/lang/src/value_ops.rs	convert_float	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
 rust/crates/lang/src/value_ops.rs	convert_float_union	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
 rust/crates/lang/src/value_ops.rs	convert_primitive_int_to_float	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
-rust/crates/lang/src/value_ops.rs	decimal_arithmetic	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
-rust/crates/lang/src/value_ops.rs	decimal_at	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
-rust/crates/lang/src/value_ops.rs	decimal_from_text	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
-rust/crates/lang/src/value_ops.rs	decimal_of	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
-rust/crates/lang/src/value_ops.rs	decimal_sign	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
-rust/crates/lang/src/value_ops.rs	decimal_term	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
-rust/crates/lang/src/value_ops.rs	decimal_to_f64	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
-rust/crates/lang/src/value_ops.rs	decimal_total	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
-rust/crates/lang/src/value_ops.rs	decimal_whole	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
+rust/crates/lang/src/decimal.rs	decimal_arithmetic	shell	Passes exact operands to decimal_row and converts the checked result to the declared shape.
+rust/crates/lang/src/decimal.rs	decimal_at	shell	Supplies quotient and remainder to decimal_row::rescaled and encodes the checked coefficient.
+rust/crates/lang/src/decimal.rs	decimal_from_text	shell	Parses a decimal spelling and converts the checked coefficient from decimal_digits.
+rust/crates/lang/src/decimal.rs	decimal_of	shell	Converts limbs to the requested byte width and constructs DecimalValue.
+rust/crates/lang/src/decimal.rs	decimal_sign	shell	Delegates signed coefficient changes to decimal_row::sign_changed.
+rust/crates/lang/src/decimal.rs	decimal_term	shell	Validates scale and width before forwarding a coefficient to decimal_row::at_more_places.
+rust/crates/lang/src/decimal.rs	decimal_to_f64	shell	Forwards the stored coefficient and scale to decimal_bytes_to_f64.
+rust/crates/lang/src/decimal.rs	decimal_total	shell	Encodes a sum in its declared precision, scale and width.
+rust/crates/lang/src/decimal.rs	decimal_whole	shell	Supplies division results to decimal_row::whole_of and encodes the result.
 rust/crates/lang/src/value_ops.rs	dense_float_union_nullable	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
-rust/crates/lang/src/value_ops.rs	divided	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
+rust/crates/lang/src/decimal.rs	divided	shell	Supplies candidate quotient and remainder limbs for validation by decimal_row.
 rust/crates/lang/src/value_ops.rs	extract_arrow_timestamp	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
 rust/crates/lang/src/value_ops.rs	float_list_target_scalar	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
 rust/crates/lang/src/value_ops.rs	float_list_text	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
 rust/crates/lang/src/value_ops.rs	float_list_view_width	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
 rust/crates/lang/src/value_ops.rs	is_true	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
-rust/crates/lang/src/value_ops.rs	limbs	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
-rust/crates/lang/src/value_ops.rs	no_division	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
-rust/crates/lang/src/value_ops.rs	overflow	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
+rust/crates/lang/src/decimal.rs	limbs	shell	Decodes the coefficient with decimal_bytes::limbs_of or returns the overflow anomaly.
+rust/crates/lang/src/decimal.rs	no_division	shell	Constructs the typed decimal division anomaly.
+rust/crates/lang/src/errors.rs	arithmetic_overflow	shell	Constructs the arithmetic and size overflow anomaly.
 rust/crates/lang/src/value_ops.rs	parse_zone	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
 rust/crates/lang/src/value_ops.rs	plain_type	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
 rust/crates/lang/src/value_ops.rs	primitive_view	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
 rust/crates/lang/src/value_ops.rs	query_clock_instant	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
-rust/crates/lang/src/value_ops.rs	refused	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
+rust/crates/lang/src/decimal.rs	refused	shell	Maps a decimal fault to its typed anomaly.
 rust/crates/lang/src/value_ops.rs	same_group_in_timezone	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
 rust/crates/lang/src/value_ops.rs	scan_float_union_scalars	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
 rust/crates/lang/src/value_ops.rs	source_float_scalar	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
@@ -26005,7 +26006,7 @@ rust/crates/query/src/operators.rs	open_shared_mark	shell	gives both inputs to a
 rust/crates/query/src/operators.rs	open_sort	shell	opens the input and passes it to sort_prefix
 rust/crates/query/src/operators.rs	open_sort_limit	shell	opens the input and evaluates the bounds; operators_step::is_empty_limit decides
 rust/crates/query/src/operators.rs	open_stored	shell	opens a stored scan with the filter of its template
-rust/crates/query/src/operators.rs	open_stored_scan_boxed	shell	boxes the future of the stored scan
+rust/crates/query/src/scan/open.rs	open_boxed	shell	boxes the future of the stored scan
 rust/crates/query/src/operators.rs	open_system_relation	shell	opens a system scan, filters it and reports it as its own operator
 rust/crates/query/src/operators.rs	open_top_k	shell	builds the window over the first rows with the way to open its input again
 rust/crates/query/src/operators.rs	open_unnest	shell	opens the input and unnests its list
@@ -26387,7 +26388,7 @@ rust/crates/reclaim-ledger/src/collection.rs	from_keys	shell	thin collection pro
 rust/crates/reclaim-ledger/src/collection.rs	has_final_retirement	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	has_published_root	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	has_registered_root	shell	thin async I/O shell over verified collection steps
-rust/crates/reclaim-ledger/src/collection.rs	hex	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/key_segment.rs	hex	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	holds_erase	shell	thin collection shell; key_leases::erase_waits decides
 rust/crates/reclaim-ledger/src/collection.rs	holds_unbounded	shell	thin collection shell; key_leases::every_erase_waits decides
 rust/crates/reclaim-ledger/src/collection.rs	into_key	shell	thin collection projection or adapter over verified steps
@@ -26452,7 +26453,7 @@ rust/crates/reclaim-ledger/src/collection.rs	run_lease_edit_once	shell	thin coll
 rust/crates/reclaim-ledger/src/collection.rs	schedule	shell	thin collection shell; key_step::write_id_collides decides
 rust/crates/reclaim-ledger/src/collection.rs	seal_disposal_leases	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	sealed_by	shell	thin collection shell; key_step::keep_recorded_seal decides
-rust/crates/reclaim-ledger/src/collection.rs	sealed_root	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/root_history.rs	sealed_root	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	send	shell	thin collection shell; key_step::root_send_step decides
 rust/crates/reclaim-ledger/src/collection.rs	send_raw	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	send_root_edit	shell	Applies the epoch-checked edit and sends only a changed register. root_reply_step decides the answer and pending write.
@@ -26584,7 +26585,7 @@ rust/crates/reclaim-ledger/src/recovery.rs	ship	shell	Checks payload and bucket 
 rust/crates/reclaim-ledger/src/recovery.rs	stands	shell	Projects length and byte equality for ship_step::stands.
 rust/crates/reclaim-ledger/src/root_history.rs	cover	shell	coverage::cover decides; names its refusal
 rust/crates/reclaim-ledger/src/root_history.rs	malformed	shell	Constructs the typed ROOT_REGISTRY anomaly used when publication, checkpoint or coverage validation fails
-rust/crates/reclaim-ledger/src/root_history.rs	observe_seal	shell	sealed_root decides; then resume_seal records it; open callees: sealed_root (reclaim-ledger/src/collection.rs)
+rust/crates/reclaim-ledger/src/root_history.rs	observe_seal	shell	Resumes the seal after sealed_root validates its database and position.
 rust/crates/reclaim-ledger/src/root_history.rs	publish	shell	publication::record decides; names its refusal
 rust/crates/reclaim-ledger/src/root_history.rs	resume	shell	open decides; names its refusal
 rust/crates/reclaim-ledger/src/seal_archive.rs	birth	shell	opens the birth batch and checks its singleton genesis frame
@@ -26613,7 +26614,7 @@ rust/crates/reclaim-ledger/src/seal_archive.rs	kept_pack	shell	checks the retain
 rust/crates/reclaim-ledger/src/seal_archive.rs	key	shell	builds the canonical pack object key
 rust/crates/reclaim-ledger/src/seal_archive.rs	last_committed	shell	finds the newest committed header time
 rust/crates/reclaim-ledger/src/seal_archive.rs	last_time	shell	walks sealed batches backward with a strict previous_position
-rust/crates/reclaim-ledger/src/seal_archive.rs	malformed	shell	Constructs the typed cut evidence anomaly for unreadable archive or restore bytes.
+rust/crates/reclaim-ledger/src/receipt_seals.rs	malformed	shell	Constructs the typed cut evidence anomaly for unreadable archive or restore bytes.
 rust/crates/reclaim-ledger/src/seal_archive.rs	manifest	shell	reads the tagged index or starts an empty manifest
 rust/crates/reclaim-ledger/src/seal_archive.rs	manifest_key	shell	builds the manifest object key
 rust/crates/reclaim-ledger/src/seal_archive.rs	packets_after	shell	Uses needs_page, pack_budget and page_complete to read contiguous packets within the remaining allowance.
@@ -30042,7 +30043,7 @@ rust/crates/store-fs/src/blob_store.rs	fork_stage_id	shell	verifies fork token n
 rust/crates/store-fs/src/blob_store.rs	get_tagged	shell	opens object via RootLock::find, reads metadata tag, and streams bytes
 rust/crates/store-fs/src/blob_store.rs	head	shell	opens object via RootLock::find and reads its metadata
 rust/crates/store-fs/src/blob_store.rs	held	shell	derives the namespace from the canonical root and assembles the durable store with its existing RootLock
-rust/crates/store-fs/src/blob_store.rs	inspect_read_path	shell	walks read path segments using settled::inspect_path_step on fallback platforms
+rust/crates/store-fs/src/directory_io.rs	inspect_read_path	shell	walks read path segments using settled::inspect_path_step on fallback platforms
 rust/crates/store-fs/src/blob_store.rs	inventory_kind	shell	walks inventory prefix segments using settled::inventory_path_step
 rust/crates/store-fs/src/blob_store.rs	link_unsynced	shell	hard-links an ephemeral stage file without syncing
 rust/crates/store-fs/src/blob_store.rs	list_children	shell	caps page limit via settled::child_page_limit, enumerates children, and settles via RootGuard::settle
@@ -30064,7 +30065,7 @@ rust/crates/store-fs/src/blob_store.rs	read_directory_entries	shell	collects non
 rust/crates/store-fs/src/blob_store.rs	read_file_range	shell	seeks and reads the count from settled::checked_range_len, splitting at settled::transfer_split when requested
 rust/crates/store-fs/src/blob_store.rs	read_whole_file	shell	allocates buffer via settled::read_capacity and reads file to EOF
 rust/crates/store-fs/src/blob_store.rs	replace	shell	prepares the replacement and publishes under RootGuard only when TagState::matching returns metadata
-rust/crates/store-fs/src/blob_store.rs	require_read_caller	shell	checks weak caller liveness token before filesystem I/O
+rust/crates/store-fs/src/directory_io.rs	require_read_caller	shell	checks weak caller liveness token before filesystem I/O
 rust/crates/store-fs/src/blob_store.rs	stage	shell	writes and durably publishes a staged upload file and mints its UploadToken
 rust/crates/store-fs/src/blob_store.rs	stage_path	shell	joins stage directory and UUID hex name
 rust/crates/store-fs/src/blob_store.rs	sweep_stage_dir	shell	creates stage directory, removes stale entries, and syncs stage and root directories
@@ -30898,16 +30899,16 @@ rust/crates/trust/src/rights.rs	serialize	shell	collects RightSet::iter into Vec
 rust/crates/trust/src/session.rs	admits_floor_request	shell	Supplies lifecycle, coverage, scope and rights facts to raises_floor.
 rust/crates/trust/src/session.rs	admits_lifecycle	shell	Checks the current lease before calling orders_lifecycle.
 rust/crates/trust/src/session.rs	authenticated	shell	Hashes the supplied signed token and stores the authenticated role and lease deadlines.
-rust/crates/trust/src/session.rs	authorize_copy_export	shell	Checks assigned copy access, submits copy_export_rights to authorize and binds the authenticated actor.
-rust/crates/trust/src/session.rs	authorize_database	shell	Supplies one lease observation and the requested birth, ceilings and rights to authorize.
-rust/crates/trust/src/session.rs	authorize_directory_page	shell	Forwards the lease observation and page coordinates to authorize_directory_page.
-rust/crates/trust/src/session.rs	authorize_footprint	shell	Forwards the lease observation and exact birth to authorize_footprint.
-rust/crates/trust/src/session.rs	authorize_member_page	shell	Forwards the lease observation, member id and time to authorize_member_page.
+rust/crates/trust/src/authorization/admission.rs	authorize_copy_export	shell	Checks assigned copy access, submits copy_export_rights to authorize and binds the authenticated actor.
+rust/crates/trust/src/authorization/admission.rs	authorize_database	shell	Supplies one lease observation and the requested birth, ceilings and rights to authorize.
+rust/crates/trust/src/authorization/admission.rs	authorize_directory_page	shell	Forwards the lease observation and page coordinates to authorize_directory_page.
+rust/crates/trust/src/authorization/admission.rs	authorize_footprint	shell	Forwards the lease observation and exact birth to authorize_footprint.
+rust/crates/trust/src/authorization/admission.rs	authorize_member_page	shell	Forwards the lease observation, member id and time to authorize_member_page.
 rust/crates/trust/src/session.rs	binds_name	shell	Formats the id prefix for is_name_under and submits the result and cell coverage to binds.
 rust/crates/trust/src/session.rs	check	shell	Requires a successful observation and discards its value.
 rust/crates/trust/src/session.rs	expires_at	shell	Converts the signed expiry to wall time.
 rust/crates/trust/src/session.rs	fmt	shell	Renders the session deadlines for debugging.
-rust/crates/trust/src/session.rs	invalid_grant	shell	Constructs the typed workload grant refusal.
+rust/crates/trust/src/acl.rs	invalid_grant	shell	Constructs the typed workload grant refusal.
 rust/crates/trust/src/session.rs	observation	shell	Passes wall time, expiry and proof deadline to RoleLease::observe and wraps the returned positions and deadline.
 rust/crates/trust/src/session.rs	pool_signer	shell	Requests the signer from the role lease.
 rust/crates/trust/src/session.rs	reader_scope	shell	Converts the session's rights to a reader scope.
@@ -35331,7 +35332,7 @@ rust/crates/lang/src/functions/volatile_effects/execution.rs	eval_gen_random_uui
 rust/crates/lang/src/functions/volatile_effects/execution.rs	eval_random	shell	Reads one entropy draw and converts the numerator and power-of-two denominator from random_fraction to binary64.
 rust/crates/lang/src/kernel/execution.rs	eval_column	shell	Invokes or lifts the selected callback and constructs a NULL array only for the length returned by null_array_len on a declared NULL output.
 rust/crates/lang/src/kernel/execution.rs	eval_row	shell	Invokes the callback chosen by Source::call for one row or wraps the selected batch callback in a one-row lift.
-rust/crates/lang/src/kernel/execution.rs	read_row	shell	Projects NULL and constant cells directly and delegates column reads to the reader for the supplied logical type or field.
+rust/crates/lang/src/operand.rs	read_row	shell	Projects NULL and constant cells directly and delegates column reads to the reader for the supplied logical type or field.
 rust/crates/log/src/admin.rs	append_store	shell	appends the source, store and cell name in their fixed order
 rust/crates/log/src/admin.rs	declare_loss	shell	one declaration of loss; copies the backend's cursor and proof
 rust/crates/log/src/admin.rs	declare_store_destroyed	shell	one declaration for the named store; the backend verifies the statement
@@ -38510,7 +38511,7 @@ rust/crates/xtql/src/bind.rs	logical_binary_call	shell	thin XTQL binding shell d
 rust/crates/xtql/src/bind.rs	meets_short_integer	shell	thin XTQL binding shell delegating pipeline-operator, temporal, join, and output-schema decisions to verified bind_step
 rust/crates/xtql/src/bind.rs	named_scalar_call	shell	thin XTQL binding shell delegating pipeline-operator, temporal, join, and output-schema decisions to verified bind_step
 rust/crates/xtql/src/bind.rs	normal	shell	thin XTQL binding shell delegating pipeline-operator, temporal, join, and output-schema decisions to verified bind_step
-rust/crates/xtql/src/bind.rs	normalize_xtql_ident	shell	thin XTQL binding shell delegating pipeline-operator, temporal, join, and output-schema decisions to verified bind_step
+rust/crates/xtql/src/ast.rs	normalize_xtql_ident	shell	Normalizes XTQL identifier separators, the system prefix and case.
 rust/crates/xtql/src/bind.rs	null_specialized_call	shell	thin XTQL binding shell delegating pipeline-operator, temporal, join, and output-schema decisions to verified bind_step
 rust/crates/xtql/src/bind.rs	optional_temporal_endpoint	shell	thin XTQL binding shell delegating pipeline-operator, temporal, join, and output-schema decisions to verified bind_step
 rust/crates/xtql/src/bind.rs	order_aggregate_function	shell	thin XTQL binding shell delegating pipeline-operator, temporal, join, and output-schema decisions to verified bind_step

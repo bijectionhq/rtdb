@@ -13,13 +13,13 @@ use aws_lc_rs::{
 use rtdb_buggify::determinism::is_deterministic_thread;
 use zeroize::Zeroizing;
 
-use crate::symmetric::SIV_TAG_BYTES;
+use crate::symmetric_primitives::SIV_TAG_BYTES;
 #[cfg(any(test, not(feature = "dst-fast-crypto")))]
-use crate::symmetric::GCM_NONCE_BYTES;
+use crate::symmetric_primitives::GCM_NONCE_BYTES;
 #[cfg(not(feature = "dst-fast-crypto"))]
 use aws_lc_rs::aead::{AES_256_GCM_SIV, Aad, Nonce, UnboundKey};
 #[cfg(not(feature = "dst-fast-crypto"))]
-use crate::symmetric::HmacSha256;
+use crate::symmetric_primitives::HmacSha256;
 
 #[cfg(feature = "dst-fast-crypto")]
 pub(super) use fast::RecordCipher;
@@ -222,7 +222,7 @@ impl RecordCipher {
 #[cfg(feature = "dst-fast-crypto")]
 pub(super) mod fast {
     use super::{SIV_TAG_BYTES, Unspecified, Zeroizing, enabled};
-    use crate::symmetric::{GCM_NONCE_BYTES, GCM_TAG_BYTES};
+    use crate::symmetric_primitives::{GCM_NONCE_BYTES, GCM_TAG_BYTES};
 
     const STEP: u64 = 0x9e37_79b9_7f4a_7c15;
 

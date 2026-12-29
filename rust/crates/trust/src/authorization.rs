@@ -7,16 +7,19 @@ use {rtdb_value::error::Result, rtdb_domain::scope::{DecisionScope, ScopeFilter}
 use rtdb_domain::{names::{CellName, PoolName}, tenant::{TenantMember, PrincipalIdentity}};
 
 use crate::{
-    acl::AccessTarget,
+    acl::{AccessTarget, invalid_grant},
     policy::PolicyVersions,
     rights::{Right, RightSet},
-    session::{DatabaseSession, RoleObservation, RoleLease, invalid_grant},
+    session::{DatabaseSession, RoleLease, RoleObservation},
 };
 
+mod admission;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod authorization_w46_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod decision;
+
+pub use crate::session::FreshUntil;
 
 /// Exact database scope and requested rights of an admitted role use.
 pub struct DatabaseTarget {
@@ -190,16 +193,6 @@ impl Authorized<MemberPageTarget> {
     pub fn check_page(self, sampled: Tick, wall: WallTime) -> Result<()> {
         check_freshness(self.target.fresh_until, self.target.expires_at, sampled, wall)
     }
-}
-
-/// The end of the current root observation.
-#[derive(Clone, Copy, Debug)]
-pub struct FreshUntil(Tick);
-
-impl FreshUntil {
-    pub(crate) fn new(tick: Tick) -> Self { Self(tick) }
-
-    pub fn tick(self) -> Tick { self.0 }
 }
 
 fn check_freshness(fresh_until: FreshUntil, expires_at: WallTime, sampled: Tick, wall: WallTime) -> Result<()> {

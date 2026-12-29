@@ -1,7 +1,7 @@
 //! Passive fold of committed root observations. A certified replay image without a
 //! publication is only a basis. Neither listing it nor staging its upload covers it.
 
-use crate::collection::RegisteredRoot;
+use coverage::{CoveredRoot, RegisteredRoot};
 use rtdb_value::error::{Anomaly, Result};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -37,7 +37,7 @@ impl RootHistory {
     }
 
     pub fn observe_seal(&mut self, database: uuid::Uuid, root: RegisteredRoot, installed: &rtdb_log::DurableRoot) -> Result<()> {
-        self.resume_seal(crate::collection::sealed_root(database, root, installed)?);
+        self.resume_seal(sealed_root(database, root, installed)?);
         Ok(())
     }
 
@@ -56,6 +56,12 @@ impl RootHistory {
     }
 }
 
+pub(crate) fn sealed_root(database: uuid::Uuid, root: RegisteredRoot, installed: &rtdb_log::DurableRoot) -> Result<CoveredRoot> {
+    CoveredRoot::from_installed(database.as_u128(), root, installed).ok_or_else(|| {
+        Anomaly::from_code(crate::errors::ROOT_REGISTRY, "The checkpoint must name a root at this database and physical cut")
+    })
+}
+
 fn malformed() -> Anomaly {
     Anomaly::from_code(crate::errors::ROOT_REGISTRY, "Coverage does not name one preceding root publication")
 }
@@ -63,7 +69,8 @@ fn malformed() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::collection::{Coverage, CoveredRoot, WriterRoots};
+    use crate::collection::WriterRoots;
+    use super::coverage::Coverage;
     use std::collections::BTreeSet;
 
     #[test]

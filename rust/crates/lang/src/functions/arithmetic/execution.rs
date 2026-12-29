@@ -33,7 +33,7 @@ use crate::integer_result::sign_changed;
 use crate::kernel::{Operand, RowFn};
 use crate::operator_row::{self, Computed, Elsewhere, Fault, Outcome};
 use crate::types::{arithmetic_result, number_of, scalar_given};
-use crate::value_ops::decimal_whole;
+use crate::decimal::decimal_whole;
 
 fn div_zero() -> Anomaly {
     Anomaly::from_code(crate::errors::DIVISION_BY_ZERO, "data exception - division by zero")
@@ -115,7 +115,7 @@ fn operate_elsewhere(op: Arithmetic, by: Elsewhere, left: &Value, right: &Value,
     let gives = scalar_given(gives, zone).ok_or_else(|| faulted(Fault::NoOperator))?;
     match by {
         Elsewhere::Floats => floats(op, left, right, &gives),
-        Elsewhere::Decimals => crate::value_ops::decimal_arithmetic(op, left, right, &gives),
+        Elsewhere::Decimals => crate::decimal::decimal_arithmetic(op, left, right, &gives),
         Elsewhere::Moved => shift_timestamp(op, left, right, gives),
         Elsewhere::BetweenDates => date_difference(left, right),
     }
@@ -349,7 +349,7 @@ fn sign_change_other(a: &Value, abs: bool, err_msg: &str) -> Result<Value> {
         Value::F16(bits) => Ok(Value::F16(arithmetic_step::half_float_sign_bits(*bits, abs))),
         Value::F32(v) => Ok(Value::F32(if abs { v.abs() } else { -v })),
         Value::F64(v) => Ok(Value::F64(if abs { v.abs() } else { -v })),
-        Value::Decimal(v) => crate::value_ops::decimal_sign(v, abs).map(Value::Decimal),
+        Value::Decimal(v) => crate::decimal::decimal_sign(v, abs).map(Value::Decimal),
         _ => number(a)
             .map(|n| Value::F64(if abs { n.abs() } else { -n }))
             .ok_or_else(|| type_mismatch(err_msg)),

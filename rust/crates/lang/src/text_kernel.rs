@@ -9,7 +9,7 @@ use rtdb_columnar::{ChargedColumn, FundedColumnBuilder, FundedStringBuilder};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{logical::LogicalType, value::Value}};
 
 use crate::lift::check_row;
-use crate::arrow_kernel::{ArrowInput, filled_column, primitive_column};
+use crate::arrow_kernel::{filled_column, primitive_column, text_input};
 use crate::context::EvalContext;
 use crate::kernel::Operand;
 pub use crate::kernel::TextFn;
@@ -58,11 +58,4 @@ impl TextFn {
             }),
         }
     }
-}
-
-pub(crate) fn text_input(operand: Operand<'_>) -> Option<ArrowInput<'_, StringArray, &str>> {
-    ArrowInput::new(operand, |value| match value {
-        Value::Utf8(text) => Some(text.as_str()),
-        _ => None,
-    })
 }

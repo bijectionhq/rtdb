@@ -338,10 +338,17 @@ fn named_table(form: &Edn) -> Result<(Option<String>, TableRef)> {
     Ok((database, table_ref(table, true)?))
 }
 
+/// XTQL lexical identifier normalization: kebab-to-snake and `xt/` system prefix (Pass I M5, §3.5).
+pub(crate) fn normalize_xtql_ident(name: &str) -> String {
+    let text = name.replace('-', "_");
+    let text = text.strip_prefix("xt/").map_or_else(|| text.clone(), |rest| format!("_{rest}"));
+    text.replace(['.', '/', '$'], "$").to_lowercase()
+}
+
 fn database_name(form: &Edn) -> Result<String> {
     match &form.kind {
         EdnKind::String(name) => Ok(name.clone()),
-        EdnKind::Keyword(name) | EdnKind::Symbol(name) => Ok(crate::bind::normalize_xtql_ident(name)),
+        EdnKind::Keyword(name) | EdnKind::Symbol(name) => Ok(normalize_xtql_ident(name)),
         _ => Err(error(crate::errors::MALFORMED_FROM, "Database name must be a string, keyword or symbol")),
     }
 }

@@ -14878,21 +14878,21 @@
         "rtdb_budget::credit::credit_step::together": "rust/crates/budget/src/credit_step.rs",
         "rtdb_budget::credit::credit_step::used_with": "rust/crates/budget/src/credit_step.rs",
         "rtdb_budget::credit::credit_step::without": "rust/crates/budget/src/credit_step.rs",
-        "rtdb_budget::fair::share_step::available": "rust/crates/budget/src/fair/share_step.rs",
-        "rtdb_budget::fair::share_step::give_back": "rust/crates/budget/src/fair/share_step.rs",
-        "rtdb_budget::fair::share_step::grant": "rust/crates/budget/src/fair/share_step.rs",
-        "rtdb_budget::fair::shares::MemoryShares::available": "rust/crates/budget/src/fair/shares.rs",
-        "rtdb_budget::fair::shares::MemoryShares::databases": "rust/crates/budget/src/fair/shares.rs",
-        "rtdb_budget::fair::shares::MemoryShares::enter": "rust/crates/budget/src/fair/shares.rs",
-        "rtdb_budget::fair::shares::MemoryShares::give_back": "rust/crates/budget/src/fair/shares.rs",
-        "rtdb_budget::fair::shares::MemoryShares::leave": "rust/crates/budget/src/fair/shares.rs",
-        "rtdb_budget::fair::shares::MemoryShares::new": "rust/crates/budget/src/fair/shares.rs",
-        "rtdb_budget::fair::shares::MemoryShares::share": "rust/crates/budget/src/fair/shares.rs",
-        "rtdb_budget::fair::shares::MemoryShares::share_bytes": "rust/crates/budget/src/fair/shares.rs",
-        "rtdb_budget::fair::shares::MemoryShares::take": "rust/crates/budget/src/fair/shares.rs",
-        "rtdb_budget::fair::shares::MemoryShares::unheld": "rust/crates/budget/src/fair/shares.rs",
-        "rtdb_budget::fair::shares::returned": "rust/crates/budget/src/fair/shares.rs",
-        "rtdb_budget::fair::shares::within_share": "rust/crates/budget/src/fair/shares.rs",
+        "rtdb_budget::memory::fair::share_step::available": "rust/crates/budget/src/memory/fair/share_step.rs",
+        "rtdb_budget::memory::fair::share_step::give_back": "rust/crates/budget/src/memory/fair/share_step.rs",
+        "rtdb_budget::memory::fair::share_step::grant": "rust/crates/budget/src/memory/fair/share_step.rs",
+        "rtdb_budget::memory::fair::shares::MemoryShares::available": "rust/crates/budget/src/memory/fair/shares.rs",
+        "rtdb_budget::memory::fair::shares::MemoryShares::databases": "rust/crates/budget/src/memory/fair/shares.rs",
+        "rtdb_budget::memory::fair::shares::MemoryShares::enter": "rust/crates/budget/src/memory/fair/shares.rs",
+        "rtdb_budget::memory::fair::shares::MemoryShares::give_back": "rust/crates/budget/src/memory/fair/shares.rs",
+        "rtdb_budget::memory::fair::shares::MemoryShares::leave": "rust/crates/budget/src/memory/fair/shares.rs",
+        "rtdb_budget::memory::fair::shares::MemoryShares::new": "rust/crates/budget/src/memory/fair/shares.rs",
+        "rtdb_budget::memory::fair::shares::MemoryShares::share": "rust/crates/budget/src/memory/fair/shares.rs",
+        "rtdb_budget::memory::fair::shares::MemoryShares::share_bytes": "rust/crates/budget/src/memory/fair/shares.rs",
+        "rtdb_budget::memory::fair::shares::MemoryShares::take": "rust/crates/budget/src/memory/fair/shares.rs",
+        "rtdb_budget::memory::fair::shares::MemoryShares::unheld": "rust/crates/budget/src/memory/fair/shares.rs",
+        "rtdb_budget::memory::fair::shares::returned": "rust/crates/budget/src/memory/fair/shares.rs",
+        "rtdb_budget::memory::fair::shares::within_share": "rust/crates/budget/src/memory/fair/shares.rs",
         "rtdb_budget::fair_share::databases_are_keys": "rust/crates/budget/src/fair_share.rs",
         "rtdb_budget::fair_share::holder_limit": "rust/crates/budget/src/fair_share.rs",
         "rtdb_budget::fair_share::owed": "rust/crates/budget/src/fair_share.rs",
@@ -15209,8 +15209,8 @@
           "defect": "Deny that database keys obey the comparison used for fair shares."
         },
         "a_burst_takes_the_shares_of_others": {
-          "function": "rtdb_budget::fair::shares::MemoryShares::take",
-          "file": "rust/crates/budget/src/fair/shares.rs",
+          "function": "rtdb_budget::memory::fair::shares::MemoryShares::take",
+          "file": "rust/crates/budget/src/memory/fair/shares.rs",
           "find": "if owed > free || bytes > free - owed { return false; }",
           "replace": "if bytes > free { return false; }"
         },
@@ -15227,14 +15227,14 @@
           "replace": "return Err(Exhausted::Lane);"
         },
         "a_full_pool_replaces_a_share": {
-          "function": "rtdb_budget::fair::shares::MemoryShares::share_bytes",
-          "file": "rust/crates/budget/src/fair/shares.rs",
+          "function": "rtdb_budget::memory::fair::shares::MemoryShares::share_bytes",
+          "file": "rust/crates/budget/src/memory/fair/shares.rs",
           "find": "self.share(limit as u64) as usize",
           "replace": "limit"
         },
         "a_grant_is_counted_for_nothing": {
-          "function": "rtdb_budget::fair::share_step::grant",
-          "file": "rust/crates/budget/src/fair/share_step.rs",
+          "function": "rtdb_budget::memory::fair::share_step::grant",
+          "file": "rust/crates/budget/src/memory/fair/share_step.rs",
           "find": "shares.take(database, bytes as u64, limit",
           "replace": "shares.take(database, 0, limit"
         },
@@ -15269,8 +15269,8 @@
           "replace": "taken: 0, all: 0 }"
         },
         "a_new_pool_holds_a_byte": {
-          "function": "rtdb_budget::fair::shares::MemoryShares::new",
-          "file": "rust/crates/budget/src/fair/shares.rs",
+          "function": "rtdb_budget::memory::fair::shares::MemoryShares::new",
+          "file": "rust/crates/budget/src/memory/fair/shares.rs",
           "find": "used: BTreeMap::new(), taken: 0,",
           "replace": "used: BTreeMap::new(), taken: 1,"
         },
@@ -15335,8 +15335,8 @@
           "replace": "{ needed >= allowed }"
         },
         "a_return_never_reaches_the_pool": {
-          "function": "rtdb_budget::fair::share_step::give_back",
-          "file": "rust/crates/budget/src/fair/share_step.rs",
+          "function": "rtdb_budget::memory::fair::share_step::give_back",
+          "file": "rust/crates/budget/src/memory/fair/share_step.rs",
           "find": "    shares.give_back(database, bytes as u64);\n",
           "replace": ""
         },
@@ -15390,8 +15390,8 @@
           "replace": "if b'A' < byte && byte <= b'Z' { byte + 32 }"
         },
         "availability_ignores_root_usage": {
-          "function": "rtdb_budget::fair::share_step::available",
-          "file": "rust/crates/budget/src/fair/share_step.rs",
+          "function": "rtdb_budget::memory::fair::share_step::available",
+          "file": "rust/crates/budget/src/memory/fair/share_step.rs",
           "find": "shares.available(database, limit as u64, used as u64)",
           "replace": "shares.available(database, limit as u64, 0)"
         },
@@ -15444,14 +15444,14 @@
           "replace": "    balance\n}"
         },
         "counter_share_returned": {
-          "function": "rtdb_budget::fair::shares::returned",
-          "file": "rust/crates/budget/src/fair/shares.rs",
+          "function": "rtdb_budget::memory::fair::shares::returned",
+          "file": "rust/crates/budget/src/memory/fair/shares.rs",
           "find": "    if bytes < has { bytes } else { has }",
           "replace": "    bytes"
         },
         "counter_share_within_share": {
-          "function": "rtdb_budget::fair::shares::within_share",
-          "file": "rust/crates/budget/src/fair/shares.rs",
+          "function": "rtdb_budget::memory::fair::shares::within_share",
+          "file": "rust/crates/budget/src/memory/fair/shares.rs",
           "find": "    bytes == 0 || has <= share && bytes <= share - has",
           "replace": "    has <= share && bytes <= share - has"
         },
@@ -15937,43 +15937,43 @@
           "defect": "Keeps the limit of a budget and drops the chain above it."
         },
         "a_database_gets_the_smaller_room": {
-          "function": "rtdb_budget::fair::shares::MemoryShares::available",
-          "file": "rust/crates/budget/src/fair/shares.rs",
+          "function": "rtdb_budget::memory::fair::shares::MemoryShares::available",
+          "file": "rust/crates/budget/src/memory/fair/shares.rs",
           "find": "let most = if within > beyond { within } else { beyond };",
           "replace": "let most = if within > beyond { beyond } else { within };",
           "defect": "Offers a database the smaller of its two rooms, where either one is enough."
         },
         "no_database_is_open": {
-          "function": "rtdb_budget::fair::shares::MemoryShares::databases",
-          "file": "rust/crates/budget/src/fair/shares.rs",
+          "function": "rtdb_budget::memory::fair::shares::MemoryShares::databases",
+          "file": "rust/crates/budget/src/memory/fair/shares.rs",
           "find": "        self.handles.len()\n",
           "replace": "        0\n",
           "defect": "Counts no database where some are open."
         },
         "a_handle_counts_twice": {
-          "function": "rtdb_budget::fair::shares::MemoryShares::enter",
-          "file": "rust/crates/budget/src/fair/shares.rs",
+          "function": "rtdb_budget::memory::fair::shares::MemoryShares::enter",
+          "file": "rust/crates/budget/src/memory/fair/shares.rs",
           "find": "tally::give(&mut self.handles, database, 1);",
           "replace": "tally::give(&mut self.handles, database, 2);",
           "defect": "Counts one handle as two, so that its database never closes."
         },
         "returned_bytes_stay_taken": {
-          "function": "rtdb_budget::fair::shares::MemoryShares::give_back",
-          "file": "rust/crates/budget/src/fair/shares.rs",
+          "function": "rtdb_budget::memory::fair::shares::MemoryShares::give_back",
+          "file": "rust/crates/budget/src/memory/fair/shares.rs",
           "find": "        self.taken -= returned(has, bytes);\n",
           "replace": "        let _ = has;\n",
           "defect": "Keeps the bytes that a database returned in the total."
         },
         "one_database_gets_the_whole_limit": {
-          "function": "rtdb_budget::fair::shares::MemoryShares::share",
-          "file": "rust/crates/budget/src/fair/shares.rs",
+          "function": "rtdb_budget::memory::fair::shares::MemoryShares::share",
+          "file": "rust/crates/budget/src/memory/fair/shares.rs",
           "find": "{ share(limit, self.databases() as u64) }",
           "replace": "{ share(limit, 1) }",
           "defect": "Gives every database the share of a sole one."
         },
         "bytes_of_the_budget_are_free": {
-          "function": "rtdb_budget::fair::shares::MemoryShares::unheld",
-          "file": "rust/crates/budget/src/fair/shares.rs",
+          "function": "rtdb_budget::memory::fair::shares::MemoryShares::unheld",
+          "file": "rust/crates/budget/src/memory/fair/shares.rs",
           "find": "let used = if budget_used > self.taken { budget_used } else { self.taken };",
           "replace": "let _ = budget_used;\n        let used = self.taken;",
           "defect": "Takes bytes for free that the budget gave to others."
@@ -16231,8 +16231,8 @@
           "defect": "Tells that an owner holds nothing."
         },
         "one_handle_leaves_as_two": {
-          "function": "rtdb_budget::fair::shares::MemoryShares::leave",
-          "file": "rust/crates/budget/src/fair/shares.rs",
+          "function": "rtdb_budget::memory::fair::shares::MemoryShares::leave",
+          "file": "rust/crates/budget/src/memory/fair/shares.rs",
           "find": "tally::take(&mut self.handles, database, 1);",
           "replace": "tally::take(&mut self.handles, database, 2);",
           "defect": "Drops two handles of a database where one is dropped."
@@ -137426,11 +137426,11 @@
         "rtdb_reclaim_ledger::collection::readback::same_bytes": "rust/crates/reclaim-ledger/src/collection/readback.rs",
         "rtdb_reclaim_ledger::collection::readback::settle": "rust/crates/reclaim-ledger/src/collection/readback.rs",
         "rtdb_reclaim_ledger::collection::readback::unanswered_create_step": "rust/crates/reclaim-ledger/src/collection/readback.rs",
-        "rtdb_reclaim_ledger::collection::register::CoveredRoot::clone": "rust/crates/reclaim-ledger/src/collection/register.rs",
-        "rtdb_reclaim_ledger::collection::register::CoveredRoot::coverage_visible_at": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
-        "rtdb_reclaim_ledger::collection::register::CoveredRoot::from_installed": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
-        "rtdb_reclaim_ledger::collection::register::CoveredRoot::recorded": "rust/crates/reclaim-ledger/src/collection/register.rs",
-        "rtdb_reclaim_ledger::collection::register::CoveredRoot::valid": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+        "rtdb_reclaim_ledger::root_history::coverage::CoveredRoot::clone": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+        "rtdb_reclaim_ledger::root_history::coverage::CoveredRoot::coverage_visible_at": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+        "rtdb_reclaim_ledger::root_history::coverage::CoveredRoot::from_installed": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+        "rtdb_reclaim_ledger::root_history::coverage::CoveredRoot::recorded": "rust/crates/reclaim-ledger/src/collection/register.rs",
+        "rtdb_reclaim_ledger::root_history::coverage::CoveredRoot::valid": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
         "rtdb_reclaim_ledger::collection::register::PublishedRoot::admits": "rust/crates/reclaim-ledger/src/collection/register.rs",
         "rtdb_reclaim_ledger::collection::register::PublishedRoot::object": "rust/crates/reclaim-ledger/src/collection/register.rs",
         "rtdb_reclaim_ledger::collection::register::PublishedRoot::own_object": "rust/crates/reclaim-ledger/src/collection/register.rs",
@@ -138681,28 +138681,28 @@
           "defect": "Reports a standing predecessor as the landed proposal."
         },
         "coverage_hidden_at_its_own_cut": {
-          "function": "rtdb_reclaim_ledger::collection::register::CoveredRoot::coverage_visible_at",
+          "function": "rtdb_reclaim_ledger::root_history::coverage::CoveredRoot::coverage_visible_at",
           "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
           "find": "Coverage::Log { covered, .. } if covered > through)",
           "replace": "Coverage::Log { covered, .. } if covered >= through)",
           "defect": "Hides coverage at the cut that records it."
         },
         "an_installed_root_covers_a_root_elsewhere": {
-          "function": "rtdb_reclaim_ledger::collection::register::CoveredRoot::from_installed",
+          "function": "rtdb_reclaim_ledger::root_history::coverage::CoveredRoot::from_installed",
           "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
           "find": "cursor.database() != DatabaseId::from_log_number(database) || cursor.through().0 != root.0",
           "replace": "cursor.database() != DatabaseId::from_log_number(database)",
           "defect": "Covers a root with an installed root at another position."
         },
         "recorded_seal_loses_its_object": {
-          "function": "rtdb_reclaim_ledger::collection::register::CoveredRoot::recorded",
+          "function": "rtdb_reclaim_ledger::root_history::coverage::CoveredRoot::recorded",
           "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
           "find": "Coverage::Seal { object } => ImageConstraint::Seal { object },\n            Coverage::ImportedBirth",
           "replace": "Coverage::Seal { .. } => ImageConstraint::Catalog,\n            Coverage::ImportedBirth",
           "defect": "Records a sealed root without the object that sealed it."
         },
         "coverage_valid_at_its_publication": {
-          "function": "rtdb_reclaim_ledger::collection::register::CoveredRoot::valid",
+          "function": "rtdb_reclaim_ledger::root_history::coverage::CoveredRoot::valid",
           "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
           "find": "self.root.0 < publication && publication < covered,",
           "replace": "self.root.0 < publication && publication <= covered,",
@@ -139857,8 +139857,8 @@
           "defect": "Drops the publications that an open reader still sees."
         },
         "covered_root_clone_loses_its_name": {
-          "function": "rtdb_reclaim_ledger::collection::register::CoveredRoot::clone",
-          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "function": "rtdb_reclaim_ledger::root_history::coverage::CoveredRoot::clone",
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
           "find": "fn clone(&self) -> Self { *self }",
           "replace": "fn clone(&self) -> Self { Self { root: (0, [0; 32]), evidence: self.evidence } }",
           "defect": "Copies the evidence of a root under the name of another one."

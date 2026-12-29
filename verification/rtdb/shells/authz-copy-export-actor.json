@@ -12,7 +12,7 @@
     },
     {
       "paths": [
-        "rust/crates/trust/src/session.rs"
+        "rust/crates/trust/src/authorization/admission.rs"
       ],
       "require": {
         "the session binds its own signed subject to the source permit": "(?s)fn authorize_copy_export\\(.*?let current = self\\.observation\\(now\\)\\?;.*?authorization::authorize\\(current, pool, id, birth_key, ceilings, needed\\)\\?\\s*\\.bind_copy_actor\\(actor, self\\.subject_key\\(\\)\\)"

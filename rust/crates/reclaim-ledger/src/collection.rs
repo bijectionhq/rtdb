@@ -83,6 +83,7 @@ mod validation;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod winners;
+pub use crate::key_segment::hex;
 pub use opening::WriterRoots;
 pub use register::{PublishedRoot, RegisteredRoot, RootRegister};
 pub(crate) use register::{Coverage, CoveredRoot};
@@ -92,11 +93,6 @@ pub use parked::ParkedObject;
 use drop_step::RecordAttempt;
 use edit::{Edited, Refused, RootEdit};
 pub use trim::{RootReadBack, TrimBasis, TrimRefusal};
-
-/// Lowercase hex encoding helper used for fixed-width storage key segments.
-pub fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
 
 fn bad_key(key: &ObjectKey, detail: &str) -> Anomaly {
     Anomaly::from_code(crate::errors::COLLECTION_KEY, format!("Malformed collection key {}: {detail}", key.as_str()))
@@ -330,6 +326,7 @@ impl RetiredObject {
 
 #[cfg(test)]
 use crate::root_history::RootHistory;
+use crate::root_history::sealed_root;
 
 /// One successful read of the root register: the stored bytes, the register and write identity they decode to, and
 /// the provider tag a replace expects.
@@ -451,12 +448,6 @@ fn refused_edit(database: Uuid, epoch: u64, current: &RootRegister, refused: Ref
             format!("The register of {database} released the root its writer opened from"),
         ),
     }
-}
-
-pub(crate) fn sealed_root(database: Uuid, root: RegisteredRoot, installed: &rtdb_log::DurableRoot) -> Result<CoveredRoot> {
-    CoveredRoot::from_installed(database.as_u128(), root, installed).ok_or_else(|| {
-        Anomaly::from_code(crate::errors::ROOT_REGISTRY, "The checkpoint must name a root at this database and physical cut")
-    })
 }
 
 #[cfg(any(test, feature = "test-support"))]

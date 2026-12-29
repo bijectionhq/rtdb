@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/storage-encoding/src/exact_sum.rs",
     "rust/crates/query-operators/src/reduction.rs",
-    "rust/crates/lang/src/value_ops.rs"
+    "rust/crates/lang/src/decimal.rs"
   ],
   "flags": [
     "--no-external-by-default"

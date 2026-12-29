@@ -10,7 +10,7 @@ pub mod admission;
 pub mod allocation;
 pub mod arena;
 pub mod credit;
-pub mod fair;
+pub use memory::fair;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fair_share;
 pub mod future;

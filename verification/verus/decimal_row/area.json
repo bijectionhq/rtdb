@@ -2,7 +2,7 @@
   "summary": "+ - * / % over two decimals, from their coefficients to the coefficient of the type that the table gives. A sum, a product and what % leaves are exact, and a quotient is the nearest number of its last place, a half away from zero (total_of, product_of, remainder_of, quotient_of). A result that the type does not hold is refused, by its precision and by its width, and never cut (settled). Each step between is exact in 640 bits. Quotient and rest come from code that is not read here: a pair that is not what the division gives is refused (divides), so it never becomes a value. -x, ABS and the term of a sum go the same way (sign_changed, at_more_places). The bytes of a decimal and its limbs write one number, read and written (limbs_of, bytes_of), and a number that the width does not hold is not written. FLOOR, CEIL and ROUND of a decimal give the whole number beside it, at most as long, so no decimal is refused (whole_of). A cast to a DECIMAL and ROUND to places take the nearest number of the last place, a half away from zero: of a decimal or an integer (rescaled), and of a text of any length, whose digits are each read once (coefficient_of). The place of the point comes from decimal_spelling in rtdb-value.",
   "caller_sources": [
     "rust/crates/scalar/src/decimal128.rs",
-    "rust/crates/lang/src/value_ops.rs"
+    "rust/crates/lang/src/decimal.rs"
   ],
   "flags": [
     "--no-external-by-default"

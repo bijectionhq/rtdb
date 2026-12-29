@@ -7,7 +7,7 @@ use arrow_kernel_step as step;
 
 use std::{panic::RefUnwindSafe, sync::Arc};
 
-use arrow_array::{Array, ArrowPrimitiveType, PrimitiveArray};
+use arrow_array::{Array, ArrowPrimitiveType, PrimitiveArray, StringArray};
 use arrow_schema::DataType;
 use rtdb_budget::credit::Credit;
 use rtdb_columnar::{ChargedColumn, FundedColumn, FundedColumnBuilder, FundedPrimitiveBuilder};
@@ -19,6 +19,13 @@ use crate::{EvalContext, kernel::Operand, kernel_step::{self, ColumnRead}};
 pub(crate) enum ArrowInput<'a, A, V> {
     Array(&'a A),
     Constant(Option<V>),
+}
+
+pub(crate) fn text_input(operand: Operand<'_>) -> Option<ArrowInput<'_, StringArray, &str>> {
+    ArrowInput::new(operand, |value| match value {
+        Value::Utf8(text) => Some(text.as_str()),
+        _ => None,
+    })
 }
 
 impl<'a, A: Array + 'static, V> ArrowInput<'a, A, V> {

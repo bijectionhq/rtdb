@@ -7,12 +7,11 @@ use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{
 }};
 
 use crate::lift::check_row;
-use crate::arrow_kernel::{ArrowInput, filled_column, primitive_column};
+use crate::arrow_kernel::{ArrowInput, filled_column, primitive_column, text_input};
 use crate::context::EvalContext;
 use crate::kernel::Operand;
 use crate::places;
 use crate::string_step::{self, FormatNullAction, FormatSpecifier, SplitArrayMode};
-use crate::text_kernel::text_input;
 
 fn is_null(v: &Value) -> bool {
     matches!(v, Value::Null | Value::Undefined)

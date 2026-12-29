@@ -180,7 +180,7 @@ async fn open_stored(
 ) -> Opened {
     let template = runtime.operators().template(|| operator_template(&runtime))?;
     let OperatorTemplate::Scan { filter } = template.as_ref() else { return Err(template_mismatch()); };
-    let cursor = open_stored_scan_boxed(scan.clone(), execution.clone(), pushdowns).await?;
+    let cursor = crate::scan::ScanCursor::open_boxed(scan.clone(), execution.clone(), pushdowns).await?;
     let batches: BoxBatchCursor = match filter {
         Some(predicates) => cursor.filtered(predicates, execution)?,
         None => Box::new(cursor),
@@ -1065,14 +1065,6 @@ fn tested_source(
     let batches = retain_batch_state(batches, reservation);
     let (analysis, context) = (execution.analysis.clone(), &execution.context);
     Ok(crate::trace::wrap_batches(crate::analysis::wrap_batches(batches, analysis.clone(), context), analysis, runtime.physical(), context))
-}
-
-fn open_stored_scan_boxed(
-    scan: rtdb_plan::Scan,
-    execution: Execution,
-    pushdowns: Option<Arc<Pushdowns>>,
-) -> futures::future::BoxFuture<'static, Result<crate::scan::ScanCursor>> {
-    Box::pin(crate::scan::ScanCursor::open(scan, execution, pushdowns))
 }
 
 #[cold]

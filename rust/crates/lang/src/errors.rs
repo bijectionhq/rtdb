@@ -7,6 +7,11 @@ pub(crate) fn overflow() -> Anomaly {
     Anomaly::from_code(rtdb_value::errors::OVERFLOW_ERROR, "data exception - overflow error")
 }
 
+#[cfg(feature = "eval")]
+pub(crate) fn arithmetic_overflow() -> Anomaly {
+    Anomaly::from_code(rtdb_value::errors::OVERFLOW_ERROR, "Arithmetic or size overflow")
+}
+
 /// A `DATE_TRUNC` time zone that does not parse.
 pub const INVALID_TIMEZONE: Code = Code::new(
     "rtdb.lang/invalid-timezone",

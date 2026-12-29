@@ -6,6 +6,7 @@
     "rust/crates/lang/src/functions/collection/execution.rs",
     "rust/crates/lang/src/context.rs",
     "rust/crates/lang/src/value_ops.rs",
+    "rust/crates/lang/src/decimal.rs",
     "rust/crates/lang/src/catalog.rs",
     "rust/crates/sql/src/bind.rs",
     "rust/crates/sql/src/types.rs",

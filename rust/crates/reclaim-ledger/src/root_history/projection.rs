@@ -5,9 +5,8 @@
 
 use std::collections::BTreeSet;
 
-use super::coverage::{self, RootCheckpoint, RootHistory};
+use super::coverage::{self, CoveredRoot, RootCheckpoint, RootHistory};
 use super::publication;
-use crate::collection::CoveredRoot;
 #[cfg(verus_keep_ghost)]
 use vstd::{
     laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq},

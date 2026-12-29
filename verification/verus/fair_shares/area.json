@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/budget/src/shares.rs",
     "rust/crates/budget/src/qos.rs",
-    "rust/crates/budget/src/fair.rs"
+    "rust/crates/budget/src/memory/fair.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -22,18 +22,18 @@
     "proof::slots::RequestSlots::databases": "rust/crates/budget/src/qos/slots.rs",
     "proof::slots::RequestSlots::take": "rust/crates/budget/src/qos/slots.rs",
     "proof::slots::RequestSlots::give_back": "rust/crates/budget/src/qos/slots.rs",
-    "proof::shares::within_share": "rust/crates/budget/src/fair/shares.rs",
-    "proof::shares::returned": "rust/crates/budget/src/fair/shares.rs",
-    "proof::shares::MemoryShares::new": "rust/crates/budget/src/fair/shares.rs",
-    "proof::shares::MemoryShares::databases": "rust/crates/budget/src/fair/shares.rs",
-    "proof::shares::MemoryShares::share": "rust/crates/budget/src/fair/shares.rs",
-    "proof::shares::MemoryShares::share_bytes": "rust/crates/budget/src/fair/shares.rs",
-    "proof::shares::MemoryShares::enter": "rust/crates/budget/src/fair/shares.rs",
-    "proof::shares::MemoryShares::leave": "rust/crates/budget/src/fair/shares.rs",
-    "proof::shares::MemoryShares::take": "rust/crates/budget/src/fair/shares.rs",
-    "proof::shares::MemoryShares::give_back": "rust/crates/budget/src/fair/shares.rs",
-    "proof::shares::MemoryShares::available": "rust/crates/budget/src/fair/shares.rs",
-    "proof::shares::MemoryShares::unheld": "rust/crates/budget/src/fair/shares.rs",
+    "proof::shares::within_share": "rust/crates/budget/src/memory/fair/shares.rs",
+    "proof::shares::returned": "rust/crates/budget/src/memory/fair/shares.rs",
+    "proof::shares::MemoryShares::new": "rust/crates/budget/src/memory/fair/shares.rs",
+    "proof::shares::MemoryShares::databases": "rust/crates/budget/src/memory/fair/shares.rs",
+    "proof::shares::MemoryShares::share": "rust/crates/budget/src/memory/fair/shares.rs",
+    "proof::shares::MemoryShares::share_bytes": "rust/crates/budget/src/memory/fair/shares.rs",
+    "proof::shares::MemoryShares::enter": "rust/crates/budget/src/memory/fair/shares.rs",
+    "proof::shares::MemoryShares::leave": "rust/crates/budget/src/memory/fair/shares.rs",
+    "proof::shares::MemoryShares::take": "rust/crates/budget/src/memory/fair/shares.rs",
+    "proof::shares::MemoryShares::give_back": "rust/crates/budget/src/memory/fair/shares.rs",
+    "proof::shares::MemoryShares::available": "rust/crates/budget/src/memory/fair/shares.rs",
+    "proof::shares::MemoryShares::unheld": "rust/crates/budget/src/memory/fair/shares.rs",
     "proof::tally::one_leaves_the_listing": "rust/crates/storage-encoding/src/tally.rs",
     "proof::tally::one_leaves_the_sum": "rust/crates/storage-encoding/src/tally.rs",
     "proof::tally::listings_agree": "rust/crates/storage-encoding/src/tally.rs",
@@ -53,8 +53,8 @@
   "controls": {
     "a_full_pool_replaces_a_share": {
       "defect": "The caller sees the entire root limit instead of one database's share.",
-      "mutate": [{"file":"rust/crates/budget/src/fair/shares.rs","find":"self.share(limit as u64) as usize","replace":"limit"}],
-      "expect": [{"file":"rust/crates/budget/src/fair/shares.rs","function":"share_bytes","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/budget/src/memory/fair/shares.rs","find":"self.share(limit as u64) as usize","replace":"limit"}],
+      "expect": [{"file":"rust/crates/budget/src/memory/fair/shares.rs","function":"share_bytes","category":"postcondition not satisfied"}]
     },
     "a_holder_leaves_no_reserve": {
       "defect": "One holder may take the whole pool even when it has four or more places.",
@@ -247,14 +247,14 @@
       "defect": "A database that is within its share takes any amount at once.",
       "mutate": [
         {
-          "file": "rust/crates/budget/src/fair/shares.rs",
+          "file": "rust/crates/budget/src/memory/fair/shares.rs",
           "find": "if !within_share(has, bytes, share) {",
           "replace": "if bytes != 0 && has > share {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/budget/src/fair/shares.rs",
+          "file": "rust/crates/budget/src/memory/fair/shares.rs",
           "function": "take",
           "category": "postcondition not satisfied"
         }
@@ -264,14 +264,14 @@
       "defect": "A database above its share takes everything that is free.",
       "mutate": [
         {
-          "file": "rust/crates/budget/src/fair/shares.rs",
+          "file": "rust/crates/budget/src/memory/fair/shares.rs",
           "find": "if owed > free || bytes > free - owed { return false; }",
           "replace": "if bytes > free { return false; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/budget/src/fair/shares.rs",
+          "file": "rust/crates/budget/src/memory/fair/shares.rs",
           "function": "take",
           "category": "postcondition not satisfied"
         }
@@ -281,14 +281,14 @@
       "defect": "Memory is given back, and the pool still counts it as taken.",
       "mutate": [
         {
-          "file": "rust/crates/budget/src/fair/shares.rs",
+          "file": "rust/crates/budget/src/memory/fair/shares.rs",
           "find": "        self.taken -= returned(has, bytes);\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/budget/src/fair/shares.rs",
+          "file": "rust/crates/budget/src/memory/fair/shares.rs",
           "function": "give_back",
           "category": "postcondition not satisfied"
         }
@@ -298,14 +298,14 @@
       "defect": "The end of one handle takes the share of a database that others still use.",
       "mutate": [
         {
-          "file": "rust/crates/budget/src/fair/shares.rs",
+          "file": "rust/crates/budget/src/memory/fair/shares.rs",
           "find": "tally::take(&mut self.handles, database, 1);",
           "replace": "tally::take(&mut self.handles, database, u64::MAX);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/budget/src/fair/shares.rs",
+          "file": "rust/crates/budget/src/memory/fair/shares.rs",
           "function": "leave",
           "category": "postcondition not satisfied"
         }
@@ -315,14 +315,14 @@
       "defect": "A database below its share is told that it can have its whole share, also when less is free.",
       "mutate": [
         {
-          "file": "rust/crates/budget/src/fair/shares.rs",
+          "file": "rust/crates/budget/src/memory/fair/shares.rs",
           "find": "if most > free { free } else { most }",
           "replace": "most"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/budget/src/fair/shares.rs",
+          "file": "rust/crates/budget/src/memory/fair/shares.rs",
           "function": "available",
           "category": "postcondition not satisfied"
         }
@@ -349,14 +349,14 @@
       "defect": "A new pool counts a byte that no database holds.",
       "mutate": [
         {
-          "file": "rust/crates/budget/src/fair/shares.rs",
+          "file": "rust/crates/budget/src/memory/fair/shares.rs",
           "find": "used: BTreeMap::new(), taken: 0,",
           "replace": "used: BTreeMap::new(), taken: 1,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/budget/src/fair/shares.rs",
+          "file": "rust/crates/budget/src/memory/fair/shares.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -366,14 +366,14 @@
       "defect": "Only the databases that hold memory are counted, so an open one without any has no share kept.",
       "mutate": [
         {
-          "file": "rust/crates/budget/src/fair/shares.rs",
+          "file": "rust/crates/budget/src/memory/fair/shares.rs",
           "find": "        self.handles.len()",
           "replace": "        self.used.len()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/budget/src/fair/shares.rs",
+          "file": "rust/crates/budget/src/memory/fair/shares.rs",
           "function": "databases",
           "category": "postcondition not satisfied"
         }
@@ -383,14 +383,14 @@
       "defect": "The share of each open database is the whole pool.",
       "mutate": [
         {
-          "file": "rust/crates/budget/src/fair/shares.rs",
+          "file": "rust/crates/budget/src/memory/fair/shares.rs",
           "find": "{ share(limit, self.databases() as u64) }",
           "replace": "{ limit }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/budget/src/fair/shares.rs",
+          "file": "rust/crates/budget/src/memory/fair/shares.rs",
           "function": "share",
           "category": "postcondition not satisfied"
         }
@@ -400,14 +400,14 @@
       "defect": "A second handle of a database is not counted, so the end of the first takes the share away.",
       "mutate": [
         {
-          "file": "rust/crates/budget/src/fair/shares.rs",
+          "file": "rust/crates/budget/src/memory/fair/shares.rs",
           "find": "if tally::held_at(&self.handles, &database) < u64::MAX {",
           "replace": "if tally::held_at(&self.handles, &database) == 0 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/budget/src/fair/shares.rs",
+          "file": "rust/crates/budget/src/memory/fair/shares.rs",
           "function": "enter",
           "category": "postcondition not satisfied"
         }
@@ -417,14 +417,14 @@
       "defect": "Memory that the pool granted and the budget does not count yet is taken for free.",
       "mutate": [
         {
-          "file": "rust/crates/budget/src/fair/shares.rs",
+          "file": "rust/crates/budget/src/memory/fair/shares.rs",
           "find": "if budget_used > self.taken { budget_used } else { self.taken }",
           "replace": "budget_used"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/budget/src/fair/shares.rs",
+          "file": "rust/crates/budget/src/memory/fair/shares.rs",
           "function": "unheld",
           "category": "postcondition not satisfied"
         }
@@ -570,14 +570,14 @@
       "defect": "Rejects a positive allocation that exactly fills the remaining share.",
       "mutate": [
         {
-          "file": "rust/crates/budget/src/fair/shares.rs",
+          "file": "rust/crates/budget/src/memory/fair/shares.rs",
           "find": "bytes <= share - has",
           "replace": "bytes < share - has"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/budget/src/fair/shares.rs",
+          "file": "rust/crates/budget/src/memory/fair/shares.rs",
           "function": "within_share",
           "category": "postcondition not satisfied"
         }
@@ -587,14 +587,14 @@
       "defect": "Releases the entire holding on a partial return.",
       "mutate": [
         {
-          "file": "rust/crates/budget/src/fair/shares.rs",
+          "file": "rust/crates/budget/src/memory/fair/shares.rs",
           "find": "if bytes < has { bytes } else { has }\n}",
           "replace": "has\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/budget/src/fair/shares.rs",
+          "file": "rust/crates/budget/src/memory/fair/shares.rs",
           "function": "returned",
           "category": "postcondition not satisfied"
         }

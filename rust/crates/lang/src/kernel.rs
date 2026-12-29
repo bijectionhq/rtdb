@@ -3,7 +3,7 @@
 #[cfg(feature = "eval")]
 mod execution;
 #[cfg(feature = "eval")]
-pub use execution::{ColumnFn, Operand, RowFn, TypedFn};
+pub use crate::operand::{ColumnFn, Operand, RowFn, TypedFn};
 
 #[cfg(not(feature = "eval"))]
 #[derive(Clone, Copy)]

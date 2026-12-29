@@ -12,6 +12,7 @@ pub mod deadline;
 mod deadline_step;
 pub mod errors;
 pub mod held_answers;
+mod key_segment;
 pub mod receipt_seals;
 pub mod recovery;
 pub mod seal_archive;

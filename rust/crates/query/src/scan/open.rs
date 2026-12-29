@@ -51,6 +51,12 @@ fn partition_read(
 }
 
 impl ScanCursor {
+    pub(crate) fn open_boxed(
+        scan: Scan, execution: Execution, pushdowns: Option<Arc<Pushdowns>>,
+    ) -> futures::future::BoxFuture<'static, Result<Self>> {
+        Box::pin(Self::open(scan, execution, pushdowns))
+    }
+
     pub(crate) async fn open(scan: Scan, execution: Execution, pushdowns: Option<Arc<Pushdowns>>) -> Result<Self> {
         let context = Arc::clone(&execution.context);
         let scan_permit = ScanAdmission::admit_scan(&context)?;

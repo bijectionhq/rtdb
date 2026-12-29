@@ -5,9 +5,41 @@
 
 use rtdb_log::DurableRoot;
 use rtdb_storage_encoding::coord::DatabaseId;
-use crate::collection::{Coverage, CoveredRoot, RegisteredRoot};
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+use serde::{Deserialize, Serialize};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+/// A registered root is its physical position and catalog digest.
+pub type RegisteredRoot = (u64, [u8; 32]);
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, Serialize, Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(deny_unknown_fields))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
+pub(crate) enum Coverage {
+    ImportedBirth,
+    Log { publication: u64, covered: u64 },
+    /// A sealed predecessor or parked head, bound to its entire encoded root.
+    Seal { object: [u8; 32] },
+}
+
+/// The same physical key carries different evidence in a replay fold
+/// and in a register. Only the former needs control positions.
+#[derive(Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, Serialize, Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(deny_unknown_fields))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
+pub(crate) struct CoveredRoot<E: Copy = Coverage> {
+    pub root: RegisteredRoot,
+    pub evidence: E,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<E: Copy> Clone for CoveredRoot<E> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == *self))]
+    fn clone(&self) -> Self { *self }
+}
 
 /// The digest that stands for no image. The log installs no root under it.
 #[cfg_attr(verus_keep_ghost, verus_verify)]

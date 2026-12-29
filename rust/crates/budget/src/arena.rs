@@ -89,6 +89,13 @@ pub struct FundedArena {
     state: RefCell<ArenaState>,
 }
 
+impl AllocationScope {
+    /// Opens a [`FundedArena`] drawing from this scope's [`Credit`].
+    pub fn arena(&self) -> FundedArena {
+        FundedArena::from_scope(self)
+    }
+}
+
 impl FundedArena {
     /// Creates an empty arena backed by `credit`.
     pub fn new(credit: Credit) -> Self {

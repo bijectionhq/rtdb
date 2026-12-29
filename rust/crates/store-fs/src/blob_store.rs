@@ -33,13 +33,14 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
+    directory_io::require_read_caller,
     durability::{AppleSync, Publication, probe_full_sync, sync_directory, sync_file},
     names::{Custody, RootGuard, RootLock},
     object_metadata,
     settled::{
-        InventoryPathStep, InventoryVisit, ReadPathStep, ReadStep, Step, TagState, Unsettled, checked_range_len,
+        InventoryPathStep, InventoryVisit, ReadStep, Step, TagState, Unsettled, checked_range_len,
         child_cursor_matches, child_interrupted, child_listing_ended, child_page_limit, fork_candidate,
-        inspect_path_step, inventory_path_step, inventory_visit, is_hidden_inventory_name, read_capacity,
+        inventory_path_step, inventory_visit, is_hidden_inventory_name, read_capacity,
         read_step, same_tag, tag_state, transfer_split,
     },
 };
@@ -299,37 +300,6 @@ fn fork_stage_id(token: &ForkUploadToken, namespace: &NamespaceId) -> Result<Uui
     token.body(FORK_UPLOAD)
         .and_then(|body| Uuid::from_slice(body).ok())
         .ok_or_else(|| Error::Unsent("invalid filesystem fork handle".into()))
-}
-
-pub(super) fn require_read_caller(caller: &Weak<()>) -> Result<()> {
-    if caller.strong_count() == 0 {
-        return Err(Error::Closed("filesystem read has no caller".into()));
-    }
-    Ok(())
-}
-
-#[cfg(not(any(target_os = "linux", target_vendor = "apple", windows)))]
-pub(super) fn inspect_read_path(
-    root: &Path, prefix: &ObjectKey, caller: &Weak<()>,
-) -> Result<Option<(PathBuf, fs::FileType)>> {
-    let mut path = root.to_path_buf();
-    let mut segments = prefix.as_str().split('/').peekable();
-    while let Some(segment) = segments.next() {
-        path.push(segment);
-        require_read_caller(caller)?;
-        let metadata = match fs::symlink_metadata(&path) {
-            Ok(metadata) => metadata,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(Error::io(&path, error)),
-        };
-        let kind = metadata.file_type();
-        match inspect_path_step(kind.is_symlink(), kind.is_dir(), segments.peek().is_some()) {
-            ReadPathStep::Reject => return Err(Error::InvalidKey(prefix.to_string())),
-            ReadPathStep::Descend => {}
-            ReadPathStep::Found => return Ok(Some((path, kind))),
-        }
-    }
-    Ok(None)
 }
 
 /// What has the name `prefix`. `None`: nothing, as the directory shows that is given with it.

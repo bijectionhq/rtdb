@@ -58,6 +58,8 @@ mod common_type;
 pub mod context;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod date_shift;
+#[cfg(feature = "eval")]
+mod decimal;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod decimal_bytes;
@@ -71,6 +73,8 @@ pub mod env;
 pub mod functions;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod junction;
+#[cfg(feature = "eval")]
+mod operand;
 pub mod kernel;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod kernel_step;

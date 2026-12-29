@@ -7,7 +7,7 @@ use bytes::Bytes;
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
 use {
     rtdb_storage_encoding::coord::{Lsn, Version},
-    rtdb_value::{codec::{image, read_image}, error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::{lapse, retry_identity::RECEIPT_RETENTION},
+    rtdb_value::{codec::{image, read_image}, error::Result, timestamp::Timestamp}, rtdb_domain::{lapse, retry_identity::RECEIPT_RETENTION},
     rtdb_log::{CommittedPacket, Frame, RtdbLog, StorageRefusal},
     rtdb_keys::names::UnitSeal,
     rtdb_blob::key::ObjectKey,
@@ -15,7 +15,7 @@ use {
 use rtdb_frame_evidence::{frame_header::FrameHeader, stored_frame::StoredFrame};
 use uuid::Uuid;
 
-use super::receipt_seals;
+use super::receipt_seals::{self, malformed};
 
 #[path = "seal_archive_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -477,11 +477,6 @@ impl<'a> Archive<'a> {
 
 /// The public header of an archived frame.
 fn header(frame: &Frame) -> Result<FrameHeader> { Ok(StoredFrame::decode(&frame.body)?.opening.header) }
-
-/// What a damaged pack, index or restore opening is refused with.
-pub(crate) fn malformed() -> Anomaly {
-    Anomaly::from_code(rtdb_log::errors::CUT_EVIDENCE, "The kept evidence of the log does not read back")
-}
 
 /// The time of the last timed frame of `headers`, which stand in log order.
 fn last_committed<'h>(headers: impl DoubleEndedIterator<Item = &'h FrameHeader>) -> Result<Option<Timestamp>> {

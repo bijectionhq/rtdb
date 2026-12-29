@@ -5,12 +5,15 @@ use rtdb_embedded::Lifetime;
 
 use crate::{Duration, faults::FaultProfile};
 #[cfg(verus_keep_ghost)]
-use crate::link::can_reach;
-#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: sim_values = RTDB.Serve.SimValues.reachable
+pub open spec fn can_reach(cut: bool, running: bool) -> bool {
+    !cut && running
+}
+
 // lean-link: sim_values = RTDB.Serve.SimValues.endMismatch
 pub open spec fn end_mismatch(common: usize, left: usize, right: usize) -> Option<usize> {
     if common < left || common < right { Some(common) } else { None }

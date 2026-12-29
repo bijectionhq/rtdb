@@ -255,7 +255,7 @@
     },
     {
       "paths": [
-        "rust/crates/trust/src/session.rs"
+        "rust/crates/trust/src/authorization/admission.rs"
       ],
       "require": {
         "a footprint permit requires the current root observation": "authorization::authorize_footprint\\(self\\.observation\\(now\\)\\?, pool, id, birth_key\\)"
@@ -317,7 +317,7 @@
     },
     {
       "paths": [
-        "rust/crates/trust/src/session.rs"
+        "rust/crates/trust/src/authorization/admission.rs"
       ],
       "require": {
         "a directory page admits the requested selection at current roots": "authorization::authorize_directory_page\\(self\\.observation\\(now\\)\\?, cell, page\\)"

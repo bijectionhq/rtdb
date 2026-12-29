@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/trust/src/session.rs"
+        "rust/crates/trust/src/authorization/admission.rs"
       ],
       "require": {
         "Export requires current role observation and signed access": "(?s)fn authorize_copy_export\\(.*?let current = self\\.observation\\(now\\)\\?;\\s*if !self\\.access\\(\\)\\.is_some_and\\(Access::admits_copy_export\\) \\{\\s*return Err\\(invalid_grant\\(\\)\\);",
