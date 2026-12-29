@@ -115,12 +115,12 @@ pub(super) fn configure(
     })?)
 }
 
-pub(super) fn driver_info(handles: &'static Handles, session: u64, out: &mut u64) -> Answer<()> {
+pub(super) fn driver_info(handles: &'static Handles, session: u64) -> Answer<u64> {
     let session = handles.session(session)?;
     session.region.reads(|| {
         session.ensure_open()?;
         let info = rtdb_session::metadata::DriverInfo::default();
-        *out = message(handles, &wire::DriverInfo {
+        message(handles, &wire::DriverInfo {
             server_name: info.server_name.to_string(),
             server_version: info.server_version.to_string(),
             sql_version: info.sql_version.to_string(),
@@ -128,12 +128,11 @@ pub(super) fn driver_info(handles: &'static Handles, session: u64, out: &mut u64
             read_only: info.read_only,
             supports_transactions: info.supports_transactions,
             supports_ddl: info.supports_ddl,
-        }, session.region.memory(), session.region.standing())?;
-        Ok(())
+        }, session.region.memory(), session.region.standing())
     })
 }
 
-pub(super) fn operation(handles: &'static Handles, session: u64, out: &mut u64) -> Answer<()> {
+pub(super) fn operation(handles: &'static Handles, session: u64) -> Answer<u64> {
     let session = handles.session(session)?;
     session.region.reads(|| {
         if session.cancellation.is_cancelled() {
@@ -141,12 +140,11 @@ pub(super) fn operation(handles: &'static Handles, session: u64, out: &mut u64) 
         }
         let reservation = session.region.memory().reserve(std::mem::size_of::<handles::OperationToken>() + 256)?;
         let token = session.cancellation.child_token();
-        *out = handles.insert(Handle::Cancellation(Arc::new(handles::OperationToken {
+        Ok(handles.insert(Handle::Cancellation(Arc::new(handles::OperationToken {
             token,
             session: Arc::clone(&session),
             _reservation: reservation,
-        })))?;
-        Ok(())
+        })))?)
     })
 }
 

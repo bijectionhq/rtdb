@@ -54,24 +54,14 @@ pub(crate) unsafe extern "C" fn session_configure(
     }
 }
 
-#[allow(unsafe_code)]
-pub(crate) unsafe extern "C" fn session_driver_info(session: u64, out: *mut u64, error: *mut u64) -> i32 {
-    unsafe {
-        call::<crate::RtdbAbi>(error, |handles| {
-            let out = output(out)?.write(0);
-            session::driver_info(handles, session, out)
-        })
-    }
+pub(super) enum DriverInfo {}
+impl crate::slots::HandleCall<u64> for DriverInfo {
+    const RUN: crate::slots::Operation<u64> = session::driver_info;
 }
 
-#[allow(unsafe_code)]
-pub(crate) unsafe extern "C" fn operation_new(session: u64, out: *mut u64, error: *mut u64) -> i32 {
-    unsafe {
-        call::<crate::RtdbAbi>(error, |handles| {
-            let out = output(out)?.write(0);
-            session::operation(handles, session, out)
-        })
-    }
+pub(super) enum NewOperation {}
+impl crate::slots::HandleCall<u64> for NewOperation {
+    const RUN: crate::slots::Operation<u64> = session::operation;
 }
 
 #[allow(unsafe_code)]

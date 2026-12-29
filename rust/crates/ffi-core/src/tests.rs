@@ -308,13 +308,36 @@ fn c_outputs_need_only_the_arrow_release_fields_initialized() {
 }
 
 #[test]
-fn refused_retain_initializes_both_handle_slots() {
-    let mut out = MaybeUninit::uninit();
-    let mut error = MaybeUninit::uninit();
-    let status = unsafe { (abi().retain)(0, out.as_mut_ptr(), error.as_mut_ptr()) };
-    assert_ne!(status, 0);
-    assert_eq!(unsafe { out.assume_init() }, 0);
-    diagnostic(status, unsafe { error.assume_init() });
+fn handle_results_check_output_before_lookup_and_initialize_both_slots_on_refusal() {
+    let table = abi();
+    for operation in [
+        table.retain, table.database_status, table.write_commit, table.commit_settle,
+        table.session_driver_info, table.operation_new,
+    ] {
+        let mut out = MaybeUninit::uninit();
+        let mut error = MaybeUninit::uninit();
+        let status = unsafe { operation(0, out.as_mut_ptr(), error.as_mut_ptr()) };
+        assert_ne!(status, 0);
+        assert_eq!(unsafe { out.assume_init() }, 0);
+        assert_eq!(diagnostic(status, unsafe { error.assume_init() }).code, errors::INVALID_HANDLE);
+        let mut error = 0;
+        let status = unsafe { operation(0, std::ptr::null_mut(), &mut error) };
+        assert_eq!(diagnostic(status, error).code, errors::INVALID_ARGUMENT);
+    }
+}
+
+#[test]
+fn handle_actions_accept_an_omitted_diagnostic_and_only_release_accepts_zero() {
+    let table = abi();
+    let mut error = u64::MAX;
+    assert_eq!(unsafe { (table.release)(0, &mut error) }, 0);
+    assert_eq!(error, 0);
+    for action in [table.close, table.cancel, table.cursor_consumer_error] {
+        let status = unsafe { action(0, &mut error) };
+        assert_ne!(status, 0);
+        assert_eq!(diagnostic(status, error).code, errors::INVALID_HANDLE);
+        assert_eq!(unsafe { action(0, std::ptr::null_mut()) }, status);
+    }
 }
 
 #[test]

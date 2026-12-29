@@ -29,6 +29,7 @@ mod held;
 mod keystore;
 #[cfg(feature = "ephemeral")]
 mod region;
+mod slots;
 #[cfg(feature = "ephemeral")]
 mod sql;
 #[cfg(feature = "ephemeral")]
@@ -105,25 +106,25 @@ const fn directory_table<L: Library>() -> RtdbEmbeddedAbi {
     RtdbEmbeddedAbi {
         major: 1,
         size: std::mem::size_of::<RtdbEmbeddedAbi>(),
-        retain: retain::<L>,
-        release: release::<L>,
-        close: close::<L>,
-        cancel: cancel::<L>,
+        retain: handle_result::<L, slots::Retain>,
+        release: handle_action::<L, slots::Release>,
+        close: handle_action::<L, slots::Close>,
+        cancel: handle_action::<L, slots::Cancel>,
         bytes: read_bytes::<L>,
         error_bytes: error_bytes::<L>,
         database_open: database_open::<L>,
-        database_status: database_status::<L>,
+        database_status: handle_result::<L, slots::DatabaseStatus>,
         database_drive: database_drive::<L>,
         write_open: write_open::<L>,
         write_change: write_change::<L>,
         write_rows: write_rows::<L>,
-        write_commit: write_commit::<L>,
-        commit_settle: commit_settle::<L>,
+        write_commit: handle_result::<L, slots::WriteCommit>,
+        commit_settle: handle_result::<L, slots::CommitSettle>,
         database_query: database_query::<L>,
         cursor_schema: cursor_schema::<L>,
         cursor_next: cursor_next::<L>,
         cursor_next_array: cursor_next_array::<L>,
-        cursor_consumer_error: cursor_consumer_error::<L>,
+        cursor_consumer_error: handle_action::<L, slots::CursorConsumerError>,
     }
 }
 
@@ -242,32 +243,32 @@ pub struct RtdbAbi {
 static ABI: RtdbAbi = RtdbAbi {
     major: 8,
     size: std::mem::size_of::<RtdbAbi>(),
-    retain: retain::<RtdbAbi>,
-    release: release::<RtdbAbi>,
-    close: close::<RtdbAbi>,
-    cancel: cancel::<RtdbAbi>,
+    retain: handle_result::<RtdbAbi, slots::Retain>,
+    release: handle_action::<RtdbAbi, slots::Release>,
+    close: handle_action::<RtdbAbi, slots::Close>,
+    cancel: handle_action::<RtdbAbi, slots::Cancel>,
     bytes: read_bytes::<RtdbAbi>,
     error_bytes: error_bytes::<RtdbAbi>,
     database_open: database_open::<RtdbAbi>,
     database_open_ephemeral,
-    database_status: database_status::<RtdbAbi>,
+    database_status: handle_result::<RtdbAbi, slots::DatabaseStatus>,
     database_drive: database_drive::<RtdbAbi>,
     write_open: write_open::<RtdbAbi>,
     write_change: write_change::<RtdbAbi>,
     write_rows: write_rows::<RtdbAbi>,
-    write_commit: write_commit::<RtdbAbi>,
-    commit_settle: commit_settle::<RtdbAbi>,
+    write_commit: handle_result::<RtdbAbi, slots::WriteCommit>,
+    commit_settle: handle_result::<RtdbAbi, slots::CommitSettle>,
     database_query: database_query::<RtdbAbi>,
     cursor_schema: cursor_schema::<RtdbAbi>,
     cursor_next: cursor_next::<RtdbAbi>,
     cursor_next_array: cursor_next_array::<RtdbAbi>,
-    cursor_consumer_error: cursor_consumer_error::<RtdbAbi>,
+    cursor_consumer_error: handle_action::<RtdbAbi, slots::CursorConsumerError>,
     session_open: sql::session_open,
     session_configure: sql::session_configure,
     session_action: sql::session_action,
     session_commit_result: sql::session_commit_result,
-    session_driver_info: sql::session_driver_info,
-    operation_new: sql::operation_new,
+    session_driver_info: handle_result::<RtdbAbi, sql::DriverInfo>,
+    operation_new: handle_result::<RtdbAbi, sql::NewOperation>,
     statement_new: sql::statement_new,
     statement_set_sql: sql::statement_set_sql,
     statement_prepare: sql::statement_prepare,
@@ -383,29 +384,21 @@ fn message(handles: &'static Handles, value: &impl Message, memory: &Arc<MemoryB
 }
 
 #[allow(unsafe_code)]
-unsafe extern "C" fn retain<L: Library>(handle: u64, out: *mut u64, error: *mut u64) -> i32 {
+unsafe extern "C" fn handle_action<L: Library, A: slots::HandleCall<()>>(handle: u64, error: *mut u64) -> i32 {
+    // SAFETY: the table lends the optional diagnostic slot. The action receives only the registry and ID.
+    unsafe { call::<L>(error, |handles| (A::RUN)(handles, handle)) }
+}
+
+#[allow(unsafe_code)]
+unsafe extern "C" fn handle_result<L: Library, A: slots::HandleCall<u64>>(handle: u64, out: *mut u64, error: *mut u64) -> i32 {
+    // SAFETY: the table lends distinct writable slots. Initialize the result before any handle lookup.
     unsafe {
         call::<L>(error, |handles| {
             let out = output(out)?.write(0);
-            *out = handles.retain(handle)?;
+            *out = (A::RUN)(handles, handle)?;
             Ok(())
         })
     }
-}
-
-#[allow(unsafe_code)]
-unsafe extern "C" fn release<L: Library>(handle: u64, error: *mut u64) -> i32 {
-    unsafe { call::<L>(error, |handles| handles.release(handle)) }
-}
-
-#[allow(unsafe_code)]
-unsafe extern "C" fn close<L: Library>(handle: u64, error: *mut u64) -> i32 {
-    unsafe { call::<L>(error, |handles| handles.close(handle)) }
-}
-
-#[allow(unsafe_code)]
-unsafe extern "C" fn cancel<L: Library>(handle: u64, error: *mut u64) -> i32 {
-    unsafe { call::<L>(error, |handles| handles.cancel(handle)) }
 }
 
 /// Lends the bytes of an error, which are an `rtdb.embedded.v1.Error`.
@@ -474,25 +467,6 @@ unsafe extern "C" fn database_open_ephemeral(name: RtdbSlice, memory_bytes: usiz
 }
 
 #[allow(unsafe_code)]
-unsafe extern "C" fn database_status<L: Library>(database: u64, out: *mut u64, error: *mut u64) -> i32 {
-    unsafe {
-        call::<L>(error, |handles| {
-            let out = output(out)?.write(0);
-            *out = match handles.get(database)? {
-                #[cfg(feature = "ephemeral")]
-                Handle::Database(value) => {
-                    let region = &value.0;
-                    message(handles, &region.reads(|| Ok(region.status()?))?, region.memory(), region.standing())?
-                }
-                Handle::Durable(value) => message(handles, &value.0.status()?, value.0.memory(), value.0.standing())?,
-                _ => return Err(Fault::refused(errors::WRONG_HANDLE, "Expected a database")),
-            };
-            Ok(())
-        })
-    }
-}
-
-#[allow(unsafe_code)]
 unsafe extern "C" fn database_drive<L: Library>(database: u64, request: RtdbSlice, out: *mut u64, error: *mut u64) -> i32 {
     unsafe {
         call::<L>(error, |handles| {
@@ -530,28 +504,6 @@ unsafe extern "C" fn write_rows<L: Library>(
             let write = handles.write(write)?;
             let rows = arrow::import_rows(input(array)?, input(schema)?, write.durable().memory())?;
             rows.write_to(&write, bytes(table).and_then(text)?)
-        })
-    }
-}
-
-#[allow(unsafe_code)]
-unsafe extern "C" fn write_commit<L: Library>(write: u64, receipt: *mut u64, error: *mut u64) -> i32 {
-    unsafe {
-        call::<L>(error, |handles| {
-            let receipt = output(receipt)?.write(0);
-            *receipt = handles.write(write)?.commit()?;
-            Ok(())
-        })
-    }
-}
-
-#[allow(unsafe_code)]
-unsafe extern "C" fn commit_settle<L: Library>(write: u64, receipt: *mut u64, error: *mut u64) -> i32 {
-    unsafe {
-        call::<L>(error, |handles| {
-            let receipt = output(receipt)?.write(0);
-            *receipt = handles.write(write)?.settle()?;
-            Ok(())
         })
     }
 }
@@ -628,11 +580,6 @@ unsafe extern "C" fn cursor_next_array<L: Library>(cursor: u64, array: *mut FFI_
             })
         })
     }
-}
-
-#[allow(unsafe_code)]
-unsafe extern "C" fn cursor_consumer_error<L: Library>(cursor: u64, error: *mut u64) -> i32 {
-    unsafe { call::<L>(error, |handles| handles.cursor_consumer_error(cursor)) }
 }
 
 #[cfg(test)]
