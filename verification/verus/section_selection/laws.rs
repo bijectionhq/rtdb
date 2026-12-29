@@ -10,6 +10,7 @@ pub(crate) type Signed = (Edit, bool);
 pub(crate) open spec fn sign(asserts: bool, amount: int) -> int { if asserts { amount } else { -amount } }
 
 /// What the entries of one version add up to in a read.
+#[verifier::opaque]
 pub(crate) open spec fn net(selection: Selection, cut: u64, edits: Seq<Signed>) -> int
     decreases edits.len(),
 {
@@ -30,6 +31,7 @@ pub(crate) open spec fn speaks(edit: Edit, cut: u64, system: int, v: int, now: i
 
 /// How often a version is asserted at the valid instant `v`, less how often it is retracted there. A full read of the table
 /// shows the version at `v` exactly where this is one.
+#[verifier::opaque]
 pub(crate) open spec fn stands(edits: Seq<Signed>, cut: u64, system: int, v: int, now: int) -> int
     decreases edits.len(),
 {
@@ -42,6 +44,7 @@ pub(crate) open spec fn stands(edits: Seq<Signed>, cut: u64, system: int, v: int
 }
 
 /// `stands`, added up over the valid instants `from..to`.
+#[verifier::opaque]
 pub(crate) open spec fn instants(edits: Seq<Signed>, cut: u64, system: int, from: int, to: int, now: int) -> int
     decreases to - from,
 {
@@ -61,6 +64,8 @@ proof fn the_last_entry_adds_its_instants(edits: Seq<Signed>, cut: u64, system: 
             }),
     decreases to - from,
 {
+    reveal_with_fuel(instants, 1);
+    reveal_with_fuel(stands, 1);
     if from < to { the_last_entry_adds_its_instants(edits, cut, system, from, to - 1, now); }
 }
 
@@ -69,6 +74,8 @@ proof fn no_entry_stands_nowhere(edits: Seq<Signed>, cut: u64, system: int, from
     ensures instants(edits, cut, system, from, to, now) == 0,
     decreases to - from,
 {
+    reveal_with_fuel(instants, 1);
+    reveal_with_fuel(stands, 1);
     if from < to { no_entry_stands_nowhere(edits, cut, system, from, to - 1, now); }
 }
 
@@ -81,6 +88,7 @@ proof fn a_sum_finds_an_instant(edits: Seq<Signed>, cut: u64, system: int, from:
             <==> exists|v: int| from <= v < to && #[trigger] stands(edits, cut, system, v, now) > 0,
     decreases to - from,
 {
+    reveal_with_fuel(instants, 1);
     if from < to {
         a_sum_finds_an_instant(edits, cut, system, from, to - 1, now);
         assert(stands(edits, cut, system, to - 1, now) >= 0);
@@ -94,6 +102,7 @@ pub(crate) proof fn widths_count_instants(cut: u64, edits: Seq<Signed>, window: 
             == instants(edits, cut, i64::MAX as int, window.from as int, window.to as int, now as int),
     decreases edits.len(),
 {
+    reveal_with_fuel(net, 1);
     let (from, to) = (window.from as int, window.to as int);
     if edits.len() == 0 {
         no_entry_stands_nowhere(edits, cut, i64::MAX as int, from, to, now as int);
@@ -125,6 +134,7 @@ proof fn widths_count_instants_as_of(cut: u64, edits: Seq<Signed>, born: i64, wi
         } else { 0 },
     decreases edits.len(),
 {
+    reveal_with_fuel(net, 1);
     let first = first_seen(born as int, system);
     let (from, to) = (window.from as int, window.to as int);
     if edits.len() == 0 {
@@ -178,6 +188,7 @@ pub(crate) proof fn the_parts_add_up_to_the_net(selection: Selection, cut: u64, 
     ensures total(parts(selection, cut, edits)) == net(selection, cut, edits),
     decreases edits.len(),
 {
+    reveal_with_fuel(net, 1);
     if edits.len() > 0 {
         let rest = edits.drop_last();
         the_parts_add_up_to_the_net(selection, cut, rest);

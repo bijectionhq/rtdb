@@ -33,12 +33,14 @@ pub struct Column {
     pub bits: bool,
 }
 
+#[verifier::opaque]
 pub open spec fn bytes_of(entries: Seq<Entry>) -> int
     decreases entries.len(),
 {
     if entries.len() == 0 { 0 } else { bytes_of(entries.drop_last()) + entries.last().bytes }
 }
 
+#[verifier::opaque]
 pub open spec fn nulls_of(entries: Seq<Entry>) -> int
     decreases entries.len(),
 {
@@ -46,6 +48,7 @@ pub open spec fn nulls_of(entries: Seq<Entry>) -> int
 }
 
 /// The entries of a column after an erase that hits those that `hit` marks.
+#[verifier::opaque]
 pub open spec fn left(entries: Seq<Entry>, fate: Fate, hit: Seq<bool>) -> Seq<Entry>
     decreases entries.len(),
 {
@@ -73,6 +76,9 @@ pub proof fn an_erase_adds_nothing(entries: Seq<Entry>, fate: Fate, hit: Seq<boo
         !(fate is Empties) ==> nulls_of(left(entries, fate, hit)) <= nulls_of(entries),
     decreases entries.len(),
 {
+    reveal_with_fuel(left, 1);
+    reveal_with_fuel(bytes_of, 1);
+    reveal_with_fuel(nulls_of, 1);
     if entries.len() > 0 {
         an_erase_adds_nothing(entries.drop_last(), fate, hit);
         let front = left(entries.drop_last(), fate, hit);
@@ -124,6 +130,7 @@ pub proof fn a_column_takes_no_more_room(column: Column, hit: Seq<bool>)
 }
 
 /// The body of a page.
+#[verifier::opaque]
 pub open spec fn body(columns: Seq<Column>) -> int
     decreases columns.len(),
 {
@@ -140,6 +147,7 @@ pub proof fn a_patched_page_is_never_longer(columns: Seq<Column>, hits: Seq<Seq<
     ensures body(patched(columns, hits)) <= body(columns),
     decreases columns.len(),
 {
+    reveal_with_fuel(body, 1);
     if columns.len() > 0 {
         let last = columns.len() - 1;
         a_patched_page_is_never_longer(columns.drop_last(), hits);
