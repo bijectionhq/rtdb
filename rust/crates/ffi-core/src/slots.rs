@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 use prost::Message;
-use crate::{durable, errors, fault::{Answer, Fault}, handles::{Handle, Handles}, invalid, message, wire};
+use crate::{RtdbSlice, durable, errors, fault::{Answer, Fault}, handles::{self, Handle, Handles}, invalid, message, wire};
 
 pub(super) type Request = fn(&'static Handles, Arc<durable::Durable>, &[u8]) -> Answer<u64>;
 
@@ -47,9 +47,48 @@ impl DatabaseRequest for SqlQuery {
 
 pub(super) type Operation<R> = fn(&'static Handles, u64) -> Answer<R>;
 
-/// The result type selects whether the ABI needs a handle output slot.
+/// The result type selects the output slot, with unit for actions.
 pub(super) trait HandleCall<R> {
     const RUN: Operation<R>;
+}
+
+pub(super) trait HandleOutput: Copy {
+    const EMPTY: Self;
+}
+
+impl HandleOutput for u64 {
+    const EMPTY: Self = 0;
+}
+
+impl HandleOutput for RtdbSlice {
+    const EMPTY: Self = Self { data: std::ptr::null(), length: 0 };
+}
+
+/// The caller keeps the handle live while reading the view.
+/// The emergency diagnostic has static storage.
+fn byte_view(bytes: &[u8]) -> RtdbSlice {
+    RtdbSlice { data: bytes.as_ptr(), length: bytes.len() }
+}
+
+pub(super) enum ReadBytes {}
+impl HandleCall<RtdbSlice> for ReadBytes {
+    const RUN: Operation<RtdbSlice> = |handles, handle| {
+        let Handle::Bytes(bytes) = handles.get(handle)? else {
+            return Err(Fault::refused(errors::WRONG_HANDLE, "Expected a byte value handle"));
+        };
+        Ok(byte_view(bytes.value.as_ref()))
+    };
+}
+
+pub(super) enum ErrorBytes {}
+impl HandleCall<RtdbSlice> for ErrorBytes {
+    const RUN: Operation<RtdbSlice> = |handles, handle| {
+        if handle == 1 { return Ok(byte_view(handles::emergency_error_bytes())); }
+        let Handle::Error(diagnostic) = handles.any(handle)? else {
+            return Err(Fault::refused(errors::WRONG_HANDLE, "Expected an error handle"));
+        };
+        Ok(byte_view(diagnostic.wire.as_ref()))
+    };
 }
 
 pub(super) enum Release {}

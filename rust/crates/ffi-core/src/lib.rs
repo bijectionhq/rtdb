@@ -106,20 +106,20 @@ const fn directory_table<L: Library>() -> RtdbEmbeddedAbi {
     RtdbEmbeddedAbi {
         major: 1,
         size: std::mem::size_of::<RtdbEmbeddedAbi>(),
-        retain: handle_result::<L, slots::Retain>,
+        retain: handle_result::<L, slots::Retain, _>,
         release: handle_action::<L, slots::Release>,
         close: handle_action::<L, slots::Close>,
         cancel: handle_action::<L, slots::Cancel>,
-        bytes: read_bytes::<L>,
-        error_bytes: error_bytes::<L>,
+        bytes: handle_result::<L, slots::ReadBytes, _>,
+        error_bytes: handle_result::<L, slots::ErrorBytes, _>,
         database_open: database_open::<L>,
-        database_status: handle_result::<L, slots::DatabaseStatus>,
+        database_status: handle_result::<L, slots::DatabaseStatus, _>,
         database_drive: database_request::<L, slots::Drive>,
         write_open: database_request::<L, slots::OpenWrite>,
         write_change: write_change::<L>,
         write_rows: write_rows::<L>,
-        write_commit: handle_result::<L, slots::WriteCommit>,
-        commit_settle: handle_result::<L, slots::CommitSettle>,
+        write_commit: handle_result::<L, slots::WriteCommit, _>,
+        commit_settle: handle_result::<L, slots::CommitSettle, _>,
         database_query: database_request::<L, slots::Query>,
         cursor_schema: cursor_schema::<L>,
         cursor_next: cursor_next::<L>,
@@ -227,21 +227,21 @@ pub struct RtdbAbi {
 static ABI: RtdbAbi = RtdbAbi {
     major: 8,
     size: std::mem::size_of::<RtdbAbi>(),
-    retain: handle_result::<RtdbAbi, slots::Retain>,
+    retain: handle_result::<RtdbAbi, slots::Retain, _>,
     release: handle_action::<RtdbAbi, slots::Release>,
     close: handle_action::<RtdbAbi, slots::Close>,
     cancel: handle_action::<RtdbAbi, slots::Cancel>,
-    bytes: read_bytes::<RtdbAbi>,
-    error_bytes: error_bytes::<RtdbAbi>,
+    bytes: handle_result::<RtdbAbi, slots::ReadBytes, _>,
+    error_bytes: handle_result::<RtdbAbi, slots::ErrorBytes, _>,
     database_open: database_open::<RtdbAbi>,
     database_open_ephemeral,
-    database_status: handle_result::<RtdbAbi, slots::DatabaseStatus>,
+    database_status: handle_result::<RtdbAbi, slots::DatabaseStatus, _>,
     database_drive: database_request::<RtdbAbi, slots::Drive>,
     write_open: database_request::<RtdbAbi, slots::OpenWrite>,
     write_change: write_change::<RtdbAbi>,
     write_rows: write_rows::<RtdbAbi>,
-    write_commit: handle_result::<RtdbAbi, slots::WriteCommit>,
-    commit_settle: handle_result::<RtdbAbi, slots::CommitSettle>,
+    write_commit: handle_result::<RtdbAbi, slots::WriteCommit, _>,
+    commit_settle: handle_result::<RtdbAbi, slots::CommitSettle, _>,
     database_query: database_request::<RtdbAbi, slots::Query>,
     cursor_schema: cursor_schema::<RtdbAbi>,
     cursor_next: cursor_next::<RtdbAbi>,
@@ -251,8 +251,8 @@ static ABI: RtdbAbi = RtdbAbi {
     session_configure: sql::session_configure,
     session_action: sql::session_action,
     session_commit_result: sql::session_commit_result,
-    session_driver_info: handle_result::<RtdbAbi, sql::DriverInfo>,
-    operation_new: handle_result::<RtdbAbi, sql::NewOperation>,
+    session_driver_info: handle_result::<RtdbAbi, sql::DriverInfo, _>,
+    operation_new: handle_result::<RtdbAbi, sql::NewOperation, _>,
     statement_new: sql::statement_new,
     statement_set_sql: sql::statement_set_sql,
     statement_prepare: sql::statement_prepare,
@@ -374,48 +374,12 @@ unsafe extern "C" fn handle_action<L: Library, A: slots::HandleCall<()>>(handle:
 }
 
 #[allow(unsafe_code)]
-unsafe extern "C" fn handle_result<L: Library, A: slots::HandleCall<u64>>(handle: u64, out: *mut u64, error: *mut u64) -> i32 {
+unsafe extern "C" fn handle_result<L: Library, A: slots::HandleCall<R>, R: slots::HandleOutput>(handle: u64, out: *mut R, error: *mut u64) -> i32 {
     // SAFETY: the table lends distinct writable slots. Initialize the result before any handle lookup.
     unsafe {
         call::<L>(error, |handles| {
-            let out = output(out)?.write(0);
+            let out = output(out)?.write(R::EMPTY);
             *out = (A::RUN)(handles, handle)?;
-            Ok(())
-        })
-    }
-}
-
-/// Lends the bytes of an error, which are an `rtdb.embedded.v1.Error`.
-#[allow(unsafe_code)]
-unsafe extern "C" fn error_bytes<L: Library>(handle: u64, out: *mut RtdbSlice, error: *mut u64) -> i32 {
-    unsafe {
-        call::<L>(error, |handles| {
-            let out = output(out)?.write(RtdbSlice { data: std::ptr::null(), length: 0 });
-            if handle == 1 {
-                let slice = handles::emergency_error_bytes();
-                *out = RtdbSlice { data: slice.as_ptr(), length: slice.len() };
-            } else {
-                let Handle::Error(diagnostic) = handles.any(handle)? else {
-                    return Err(Fault::refused(errors::WRONG_HANDLE, "Expected an error handle"));
-                };
-                let slice = diagnostic.wire.as_ref();
-                *out = RtdbSlice { data: slice.as_ptr(), length: slice.len() };
-            }
-            Ok(())
-        })
-    }
-}
-
-#[allow(unsafe_code)]
-unsafe extern "C" fn read_bytes<L: Library>(handle: u64, out: *mut RtdbSlice, error: *mut u64) -> i32 {
-    unsafe {
-        call::<L>(error, |handles| {
-            let out = output(out)?.write(RtdbSlice { data: std::ptr::null(), length: 0 });
-            let Handle::Bytes(bytes) = handles.get(handle)? else {
-                return Err(Fault::refused(errors::WRONG_HANDLE, "Expected a byte value handle"));
-            };
-            let bytes = bytes.value.as_ref();
-            *out = RtdbSlice { data: bytes.as_ptr(), length: bytes.len() };
             Ok(())
         })
     }
