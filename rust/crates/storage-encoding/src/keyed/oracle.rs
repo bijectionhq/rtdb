@@ -1166,3 +1166,126 @@ pub(super) fn check_group<T: Copy, S: Members<T> + EmptyGroup<T>>(set: &mut S, i
     let ((added, empty), (removed, cleared)) = group_cycle(set, item);
     added && !empty && removed && cleared
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures first_value(prior@, probe, out.1), first_value(current@, probe, out.2),
+        out.3 == map.held(probe),
+        out.0 == (out.2 == out.3 && out.3 == (if probe == key { written } else { out.1 })),
+))]
+pub(super) fn check_transition<M: Tables<u32, u32>>(
+    map: &M, prior: &[(u32, u32)], current: &[(u32, u32)], probe: u32, key: u32, written: Option<u32>,
+) -> (bool, Option<u32>, Option<u32>, Option<u32>) {
+    let model = get(current, probe);
+    let (matches, previous, actual) = check_probe(map, prior, probe, key, written, model);
+    (matches, previous, model, actual)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (written == expected && actual == model
+        && before as int + (if expected is Some { 1int } else { 0int })
+            == actual as int + (if held is Some { 1int } else { 0int })),
+))]
+pub(super) fn check_map_state(
+    before: usize, actual: usize, model: usize, held: Option<u32>, written: Option<u32>, expected: Option<u32>,
+) -> bool {
+    written == expected && map_size(before, actual, model, held, written)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.1 == prior@.contains(item), out.0 == (observed == !removing && changed == (out.1 != observed)),
+))]
+pub(super) fn check_set_edit(prior: &[u32], item: u32, removing: bool, changed: bool, observed: bool) -> (bool, bool) {
+    let present = contains(prior, item);
+    (agrees_membership(present, removing, changed, observed), present)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((match hit { Some((k, v)) => *k == 3 && *v == 30, None => false }) && visits@.len() == 2
+        && visits@[0] == 2 && visits@[1] == 3),
+))]
+pub(super) fn stopped_at_three(hit: Option<(&i32, &i32)>, visits: &[i32]) -> bool {
+    match hit {
+        Some((key, value)) => *key == 3 && *value == 30 && visits.len() == 2 && visits[0] == 2 && visits[1] == 3,
+        None => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (current.held(left) == live.0 && current.held(right) == live.1
+        && snapshot.held(left) == saved.0 && snapshot.held(right) == saved.1),
+))]
+pub(super) fn check_fork<M: Tables<u32, u32>>(
+    current: &M, snapshot: &M, left: u32, right: u32,
+    live: (Option<u32>, Option<u32>), saved: (Option<u32>, Option<u32>),
+) -> bool {
+    check_pair(current, left, right, live) && check_pair(snapshot, left, right, saved)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (key != probe && old(map).held(probe) is None),
+        only(*old(map), *final(map), key, Some(second)),
+))]
+pub(super) fn check_overwrite<M: Edited<u32, u32>>(
+    map: &mut M, key: u32, first: u32, second: u32, probe: u32,
+) -> bool {
+    let (written, other) = overwrite_twice(map, key, first, second, probe);
+    written == Some(second) && other.is_none()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (old(set).has(first) && !old(set).has(second)),
+        forall|other: T| #[trigger] final(set).has(other)
+            == (old(set).has(other) || other == first || other == second),
+))]
+pub(super) fn extend_pair<T, S: Members<T>>(set: &mut S, first: T, second: T) -> bool {
+    let (added, extended) = enter_pair(set, first, second);
+    !added && extended
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == !old(set).has(item),
+        forall|other: T| #[trigger] final(set).has(other) == (old(set).has(other) || other == item),
+))]
+pub(super) fn install_missing<T, S: Members<T>>(set: &mut S, item: T) -> bool {
+    let (removed, installed) = leave_then_enter(set, item);
+    !removed && installed
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == old(set).has(item),
+        forall|other: T| #[trigger] final(set).has(other) == (old(set).has(other) && other != item),
+))]
+pub(super) fn remove_existing<T: Copy, S: Members<T>>(set: &mut S, item: T) -> bool {
+    let (inserted, removed) = enter_then_leave(set, item);
+    !inserted && removed
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (old(set).has(*first) && (*first == *second || !old(set).has(*second))),
+        forall|other: T| #[trigger] final(set).has(other)
+            == (old(set).has(other) && other != *first && other != *second),
+))]
+pub(super) fn remove_once<T, S: Members<T>>(set: &mut S, first: &T, second: &T) -> bool {
+    let (removed, again) = leave_pair(set, first, second);
+    removed && !again
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!old(set).has(first) && (first == second || old(set).has(second))),
+        forall|other: T| #[trigger] final(set).has(other)
+            == (old(set).has(other) || other == first || other == second),
+))]
+pub(super) fn add_once<T, S: Members<T>>(set: &mut S, first: T, second: T) -> bool {
+    let (added, again) = enter_pair(set, first, second);
+    added && !again
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (*first != *second && old(set).has(*first) && old(set).has(*second)),
+        forall|other: T| #[trigger] final(set).has(other)
+            == (old(set).has(other) && other != *first && other != *second),
+))]
+pub(super) fn remove_both<T, S: Members<T>>(set: &mut S, first: &T, second: &T) -> bool {
+    let (left, right) = leave_pair(set, first, second);
+    left && right
+}

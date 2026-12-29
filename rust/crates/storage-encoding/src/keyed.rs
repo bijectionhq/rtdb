@@ -691,8 +691,8 @@ mod tests {
             visits.borrow_mut().push(*key);
             oracle::meets_threshold(value, 30)
         });
-        assert_eq!(hit, Some((&3, &30)));
-        assert_eq!(visits.into_inner(), [2, 3]);
+        let visits = visits.into_inner();
+        assert!(oracle::stopped_at_three(hit, &visits), "{hit:?} {visits:?}");
     }
 
     #[test]
@@ -729,26 +729,25 @@ mod tests {
                 }
             }
             let written = oracle::get(&plain, key);
-            assert_eq!(written, oracle::scheduled_value(step, held));
-            assert!(oracle::map_size(prior.len(), map.len(), plain.len(), held, written));
+            let expected = oracle::scheduled_value(step, held);
+            assert!(oracle::check_map_state(prior.len(), map.len(), plain.len(), held, written, expected),
+                "{step} written={written:?} expected={expected:?}");
             for probe in 0..24 {
-                let model = oracle::get(&plain, probe);
-                let (matches, previous, actual) = oracle::check_probe(&map, &prior, probe, key, written, model);
+                let (matches, previous, model, actual) =
+                    oracle::check_transition(&map, &prior, &plain, probe, key, written);
                 assert!(matches, "{probe} previous={previous:?} model={model:?} actual={actual:?}");
             }
         }
         oracle::write_pair(&mut map, (3, 10), (8, 20));
         let both = map.clone();
         alter(&mut map, 3, |held| oracle::discard_value(held, 10));
-        assert!(oracle::check_pair(&map, 3, 8, (None, Some(20))));
-        assert!(oracle::check_pair(&both, 3, 8, (Some(10), Some(20))));
+        assert!(oracle::check_fork(&map, &both, 3, 8, (None, Some(20)), (Some(10), Some(20))));
         alter(&mut map, 3, |held| oracle::fill_missing(held, 11));
         assert!(oracle::check_pair(&map, 3, 8, (Some(11), Some(20))));
         alter(&mut map, 8, oracle::bump_present);
         alter(&mut map, 8, |held| oracle::discard_value(held, 21));
-        assert!(oracle::check_pair(&map, 3, 8, (Some(11), None)));
-        assert!(oracle::check_pair(&both, 3, 8, (Some(10), Some(20))));
-        assert_eq!(oracle::overwrite_twice(&mut map, 3, 12, 13, 8), (Some(13), None));
+        assert!(oracle::check_fork(&map, &both, 3, 8, (Some(11), None), (Some(10), Some(20))));
+        assert!(oracle::check_overwrite(&mut map, 3, 12, 13, 8));
         for (map, plain) in &before { agrees_table(map, plain); }
     }
 
@@ -811,9 +810,9 @@ mod tests {
             let (item, removing, snapshot) = oracle::set_step(step);
             if snapshot { before.push((set.clone(), plain.clone())); }
             let prior = plain.clone();
-            let there = oracle::contains(&prior, item);
             let changed = oracle::apply_membership(&mut set, item, removing);
-            assert!(oracle::agrees_membership(there, removing, changed, holds(&set, item)), "{step}");
+            let (matches, there) = oracle::check_set_edit(&prior, item, removing, changed, holds(&set, item));
+            assert!(matches, "{step}");
             oracle::update_set(&mut plain, item, removing);
             assert!(oracle::check_set_state(prior.len(), &plain, there, removing, holds(&set, 11)), "{step}");
             for probe in 0..=11 {
@@ -841,17 +840,17 @@ mod tests {
         assert!(oracle::check_removal(&mut set, &&one));
         assert!(!holds(&set, &one));
         assert!(oracle::check_duplicate(&mut pairs, (1, &one)));
-        assert_eq!(oracle::enter_pair(&mut pairs, (1, &one), (2, &one)), (false, true));
-        assert_eq!(oracle::leave_then_enter(&mut pairs, (1, &other)), (false, true));
+        assert!(oracle::extend_pair(&mut pairs, (1, &one), (2, &one)));
+        assert!(oracle::install_missing(&mut pairs, (1, &other)));
         let equal = one.clone();
-        assert_eq!(oracle::enter_then_leave(&mut pairs, (1, &equal)), (false, true));
+        assert!(oracle::remove_existing(&mut pairs, (1, &equal)));
         assert!(oracle::isolated_removal(
             pair_holds(&pairs, 1, &one), pair_holds(&pairs, 2, &one), pair_holds(&pairs, 1, &other),
         ));
-        assert_eq!(oracle::leave_pair(&mut pairs, &(2, &equal), &(2, &one)), (true, false));
+        assert!(oracle::remove_once(&mut pairs, &(2, &equal), &(2, &one)));
         assert!(oracle::only_selected(pair_holds(&pairs, 1, &other), pair_holds(&pairs, 2, &other)));
-        assert_eq!(oracle::enter_pair(&mut pairs, (2, &other), (2, &other)), (true, false));
-        assert_eq!(oracle::leave_pair(&mut pairs, &(1, &other), &(2, &other)), (true, true));
+        assert!(oracle::add_once(&mut pairs, (2, &other), (2, &other)));
+        assert!(oracle::remove_both(&mut pairs, &(1, &other), &(2, &other)));
     }
 
     #[test]

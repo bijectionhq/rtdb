@@ -162,6 +162,18 @@
     "proof::keyed::oracle::check_set_state": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::check_duplicate": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::check_removal": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::check_transition": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::check_map_state": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::check_set_edit": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::stopped_at_three": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::check_fork": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::check_overwrite": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::extend_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::install_missing": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::remove_existing": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::remove_once": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::add_once": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::remove_both": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::check_group": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::overwrite_twice": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::kept_sentinel": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -2938,6 +2950,210 @@
         {
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
           "function": "check_removal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_check_transition": {
+      "defect": "Reads the edited key instead of the probe in the new model.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "let model = get(current, probe);",
+          "replace": "let model = get(current, key);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "check_transition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_check_map_state": {
+      "defect": "Accepts an unexpected value with the right cardinality.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "written == expected && map_size",
+          "replace": "written != expected && map_size"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "check_map_state",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_check_set_edit": {
+      "defect": "Reverses the reported membership change.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "agrees_membership(present, removing, changed, observed)",
+          "replace": "agrees_membership(present, removing, !changed, observed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "check_set_edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_stopped_at_three": {
+      "defect": "Allows the scan to skip the first matching key.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "visits[0] == 2 && visits[1] == 3",
+          "replace": "visits[0] == 2 && visits[1] == 4"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "stopped_at_three",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_check_fork": {
+      "defect": "Reads the live map twice and ignores the saved snapshot.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "check_pair(snapshot, left, right, saved)",
+          "replace": "check_pair(current, left, right, saved)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "check_fork",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_check_overwrite": {
+      "defect": "Expects the first write to survive the overwrite.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "written == Some(second) && other.is_none()",
+          "replace": "written == Some(first) && other.is_none()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "check_overwrite",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_extend_pair": {
+      "defect": "Requires the existing pair to be new.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "!added && extended",
+          "replace": "added && extended"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "extend_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_install_missing": {
+      "defect": "Requires a missing member to have been removed.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "!removed && installed",
+          "replace": "removed && installed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "install_missing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_remove_existing": {
+      "defect": "Accepts a member absent before the round trip.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "!inserted && removed",
+          "replace": "inserted && removed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "remove_existing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_remove_once": {
+      "defect": "Requires the second removal to succeed.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "removed && !again",
+          "replace": "removed && again"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "remove_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_add_once": {
+      "defect": "Requires the duplicate to be newly added.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "added && !again",
+          "replace": "added && again"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "add_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_remove_both": {
+      "defect": "Accepts removal of only one of two members.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "left && right",
+          "replace": "left || right"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "remove_both",
           "category": "postcondition not satisfied"
         }
       ]
