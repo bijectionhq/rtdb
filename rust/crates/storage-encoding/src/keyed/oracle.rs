@@ -2720,3 +2720,187 @@ pub(super) fn borrowed_pair_fork(size: usize, removed: bool, sibling: bool, reta
 pub(super) fn borrowed_last_pair(size: usize, removed: bool, sibling: bool, retained: bool, absent: bool) -> bool {
     size == 1 && remaining_pair(removed, sibling, retained, absent)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == model@.contains(entry),
+))]
+fn contains_entry(model: &[(u32, u32)], entry: (u32, u32)) -> bool {
+    let mut i = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant i <= model@.len(),
+            forall|j: int| 0 <= j < i ==> #[trigger] model@[j] != entry,
+        decreases model@.len() - i,
+    ))]
+    while i < model.len() {
+        if model[i] == entry { return true; }
+        i += 1;
+    }
+    false
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (front == expected && back == expected),
+))]
+fn walk_lengths(expected: usize, front: usize, back: usize) -> bool {
+    front == expected && front == back
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn ordered_map_slot(front: Seq<(u32, u32)>, model: Seq<(u32, u32)>, i: int) -> bool {
+        (i == 0 || front[i - 1].0 < front[i].0) && model.contains(front[i])
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires i < front@.len(),
+    ensures out == ordered_map_slot(front@, model@, i as int),
+))]
+fn ordered_map_at(front: &[(u32, u32)], model: &[(u32, u32)], i: usize) -> bool {
+    (i == 0 || front[i - 1].0 < front[i].0) && contains_entry(model, front[i])
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is None ==> forall|j: int| 0 <= j < front@.len() ==> #[trigger] ordered_map_slot(front@, model@, j),
+        out matches Some(i) ==> i < front@.len() && !ordered_map_slot(front@, model@, i as int)
+            && (forall|j: int| 0 <= j < i ==> #[trigger] ordered_map_slot(front@, model@, j)),
+))]
+fn ordered_map_failure(front: &[(u32, u32)], model: &[(u32, u32)]) -> Option<usize> {
+    let mut i = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant i <= front@.len(),
+            forall|j: int| 0 <= j < i ==> #[trigger] ordered_map_slot(front@, model@, j),
+        decreases front@.len() - i,
+    ))]
+    while i < front.len() {
+        if !ordered_map_at(front, model, i) { return Some(i); }
+        i += 1;
+    }
+    None
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn reverse_map_slot(front: Seq<(u32, u32)>, back: Seq<(u32, u32)>, i: int) -> bool {
+        front[i] == back[back.len() - 1 - i]
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires front@.len() == back@.len(), i < front@.len(),
+    ensures out == reverse_map_slot(front@, back@, i as int),
+))]
+fn reverse_map_at(front: &[(u32, u32)], back: &[(u32, u32)], i: usize) -> bool {
+    front[i] == back[back.len() - 1 - i]
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires front@.len() == back@.len(),
+    ensures out is None ==> forall|j: int| 0 <= j < front@.len() ==> #[trigger] reverse_map_slot(front@, back@, j),
+        out matches Some(i) ==> i < front@.len() && !reverse_map_slot(front@, back@, i as int)
+            && (forall|j: int| 0 <= j < i ==> #[trigger] reverse_map_slot(front@, back@, j)),
+))]
+fn reverse_map_failure(front: &[(u32, u32)], back: &[(u32, u32)]) -> Option<usize> {
+    let mut i = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant front@.len() == back@.len(), i <= front@.len(),
+            forall|j: int| 0 <= j < i ==> #[trigger] reverse_map_slot(front@, back@, j),
+        decreases front@.len() - i,
+    ))]
+    while i < front.len() {
+        if !reverse_map_at(front, back, i) { return Some(i); }
+        i += 1;
+    }
+    None
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (front@.len() == model@.len() && back@.len() == model@.len()
+        && (forall|j: int| 0 <= j < front@.len() ==> #[trigger] ordered_map_slot(front@, model@, j))
+        && (forall|j: int| 0 <= j < front@.len() ==> #[trigger] reverse_map_slot(front@, back@, j))),
+))]
+pub(super) fn map_walk(model: &[(u32, u32)], front: &[(u32, u32)], back: &[(u32, u32)]) -> bool {
+    walk_lengths(model.len(), front.len(), back.len())
+        && ordered_map_failure(front, model).is_none()
+        && reverse_map_failure(front, back).is_none()
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn ordered_set_slot(front: Seq<u32>, model: Seq<u32>, i: int) -> bool {
+        (i == 0 || front[i - 1] < front[i]) && model.contains(front[i])
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires i < front@.len(),
+    ensures out == ordered_set_slot(front@, model@, i as int),
+))]
+fn ordered_set_at(front: &[u32], model: &[u32], i: usize) -> bool {
+    (i == 0 || front[i - 1] < front[i]) && contains(model, front[i])
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is None ==> forall|j: int| 0 <= j < front@.len() ==> #[trigger] ordered_set_slot(front@, model@, j),
+        out matches Some(i) ==> i < front@.len() && !ordered_set_slot(front@, model@, i as int)
+            && (forall|j: int| 0 <= j < i ==> #[trigger] ordered_set_slot(front@, model@, j)),
+))]
+fn ordered_set_failure(front: &[u32], model: &[u32]) -> Option<usize> {
+    let mut i = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant i <= front@.len(),
+            forall|j: int| 0 <= j < i ==> #[trigger] ordered_set_slot(front@, model@, j),
+        decreases front@.len() - i,
+    ))]
+    while i < front.len() {
+        if !ordered_set_at(front, model, i) { return Some(i); }
+        i += 1;
+    }
+    None
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn reverse_set_slot(front: Seq<u32>, back: Seq<u32>, i: int) -> bool {
+        front[i] == back[back.len() - 1 - i]
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires front@.len() == back@.len(), i < front@.len(),
+    ensures out == reverse_set_slot(front@, back@, i as int),
+))]
+fn reverse_set_at(front: &[u32], back: &[u32], i: usize) -> bool {
+    front[i] == back[back.len() - 1 - i]
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires front@.len() == back@.len(),
+    ensures out is None ==> forall|j: int| 0 <= j < front@.len() ==> #[trigger] reverse_set_slot(front@, back@, j),
+        out matches Some(i) ==> i < front@.len() && !reverse_set_slot(front@, back@, i as int)
+            && (forall|j: int| 0 <= j < i ==> #[trigger] reverse_set_slot(front@, back@, j)),
+))]
+fn reverse_set_failure(front: &[u32], back: &[u32]) -> Option<usize> {
+    let mut i = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant front@.len() == back@.len(), i <= front@.len(),
+            forall|j: int| 0 <= j < i ==> #[trigger] reverse_set_slot(front@, back@, j),
+        decreases front@.len() - i,
+    ))]
+    while i < front.len() {
+        if !reverse_set_at(front, back, i) { return Some(i); }
+        i += 1;
+    }
+    None
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (front@.len() == model@.len() && back@.len() == model@.len()
+        && (forall|j: int| 0 <= j < front@.len() ==> #[trigger] ordered_set_slot(front@, model@, j))
+        && (forall|j: int| 0 <= j < front@.len() ==> #[trigger] reverse_set_slot(front@, back@, j))),
+))]
+pub(super) fn set_walk(model: &[u32], front: &[u32], back: &[u32]) -> bool {
+    walk_lengths(model.len(), front.len(), back.len())
+        && ordered_set_failure(front, model).is_none()
+        && reverse_set_failure(front, back).is_none()
+}

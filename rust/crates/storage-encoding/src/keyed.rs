@@ -622,7 +622,14 @@ mod oracle;
 mod tests {
     use super::*;
 
-    fn agrees_table<M: Tables<u32, u32>>(map: &M, plain: &[(u32, u32)]) {
+    fn agrees_table<M: Tables<u32, u32>>(map: &M, plain: &[(u32, u32)])
+    where
+        for<'a> &'a M: IntoIterator<Item = (&'a u32, &'a u32)>,
+        for<'a> <&'a M as IntoIterator>::IntoIter: DoubleEndedIterator,
+    {
+        let front: Vec<_> = map.into_iter().map(|(&k, &v)| (k, v)).collect();
+        let back: Vec<_> = map.into_iter().rev().map(|(&k, &v)| (k, v)).collect();
+        assert!(oracle::map_walk(plain, &front, &back), "{plain:?} {front:?} {back:?}");
         let failure = oracle::lookup_failure(map, plain);
         if let Some((key, expected, actual)) = failure {
             let (reproduced, model) = oracle::replay_table(map, plain, key, expected, actual);
@@ -631,7 +638,11 @@ mod tests {
         }
     }
 
-    fn agrees_ascending<M: Ascending<u32, u32>>(map: &M, plain: &[(u32, u32)]) {
+    fn agrees_ascending<M: Ascending<u32, u32>>(map: &M, plain: &[(u32, u32)])
+    where
+        for<'a> &'a M: IntoIterator<Item = (&'a u32, &'a u32)>,
+        for<'a> <&'a M as IntoIterator>::IntoIter: DoubleEndedIterator,
+    {
         agrees_table(map, plain);
         let mut unfiltered = None;
         for case in oracle::range_cases() {
@@ -652,6 +663,11 @@ mod tests {
     fn list_lookup_keeps_the_first_hit_and_range_search_takes_the_least_pair() {
         assert_eq!(oracle::invalid_map_slot(&[(1, 2), (24, 4)]), Some(1));
         assert!(!oracle::map_model(&[(1, 2), (1, 3)], 2));
+        let rows = [(1, 2), (3, 4)];
+        let repeated = [(1, 2), (1, 2)];
+        assert!(!oracle::map_walk(&rows, &repeated, &repeated));
+        assert!(!oracle::map_walk(&rows, &rows, &[(3, 5), (1, 2)]));
+        assert!(!oracle::map_walk(&rows, &[(1, 2), (3, 5)], &[(3, 5), (1, 2)]));
         let mut plain = vec![(7, 9), (3, 8), (7, 5), (1, 3)];
         assert_eq!(oracle::invalid_map_slot(&plain), Some(2));
         let (lookup, least, odd) = oracle::lookup_and_minima(&plain, 7, Some(1));
@@ -739,6 +755,7 @@ mod tests {
             let (matches, written) = oracle::check_written(&plain, key, prior.len(), map.len(), held, expected);
             assert!(matches, "{step} written={written:?} expected={expected:?}");
             assert!(oracle::map_model(&plain, map.len()), "{step}");
+            agrees_table(&map, &plain);
             let failure = oracle::transition_failure(&map, &prior, &plain, key, written);
             if let Some((probe, previous, model, actual)) = failure {
                 assert!(oracle::replay_edit(&map, failure, key, written));
@@ -851,7 +868,19 @@ mod tests {
 
     fn a_set_is_a_list<S: Members<u32> + Default + Clone>(
         holds: impl Fn(&S, u32) -> bool, size: impl Fn(&S) -> usize,
-    ) {
+    )
+    where
+        for<'a> &'a S: IntoIterator<Item = &'a u32>,
+        for<'a> <&'a S as IntoIterator>::IntoIter: DoubleEndedIterator,
+    {
+        let check_walk = |set: &S, plain: &[u32]| {
+            let front: Vec<_> = set.into_iter().copied().collect();
+            let back: Vec<_> = set.into_iter().rev().copied().collect();
+            assert!(oracle::set_walk(plain, &front, &back), "{plain:?} {front:?} {back:?}");
+        };
+        assert!(!oracle::set_walk(&[11, 0], &[0, 11], &[11]));
+        assert!(!oracle::set_walk(&[11, 0], &[11, 0], &[0, 11]));
+        assert!(!oracle::set_walk(&[11, 0], &[0, 11], &[0, 11]));
         let (mut set, mut plain) = (S::default(), Vec::<u32>::new());
         assert_eq!(oracle::invalid_set_slot(&[11, 0, 0, 12]), Some(2));
         assert!(!oracle::set_model(&[11, 12], 2));
@@ -871,6 +900,7 @@ mod tests {
                 &mut plain, step, changed, holds(&set, item), holds(&set, 11),
             ), "{step}");
             assert!(oracle::set_model(&plain, size(&set)));
+            check_walk(&set, &plain);
             for probe in oracle::set_probes() {
                 let actual = holds(&set, probe);
                 assert!(oracle::scheduled_probe(&prior, &plain, probe, step, actual),
@@ -881,6 +911,7 @@ mod tests {
         for (index, (set, plain)) in before.into_iter().enumerate() {
             let end = oracle::set_snapshot_end(index);
             assert!(oracle::set_model(&plain, size(&set)));
+            check_walk(&set, &plain);
             for item in oracle::set_probes() {
                 assert!(oracle::set_history_item(&plain, index, item, holds(&set, item)), "{end} {item}");
             }

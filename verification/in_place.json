@@ -141352,6 +141352,18 @@
         "rtdb_storage_encoding::keyed::oracle::set_history_item": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::first_group_member": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::pair_after_removal": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::contains_entry": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::walk_lengths": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::ordered_map_at": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::ordered_map_failure": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::reverse_map_at": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::reverse_map_failure": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::map_walk": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::ordered_set_at": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::ordered_set_failure": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::reverse_set_at": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::reverse_set_failure": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::set_walk": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::fresh_map_key": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::invalid_map_slot": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::map_model": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -145138,6 +145150,90 @@
           "find": "isolated_removal(removed, same_suffix, same_prefix) && !unseeded",
           "replace": "isolated_removal(removed, same_suffix, same_prefix) && unseeded",
           "defect": "Requires the unseeded pair to appear after removal."
+        },
+        "keyed_oracle_contains_entry": {
+          "function": "rtdb_storage_encoding::keyed::oracle::contains_entry",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if model[i] == entry { return true; }",
+          "replace": "if model[i].0 == entry.0 { return true; }",
+          "defect": "Accepts a stale value under the right key."
+        },
+        "keyed_oracle_walk_lengths": {
+          "function": "rtdb_storage_encoding::keyed::oracle::walk_lengths",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "front == expected && front == back",
+          "replace": "front == expected && front >= back",
+          "defect": "Accepts a truncated reverse walk."
+        },
+        "keyed_oracle_ordered_map_at": {
+          "function": "rtdb_storage_encoding::keyed::oracle::ordered_map_at",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    (i == 0 || front[i - 1].0 < front[i].0) && contains_entry(model, front[i])\n}",
+          "replace": "    (i == 0 || front[i - 1].0 <= front[i].0) && contains_entry(model, front[i])\n}",
+          "defect": "Allows repeated keys in the forward walk."
+        },
+        "keyed_oracle_ordered_map_failure": {
+          "function": "rtdb_storage_encoding::keyed::oracle::ordered_map_failure",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if !ordered_map_at(front, model, i) { return Some(i); }",
+          "replace": "if !ordered_map_at(front, model, i) { return None; }",
+          "defect": "Hides the first forward map mismatch."
+        },
+        "keyed_oracle_reverse_map_at": {
+          "function": "rtdb_storage_encoding::keyed::oracle::reverse_map_at",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "fn reverse_map_at(front: &[(u32, u32)], back: &[(u32, u32)], i: usize) -> bool {\n    front[i] == back[back.len() - 1 - i]\n}",
+          "replace": "fn reverse_map_at(front: &[(u32, u32)], back: &[(u32, u32)], i: usize) -> bool {\n    front[i].0 == back[back.len() - 1 - i].0\n}",
+          "defect": "Ignores reverse map payloads."
+        },
+        "keyed_oracle_reverse_map_failure": {
+          "function": "rtdb_storage_encoding::keyed::oracle::reverse_map_failure",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if !reverse_map_at(front, back, i) { return Some(i); }",
+          "replace": "if !reverse_map_at(front, back, i) { return None; }",
+          "defect": "Hides the first reverse map mismatch."
+        },
+        "keyed_oracle_map_walk": {
+          "function": "rtdb_storage_encoding::keyed::oracle::map_walk",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "ordered_map_failure(front, model).is_none()",
+          "replace": "!ordered_map_failure(front, model).is_none()",
+          "defect": "Requires an erroneous forward map walk."
+        },
+        "keyed_oracle_ordered_set_at": {
+          "function": "rtdb_storage_encoding::keyed::oracle::ordered_set_at",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    (i == 0 || front[i - 1] < front[i]) && contains(model, front[i])\n}",
+          "replace": "    (i == 0 || front[i - 1] <= front[i]) && contains(model, front[i])\n}",
+          "defect": "Allows repeated items in the forward walk."
+        },
+        "keyed_oracle_ordered_set_failure": {
+          "function": "rtdb_storage_encoding::keyed::oracle::ordered_set_failure",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if !ordered_set_at(front, model, i) { return Some(i); }",
+          "replace": "if !ordered_set_at(front, model, i) { return None; }",
+          "defect": "Hides the first forward set mismatch."
+        },
+        "keyed_oracle_reverse_set_at": {
+          "function": "rtdb_storage_encoding::keyed::oracle::reverse_set_at",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "fn reverse_set_at(front: &[u32], back: &[u32], i: usize) -> bool {\n    front[i] == back[back.len() - 1 - i]\n}",
+          "replace": "fn reverse_set_at(front: &[u32], back: &[u32], i: usize) -> bool {\n    front[i] == back[i]\n}",
+          "defect": "Compares set items at the same end."
+        },
+        "keyed_oracle_reverse_set_failure": {
+          "function": "rtdb_storage_encoding::keyed::oracle::reverse_set_failure",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if !reverse_set_at(front, back, i) { return Some(i); }",
+          "replace": "if !reverse_set_at(front, back, i) { return None; }",
+          "defect": "Hides the first reverse set mismatch."
+        },
+        "keyed_oracle_set_walk": {
+          "function": "rtdb_storage_encoding::keyed::oracle::set_walk",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "ordered_set_failure(front, model).is_none()",
+          "replace": "!ordered_set_failure(front, model).is_none()",
+          "defect": "Requires an erroneous forward set walk."
         },
         "keyed_oracle_fresh_map_key": {
           "function": "rtdb_storage_encoding::keyed::oracle::fresh_map_key",
