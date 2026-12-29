@@ -1266,11 +1266,44 @@ class WriterShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
     def test_annex_only_standing_write_cannot_install_a_suspension(self):
-        guard = "        committed.standing.require_annex_preserves_suspension(next)?;\n"
-        self.check_rejected_replacements(
-            "standing", "an annex-only standing write checks the suspension at its exact observed version",
-            guard, ("",),
-        )
+        guard = "an annex-only standing write checks the suspension at its exact observed version"
+        replace = "standing replacement encodes a live successor and compares the prior tag"
+        for law, original, mutant in (
+            (guard, "observed.standing.require_annex_preserves_suspension(next)?;", ""),
+            (guard, "match settle(db, self.records.replace_standing(&self.cell, &observed.record, next))",
+             "match settle(db, self.records.replace_standing(&self.cell, &observed.record, &observed.standing))"),
+            (guard, "reread.standing == *next, reread.version(), expected_version", "true, reread.version(), expected_version"),
+            (replace, "step::replace_live(current, next.is_ended())", "step::replace_live(current, false)"),
+            (replace, "let next = prior.value.restanding(next)?;\n        let key = key(cell, prior.value.database)?;\n"
+             "        self.standings().cas(Expected::at(&key, Some(&prior.tag))?, &next).await",
+             "let next = prior.value.restanding(next)?;\n        let key = key(cell, prior.value.database)?;\n"
+             "        self.standings().cas(Expected::at(&key, None)?, &next).await"),
+        ):
+            self.check_rejected_replacements("standing", law, original, (mutant,))
+
+    def test_resume_seats_and_completes_over_the_selected_standing(self):
+        run = "the selected revision seats a writer and its completion must match both revision and epoch"
+        dispatch = "selection and withdrawal use standing writes and completion takes the requested seat"
+        withdraw = "withdrawal replaces only a parked pending Resume at the observed version"
+        wake = "a pending Resume carries the admitted epoch floor and the selected write through installation"
+        record = "the writer seat and Resume completion share one tagged standing write"
+        for law, original, mutant in (
+            (run, "shown.version == seated.version", "true"),
+            (run, "shown.writer_epoch == seated.writer_epoch", "true"),
+            (dispatch, "&next_standing, ResumeWrite::Withdraw", "&next_standing, ResumeWrite::Select"),
+            (dispatch, "self.seats.seat(db, expected_version, permit)", "self.seats.seat(db, 0, permit)"),
+            (withdraw, "observed.standing.is_resuming(), observed.is_parked()", "true, observed.is_parked()"),
+            (withdraw, "observed.standing.is_resuming(), observed.is_parked()", "observed.standing.is_resuming(), true"),
+            (wake, "seating_step::seat_write(observed.standing.is_resuming())", "SeatWrite::Serve"),
+            (wake, "self.record_seat(db, judged, write, &fresh.opening)", "self.record_seat(db, judged, SeatWrite::Serve, &fresh.opening)"),
+            (wake, "self.records.seat_resumed(&self.cell, prior, opening)", "self.records.seat_writer(&self.cell, prior, opening)"),
+            (record, "successor_epoch: opening.seat.epoch()", "successor_epoch: self.epoch"),
+            (record, "completion_version: next.revision", "completion_version: self.revision"),
+            (record, "Some(prior.value.resumed(opening)?)", "prior.value.seated(opening)?"),
+            (record, "let expected = Expected::at(&key, Some(&prior.tag))?;\n        Ok(Recorded::Written",
+             "let expected = Expected::at(&key, None)?;\n        Ok(Recorded::Written"),
+        ):
+            self.check_rejected_replacements("suspension", law, original, (mutant,))
 
     def test_standing_ends_only_by_end_and_keeps_a_suspension_under_its_cas(self):
         shell = "standing"
@@ -1328,14 +1361,14 @@ class WriterShellTests(ShellCase):
              "expected_head: ExpectedHead { position: view.position.0, version: view.version },",
              "expected_head: ExpectedHead { position: view.position.0, version: view.version.saturating_sub(1) },"),
             ("a resume checks the requested cut and observed head, retires the suspension epoch, and seats the successor before completing",
-             "retire_through: suspension_w50_step::retire_through(retired_through, identity.writer_epoch, view.writer_epoch),",
-             "retire_through: suspension_w50_step::retire_through(retired_through, identity.writer_epoch, 0),"),
+             "suspension_w50_step::retire_through(retired_through, identity.writer_epoch, view.writer_epoch)",
+             "suspension_w50_step::retire_through(retired_through, identity.writer_epoch, 0)"),
             ("a resume checks the requested cut and observed head, retires the suspension epoch, and seats the successor before completing",
-             "let successor_epoch = next_u64(began, exhausted)?;",
-             "let successor_epoch = began;"),
+             "successor_from: next_u64(retire_through, rtdb_log::errors::exhausted)?",
+             "successor_from: retire_through"),
             ("a resume checks the requested cut and observed head, retires the suspension epoch, and seats the successor before completing",
-             "SealOp::Seat {\n                expected_version: over, permit: Permit::Own, writer_epoch: epoch, next_standing: resuming.clone(),",
-             "SealOp::Seat {\n                expected_version: epoch, permit: Permit::Own, writer_epoch: epoch, next_standing: resuming.clone(),"),
+             "SealOp::FinishResume { expected_version: over, permit: Permit::Own }",
+             "SealOp::FinishResume { expected_version: 0, permit: Permit::Own }"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         forbid_check = next(
@@ -3940,8 +3973,16 @@ class WriterShellTests(ShellCase):
              "} = standing {\n        return Err(identity.refusal(cut, pool, cell));",
              "} = standing {\n        return Ok(());"),
             ("a verified park selects Resume before seating the exact successor",
-             "resume_run::begin(selected.cut.head_version, selected.successor_epoch, found, looks)",
-             "resume_run::begin(selected.cut.head_version, selected.cut.head_version, found, looks)"),
+             "resume_run::begin(found, looks)", "resume_run::begin(Found::Selected { version: 0 }, looks)"),
+            ("a verified park selects Resume before seating the exact successor",
+             "head.0, view.time_micros, expected_cut.position, expected_cut.time_micros",
+             "head.0, view.time_micros, head.0, view.time_micros"),
+            ("a verified park selects Resume before seating the exact successor",
+             "writer_epoch: record.successor_epoch", "writer_epoch: seated.writer_epoch"),
+            ("a matching prior suspension returns the original fence without another park",
+             "self.suspend_outcome(db, identity, *cut, *fence_sealed)", "self.suspend_outcome(db, identity, *cut, None)"),
+            ("suspend returns the original fence selected by the Park seal",
+             "self.heads.kept_packet(db, sealed, Lsn(cut.head_position))", "self.heads.kept_packet(db, sealed, Lsn(0))"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
         # A feed read of a peer that dropped its typed writer epoch would read outside its binding.
@@ -4007,7 +4048,7 @@ class WriterShellTests(ShellCase):
             ("a Suspend and a Drop withdraw a Resume that nobody can finish, only while no writer was seated under it",
              "        match self.withdraw_left_resume(db, suspend).await {", "        match Ok::<bool, Anomaly>(false) {"),
             ("a Suspend and a Drop withdraw a Resume that nobody can finish, only while no writer was seated under it",
-             "version, writer_epoch, false), Left::Seat) { return Ok(false); }", "version, writer_epoch, false), Left::Seat) {}"),
+             "self.seal_withdrawal(db, version, next_standing)", "self.seal_withdrawal(db, 0, next_standing)"),
             ("a Suspend takes over the suspension of the Resume that it withdraws in the same write, as the verified step says",
              "Withdrawal::TakenOver => suspend.cloned(),", "Withdrawal::TakenOver => None,"),
             ("a Resume under another key finishes the pending one and is answered by it when the verified rule says so",

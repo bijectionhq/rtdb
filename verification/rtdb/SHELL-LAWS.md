@@ -390,14 +390,14 @@ Every section after this one records what became of an earlier law at the commit
 | [`staged-publication`](shells/staged-publication.json) | 135 | 4 | - | `adapter-api`, `adapter-services`, `database`, `domain`, `erasure`, `fold-persisted`, `maintenance`, `reclaim-ledger`, `tx`, `writer-index`, `writer` |
 | [`staged-remote`](shells/staged-remote.json) | 1 | 0 | - | `writer-index` |
 | [`staging-disposal`](shells/staging-disposal.json) | 19 | 0 | - | `blob`, `cell`, `erasure`, `reclaim-ledger`, `unit-store` |
-| [`standing`](shells/standing.json) | 18 | 1 | - | `cell-registers`, `cell`, `tx`, `writer` |
+| [`standing`](shells/standing.json) | 19 | 1 | - | `cell-registers`, `cell`, `tx`, `writer` |
 | [`stated-lengths`](shells/stated-lengths.json) | 3 | 2 | - | `cell-membership`, `maintenance`, `net`, `pgwire`, `read-tiers`, `unit-store`, every crate |
 | [`stored-cover`](shells/stored-cover.json) | 2 | 0 | - | `geometry`, `index` |
 | [`stream-order`](shells/stream-order.json) | 1 | 0 | - | `frame-evidence` |
 | [`strict-scan-producer`](shells/strict-scan-producer.json) | 6 | 0 | - | `adapter-api`, `adapter-feeds`, `adapter-services` |
 | [`sub-reader-common-to`](shells/sub-reader-common-to.json) | 3 | 0 | - | `adapter-services` |
 | [`submit-reader-scope`](shells/submit-reader-scope.json) | 9 | 0 | - | `adapter-services`, `rust/proto`, `trust`, `wire`, `writer` |
-| [`suspension`](shells/suspension.json) | 128 | 3 | - | `adapter-services`, `cell-bridge`, `cell-registers`, `cell`, `domain`, `erasure`, `reclaim-ledger`, `tx-contract`, `tx`, `unit-store`, `writer` |
+| [`suspension`](shells/suspension.json) | 133 | 3 | - | `adapter-services`, `cell-bridge`, `cell-registers`, `cell`, `domain`, `erasure`, `reclaim-ledger`, `tx-contract`, `tx`, `unit-store`, `writer` |
 | [`synced-answers`](shells/synced-answers.json) | 13 | 1 | - | `store-fs` |
 | [`system-xact`](shells/system-xact.json) | 4 | 1 | - | `adapter-api`, `bounds`, `query`, `read`, `tx-contract`, `tx` |
 | [`telemetry-network`](shells/telemetry-network.json) | 5 | 1 | - | `host`, `outbound`, `telemetry` |
@@ -438,6 +438,17 @@ Every section after this one records what became of an earlier law at the commit
 | [`xact-grouped`](shells/xact-grouped.json) | 2 | 0 | - | `writer` |
 
 <!-- end index: live-shells -->
+
+## Suspensions and the writer seat
+
+The `standing` shell follows a standing edit from the expected revision through the suspension guard to the comparison against the observed record tag.
+An uncertain write can be confirmed only by a reread of the requested standing at a later revision.
+
+The `suspension` shell follows both a new suspension and its retry to the packet kept at the original fence.
+Resume checks the requested position and time and sets the lowest eligible successor epoch above the retired epochs.
+The writer seat and the completed Resume share a single register write.
+The caller compares the recorded completion revision and writer epoch with the seat it received.
+Withdrawal checks that the selected Resume is still parked and compares against the record it read, so it cannot overwrite a concurrent completion.
 
 ## Restorable floors and collection under database standing
 
