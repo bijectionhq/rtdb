@@ -51,6 +51,11 @@ pub(crate) fn the_kept_end_covers_both(held: Option<i64>, child: Option<i64>, en
     assert(out is Child ==> covers(child, held) && covers(child, child));
 }
 
+pub(crate) fn the_first_router_touch_selects_both_sets() {
+    let out = selects(Touch::Router, Told::default());
+    assert(out.whole && out.place);
+}
+
 /// A place that changes after its router selects the witnesses of the whole table as well.
 pub(crate) fn a_router_hides_no_place(routed: bool) {
     let out = selects(Touch::Place, Told { all: false, whole: false, routed });

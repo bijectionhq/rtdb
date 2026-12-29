@@ -6189,6 +6189,7 @@
         "rtdb_adapter_services::protocol::interests::interests_step::table_scope_remove_empty": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
         "rtdb_adapter_services::protocol::interests::interests_step::unanswerable_target_rejects_def": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
         "rtdb_adapter_services::protocol::interests::interests_w46_step::checked": "rust/crates/adapter-services/src/protocol/interests_w46_step.rs",
+        "rtdb_adapter_services::protocol::interests::interval_step::Told::default": "rust/crates/adapter-services/src/protocol/interests/interval_step.rs",
         "rtdb_adapter_services::protocol::interests::interval_step::all_end_before": "rust/crates/adapter-services/src/protocol/interests/interval_step.rs",
         "rtdb_adapter_services::protocol::interests::interval_step::further": "rust/crates/adapter-services/src/protocol/interests/interval_step.rs",
         "rtdb_adapter_services::protocol::interests::interval_step::reached": "rust/crates/adapter-services/src/protocol/interests/interval_step.rs",
@@ -10317,6 +10318,27 @@
           "find": "Reached { here: later && !matches!",
           "replace": "Reached { here: !matches!",
           "defect": "Says that an interval holds a key before its start."
+        },
+        "first_touch_assumes_all_already_told": {
+          "function": "rtdb_adapter_services::protocol::interests::interval_step::Told::default",
+          "file": "rust/crates/adapter-services/src/protocol/interests/interval_step.rs",
+          "find": "Self { all: false, whole: false, routed: false }",
+          "replace": "Self { all: true, whole: false, routed: false }",
+          "defect": "The first router touch skips witnesses because the page claims it already selected every witness."
+        },
+        "first_touch_assumes_whole_already_told": {
+          "function": "rtdb_adapter_services::protocol::interests::interval_step::Told::default",
+          "file": "rust/crates/adapter-services/src/protocol/interests/interval_step.rs",
+          "find": "Self { all: false, whole: false, routed: false }",
+          "replace": "Self { all: false, whole: true, routed: false }",
+          "defect": "The first router touch skips witnesses because the page claims it already selected all whole-table witnesses."
+        },
+        "first_touch_assumes_routed_already_told": {
+          "function": "rtdb_adapter_services::protocol::interests::interval_step::Told::default",
+          "file": "rust/crates/adapter-services/src/protocol/interests/interval_step.rs",
+          "find": "Self { all: false, whole: false, routed: false }",
+          "replace": "Self { all: false, whole: false, routed: true }",
+          "defect": "The first router touch skips witnesses because the page claims it already selected router-dependent whole-table witnesses."
         },
         "a_router_is_told_twice": {
           "function": "rtdb_adapter_services::protocol::interests::interval_step::selects",

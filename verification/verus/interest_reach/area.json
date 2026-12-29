@@ -10,6 +10,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::interval_step::Told::default": "rust/crates/adapter-services/src/protocol/interests/interval_step.rs",
     "proof::interval_step::all_end_before": "rust/crates/adapter-services/src/protocol/interests/interval_step.rs",
     "proof::interval_step::reached": "rust/crates/adapter-services/src/protocol/interests/interval_step.rs",
     "proof::interval_step::further": "rust/crates/adapter-services/src/protocol/interests/interval_step.rs",
@@ -17,9 +18,61 @@
     "proof::laws::a_skipped_part_holds_no_key": "verification/verus/interest_reach/laws.rs",
     "proof::laws::a_node_is_found_by_its_keys": "verification/verus/interest_reach/laws.rs",
     "proof::laws::the_kept_end_covers_both": "verification/verus/interest_reach/laws.rs",
+    "proof::laws::the_first_router_touch_selects_both_sets": "verification/verus/interest_reach/laws.rs",
     "proof::laws::a_router_hides_no_place": "verification/verus/interest_reach/laws.rs"
   },
   "controls": {
+    "first_touch_assumes_all_already_told": {
+      "defect": "The first router touch skips witnesses because the page claims it already selected every witness.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/interval_step.rs",
+          "find": "Self { all: false, whole: false, routed: false }",
+          "replace": "Self { all: true, whole: false, routed: false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/interval_step.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "first_touch_assumes_whole_already_told": {
+      "defect": "The first router touch skips witnesses because the page claims it already selected all whole-table witnesses.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/interval_step.rs",
+          "find": "Self { all: false, whole: false, routed: false }",
+          "replace": "Self { all: false, whole: true, routed: false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/interval_step.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "first_touch_assumes_routed_already_told": {
+      "defect": "The first router touch skips witnesses because the page claims it already selected router-dependent whole-table witnesses.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/interval_step.rs",
+          "find": "Self { all: false, whole: false, routed: false }",
+          "replace": "Self { all: false, whole: false, routed: true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/interval_step.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_key_at_the_last_end_is_skipped": {
       "defect": "A part of the index is skipped although one of its intervals ends at the key.",
       "mutate": [

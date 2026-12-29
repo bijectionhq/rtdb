@@ -76,13 +76,18 @@ pub(super) enum Touch {
 
 /// Which postings of the table earlier touches of the page selected.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Default))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Told {
     pub(super) all: bool,
     pub(super) whole: bool,
     /// Those of the whole table that depend on a router.
     pub(super) routed: bool,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for Told {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out.all, !out.whole, !out.routed,))]
+    fn default() -> Self { Self { all: false, whole: false, routed: false } }
 }
 
 /// Which postings a touch selects.
@@ -127,6 +132,15 @@ mod tests {
         assert_eq!(further(None), Further::Open);
         assert_eq!(further(Some(Ordering::Less)), Further::Child);
         assert_eq!(further(Some(Ordering::Equal)), Further::Held);
+    }
+
+    #[test]
+    fn the_first_touch_of_a_table_skips_no_postings() {
+        let told = Told::default();
+        let both = Selects { all: false, whole: true, place: true };
+        assert_eq!(selects(Touch::Router, told), both);
+        assert_eq!(selects(Touch::Place, told), both);
+        assert_eq!(selects(Touch::Definition, told), Selects { all: true, whole: false, place: false });
     }
 
     #[test]

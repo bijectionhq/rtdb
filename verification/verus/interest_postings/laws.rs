@@ -55,7 +55,7 @@ pub(crate) fn a_disturbed_witness_is_found<K: Key>(
     watch(&mut watchers, &on, id);
     unwatch(&mut watchers, &gone, other);
     assert(watched(watchers, on, id));
-    let mut told = Told { all: false, whole: false, routed: false };
+    let mut told = Told::default();
     let mut found = Found { ids: Vec::new(), sets: Vec::new() };
     disturbed(&watchers, first.0, &first.1, &mut told, &mut found);
     let ghost before = found;
