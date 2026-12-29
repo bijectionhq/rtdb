@@ -55,6 +55,7 @@
     "proof::contributions::components_fit": "rust/crates/geometry/src/union/contributions.rs",
     "proof::contributions::Contributions::one": "rust/crates/geometry/src/union/contributions.rs",
     "proof::contributions::Contributions::combined": "rust/crates/geometry/src/union/contributions.rs",
+    "proof::contributions::Contributions::retracted": "rust/crates/geometry/src/union/contributions.rs",
     "proof::erase_seal_step::erase_reached": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
     "proof::erase_seal_step::judge_applied": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
     "proof::erase_seal_step::named_position": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
@@ -165,6 +166,36 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "geometry_double_first_contributor": {
+      "defect": "Count the first row twice when creating a leaf.",
+      "mutate": [{"file": "rust/crates/geometry/src/union/contributions.rs", "find": "        Self(1)", "replace": "        Self(2)"}],
+      "expect": [{"file": "rust/crates/geometry/src/union/contributions.rs", "function": "one", "category": "postcondition not satisfied"}]
+    },
+    "geometry_repeat_retained_count": {
+      "defect": "Add the retained multiplicity again instead of the incoming partition.",
+      "mutate": [{"file": "rust/crates/geometry/src/union/contributions.rs", "find": "self.0.checked_add(added.0)", "replace": "self.0.checked_add(self.0)"}],
+      "expect": [{"file": "rust/crates/geometry/src/union/contributions.rs", "function": "combined", "category": "postcondition not satisfied"}]
+    },
+    "geometry_keep_retracted_count": {
+      "defect": "Keep the old multiplicity when a contributor leaves a shared leaf.",
+      "mutate": [{"file": "rust/crates/geometry/src/union/contributions.rs", "find": "Some(Self(self.0 - 1))", "replace": "Some(self)"}],
+      "expect": [{"file": "rust/crates/geometry/src/union/contributions.rs", "function": "retracted", "category": "postcondition not satisfied"}]
+    },
+    "geometry_charge_duplicate_at_capacity": {
+      "defect": "Reject a duplicate that needs no new component when the collection is full.",
+      "mutate": [{"file": "rust/crates/geometry/src/union/contributions.rs", "find": "added == 0 || (retained < limit && added < limit - retained)", "replace": "retained < limit && (if added == 0 { 1 } else { added }) < limit - retained"}],
+      "expect": [{"file": "rust/crates/geometry/src/union/contributions.rs", "function": "components_fit", "category": "postcondition not satisfied"}]
+    },
+    "geometry_drop_retained_partition": {
+      "defect": "Replace the retained count with the incoming count on a duplicate.",
+      "mutate": [{"file": "rust/crates/geometry/src/union_step.rs", "find": "Some(before) => before.combined(added),", "replace": "Some(_) => Some(added),"}],
+      "expect": [{"file": "rust/crates/geometry/src/union_step.rs", "function": "apply_count", "category": "postcondition not satisfied"}]
+    },
+    "geometry_charge_value_twice": {
+      "defect": "Charge the value twice when reserving a retained entry.",
+      "mutate": [{"file": "rust/crates/geometry/src/union_step.rs", "find": "key.saturating_add(value).saturating_add(96)", "replace": "key.saturating_add(value).saturating_add(value).saturating_add(96)"}],
+      "expect": [{"file": "rust/crates/geometry/src/union_step.rs", "function": "retained_charge", "category": "postcondition not satisfied"}]
     },
     "geometry_staging_omits_width": {
       "defect": "The staged vector reserves a byte per element regardless of its layout.",
