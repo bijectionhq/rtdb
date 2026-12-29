@@ -29,6 +29,14 @@ pub(crate) fn no_following_chronon() -> Anomaly {
     Anomaly::from_code(crate::errors::TIME_OVERFLOW, "Timestamp has no following chronon")
 }
 
+#[cfg(all(verus_keep_ghost, feature = "verus"))]
+verus! {
+impl vstd::std_specs::convert::FromSpecImpl<crate::timestamp::NoFollowingChronon> for Anomaly {
+    open spec fn obeys_from_spec() -> bool { false }
+    closed spec fn from_spec(_: crate::timestamp::NoFollowingChronon) -> Self { arbitrary() }
+}
+}
+
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl From<crate::timestamp::NoFollowingChronon> for Anomaly {
     fn from(_: crate::timestamp::NoFollowingChronon) -> Self { no_following_chronon() }

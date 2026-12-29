@@ -45,7 +45,7 @@ impl Interval {
 }
 
 impl Interval {
-    #[cfg_attr(verus_keep_ghost, verus_verify)]
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures Self::ALL.ends() == (i64::MIN, i64::MAX)))]
     pub const ALL: Self = Self { lower: Timestamp::MIN, upper: Timestamp::MAX };
 }
 
