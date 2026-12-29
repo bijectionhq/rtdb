@@ -135,6 +135,7 @@ pub open spec fn code(head: Shown) -> Seq<u8> {
 }
 
 /// The bytes of heads one after the other: of a value with its members, and of a row.
+#[verifier::opaque]
 pub open spec fn codes(heads: Seq<Shown>) -> Seq<u8>
     decreases heads.len(),
 {
@@ -229,6 +230,7 @@ pub proof fn heads_bind(a: Seq<Shown>, b: Seq<Shown>)
     ensures a == b,
     decreases a.len(),
 {
+    reveal(codes);
     if a.len() == 0 {
         if b.len() != 0 {
             assert(codes(b).len() >= code(b[0]).len());

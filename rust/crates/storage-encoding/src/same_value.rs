@@ -177,6 +177,7 @@ proof fn codes_join(a: Seq<Shown>, b: Seq<Shown>)
     ensures codes(a + b) == codes(a) + codes(b),
     decreases a.len(),
 {
+    reveal(codes);
     if a.len() == 0 {
         assert(a + b =~= b);
         assert(codes(a) + codes(b) =~= codes(b));
@@ -266,8 +267,8 @@ pub fn identify(nodes: &[ValueNode<'_>], at: usize, out: &mut Identity) {
         let (head, rest) = (tree.head, heads_from(tree.members, 0));
         codes_join(seq![head], rest);
         assert(seq![head].drop_first() =~= Seq::<Shown>::empty());
-        assert(codes(Seq::<Shown>::empty()) == Seq::<u8>::empty());
-        assert(codes(seq![head]) =~= code(head));
+        assert(codes(Seq::<Shown>::empty()) == Seq::<u8>::empty()) by { reveal(codes); }
+        assert(codes(seq![head]) =~= code(head)) by { reveal(codes); }
         assert(out@ + codes(rest) =~= old(out)@ + codes(heads(tree)));
     }
     #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -306,6 +307,6 @@ pub fn identify(nodes: &[ValueNode<'_>], at: usize, out: &mut Identity) {
     #[cfg(verus_keep_ghost)]
     proof! {
         reveal(heads_from);
-        assert(out@ + codes(Seq::<Shown>::empty()) =~= out@);
+        assert(out@ + codes(Seq::<Shown>::empty()) =~= out@) by { reveal(codes); }
     }
 }
