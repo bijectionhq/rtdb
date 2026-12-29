@@ -9,6 +9,7 @@ use vstd::prelude::*;
 verus! {
 
 /// The bytes as a number, the first highest.
+#[verifier::opaque]
 pub open spec fn number(bytes: Seq<u8>) -> int
     decreases bytes.len(),
 {
@@ -19,6 +20,7 @@ proof fn append_byte(bytes: Seq<u8>, i: int)
     requires 0 <= i < bytes.len(),
     ensures number(bytes.take(i + 1)) == 256 * number(bytes.take(i)) + bytes[i] as int,
 {
+    reveal(number);
     assert(bytes.take(i + 1).drop_last() =~= bytes.take(i));
     assert(bytes.take(i + 1).last() == bytes[i]);
 }
@@ -55,6 +57,7 @@ pub fn read(bytes: &[u8; 16]) -> u128 {
     let low = c as u64 * 0x1_0000_0000 + d as u64;
     #[cfg(verus_keep_ghost)]
     proof! {
+        assert(number(bytes@.take(0)) == 0) by { reveal(number); }
         append_word(bytes@, 0);
         append_word(bytes@, 4);
         append_word(bytes@, 8);

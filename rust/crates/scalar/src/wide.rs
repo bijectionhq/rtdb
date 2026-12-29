@@ -23,6 +23,7 @@ pub open spec fn value(limbs: Wide) -> int { low(limbs@, 10) }
 pub open spec fn room() -> int { place(10) }
 
 /// The limbs from `n` up, as a number of their own.
+#[verifier::opaque]
 pub open spec fn above(limbs: Seq<u64>, n: nat) -> int
     decreases 10 - n,
 {
@@ -42,6 +43,7 @@ pub proof fn above_is_no_less_than_zero(limbs: Seq<u64>, n: nat)
     ensures above(limbs, n) >= 0,
     decreases 10 - n,
 {
+    reveal(above);
     if n < 10 { above_is_no_less_than_zero(limbs, n + 1); }
 }
 
@@ -51,6 +53,7 @@ pub proof fn split(limbs: Seq<u64>, n: nat)
     ensures low(limbs, 10) == low(limbs, n) + place(n) * above(limbs, n),
     decreases 10 - n,
 {
+    reveal(above);
     if n < 10 {
         split(limbs, n + 1);
         let (limb, unit, rest) = (limbs[n as int] as int, place(n), above(limbs, n + 1));
@@ -316,6 +319,8 @@ pub fn at_least(left: &Wide, right: &Wide) -> bool {
 ))]
 pub fn product(left: &Wide, right: &Wide) -> Option<Wide> {
     let mut i = 10usize;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(above(right@, 10) == 0) by { reveal(above); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant i <= 10, right@.len() == 10, above(right@, i as nat) == 0,
         decreases i,
@@ -323,7 +328,10 @@ pub fn product(left: &Wide, right: &Wide) -> Option<Wide> {
     while i > 0 && right[i - 1] == 0 {
         i -= 1;
         #[cfg(verus_keep_ghost)]
-        proof! { assert(above(right@, i as nat) == right@[i as int] + base() * above(right@, i as nat + 1)); assert(base() * 0 == 0); }
+        proof! {
+            assert(above(right@, i as nat) == right@[i as int] + base() * above(right@, i as nat + 1)) by { reveal(above); }
+            assert(base() * 0 == 0);
+        }
     }
     let mut out = of(0);
     #[cfg(verus_keep_ghost)]
@@ -344,7 +352,7 @@ pub fn product(left: &Wide, right: &Wide) -> Option<Wide> {
             let (all, was, limb, more) = (value(*left), value(out), right@[i as int] as int, above(right@, i as nat + 1));
             above_is_no_less_than_zero(right@, i as nat + 1);
             above_is_no_less_than_zero(right@, i as nat);
-            assert(above(right@, i as nat) == limb + base() * more);
+            assert(above(right@, i as nat) == limb + base() * more) by { reveal(above); }
             assert(all * (limb + base() * more) == all * limb + (all * more) * base()) by (nonlinear_arith);
             assert(was >= 0) by (nonlinear_arith) requires was == all * more, all >= 0, more >= 0;
             assert(all * limb >= 0) by (nonlinear_arith) requires all >= 0, limb >= 0;

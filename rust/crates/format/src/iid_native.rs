@@ -20,6 +20,7 @@ pub proof fn number_order(a: Seq<u8>, b: Seq<u8>)
     ensures lex::before(a, b) == (number(a) < number(b)),
     decreases a.len(),
 {
+    reveal(number);
     lex::order(a, b);
     if a.len() == 0 {
         assert(a =~= b);
