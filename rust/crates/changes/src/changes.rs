@@ -934,6 +934,25 @@ mod tests {
     use rtdb_read::filter::{Column, Compare, Filter};
     use rtdb_schema::model::Value;
 
+    #[test]
+    fn both_window_edges_bound_the_same_visible_slice() {
+        let history = [(0, 3), (7, 10), (0, 10)];
+        let meeting = window_step::meeting(&history, 4, 6);
+        let (before, after) = window_step::edges(&meeting, 4, 6);
+        let left = before.as_ref().copied().unwrap();
+        let right = after.as_ref().copied().unwrap();
+        assert_eq!(left, WindowEdge { position: 2, side: EdgeSide::Before, from: 0, to: 4 });
+        assert_eq!(right, WindowEdge { position: 2, side: EdgeSide::After, from: 6, to: 10 });
+
+        let mut timeline = Timeline::new();
+        let edits = history.map(|(lo, hi)| Edit { lo, hi, shows: true, erases: false });
+        let [first, second, slices] = edits.each_ref().map(|edit| timeline.take(*edit));
+        assert_eq!(first, vec![history[0]]);
+        assert_eq!(second, vec![history[1]]);
+        assert_eq!(slices, vec![(left.reach(history[0]), right.reach(history[1]))]);
+        assert_eq!(slices, vec![(3, 7)]);
+    }
+
     /// A follower that clears a key at its erase marker and applies the puts after it holds what the history shows.
     #[test]
     fn an_erase_marker_and_the_surviving_slices_rebuild_what_the_history_shows() {

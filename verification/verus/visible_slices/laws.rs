@@ -74,7 +74,7 @@ fn a_row_shows_its_timeline(edits: Vec<Edit>) -> (out: Vec<Vec<(i64, i64)>>)
     {
         let ghost before = timeline;
         let ghost earlier = out@;
-        let edit = Edit { lo: edits[i].lo, hi: edits[i].hi, shows: edits[i].shows, erases: edits[i].erases };
+        let edit = edits[i];
         let slices = timeline.take(edit);
         proof {
             assert(edit == edits@[i as int]);
@@ -301,7 +301,6 @@ fn a_closure_decides_the_window(history: &[(i64, i64)], from: i64, to: i64) -> (
 {
     let found = window_step::meeting(history, from, to);
     let (before, after) = window_step::edges(&found, from, to);
-    let ghost sides = (before, after);
     let start = match before {
         Some(edge) => window_step::latest_end(history, edge.position, edge.from, edge.to),
         None => None,
@@ -312,7 +311,7 @@ fn a_closure_decides_the_window(history: &[(i64, i64)], from: i64, to: i64) -> (
     };
     proof {
         assert(listed(found@, history@, from as int, to as int));
-        assert(crossed(history@, sides.0, sides.1, from as int, to as int));
+        assert(crossed(history@, before, after, from as int, to as int));
         assert(bounded(history@, start, end, from as int, to as int));
     }
     window_step::kept(&found, start, end, from, to)

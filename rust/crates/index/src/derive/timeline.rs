@@ -13,7 +13,8 @@ use rtdb_storage_encoding::valid_coverage::{held, separate};
 use vstd::prelude::*;
 
 /// One version of a row as the timeline reads it.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug))]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Edit {
     pub lo: i64,
