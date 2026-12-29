@@ -11,7 +11,8 @@
 \* One bounded outbound wait is one admitted call.
 \* A ready result wins the same poll as an elapsed deadline in client admin.rs
 \* and database.rs (in_time), client feed/shared.rs (hear with an armed timer),
-\* fold-persisted durable_roots/fetch.rs (bounded), and identity-issuer main.rs
+\* blob/spaces.rs (RegisterSpace::within), fold-persisted durable_roots/fetch.rs
+\* (bounded), and identity-issuer main.rs
 \* (next_invocation through the headers and post through the body).
 \* The issuer register body read in s3/registers.rs and the batch send in
 \* telemetry/metric_export/cloudwatch.rs delegate deadline selection to within.
@@ -214,6 +215,12 @@ ClosingConnReachesClosed ==
 ReadyReplyWins ==
   \A r \in Calls : [][callState[r] = "ready" =>
       (callState'[r] \in {"ready", "done"} /\ (deadlineHit'[r] => callState'[r] = "done"))]_vars
+
+\* RegisterSpace::within returns Some only if work was ready on the deadline poll.
+\* A pending operation must take the timeout branch even if it could answer later.
+DeadlineResolvesPoll ==
+  \A r \in Calls : [][(~deadlineHit[r] /\ deadlineHit'[r]) =>
+      (callState'[r] = (IF callState[r] = "ready" THEN "done" ELSE "fenced"))]_vars
 
 FencedCallReachesDone ==
   \A r \in Calls : (callState[r] = "fenced") ~> (callState[r] = "done")

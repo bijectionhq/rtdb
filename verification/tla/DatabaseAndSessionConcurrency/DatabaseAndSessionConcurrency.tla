@@ -196,6 +196,15 @@ CutWakeUsesPublishedPosition ==
        (sessState[s] = "waiting_cut" /\ sessState'[s] = "executing") =>
          (waitTarget[s] <= placedCut'[s] /\ placedCut'[s] = replicaCut)]_vars
 
+\* Progress published during a page read must also wake a later wait.
+\* Require fair polling of a ready watch only for this property.
+\* Neither another publication nor a timeout is required.
+ReachedCutEndsWait ==
+  \A s \in Sessions :
+    WF_vars(CutSatisfied(s)) =>
+      ((sessState[s] = "waiting_cut" /\ waitTarget[s] <= replicaCut)
+        ~> (sessState[s] \in {"executing", "closing", "closed"}))
+
 TimedOutSessionCloses ==
   \A s \in Sessions : timedOut[s] ~> (sessState[s] = "closed")
 

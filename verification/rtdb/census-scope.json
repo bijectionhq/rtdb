@@ -349,6 +349,7 @@
       "test": "rust/crates/blob/src/spaces.rs::attached_settlement_distinguishes_ownership_from_fenced_read_back"
     },
     "rust/crates/blob/src/spaces.rs::within": {
+      "model": "NetAndGrpcConcurrency",
       "test": "rust/crates/blob/src/spaces.rs::a_register_deadline_keeps_a_ready_reply_and_ends_a_pending_call"
     },
     "rust/crates/budget/src/memory/turns.rs::wait": {
