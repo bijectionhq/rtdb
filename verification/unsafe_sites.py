@@ -13,7 +13,8 @@ and refuses
 - a site without its invariant: a `SAFETY:` comment on it, or a `# Safety`
   section on a function or a trait. Foreign functions may share one
   `//! # Safety` section at the head of their file. Their blocks still need
-  local justification. A comment above each export must justify the symbol
+  local justification. Each block needs its own marker, even when several
+  share a line. A comment above each export must justify the symbol
   or section independently of the caller's obligations,
 - a crate root that does not refuse unsafe code. It says `forbid`, or `deny`
   when a file of its package has a row. A root that is itself a foreign table
@@ -137,21 +138,28 @@ def shipped(blanked):
     return blanked
 
 
-def stated(lines, blanked, comments, line, kind):
+def stated(lines, blanked, comments, line, kind, column, previous, following):
     """Whether the invariant stands on the site's statement or first in its block."""
     marker = STATED if kind in ("fn", "trait") else SAFETY
     if kind != "export":
-        if marker.search(comments[line]):
+        # A leading comment belongs to the first site. A trailing comment
+        # belongs to the last site before it, even on a line with several.
+        if any(marker.search(part) for start, part in comments[line]
+               if (not previous or start >= column) and (following is None or start < following)):
             return True
-        for below in range(line + 1, len(lines)):
-            if not lines[below].lstrip().startswith("//"):
-                break
-            if marker.search(comments[below]):
-                return True
+        _, opening, tail = blanked[line][column:].partition("{")
+        if following is None and opening and not tail.strip():
+            for below in range(line + 1, len(lines)):
+                if not lines[below].lstrip().startswith("//"):
+                    break
+                if any(marker.search(part) for _, part in comments[below]):
+                    return True
+    if previous:
+        return False
     for above in range(line - 1, -1, -1):
         text, rest = lines[above].strip(), blanked[above].strip()
         if text.startswith(("//", "*", "/*")):
-            if marker.search(comments[above]):
+            if any(marker.search(part) for _, part in comments[above]):
                 return True
         elif not rest or (rest[-1] in ";{}," and not rest.startswith("#[")):
             return False
@@ -165,7 +173,7 @@ def sites(text):
     blanked = shipped(source)
     lines, blanks = text.split("\n"), blanked.split("\n")
     starts = [0] + [found.end() for found in re.finditer("\n", text)]
-    comments = [""] * len(lines)
+    comments = [[] for _ in lines]
     shared = False
     for start, end in spans:
         comment = text[start:end]
@@ -173,8 +181,10 @@ def sites(text):
         if start == starts[first] and SHARED.match(comment) and not source[:start].strip():
             shared = True
         for offset, part in enumerate(comment.split("\n")):
-            comments[first + offset] += part + "\n"
-    foreign, out = [], []
+            line = first + offset
+            column = 0 if offset else start - starts[first]
+            comments[line].append((column, part))
+    foreign, located = [], []
     for found in UNSAFE.finditer(blanked):
         kind = "export" if found["bare"] else next((name for name in ("pointer", *KINDS) if found.groupdict().get(name)), "other")
         if kind == "pointer" or any(first < found.start() < last for first, last in foreign):
@@ -182,8 +192,15 @@ def sites(text):
         if kind == "extern":
             foreign.append((found.start(), closing(blanked, found.end() - 1)))
         line = bisect.bisect_right(starts, found.start()) - 1
-        said = (stated(lines, blanks, comments, line, kind)
-                or kind == "fn" and shared and FOREIGN_FN.match(blanked, found.start()) is not None)
+        located.append((line, found.start() - starts[line], kind))
+    out = []
+    for index, (line, column, kind) in enumerate(located):
+        previous = index > 0 and located[index - 1][0] == line
+        following = None
+        if index + 1 < len(located) and located[index + 1][0] == line:
+            following = located[index + 1][1]
+        said = (stated(lines, blanks, comments, line, kind, column, previous, following)
+                or kind == "fn" and shared and FOREIGN_FN.match(blanked, starts[line] + column) is not None)
         out.append((line + 1, kind, said))
     return out
 
@@ -311,6 +328,9 @@ def self_test():
     said = "    // SAFETY: the pointer is live.\n"
     body = f"{allow}fn read(p: *const u8) -> u8 {{\n{said}    unsafe {{ *p }}\n}}\n"
     row = {"a/src/os.rs": ["block=1", "unsafe-os", "a call"]}
+    pair = f"{allow}fn read(p: *const u8) {{\n    unsafe {{ *p }};\n{said}    unsafe {{ *p }};\n}}\n"
+    pair_row = {"a/src/os.rs": ["block=2", "unsafe-os", "two reads"]}
+    same_line = pair.replace(";\n" + said + "    ", "; ")
     foreign = (f"//! # Safety\n//! The caller keeps p live.\n{allow}"
                f'unsafe extern "C" fn read(p: *const u8) -> u8 {{\n\n{said}    unsafe {{ *p }}\n}}\n')
     foreign_row = {"a/src/os.rs": ["block=1 fn=1", "unsafe-caller", "a table"]}
@@ -330,6 +350,10 @@ def self_test():
         "a stricter platform lint beside deny": ({"a/src/lib.rs": deny + "#![cfg_attr(unix, forbid(unsafe_code))]\n",
                                                   "a/src/os.rs": body}, row),
         "a registered site": ({"a/src/lib.rs": deny + "mod os;\n", "a/src/os.rs": body}, row),
+        "a comment inside the block": ({"a/src/lib.rs": deny, "a/src/os.rs":
+            body.replace(said, "").replace("unsafe { *p }", "unsafe {\n" + said + "        *p\n    }")}, row),
+        "separate invariants on one line": ({"a/src/lib.rs": deny, "a/src/os.rs":
+            same_line.replace("unsafe {", "unsafe { /* SAFETY: p is live. */")}, pair_row),
         "an inline block comment": ({"a/src/lib.rs": deny, "a/src/os.rs": body.replace(said, "").replace(
             "unsafe {", "unsafe { /* SAFETY: the pointer is live. */")}, row),
         "a comment after a string": ({"a/src/lib.rs": deny, "a/src/os.rs": body.replace(said, "").replace(
@@ -358,6 +382,11 @@ def self_test():
         "a site more than its row": ({"a/src/lib.rs": deny, "a/src/os.rs": body + body}, row),
         "a row without a site": ({"a/src/lib.rs": deny, "a/src/os.rs": allow}, row),
         "a site without its invariant": ({"a/src/lib.rs": deny, "a/src/os.rs": body.replace(said, "")}, row),
+        "the next block's invariant": ({"a/src/lib.rs": deny, "a/src/os.rs": pair}, pair_row),
+        "one leading invariant for two blocks": ({"a/src/lib.rs": deny, "a/src/os.rs":
+            same_line.replace("    unsafe", said + "    unsafe", 1)}, pair_row),
+        "one trailing invariant for two blocks": ({"a/src/lib.rs": deny, "a/src/os.rs":
+            same_line.replace(";\n", "; // SAFETY: p is live.\n")}, pair_row),
         "an invariant in a string": ({"a/src/lib.rs": deny, "a/src/os.rs": body.replace(said, "").replace(
             "*p }", 'let _ = "// SAFETY: the pointer is live."; *p }')}, row),
         "an invariant in a raw string": ({"a/src/lib.rs": deny, "a/src/os.rs": body.replace(said, "").replace(
