@@ -315,7 +315,7 @@ struct SimPgServer {
 
 impl SimPgServer {
     async fn start(effects: &rtdb_effects::Effects, max_message_bytes: usize) -> Self {
-        let clock = Arc::new(TickClock(AtomicI64::new(1_000_000)));
+        let clock = Arc::new(TickClock(AtomicI64::new(3_600_000_000)));
         let monotonic = Arc::clone(effects.monotonic());
         let cell = HostedCell::simulated(
             {
@@ -1329,7 +1329,7 @@ struct SimGrpcServer {
 
 impl SimGrpcServer {
     async fn start(effects: &rtdb_effects::Effects) -> Self {
-        let clock = Arc::new(TickClock(AtomicI64::new(1_000_000)));
+        let clock = Arc::new(TickClock(AtomicI64::new(3_600_000_000)));
         let monotonic = Arc::clone(effects.monotonic());
         let cell = HostedCell::simulated(
             {
@@ -1670,7 +1670,8 @@ fn decode_adapter_rows(arrow_ipc: &[u8]) -> BTreeMap<String, String> {
             .downcast_ref::<arrow_array::StringArray>()
             .unwrap();
         for row in 0..batch.num_rows() {
-            let id = String::from_utf8(ids.value(row).to_vec()).unwrap();
+            let key = rtdb_adapter_api::typed::primary_key(ids.value(row)).unwrap();
+            let id = String::from_utf8(key.suffix).unwrap();
             let tag = tags.value(row).to_owned();
             out.insert(id, tag);
         }

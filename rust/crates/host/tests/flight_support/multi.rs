@@ -167,7 +167,7 @@ impl Running {
     }
     fn start_setup<'a>(setup: Setup, placements: &'a [&'a str]) -> StartFuture<'a> {
         Box::pin(async move {
-            let node_clock = Arc::new(TickClock(AtomicI64::new(1_000_000)));
+            let node_clock = Arc::new(TickClock(AtomicI64::new(3_600_000_000)));
             let read = Arc::new({
                 let clock = Arc::clone(&node_clock);
                 move || Timestamp(clock.now().as_micros())

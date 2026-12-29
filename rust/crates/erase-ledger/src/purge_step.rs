@@ -226,8 +226,8 @@ pub(super) fn receipt_stands(well_formed: bool, in_order: bool, lines: bool, reg
     well_formed && in_order && lines && regions
 }
 
-/// A kept total identifies an actual database and a declared generation.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> !database_zero && generation > 0))]
-pub(super) fn kept_total_valid(database_zero: bool, generation: u64) -> bool {
-    !database_zero && generation > 0
+/// A kept total identifies an actual database (generation 0 is the initial table generation).
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> !database_zero))]
+pub(super) fn kept_total_valid(database_zero: bool, _generation: u64) -> bool {
+    !database_zero
 }

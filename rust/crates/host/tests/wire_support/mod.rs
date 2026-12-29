@@ -67,7 +67,7 @@ impl Running {
         config: ServerConfig, front: Front, authentication: AuthConfig,
         configure: impl FnOnce(&mut NodeServices), isolated_databases: u32,
     ) -> Self {
-        let clock = Arc::new(TickClock(AtomicI64::new(1_000_000)));
+        let clock = Arc::new(TickClock(AtomicI64::new(3_600_000_000)));
         let cell = HostedCell::new({
             let clock = Arc::clone(&clock);
             Arc::new(move || clock.tick())

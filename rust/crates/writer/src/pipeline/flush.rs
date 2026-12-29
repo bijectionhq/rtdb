@@ -1379,7 +1379,11 @@ impl FlushWriter<'_> {
 
     /// The cut of everything that is applied now. The section append rechecks authority after the await.
     fn own_cut(&self) -> Result<Option<rtdb_fold_persisted::sections::FlushCut>> {
-        let Some(hi) = self.database.require_prefix()?.transactions.head().live().latest_completed_tx() else { return Ok(None) };
+        let state = self.database.require_prefix()?;
+        if state.cut.is_some() {
+            return Ok(Some(state.transactions.head().live().boundary().section(state.head)));
+        }
+        let Some(hi) = state.transactions.head().live().latest_completed_tx() else { return Ok(None) };
         let through_tx = hi.version()
             .ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH, "A live batch precedes the log"))?;
         Ok(Some(rtdb_fold_persisted::sections::FlushCut::Own { through_tx }))

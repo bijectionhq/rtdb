@@ -36,6 +36,8 @@ pub struct LogCluster {
     scope: ScopeId,
     /// How long a writer keeps one generation of its log. `None` is the backend's own bound.
     generation_lifetime: Option<Duration>,
+    /// Opened log clients whose `KeeperSet` tracks replaced keeper stores.
+    opened: Arc<parking_lot::Mutex<Vec<Log>>>,
 }
 
 impl LogCluster {
@@ -48,7 +50,7 @@ impl LogCluster {
             .in_cluster(cluster.clone()).map_err(media)?;
         let segment_keys = Arc::new(MemorySegmentKeys::for_scope(scope.clone()));
         keepers.read_keys(segment_keys.copies());
-        Ok(Self { keepers, heads: Arc::default(), segment_keys, cluster, scope, generation_lifetime: None })
+        Ok(Self { keepers, heads: Arc::default(), segment_keys, cluster, scope, generation_lifetime: None, opened: Arc::default() })
     }
 
     /// The same cluster, whose processes from here on roll each log that they write once a generation is `lifetime` old.
@@ -92,8 +94,14 @@ impl LogCluster {
     /// [`Self::replace_disk`].
     pub fn damage(&self, keeper: SourceId) { self.keepers.damage(KeeperId(keeper.0)); }
 
-    /// Starts `keeper` on an empty disk under a new store identity. A process assembled before then still names the lost store.
-    pub fn replace_disk(&self, keeper: SourceId) { self.keepers.replace_store(KeeperId(keeper.0)); }
+    /// Starts `keeper` on an empty disk under a new store identity, and refreshes opened clients' keeper sets.
+    pub fn replace_disk(&self, keeper: SourceId) {
+        self.keepers.replace_store(KeeperId(keeper.0));
+        let updated = KeeperSet::new(self.keepers.members());
+        for client in self.opened.lock().iter() {
+            client.set_keepers(updated.clone());
+        }
+    }
 
     /// Answers of `keeper` take `delay` longer. Zero ends the fault.
     pub fn delay(&self, keeper: SourceId, delay: Duration) { self.keepers.delay(KeeperId(keeper.0), delay); }
@@ -149,7 +157,7 @@ impl ProcessLogs {
     }
 
     fn open(&self, scope: &Scope) -> Result<Arc<dyn RtdbLog>> {
-        let LogCluster { keepers, heads, segment_keys, cluster, scope: domain, generation_lifetime } = &self.cluster;
+        let LogCluster { keepers, heads, segment_keys, cluster, scope: domain, generation_lifetime, opened } = &self.cluster;
         let owner = OwnerGroup::new(scope.pool.name.as_str()).ok_or_else(|| StorageRefusal::Unauthorized.anomaly())?;
         let group = GroupId::new(domain.clone(), owner);
         let role = match self.access {
@@ -168,6 +176,7 @@ impl ProcessLogs {
                 wall: self.effects.wall().clone(),
             },
         ).map_err(media)?;
+        opened.lock().push(client.clone());
         Ok(Arc::new(Adapter::hosted(client, scope).map_err(StorageRefusal::anomaly)?))
     }
 }

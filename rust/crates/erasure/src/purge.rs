@@ -325,7 +325,7 @@ mod tests {
         evidence.retired.as_mut().unwrap().floor = 7;
         assert_eq!(evidence.report_at(erased, Timestamp(95)), None);
         evidence.retired = None;
-        evidence.kept_totals.insert(KeptTotalIdentity { generation: 0, ..total });
+        evidence.kept_totals.insert(KeptTotalIdentity { database: [0; 16], ..total });
         assert_eq!(evidence.report_at(erased, Timestamp(95)), None);
     }
 

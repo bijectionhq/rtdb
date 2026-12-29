@@ -434,7 +434,7 @@ async fn a_cancelled_session_is_told_what_its_log_shows() {
     for statement in Statement::ALL {
         for when in [When::Before, When::During, When::After] {
             let case = format!("{statement:?} {when:?}");
-            let clock = Arc::new(Ticks(AtomicI64::new(1_000_000)));
+            let clock = Arc::new(Ticks(AtomicI64::new(3_600_000_000)));
             let stamps = Arc::clone(&clock);
             let cell = HostedCell::new(Arc::new(move || stamps.tick()));
             let wall: Arc<dyn WallClock> = clock.clone();

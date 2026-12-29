@@ -113,7 +113,12 @@ impl HostedCell {
             erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
             hold_lease: rtdb_unit_store::lineage::fork_fence::FENCE_LEASE,
         };
-        Self::from_settings(settings, CellLogs::keepers(effects), effects, lease, keyrings, merge_config)
+        let keepers = CellKeepers::new(
+            &CellLogs::scope(),
+            settings.wall.now().as_micros().max(3_600_000_000),
+            effects.clone(),
+        );
+        Self::from_settings(settings, keepers, effects, lease, keyrings, merge_config)
     }
 
     /// A cell under the settings of a placed node, whose keepers' clocks start at the time of `clock`.

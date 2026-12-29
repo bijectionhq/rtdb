@@ -237,12 +237,12 @@
     },
 
     "w22_c18_purge_kept_total_valid": {
-      "defect": "Admits an undeclared generation.",
+      "defect": "Admits a nil database.",
       "mutate": [
         {
           "file": "rust/crates/erase-ledger/src/purge_step.rs",
-          "find": "    !database_zero && generation > 0\n",
-          "replace": "    !database_zero\n"
+          "find": "    !database_zero\n",
+          "replace": "    true\n"
         }
       ],
       "expect": [
