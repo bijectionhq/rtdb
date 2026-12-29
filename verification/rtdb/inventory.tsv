@@ -8081,6 +8081,7 @@ rust/crates/sql-indexes/src/ordered.rs	key_span	verus	keep	r-w1-core	the keys th
 rust/crates/sql-indexes/src/ordered.rs	ordered_selection	verus	keep	r-w4-query	caller of the ordered_selection contracts (RTDB.Repr.Heap; RTDB.Query.Relational index_scan_exact)	design	active
 rust/crates/sql-indexes/src/ordered.rs	sql_key_order	verus	keep	r-w4-query	RTDB.Query.IndexBounds range_exact: the order of stored keys is the SQL order of the values (READ-KEY-8)	design	active
 rust/crates/sql-indexes/src/ordered.rs	w19_c08_steps	verus	keep	r-w1-core	W19-C08: Pure decisions for expiry sweeps, query work and plan receipts, grouped aggregates, ordered claims, arena chunks and refused opens. (w19_c08_steps)	inferred	active
+rust/crates/sql-indexes/src/ordered.rs	w19_c14_steps	verus	keep	r-w4-query	Ordered claims match the key family of each bound to the indexed column	inferred	active
 rust/crates/sql-indexes/src/ordered/ordered_step.rs	w19_c08_steps	verus	keep	r-w1-core	W19-C08: Pure decisions for expiry sweeps, query work and plan receipts, grouped aggregates, ordered claims, arena chunks and refused opens. (w19_c08_steps)	design	active
 rust/crates/sql-indexes/src/search.rs	term_walk	verus	keep	r-w4-query	each term of a version counts once, whatever the number of its slices [spec/index.allium; rtdb-sql-indexes]	inferred	active
 rust/crates/sql-indexes/src/search.rs	w17_c04_steps	verus	keep	r-w1-core	W17-C04: Pure decisions for maintained top-k lists, restores, search indexes, receipt reclamation, catalog births and page tests. (w17_c04_steps)	inferred	active
@@ -9329,6 +9330,7 @@ rust/crates/query/src/sections/read/arrow_answer.rs	w24_c20_steps	verus	keep	r-w
 rust/crates/query/src/sections/read/arrow_answer_step.rs	w24_c20_steps	verus	keep	r-w1-core	W24-C20: Journal replay, Arrow answers, missing erasure evidence, volatile draws, section cursors and instant series admission. (w24_c20_steps)	design	active
 rust/crates/query/src/sections/read/bound_step.rs	w19_c04_steps	verus	keep	r-w1-core	W19-C04: Pure decisions for native query pages, column relayout, decimal float pages, typed read bounds and the expiry entries of erased rows. (w19_c04_steps)	design	active
 rust/crates/query/src/sections/read/ended_page.rs	ended_page	verus	keep	r-w4-query	READ-PAGE-ENDED-1: no refusal of a continuation tells which event ended it	design	active
+rust/crates/query/src/sections/read/expiry_rows.rs	w16_c06_steps	verus	keep	r-w4-query	Expiry pages check posting bounds, visibility, scan charges and resume positions	inferred	active
 rust/crates/query/src/sections/read/expiry_rows.rs	w44_a14_steps	verus	keep	r-w1-core	W44-A14: An expiry scan starts strictly after the live cut, reads through one lookahead and debits every examined posting before resuming. (w44_a14_steps)	inferred	active
 rust/crates/query-operators/src/first_rows.rs	first_rows	verus	keep	r-w4-query	FIRST-ROWS-1: a page of selected rows holds the first rows of its order, and the row past it is the next one	design	active
 rust/crates/query-operators/src/first_rows.rs	leaf_walk	verus	keep	r-w4-query	LEAF-WALK-1: a region meets its entries by leaf cell, id and place, and the replay of its page meets them in the same order	design	active
@@ -9349,6 +9351,7 @@ rust/crates/query/src/sections/read/primary.rs	page_bytes	verus	keep	r-w4-query	
 rust/crates/query/src/sections/read/primary.rs	page_room	verus	keep	r-w4-query	PAGE-ROOM-1: a primary walk holds at most one row past its page, and a history is resolved exactly where its allowance pays for it	design	active
 rust/crates/query/src/sections/read/primary.rs	page_windows	verus	keep	r-w4-query	PAGE-WINDOWS-1: hidden rows change neither a page nor its cursor for a reader whom a label restricts	design	active
 rust/crates/query/src/sections/read/primary.rs	primary_walk	verus	keep	r-w4-query	RTDB.Read.VisibleWindow (primary_at_closure), RTDB.Query.RangeObservation (continuation_eq): PRIMARY-WALK-1..27, a primary page misses no stored key it calls settled, a seek and a point read report every key they pass, a page without a continuation is the last, and a chain delivers each slice once	design	active
+rust/crates/query/src/sections/read/primary.rs	w16_c06_steps	verus	keep	r-w4-query	Primary filters determine when to materialize logical IDs and validate each ID cell	inferred	active
 rust/crates/query/src/sections/read/primary.rs	w9_typed_mem_steps	verus	keep	r-w1-core	Seek, planning, query witnesses and primary reads. (w9_typed_mem_steps)	inferred	active
 rust/crates/query/src/sections/read/primary.rs	walk_ranges	verus	keep	r-w4-query	WALK-RANGES-1: the pages over the rows of a table show each selected row once, in the order of the walk	design	active
 rust/crates/query/src/sections/read/primary.rs	window_rows	verus	keep	r-w4-query	WINDOW-ROWS-1: a window tells its rows in the order of the page, each once, with just the staged rows up to its end	design	active
@@ -10945,6 +10948,7 @@ rust/crates/storage-encoding/src/id/table.rs	named_keys	verus	keep	r-w1-core	The
 rust/crates/storage-encoding/src/id/table.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
 rust/crates/storage-encoding/src/id/table.rs	revocation_fold	verus	keep	r-w1-core	The revocation fold uses the shipped UUID equality and lexicographic principal order [spec/trust.allium]	design	active
 rust/crates/storage-encoding/src/id/table.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
+rust/crates/storage-encoding/src/id/receipts.rs	batch_key	verus	keep	r-w2-fold	Only the retry receipts table survives restore	inferred	active
 rust/crates/storage-encoding/src/id/receipts.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
 rust/crates/storage-encoding/src/id/table.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	design	active
 rust/crates/storage-encoding/src/id/table.rs	table_versions	verus	keep	r-w1-core	The versions of a database's tables, beside RTDB.Read.EpochSlice: what one commit advances, by table, which entries of an expectation are read and which differ, and what a mismatch says (table_versions)	design	active
