@@ -2,6 +2,8 @@
 
 #[path = "../../../rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs"]
 mod reads_step;
+#[path = "../../../rust/crates/cell/src/lifecycle/birth_head/birth_head_step.rs"]
+mod birth_head_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs"]
 mod loss_step;
 #[path = "../../../rust/crates/cell/src/head_access/ended/ended_step.rs"]

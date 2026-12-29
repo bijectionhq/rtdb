@@ -5,7 +5,8 @@
     "rust/crates/cell/src/lifecycle/seats/loss.rs",
     "rust/crates/cell/src/head_access/ended.rs",
     "rust/crates/cell/src/lifecycle/region_recovery/buckets.rs",
-    "rust/crates/storage-encoding/src/column_type.rs"
+    "rust/crates/storage-encoding/src/column_type.rs",
+    "rust/crates/cell/src/lifecycle/birth_head.rs"
   ],
   "flags": [
     "--edition",
@@ -53,7 +54,9 @@
     "proof::laws::a_type_names_one_width": "verification/verus/w20_c01_steps/laws.rs",
     "proof::laws::run_ends_are_integers": "verification/verus/w20_c01_steps/laws.rs",
     "proof::loss_step::ends_at_cut": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
-    "proof::loss_step::is_reserved": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs"
+    "proof::loss_step::is_reserved": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
+    "proof::birth_head_step::stands_at_birth": "rust/crates/cell/src/lifecycle/birth_head/birth_head_step.rs",
+    "proof::birth_head_step::is_unspent": "rust/crates/cell/src/lifecycle/birth_head/birth_head_step.rs"
   },
   "controls": {
     "w20_c01_reads_is_after": {
@@ -613,6 +616,40 @@
         {
           "file": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
           "function": "is_reserved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "birth_accepts_a_different_root": {
+      "defect": "Require a different root instead of the installed birth root at zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/birth_head/birth_head_step.rs",
+          "find": "through == 0 && same_root,",
+          "replace": "through == 0 && !same_root,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/birth_head/birth_head_step.rs",
+          "function": "stands_at_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "birth_ignores_a_changed_standing": {
+      "defect": "Require a changed standing to retry a birth without a reserved loss.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/birth_head/birth_head_step.rs",
+          "find": "    at_birth && !loss_reserved\n",
+          "replace": "    !at_birth && !loss_reserved\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/birth_head/birth_head_step.rs",
+          "function": "is_unspent",
           "category": "postcondition not satisfied"
         }
       ]
