@@ -13,6 +13,12 @@
     "silent"
   ],
   "required_functions": {
+    "proof::records_w43_step::entry_allocation": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs",
+    "proof::records_w43_step::repeated_charge": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs",
+    "proof::records_w43_step::single_block": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs",
+    "proof::records_w43_step::first_payload": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs",
+    "proof::records_w43_step::merge_time": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs",
+    "proof::records_w43_step::address_tag": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs",
     "proof::records_w43_step::header_edit": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs",
     "proof::records_w43_step::single_record": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs",
     "proof::standing_w43_step::closing_cut": "rust/crates/cell-registers/src/standing/standing_w43_step.rs",
@@ -28,6 +34,108 @@
     "proof::records_w43_step::record_charge": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs"
   },
   "controls": {
+    "fold-series-entry-allocation": {
+      "defect": "Forget scratch width when the vector has spare capacity.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs",
+          "find": "None => (0, width),",
+          "replace": "None => (0, 0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs",
+          "function": "entry_allocation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold-series-repeated-charge": {
+      "defect": "Skip unit slack when the enclosing vector does not grow.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs",
+          "find": "None => slack,",
+          "replace": "None => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs",
+          "function": "repeated_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold-series-single-block": {
+      "defect": "Accept a series record without a block.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs",
+          "find": "    count == 1\n",
+          "replace": "    count <= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs",
+          "function": "single_block",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold-series-first-payload": {
+      "defect": "Reject the first payload as a duplicate.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs",
+          "find": "None => Some(sizes),",
+          "replace": "None => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs",
+          "function": "first_payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold-series-merge-time": {
+      "defect": "Let a later removal erase a surviving edit time.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs",
+          "find": "None => pending,",
+          "replace": "None => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs",
+          "function": "merge_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold-series-address-tag": {
+      "defect": "Give erase marks the same address domain as table registrations.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs",
+          "find": "        Address::Marks => 5,\n    }\n}",
+          "replace": "        Address::Marks => 1,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs",
+          "function": "address_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w43-a04-records-header-edit": {
       "defect": "Loses a change to the erased table count when both cuts stay fixed.",
       "mutate": [

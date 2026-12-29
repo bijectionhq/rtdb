@@ -3,7 +3,7 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod sample_retention_step;
-use sample_retention_step::Retention;
+use sample_retention_step::{ClosureAction, Retention};
 
 use super::{AdmittedCut, InstantSeriesKey, InstantSeriesManifest, PersistedTimeSeriesBlock, SlotEnd, held_by_the_head, invalid};
 use rtdb_format::timeseries::{RoaringBitmap, VersionedRetractions};
@@ -222,16 +222,21 @@ impl InstantSeriesManifest {
         let floor = Version(self.retained_floor);
         let mut ended = BTreeMap::<InstantSeriesKey, EndedSamples>::new();
         let mut next = self.retain_samples(|key, origin, sample, end| {
-            let erased = is_closed(sample);
-            if erased {
-                if !end.is_sealed() { lost(key, &sample.label); }
-                gone.entry(key.clone()).or_default().insert(sample.at_micros);
-            } else if let Some(at) = end.told(floor) {
+            let action = sample_retention_step::closure_action(is_closed(sample), end.is_sealed());
+            match action {
+                ClosureAction::Keep => {}
+                ClosureAction::Forget | ClosureAction::Report => {
+                    if matches!(action, ClosureAction::Report) { lost(key, &sample.label); }
+                    gone.entry(key.clone()).or_default().insert(sample.at_micros);
+                    return false;
+                }
+            }
+            if let Some(at) = end.told(floor) {
                 // An edit ends the newest sample of an instant, and those before it ended earlier.
                 let newest = ended.entry(key.clone()).or_default().entry((at, sample.at_micros)).or_default();
                 if sample_retention_step::newest(origin.0, newest.0.0) { *newest = (origin, sample.label.clone()); }
             }
-            !erased
+            true
         })?;
         next.forget_edits(gone, &ended, is_closed, lost);
         next.recount_feed();
@@ -325,9 +330,12 @@ impl InstantSeriesManifest {
         let mut put = BTreeMap::new();
         for (&ordinal, edit) in old.iter() {
             let mut candidate = edit.clone();
-            if !Self::keep_capped_edit(&mut candidate, version, limit, &mut put, ended) {
-                edits.remove(&ordinal);
-            } else if candidate != *edit { edits.insert(ordinal, candidate); }
+            let kept = Self::keep_capped_edit(&mut candidate, version, limit, &mut put, ended);
+            match sample_retention_step::capped_action(kept, || candidate == *edit) {
+                Retention::Remove => edits.remove(&ordinal),
+                Retention::Reuse => {}
+                Retention::Replace => { edits.insert(ordinal, candidate); }
+            }
         }
         edits
     }
@@ -357,9 +365,10 @@ impl InstantSeriesManifest {
     fn removes_kept_start(
         ended: Option<&BTreeSet<(Version, i64)>>, put: Option<&BTreeSet<i64>>, version: Version, first: i64, last: i64,
     ) -> bool {
-        if !sample_retention_step::nonempty(first, last) { return false; }
-        ended.is_some_and(|ends| ends.range((version, first)..=(version, last)).next().is_some())
-            || put.is_some_and(|puts| puts.range(first..=last).next().is_some())
+        sample_retention_step::kept_start(first, last,
+            || ended.is_some_and(|ends| ends.range((version, first)..=(version, last)).next().is_some()),
+            || put.is_some_and(|puts| puts.range(first..=last).next().is_some()),
+        )
     }
 
     fn retain_samples(&self, mut keep: impl FnMut(&InstantSeriesKey, Version, &Sample, SlotEnd) -> bool) -> Result<Self> {

@@ -153,9 +153,62 @@ pub(crate) fn in_extent(first: i64, last: i64, instant: i64) -> bool {
     first <= instant && instant <= last
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum ClosureAction {
+    Keep,
+    Forget,
+    Report,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Keep <==> !erased,
+        out is Forget <==> erased && sealed,
+        out is Report <==> erased && !sealed,
+))]
+pub(super) fn closure_action(erased: bool, sealed: bool) -> ClosureAction {
+    if !erased { return ClosureAction::Keep; }
+    if sealed { ClosureAction::Forget } else { ClosureAction::Report }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        first <= last ==> call_requires(ended, ()),
+        first <= last && call_ensures(ended, (), false) ==> call_requires(put, ()),
+    ensures
+        first > last ==> !out,
+        first <= last ==> (call_ensures(ended, (), true) && out
+            || call_ensures(ended, (), false) && call_ensures(put, (), out)),
+))]
+pub(super) fn kept_start<E: FnOnce() -> bool, P: FnOnce() -> bool>(first: i64, last: i64, ended: E, put: P) -> bool {
+    nonempty(first, last) && (ended() || put())
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires kept ==> call_requires(same, ()),
+    ensures
+        out is Remove <==> !kept,
+        kept ==> (out is Reuse && call_ensures(same, (), true)
+            || out is Replace && call_ensures(same, (), false)),
+))]
+pub(super) fn capped_action<F: FnOnce() -> bool>(kept: bool, same: F) -> Retention {
+    if !kept { return Retention::Remove; }
+    retention_step(false, same())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clipped_ranges_probe_only_the_needed_witnesses() {
+        assert!(!kept_start(1, 0, || unreachable!(), || unreachable!()));
+        assert!(kept_start(0, 0, || true, || unreachable!()));
+        assert!(kept_start(0, 0, || false, || true));
+        assert!(!kept_start(0, 0, || false, || false));
+        assert_eq!(capped_action(false, || unreachable!()), Retention::Remove);
+    }
 
     #[test]
     fn only_a_nonempty_unchanged_batch_is_reused() {

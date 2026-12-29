@@ -68,3 +68,93 @@ pub(super) fn catalog_delta(held: usize, removed: usize, added: usize) -> Option
 pub(super) fn orphaned_time(has_event: bool) -> bool {
     !has_event
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == capped(header + feed + routes(times, resident)),
+))]
+pub(super) fn fixed_charge(header: usize, feed: usize, times: usize, resident: bool) -> usize {
+    route_bytes(times, resident).saturating_add(header.saturating_add(feed))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == capped(ROUTE + bytes),
+))]
+pub(super) fn routed(bytes: usize) -> usize {
+    bytes.saturating_add(ROUTE)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match sample { Some(bytes) => capped(fields + bytes), None => usize::MAX },
+))]
+pub(super) fn put_charge(fields: usize, sample: Option<usize>) -> usize {
+    match sample {
+        Some(bytes) => fields.saturating_add(bytes),
+        None => usize::MAX,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == revised(held, retired, 0),
+))]
+pub(super) fn feed_debit(held: usize, retired: usize) -> Option<usize> {
+    held.checked_sub(retired)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.0 == capped(prior.0 + removed),
+        out.1 == capped(prior.1 + added),
+))]
+pub(super) fn accumulate(prior: (usize, usize), removed: usize, added: usize) -> (usize, usize) {
+    (prior.0.saturating_add(removed), prior.1.saturating_add(added))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.0 == if before { capped(prior.0 + price) } else { prior.0 },
+        out.1 == if after { capped(prior.1 + price) } else { prior.1 },
+))]
+pub(super) fn registration_delta(prior: (usize, usize), price: usize, before: bool, after: bool) -> (usize, usize) {
+    accumulate(prior, if before { price } else { 0 }, if after { price } else { 0 })
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires projected ==> call_requires(reference, ()),
+    ensures
+        !projected ==> out == Some(raw),
+        projected ==> call_ensures(reference, (), out),
+))]
+pub(super) fn logical_length<F: FnOnce() -> Option<u64>>(projected: bool, raw: u64, reference: F) -> Option<u64> {
+    if projected { reference() } else { Some(raw) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires puts ==> call_requires(measure, ()),
+    ensures
+        out is Some <==> puts,
+        out matches Some(bytes) ==> call_ensures(measure, (), bytes),
+))]
+pub(super) fn write_charge<F: FnOnce() -> usize>(puts: bool, measure: F) -> Option<usize> {
+    if puts { Some(measure()) } else { None }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn raw_values_skip_reference_parsing_and_bad_commitments_exhaust_room() {
+        assert_eq!(logical_length(false, 40, || unreachable!()), Some(40));
+        assert_eq!(logical_length(true, 40, || Some(128)), Some(128));
+        assert_eq!(put_charge(20, None), usize::MAX);
+        assert_eq!(write_charge(false, || unreachable!()), None);
+    }
+
+    #[test]
+    fn registration_charges_saturate_independently() {
+        assert_eq!(registration_delta((3, 5), usize::MAX, true, false), (usize::MAX, 5));
+        assert_eq!(registration_delta((3, 5), usize::MAX, false, true), (3, usize::MAX));
+        assert_eq!(feed_debit(7, 8), None);
+        assert_eq!(feed_debit(7, 7), Some(0));
+    }
+}

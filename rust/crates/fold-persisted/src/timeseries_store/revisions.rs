@@ -94,9 +94,7 @@ impl<K: Ord + Clone, V: Clone> Revisions<K, V> {
     pub(super) fn reuse(&mut self, old: &Self, same: impl Fn(&V, &V) -> bool) {
         let mut revisions = old.clone();
         for key in self.changed(old) {
-            let current = self.get(key);
-            let unchanged = current.zip(old.get(key)).is_some_and(|(new, prior)| same(new, prior));
-            match revisions_w43_step::rewrite(current.is_some(), unchanged) {
+            match revisions_w43_step::compare_revision(self.get(key), old.get(key), &same) {
                 Rewrite::Reuse => {}
                 Rewrite::Replace => {
                     revisions.identities.insert(key.clone(), self.identities.index(key).clone());

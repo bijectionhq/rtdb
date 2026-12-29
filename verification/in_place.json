@@ -54228,6 +54228,26 @@
         }
       },
       "required": {
+        "rtdb_fold_persisted::timeseries_store::budget::budget_w43_step::fixed_charge": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+        "rtdb_fold_persisted::timeseries_store::budget::budget_w43_step::routed": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+        "rtdb_fold_persisted::timeseries_store::budget::budget_w43_step::put_charge": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+        "rtdb_fold_persisted::timeseries_store::budget::budget_w43_step::feed_debit": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+        "rtdb_fold_persisted::timeseries_store::budget::budget_w43_step::accumulate": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+        "rtdb_fold_persisted::timeseries_store::records::records_w43_step::entry_allocation": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs",
+        "rtdb_fold_persisted::timeseries_store::records::records_w43_step::repeated_charge": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs",
+        "rtdb_fold_persisted::timeseries_store::records::records_w43_step::single_block": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs",
+        "rtdb_fold_persisted::timeseries_store::records::records_w43_step::first_payload": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs",
+        "rtdb_fold_persisted::timeseries_store::records::records_w43_step::merge_time": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs",
+        "rtdb_fold_persisted::timeseries_store::records::records_w43_step::address_tag": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs",
+        "rtdb_fold_persisted::timeseries_store::sample_retention::sample_retention_step::closure_action": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
+        "rtdb_fold_persisted::timeseries_store::sample_retention::sample_retention_step::kept_start": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
+        "rtdb_fold_persisted::timeseries_store::sample_retention::sample_retention_step::capped_action": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
+        "rtdb_fold_persisted::timeseries_store::values::values_w47_step::projected_image": "rust/crates/fold-persisted/src/timeseries_store/values/values_w47_step.rs",
+        "rtdb_fold_persisted::timeseries_store::values::values_w47_step::projected_batch": "rust/crates/fold-persisted/src/timeseries_store/values/values_w47_step.rs",
+        "rtdb_fold_persisted::timeseries_store::revisions_w43_step::compare_revision": "rust/crates/fold-persisted/src/timeseries_store/revisions_w43_step.rs",
+        "rtdb_fold_persisted::timeseries_store::budget::budget_w43_step::registration_delta": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+        "rtdb_fold_persisted::timeseries_store::budget::budget_w43_step::logical_length": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+        "rtdb_fold_persisted::timeseries_store::budget::budget_w43_step::write_charge": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
         "rtdb_fold_persisted::series_pages::series_w43_step::has_length": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs",
         "rtdb_fold_persisted::series_pages::series_w43_step::prior_count": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs",
         "rtdb_fold_persisted::series_pages::series_w43_step::prefix_fits": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs",
@@ -56172,6 +56192,146 @@
         "rtdb_fold_persisted::unread_cell::unread_cell_step::on_page_number": "rust/crates/fold-persisted/src/unread_cell_step.rs"
       },
       "controls": {
+        "fold-series-fixed-charge": {
+          "function": "rtdb_fold_persisted::timeseries_store::budget::budget_w43_step::fixed_charge",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+          "find": "route_bytes(times, resident)",
+          "replace": "route_bytes(times, false)",
+          "defect": "Omit the resident manifest route."
+        },
+        "fold-series-routed": {
+          "function": "rtdb_fold_persisted::timeseries_store::budget::budget_w43_step::routed",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+          "find": "bytes.saturating_add(ROUTE)",
+          "replace": "bytes",
+          "defect": "Drop the route from a table or edit charge."
+        },
+        "fold-series-put-charge": {
+          "function": "rtdb_fold_persisted::timeseries_store::budget::budget_w43_step::put_charge",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+          "find": "None => usize::MAX,",
+          "replace": "None => fields,",
+          "defect": "Undercharge a malformed projected reference."
+        },
+        "fold-series-feed-debit": {
+          "function": "rtdb_fold_persisted::timeseries_store::budget::budget_w43_step::feed_debit",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+          "find": "held.checked_sub(retired)",
+          "replace": "Some(held.saturating_sub(retired))",
+          "defect": "Hide an underfunded debit instead of triggering a recount."
+        },
+        "fold-series-accumulate": {
+          "function": "rtdb_fold_persisted::timeseries_store::budget::budget_w43_step::accumulate",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+          "find": "prior.1.saturating_add(added)",
+          "replace": "prior.1.saturating_add(removed)",
+          "defect": "Count the old reservation on both sides of the delta."
+        },
+        "fold-series-entry-allocation": {
+          "function": "rtdb_fold_persisted::timeseries_store::records::records_w43_step::entry_allocation",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs",
+          "find": "None => (0, width),",
+          "replace": "None => (0, 0),",
+          "defect": "Forget scratch width when the vector has spare capacity."
+        },
+        "fold-series-repeated-charge": {
+          "function": "rtdb_fold_persisted::timeseries_store::records::records_w43_step::repeated_charge",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs",
+          "find": "None => slack,",
+          "replace": "None => 0,",
+          "defect": "Skip unit slack when the enclosing vector does not grow."
+        },
+        "fold-series-single-block": {
+          "function": "rtdb_fold_persisted::timeseries_store::records::records_w43_step::single_block",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs",
+          "find": "    count == 1\n",
+          "replace": "    count <= 1\n",
+          "defect": "Accept a series record without a block."
+        },
+        "fold-series-first-payload": {
+          "function": "rtdb_fold_persisted::timeseries_store::records::records_w43_step::first_payload",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs",
+          "find": "None => Some(sizes),",
+          "replace": "None => None,",
+          "defect": "Reject the first payload as a duplicate."
+        },
+        "fold-series-merge-time": {
+          "function": "rtdb_fold_persisted::timeseries_store::records::records_w43_step::merge_time",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs",
+          "find": "None => pending,",
+          "replace": "None => None,",
+          "defect": "Let a later removal erase a surviving edit time."
+        },
+        "fold-series-address-tag": {
+          "function": "rtdb_fold_persisted::timeseries_store::records::records_w43_step::address_tag",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs",
+          "find": "        Address::Marks => 5,\n    }\n}",
+          "replace": "        Address::Marks => 1,\n    }\n}",
+          "defect": "Give erase marks the same address domain as table registrations."
+        },
+        "fold-series-closure-action": {
+          "function": "rtdb_fold_persisted::timeseries_store::sample_retention::sample_retention_step::closure_action",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
+          "find": "if sealed { ClosureAction::Forget } else { ClosureAction::Report }",
+          "replace": "if sealed { ClosureAction::Report } else { ClosureAction::Forget }",
+          "defect": "Report a sealed loss and suppress a newly erased sample."
+        },
+        "fold-series-kept-start": {
+          "function": "rtdb_fold_persisted::timeseries_store::sample_retention::sample_retention_step::kept_start",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
+          "find": "nonempty(first, last) && (ended() || put())",
+          "replace": "nonempty(first, last) && ended()",
+          "defect": "Ignore an earlier put in the same commit."
+        },
+        "fold-series-capped-action": {
+          "function": "rtdb_fold_persisted::timeseries_store::sample_retention::sample_retention_step::capped_action",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
+          "find": "if !kept { return Retention::Remove; }",
+          "replace": "if !kept { return Retention::Reuse; }",
+          "defect": "Leave a rejected edit in the capped feed."
+        },
+        "fold-series-projected-image": {
+          "function": "rtdb_fold_persisted::timeseries_store::values::values_w47_step::projected_image",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/values/values_w47_step.rs",
+          "find": "Some(image) => Some(image),",
+          "replace": "Some(_) => None,",
+          "defect": "Discard a newly projected block."
+        },
+        "fold-series-projected-batch": {
+          "function": "rtdb_fold_persisted::timeseries_store::values::values_w47_step::projected_batch",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/values/values_w47_step.rs",
+          "find": "if present { Some(batch) } else { None }",
+          "replace": "Some(batch)",
+          "defect": "Resurrect a deleted feed version after releasing its commitments."
+        },
+        "fold-series-compare-revision": {
+          "function": "rtdb_fold_persisted::timeseries_store::revisions_w43_step::compare_revision",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/revisions_w43_step.rs",
+          "find": "(Some(_), None) => rewrite(true, false),",
+          "replace": "(Some(_), None) => rewrite(true, true),",
+          "defect": "Reuse a missing prior revision when a key is inserted."
+        },
+        "fold-series-registration-delta": {
+          "function": "rtdb_fold_persisted::timeseries_store::budget::budget_w43_step::registration_delta",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+          "find": "if after { price } else { 0 }",
+          "replace": "if before { price } else { 0 }",
+          "defect": "Charge new registrations according to prior membership."
+        },
+        "fold-series-logical-length": {
+          "function": "rtdb_fold_persisted::timeseries_store::budget::budget_w43_step::logical_length",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+          "find": "if projected { reference() } else { Some(raw) }",
+          "replace": "Some(raw)",
+          "defect": "Price a projected sample by the length of its commitment."
+        },
+        "fold-series-write-charge": {
+          "function": "rtdb_fold_persisted::timeseries_store::budget::budget_w43_step::write_charge",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+          "find": "if puts { Some(measure()) } else { None }",
+          "replace": "None",
+          "defect": "Skip the catalog limit on writes containing puts."
+        },
         "persisted-has-length": {
           "function": "rtdb_fold_persisted::series_pages::series_w43_step::has_length",
           "file": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs",

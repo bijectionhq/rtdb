@@ -13,6 +13,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::values_w47_step::projected_image": "rust/crates/fold-persisted/src/timeseries_store/values/values_w47_step.rs",
+    "proof::values_w47_step::projected_batch": "rust/crates/fold-persisted/src/timeseries_store/values/values_w47_step.rs",
     "proof::patch_w47_step::page_patch": "rust/crates/fold-persisted/src/catalog/successors/patch_w47_step.rs",
     "proof::patch_w47_step::metadata_patch": "rust/crates/fold-persisted/src/catalog/successors/patch_w47_step.rs",
     "proof::patch_w47_step::extension": "rust/crates/fold-persisted/src/catalog/successors/patch_w47_step.rs",
@@ -25,6 +27,40 @@
     "proof::laws::latest_change_at_cut_is_included": "verification/verus/w47_a14_steps/laws.rs"
   },
   "controls": {
+    "fold-series-projected-image": {
+      "defect": "Discard a newly projected block.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/values/values_w47_step.rs",
+          "find": "Some(image) => Some(image),",
+          "replace": "Some(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/values/values_w47_step.rs",
+          "function": "projected_image",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold-series-projected-batch": {
+      "defect": "Resurrect a deleted feed version after releasing its commitments.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/values/values_w47_step.rs",
+          "find": "if present { Some(batch) } else { None }",
+          "replace": "Some(batch)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/values/values_w47_step.rs",
+          "function": "projected_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "fold_page_patch": {
       "defect": "A metadata patch passes as page data.",
       "mutate": [

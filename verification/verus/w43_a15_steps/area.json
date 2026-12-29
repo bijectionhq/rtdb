@@ -11,6 +11,14 @@
     "silent"
   ],
   "required_functions": {
+    "proof::budget_w43_step::fixed_charge": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+    "proof::budget_w43_step::routed": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+    "proof::budget_w43_step::put_charge": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+    "proof::budget_w43_step::feed_debit": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+    "proof::budget_w43_step::accumulate": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+    "proof::budget_w43_step::registration_delta": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+    "proof::budget_w43_step::logical_length": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+    "proof::budget_w43_step::write_charge": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
     "proof::budget_w43_step::orphaned_time": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
     "proof::budget_w43_step::catalog_delta": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
     "proof::budget_w43_step::exact_charge": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
@@ -21,6 +29,142 @@
     "proof::laws::reject_shortfall": "verification/verus/w43_a15_steps/laws.rs"
   },
   "controls": {
+    "fold-series-fixed-charge": {
+      "defect": "Omit the resident manifest route.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+          "find": "route_bytes(times, resident)",
+          "replace": "route_bytes(times, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+          "function": "fixed_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold-series-routed": {
+      "defect": "Drop the route from a table or edit charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+          "find": "bytes.saturating_add(ROUTE)",
+          "replace": "bytes"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+          "function": "routed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold-series-put-charge": {
+      "defect": "Undercharge a malformed projected reference.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+          "find": "None => usize::MAX,",
+          "replace": "None => fields,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+          "function": "put_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold-series-feed-debit": {
+      "defect": "Hide an underfunded debit instead of triggering a recount.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+          "find": "held.checked_sub(retired)",
+          "replace": "Some(held.saturating_sub(retired))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+          "function": "feed_debit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold-series-accumulate": {
+      "defect": "Count the old reservation on both sides of the delta.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+          "find": "prior.1.saturating_add(added)",
+          "replace": "prior.1.saturating_add(removed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+          "function": "accumulate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold-series-registration-delta": {
+      "defect": "Charge new registrations according to prior membership.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+          "find": "if after { price } else { 0 }",
+          "replace": "if before { price } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+          "function": "registration_delta",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold-series-logical-length": {
+      "defect": "Price a projected sample by the length of its commitment.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+          "find": "if projected { reference() } else { Some(raw) }",
+          "replace": "Some(raw)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+          "function": "logical_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold-series-write-charge": {
+      "defect": "Skip the catalog limit on writes containing puts.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+          "find": "if puts { Some(measure()) } else { None }",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+          "function": "write_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "fold-budget-w43-step-orphaned-time": {
       "defect": "Prunes edit times of surviving versions.",
       "mutate": [

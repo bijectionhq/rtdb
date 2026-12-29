@@ -183,9 +183,108 @@ pub(super) fn record_charge(raw: usize, entry: Option<(usize, usize)>) -> (usize
     }
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Address {
+    Header,
+    Table,
+    Block,
+    Event,
+    Time,
+    Marks,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.0 == match growth { Some(n) => n, None => 0usize },
+        out.1 == width,
+))]
+pub(super) fn entry_allocation(growth: Option<usize>, width: usize) -> (usize, usize) {
+    match growth {
+        Some(extra) => (extra, width),
+        None => (0, width),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == {
+        let bytes = slack as int + match growth { Some(n) => n as int, None => 0int };
+        if bytes == 0 { None } else if bytes > usize::MAX { Some(usize::MAX) } else { Some(bytes as usize) }
+    },
+))]
+pub(super) fn repeated_charge(growth: Option<usize>, slack: usize) -> Option<usize> {
+    let extra = match growth {
+        Some(bytes) => bytes.saturating_add(slack),
+        None => slack,
+    };
+    if extra == 0 { None } else { Some(extra) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> count == 1,
+))]
+pub(super) fn single_block(count: usize) -> bool {
+    count == 1
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> prior is Some,
+        out matches Some(pair) ==> pair == sizes,
+))]
+pub(super) fn first_payload(prior: Option<(usize, usize)>, sizes: (usize, usize)) -> Option<(usize, usize)> {
+    match prior {
+        None => Some(sizes),
+        Some(_) => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if current is Some { current } else { pending },
+))]
+pub(super) fn merge_time<T>(pending: Option<T>, current: Option<T>) -> Option<T> {
+    match current {
+        Some(value) => Some(value),
+        None => pending,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match kind {
+        Address::Header => 0, Address::Table => 1, Address::Block => 2,
+        Address::Event => 3, Address::Time => 4, Address::Marks => 5,
+    },
+))]
+pub(super) fn address_tag(kind: Address) -> u8 {
+    match kind {
+        Address::Header => 0,
+        Address::Table => 1,
+        Address::Block => 2,
+        Address::Event => 3,
+        Address::Time => 4,
+        Address::Marks => 5,
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::{Header, HeaderEdit, Shape, header_edit, single_record};
+
+    #[test]
+    fn time_replacement_survives_either_diff_order() {
+        use super::merge_time;
+        assert_eq!(merge_time(Some(7), None), Some(7));
+        assert_eq!(merge_time(None, Some(7)), Some(7));
+        assert_eq!(merge_time(Some(7), Some(9)), Some(9));
+    }
+
+    #[test]
+    fn slack_is_charged_even_inside_spare_capacity() {
+        use super::repeated_charge;
+        assert_eq!(repeated_charge(None, 0), None);
+        assert_eq!(repeated_charge(None, 7), Some(7));
+        assert_eq!(repeated_charge(Some(usize::MAX), 1), Some(usize::MAX));
+    }
 
     #[test]
     fn header_tracks_emptiness_and_erased_count_independently() {

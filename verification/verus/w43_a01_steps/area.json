@@ -12,6 +12,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::revisions_w43_step::compare_revision": "rust/crates/fold-persisted/src/timeseries_store/revisions_w43_step.rs",
     "proof::revisions_w43_step::rewrite": "rust/crates/fold-persisted/src/timeseries_store/revisions_w43_step.rs",
     "proof::revisions_w43_step::retire": "rust/crates/fold-persisted/src/timeseries_store/revisions_w43_step.rs",
     "proof::section_sizes_w43_step::series_bytes": "rust/crates/fold-persisted/src/catalog/pages/section_sizes_w43_step.rs",
@@ -21,6 +22,23 @@
     "proof::laws::applying_a_reservation_twice_preserves_its_size": "verification/verus/w43_a01_steps/laws.rs"
   },
   "controls": {
+    "fold-series-compare-revision": {
+      "defect": "Reuse a missing prior revision when a key is inserted.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/revisions_w43_step.rs",
+          "find": "(Some(_), None) => rewrite(true, false),",
+          "replace": "(Some(_), None) => rewrite(true, true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/revisions_w43_step.rs",
+          "function": "compare_revision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w43-a01-revisions-rewrite": {
       "defect": "Replaces an unchanged payload and loses its shared revision identity.",
       "mutate": [

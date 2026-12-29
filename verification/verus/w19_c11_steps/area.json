@@ -15,6 +15,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::sample_retention_step::closure_action": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
+    "proof::sample_retention_step::kept_start": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
+    "proof::sample_retention_step::capped_action": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
     "proof::laws::buffered_write_conserves_bytes": "verification/verus/w19_c11_steps/laws.rs",
     "proof::laws::stopped_refusals_do_not_delay_the_timer": "verification/verus/w19_c11_steps/laws.rs",
     "proof::laws::timer_order_does_not_depend_on_act_order": "verification/verus/w19_c11_steps/laws.rs",
@@ -87,6 +90,57 @@
     "proof::table_versions_step::was_written": "rust/crates/fold-persisted/src/history/table_versions/table_versions_step.rs"
   },
   "controls": {
+    "fold-series-closure-action": {
+      "defect": "Report a sealed loss and suppress a newly erased sample.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
+          "find": "if sealed { ClosureAction::Forget } else { ClosureAction::Report }",
+          "replace": "if sealed { ClosureAction::Report } else { ClosureAction::Forget }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
+          "function": "closure_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold-series-kept-start": {
+      "defect": "Ignore an earlier put in the same commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
+          "find": "nonempty(first, last) && (ended() || put())",
+          "replace": "nonempty(first, last) && ended()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
+          "function": "kept_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold-series-capped-action": {
+      "defect": "Leave a rejected edit in the capped feed.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
+          "find": "if !kept { return Retention::Remove; }",
+          "replace": "if !kept { return Retention::Reuse; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
+          "function": "capped_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "spill_charges_incoming": {
       "defect": "A spill counts the incoming bytes as the drained prefix.",
       "mutate": [{"file":"verification/verus/w19_c11_steps/laws.rs","find":"{ used as int } else { 0 }","replace":"{ incoming as int } else { 0 }"}],

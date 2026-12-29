@@ -132,7 +132,7 @@ impl InstantSeriesManifest {
                 if let Some(Edit { op: Op::Put(row), .. }) = &mut projected { self.project(at, row, &mut changes)?; }
                 Ok(projected)
             })?;
-            Ok(edits.map(|_| batch))
+            Ok(values_w47_step::projected_batch(edits.is_some(), batch))
         })?;
         let series = self.checkpoint_series(prior, through, &mut changes)?;
         let next = Self {
@@ -230,7 +230,7 @@ impl InstantSeriesManifest {
         let blocks = current.entries.projection(&prior.entries, |index, block, previous| {
             let Some(block) = block else { return Ok(None) };
             if !values_w47_step::block_fits(block.last_change().0, through.0) { return Err(invalid("Series block above checkpoint cut")); }
-            let mut image = projected.remove(index).or_else(|| previous.cloned())
+            let mut image = values_w47_step::projected_image(projected.remove(index), || previous.cloned())
                 .ok_or_else(|| invalid("Missing projected block"))?;
             image.retractions = block.retractions.clone();
             Ok(Some(image))

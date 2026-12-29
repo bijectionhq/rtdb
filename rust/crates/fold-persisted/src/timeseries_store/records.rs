@@ -7,15 +7,15 @@ use sha2::{Digest as _, Sha256};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod records_w43_step;
 use records_w43_step::{
-    Header, HeaderEdit, Payload, Shape, additional_bytes, block_allocation, header_edit, observe_block,
+    Address, Header, HeaderEdit, Payload, Shape, additional_bytes, block_allocation, header_edit, observe_block,
     payload, record_charge, single_record, unit_slack, vector_charge,
 };
 
 type Digest = [u8; 32];
 
-fn address(kind: u8, fields: &[&[u8]]) -> Digest {
+fn address(kind: Address, fields: &[&[u8]]) -> Digest {
     let mut hash = Sha256::new_with_prefix(b"rtdb.series.record/v1");
-    hash.update([kind]);
+    hash.update([records_w43_step::address_tag(kind)]);
     for field in fields {
         hash.update((field.len() as u64).to_be_bytes());
         hash.update(field);
@@ -23,16 +23,16 @@ fn address(kind: u8, fields: &[&[u8]]) -> Digest {
     hash.finalize().into()
 }
 
-fn table_id(kind: u8, table: &TableRef) -> Digest {
+fn table_id(kind: Address, table: &TableRef) -> Digest {
     address(kind, &[table.schema.as_bytes(), table.table.as_bytes()])
 }
 
 fn block_id(key: &InstantSeriesKey, created: u64) -> Digest {
-    address(2, &[key.table.schema.as_bytes(), key.table.table.as_bytes(), &key.place, &key.series_id, &created.to_be_bytes()])
+    address(Address::Block, &[key.table.schema.as_bytes(), key.table.table.as_bytes(), &key.place, &key.series_id, &created.to_be_bytes()])
 }
 
-fn event_id(at: u64, ordinal: u64) -> Digest { address(3, &[&at.to_be_bytes(), &ordinal.to_be_bytes()]) }
-fn time_id(at: u64) -> Digest { address(4, &[&at.to_be_bytes()]) }
+fn event_id(at: u64, ordinal: u64) -> Digest { address(Address::Event, &[&at.to_be_bytes(), &ordinal.to_be_bytes()]) }
+fn time_id(at: u64) -> Digest { address(Address::Time, &[&at.to_be_bytes()]) }
 
 pub(super) fn changed<'a, K: Clone + Ord, V: Clone + PartialEq>(
     old: &'a OrdMap<K, V>, new: &'a OrdMap<K, V>,
@@ -69,18 +69,18 @@ impl InstantSeriesManifest {
                 erased_count: Some(current.erased as u64), ..Default::default()
             }.encode_to_vec()),
         };
-        patch.insert(address(0, &[]), value);
+        patch.insert(address(Address::Header, &[]), value);
     }
 
     fn patch_tables(&self, old: &Self, patch: &mut Patch) {
         for table in changed(&old.registered_tables, &self.registered_tables) {
-            patch.insert(table_id(1, table), self.registered_tables.get(table).map(|at| proto::InstantSeriesManifest {
+            patch.insert(table_id(Address::Table, table), self.registered_tables.get(table).map(|at| proto::InstantSeriesManifest {
                 registered_tables: vec![manifest_wire::TableName { schema: table.schema.clone(), table: table.table.clone(),
                     registered_at: Some(at.0) }], ..Default::default()
             }.encode_to_vec()));
         }
         for table in self.erased.by_table.changed(&old.erased.by_table) {
-            patch.insert(table_id(5, table), self.erased.get(table).map(|marks| proto::InstantSeriesManifest {
+            patch.insert(table_id(Address::Marks, table), self.erased.get(table).map(|marks| proto::InstantSeriesManifest {
                 erased: vec![encode_marks(table, marks)], ..Default::default()
             }.encode_to_vec()));
         }
@@ -89,11 +89,12 @@ impl InstantSeriesManifest {
     fn patch_times(&self, old: &Self, patch: &mut Patch) {
         for (time, at) in changed(&old.edit_times, &self.edit_times) {
             let item = patch.entry(time_id(at.0)).or_default();
-            if self.edit_times.contains_key(&(*time, *at)) {
-                *item = Some(proto::InstantSeriesManifest {
+            let current = self.edit_times.contains_key(&(*time, *at)).then(|| {
+                proto::InstantSeriesManifest {
                     edit_times: vec![manifest_wire::EditTime { version: Some(at.0), time: Some(time.0) }], ..Default::default()
-                }.encode_to_vec());
-            }
+                }.encode_to_vec()
+            });
+            *item = records_w43_step::merge_time(item.take(), current);
         }
     }
 
@@ -180,9 +181,9 @@ fn repeated<T>(
     raw: &[u8], path: &[u32], count: &mut usize, slack: fn(usize) -> usize, budget: &mut DecodeBudget<'_>,
 ) -> Result<()> {
     let Some((&wanted, rest)) = path.split_first() else {
-        let extra = growth::<T>(*count).unwrap_or(0).saturating_add(slack(raw.len()));
+        let extra = records_w43_step::repeated_charge(growth::<T>(*count), slack(raw.len()));
         *count += 1;
-        if extra != 0 { budget.charge(extra, 0)?; }
+        if let Some(bytes) = extra { budget.charge(bytes, 0)?; }
         return Ok(());
     };
     fields(raw, |tag, bytes| {
@@ -192,7 +193,7 @@ fn repeated<T>(
 }
 
 fn entry_size<T>(entries: &[T]) -> (usize, usize) {
-    (growth::<T>(entries.len()).unwrap_or(0), size_of::<T>())
+    records_w43_step::entry_allocation(growth::<T>(entries.len()), size_of::<T>())
 }
 
 fn block_size(bytes: &[u8]) -> Result<(usize, usize)> {
@@ -224,7 +225,8 @@ fn admit_record(records: &SeriesRecords, raw: &[u8], budget: &mut DecodeBudget<'
             Payload::Time => entry_size(&records.times),
             Payload::Other => return Ok(()),
         };
-        if entry.replace(sizes).is_some() { return Err(invalid("Multiple series catalog entries")); }
+        entry = records_w43_step::first_payload(entry, sizes);
+        if entry.is_none() { return Err(invalid("Multiple series catalog entries")); }
         Ok(())
     })?;
     let (resident, scratch) = record_charge(raw.len(), entry);
@@ -260,12 +262,12 @@ impl SeriesRecords {
 
     fn insert(&mut self, mut record: proto::InstantSeriesManifest) -> Result<Digest> {
         if let Some(table) = record.registered_tables.pop() {
-            let id = table_id(1, &TableRef::new(&table.schema, &table.table));
+            let id = table_id(Address::Table, &TableRef::new(&table.schema, &table.table));
             self.tables.push(table);
             return Ok(id);
         }
         if let Some(mark) = record.erased.pop() {
-            let id = table_id(5, &TableRef::new(&mark.schema, &mark.table));
+            let id = table_id(Address::Marks, &TableRef::new(&mark.schema, &mark.table));
             self.marks.push(mark);
             return Ok(id);
         }
@@ -282,12 +284,12 @@ impl SeriesRecords {
             return Ok(id);
         }
         if self.header.replace(record).is_some() { return Err(invalid("Repeated series catalog header")); }
-        Ok(address(0, &[]))
+        Ok(address(Address::Header, &[]))
     }
 
     fn take_block(&mut self, mut series: manifest_wire::SeriesEntry) -> Result<Digest> {
         let key = series_key(decode_table_ref(series.schema, series.table)?, series.place, series.series_id)?;
-        if series.blocks.len() != 1 { return Err(invalid("Expected one series block per catalog record")); }
+        if !records_w43_step::single_block(series.blocks.len()) { return Err(invalid("Expected one series block per catalog record")); }
         let block = series.blocks.pop().ok_or_else(|| invalid("Missing series block"))?;
         let id = block_id(&key, SNAPSHOT.required(block.created_at, "the creation of a series block")?);
         self.blocks.entry(key).or_insert_with(|| Vec::with_capacity(1)).push(block);

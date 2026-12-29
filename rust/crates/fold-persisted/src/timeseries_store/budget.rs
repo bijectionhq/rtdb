@@ -27,17 +27,16 @@ pub(super) fn sample_bytes(row: &Sample, length: u64) -> usize {
 fn edit_bytes(edit: &Edit, projected: bool) -> usize {
     let fields = [edit.table.schema.len(), edit.table.name.len(), edit.place.len(),
         edit.series_id.len(), edit.key_payload.len(), edit.label.len()];
-    let bytes = total(root_add(ROUTE, root_charge(RootPart::Edit)), &fields);
+    let bytes = total(budget_w43_step::routed(root_charge(RootPart::Edit)), &fields);
     let Op::Put(row) = &edit.op else { return bytes };
-    let length = if projected {
-        let Ok((_, length)) = values::reference(&row.value) else { return usize::MAX };
-        length
-    } else { row.value.len() as u64 };
-    root_add(bytes, sample_bytes(row, length))
+    let length = budget_w43_step::logical_length(projected, row.value.len() as u64, || {
+        values::reference(&row.value).ok().map(|(_, length)| length)
+    });
+    budget_w43_step::put_charge(bytes, length.map(|len| sample_bytes(row, len)))
 }
 
 fn table_bytes(table: &TableRef) -> usize {
-    root_add(ROUTE, named(&[table.schema.len(), table.table.len()]))
+    budget_w43_step::routed(named(&[table.schema.len(), table.table.len()]))
 }
 
 fn series_bytes(key: &InstantSeriesKey, store: &PersistedTimeSeriesStore) -> usize {
@@ -58,7 +57,10 @@ impl InstantSeriesManifest {
         let mut remaining = exact_charge(self.feed_bytes);
         for (&at, edits) in self.events.clone().range(..floor) {
             for edit in edits.values() {
-                remaining = remaining.and_then(|held| held.checked_sub(edit_bytes(edit, is_projected(at.0, self.value_through))));
+                remaining = remaining.and_then(|held| {
+                    let retired = edit_bytes(edit, is_projected(at.0, self.value_through));
+                    budget_w43_step::feed_debit(held, retired)
+                });
             }
             self.events.remove(&at);
         }
@@ -93,8 +95,7 @@ impl InstantSeriesManifest {
 
     fn fixed_bytes(&self) -> usize {
         let header = root_charge(RootPart::Manifest { times: self.edit_times.len() });
-        let routes = route_bytes(self.edit_times.len(), !self.is_empty());
-        root_add(routes, root_add(header, self.feed_bytes))
+        budget_w43_step::fixed_charge(header, self.feed_bytes, self.edit_times.len(), !self.is_empty())
     }
 
     fn mark_bytes(&self, table: &TableRef) -> usize {
@@ -119,12 +120,13 @@ impl InstantSeriesManifest {
         let mut removed = 0;
         let mut added = 0;
         for table in super::records::changed(&old.registered_tables, &self.registered_tables) {
-            if old.registered_tables.contains_key(table) { removed = root_add(removed, table_bytes(table)); }
-            if self.registered_tables.contains_key(table) { added = root_add(added, table_bytes(table)); }
+            (removed, added) = budget_w43_step::registration_delta(
+                (removed, added), table_bytes(table),
+                old.registered_tables.contains_key(table), self.registered_tables.contains_key(table),
+            );
         }
         for table in self.erased.by_table.changed(&old.erased.by_table) {
-            removed = root_add(removed, old.mark_bytes(table));
-            added = root_add(added, self.mark_bytes(table));
+            (removed, added) = budget_w43_step::accumulate((removed, added), old.mark_bytes(table), self.mark_bytes(table));
         }
         (removed, added)
     }
@@ -134,8 +136,9 @@ impl InstantSeriesManifest {
     pub(super) fn update_catalog(&mut self, old: &Self) {
         let (mut removed, mut added) = self.table_changes(old);
         for key in self.series.changed(&old.series) {
-            if let Some(store) = old.series.get(key) { removed = root_add(removed, series_bytes(key, store)); }
-            if let Some(store) = self.series.get(key) { added = root_add(added, series_bytes(key, store)); }
+            let before = old.series.get(key).map_or(0, |store| series_bytes(key, store));
+            let after = self.series.get(key).map_or(0, |store| series_bytes(key, store));
+            (removed, added) = budget_w43_step::accumulate((removed, added), before, after);
         }
         if let Some(bytes) = catalog_delta(old.catalog_bytes, removed, added) {
             self.catalog_bytes = bytes;
@@ -147,7 +150,7 @@ impl InstantSeriesManifest {
     /// The candidate already includes the entire atomic decision and any erasures.
     pub fn require_room(&self, edits: &[Edit], limit: usize) -> Result<()> {
         let puts = edits.iter().any(|edit| matches!(edit.op, Op::Put(_)));
-        if root_excess(puts.then(|| self.catalog_bytes()), limit).is_none() { return Ok(()); }
+        if root_excess(budget_w43_step::write_charge(puts, || self.catalog_bytes()), limit).is_none() { return Ok(()); }
         Err(Anomaly::from_code(crate::errors::INSTANT_SERIES_FULL,
             "The write exceeds the database's instant series metadata budget")
             .with_context("limit", (limit as u64).into()))
