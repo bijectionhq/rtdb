@@ -76213,6 +76213,188 @@
           "replace": "ensures number(x), number(y), !y.ieee_le(x),",
           "defect": "Rules out equality in a non-strict comparison."
         },
+        "geometry_reverse_keeps_turn": {
+          "function": "rtdb_geometry::topology::sectors::turned_back",
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "ensures turn(b, a) == -turn(a, b),",
+          "replace": "ensures turn(b, a) == turn(a, b),",
+          "defect": "Swapping the rays preserves the sign of a nonzero turn."
+        },
+        "geometry_distinct_rays_fixed_order": {
+          "function": "rtdb_geometry::topology::sectors::one_is_earlier",
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "!same_way(a, b) ==> earlier(a, b) || earlier(b, a),",
+          "replace": "!same_way(a, b) ==> earlier(a, b),",
+          "defect": "Distinct directions always appear in argument order."
+        },
+        "geometry_upper_turn_reversed": {
+          "function": "rtdb_geometry::topology::sectors::upper_turns_add_up",
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "ensures a1 * c2 - a2 * c1 > 0real,",
+          "replace": "ensures a1 * c2 - a2 * c1 < 0real,",
+          "defect": "Two positive turns in the upper half produce a negative determinant."
+        },
+        "geometry_same_half_turn_flat": {
+          "function": "rtdb_geometry::topology::sectors::turns_add_up",
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "ensures turn(a, c) > 0real,",
+          "replace": "ensures turn(a, c) == 0real,",
+          "defect": "Two positive turns within one half leave the outer rays collinear."
+        },
+        "geometry_ray_order_cycles": {
+          "function": "rtdb_geometry::topology::sectors::earlier_through",
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "ensures earlier(a, c),",
+          "replace": "ensures earlier(c, a),",
+          "defect": "The last of three ordered rays precedes the first."
+        },
+        "geometry_opposite_half_shortcut": {
+          "function": "rtdb_geometry::topology::sectors::the_other_half_is_not_between",
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "ensures turn(a, b) <= 0real,",
+          "replace": "ensures turn(a, b) > 0real,",
+          "defect": "A turn through the opposite half takes the short route between rays in the same half."
+        },
+        "geometry_middle_ray_excluded": {
+          "function": "rtdb_geometry::topology::sectors::two_short_turns",
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "ensures some(h), between(a, h, b),",
+          "replace": "ensures some(h), !between(a, h, b),",
+          "defect": "The intermediate ray lies outside the sector traversed by two short turns."
+        },
+        "geometry_sum_reverses_turn": {
+          "function": "rtdb_geometry::topology::sectors::the_sum_is_on_the_short_side",
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "turn(a, (a.0 + b.0, a.1 + b.1)) == turn(a, b),",
+          "replace": "turn(a, (a.0 + b.0, a.1 + b.1)) == -turn(a, b),",
+          "defect": "Adding the first vector to the second reverses their orientation."
+        },
+        "geometry_quarter_turn_excluded": {
+          "function": "rtdb_geometry::topology::sectors::a_quarter_turn_is_between",
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "ensures some((-a.1, a.0)), between(a, (-a.1, a.0), b),",
+          "replace": "ensures some((-a.1, a.0)), !between(a, (-a.1, a.0), b),",
+          "defect": "A positive quarter turn falls outside the sector between opposite rays."
+        },
+        "geometry_opposed_dot_positive": {
+          "function": "rtdb_geometry::topology::sectors::opposed",
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "ensures a1 * b1 + a2 * b2 < 0real,",
+          "replace": "ensures a1 * b1 + a2 * b2 > 0real,",
+          "defect": "Opposite nonzero vectors have a positive dot product."
+        },
+        "geometry_neighbours_enclose_ray": {
+          "function": "rtdb_geometry::topology::sectors::neighbours_have_none_between",
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "ensures empty(rays, rays[i], rays[next(i, rays.len() as int)], value),",
+          "replace": "ensures !empty(rays, rays[i], rays[next(i, rays.len() as int)], value),",
+          "defect": "Consecutive rays in angular order have another ray strictly between them."
+        },
+        "geometry_permutation_fills_sector": {
+          "function": "rtdb_geometry::topology::sectors::sectors_have_no_order",
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "ensures empty(listed, a, b, value),",
+          "replace": "ensures !empty(listed, a, b, value),",
+          "defect": "Reordering the same rays fills a previously empty sector."
+        },
+        "geometry_projection_uses_other_weight": {
+          "function": "rtdb_geometry::topology::sectors::parts_along",
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "* f2 == s * (f0 * f0 + f1 * f1 + f2 * f2),",
+          "replace": "* f2 == t * (f0 * f0 + f1 * f1 + f2 * f2),",
+          "defect": "Projection onto the first axis uses the coefficient of the orthogonal axis."
+        },
+        "geometry_nonzero_vector_zero_norm": {
+          "function": "rtdb_geometry::topology::sectors::a_square_is_above_zero",
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "c != 0real ==> a * a + b * b + c * c > 0real,",
+          "replace": "c != 0real ==> a * a + b * b + c * c == 0real,",
+          "defect": "A nonzero vector has zero squared length."
+        },
+        "geometry_boundary_contact_lost": {
+          "function": "rtdb_geometry::topology::matrix::cell_by_cell",
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "meet(cells) == (held(cells, 0, 0) || held(cells, 0, 1) || held(cells, 1, 0) || held(cells, 1, 1)),",
+          "replace": "meet(cells) == (held(cells, 0, 0) || held(cells, 0, 1) || held(cells, 1, 0)),",
+          "defect": "Contact confined to both boundaries disappears from the intersection test."
+        },
+        "geometry_transpose_keeps_left": {
+          "function": "rtdb_geometry::topology::matrix::turned_cells",
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "left_within(cells) == right_within(other),",
+          "replace": "left_within(cells) == left_within(other),",
+          "defect": "Transposing a relation matrix preserves the direction of containment."
+        },
+        "geometry_empty_tile_has_members": {
+          "function": "rtdb_geometry::spatial_tree::tiles::an_empty_one_has_none",
+          "file": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+          "find": "ensures ids.to_multiset() == vstd::multiset::Multiset::<usize>::empty(),",
+          "replace": "ensures ids.to_multiset() != vstd::multiset::Multiset::<usize>::empty(),",
+          "defect": "An empty tile contributes identifiers."
+        },
+        "geometry_merge_starts_with_input": {
+          "function": "rtdb_geometry::spatial_tree::tiles::nothing_is_merged_yet",
+          "file": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+          "find": "ensures merged_to(before, ids, lo, lo, mid, mid, before),",
+          "replace": "ensures merged_to(before, ids, lo, lo, mid, mid, ids),",
+          "defect": "The merge starts with the entire input in place of the previous output."
+        },
+        "geometry_tile_extension_drops_id": {
+          "function": "rtdb_geometry::spatial_tree::tiles::one_more",
+          "file": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+          "find": "ensures ids.subrange(from, to + 1).to_multiset() == ids.subrange(from, to).to_multiset().insert(ids[to]),",
+          "replace": "ensures ids.subrange(from, to + 1).to_multiset() == ids.subrange(from, to).to_multiset(),",
+          "defect": "Extending a range by one leaves the multiplicity of the new identifier unchanged."
+        },
+        "geometry_merge_skips_left_id": {
+          "function": "rtdb_geometry::spatial_tree::tiles::one_of_the_first",
+          "file": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+          "find": "ensures merged_to(before, ids, lo, i + 1, mid, j, out.push(ids[i])),",
+          "replace": "ensures merged_to(before, ids, lo, i + 1, mid, j, out),",
+          "defect": "The left cursor advances without appending its identifier."
+        },
+        "geometry_merge_repeats_right_id": {
+          "function": "rtdb_geometry::spatial_tree::tiles::one_of_the_second",
+          "file": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+          "find": "ensures merged_to(before, ids, lo, i, mid, j + 1, out.push(ids[j])),",
+          "replace": "ensures merged_to(before, ids, lo, i, mid, j + 1, out.push(ids[j]).push(ids[j])),",
+          "defect": "One advance of the right cursor emits its identifier twice."
+        },
+        "geometry_merge_omits_right_half": {
+          "function": "rtdb_geometry::spatial_tree::tiles::both_are_merged",
+          "file": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+          "find": "ensures out.to_multiset() == before.to_multiset().add(ids.subrange(lo, hi).to_multiset()),",
+          "replace": "ensures out.to_multiset() == before.to_multiset().add(ids.subrange(lo, mid).to_multiset()),",
+          "defect": "The completed merge accounts only for the left half of the input range."
+        },
+        "geometry_empty_prefix_erases_part": {
+          "function": "rtdb_geometry::spatial_tree::tiles::added_to_nothing",
+          "file": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+          "find": "ensures out.to_multiset() == part.to_multiset(),",
+          "replace": "ensures out.to_multiset() == before.to_multiset(),",
+          "defect": "Appending a nonempty part to an empty prefix leaves the output empty."
+        },
+        "geometry_join_counts_left_twice": {
+          "function": "rtdb_geometry::spatial_tree::tiles::joined_ranges",
+          "file": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+          "find": "== ids.subrange(from, middle).to_multiset().add(ids.subrange(middle, to).to_multiset()),",
+          "replace": "== ids.subrange(from, middle).to_multiset().add(ids.subrange(from, middle).to_multiset()),",
+          "defect": "Joining adjacent ranges counts the first range twice and drops the second."
+        },
+        "geometry_permutation_shortens_tile": {
+          "function": "rtdb_geometry::spatial_tree::tiles::same_members",
+          "file": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+          "find": "ensures a.len() == b.len(), forall|id: usize|",
+          "replace": "ensures a.len() < b.len(), forall|id: usize|",
+          "defect": "Two tiles with identical identifier multiplicities have different lengths."
+        },
+        "geometry_join_requires_both_parts": {
+          "function": "rtdb_geometry::spatial_tree::tiles::in_either_part",
+          "file": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+          "find": "ensures (a + b).contains(id) == (a.contains(id) || b.contains(id)),",
+          "replace": "ensures (a + b).contains(id) == (a.contains(id) && b.contains(id)),",
+          "defect": "An identifier survives concatenation only when both parts contain it."
+        },
         "geometry_last_ascent_forbidden": {
           "function": "rtdb_geometry::spatial_key::another_ancestor",
           "file": "rust/crates/geometry/src/spatial_key.rs",
