@@ -126,7 +126,13 @@
     "proof::submission_step::arrival": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
     "proof::decision_step::read_action": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
     "proof::decision_step::census_source": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
-    "proof::decision_step::member_moment": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs"
+    "proof::decision_step::member_moment": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+    "proof::evidence_step::pack_birth_matches": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+    "proof::evidence_step::trim_owner": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+    "proof::evidence_step::segment_unlooked": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+    "proof::evidence_step::recent_seal_usable": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+    "proof::evidence_step::unavailable_link_source": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+    "proof::evidence_step::unknown_predecessor": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs"
   },
   "controls": {
     "fold_puncture_error": {
@@ -1893,6 +1899,108 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
           "function": "preresolved_eligible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "genesis_without_birth": {
+      "defect": "A pack starting at the base can claim genesis without a birth record.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "find": "(first == base && birth) == genesis",
+          "replace": "(first == base) == genesis"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "function": "pack_birth_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trim_foreign_cursor": {
+      "defect": "The trim check accepts a foreign cursor and rejects the owning database.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "find": "cursor == database\n}",
+          "replace": "cursor != database\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "function": "trim_owner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "seated_segment_unseen": {
+      "defect": "A seated segment is counted as unseen whenever it is outside the parked set.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "find": "!seated && !parked",
+          "replace": "!parked"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "function": "segment_unlooked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "foreign_seal_answers": {
+      "defect": "A seal that answers the query is used even when it names another log.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "find": "names_log && answers\n}",
+          "replace": "answers\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "function": "recent_seal_usable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "link_ignores_log_outage": {
+      "defect": "A log outage alone leaves the link source classified as available.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "find": "unavailable || peer_io || log_unavailable\n}",
+          "replace": "unavailable || peer_io\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "function": "unavailable_link_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "known_birth_loses_predecessor": {
+      "defect": "Replacement hides the predecessor even when a birth record is present.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "find": "!has_birth && replaced\n}",
+          "replace": "replaced\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "function": "unknown_predecessor",
           "category": "postcondition not satisfied"
         }
       ]

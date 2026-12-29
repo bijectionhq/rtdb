@@ -89,7 +89,9 @@
     "proof::recovery_step::hears": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
     "proof::recovery_step::advised": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
     "proof::recovery_step::serves_at_prefix": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
-    "proof::recovery_step::is_fenced": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs"
+    "proof::recovery_step::is_fenced": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
+    "proof::fork_step::retained_frontier": "rust/crates/writer/src/pipeline/fork/fork_step.rs",
+    "proof::fork_step::birth_floor": "rust/crates/writer/src/pipeline/fork/fork_step.rs"
   },
   "controls": {
     "stored_copy_drops_the_field_charge": {
@@ -1266,6 +1268,40 @@
         {
           "file": "rust/crates/format/src/ipc/projection/layout_step.rs",
           "function": "projection_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_without_frontier": {
+      "defect": "History membership alone qualifies a record that misses the retained frontier.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/fork_step.rs",
+          "find": "covers_frontier && in_history\n}",
+          "replace": "in_history\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/fork_step.rs",
+          "function": "retained_frontier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "birth_inherits_weaker_floor": {
+      "defect": "Fork birth keeps the smaller of the two witnessed lower bounds.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/fork_step.rs",
+          "find": "Some(prior) => if prior > observed { prior } else { observed },",
+          "replace": "Some(prior) => if prior < observed { prior } else { observed },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/fork_step.rs",
+          "function": "birth_floor",
           "category": "postcondition not satisfied"
         }
       ]

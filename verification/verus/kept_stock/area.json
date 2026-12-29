@@ -15,7 +15,8 @@
     "proof::stock_step::owes_measure": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
     "proof::laws::a_current_stock_was_counted_at_the_floor_in_force": "verification/verus/kept_stock/laws.rs",
     "proof::laws::the_stock_knows_every_raise": "verification/verus/kept_stock/laws.rs",
-    "proof::laws::a_held_back_writer_measures_again": "verification/verus/kept_stock/laws.rs"
+    "proof::laws::a_held_back_writer_measures_again": "verification/verus/kept_stock/laws.rs",
+    "proof::stock_step::can_measure": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs"
   },
   "controls": {
     "an_opening_writer_has_a_current_measure": {
@@ -192,6 +193,23 @@
         {
           "file": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
           "function": "owes_measure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "measure_unfinished_stock": {
+      "defect": "An explicitly unfinished measurement is treated as complete.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
+          "find": "match finished { None => true, Some(done) => done }",
+          "replace": "match finished { None => true, Some(_) => true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
+          "function": "can_measure",
           "category": "postcondition not satisfied"
         }
       ]

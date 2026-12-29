@@ -28,7 +28,9 @@
     "proof::relief_step::pressure_flushed": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
     "proof::relief_step::segment_bytes": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
     "proof::relief_step::reaches_roll": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
-    "proof::laws::an_uncovered_full_segment_waits_for_its_root": "verification/verus/log_relief/laws.rs"
+    "proof::laws::an_uncovered_full_segment_waits_for_its_root": "verification/verus/log_relief/laws.rs",
+    "proof::relief_step::quiet_work": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+    "proof::relief_step::first_pressure": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs"
   },
   "controls": {
     "delay_outlives_the_step": {
@@ -343,6 +345,40 @@
         {
           "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
           "function": "reaches_roll",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "quiet_work_ignores_seal": {
+      "defect": "A seal alone no longer qualifies as work.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "sealed || active_work\n}",
+          "replace": "active_work\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "function": "quiet_work",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pressure_replaces_first_observation": {
+      "defect": "A later observation overwrites the first one while retaining the repeat flag.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "Some(first) => (first, false),\n        None => (observed, true),",
+          "replace": "Some(_) => (observed, false),\n        None => (observed, true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "function": "first_pressure",
           "category": "postcondition not satisfied"
         }
       ]
