@@ -44,8 +44,8 @@ pub enum Rise {
 }
 
 /// A line has an entry above the cut that it should end by, or above the version that a new entry names.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct PastCut;
 
 #[cfg(verus_keep_ghost)]

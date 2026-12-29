@@ -37,8 +37,8 @@ pub struct Extent {
 }
 
 /// The files a cut owes. The batch times come first, then the tables by their index in the caller's order.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct Group {
     pub times: bool,
     pub tables: Vec<usize>,

@@ -37,9 +37,8 @@ pub(super) const ENCODING: &[u8; 22] = &[
     b'd', b'e', b'f', b'i', b'n', b'i', b't', b'i', b'o', b'n', 1,
 ];
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Invalid { Missing, Format }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == ENCODING@))]

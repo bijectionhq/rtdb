@@ -8,9 +8,8 @@ use vstd::prelude::*;
 
 /// Where a section lies. The statistics page must fit [`ROOT_PAGE_BYTES`](crate::catalog::roots::ROOT_PAGE_BYTES).
 /// The schema and registers are split over bounded pages. Openers still pay for the entire image.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RootPage {
     Schema,
     Statistics,
@@ -18,9 +17,8 @@ pub enum RootPage {
 }
 
 /// A part of the root that grows by itself. The set is fixed, so its names are safe as metric labels.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, Ord, PartialEq, PartialOrd))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum RootSection {
     RowAddresses,
     TextCounts,

@@ -96,8 +96,8 @@ pub(super) fn listed<B, E>(read: Read<B, E>, gone_since: bool) -> Listed<B, E> {
 pub(super) fn reads_again(reads_made: u32, can_pass: bool) -> bool { reads_made < 2 && can_pass }
 
 /// What the cut beside a root is to it.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum Beside {
     Own,
     /// It names another position or other bytes.
@@ -155,8 +155,8 @@ pub(super) enum Files {
 }
 
 /// Whose files a child reads until it publishes a root of its own.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum Borrows {
     Nothing,
     /// The catalog that the root names belongs to another database.

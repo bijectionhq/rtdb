@@ -12,9 +12,8 @@ use crate::sections::fields::{read_one, write_one};
 
 /// What a birth recorded of its index rows. `None` where it recorded nothing: a database that took every row with its entries,
 /// or a filtered birth of a build that left the entries out.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct IndexRows(pub Option<bool>);
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

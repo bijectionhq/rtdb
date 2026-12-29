@@ -23,8 +23,8 @@ pub(crate) fn after_insertion(pool: usize, held: usize, charge: usize) -> Option
     if held > limit || charge > limit - held { None } else { Some(held + charge) }
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Publication {
     AlreadyPresent,
     EvictOldest,

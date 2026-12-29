@@ -15,9 +15,8 @@ use crate::sections::fields::{read_one, read_three, read_two, write_one, write_t
 /// A request refused definitely with no receipt: the pins it arms settle as its refusal settles them, and the request is
 /// fenced until the latest expiry among the placements this frees (`DbHead::pin_request_refused`).
 /// `request` is the settling digest of its transaction key (`rtdb_history::history_pin::settling_key`).
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct HistoryPinRequestRefused {
     pub request: [u8; 32],
 }
@@ -47,9 +46,8 @@ impl HistoryPinRequestRefused {
 }
 
 /// Sets the database's history retention window in microseconds.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct HistoryWindow {
     pub micros: u64,
 }
@@ -147,9 +145,8 @@ impl Punctured {
 }
 
 /// Coverage names a physical publication, even on a stream with a version offset.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RootCovered {
     pub publication: u64,
     pub through: u64,

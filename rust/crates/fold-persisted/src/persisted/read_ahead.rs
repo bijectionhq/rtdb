@@ -11,8 +11,8 @@
 use vstd::prelude::*;
 
 /// The pages of one scan that are in flight.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug)]
 pub(crate) struct ReadAhead {
     most_bytes: usize,
     pages: usize,
@@ -20,9 +20,9 @@ pub(crate) struct ReadAhead {
 }
 
 /// The place of one page in flight, for its estimated bytes.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 #[must_use]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug)]
 pub(crate) struct PageAhead {
     bytes: usize,
 }

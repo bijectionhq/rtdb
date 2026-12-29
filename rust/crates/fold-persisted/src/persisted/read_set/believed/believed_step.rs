@@ -57,8 +57,8 @@ pub(super) fn sole_point<I>(ids: &[I]) -> Option<&I> {
 }
 
 /// What a mask leaves of one version, after file clipping.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum Visit<E, C> {
     Pass,
     Stop,

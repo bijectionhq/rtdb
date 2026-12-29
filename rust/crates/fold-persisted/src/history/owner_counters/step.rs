@@ -164,8 +164,8 @@ pub(super) fn read_total(data: &[u8]) -> Option<u128> {
 }
 
 /// The immutable value held at one revision of a counter.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) enum Image {
     Pending { amount: u128, due_micros: i64, attempt: u32 },
     Parked { amount: u128, cause: String },

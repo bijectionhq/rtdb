@@ -53,9 +53,8 @@ pub struct PublishableNow<T> {
 }
 
 /// An object's name as words: its producer's space in four, then its sequence.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug)]
 pub struct Name {
     pub a: u64,
     pub b: u64,
