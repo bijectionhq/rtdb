@@ -203,6 +203,34 @@ pub(super) fn page_start(past: usize) -> usize {
     if past == 0 { 0 } else { past - 1 }
 }
 
+/// Exclusive slot limit, with an empty page when the requested end precedes the starting slot.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        from <= out,
+        out as int == if past <= from { from as int }
+            else if past <= from + max { past as int } else { from + max },
+))]
+pub(super) fn page_end(from: usize, past: usize, max: usize) -> usize {
+    if past <= from { return from; }
+    if max < past - from { from + max } else { past }
+}
+
+/// Translate a nonempty object interval only after checking it against the returned page.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == if base <= start && start < end && end - base <= length {
+            Some(((start - base) as usize, (end - base) as usize))
+        } else { None },
+        match out {
+            Some((lo, hi)) => lo < hi && hi <= length && base + lo == start && base + hi == end,
+            None => true,
+        },
+))]
+pub(super) fn page_slice(base: u64, start: u64, end: u64, length: usize) -> Option<(usize, usize)> {
+    if start < base || end <= start || end - base > length as u64 { return None; }
+    Some(((start - base) as usize, (end - base) as usize))
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (through <= last),
 ))]

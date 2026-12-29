@@ -26833,8 +26833,10 @@ rust/crates/reclaim-ledger/src/seal_archive.rs	manifest_key	shell	builds the man
 rust/crates/reclaim-ledger/src/seal_archive.rs	packets_after	shell	Uses needs_page, pack_budget and page_complete to read contiguous packets within the remaining allowance.
 rust/crates/reclaim-ledger/src/seal_archive.rs	packs_through	shell	takes the prefix admitted by include_pack
 rust/crates/reclaim-ledger/src/seal_archive.rs	page	shell	maps a missing pack to an absent page
+rust/crates/reclaim-ledger/src/seal_archive.rs	page_packets	shell	Decodes each page_slice, checks continuity with page_packet and verifies the packet against the log.
 rust/crates/reclaim-ledger/src/seal_archive.rs	parse	shell	parses the key and checks canonical spelling and bounds
 rust/crates/reclaim-ledger/src/seal_archive.rs	publish	shell	passes the entry to index; open callees: index (this file)
+rust/crates/reclaim-ledger/src/seal_archive.rs	read_page	shell	Reads the validated slot index and fetches the byte span selected by page_start and page_end for page_packets.
 rust/crates/reclaim-ledger/src/seal_archive.rs	replace_manifest	shell	creates or conditionally replaces the tagged manifest
 rust/crates/reclaim-ledger/src/seal_archive.rs	retired	shell	returns keys selected by the inclusive retention floor
 rust/crates/reclaim-ledger/src/seal_archive.rs	verified	shell	Checks packet_owner before asking the log to verify the packet.

@@ -444,19 +444,21 @@ impl<'a> Archive<'a> {
         let header = pack::Header::decode(&prefix, reader.plaintext_length(), range)?;
         let slots = header.slots(&reader.read(header.index()).await?, range)?;
         let from = step::page_start(slots.partition_point(|slot| slot.first <= at));
-        let wanted: Vec<_> = slots.iter().skip(from).take_while(|slot| slot.first <= through).take(max).collect();
+        let past = slots.partition_point(|slot| slot.first <= through);
+        let end = step::page_end(from, past, max);
+        let wanted = slots.get(from..end).ok_or_else(malformed)?;
         let (Some(first), Some(last)) = (wanted.first(), wanted.last()) else { return Ok(Vec::new()); };
         let start = first.bytes.start;
         let bytes = reader.read(start..last.bytes.end).await?;
-        self.page_packets(range, &wanted, start, &bytes)
+        self.page_packets(range, wanted, start, &bytes)
     }
 
     /// The packets that `wanted` places in `bytes`, which start at `start` of the pack.
-    fn page_packets(&self, range: PackRange, wanted: &[&pack::Slot], start: u64, bytes: &Bytes) -> Result<Vec<CommittedPacket>> {
+    fn page_packets(&self, range: PackRange, wanted: &[pack::Slot], start: u64, bytes: &Bytes) -> Result<Vec<CommittedPacket>> {
         let mut next = None;
         wanted.iter().map(|slot| {
-            let (from, to) = ((slot.bytes.start - start) as usize, (slot.bytes.end - start) as usize);
-            if !step::packet_fits(to, bytes.len()) { return Err(malformed()); }
+            let (from, to) = step::page_slice(start, slot.bytes.start, slot.bytes.end, bytes.len())
+                .ok_or_else(malformed)?;
             let packet = CommittedPacket::decode(bytes.slice(from..to)).map_err(|_| malformed())?;
             if !step::page_packet(next, slot.first.0, packet.first().0, packet.last().0, range.last.0) {
                 return Err(malformed());
@@ -497,6 +499,25 @@ mod tests {
             &medium, bijection_effects::Key32::new([7; 32]), rtdb_local_log::own_installation(&[1; 16]).unwrap(),
             rtdb_effects::system::effects(), rtdb_local_log::Opening::Create,
         ).unwrap().backend()
+    }
+
+    #[test]
+    fn page_limits_clip_at_the_last_eligible_slot_without_wrapping() {
+        assert_eq!(step::page_end(3, 2, 4), 3);
+        assert_eq!(step::page_end(3, 7, 0), 3);
+        assert_eq!(step::page_end(3, 7, 2), 5);
+        assert_eq!(step::page_end(3, 7, usize::MAX), 7);
+    }
+
+    #[test]
+    fn page_offsets_are_relative_to_the_read_and_must_fit_it() {
+        assert_eq!(step::page_slice(10, 10, 12, 5), Some((0, 2)));
+        assert_eq!(step::page_slice(10, 12, 15, 5), Some((2, 5)));
+        assert_eq!(step::page_slice(10, 9, 12, 5), None);
+        assert_eq!(step::page_slice(10, 13, 12, 5), None);
+        assert_eq!(step::page_slice(10, 12, 12, 5), None);
+        assert_eq!(step::page_slice(10, 12, 16, 5), None);
+        assert_eq!(step::page_slice(u64::MAX - 2, u64::MAX - 1, u64::MAX, 2), Some((1, 2)));
     }
 
     #[test]

@@ -103,6 +103,8 @@
     "proof::seal_archive_step::packet_fits": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
     "proof::seal_archive_step::page_packet": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
     "proof::seal_archive_step::page_start": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::page_end": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::page_slice": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
     "proof::seal_archive_step::page_complete": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
     "proof::seal_archive_step::home_candidate": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
     "proof::seal_archive_step::midpoint": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
@@ -1586,6 +1588,40 @@
         {
           "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
           "function": "page_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "archive_page_end": {
+      "defect": "Reads every eligible slot even when the page budget is smaller.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "    if max < past - from { from + max } else { past }",
+          "replace": "    past"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "page_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "archive_page_slice": {
+      "defect": "Rejects the packet that ends exactly at the page boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "end - base > length as u64",
+          "replace": "end - base >= length as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "page_slice",
           "category": "postcondition not satisfied"
         }
       ]
