@@ -51,6 +51,36 @@
     "proof::laws::clipping_twice_keeps_the_earlier_limit": "verification/verus/w26_c14_steps/laws.rs"
   },
   "controls": {
+    "w26_c14_keep_expired": {
+      "defect": "Keep expired reviews in the gauge.",
+      "mutate": [{"file": "verification/verus/w26_c14_steps/laws.rs", "find": "ensures !births::retained(replaced, births::current(births::clamped(delta), lifetime)),", "replace": "ensures births::retained(replaced, births::current(births::clamped(delta), lifetime)),"}],
+      "expect": [{"file": "verification/verus/w26_c14_steps/laws.rs", "function": "expired_reviews_leave_the_gauge", "category": "postcondition not satisfied"}]
+    },
+    "w26_c14_omit_second_age": {
+      "defect": "Skip the second age when reversing the traversal.",
+      "mutate": [{"file": "verification/verus/w26_c14_steps/laws.rs", "find": "== births::older(births::older(previous, b), a),", "replace": "== births::older(previous, a),"}],
+      "expect": [{"file": "verification/verus/w26_c14_steps/laws.rs", "function": "the_oldest_age_ignores_iteration_order", "category": "postcondition not satisfied"}]
+    },
+    "w26_c14_region_as_bucket": {
+      "defect": "Bind the scoped client to the region instead of the bucket.",
+      "mutate": [{"file": "verification/verus/w26_c14_steps/laws.rs", "find": "== Ok((scope, bucket)),", "replace": "== Ok((scope, region)),"}],
+      "expect": [{"file": "verification/verus/w26_c14_steps/laws.rs", "function": "a_scoped_client_uses_the_requested_bucket", "category": "postcondition not satisfied"}]
+    },
+    "w26_c14_discard_decode_error": {
+      "defect": "Require binding to succeed after decoding failed.",
+      "mutate": [{"file": "verification/verus/w26_c14_steps/laws.rs", "find": "head::advanced::<T, E>(Err(error), head::destination(bucket, region)) == Err(error),", "replace": "head::advanced::<T, E>(Err(error), head::destination(bucket, region)) is Ok,"}],
+      "expect": [{"file": "verification/verus/w26_c14_steps/laws.rs", "function": "binding_preserves_a_decode_error", "category": "postcondition not satisfied"}]
+    },
+    "w26_c14_drop_stop": {
+      "defect": "Discard the first remaining cell as a stop when one cell remains.",
+      "mutate": [{"file": "verification/verus/w26_c14_steps/laws.rs", "find": "page::stop(1, Some(first)) == Some(first),", "replace": "page::stop(1, Some(first)) == None,"}],
+      "expect": [{"file": "verification/verus/w26_c14_steps/laws.rs", "function": "the_first_remaining_cell_is_included", "category": "postcondition not satisfied"}]
+    },
+    "w26_c14_forget_first_limit": {
+      "defect": "Ignore the first clipping limit when combining two clips.",
+      "mutate": [{"file": "verification/verus/w26_c14_steps/laws.rs", "find": "== page::clipped(lo, hi, page::upper(a, b)),", "replace": "== page::clipped(lo, hi, b),"}],
+      "expect": [{"file": "verification/verus/w26_c14_steps/laws.rs", "function": "clipping_twice_keeps_the_earlier_limit", "category": "postcondition not satisfied"}]
+    },
     "w26_c14_awaited_births_elapsed": {
       "defect": "Ignores the review time.",
       "mutate": [

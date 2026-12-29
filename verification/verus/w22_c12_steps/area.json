@@ -74,6 +74,56 @@
     "proof::laws::a_nonempty_page_advances": "verification/verus/w22_c12_steps/laws.rs"
   },
   "controls": {
+    "w22_c12_omit_length_prefix": {
+      "defect": "Omit the four-byte length prefix from the ranged frame size.",
+      "mutate": [{"file": "verification/verus/w22_c12_steps/laws.rs", "find": "== key.len() + 20,", "replace": "== key.len() + 16,"}],
+      "expect": [{"file": "verification/verus/w22_c12_steps/laws.rs", "function": "framed_length", "category": "postcondition not satisfied"}]
+    },
+    "w22_c12_lose_other_ends": {
+      "defect": "Treat every end except loss as an undecided successor.",
+      "mutate": [{"file": "verification/verus/w22_c12_steps/laws.rs", "find": "<==> (end is Lost),", "replace": "<==> !(end is Lost),"}],
+      "expect": [{"file": "verification/verus/w22_c12_steps/laws.rs", "function": "only_loss_leaves_the_successor_undecided", "category": "postcondition not satisfied"}]
+    },
+    "w22_c12_discard_terminal_budget": {
+      "defect": "Drop the budget when authorizing terminal work.",
+      "mutate": [{"file": "verification/verus/w22_c12_steps/laws.rs", "find": "Some(budget)).right == Some(budget),", "replace": "Some(budget)).right == None,"}],
+      "expect": [{"file": "verification/verus/w22_c12_steps/laws.rs", "function": "terminal_work_keeps_its_budget", "category": "postcondition not satisfied"}]
+    },
+    "w22_c12_serve_while_parking": {
+      "defect": "Allow a parking seat to serve.",
+      "mutate": [{"file": "verification/verus/w22_c12_steps/laws.rs", "find": "ensures !verbs_step::serves(Some(verbs_step::Seat::Parking)),", "replace": "ensures verbs_step::serves(Some(verbs_step::Seat::Parking)),"}],
+      "expect": [{"file": "verification/verus/w22_c12_steps/laws.rs", "function": "no_parking_seat_serves", "category": "postcondition not satisfied"}]
+    },
+    "w22_c12_match_unequal_literals": {
+      "defect": "Match a literal only against a different character.",
+      "mutate": [{"file": "verification/verus/w22_c12_steps/laws.rs", "find": "<==> wanted == ch,", "replace": "<==> wanted != ch,"}],
+      "expect": [{"file": "verification/verus/w22_c12_steps/laws.rs", "function": "a_literal_stays_exact_without_folding", "category": "postcondition not satisfied"}]
+    },
+    "w22_c12_accept_mismatched_character": {
+      "defect": "Accept a character known to differ from the pattern.",
+      "mutate": [{"file": "verification/verus/w22_c12_steps/laws.rs", "find": "!like_runs::matches_next(like_runs::Place::Char(pattern), Some(ch)),", "replace": "like_runs::matches_next(like_runs::Place::Char(pattern), Some(ch)),"}],
+      "expect": [{"file": "verification/verus/w22_c12_steps/laws.rs", "function": "a_missed_pattern_or_scalar_cannot_succeed", "category": "postcondition not satisfied"}]
+    },
+    "w22_c12_unbounded_write": {
+      "defect": "Require the first read to lack a bound exactly for writes.",
+      "mutate": [{"file": "verification/verus/w22_c12_steps/laws.rs", "find": "(decide_step::bounded(source) is Some)", "replace": "(decide_step::bounded(source) is None)"}],
+      "expect": [{"file": "verification/verus/w22_c12_steps/laws.rs", "function": "only_a_write_can_bound_the_first_read", "category": "postcondition not satisfied"}]
+    },
+    "w22_c12_advance_without_replay": {
+      "defect": "Advance without keys only when no replay awaits.",
+      "mutate": [{"file": "verification/verus/w22_c12_steps/laws.rs", "find": "decide_step::advances(0, awaits) <==> awaits,", "replace": "decide_step::advances(0, awaits) <==> !awaits,"}],
+      "expect": [{"file": "verification/verus/w22_c12_steps/laws.rs", "function": "replay_is_the_only_progress_without_keys", "category": "postcondition not satisfied"}]
+    },
+    "w22_c12_second_empty_row": {
+      "defect": "Emit a second row for an empty body.",
+      "mutate": [{"file": "verification/verus/w22_c12_steps/laws.rs", "find": "!body_step::row_due(0, 1),", "replace": "body_step::row_due(0, 1),"}],
+      "expect": [{"file": "verification/verus/w22_c12_steps/laws.rs", "function": "the_empty_body_has_exactly_one_row", "category": "postcondition not satisfied"}]
+    },
+    "w22_c12_forbid_final_page": {
+      "defect": "Require every nonempty page to leave data behind.",
+      "mutate": [{"file": "verification/verus/w22_c12_steps/laws.rs", "find": "body_step::width(left, limit) <= left,", "replace": "body_step::width(left, limit) < left,"}],
+      "expect": [{"file": "verification/verus/w22_c12_steps/laws.rs", "function": "a_nonempty_page_advances", "category": "postcondition not satisfied"}]
+    },
     "tx_dispatch_route": {
       "defect": "A write loses its prior lookups before dispatch.",
       "mutate": [

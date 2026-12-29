@@ -34,6 +34,26 @@
     "proof::laws::a_basis_is_never_mistaken": "verification/verus/w39_c09_steps/laws.rs"
   },
   "controls": {
+    "w39_c09_give_up_on_response": {
+      "defect": "End the run even when the database answers.",
+      "mutate": [{"file": "verification/verus/w39_c09_steps/laws.rs", "find": "!(schema_step::between(moved, false, schema_step::lost_after(lost, false), most) is GiveUp),", "replace": "(schema_step::between(moved, false, schema_step::lost_after(lost, false), most) is GiveUp),"}],
+      "expect": [{"file": "verification/verus/w39_c09_steps/laws.rs", "function": "only_silence_ends_a_run", "category": "postcondition not satisfied"}]
+    },
+    "w39_c09_grow_at_cap": {
+      "defect": "Require the pause to grow even at its cap.",
+      "mutate": [{"file": "verification/verus/w39_c09_steps/laws.rs", "find": "ensures pause <= schema_step::doubled(pause, longest) <= longest,", "replace": "ensures pause < schema_step::doubled(pause, longest) <= longest,"}],
+      "expect": [{"file": "verification/verus/w39_c09_steps/laws.rs", "function": "a_pause_never_shrinks", "category": "postcondition not satisfied"}]
+    },
+    "w39_c09_swap_length_bytes": {
+      "defect": "Exchange the high and low bytes of an equal length.",
+      "mutate": [{"file": "verification/verus/w39_c09_steps/laws.rs", "find": "ensures high == other_high, low == other_low,", "replace": "ensures high == other_low, low == other_high,"}],
+      "expect": [{"file": "verification/verus/w39_c09_steps/laws.rs", "function": "a_length_has_one_form", "category": "postcondition not satisfied"}]
+    },
+    "w39_c09_distinct_equal_tags": {
+      "defect": "Require equal tags to denote different bases.",
+      "mutate": [{"file": "verification/verus/w39_c09_steps/laws.rs", "find": "ensures one == other,", "replace": "ensures one != other,"}],
+      "expect": [{"file": "verification/verus/w39_c09_steps/laws.rs", "function": "a_basis_is_never_mistaken", "category": "postcondition not satisfied"}]
+    },
     "fold_cut_fields": {
       "defect": "The cut decoder treats the last byte of the database identifier as part of the position.",
       "mutate": [

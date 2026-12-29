@@ -54,6 +54,31 @@
     "proof::laws::writing_a_table_bars_reordering_its_declaration": "verification/verus/w26_c17_steps/laws.rs"
   },
   "controls": {
+    "w26_c17_stop_before_move": {
+      "defect": "Stop peer refresh only when the image has not moved.",
+      "mutate": [{"file": "verification/verus/w26_c17_steps/laws.rs", "find": "is Stop <==> moved,", "replace": "is Stop <==> !moved,"}],
+      "expect": [{"file": "verification/verus/w26_c17_steps/laws.rs", "function": "only_a_peer_can_stop_refresh", "category": "postcondition not satisfied"}]
+    },
+    "w26_c17_omit_storage_check": {
+      "defect": "Omit the storage check for an analytical read.",
+      "mutate": [{"file": "verification/verus/w26_c17_steps/laws.rs", "find": "ensures assemble_step::stores(checks) == Some(config),", "replace": "ensures assemble_step::stores(checks) == None,"}],
+      "expect": [{"file": "verification/verus/w26_c17_steps/laws.rs", "function": "analytical_check_also_checks_the_same_storage", "category": "postcondition not satisfied"}]
+    },
+    "w26_c17_swap_issuance": {
+      "defect": "Exchange renewal and initial issuance during dispatch.",
+      "mutate": [{"file": "verification/verus/w26_c17_steps/laws.rs", "find": "== (renewing, key),", "replace": "== (!renewing, key),"}],
+      "expect": [{"file": "verification/verus/w26_c17_steps/laws.rs", "function": "issuance_dispatch_preserves_operation_and_key", "category": "postcondition not satisfied"}]
+    },
+    "w26_c17_bar_other_schema": {
+      "defect": "Block a declaration for a namesake table in another schema.",
+      "mutate": [{"file": "verification/verus/w26_c17_steps/laws.rs", "find": "ensures request_step::allowed(request_step::same(a, table, b, table)),", "replace": "ensures !request_step::allowed(request_step::same(a, table, b, table)),"}],
+      "expect": [{"file": "verification/verus/w26_c17_steps/laws.rs", "function": "writing_another_schema_does_not_bar_a_declaration", "category": "postcondition not satisfied"}]
+    },
+    "w26_c17_allow_reordering": {
+      "defect": "Allow a declaration to move across a write to its own table.",
+      "mutate": [{"file": "verification/verus/w26_c17_steps/laws.rs", "find": "ensures !request_step::allowed(request_step::same(schema, table, schema, table)),", "replace": "ensures request_step::allowed(request_step::same(schema, table, schema, table)),"}],
+      "expect": [{"file": "verification/verus/w26_c17_steps/laws.rs", "function": "writing_a_table_bars_reordering_its_declaration", "category": "postcondition not satisfied"}]
+    },
     "w26_c17_image_holders_holder_or_unknown": {
       "defect": "Loses a completed holder lookup.",
       "mutate": [
