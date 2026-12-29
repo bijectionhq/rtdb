@@ -85047,6 +85047,188 @@
           "replace": "ensures sought(ranges.take(n), key) == (sought(ranges.take(n), key) || ranges[n].start <= key <= ranges[n].end),",
           "defect": "Counts keys from range n before the prefix includes it."
         },
+        "geometry_images_first_owner": {
+          "function": "rtdb_geometry::arcs::owners::images",
+          "file": "rust/crates/geometry/src/arcs/owners.rs",
+          "find": "owners.push(owner);",
+          "replace": "owners.push(0);",
+          "defect": "Assign every indexed image to the first box."
+        },
+        "geometry_seam_reject_four_positions": {
+          "function": "rtdb_geometry::arcs::seam::Ends::is_cut",
+          "file": "rust/crates/geometry/src/arcs/seam.rs",
+          "find": "if n < 3 {",
+          "replace": "if n < 5 {",
+          "defect": "Reject a four-position cut that goes to the pole and back."
+        },
+        "geometry_seam_close_twice": {
+          "function": "rtdb_geometry::arcs::seam::Ends::uncut",
+          "file": "rust/crates/geometry/src/arcs/seam.rs",
+          "find": "kept.push(first);",
+          "replace": "kept.push(first); kept.push(first);",
+          "defect": "Duplicate the first off-seam position when closing the repaired ring."
+        },
+        "geometry_negative_magnitude": {
+          "function": "rtdb_geometry::cells::faces::without_sign",
+          "file": "rust/crates/geometry/src/cells/faces.rs",
+          "find": "if is_above(0.0, x) { lowered(0.0, x) } else { x }",
+          "replace": "if is_above(x, 0.0) { lowered(0.0, x) } else { x }",
+          "defect": "Negate positive components and leave negative components signed."
+        },
+        "geometry_children_repeat_third": {
+          "function": "rtdb_geometry::cells::id::CellId::children",
+          "file": "rust/crates/geometry/src/cells/id.rs",
+          "find": "Self(first + 6 * step)",
+          "replace": "Self(first + 4 * step)",
+          "defect": "Repeat the third child and leave the last quarter uncovered."
+        },
+        "geometry_coarser_same_level": {
+          "function": "rtdb_geometry::cells::id::CellId::coarser",
+          "file": "rust/crates/geometry/src/cells/id.rs",
+          "find": "Some(Self(up))",
+          "replace": "Some(self)",
+          "defect": "Return a non-root cell as its own immediate ancestor."
+        },
+        "geometry_curve_transpose_square": {
+          "function": "rtdb_geometry::cells::id::CellId::face_ij",
+          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "find": "(face, level as u32, i as u32, j as u32)",
+          "replace": "(face, level as u32, j as u32, i as u32)",
+          "defect": "Transpose the decoded Hilbert square coordinates."
+        },
+        "geometry_faces_repeat_fifth": {
+          "function": "rtdb_geometry::cells::id::CellId::faces",
+          "file": "rust/crates/geometry/src/cells/id.rs",
+          "find": "Self(11 * FACE_BIT)",
+          "replace": "Self(9 * FACE_BIT)",
+          "defect": "Enumerate the fifth face twice and omit the sixth."
+        },
+        "geometry_curve_drop_leaf_bit": {
+          "function": "rtdb_geometry::cells::id::CellId::from_face_ij",
+          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "find": "(face << POS_BITS) | (position << 1) | 1",
+          "replace": "(face << POS_BITS) | (position << 1)",
+          "defect": "Clear the low bit that identifies a leaf cell."
+        },
+        "geometry_parent_ignore_level": {
+          "function": "rtdb_geometry::cells::id::CellId::parent",
+          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "find": "Self::of(up)",
+          "replace": "Self::of(raw)",
+          "defect": "Keep the original cell ID when a coarser level is requested."
+        },
+        "geometry_ranges_repeat_below": {
+          "function": "rtdb_geometry::spatial_key::append_cell_ranges",
+          "file": "rust/crates/geometry/src/spatial_key.rs",
+          "find": "let place_key = key(class, above);",
+          "replace": "let place_key = key(class, below);",
+          "defect": "Emit the child key at each ascent and miss the face key."
+        },
+        "geometry_ranges_repeat_cover_start": {
+          "function": "rtdb_geometry::spatial_key::append_cover_ranges",
+          "file": "rust/crates/geometry/src/spatial_key.rs",
+          "find": "append_cell_ranges(ranges, class, cover[at]);",
+          "replace": "append_cell_ranges(ranges, class, cover[0]);",
+          "defect": "Index only the first cell of a multi-cell cover."
+        },
+        "geometry_ranges_exclude_end": {
+          "function": "rtdb_geometry::spatial_key::holds_key",
+          "file": "rust/crates/geometry/src/spatial_key.rs",
+          "find": "if range.end < key {",
+          "replace": "if range.end <= key {",
+          "defect": "Skip a range when the key equals its inclusive upper bound."
+        },
+        "geometry_ranges_shrink_overlap": {
+          "function": "rtdb_geometry::spatial_key::joined",
+          "file": "rust/crates/geometry/src/spatial_key.rs",
+          "find": "if range.end > open.end {",
+          "replace": "if range.end < open.end {",
+          "defect": "Keep the smaller upper bound when merging overlapping ranges."
+        },
+        "geometry_flatten_repeat_x": {
+          "function": "rtdb_geometry::topology::sectors::Basis::flattened",
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "y: (by.over)(&y, &length)",
+          "replace": "y: (by.over)(&x, &length)",
+          "defect": "Flatten a ray along the quarter-turn axis to the zero vector."
+        },
+        "geometry_basis_wrong_norm": {
+          "function": "rtdb_geometry::topology::sectors::Basis::new",
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "let of_quarter = dot(&quarter, &quarter, by);",
+          "replace": "let of_quarter = dot(&first, &quarter, by);",
+          "defect": "Store the orthogonal cross term as the squared length of the second axis."
+        },
+        "geometry_raise_swap_axes": {
+          "function": "rtdb_geometry::topology::sectors::Basis::raised",
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "[p0, p1, p2]",
+          "replace": "[p0, p2, p1]",
+          "defect": "Exchange the last two components of the reconstructed vector."
+        },
+        "geometry_raise_repeat_weight": {
+          "function": "rtdb_geometry::topology::sectors::Basis::raised_part",
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "(by.times)(&parts.y, &self.quarter[i])",
+          "replace": "(by.times)(&parts.x, &self.quarter[i])",
+          "defect": "Weight both basis vectors by the first coordinate."
+        },
+        "geometry_arrange_descending": {
+          "function": "rtdb_geometry::topology::sectors::arrange",
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "if !matches!(order, Ordering::Less)",
+          "replace": "if !matches!(order, Ordering::Greater)",
+          "defect": "Move later rays ahead of earlier rays during insertion."
+        },
+        "geometry_compare_lower_first": {
+          "function": "rtdb_geometry::topology::sectors::compared",
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "return if of_a { Ordering::Greater } else { Ordering::Less };",
+          "replace": "return if of_a { Ordering::Less } else { Ordering::Greater };",
+          "defect": "Order the lower half of the plane before the upper half."
+        },
+        "geometry_dot_cross_components": {
+          "function": "rtdb_geometry::topology::sectors::dot",
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "(by.times)(&a[2], &b[2])",
+          "replace": "(by.times)(&a[2], &b[1])",
+          "defect": "Multiply the third component by the second component of the other vector."
+        },
+        "geometry_heading_reflect_collinear": {
+          "function": "rtdb_geometry::topology::sectors::heading",
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "x: (by.opposite)(&a.y), y: (by.copied)(&a.x)",
+          "replace": "x: (by.copied)(&a.y), y: (by.copied)(&a.x)",
+          "defect": "Reflect a diagonal ray onto itself when choosing a heading between opposite rays."
+        },
+        "geometry_headings_skip_wrap": {
+          "function": "rtdb_geometry::topology::sectors::headings",
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "let after = if i + 1 == n { 0 } else { i + 1 };",
+          "replace": "let after = if i + 1 == n { i } else { i + 1 };",
+          "defect": "Pair the final ray with itself and miss the sector across the angular origin."
+        },
+        "geometry_lower_positive_axis": {
+          "function": "rtdb_geometry::topology::sectors::is_lower",
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "y < 0 || y == 0 && (by.sign)(&a.x) < 0",
+          "replace": "y < 0 || y == 0 && (by.sign)(&a.x) > 0",
+          "defect": "Assign the positive horizontal ray to the lower half-plane."
+        },
+        "geometry_size_negative": {
+          "function": "rtdb_geometry::topology::sectors::size",
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "if (by.sign)(a) < 0",
+          "replace": "if (by.sign)(a) > 0",
+          "defect": "Return a negative size for every nonzero coordinate."
+        },
+        "geometry_turn_add_products": {
+          "function": "rtdb_geometry::topology::sectors::turned",
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "(by.minus)(&(by.times)(&a.x, &b.y), &(by.times)(&a.y, &b.x))",
+          "replace": "(by.plus)(&(by.times)(&a.x, &b.y), &(by.times)(&a.y, &b.x))",
+          "defect": "Report a positive turn between identical rays in the first quadrant."
+        },
         "geometry_seam_sides_meet": {
           "function": "rtdb_geometry::arcs::seam::sides_are_apart",
           "file": "rust/crates/geometry/src/arcs/seam.rs",
