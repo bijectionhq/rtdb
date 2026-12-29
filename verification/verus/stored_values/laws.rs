@@ -41,6 +41,7 @@ pub(crate) proof fn a_stored_value_means_one(message: TypedValue, a: Value, b: V
     ensures alike(a, b),
     decreases message,
 {
+    reveal(says);
     reveal(alike);
     match (message.kind, a, b) {
         (Some(Kind::Decimal(_)), Value::Decimal { scale: _, unscaled: x }, Value::Decimal { scale: _, unscaled: y }) => {

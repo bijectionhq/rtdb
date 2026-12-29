@@ -27,6 +27,7 @@ const NO_WIDTH: &str = "A tx outcome record's vector width is out of its type's 
 verus! {
 
 /// Whether a stored type means `ty`.
+#[verifier::opaque]
 pub open spec fn says(message: TypedColumnType, ty: ColumnType) -> bool
     decreases message,
 {
@@ -66,6 +67,7 @@ pub open spec fn field_says(message: TypedFieldType, field: FieldType) -> bool {
 }
 
 /// Whether each decimal within `ty` has digits that a column may have.
+#[verifier::opaque]
 pub open spec fn counted(ty: ColumnType) -> bool
     decreases ty,
 {
@@ -87,6 +89,8 @@ pub open spec fn field_says_nothing(message: TypedFieldType) -> bool {
 /// `ty` as a submission stores it.
 #[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out => ensures says(out, *ty) decreases *ty))]
 pub(super) fn column_type(ty: &ColumnType) -> TypedColumnType {
+    #[cfg(all(verus_keep_ghost, tx_area))]
+    proof! { reveal(says); }
     let kind = match ty {
         ColumnType::Bool => Kind::Bool(Empty {}),
         ColumnType::Int64 => Kind::Int64(Empty {}),
@@ -149,6 +153,8 @@ fn field_types(of: &Vec<FieldType>) -> Vec<TypedFieldType> {
     decreases *message,
 ))]
 pub(super) fn column_type_said(message: &TypedColumnType) -> Result<ColumnType, &'static str> {
+    #[cfg(all(verus_keep_ghost, tx_area))]
+    proof! { reveal(says); reveal(counted); }
     let kind = match &message.kind {
         Some(kind) => kind,
         None => return Err(NO_KIND),

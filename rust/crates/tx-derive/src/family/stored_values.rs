@@ -42,6 +42,7 @@ pub open spec fn apart(fields: Vec<Field>, upto: int) -> bool {
 }
 
 /// Whether a stored value means `value`.
+#[verifier::opaque]
 pub open spec fn says(message: TypedValue, value: Value) -> bool
     decreases message,
 {
@@ -101,6 +102,7 @@ pub open spec fn columns_say(fields: Vec<Field>, of: BTreeMap<String, Value>) ->
 
 /// Whether `value` is one that a column may hold: each decimal within it has at most 38 digits, and each struct was built by
 /// the order of its names, as the library builds every map.
+#[verifier::opaque]
 pub open spec fn fits(value: Value) -> bool
     decreases value,
 {
@@ -174,6 +176,8 @@ proof fn names_walk(all: Seq<(&String, &Value)>, of: BTreeMap<String, Value>)
     decreases *held,
 ))]
 pub(crate) fn value(held: &Value) -> TypedValue {
+    #[cfg(all(verus_keep_ghost, tx_area))]
+    proof! { reveal(fits); reveal(says); }
     let kind = match held {
         Value::Null => Kind::Null(Empty {}),
         Value::Bool(flag) => Kind::Bool(*flag),
@@ -337,6 +341,8 @@ pub(super) fn columns(of: &BTreeMap<String, Value>) -> Vec<Field> {
 pub(super) fn value_said(message: TypedValue) -> Result<Value, &'static str> {
     #[cfg(all(verus_keep_ghost, tx_area))]
     proof_decl! { let ghost whole = message; }
+    #[cfg(all(verus_keep_ghost, tx_area))]
+    proof! { reveal(says); reveal(fits); }
     let kind = match message.kind { Some(kind) => kind, None => return Err(NO_KIND) };
     match kind {
         Kind::Null(_) => Ok(Value::Null),
@@ -409,6 +415,8 @@ pub(super) fn value_said(message: TypedValue) -> Result<Value, &'static str> {
     out is Err ==> says_nothing(TypedValue { kind: Some(Kind::Decimal(stored)) }),
 ))]
 fn decimal_said(stored: Decimal) -> Result<Value, &'static str> {
+    #[cfg(all(verus_keep_ghost, tx_area))]
+    proof! { reveal(says); reveal(fits); }
     let unscaled = match signed_bytes::read(stored.unscaled.as_slice()) {
         Some(unscaled) => unscaled,
         None => {

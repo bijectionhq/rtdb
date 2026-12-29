@@ -34,6 +34,7 @@ pub(crate) proof fn a_stored_type_means_one(message: TypedColumnType, a: ColumnT
     ensures alike(a, b),
     decreases message,
 {
+    reveal(says);
     reveal_with_fuel(alike, 1);
     match (message.kind, a, b) {
         (Some(Kind::List(item)), ColumnType::List(x), ColumnType::List(y)) => {
