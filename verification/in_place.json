@@ -149448,6 +149448,195 @@
           "find": "                }) by {}\n            }\n            return;\n",
           "replace": "                }) by {}\n            }\n            self.nan = wrapped(self.nan, 1);\n            return;\n"
         },
+        "storage_coverage_late_start": {
+          "function": "rtdb_storage_encoding::valid_coverage::join_connected",
+          "file": "rust/crates/storage-encoding/src/valid_coverage.rs",
+          "find": "left.0.min(right.0)",
+          "replace": "left.0.max(right.0)",
+          "defect": "Discard the earlier start when joining connected spans."
+        },
+        "storage_coverage_drops_suffix": {
+          "function": "rtdb_storage_encoding::valid_coverage::take_out",
+          "file": "rust/crates/storage-encoding/src/valid_coverage.rs",
+          "find": "runs.truncate(kept);",
+          "replace": "runs.truncate(start);",
+          "defect": "Remove the surviving suffix along with the selected runs."
+        },
+        "storage_coverage_initial_run": {
+          "function": "rtdb_storage_encoding::valid_coverage::ValidCoverage::new",
+          "file": "rust/crates/storage-encoding/src/valid_coverage.rs",
+          "find": "Self { runs: Vec::new() }",
+          "replace": "{ let mut runs = Vec::new(); runs.push((0i64, 1i64)); Self { runs } }",
+          "defect": "Start with instant zero already covered."
+        },
+        "storage_coverage_retains_first": {
+          "function": "rtdb_storage_encoding::valid_coverage::ValidCoverage::clear",
+          "file": "rust/crates/storage-encoding/src/valid_coverage.rs",
+          "find": "self.runs.clear();",
+          "replace": "self.runs.truncate(1);",
+          "defect": "Keep the first run when clearing coverage."
+        },
+        "storage_coverage_caps_count": {
+          "function": "rtdb_storage_encoding::valid_coverage::ValidCoverage::count",
+          "file": "rust/crates/storage-encoding/src/valid_coverage.rs",
+          "find": "{ self.runs.len() }",
+          "replace": "{ self.runs.len().min(1) }",
+          "defect": "Count multiple disjoint runs as one."
+        },
+        "storage_coverage_loses_moved_runs": {
+          "function": "rtdb_storage_encoding::valid_coverage::ValidCoverage::move_into",
+          "file": "rust/crates/storage-encoding/src/valid_coverage.rs",
+          "find": "runs.append(&mut self.runs);",
+          "replace": "self.runs.clear();",
+          "defect": "Discard the original runs when changing buffers."
+        },
+        "storage_coverage_counts_future": {
+          "function": "rtdb_storage_encoding::valid_coverage::ValidCoverage::begun",
+          "file": "rust/crates/storage-encoding/src/valid_coverage.rs",
+          "find": "        begun\n",
+          "replace": "        if begun == 0 { self.runs.len() } else { begun }\n",
+          "defect": "Count runs that start after the queried instant."
+        },
+        "storage_coverage_rejects_equal_end": {
+          "function": "rtdb_storage_encoding::valid_coverage::ValidCoverage::covers",
+          "file": "rust/crates/storage-encoding/src/valid_coverage.rs",
+          "find": "        hi <= end\n",
+          "replace": "        hi < end\n",
+          "defect": "Reject a covered interval ending exactly at the run boundary."
+        },
+        "storage_coverage_empty_first_gap": {
+          "function": "rtdb_storage_encoding::valid_coverage::ValidCoverage::first_uncovered",
+          "file": "rust/crates/storage-encoding/src/valid_coverage.rs",
+          "find": "Some((from, to))\n",
+          "replace": "Some((to, to))\n",
+          "defect": "Return a zero-length interval for the first gap."
+        },
+        "storage_coverage_missing_tail": {
+          "function": "rtdb_storage_encoding::valid_coverage::ValidCoverage::uncovered",
+          "file": "rust/crates/storage-encoding/src/valid_coverage.rs",
+          "find": "if from < hi { parts.push((from, hi)); }",
+          "replace": "if from < hi && !parts.is_empty() { parts.push((from, hi)); }",
+          "defect": "Omit the trailing gap when it is the only gap."
+        },
+        "storage_coverage_skips_disjoint": {
+          "function": "rtdb_storage_encoding::valid_coverage::ValidCoverage::cover",
+          "file": "rust/crates/storage-encoding/src/valid_coverage.rs",
+          "find": "self.cover_at(lo, hi, place);",
+          "replace": "if place.0 < place.1 { self.cover_at(lo, hi, place); }",
+          "defect": "Ignore new intervals that touch no prior run."
+        },
+        "storage_coverage_empty_join": {
+          "function": "rtdb_storage_encoding::valid_coverage::ValidCoverage::joins",
+          "file": "rust/crates/storage-encoding/src/valid_coverage.rs",
+          "find": "        (first, after)\n",
+          "replace": "        (after, after)\n",
+          "defect": "Report an empty range even when the interval meets existing runs."
+        },
+        "storage_coverage_inserts_empty": {
+          "function": "rtdb_storage_encoding::valid_coverage::ValidCoverage::cover_at",
+          "file": "rust/crates/storage-encoding/src/valid_coverage.rs",
+          "find": "self.runs.insert(first, span);",
+          "replace": "self.runs.insert(first, (lo, lo));",
+          "defect": "Insert an empty run for a disjoint interval."
+        },
+        "storage_order_empty_owned_text": {
+          "function": "rtdb_storage_encoding::order::key::text_of",
+          "file": "rust/crates/storage-encoding/src/order/key.rs",
+          "find": "Cow::Owned(own) => own.as_str(),",
+          "replace": "Cow::Owned(_) => \"\",",
+          "defect": "Erase nonempty owned text when borrowing it."
+        },
+        "storage_order_empty_owned_bytes": {
+          "function": "rtdb_storage_encoding::order::key::bytes_of",
+          "file": "rust/crates/storage-encoding/src/order/key.rs",
+          "find": "Cow::Owned(own) => own.as_slice(),",
+          "replace": "Cow::Owned(own) => &own.as_slice()[..0],",
+          "defect": "Expose only the empty prefix of an owned byte buffer."
+        },
+        "storage_order_zero_coefficient": {
+          "function": "rtdb_storage_encoding::order::key::DecimalCoeff::as_borrowed",
+          "file": "rust/crates/storage-encoding/src/order/key.rs",
+          "find": "Self::I128(v) => DecimalCoeff::I128(*v),",
+          "replace": "Self::I128(_) => DecimalCoeff::I128(0),",
+          "defect": "Zero a nonzero integer coefficient when borrowing it."
+        },
+        "storage_order_reversed_null": {
+          "function": "rtdb_storage_encoding::order::key::OrderKey::is_null",
+          "file": "rust/crates/storage-encoding/src/order/key.rs",
+          "find": "matches!(self, Self::Null)",
+          "replace": "!matches!(self, Self::Null)",
+          "defect": "Invert the null predicate."
+        },
+        "storage_order_binary_as_text": {
+          "function": "rtdb_storage_encoding::order::key::OrderKey::family_rank",
+          "file": "rust/crates/storage-encoding/src/order/key.rs",
+          "find": "Self::Binary(_) => 11,",
+          "replace": "Self::Binary(_) => 10,",
+          "defect": "Give binary keys the text rank."
+        },
+        "storage_order_missing_binary": {
+          "function": "rtdb_storage_encoding::order::key::OrderKey::byte_buffer",
+          "file": "rust/crates/storage-encoding/src/order/key.rs",
+          "find": "Self::Binary(bytes) => Some(bytes_of(bytes)),",
+          "replace": "Self::Binary(_) => None,",
+          "defect": "Hide the buffer of a binary key."
+        },
+        "storage_order_missing_local": {
+          "function": "rtdb_storage_encoding::order::key::OrderKey::time_place",
+          "file": "rust/crates/storage-encoding/src/order/key.rs",
+          "find": "Self::Local(local) => Some(local.place()),",
+          "replace": "Self::Local(_) => None,",
+          "defect": "Drop the time position of a local timestamp."
+        },
+        "storage_submessage_zero_tag": {
+          "function": "rtdb_storage_encoding::submessage::append",
+          "file": "rust/crates/storage-encoding/src/submessage.rs",
+          "find": "out.push(tag);",
+          "replace": "out.push(0);",
+          "defect": "Write zero instead of the requested field tag."
+        },
+        "storage_submessage_rejects_exact_fit": {
+          "function": "rtdb_storage_encoding::submessage::split",
+          "file": "rust/crates/storage-encoding/src/submessage.rs",
+          "find": "if size > data.len() as u64",
+          "replace": "if size >= data.len() as u64",
+          "defect": "Reject a complete field with no trailing bytes."
+        },
+        "storage_submessage_duplicates_row": {
+          "function": "rtdb_storage_encoding::submessage::pack",
+          "file": "rust/crates/storage-encoding/src/submessage.rs",
+          "find": "append(&mut out, tag, &values[i]);",
+          "replace": "append(&mut out, tag, &values[i]);\n        append(&mut out, tag, &values[i]);",
+          "defect": "Encode each repeated field twice."
+        },
+        "storage_submessage_returns_input": {
+          "function": "rtdb_storage_encoding::submessage::unpack",
+          "file": "rust/crates/storage-encoding/src/submessage.rs",
+          "find": "Some((values, rest))\n",
+          "replace": "Some((values, input))\n",
+          "defect": "Return consumed fields as part of the unparsed tail."
+        },
+        "storage_walk_loses_match": {
+          "function": "rtdb_storage_encoding::walks::find",
+          "file": "rust/crates/storage-encoding/src/walks.rs",
+          "find": "if told.is_some() { return told; }",
+          "replace": "if told.is_some() { return None; }",
+          "defect": "Report no match when the judge gives an answer."
+        },
+        "storage_walk_drops_due_result": {
+          "function": "rtdb_storage_encoding::walks::run_where",
+          "file": "rust/crates/storage-encoding/src/walks.rs",
+          "find": "if due { Some(step()) } else { None }",
+          "replace": "if due { let _ = step(); }\n    None",
+          "defect": "Discard the result of a due step."
+        },
+        "storage_walk_drops_found_result": {
+          "function": "rtdb_storage_encoding::walks::run_on",
+          "file": "rust/crates/storage-encoding/src/walks.rs",
+          "find": "Some(it) => Some(step(it)),",
+          "replace": "Some(it) => { let _ = step(it); None },",
+          "defect": "Discard the step result for a present input."
+        },
         "storage_alignment_short_round": {
           "function": "rtdb_storage_encoding::aligned::layout::aligned",
           "file": "rust/crates/storage-encoding/src/aligned/layout.rs",
