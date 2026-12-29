@@ -148174,6 +148174,209 @@
           "find": "        low_is_below_its_place(out@, N as nat);\n    }\n    out\n}",
           "replace": "        low_is_below_its_place(out@, N as nat);\n    }\n    { let _ = out; limbs }\n}"
         },
+        "storage_present_reports_length_for_omission": {
+          "function": "rtdb_storage_encoding::needed::rule::present",
+          "file": "rust/crates/storage-encoding/src/needed/rule.rs",
+          "find": "match told {\n        Some(value) => Ok(value),\n        None => Err(Refused { field, lack: Lack::Missing }),",
+          "replace": "match told {\n        Some(value) => Ok(value),\n        None => Err(Refused { field, lack: Lack::Length }),",
+          "defect": "Report a length error when the sender omitted the field."
+        },
+        "storage_exact_mislabels_short_fields": {
+          "function": "rtdb_storage_encoding::needed::rule::exact",
+          "file": "rust/crates/storage-encoding/src/needed/rule.rs",
+          "find": "if bytes.is_empty() { Lack::Missing }",
+          "replace": "if bytes.len() <= 1 { Lack::Missing }",
+          "defect": "Report a one-byte field of the wrong width as missing."
+        },
+        "storage_count_truncates_to_byte": {
+          "function": "rtdb_storage_encoding::needed::rule::counted",
+          "file": "rust/crates/storage-encoding/src/needed/rule.rs",
+          "find": "{ list.len() as u64 }",
+          "replace": "{ (list.len() as u64) & 255 }",
+          "defect": "Send a count of zero for a list of 256 entries."
+        },
+        "storage_whole_accepts_lost_entries": {
+          "function": "rtdb_storage_encoding::needed::rule::whole",
+          "file": "rust/crates/storage-encoding/src/needed/rule.rs",
+          "find": "Some(count) if count == list.len() as u64",
+          "replace": "Some(count) if count >= list.len() as u64",
+          "defect": "Accept a list shorter than its declared count."
+        },
+        "storage_agrees_accepts_extra_entries": {
+          "function": "rtdb_storage_encoding::needed::rule::agrees",
+          "file": "rust/crates/storage-encoding/src/needed/rule.rs",
+          "find": "if stated == held",
+          "replace": "if stated <= held",
+          "defect": "Accept more entries than the caller stated."
+        },
+        "storage_words_conflates_zero_and_missing": {
+          "function": "rtdb_storage_encoding::needed::rule::words",
+          "file": "rust/crates/storage-encoding/src/needed/rule.rs",
+          "find": "Lack::Zero => \"is zero\"",
+          "replace": "Lack::Zero => \"is missing\"",
+          "defect": "Describe an explicit zero as an omitted field."
+        },
+        "storage_path_accepts_empty_component": {
+          "function": "rtdb_storage_encoding::object::path::allowed",
+          "file": "rust/crates/storage-encoding/src/object/path.rs",
+          "find": "if raw.is_empty() || raw[raw.len() - 1] == b'/' { return false; }",
+          "replace": "if raw.is_empty() || raw[raw.len() - 1] == b'/' { return true; }",
+          "defect": "Accept an empty path or a trailing separator."
+        },
+        "storage_prefix_requires_strict_extension": {
+          "function": "rtdb_storage_encoding::object::path::starts",
+          "file": "rust/crates/storage-encoding/src/object/path.rs",
+          "find": "\n    found\n",
+          "replace": "\n    found && raw.len() > prefix.len()\n",
+          "defect": "Reject a prefix equal to the entire name."
+        },
+        "storage_reserved_claims_sibling_names": {
+          "function": "rtdb_storage_encoding::object::path::reserved",
+          "file": "rust/crates/storage-encoding/src/object/path.rs",
+          "find": "starts(raw, root) && (raw.len() == root.len() || raw[root.len()] == b'/')",
+          "replace": "starts(raw, root)",
+          "defect": "Reserve sibling names such as keys2 that share only the initial bytes."
+        },
+        "storage_name_rejects_nested_objects": {
+          "function": "rtdb_storage_encoding::object::path::is_name",
+          "file": "rust/crates/storage-encoding/src/object/path.rs",
+          "find": "allowed(raw, true) && !reserved(raw)",
+          "replace": "allowed(raw, false) && !reserved(raw)",
+          "defect": "Apply the single-component rule to a complete object path."
+        },
+        "storage_below_ignores_separator": {
+          "function": "rtdb_storage_encoding::object::path::below",
+          "file": "rust/crates/storage-encoding/src/object/path.rs",
+          "find": "raw[base.len()] == b'/' && starts(raw, base)",
+          "replace": "starts(raw, base)",
+          "defect": "Treat abc as a child of ab without a slash boundary."
+        },
+        "storage_page_consumes_lookahead_slot": {
+          "function": "rtdb_storage_encoding::page::PageSize::most",
+          "file": "rust/crates/storage-encoding/src/page.rs",
+          "find": "usize::MAX - 1 } else { self.0 }",
+          "replace": "usize::MAX } else { self.0 }",
+          "defect": "Leave no room for a lookahead item at the maximum page size."
+        },
+        "storage_page_exact_fit_continues": {
+          "function": "rtdb_storage_encoding::page::Page::cut",
+          "file": "rust/crates/storage-encoding/src/page.rs",
+          "find": "let more = items.len() > size.most();",
+          "replace": "let more = items.len() >= size.most();",
+          "defect": "Advertise another page when the items fit exactly."
+        },
+        "storage_page_resumes_from_first": {
+          "function": "rtdb_storage_encoding::page::Page::resume",
+          "file": "rust/crates/storage-encoding/src/page.rs",
+          "find": "if self.more { self.items.as_slice().last() }",
+          "replace": "if self.more { self.items.as_slice().first() }",
+          "defect": "Resume after the first item and repeat the remaining items."
+        },
+        "storage_page_only_empty_is_last": {
+          "function": "rtdb_storage_encoding::page::Page::is_last",
+          "file": "rust/crates/storage-encoding/src/page.rs",
+          "find": "{ !self.more }",
+          "replace": "{ !self.more && self.items.is_empty() }",
+          "defect": "Fail to recognize a nonempty final page."
+        },
+        "storage_cursor_opens_for_other_question": {
+          "function": "rtdb_storage_encoding::page::Cursor::open",
+          "file": "rust/crates/storage-encoding/src/page.rs",
+          "find": "if self.question == *asked",
+          "replace": "if !(self.question == *asked)",
+          "defect": "Release the saved position only for a different question."
+        },
+        "storage_tally_skips_unit_gift": {
+          "function": "rtdb_storage_encoding::tally::give",
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "find": "if amount == 0 { return; }",
+          "replace": "if amount <= 1 { return; }",
+          "defect": "Drop a credit of one from both the key and the total."
+        },
+        "storage_tally_keeps_exhausted_key": {
+          "function": "rtdb_storage_encoding::tally::take",
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "find": "if held <= amount {",
+          "replace": "if held < amount {",
+          "defect": "Keep a zero balance in the map after an exact withdrawal."
+        },
+        "storage_tag_mark_toggles_bucket_zero": {
+          "function": "rtdb_storage_encoding::tag_marks::tag_mark",
+          "file": "rust/crates/storage-encoding/src/tag_marks.rs",
+          "find": "1u64 << ((tag[0] & 63) as u64)",
+          "replace": "(1u64 << ((tag[0] & 63) as u64)) ^ 1u64",
+          "defect": "Toggle the lowest bit of every tag mark, erasing the mark for bucket zero."
+        },
+        "storage_tag_join_cancels_duplicates": {
+          "function": "rtdb_storage_encoding::tag_marks::joined",
+          "file": "rust/crates/storage-encoding/src/tag_marks.rs",
+          "find": "-> u64 { held | more }",
+          "replace": "-> u64 { held ^ more }",
+          "defect": "Cancel a mark present in both inputs."
+        },
+        "storage_tag_fold_invents_bucket_zero": {
+          "function": "rtdb_storage_encoding::tag_marks::marks_of",
+          "file": "rust/crates/storage-encoding/src/tag_marks.rs",
+          "find": "\n    held\n",
+          "replace": "\n    held | 1u64\n",
+          "defect": "Set bucket zero even for an empty tag list."
+        },
+        "storage_tag_meet_requires_all_marks": {
+          "function": "rtdb_storage_encoding::tag_marks::meet",
+          "file": "rust/crates/storage-encoding/src/tag_marks.rs",
+          "find": "{ held & asked != 0 }",
+          "replace": "{ held & asked == asked }",
+          "defect": "Reject a partial overlap between two tag masks."
+        },
+        "storage_proto_has_skips_single_byte": {
+          "function": "rtdb_storage_encoding::proto_field::has",
+          "file": "rust/crates/storage-encoding/src/proto_field.rs",
+          "find": "!input.is_empty() && input[0] == key",
+          "replace": "input.len() > 1 && input[0] == key",
+          "defect": "Miss a matching field key when its payload is absent."
+        },
+        "storage_proto_number_drops_high_bits": {
+          "function": "rtdb_storage_encoding::proto_field::put_number",
+          "file": "rust/crates/storage-encoding/src/proto_field.rs",
+          "find": "varint::append(out, n);",
+          "replace": "varint::append(out, n & 127);",
+          "defect": "Encode only the low seven bits of a multi-byte number."
+        },
+        "storage_proto_signed_loses_sign": {
+          "function": "rtdb_storage_encoding::proto_field::put_signed",
+          "file": "rust/crates/storage-encoding/src/proto_field.rs",
+          "find": "put_number(out, key, varint::zigzag(n));",
+          "replace": "put_number(out, key, varint::zigzag(n) >> 1);",
+          "defect": "Discard the sign bit of the zigzag encoding."
+        },
+        "storage_proto_bytes_clears_wire_type": {
+          "function": "rtdb_storage_encoding::proto_field::put_bytes",
+          "file": "rust/crates/storage-encoding/src/proto_field.rs",
+          "find": "submessage::append(out, key, value);",
+          "replace": "submessage::append(out, key & 248, value);",
+          "defect": "Write a length-delimited payload under a varint key."
+        },
+        "storage_proto_number_drops_low_bit": {
+          "function": "rtdb_storage_encoding::proto_field::take_number",
+          "file": "rust/crates/storage-encoding/src/proto_field.rs",
+          "find": "\n            Ok((n, rest))\n",
+          "replace": "\n            Ok((n >> 1, rest))\n",
+          "defect": "Discard the low bit of an unsigned number after decoding it."
+        },
+        "storage_proto_bytes_swaps_payload_and_tail": {
+          "function": "rtdb_storage_encoding::proto_field::take_bytes",
+          "file": "rust/crates/storage-encoding/src/proto_field.rs",
+          "find": "Some((value, rest)) => Ok((value, rest)),",
+          "replace": "Some((value, rest)) => Ok((rest, value)),",
+          "defect": "Return the following fields as the payload and the payload as the unread suffix."
+        },
+        "storage_proto_end_allows_stray_byte": {
+          "function": "rtdb_storage_encoding::proto_field::end",
+          "file": "rust/crates/storage-encoding/src/proto_field.rs",
+          "find": "if rest.is_empty() { Ok(()) }",
+          "replace": "if rest.len() <= 1 { Ok(()) }",
+          "defect": "Accept one trailing byte after the final field."
+        },
         "a_page_asks_for_no_more_than_it_shows": {
           "function": "rtdb_storage_encoding::page::PageSize::ask",
           "file": "rust/crates/storage-encoding/src/page.rs",
