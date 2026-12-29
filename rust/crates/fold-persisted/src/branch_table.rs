@@ -20,15 +20,16 @@ impl IndexDefinition {
         std::iter::once(self.column.as_str()).chain(self.additional_columns.iter().map(String::as_str))
     }
 
-    pub fn is_compound(&self) -> bool { !self.additional_columns.is_empty() }
+    pub fn is_compound(&self) -> bool { crate::sql_step::compound_key(self.additional_columns.len()) }
 
     /// Native byte ranges cannot delimit tuples or a declared non-byte ordered family.
     pub fn uses_byte_keys(&self, schema: &TableSchema) -> bool {
         use rtdb_format_keys::ordered_index_key::{Family, family};
 
-        if self.is_compound() { return false; }
-        let TableSchema::Declared(declared) = schema else { return true; };
-        matches!(declared.parts().1.get(&self.column).and_then(family), None | Some(Family::Binary | Family::Text))
+        crate::sql_step::byte_range(self.is_compound(), || {
+            let TableSchema::Declared(declared) = schema else { return true; };
+            matches!(declared.parts().1.get(&self.column).and_then(family), None | Some(Family::Binary | Family::Text))
+        })
     }
 
     pub fn declaration(&self, table: &TableRef, generation: u64) -> rtdb_schema_vocab::index_declaration::IndexDeclaration {

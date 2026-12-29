@@ -449,3 +449,114 @@ fn releasing_the_last_byte_settles_at_zero() {
     assert!(matches!(release_charge(2, 2), Release::Settle(0)));
     assert!(matches!(release_charge(2, 3), Release::Underflow));
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures last_mask is None ==> out == created,
+        last_mask matches Some(at) ==> out == at,
+))]
+pub(super) fn last_change_at(created: u64, last_mask: Option<u64>) -> u64 {
+    match last_mask { Some(at) => at, None => created }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> version <= cut,
+))]
+pub(super) fn after_cut(version: u64, cut: u64) -> bool {
+    version > cut
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> block >= retained,
+))]
+pub(super) fn slot_survives(block: usize, retained: usize) -> bool {
+    block < retained
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match first { Some(at) => out <==> at <= floor, None => !out },
+))]
+pub(super) fn fold_masks(first: Option<u64>, floor: u64) -> bool {
+    match first { Some(at) => at <= floor, None => false }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> created != at || rows != puts,
+))]
+pub(super) fn creation_matches(created: u64, at: u64, rows: usize, puts: usize) -> bool {
+    created == at && rows == puts
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <= through, out <= cut, out == through || out == cut,
+))]
+pub(super) fn checkpoint_at_cut(through: u64, cut: u64) -> u64 {
+    if through > cut { cut } else { through }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> version >= floor,
+))]
+pub(super) fn retire_edit_time(version: u64, floor: u64) -> bool {
+    version < floor
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires valid ==> call_requires(registered, ()),
+    ensures if valid { call_ensures(registered, (), out) } else { !out },
+))]
+pub(super) fn registered_edit<F: FnOnce() -> bool>(valid: bool, registered: F) -> bool {
+    valid && registered()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires same_columns ==> call_requires(same_descriptor, ()),
+    ensures if same_columns { call_ensures(same_descriptor, (), out) } else { !out },
+))]
+pub(super) fn canonical_block<F: FnOnce() -> bool>(same_columns: bool, same_descriptor: F) -> bool {
+    same_columns && same_descriptor()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires rows > 0 ==> call_requires(strictly_sorted, ()),
+    ensures if rows > 0 { call_ensures(strictly_sorted, (), out) } else { !out },
+))]
+pub(super) fn ordered_block<F: FnOnce() -> bool>(rows: usize, strictly_sorted: F) -> bool {
+    rows > 0 && strictly_sorted()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires described ==> call_requires(strictly_sorted, ()),
+    ensures if described { call_ensures(strictly_sorted, (), out) } else { !out },
+))]
+pub(super) fn decoded_block<F: FnOnce() -> bool>(described: bool, strictly_sorted: F) -> bool {
+    described && strictly_sorted()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is None <==> origin > created,
+        out matches Some(at) ==> at == origin,
+))]
+pub(super) fn sample_origin(origin: u64, created: u64) -> Option<u64> {
+    if origin <= created { Some(origin) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if payload + columns + 1024 > u64::MAX { u64::MAX as int } else { payload + columns + 1024 },
+))]
+pub(super) fn decode_charge(payload: u64, columns: u64) -> u64 {
+    payload.saturating_add(columns).saturating_add(1024)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if held + 256 + label + value > u64::MAX { u64::MAX as int } else { held + 256 + label + value },
+))]
+pub(super) fn sample_charge(held: u64, label: u64, value: u64) -> u64 {
+    held.saturating_add(256).saturating_add(label).saturating_add(value)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if held + 512 + bytes > u64::MAX { u64::MAX as int } else { held + 512 + bytes },
+))]
+pub(super) fn sample_unit_charge(held: u64, bytes: u64) -> u64 {
+    held.saturating_add(512).saturating_add(bytes)
+}

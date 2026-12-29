@@ -203,3 +203,18 @@ pub(crate) fn text_targets<T, E>(decoded: Result<Vec<T>, E>) -> Vec<T> {
 pub(crate) fn unshared<T>(name: T, shared: bool) -> Option<T> {
     if shared { None } else { Some(name) }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> additional == 0,
+))]
+pub(super) fn compound_key(additional: usize) -> bool {
+    additional != 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !compound ==> call_requires(compatible, ()),
+    ensures if !compound { call_ensures(compatible, (), out) } else { !out },
+))]
+pub(super) fn byte_range<F: FnOnce() -> bool>(compound: bool, compatible: F) -> bool {
+    !compound && compatible()
+}

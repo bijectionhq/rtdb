@@ -201,7 +201,7 @@ impl InlineEvidence {
 
 impl PersistedTimeSeriesBlock {
     fn last_change(&self) -> Version {
-        self.retractions.deltas().last().map_or(self.created_at, |(at, _)| *at)
+        Version(store_step::last_change_at(self.created_at.0, self.retractions.deltas().last().map(|(at, _)| at.0)))
     }
 }
 
@@ -456,7 +456,7 @@ impl PersistedTimeSeriesStore {
         let canonical = PersistedTimeSeriesBlock::sample_columns(samples, origins.iter().map(|v| v.0 as i64).collect())?;
         let mut descriptor = PersistedTimeSeriesBlock::describe_samples(entry.created_at, samples, &canonical, entry.bytes.clone());
         descriptor.retractions = entry.retractions.clone();
-        if canonical != *block || descriptor != *entry {
+        if !store_step::canonical_block(canonical == *block, || descriptor == *entry) {
             return Err(invalid("Inconsistent transaction block descriptor"));
         }
         for sample in samples {
@@ -472,11 +472,10 @@ impl PersistedTimeSeriesStore {
     fn estimate_inline_decode_bytes(payload_bytes: u64, block: &TimeSeriesBlock, samples: &[Sample]) -> u64 {
         // Parsed column buffers can coexist with the decoded columns.
         // Include the owned sample copies and both protobuf and tree unit storage.
-        let decoded = payload_bytes.saturating_add(block.estimated_memory_bytes() as u64).saturating_add(1024);
+        let decoded = store_step::decode_charge(payload_bytes, block.estimated_memory_bytes() as u64);
         samples.iter().fold(decoded, |bytes, sample| {
-            let bytes = bytes.saturating_add(256).saturating_add(sample.label.len() as u64)
-                .saturating_add(sample.value.len() as u64);
-            sample.units.iter().fold(bytes, |total, unit| total.saturating_add(512).saturating_add(unit.len() as u64))
+            let bytes = store_step::sample_charge(bytes, sample.label.len() as u64, sample.value.len() as u64);
+            sample.units.iter().fold(bytes, |total, unit| store_step::sample_unit_charge(total, unit.len() as u64))
         })
     }
 
@@ -535,14 +534,14 @@ impl PersistedTimeSeriesStore {
     }
 
     fn truncate_blocks(&mut self, cut: Version) {
-        if self.blocks.last().is_none_or(|entry| entry.created_at <= cut) { return; }
-        while self.blocks.last().is_some_and(|entry| entry.created_at > cut) {
+        if self.blocks.last().is_none_or(|entry| !store_step::after_cut(entry.created_at.0, cut.0)) { return; }
+        while self.blocks.last().is_some_and(|entry| store_step::after_cut(entry.created_at.0, cut.0)) {
             if let Some(entry) = self.blocks.pop() { self.inline.remove(&entry.created_at); }
         }
         self.catalog_bytes = self.inline.values().map(|extent| extent.catalog_bytes).fold(0, usize::saturating_add);
         // Inline blocks are strictly ordered, so rewind only removes a suffix.
         Arc::make_mut(&mut self.slots).retain(|_, chain| {
-            chain.truncate(chain.partition_point(|(block, _)| *block < self.blocks.len()));
+            chain.truncate(chain.partition_point(|(block, _)| store_step::slot_survives(*block, self.blocks.len())));
             !chain.is_empty()
         });
     }
@@ -551,15 +550,15 @@ impl PersistedTimeSeriesStore {
     fn rewind(&mut self, cut: Version, through: u64) {
         self.truncate_blocks(cut);
         for (index, entry) in self.blocks.clone().iter().enumerate() {
-            if entry.last_change() > cut && let Some(entry) = self.blocks.get_mut(index) { entry.rewind(cut); }
+            if store_step::after_cut(entry.last_change().0, cut.0) && let Some(entry) = self.blocks.get_mut(index) { entry.rewind(cut); }
         }
-        if self.evidence.as_ref().is_some_and(|view| view.since > cut) { self.rebuild_evidence(through); }
+        if self.evidence.as_ref().is_some_and(|view| store_step::after_cut(view.since.0, cut.0)) { self.rebuild_evidence(through); }
     }
 
     /// Compacts all blocks' retraction deltas committed at or below `floor` into their base roaring bitmaps.
     fn compact_through(&mut self, floor: Version) {
         for (index, entry) in self.blocks.clone().iter().enumerate() {
-            if entry.retractions.deltas().first().is_some_and(|(at, _)| *at <= floor)
+            if store_step::fold_masks(entry.retractions.deltas().first().map(|(at, _)| at.0), floor.0)
                 && let Some(entry) = self.blocks.get_mut(index)
             {
                 entry.compact_through(floor);
@@ -743,7 +742,7 @@ impl PersistedTimeSeriesStore {
 impl PersistedTimeSeriesBlock {
     /// The end of each start of this block, which holds exactly what the edits at `at` put.
     fn created_ends(&self, at: Version, floor: Version, put: BTreeMap<i64, Sample>, extent: &InlineExtent) -> Result<Vec<(i64, SlotEnd)>> {
-        if self.created_at != at || self.row_count != put.len() {
+        if !store_step::creation_matches(self.created_at.0, at.0, self.row_count, put.len()) {
             return Err(invalid("Transaction block differs from the creation sequence"));
         }
         let ends = self.inline_mask_positions(floor)?;
@@ -782,7 +781,7 @@ impl InstantSeriesManifest {
             return Err(invalid("Instant series checkpoint registration or event outside selected history"));
         }
         // A restore undoes the batch of an erase and not the erase, so its mark may lie in an undone interval.
-        if self.erased.by_table.values().any(|marks| marks.newest() > head.0) {
+        if self.erased.by_table.values().any(|marks| store_step::after_cut(marks.newest(), head.0)) {
             return Err(invalid("Instant series erase above the head"));
         }
         Ok(())
@@ -964,7 +963,7 @@ impl InstantSeriesManifest {
         let mut reductions = BTreeMap::new();
         for edit in edits {
             let key = InstantSeriesKey::new(edit.table.table_ref(), edit.place.clone(), edit.series_id.clone());
-            if !edit.valid() || !manifest.is_instant_series_table(&key.table) {
+            if !store_step::registered_edit(edit.valid(), || manifest.is_instant_series_table(&key.table)) {
                 return Err(invalid("Invalid or unregistered series edit"));
             }
             reductions.entry(key).or_insert_with(Reduction::default).push(&edit.op);
@@ -1013,7 +1012,7 @@ impl InstantSeriesManifest {
     pub fn apply_delta(&mut self, delta: &InstantSeriesDelta) -> Result<()> {
         let InstantSeriesDelta { version, registrations, edits } = delta;
         self.require_transaction_version(*version)?;
-        if version.0 <= self.value_through { return Err(invalid("Series transaction precedes checkpoint")); }
+        if !store_step::after_cut(version.0, self.value_through) { return Err(invalid("Series transaction precedes checkpoint")); }
         let mut next = self.clone();
         for table in registrations {
             next.registered_tables.entry(table.clone()).or_insert(*version);
@@ -1051,7 +1050,7 @@ impl InstantSeriesManifest {
         capped.rewind(cut)?;
         // The child's own cursors begin with its birth, and no cut of it shows a sample erased before.
         for (table, marks) in capped.erased.clone().by_table.iter() {
-            if marks.newest() <= cut.0 { continue; }
+            if !store_step::after_cut(marks.newest(), cut.0) { continue; }
             if let Some(kept) = marks.kept(0, cut.0) { capped.erased.insert(table.clone(), kept); }
             else { capped.erased.remove(table); }
         }
@@ -1062,16 +1061,16 @@ impl InstantSeriesManifest {
     /// The restore to `cut`. An erase above it stays applied, and so does its mark.
     pub fn rewind(&mut self, cut: Version) -> Result<()> {
         admit_cut(self.retained_floor, cut)?;
-        self.value_through = self.value_through.min(cut.0);
+        self.value_through = store_step::checkpoint_at_cut(self.value_through, cut.0);
         for (table, at) in self.registered_tables.clone().iter() {
-            if *at > cut {
+            if store_step::after_cut(at.0, cut.0) {
                 self.registered_tables.remove(table);
                 self.erased.remove(table);
             }
         }
-        self.events.retain(|at, _| *at <= cut);
+        self.events.retain(|at, _| !store_step::after_cut(at.0, cut.0));
         self.recount_feed();
-        while let Some((key, _)) = self.edit_times.get_max().copied().filter(|((_, at), _)| *at > cut) {
+        while let Some((key, _)) = self.edit_times.get_max().copied().filter(|((_, at), _)| store_step::after_cut(at.0, cut.0)) {
             self.edit_times.remove(&key);
         }
         self.rewind_series(cut);
@@ -1140,7 +1139,7 @@ impl InstantSeriesManifest {
         self.retire_before(floor);
         self.erased.retire_before(floor.0);
         self.update_catalog(&old);
-        while let Some((key, _)) = self.edit_times.get_min().copied().filter(|((_, at), _)| *at < floor) {
+        while let Some((key, _)) = self.edit_times.get_min().copied().filter(|((_, at), _)| store_step::retire_edit_time(at.0, floor.0)) {
             self.edit_times.remove(&key);
         }
         Ok(())
@@ -1677,9 +1676,9 @@ impl PersistedTimeSeriesBlock {
 
     fn versioned_at(block: &TimeSeriesBlock, slot: usize, created_at: Version) -> Result<(Version, Sample)> {
         let origin = match block.column("origin").and_then(|values| values.get(slot)) {
-            Some(TimeSeriesValueRef::Int64(v)) if v as u64 <= created_at.0 => Version(v as u64),
-            _ => return Err(invalid("Invalid transaction sample origin")),
-        };
+            Some(TimeSeriesValueRef::Int64(v)) => store_step::sample_origin(v as u64, created_at.0),
+            _ => None,
+        }.map(Version).ok_or_else(|| invalid("Invalid transaction sample origin"))?;
         Ok((origin, Self::sample_at(block, slot)?))
     }
 
@@ -1689,7 +1688,7 @@ impl PersistedTimeSeriesBlock {
     }
 
     fn sample_columns(samples: &[Sample], origins: Vec<i64>) -> Result<TimeSeriesBlock> {
-        if samples.is_empty() || !samples.is_sorted_by(|left, right| left.at_micros < right.at_micros) {
+        if !store_step::ordered_block(samples.len(), || samples.is_sorted_by(|left, right| left.at_micros < right.at_micros)) {
             return Err(invalid("A transaction block requires distinct ordered instants"));
         }
         let values = samples.iter().map(|row| row.value.as_slice()).collect::<Vec<_>>();
@@ -1727,7 +1726,7 @@ impl PersistedTimeSeriesBlock {
 
     fn sample_block(&self, charge: impl FnOnce(usize) -> Result<()>) -> Result<TimeSeriesBlock> {
         let (block, ()) = TimeSeriesExtents::read(&self.bytes)?.decode_within(charge)?;
-        if !self.describes(&block) || !block.timestamps().is_sorted_by(|left, right| left < right) {
+        if !store_step::decoded_block(self.describes(&block), || block.timestamps().is_sorted_by(|left, right| left < right)) {
             return Err(invalid("Invalid transaction block dimensions"));
         }
         Ok(block)

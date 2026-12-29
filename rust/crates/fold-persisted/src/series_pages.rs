@@ -138,7 +138,7 @@ impl SeriesPages {
     }
 
     pub(crate) fn contains(&self, id: &Digest, len: u64) -> bool {
-        self.entries.get(id).is_some_and(|segment| segment.length == len)
+        series_w43_step::has_length(self.entries.get(id).map(|segment| segment.length), len)
     }
 
     pub(crate) fn load_scratch(length: u64) -> u64 {
@@ -167,11 +167,11 @@ impl SeriesPages {
                 [first, rest @ ..] => return Self::assemble_prefix(store()?, id, length, *first, rest, keep).await,
             }
         };
-        if payload.len() as u64 != length || sha256(&payload) != id {
+        if !series_w43_step::authenticated(payload.len() as u64, length, || sha256(&payload) == id) {
             return Err(corrupt("A series value differs from its index"));
         }
         let wanted = keep(&payload)?;
-        if wanted > payload.len() { return Err(corrupt("Oversized series prefix")); }
+        if !series_w43_step::prefix_fits(wanted, length) { return Err(corrupt("Oversized series prefix")); }
         Ok(payload.slice(..wanted))
     }
 
@@ -193,17 +193,18 @@ impl SeriesPages {
         let first = store.fetch(first).await?;
         if first.len() != Self::WIDTH { return Err(corrupt("Wrong series page length")); }
         let wanted = keep(&first)?;
-        if wanted as u64 > length { return Err(corrupt("Oversized series prefix")); }
+        if !series_w43_step::prefix_fits(wanted, length) { return Err(corrupt("Oversized series prefix")); }
         let mut out = Vec::with_capacity(wanted);
-        out.extend_from_slice(first.get(..wanted).unwrap_or(&first));
+        let take = series_w40_step::taken(first.len(), wanted, 0);
+        out.extend_from_slice(first.get(..take).ok_or_else(|| corrupt("Wrong series page length"))?);
         let mut hash = Sha256::new_with_prefix(&first);
         let mut remaining = length.checked_sub(first.len() as u64).ok_or_else(|| corrupt("Short series value"))?;
         drop(first);
         for &page in rest {
             let part = store.fetch(page).await?;
             let size = series_w40_step::part_of(remaining);
-            if part.len() as u64 != size { return Err(corrupt("Wrong series page length")); }
-            remaining -= size;
+            remaining = series_w43_step::page_remainder(remaining, size, part.len() as u64)
+                .ok_or_else(|| corrupt("Wrong series page length"))?;
             hash.update(&part);
             let take = series_w40_step::taken(part.len(), wanted, out.len());
             out.extend_from_slice(part.get(..take).ok_or_else(|| corrupt("Wrong series page length"))?);
@@ -214,7 +215,7 @@ impl SeriesPages {
 
     /// Refuses pages that end early or do not hash to the value that the index names.
     fn check_value(remaining: u64, hash: Sha256, id: Digest) -> Result<()> {
-        if remaining != 0 || Digest::from(hash.finalize()) != id {
+        if !series_w43_step::authenticated(remaining, 0, || Digest::from(hash.finalize()) == id) {
             return Err(corrupt("A series value differs from its index"));
         }
         Ok(())
@@ -247,9 +248,9 @@ impl SeriesPages {
     }
 
     fn revision_for(&self, id: &Digest, change: &ValueDelta) -> Result<Revision> {
-        let old = self.entries.get(id);
-        if old.is_some_and(|s| s.length != change.length) { return Err(corrupt("Series value length changed")); }
-        let held = old.map_or(0, |s| s.count);
+        let old = self.entries.get(id).map(|s| (s.length, s.count));
+        let held = series_w43_step::prior_count(old, change.length)
+            .ok_or_else(|| corrupt("Series value length changed"))?;
         let count = series_w40_step::occurrences(held, change.removed, change.added)
             .ok_or_else(|| corrupt("Invalid series occurrence delta"))?;
         Ok(series_w43_step::revision(held, count))
