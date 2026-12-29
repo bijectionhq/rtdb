@@ -13850,3 +13850,6 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - [ ] Pass 28B, traffic lane metadata, reserved headers and temporal rendering (unverified)
   - [ ] Exercise the wire header test, Flight SQL and native allowlists, lane parsing and relay forwarding, and the space-separated and ISO timestamp rendering tests.
   - [ ] Check the transaction specification and replay w16_c04_steps and the wire in-place header control.
+
+- [ ] Pass 28B, COPY TO STDOUT refusal (unverified)
+  - [ ] Run the native host test copy_out_requires_a_streaming_frontend and the streaming COPY wire tests, and check the transaction specification.

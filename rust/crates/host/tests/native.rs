@@ -968,6 +968,22 @@ async fn a_read_basis_after_the_latest_completed_tx_names_both_instants_in_conte
 }
 
 #[tokio::test]
+async fn copy_out_requires_a_streaming_frontend() {
+    let placed = placed().await;
+    let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
+    let token = session.state().cancellation().child_token();
+    let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+    let statement = rtdb_sql::parse_control_in(
+        "COPY (SELECT 1) TO STDOUT WITH (FORMAT 'arrow-stream')", &Default::default(), &memory,
+    ).unwrap().unwrap();
+    let Err(error) = session.execute_control(&statement, &[], &token).await else { panic!("COPY returned without a stream") };
+    assert_eq!(error.code, rtdb_session::errors::COPY_OUT_FRONTEND);
+    assert_eq!(error.message.as_deref(), Some("COPY TO STDOUT requires a streaming copy frontend"));
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
 async fn clock_time_is_shown_in_the_session_zone() {
     let placed = placed().await;
     let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();

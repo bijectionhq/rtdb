@@ -1287,6 +1287,8 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- A commit that is aborted is an error for every caller that asks for a commit, and so for a session that turns autocommit on with a transaction open.
 -- That holds for an asynchronous commit too: a writer decides a session's write before the submission returns, so its outcome is known.
 -- A statement of the simple protocol that commits by itself commits before its RETURNING rows are sent; a refusal or a CancelRequest after that commit is reported 40003, because the rows are written.
+-- COPY TO STDOUT requires a streaming copy frontend.
+-- Session control without that stream refuses the request with COPY_OUT_FRONTEND.
 -- An Arrow COPY outside a transaction commits each batch by itself; a failure after the first committed batch keeps its reason, is reported 40003 and tells how many rows of whole batches are committed.
 -- A COPY applies nothing before the CopyDone of its client, and a pipeline commits only at its Sync: a client that leaves before that message, or sends CopyFail, has written nothing.
 -- A call that something stops is told why by what stopped it (its statement time, its deadline, a cancellation, a node stop) and what it may have done by how far its write had come.

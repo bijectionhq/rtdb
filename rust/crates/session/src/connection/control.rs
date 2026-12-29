@@ -340,7 +340,7 @@ impl Session {
         match statement {
             ControlStatement::Prepare { name, source } => prepare_control(name, source, allocation),
             ControlStatement::Execute { name, arguments: expressions } => self.execute_prepared_control(name, expressions, arguments, arrow_execute, allocation, cancellation).await,
-            ControlStatement::CopyOut { .. } => Err(Anomaly::from_code(crate::errors::COPY_OUT_FRONTEND, "COPY TO STDOUT uses the PgWire protocol")),
+            ControlStatement::CopyOut { .. } => Err(Anomaly::from_code(crate::errors::COPY_OUT_FRONTEND, "COPY TO STDOUT requires a streaming copy frontend")),
             ControlStatement::CopyIn { table, format } => copy_control(table, *format, allocation),
             _ => Err(invalid("Unexpected control statement variant")),
         }
