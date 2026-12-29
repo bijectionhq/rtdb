@@ -16,6 +16,7 @@
     "rust/crates/fold-persisted/src/durable_roots/publication/published.rs"
   ],
   "required_functions": {
+    "proof::root_identity::acknowledges_position": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
     "proof::root_identity::publication_order": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
     "proof::root_identity::trim_checkpoint": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
     "proof::root_identity::basis_position": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
@@ -39,6 +40,23 @@
     "proof::root_identity::pins": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs"
   },
   "controls": {
+    "fold_acknowledges_position": {
+      "defect": "A later committed position certifies an image ending at an earlier record.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "    committed == folded",
+          "replace": "    committed >= folded"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "function": "acknowledges_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "fold_publication_order": {
       "defect": "The oldest published root is probed first.",
       "mutate": [

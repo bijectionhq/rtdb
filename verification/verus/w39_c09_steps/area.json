@@ -14,6 +14,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::basis_codec_step::cut_fields": "rust/crates/fold-persisted/src/durable_roots/basis_codec/basis_codec_step.rs",
     "proof::schema_step::ends_at": "rust/crates/client-api/src/schema/schema_step.rs",
     "proof::schema_step::missed": "rust/crates/client-api/src/schema/schema_step.rs",
     "proof::schema_step::rest": "rust/crates/client-api/src/schema/schema_step.rs",
@@ -33,6 +34,23 @@
     "proof::laws::a_basis_is_never_mistaken": "verification/verus/w39_c09_steps/laws.rs"
   },
   "controls": {
+    "fold_cut_fields": {
+      "defect": "The cut decoder treats the last byte of the database identifier as part of the position.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/basis_codec/basis_codec_step.rs",
+          "find": "prefix.split_at(16)",
+          "replace": "prefix.split_at(15)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/basis_codec/basis_codec_step.rs",
+          "function": "cut_fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w39_c09_schema_ends_at": {
       "defect": "Ends a lease when it is taken.",
       "mutate": [
