@@ -8,9 +8,8 @@
 use vstd::prelude::*;
 
 /// What the newest root says of the file that a read lost.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: loss_told
 pub(super) enum Newest {
     /// There is no guard to ask, or the error names no file of the read.
@@ -21,9 +20,8 @@ pub(super) enum Newest {
     Unknown,
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: loss_told
 pub(super) enum Told {
     /// The error as it is, which no repeat of the read cures.

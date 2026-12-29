@@ -16,9 +16,8 @@ pub(crate) const SOURCE_ADMIT_OVERHEAD: usize = 256;
 pub(crate) const TABLE_ENTRY_OVERHEAD: usize = 128;
 
 /// Decision for one parameter slot during `prepare_typed_parsed_at`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TypedHintAction {
     InsertDeclared,
     InsertUtf8Untyped,
@@ -26,9 +25,8 @@ pub(crate) enum TypedHintAction {
 }
 
 /// Outcome of recording catalog lookups while binding a write in `bind_write`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BindWriteOutcome {
     RecordTables,
     PropagateBindError,
@@ -36,9 +34,8 @@ pub(crate) enum BindWriteOutcome {
 }
 
 /// Dispatch decision after a shared-plan cache miss attempts `plan_for_sharing`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SharedPlanMissAction {
     InsertAndReturn,
     ReturnNone,
@@ -46,9 +43,8 @@ pub(crate) enum SharedPlanMissAction {
 }
 
 /// Trace attribute tag for a shared-plan hit vs replan in `PreparedSql::rebind`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RebindSharedPath {
     SharedReplan,
     SharedHit,

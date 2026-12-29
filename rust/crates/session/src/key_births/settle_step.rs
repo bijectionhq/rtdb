@@ -8,9 +8,8 @@
 use vstd::prelude::*;
 
 /// What became of the database that a key was first used at.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: transaction_basis
 pub enum Original {
     /// Its log can still take the first send, which can be on its way or wait at the writer.
@@ -22,9 +21,8 @@ pub enum Original {
 }
 
 /// How much of the original birth's history a lookup read.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: transaction_basis
 pub enum History {
     /// All of it so far, to a position at or above the first use of the key. More can follow.
@@ -36,9 +34,8 @@ pub enum History {
 }
 
 /// What became of the lookup of a key that has no receipt to answer with.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: transaction_basis
 pub(crate) enum Lookup {
     Missed(History),
@@ -47,9 +44,8 @@ pub(crate) enum Lookup {
 }
 
 /// What the caller is told of the key.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: transaction_basis
 pub(crate) enum Key {
     /// Nothing was decided under it.

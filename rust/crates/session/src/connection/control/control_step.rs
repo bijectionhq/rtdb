@@ -24,9 +24,8 @@ pub(crate) const RETAINED_LIST_SLACK: usize = 512;
 pub(crate) const SHOW_DB_BASE_BYTES: usize = 8192;
 
 /// Pure mirror of `txn::basis::Asks` for control-statement admission.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ControlAskKind {
     End,
     Inspection,
@@ -34,18 +33,16 @@ pub(crate) enum ControlAskKind {
 }
 
 /// Decision for `Session::commit_control` when a prior failure may already have been told.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CommitControlAction {
     RollbackToldFailure,
     CommitTransaction,
 }
 
 /// Arity classification of a `COPY IN` table identifier path.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CopyTargetArity {
     TableOnly,
     SchemaAndTable,
@@ -53,9 +50,8 @@ pub(crate) enum CopyTargetArity {
 }
 
 /// Element kind of a float list parameter span.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FloatListKind {
     F32,
     F64,
@@ -63,18 +59,16 @@ pub(crate) enum FloatListKind {
 }
 
 /// Reservation and compaction decision for `selected_execute_list`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SelectedListStep {
     Admit { bound: usize, must_compact: bool },
     Overflow,
 }
 
 /// Eligibility and bound decision for `packed_execute_list`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PackedListStep {
     Use { bound: usize },
     Fallback,

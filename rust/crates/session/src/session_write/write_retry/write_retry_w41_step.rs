@@ -9,9 +9,8 @@
 use vstd::prelude::*;
 
 /// What a write does with the receipt that its send was answered with.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: transaction_basis
 pub(super) enum AfterReceipt {
     /// The receipt is the answer of the write.
@@ -23,9 +22,8 @@ pub(super) enum AfterReceipt {
 }
 
 /// Only the first status probe marks prior use of the client's key uncertain before admission.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: transaction_basis
 pub(super) enum Probe { Skip, First, Repeat }
 

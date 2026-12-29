@@ -35,9 +35,8 @@ pub(crate) fn require_guard<R>(absence: Option<R>) -> Result<(), R> {
 }
 
 /// Validation verdict for `StatementBinding::prepare_copy_query`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CopyQueryVerdict {
     Admitted,
     DmlNotAllowed,
@@ -45,18 +44,16 @@ pub enum CopyQueryVerdict {
 }
 
 /// Error recovery action after a failed `execute_bound_returning`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReturningErrorAction {
     Abandon,
     FailTransaction,
 }
 
 /// Routing decision for `capture_statement_read_at`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExactCutRoute {
     DefaultRead,
     ForeignDatabase,
@@ -64,9 +61,8 @@ pub enum ExactCutRoute {
 }
 
 /// Coarse Arrow field category inspected by `can_bind_arrow`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ArrowFieldKind {
     UnsupportedUnionOrRun,
     List,
@@ -76,9 +72,8 @@ pub enum ArrowFieldKind {
 }
 
 /// Extension/type category inspected by `tracked_scalar`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrackedScalarKind {
     KnownExtension,
     NullNoExt,
@@ -179,9 +174,8 @@ pub fn arrow_collections_admitted(
 }
 
 /// The only additional observation that can change the binding decision.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ColumnCheck {
     None,
     Collection,

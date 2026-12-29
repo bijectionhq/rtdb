@@ -15,9 +15,8 @@
 use vstd::prelude::*;
 
 /// Source of the `ReadSelector` chosen when opening a log SQL capture.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SelectorSourceKind {
     RestoredToken,
     ExplicitSelector,
@@ -25,18 +24,16 @@ pub enum SelectorSourceKind {
 }
 
 /// Source of the receipt returned by `Node::look_key_up`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LookupReceiptSource {
     Elsewhere,
     OwnLedger,
 }
 
 /// How `SessionPlacement::submit_scheduled` obtains its target attachment.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScheduledPlacementMode {
     SessionOwn,
     AdmitTarget,

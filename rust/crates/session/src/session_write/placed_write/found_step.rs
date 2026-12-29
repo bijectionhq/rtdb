@@ -11,9 +11,8 @@ use crate::txn::basis::judged;
 use crate::txn::basis::{Found, JudgedAt, judged_at, opens_confirmed};
 
 /// How a session write opens its resolution read.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: transaction_basis
 pub(crate) enum WriteReadMode {
     /// Resolve against the local seated writer's committed head.
@@ -72,9 +71,8 @@ pub(super) fn take_mode(next: &mut WriteReadMode) -> WriteReadMode {
 }
 
 /// How the resolution ended.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: transaction_basis
 pub(super) enum Came {
     Resolved { empty: bool },
