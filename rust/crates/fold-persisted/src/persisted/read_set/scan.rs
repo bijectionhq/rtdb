@@ -65,10 +65,10 @@ pub async fn count_rows_erased_after(
     census: &mut crate::census::CensusFold,
 ) -> Result<BTreeMap<TableRef, u64>> {
     let mut gone = BTreeMap::new();
-    let Some(ErasedAbove { others, erased, _left }) = rows_erased_above(head, memory, cut.basis.position(), parent).await? else {
+    let Some(ErasedAbove { all, others, erased, _left }) = rows_erased_above(head, memory, cut.basis.position(), parent).await? else {
         return Ok(gone);
     };
-    let hidden = HiddenRows { head, open: head.without_masks(), storage, memory, others, cut };
+    let hidden = HiddenRows { head, open: head.without_masks(), storage, memory, all, others, cut };
     for (table, iids) in erased {
         let lost = hidden.count_in(&table, iids, census).await?;
         if lost > 0 { gone.insert(table, lost); }
@@ -78,6 +78,8 @@ pub async fn count_rows_erased_after(
 
 /// What [`rows_erased_above`] found in the masks.
 struct ErasedAbove {
+    /// Every erase mask, including those of the parent above the cut.
+    all: LineageErasures,
     /// The erases that hide a row beside those of the parent.
     others: LineageErasures,
     erased: BTreeMap<TableRef, BTreeSet<Iid>>,
@@ -97,7 +99,8 @@ async fn rows_erased_above(
     if !left_above && held.without_rows_erased_above(parent, cut).is_none() { return Ok(None); }
     let (masks, _left) = head.snapshot().whole_masks(None, memory).await?;
     let Some((others, erased)) = masks.without_rows_erased_above(parent, cut) else { return Ok(None) };
-    Ok(Some(ErasedAbove { others: head.meta.source_erasures(&others).into_owned(), erased, _left }))
+    let all = head.meta.source_erasures(&masks).into_owned();
+    Ok(Some(ErasedAbove { all, others: head.meta.source_erasures(&others).into_owned(), erased, _left }))
 }
 
 /// What a fork's census takes back of a row that its parent erased after the cut.
@@ -115,6 +118,8 @@ struct HiddenRows<'a> {
     open: crate::HeadState,
     storage: &'a Arc<BufferPool>,
     memory: &'a Arc<MemoryBudget>,
+    /// Every erase mask, including those of the parent above the cut.
+    all: LineageErasures,
     /// The erases that hide a row beside those of the parent.
     others: LineageErasures,
     cut: Cut,
@@ -147,7 +152,9 @@ impl HiddenRows<'_> {
         let Some((mut events, charge)) = self.returned(reader, table, iid, counted).await? else { return Ok(HiddenRow::Lost) };
         events.sort_unstable_by_key(|event| event.header().precedence());
         let Some(newest) = events.last() else { return Ok(HiddenRow::Uncounted) };
-        let emptied = matches!(newest.operation, StoredOperation::Erase | StoredOperation::Redacted);
+        let emptied = matches!(newest.operation, StoredOperation::Erase | StoredOperation::Redacted)
+            || (matches!(newest.operation, StoredOperation::Delete(_))
+                && self.all_slot(table, newest) == Some(Slot::Tombstone));
         Ok(match newest_image(emptied, self.slot(table, newest).is_some()) {
             NewestImage::Held => HiddenRow::Counted(events, charge),
             NewestImage::Ended => HiddenRow::Uncounted,
@@ -186,6 +193,12 @@ impl HiddenRows<'_> {
     fn slot(&self, table: &TableRef, event: &StoredEvent) -> Option<Slot> {
         let version = event.header().version();
         self.others.slot(table, event.iid, event.system_from, version.transaction_version().0, version.ordinal())
+    }
+
+    /// How any erase in the lineage hides `event`, including the parent's above the cut.
+    fn all_slot(&self, table: &TableRef, event: &StoredEvent) -> Option<Slot> {
+        let version = event.header().version();
+        self.all.slot(table, event.iid, event.system_from, version.transaction_version().0, version.ordinal())
     }
 }
 

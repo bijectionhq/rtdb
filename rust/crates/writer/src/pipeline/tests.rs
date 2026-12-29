@@ -2445,10 +2445,10 @@ async fn a_parked_fork_census_recounts_an_inherited_erase_with_row_reads_disable
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
     assert_eq!(child.head().meta.census_fold().moment_time(), birth_time);
-    child.seat_lifecycle().park_cold().await.unwrap();
+    let before = child.seat_lifecycle().park_cold().await.unwrap();
     let root = cell.logs.durable_root(CHILD).await.unwrap().unwrap();
     child.write_view().drop_parked_history(cell.observer_log().as_ref(), &root).await.unwrap();
-    let before_version = child.head().cut().basis.version().0;
+    let before_version = before.end.version.0;
 
     cell.erase(&mut parent, &erase(3, 2)).await.unwrap();
     let mut stale_reader = cell.reader(CHILD).await;
@@ -2457,9 +2457,9 @@ async fn a_parked_fork_census_recounts_an_inherited_erase_with_row_reads_disable
 
     let mut child = cell.writer(CHILD, 1).await;
     assert!(child.apply_lineage_masks().await.unwrap());
-    child.seat_lifecycle().park_cold().await.unwrap();
+    let after = child.seat_lifecycle().park_cold().await.unwrap();
     let after_head = child.head().cut();
-    assert!(after_head.basis.version().0 > before_version, "applying the inherited erase mask advances the child head version");
+    assert!(after.end.version.0 > before_version, "applying the inherited erase mask advances the child head version");
 
     let reader = cell.reader(CHILD).await;
     assert_eq!(visible_docs(&reader).await, expected.total().unwrap().live_keys);
@@ -2468,7 +2468,7 @@ async fn a_parked_fork_census_recounts_an_inherited_erase_with_row_reads_disable
 
     let mut reader = cell.reader(CHILD).await;
     assert_eq!(reader.recorded_census(Some(after_head.system_time)).await.unwrap(), expected);
-    assert!(reader.confirm_recorded_masks(after_head.basis.version().0).await.unwrap());
+    assert!(reader.confirm_recorded_masks(after.end.version.0).await.unwrap());
     assert_eq!(cell.row_reads(), row_reads, "the read opened no row unit");
 }
 

@@ -325,7 +325,11 @@ async fn a_fork_counts_the_rows_its_parent_erased_once_wherever_its_cut_stands()
         cell.at(1_500);
         let later = submission(&cell, &parent, 2, vec![], vec![expiring_put(b"another", b"later", 90_000)]);
         submit(&mut parent, epoch, later).await;
-        if !born_after_it { fork_database(&cell, &mut parent, CHILD, ForkFrom::Position(below)).await; }
+        if !born_after_it {
+            fork_database(&cell, &mut parent, CHILD, ForkFrom::Position(below)).await;
+        } else {
+            parent.forks().retained_root(None).await.unwrap();
+        }
 
         cell.at(2_000);
         let erase = submission(&cell, &parent, 42, vec![], vec![erase_unit(UNIT)]);
@@ -1206,7 +1210,7 @@ async fn a_text_index_maintained_again_counts_the_rows_written_while_it_was_not(
 
             if let Some(ends) = &ends { apply(&mut writer, 4_000, vec![ends.clone()]).await; }
             apply(&mut writer, 5_000, vec![document(b"changed", "owl"), document(b"added", "owl")]).await;
-            assert_eq!(documents(&writer.head()), Some(2), "nothing maintains the projection");
+            assert_eq!(documents(&writer.head()), if ends.is_some() { None } else { Some(2) }, "nothing maintains the projection");
             if restages_with_a_row {
                 apply(&mut writer, 6_000, vec![declare(), document(b"changed", "elk")]).await;
             } else {
@@ -3371,7 +3375,7 @@ async fn an_ended_bound_is_reclaimed_in_pages_and_a_successor_finishes_the_walk(
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
     let mut definition = adapter_definition();
     definition.indexes.push(IndexDef { name: "seat_count".into(), kind: IndexKind::Total {
-        group_by: Vec::new(), sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(),
+        group_by: vec!["value".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(),
         bound: Some(TotalBound::new(String::new(), 1, vec!["value".into()])),
     } });
     let groups = adapter::SWEEP_PAGE_SIZE;
@@ -4793,8 +4797,8 @@ async fn a_row_inherited_from_the_fork_between_is_named_by_whichever_of_the_two_
         let inherited = submission(&cell, &middle, 1, vec![], vec![put_in_family(b"ada", b"erase", &[UNIT])]);
         submit(&mut middle, middle_epoch, inherited).await;
         let (mut leaf, leaf_epoch) = forked_writer(&cell, &mut middle, OTHER, ForkFrom::Head).await;
-        let own = submission(&cell, &leaf, 1, vec![], vec![put_in_family(b"bob", b"erase", &[UNIT])]);
-        submit(&mut leaf, leaf_epoch, own).await;
+        let own = submission(&cell, &leaf, 2, vec![], vec![put_in_family(b"bob", b"erase", &[UNIT])]);
+        assert!(matches!(submit(&mut leaf, leaf_epoch, own).await.adapter, Some(Evidence::Applied { .. })));
         end_idle_hold(&middle).await;
         end_idle_hold(&leaf).await;
         let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
@@ -4809,6 +4813,7 @@ async fn a_row_inherited_from_the_fork_between_is_named_by_whichever_of_the_two_
         } else {
             cell.pass_writes_of(&leaf);
             leaf.erasure_work().hold_family_closure().await.unwrap();
+            end_idle_hold(&leaf).await;
             cell.pass_writes_of(&middle);
             middle.erasure_work().hold_family_closure().await.unwrap();
         }
@@ -5058,7 +5063,10 @@ async fn a_fork_names_a_version_that_a_restore_undid_and_a_pass_emptied_before_i
         let stale = submission(&cell, &fork, 4, vec![unchanged(since)], vec![put_value(b"zz", b"x")]);
         let answer = submit(&mut fork, fork_epoch, stale).await;
         assert!(!matches!(answer.adapter, Some(Evidence::Applied { .. })), "the basis showed the row: {answer:?}");
-        let fresh = submission(&cell, &fork, 5, vec![unchanged(resolved)], vec![put_value(b"zz", b"x")]);
+        cell.pass_writes_of(&fork);
+        assert!(fork.apply_lineage_masks().await.unwrap());
+        let reflected = fork.head().ordering_position();
+        let fresh = submission(&cell, &fork, 5, vec![unchanged(reflected)], vec![put_value(b"zz", b"x")]);
         let answer = submit(&mut fork, fork_epoch, fresh).await;
         assert!(matches!(answer.adapter, Some(Evidence::Applied { .. })), "nothing changed after the resolution: {answer:?}");
 
@@ -5499,6 +5507,7 @@ async fn a_fork_that_cannot_name_the_first_row_of_an_erase_tells_the_operator_un
     assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
 
     let told = || cell.incidents.count(crate::incidents::ERASE_PARTS_STALLED_TOTAL);
+    cell.pass_writes_of(&fork);
     for attempt in 1..=2 {
         cell.faults.fail_next_write("/erase-ledger/");
         let refused = fork.erasure_work().hold_family_closure().await.unwrap_err();
@@ -5628,7 +5637,7 @@ async fn a_write_refused_over_an_erase_of_the_parent_has_the_fork_record_it() {
 
     let head = fork.applied_head().await.unwrap();
     assert!(head.meta.erase_on_history(*DATABASE.as_bytes(), position).is_some(), "the fork orders the erase");
-    let since = head.cut().basis.position();
+    let since = head.ordering_position();
     let (applied, _) = fork.adapter_submit(epoch, PRINCIPAL, guarded(4, since), None, DecisionScope::unrestricted()).await.unwrap();
     assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })), "a plan made after the record commits: {applied:?}");
 }

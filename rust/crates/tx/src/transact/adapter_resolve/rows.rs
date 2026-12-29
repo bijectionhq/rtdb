@@ -312,10 +312,11 @@ pub(super) fn staged_place_changes(
 /// The time of the exact cut at `since`. A cut that needs more reads asks for them, and one that is gone is untold.
 fn told_time(view: &View<'_>, since: Version) -> Result<std::result::Result<Timestamp, ChangeError>> {
     let head = view.cut.basis;
+    let latest = view.cut.frontier(view.head.applied_version());
     match view.exact(Basis::new(head.database_id(), since.0)) {
         Ok(cut) => Ok(Ok(cut.system_time)),
         Err(error) if db_writer::needs_reads(&error) => Err(error),
-        Err(_) => Ok(Err(ChangeError::untold(since, Version(head.position())))),
+        Err(_) => Ok(Err(ChangeError::untold(since, latest))),
     }
 }
 
@@ -323,12 +324,13 @@ fn told_time(view: &View<'_>, since: Version) -> Result<std::result::Result<Time
 /// restore is a change of every table ([`whole_change`]), so its version is not refused here as undone.
 pub(super) fn change_basis_time(view: &View<'_>, table: &TableRef, since: Version) -> Result<std::result::Result<Timestamp, ChangeError>> {
     let head = view.cut;
+    let latest = head.frontier(view.head.applied_version());
     // No entry names the rows that an erase took once its entry is retired, so nothing here can tell whether a reader at `since`
     // saw one of them. The frontier names no table either. Rows of `table` that the masks left in the ledger are as unknown here:
     // the reader reads again and the write needs no ledger.
     let raised = view.meta().raised_floor().map(|floor| floor.position);
     let retired = view.head.erases_named_from(|named| named == table).map(|named| named.0);
-    if let Some(floor) = basis_held::retired_floor(since.0, raised, retired, head.basis.position()) {
+    if let Some(floor) = basis_held::retired_floor(since.0, raised, retired, latest.0) {
         return Ok(Err(ChangeError::Retired { floor: Version(floor) }));
     }
     let after = match told_time(view, since)? {
@@ -337,7 +339,7 @@ pub(super) fn change_basis_time(view: &View<'_>, table: &TableRef, since: Versio
     };
     let window = rows_w31_step::window_micros(view.meta().readable_window().as_micros());
     if judge_step::retired_basis(since.0, after.0, head.system_time.0, window) {
-        return Ok(Err(ChangeError::Retired { floor: Version(head.basis.position()) }));
+        return Ok(Err(ChangeError::Retired { floor: latest }));
     }
     Ok(Ok(after))
 }
@@ -487,7 +489,7 @@ fn place_changes_after(
         Err(error) => return Ok(Err(error)),
     };
     let basis = Cut { basis: Basis::new(head.basis.database_id(), since.0), system_time: after };
-    let latest = Version(head.basis.position());
+    let latest = head.frontier(view.head.applied_version());
     // What an erase, a redaction or compaction took from the history after the basis does not come back.
     let untold = ChangeError::untold(since, latest);
     if inherited_erase_since(view, &table, predicate, since) {
