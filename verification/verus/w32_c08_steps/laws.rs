@@ -1,8 +1,8 @@
-//! Composition laws for openings, journal positions, families, shipments and the pages of a scan.
+//! Composition laws for journal positions, families, writer cuts and scan pages.
 
 use crate::{
     certificate_w32_step as page, collection_w32_step as family, journal_step as journal,
-    writer_w32_step as shipment,
+    upkeep_step::cuts_again, writer_w32_step::bytes_due,
 };
 use vstd::prelude::*;
 
@@ -30,10 +30,13 @@ proof fn a_family_has_one_founder(founder: u128, one: u128, other: u128)
 {
 }
 
-/// Only a shipment of a segment that the log retains is sent again, and none is once it settled.
-proof fn only_a_retained_failure_is_sent_again(retained: bool, shipped: bool)
-    ensures shipment::ended(retained, shipped) is Retried <==> retained && !shipped,
-{
+/// After waiting publications, a settled prefix can need a cut even below the byte limit.
+fn cut_after_waiting_requires_a_settled_prefix(pending: bool, interleaved: bool, due: Option<bool>) {
+    let cut = cuts_again(pending, due.is_some(), interleaved, bytes_due(due));
+    assert(cut <==> !pending && match due {
+        None => false,
+        Some(pressure) => interleaved || pressure,
+    });
 }
 
 /// The next page of a resumed scan begins where the page before it ended, so no cell is skipped or shown twice.

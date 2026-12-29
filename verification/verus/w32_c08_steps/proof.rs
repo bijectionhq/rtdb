@@ -12,6 +12,8 @@ mod journal_step;
 mod collection_w32_step;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/writer_w32_step.rs"]
 mod writer_w32_step;
+#[path = "../../../rust/crates/writer/src/pipeline/writer/upkeep_step.rs"]
+mod upkeep_step;
 #[path = "../../../rust/crates/frame-evidence/src/certificate_w32_step.rs"]
 mod certificate_w32_step;
 

@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for simulated openings, journal receipts, family ends, shipments and scan pages.",
+  "summary": "Journal receipts, family ends, writer admission and scan pages. After waiting publications, an interleaved write or byte pressure requests another cut only with a settled prefix and no pending control.",
   "caller_sources": [
     "rust/crates/journal/src/lib.rs",
     "rust/crates/erasure/src/passes/collection.rs",
@@ -41,12 +41,33 @@
     "proof::laws::appends_take_their_own_positions": "verification/verus/w32_c08_steps/laws.rs",
     "proof::laws::a_root_covers_one_prefix": "verification/verus/w32_c08_steps/laws.rs",
     "proof::laws::a_family_has_one_founder": "verification/verus/w32_c08_steps/laws.rs",
-    "proof::laws::only_a_retained_failure_is_sent_again": "verification/verus/w32_c08_steps/laws.rs",
+    "proof::upkeep_step::cuts_again": "rust/crates/writer/src/pipeline/writer/upkeep_step.rs",
+    "proof::laws::cut_after_waiting_requires_a_settled_prefix": "verification/verus/w32_c08_steps/laws.rs",
     "proof::laws::a_page_begins_where_the_last_one_ended": "verification/verus/w32_c08_steps/laws.rs",
     "proof::laws::a_scan_ends_where_it_asked": "verification/verus/w32_c08_steps/laws.rs",
     "proof::laws::a_held_scan_never_restarts": "verification/verus/w32_c08_steps/laws.rs"
   },
   "controls": {
+    "an_interleaved_write_bypasses_settlement": {
+      "defect": "A write between publications can trigger a cut with no settled prefix.",
+      "mutate": [{"file": "verification/verus/w32_c08_steps/laws.rs", "find": "cuts_again(pending, due.is_some(),", "replace": "cuts_again(pending, true,"}],
+      "expect": [{"file": "verification/verus/w32_c08_steps/laws.rs", "function": "cut_after_waiting_requires_a_settled_prefix", "category": "assertion failed"}]
+    },
+    "a_quiet_prefix_loses_an_interleaved_write": {
+      "defect": "The caller treats a settled prefix below the byte limit as unsettled.",
+      "mutate": [{"file": "verification/verus/w32_c08_steps/laws.rs", "find": "cuts_again(pending, due.is_some(),", "replace": "cuts_again(pending, bytes_due(due),"}],
+      "expect": [{"file": "verification/verus/w32_c08_steps/laws.rs", "function": "cut_after_waiting_requires_a_settled_prefix", "category": "assertion failed"}]
+    },
+    "a_settled_prefix_always_has_pressure": {
+      "defect": "The caller starts a cut on an idle settled prefix without an interleaved write.",
+      "mutate": [{"file": "verification/verus/w32_c08_steps/laws.rs", "find": "interleaved, bytes_due(due));", "replace": "interleaved, due.is_some());"}],
+      "expect": [{"file": "verification/verus/w32_c08_steps/laws.rs", "function": "cut_after_waiting_requires_a_settled_prefix", "category": "assertion failed"}]
+    },
+    "a_cut_overtakes_pending_control": {
+      "defect": "The caller ignores a control that arrived while releasing the waiting publications.",
+      "mutate": [{"file": "verification/verus/w32_c08_steps/laws.rs", "find": "cuts_again(pending, due.is_some(),", "replace": "cuts_again(false, due.is_some(),"}],
+      "expect": [{"file": "verification/verus/w32_c08_steps/laws.rs", "function": "cut_after_waiting_requires_a_settled_prefix", "category": "assertion failed"}]
+    },
     "w32_c08_journal_next_decision": {
       "defect": "An append takes the position of the decision before it.",
       "mutate": [
