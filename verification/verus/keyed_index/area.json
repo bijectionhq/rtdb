@@ -9,6 +9,18 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::keyed::oracle::from_back": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::walk_index": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::map_turn": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::set_turn": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::split_range": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::joined_hit": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::erased_duplicates": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::can_visit": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::time_coverage": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::snapshot_slot": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::alias_size": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::seeded_pairs": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::laws::persistent_membership": "verification/verus/keyed_index/laws.rs",
     "proof::laws::persistent_empty": "verification/verus/keyed_index/laws.rs",
     "proof::laws::persistent_enter": "verification/verus/keyed_index/laws.rs",
@@ -313,6 +325,71 @@
     "proof::keyed::oracle::pair_searches": "rust/crates/storage-encoding/src/keyed/oracle.rs"
   },
   "controls": {
+    "oracle_from_back": {
+      "defect": "Starts a mixed walk at the back.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "    turn % 2 != 0", "replace": "    turn % 2 == 0"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "from_back", "category": "postcondition not satisfied"}]
+    },
+    "oracle_walk_index": {
+      "defect": "Skips a front item after a back read.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "    if from_back(turn) { len - 1 - turn / 2 } else { turn / 2 }", "replace": "    if from_back(turn) { len - 1 - turn / 2 } else { turn }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "walk_index", "category": "postcondition not satisfied"}]
+    },
+    "oracle_map_turn": {
+      "defect": "Checks a mixed map read against forward order.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn map_turn(front: &[(u32, u32)], turn: usize, observed: Option<(u32, u32)>) -> bool {\n    observed == Some(front[walk_index(front.len(), turn)])\n}", "replace": "pub(super) fn map_turn(front: &[(u32, u32)], turn: usize, observed: Option<(u32, u32)>) -> bool {\n    observed == Some(front[turn])\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "map_turn", "category": "postcondition not satisfied"}]
+    },
+    "oracle_set_turn": {
+      "defect": "Checks a mixed set read against forward order.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn set_turn(front: &[u32], turn: usize, observed: Option<u32>) -> bool {\n    observed == Some(front[walk_index(front.len(), turn)])\n}", "replace": "pub(super) fn set_turn(front: &[u32], turn: usize, observed: Option<u32>) -> bool {\n    observed == Some(front[turn])\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "set_turn", "category": "postcondition not satisfied"}]
+    },
+    "oracle_split_range": {
+      "defect": "Interchanges the inclusive left end and exclusive right start.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "    let end = match through { Some(hi) if hi < pivot => through, _ => Some(pivot) };\n    let start = match after { Some(lo) if lo > pivot => after, _ => Some(pivot) };\n    (end, start)", "replace": "    let end = match through { Some(hi) if hi < pivot => through, _ => Some(pivot) };\n    let start = match after { Some(lo) if lo > pivot => after, _ => Some(pivot) };\n    (start, end)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "split_range", "category": "postcondition not satisfied"}]
+    },
+    "oracle_joined_hit": {
+      "defect": "Prefers a later match over the first match.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "    whole == match left { Some(_) => left, None => right }", "replace": "    whole == match right { Some(_) => right, None => left }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "joined_hit", "category": "postcondition not satisfied"}]
+    },
+    "oracle_erased_duplicates": {
+      "defect": "Allows one duplicate to survive removal.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "    remaining == 2 && lookup.is_none() && bounded.is_none() && first == Some((1, 3))", "replace": "    remaining == 3 && lookup.is_none() && bounded.is_none() && first == Some((1, 3))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "erased_duplicates", "category": "postcondition not satisfied"}]
+    },
+    "oracle_can_visit": {
+      "defect": "Allows a visit after the threshold key.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "    visits.is_empty() || visits[visits.len() - 1] < 3", "replace": "    visits.is_empty() || visits[visits.len() - 1] <= 3"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "can_visit", "category": "postcondition not satisfied"}]
+    },
+    "oracle_time_coverage": {
+      "defect": "Counts zero twice when resuming from zero.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "    let minimum = if after.is_none() { 1usize } else { 0usize };\n    let zero = (match after { None => true, Some(t) => t < 0 }) && through >= 0;\n    let maximum = after != Some(i64::MAX) && through == i64::MAX;\n    hits == minimum + (if zero { 1 } else { 0 }) + (if maximum { 1 } else { 0 })", "replace": "    let minimum = if after.is_none() { 1usize } else { 0usize };\n    let zero = (match after { None => true, Some(t) => t <= 0 }) && through >= 0;\n    let maximum = after != Some(i64::MAX) && through == i64::MAX;\n    hits == minimum + (if zero { 1 } else { 0 }) + (if maximum { 1 } else { 0 })"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "time_coverage", "category": "postcondition not satisfied"}]
+    },
+    "oracle_snapshot_slot": {
+      "defect": "Allows multiple snapshots for a single edit.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "    if selected { after > before && after - before == 1 } else { after == before }", "replace": "    if selected { after > before } else { after == before }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "snapshot_slot", "category": "postcondition not satisfied"}]
+    },
+    "oracle_alias_size": {
+      "defect": "Allows a refused alias to create a second entry.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "    refused && before == 1 && before == after", "replace": "    refused && before == 1 && before <= after"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "alias_size", "category": "postcondition not satisfied"}]
+    },
+    "oracle_seeded_pairs": {
+      "defect": "Expects the unseeded cross pair to be present.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "    size == 3 && first && sibling && retained && !missing", "replace": "    size == 3 && first && sibling && retained && missing"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "seeded_pairs", "category": "postcondition not satisfied"}]
+    },
+    "oracle_filtered_map_phase": {
+      "defect": "Skips refinement on the filtered search instead of the baseline search.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "    if !odd_only { return true; }", "replace": "    if odd_only { return true; }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "filtered_map_hit", "category": "postcondition not satisfied"}]
+    },
     "oracle_outside_map": {
       "defect": "Probes the first excluded key twice and misses the maximum key.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "    read_value(map, 24).is_none() && read_value(map, u32::MAX).is_none()", "replace": "    read_value(map, 24).is_none() && read_value(map, 24).is_none()"}],

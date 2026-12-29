@@ -2915,13 +2915,16 @@ pub(super) fn outside_map<M: Tables<u32, u32>>(map: &M) -> bool {
 
 // A map has only one value per key, unlike the duplicate-bearing list fixture.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (match (first, filtered) {
+    ensures out == (!odd_only || match (first, filtered) {
         (None, _) => filtered is None,
         (Some(a), _) => if a.1 % 2 == 1 { filtered == first }
             else { filtered is Some ==> a.0 < filtered->Some_0.0 && filtered->Some_0.1 % 2 == 1 },
     }),
 ))]
-pub(super) fn filtered_map_hit(first: Option<(u32, u32)>, filtered: Option<(u32, u32)>) -> bool {
+pub(super) fn filtered_map_hit(
+    odd_only: bool, first: Option<(u32, u32)>, filtered: Option<(u32, u32)>,
+) -> bool {
+    if !odd_only { return true; }
     match (first, filtered) {
         (None, hit) => hit.is_none(),
         (Some((_, value)), _) if value % 2 == 1 => first == filtered,
@@ -3008,4 +3011,103 @@ pub(super) fn cleared_pairs(size: usize, first: bool, sibling: bool, retained: b
 ))]
 pub(super) fn last_member_removed(removed: bool, present: bool, empty: bool) -> bool {
     removed && !present && empty
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (turn % 2 == 1),
+))]
+pub(super) fn from_back(turn: usize) -> bool {
+    turn % 2 != 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires turn < len,
+    ensures out == (if turn % 2 == 0 { turn / 2 } else { len - 1 - turn / 2 }), out < len,
+))]
+pub(super) fn walk_index(len: usize, turn: usize) -> usize {
+    if from_back(turn) { len - 1 - turn / 2 } else { turn / 2 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires turn < front@.len(),
+    ensures out == (Some(front@[if turn % 2 == 0 { turn / 2 } else { front@.len() - 1 - turn / 2 }]) == observed),
+))]
+pub(super) fn map_turn(front: &[(u32, u32)], turn: usize, observed: Option<(u32, u32)>) -> bool {
+    observed == Some(front[walk_index(front.len(), turn)])
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires turn < front@.len(),
+    ensures out == (Some(front@[if turn % 2 == 0 { turn / 2 } else { front@.len() - 1 - turn / 2 }]) == observed),
+))]
+pub(super) fn set_turn(front: &[u32], turn: usize, observed: Option<u32>) -> bool {
+    observed == Some(front[walk_index(front.len(), turn)])
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((if through is Some && through->Some_0 < pivot { through } else { Some(pivot) },
+        if after is Some && after->Some_0 > pivot { after } else { Some(pivot) })),
+))]
+pub(super) fn split_range(after: Option<u32>, through: Option<u32>, pivot: u32) -> (Option<u32>, Option<u32>) {
+    let end = match through { Some(hi) if hi < pivot => through, _ => Some(pivot) };
+    let start = match after { Some(lo) if lo > pivot => after, _ => Some(pivot) };
+    (end, start)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (whole == (if left is Some { left } else { right })),
+))]
+pub(super) fn joined_hit(
+    whole: Option<(u32, u32)>, left: Option<(u32, u32)>, right: Option<(u32, u32)>,
+) -> bool {
+    whole == match left { Some(_) => left, None => right }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (remaining == 2 && lookup is None && bounded is None && first == Some((1u32, 3u32))),
+))]
+pub(super) fn erased_duplicates(
+    remaining: usize, lookup: Option<u32>, bounded: Option<(u32, u32)>, first: Option<(u32, u32)>,
+) -> bool {
+    remaining == 2 && lookup.is_none() && bounded.is_none() && first == Some((1, 3))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (visits@.len() == 0 || visits@[visits@.len() - 1] < 3),
+))]
+pub(super) fn can_visit(visits: &[i32]) -> bool {
+    visits.is_empty() || visits[visits.len() - 1] < 3
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (hits == (if after is None { 1int } else { 0int })
+        + (if (after is None || after->Some_0 < 0) && through >= 0 { 1int } else { 0int })
+        + (if after != Some(i64::MAX) && through == i64::MAX { 1int } else { 0int })),
+))]
+pub(super) fn time_coverage(after: Option<i64>, through: i64, hits: usize) -> bool {
+    let minimum = if after.is_none() { 1usize } else { 0usize };
+    let zero = (match after { None => true, Some(t) => t < 0 }) && through >= 0;
+    let maximum = after != Some(i64::MAX) && through == i64::MAX;
+    hits == minimum + (if zero { 1 } else { 0 }) + (if maximum { 1 } else { 0 })
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if selected { after == before + 1 } else { after == before }),
+))]
+pub(super) fn snapshot_slot(selected: bool, before: usize, after: usize) -> bool {
+    if selected { after > before && after - before == 1 } else { after == before }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (refused && before == 1 && after == before),
+))]
+pub(super) fn alias_size(before: usize, after: usize, refused: bool) -> bool {
+    refused && before == 1 && before == after
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (size == 3 && first && sibling && retained && !missing),
+))]
+pub(super) fn seeded_pairs(size: usize, first: bool, sibling: bool, retained: bool, missing: bool) -> bool {
+    size == 3 && first && sibling && retained && !missing
 }
