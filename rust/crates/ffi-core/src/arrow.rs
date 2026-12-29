@@ -616,11 +616,24 @@ unsafe extern "C" fn release_export<H: ExportHeader>(pointer: *mut H::Arrow) {
 mod foreign {
     use std::ffi::CStr;
     use super::{FFI_ArrowSchema, Result, schema_header};
+    use super::{Arc, DataType, FFI_ArrowArray, ImportedRows, MemoryBudget, Producer, RowInput};
+    use super::{arrow_error, borrowed_header, charge_schema, checked_rows, from_ffi_and_data_type, import_foreign_schema};
     use super::super::{add, invalid};
 
     /// Only a producer borrow or a descendant of that borrow can supply this view.
+    ///
+    /// # Invariant
+    /// The producer keeps the C Data tree immutable for `'a`.
+    /// Each non-null format or name is readable through its first NUL in one allocation within isize::MAX bytes.
+    /// Non-null metadata occupies one allocation.
+    /// That allocation covers the count and each counted key and value
+    /// (an i32 length followed by that many bytes), through the first
+    /// negative prefix if present.
+    /// For a representable child layout, a non-null aligned slot array must
+    /// contain that many readable pointers in one allocation.
+    /// Every aligned non-null child and dictionary must satisfy this contract recursively.
     #[derive(Clone, Copy)]
-    pub(crate) struct ForeignSchema<'a>(&'a FFI_ArrowSchema);
+    pub(super) struct ForeignSchema<'a>(&'a FFI_ArrowSchema);
 
     /// Validate the header address before lookup, then inspect release only
     /// after the statement and operation have been admitted.
@@ -644,17 +657,62 @@ mod foreign {
         }
     }
 
+    impl<'a> RowInput<'a, '_> {
+        /// # Safety
+        /// Both headers must be initialized.
+        /// If either is released, only release fields are read.
+        /// For a live pair the schema must describe the array and both must satisfy the C Data Interface.
+        /// The producer keeps borrowed buffers live and immutable for `'a`, and transferred
+        /// buffers live and immutable until release, which may occur on another thread.
+        /// For a live pair the schema must satisfy the ForeignSchema invariant through conversion.
+        #[allow(unsafe_code)]
+        pub(crate) unsafe fn import(self, memory: &Arc<MemoryBudget>) -> Result<ImportedRows<'a>> {
+            let (array, schema) = match &self {
+                Self::Borrowed(array, schema) => (*array, *schema),
+                #[cfg(feature = "ephemeral")]
+                Self::Retained(array, schema) => (&**array, &**schema),
+            };
+            if array.release().is_none() || schema.release().is_none() {
+                return Err(invalid("Arrow bind inputs have already been released"));
+            }
+            // Both release checks precede the projection. The import contract
+            // lends the live producer tree only until we take the headers.
+            let view = ForeignSchema(schema);
+            let charge = charge_schema(view, memory)?;
+            // Admission commits a retained pair even if conversion fails or unwinds.
+            // End the borrow and take both headers before propagating either outcome.
+            let converted = std::panic::catch_unwind(|| import_foreign_schema(view));
+
+            #[cfg(feature = "ephemeral")]
+            let _owned_schema;
+            let (array, producer) = match self {
+                Self::Borrowed(array, _) => {
+                    let header = borrowed_header(array);
+                    // SAFETY: the initialized repr(C) copy has no callback or private owner.
+                    // Producer keeps the original borrowed through the last use of the views.
+                    let borrowed = unsafe { std::ptr::from_ref(&header).cast::<FFI_ArrowArray>().read() };
+                    (borrowed, Producer::Borrowed { _array: array })
+                }
+                #[cfg(feature = "ephemeral")]
+                Self::Retained(array, schema) => {
+                    let array = std::mem::replace(array, FFI_ArrowArray::empty());
+                    _owned_schema = std::mem::replace(schema, FFI_ArrowSchema::empty());
+                    (array, Producer::Retained)
+                }
+            };
+            let schema = Arc::new(converted.unwrap_or_else(|panic| std::panic::resume_unwind(panic))?);
+            // SAFETY: the schema describes this array. Its buffers remain live through
+            // the producer borrow or the release callback transferred to Arrow.
+            let imported = unsafe { from_ffi_and_data_type(array, DataType::Struct(schema.fields().clone())) }.map_err(arrow_error)?;
+            let rows = checked_rows(imported)?;
+            Ok(ImportedRows { schema, rows, charge, producer })
+        }
+    }
+
     impl<'a> ForeignSchema<'a> {
         /// # Safety
-        /// The producer keeps the C Data tree immutable for `'a`. Each non-null
-        /// format or name is readable through its first NUL in one allocation
-        /// within isize::MAX bytes. Non-null metadata occupies one allocation.
-        /// That allocation covers the count and each counted key and value
-        /// (an i32 length followed by that many bytes), through the first
-        /// negative prefix if present.
-        /// For a representable child layout, a non-null aligned slot array must
-        /// contain that many readable pointers in one allocation. Every aligned
-        /// non-null child and dictionary must satisfy this contract recursively.
+        /// The fixture must uphold the ForeignSchema invariant for the entire borrow.
+        #[cfg(test)]
         #[allow(unsafe_code)]
         pub(super) unsafe fn borrow(schema: &'a FFI_ArrowSchema) -> Self {
             Self(schema)
@@ -680,7 +738,7 @@ mod foreign {
             let mut offset = 0;
             let mut take = |length: usize| -> Result<&'a [u8]> {
                 let next = add(offset, length)?;
-                // SAFETY: borrow guarantees one immutable allocation through the first
+                // SAFETY: the view guarantees one immutable allocation through the first
                 // invalid prefix. We take exactly one prefix or its nonnegative payload,
                 // in order, and stop on error. Byte slices require no word alignment.
                 #[allow(unsafe_code)]
@@ -834,57 +892,6 @@ pub(crate) struct ImportedRows<'a> {
     rows: StructArray,
     charge: Arc<MemoryReservation>,
     producer: Producer<'a>,
-}
-
-impl<'a> RowInput<'a, '_> {
-    /// # Safety
-    /// Both headers must be initialized. If either is released, only release fields are read.
-    /// For a live pair the schema must describe the array and both must satisfy the C Data Interface.
-    /// The producer keeps borrowed buffers live and immutable for `'a`, and transferred
-    /// buffers live and immutable until release, which may occur on another thread.
-    /// The schema tree must remain readable through conversion.
-    #[allow(unsafe_code)]
-    pub(crate) unsafe fn import(self, memory: &Arc<MemoryBudget>) -> Result<ImportedRows<'a>> {
-        let (array, schema) = match &self {
-            Self::Borrowed(array, schema) => (*array, *schema),
-            #[cfg(feature = "ephemeral")]
-            Self::Retained(array, schema) => (&**array, &**schema),
-        };
-        if array.release().is_none() || schema.release().is_none() {
-            return Err(super::invalid("Arrow bind inputs have already been released"));
-        }
-        // SAFETY: both modes lend the same live, immutable tree through charging
-        // and conversion. Only an owned native schema can leave this borrow.
-        let view = unsafe { ForeignSchema::borrow(schema) };
-        let charge = charge_schema(view, memory)?;
-        // Admission commits a retained pair even if conversion fails or unwinds.
-        // End the borrow and take both headers before propagating either outcome.
-        let converted = std::panic::catch_unwind(|| import_foreign_schema(view));
-
-        #[cfg(feature = "ephemeral")]
-        let _owned_schema;
-        let (array, producer) = match self {
-            Self::Borrowed(array, _) => {
-                let header = borrowed_header(array);
-                // SAFETY: the initialized repr(C) copy has no callback or private owner.
-                // Producer keeps the original borrowed through the last use of the views.
-                let borrowed = unsafe { std::ptr::from_ref(&header).cast::<FFI_ArrowArray>().read() };
-                (borrowed, Producer::Borrowed { _array: array })
-            }
-            #[cfg(feature = "ephemeral")]
-            Self::Retained(array, schema) => {
-                let array = std::mem::replace(array, FFI_ArrowArray::empty());
-                _owned_schema = std::mem::replace(schema, FFI_ArrowSchema::empty());
-                (array, Producer::Retained)
-            }
-        };
-        let schema = Arc::new(converted.unwrap_or_else(|panic| std::panic::resume_unwind(panic))?);
-        // SAFETY: the schema describes this array. Its buffers remain live through
-        // the producer borrow or the release callback transferred to Arrow.
-        let imported = unsafe { from_ffi_and_data_type(array, DataType::Struct(schema.fields().clone())) }.map_err(arrow_error)?;
-        let rows = checked_rows(imported)?;
-        Ok(ImportedRows { schema, rows, charge, producer })
-    }
 }
 
 #[forbid(unsafe_code)]

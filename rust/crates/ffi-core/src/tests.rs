@@ -1024,19 +1024,20 @@ fn c_data_bind_rejects_either_released_header_before_reserving_or_taking_the_oth
     ]).unwrap();
     let memory = MemoryBudget::new(0);
     for (import, _) in IMPORTS {
-        for release_array in [false, true] {
+        for (release_array, release_schema) in [(false, true), (true, false), (true, true)] {
             let mut array = FFI_ArrowArray::new(&StructArray::from(batch.clone()).to_data());
             let mut schema = FFI_ArrowSchema::try_from(batch.schema().as_ref()).unwrap();
             if release_array {
                 array = FFI_ArrowArray::empty();
-            } else {
+            }
+            if release_schema {
                 schema = FFI_ArrowSchema::empty();
             }
-            // SAFETY: both headers are initialized and the remaining live export owns its tree.
+            // SAFETY: both headers are initialized and any live export owns its tree.
             let refused = unsafe { import(&mut array, &mut schema, &memory) }.err().unwrap();
             assert_eq!(refused.code, errors::INVALID_ARGUMENT);
             assert_eq!(array.release().is_none(), release_array);
-            assert_eq!(schema.release().is_none(), !release_array);
+            assert_eq!(schema.release().is_none(), release_schema);
         }
     }
 }

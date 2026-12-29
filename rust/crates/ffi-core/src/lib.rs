@@ -507,7 +507,7 @@ mod boundary {
     /// value through the call. Each non-null aligned mutable pointer lends exclusive
     /// storage disjoint from all other arguments, with Arrow release initialized.
     /// A live const Arrow schema lends its entire immutable C Data tree
-    /// under the contract of ForeignSchema::borrow for the call lifetime.
+    /// under the ForeignSchema invariant for the call lifetime.
     /// A non-null span of representable length lends immutable initialized bytes
     /// in one allocation for the same lifetime.
     #[allow(unsafe_code)]
