@@ -55,6 +55,56 @@
     "proof::laws::guards_of_one_row_agree": "verification/verus/w29_c01_steps/laws.rs"
   },
   "controls": {
+    "expired_cursor_reaches_floor": {
+      "defect": "Treat the floor as the immediate successor of an expired cursor.",
+      "mutate": [{"file": "verification/verus/w29_c01_steps/laws.rs", "find": "!routes_step::position_follows_spec(after, floor)", "replace": "routes_step::position_follows_spec(after, floor)"}],
+      "expect": [{"file": "verification/verus/w29_c01_steps/laws.rs", "function": "an_expired_cursor_is_not_followed_by_the_floor", "category": "postcondition not satisfied"}]
+    },
+    "classify_only_route_moves": {
+      "defect": "Exclude the initial claim from assigned generations.",
+      "mutate": [{"file": "verification/verus/w29_c01_steps/laws.rs", "find": "<==> routes_step::claim_valid_spec(generation, true) || routes_step::move_generation_spec(generation)", "replace": "<==> routes_step::move_generation_spec(generation)"}],
+      "expect": [{"file": "verification/verus/w29_c01_steps/laws.rs", "function": "a_generation_is_a_claim_or_a_move", "category": "postcondition not satisfied"}]
+    },
+    "assign_route_to_pool_event": {
+      "defect": "Report a route assignment for a pool event.",
+      "mutate": [{"file": "verification/verus/w29_c01_steps/laws.rs", "find": "!routes_step::route_assigned_spec(generation)", "replace": "routes_step::route_assigned_spec(generation)"}],
+      "expect": [{"file": "verification/verus/w29_c01_steps/laws.rs", "function": "a_pool_event_assigns_no_route", "category": "postcondition not satisfied"}]
+    },
+    "cover_later_mark_with_old_snapshot": {
+      "defect": "Use the old snapshot to cover the later snapshot's position.",
+      "mutate": [{"file": "verification/verus/w29_c01_steps/laws.rs", "find": "routes_step::pool_mark_spec(same_pool, position, later)", "replace": "routes_step::pool_mark_spec(same_pool, later, covered)"}],
+      "expect": [{"file": "verification/verus/w29_c01_steps/laws.rs", "function": "a_later_snapshot_covers_the_mark", "category": "postcondition not satisfied"}]
+    },
+    "shift_local_clock_alone": {
+      "defect": "Shift local time while retaining the original offset.",
+      "mutate": [{"file": "verification/verus/w29_c01_steps/laws.rs", "find": "utc_of(local + shift, east + shift)", "replace": "utc_of(local + shift, east)"}],
+      "expect": [{"file": "verification/verus/w29_c01_steps/laws.rs", "function": "an_instant_does_not_depend_on_its_offset", "category": "postcondition not satisfied"}]
+    },
+    "require_nonempty_region_name": {
+      "defect": "Require progress beyond both delimiters even for a zero-length name.",
+      "mutate": [{"file": "verification/verus/w29_c01_steps/laws.rs", "find": "region_end(end, name) >= end + 2", "replace": "region_end(end, name) > end + 2"}],
+      "expect": [{"file": "verification/verus/w29_c01_steps/laws.rs", "function": "a_region_moves_the_end", "category": "postcondition not satisfied"}]
+    },
+    "retain_zero_frequency_remainder": {
+      "defect": "Keep a counter for missing documents even when every document contains the term.",
+      "mutate": [{"file": "verification/verus/w29_c01_steps/laws.rs", "find": "epochs_w29_step::stays(documents)", "replace": "epochs_w29_step::stays(documents - frequency)"}],
+      "expect": [{"file": "verification/verus/w29_c01_steps/laws.rs", "function": "a_possible_frequency_is_held", "category": "postcondition not satisfied"}]
+    },
+    "allow_mutual_clock_lead": {
+      "defect": "Require the earlier clock to lead the later one.",
+      "mutate": [{"file": "verification/verus/w29_c01_steps/laws.rs", "find": "!epochs_w29_step::later(other, one)", "replace": "epochs_w29_step::later(other, one)"}],
+      "expect": [{"file": "verification/verus/w29_c01_steps/laws.rs", "function": "clocks_are_not_ahead_of_each_other", "category": "postcondition not satisfied"}]
+    },
+    "equate_nonzero_publications": {
+      "defect": "Require exact count equality from agreement on zero boundaries.",
+      "mutate": [{"file": "verification/verus/w29_c01_steps/laws.rs", "find": "epochs_w29_step::same_zero(first, third)", "replace": "first == third"}],
+      "expect": [{"file": "verification/verus/w29_c01_steps/laws.rs", "function": "zero_boundaries_chain", "category": "postcondition not satisfied"}]
+    },
+    "infer_written_from_present": {
+      "defect": "Accept every present row as written at the basis.",
+      "mutate": [{"file": "verification/verus/w29_c01_steps/laws.rs", "find": "==> decide_w29_step::stands(decide_w29_step::Expected::Present, found, at_basis)", "replace": "<==> decide_w29_step::stands(decide_w29_step::Expected::Present, found, at_basis)"}],
+      "expect": [{"file": "verification/verus/w29_c01_steps/laws.rs", "function": "guards_of_one_row_agree", "category": "postcondition not satisfied"}]
+    },
     "w29_c01_routes_snapshot_whole": {
       "defect": "Takes a snapshot with an unread route for whole.",
       "mutate": [

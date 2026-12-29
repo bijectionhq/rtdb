@@ -51,6 +51,46 @@
     "proof::laws::a_search_without_pairs_pays_for_its_marks": "verification/verus/w29_c07_steps/laws.rs"
   },
   "controls": {
+    "offset_second_leaf_index": {
+      "defect": "Infer a one-frame gap between indices at the same batch position.",
+      "mutate": [{"file": "verification/verus/w29_c07_steps/laws.rs", "find": "historical_cut_step::placed(previous_end, other),\n    ensures one == other,", "replace": "historical_cut_step::placed(previous_end, other),\n    ensures one == other + 1,"}],
+      "expect": [{"file": "verification/verus/w29_c07_steps/laws.rs", "function": "a_position_names_one_leaf", "category": "postcondition not satisfied"}]
+    },
+    "skip_first_batch_position": {
+      "defect": "Require an unused position between consecutive batches.",
+      "mutate": [{"file": "verification/verus/w29_c07_steps/laws.rs", "find": "placed(previous_end, index) > previous_end", "replace": "placed(previous_end, index) > previous_end + 1"}],
+      "expect": [{"file": "verification/verus/w29_c07_steps/laws.rs", "function": "batches_do_not_overlap", "category": "postcondition not satisfied"}]
+    },
+    "timestamp_genesis": {
+      "defect": "Require a timestamp on the empty genesis cut.",
+      "mutate": [{"file": "verification/verus/w29_c07_steps/laws.rs", "find": "ensures version == 0, !timed", "replace": "ensures version == 0, timed"}],
+      "expect": [{"file": "verification/verus/w29_c07_steps/laws.rs", "function": "the_genesis_cut_is_empty", "category": "postcondition not satisfied"}]
+    },
+    "exclude_absent_time_from_round_trip": {
+      "defect": "Exclude the minimum time even when both stated times are absent.",
+      "mutate": [{"file": "verification/verus/w29_c07_steps/laws.rs", "find": "historical_cut_step::stated_time(other),\n    ensures one == other,", "replace": "historical_cut_step::stated_time(other),\n    ensures one == other, one != i64::MIN,"}],
+      "expect": [{"file": "verification/verus/w29_c07_steps/laws.rs", "function": "a_stated_time_loses_nothing", "category": "postcondition not satisfied"}]
+    },
+    "use_zero_for_absent_fork_time": {
+      "defect": "Identify an absent fork time with the epoch.",
+      "mutate": [{"file": "verification/verus/w29_c07_steps/laws.rs", "find": "ensures time == i64::MIN", "replace": "ensures time == 0"}],
+      "expect": [{"file": "verification/verus/w29_c07_steps/laws.rs", "function": "an_empty_fork_point_has_no_time", "category": "postcondition not satisfied"}]
+    },
+    "recut_motion_end": {
+      "defect": "Count the final endpoint as an interior cut.",
+      "mutate": [{"file": "verification/verus/w29_c07_steps/laws.rs", "find": "!encounters_w29_step::inside(1.0f64)", "replace": "encounters_w29_step::inside(1.0f64)"}],
+      "expect": [{"file": "verification/verus/w29_c07_steps/laws.rs", "function": "the_ends_of_a_motion_are_not_cut_again", "category": "postcondition not satisfied"}]
+    },
+    "forbid_saturated_reservation": {
+      "defect": "Require a capped reservation to leave at least one unit free.",
+      "mutate": [{"file": "verification/verus/w29_c07_steps/laws.rs", "find": "encounters_w29_step::capped(other) <= usize::MAX", "replace": "encounters_w29_step::capped(other) < usize::MAX"}],
+      "expect": [{"file": "verification/verus/w29_c07_steps/laws.rs", "function": "a_reservation_keeps_the_order", "category": "postcondition not satisfied"}]
+    },
+    "charge_for_phantom_pair": {
+      "defect": "Charge one pair in addition to the marks in a search without pairs.",
+      "mutate": [{"file": "verification/verus/w29_c07_steps/laws.rs", "find": "encounters_w29_step::capped(0) + encounters_w29_step::capped(marks)", "replace": "encounters_w29_step::capped(1) + encounters_w29_step::capped(marks)"}],
+      "expect": [{"file": "verification/verus/w29_c07_steps/laws.rs", "function": "a_search_without_pairs_pays_for_its_marks", "category": "postcondition not satisfied"}]
+    },
     "w29_c07_cut_frame_in_scope": {
       "defect": "Opens a frame of another database under the same Cell.",
       "mutate": [

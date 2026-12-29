@@ -45,6 +45,41 @@
     "proof::fence_evidence_w29_step::head_matches": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs"
   },
   "controls": {
+    "ignore_inherited_cursor_advance": {
+      "defect": "Require comparison to start at the original cursor even after advancing to the birth root.",
+      "mutate": [{"file": "verification/verus/w29_c06_steps/laws.rs", "find": "== compared_from(after, inherited, root)", "replace": "== after"}],
+      "expect": [{"file": "verification/verus/w29_c06_steps/laws.rs", "function": "a_comparison_starts_once", "category": "postcondition not satisfied"}]
+    },
+    "reuse_first_restore_cut": {
+      "defect": "Start the later restore at the first cut and count the same erase twice.",
+      "mutate": [{"file": "verification/verus/w29_c06_steps/laws.rs", "find": "!undone(at, later, last)", "replace": "!undone(at, cap, last)"}],
+      "expect": [{"file": "verification/verus/w29_c06_steps/laws.rs", "function": "no_erase_is_undone_twice", "category": "postcondition not satisfied"}]
+    },
+    "truncate_lower_restore": {
+      "defect": "End the lower restore at the higher cut and lose the erased record.",
+      "mutate": [{"file": "verification/verus/w29_c06_steps/laws.rs", "find": "undone(at, low, record)", "replace": "undone(at, low, cap)"}],
+      "expect": [{"file": "verification/verus/w29_c06_steps/laws.rs", "function": "a_lower_cut_undoes_no_less", "category": "postcondition not satisfied"}]
+    },
+    "undo_empty_interval_record": {
+      "defect": "Count the record as undone when it coincides with the cut.",
+      "mutate": [{"file": "verification/verus/w29_c06_steps/laws.rs", "find": "at_record <==> cap < record", "replace": "at_record <==> cap <= record"}],
+      "expect": [{"file": "verification/verus/w29_c06_steps/laws.rs", "function": "the_cut_stands_and_the_record_does_not", "category": "assertion failed"}]
+    },
+    "compare_order_without_own_digests": {
+      "defect": "Compare the resolution against an order with foreign digests.",
+      "mutate": [{"file": "verification/verus/w29_c06_steps/laws.rs", "find": "order_stands(false, false, fork, true)", "replace": "order_stands(false, false, fork, false)"}],
+      "expect": [{"file": "verification/verus/w29_c06_steps/laws.rs", "function": "a_resolution_and_an_order_name_one_fork", "category": "assertion failed"}]
+    },
+    "ignore_full_group_when_sealing": {
+      "defect": "Allow a barrier seal to take priority over a full group's cost limit.",
+      "mutate": [{"file": "verification/verus/w29_c06_steps/laws.rs", "find": "spent(admitted, limit, full, barrier)", "replace": "spent(admitted, limit, false, barrier)"}],
+      "expect": [{"file": "verification/verus/w29_c06_steps/laws.rs", "function": "a_seal_has_one_kind", "category": "assertion failed"}]
+    },
+    "report_departure_on_open": {
+      "defect": "Treat an ordinary observation as an opening and announce departure without evidence.",
+      "mutate": [{"file": "verification/verus/w29_c06_steps/laws.rs", "find": "observe(Some(false), false, whole, owed)", "replace": "observe(Some(false), true, whole, owed)"}],
+      "expect": [{"file": "verification/verus/w29_c06_steps/laws.rs", "function": "a_departure_needs_evidence", "category": "assertion failed"}]
+    },
     "w29_c06_coverage_recovery": {
       "defect": "A subscriber that spent its retries resumes at its cursor.",
       "mutate": [
