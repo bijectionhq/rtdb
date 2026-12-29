@@ -24,6 +24,7 @@ verus! {
 pub(crate) open spec fn ascending(all: Seq<u128>) -> bool { forall|a: int, b: int| 0 <= a <= b < all.len() ==> #[trigger] all[a] <= #[trigger] all[b] }
 
 /// How often `x` stands in `all`.
+#[verifier::opaque]
 pub(crate) open spec fn times(all: Seq<u128>, x: u128) -> nat
     decreases all.len(),
 {
@@ -37,6 +38,7 @@ proof fn one_more(all: Seq<u128>, at: int)
     requires 0 <= at < all.len(),
     ensures forall|x: u128| #[trigger] times(all.take(at + 1), x) == times(all.take(at), x) + (if all[at] == x { 1nat } else { 0nat }),
 {
+    reveal(times);
     let next = all.take(at + 1);
     assert(next.drop_last() =~= all.take(at));
     assert(next.last() == all[at]);
@@ -45,6 +47,7 @@ proof fn one_more(all: Seq<u128>, at: int)
 proof fn pushed(all: Seq<u128>, item: u128)
     ensures forall|x: u128| #[trigger] times(all.push(item), x) == times(all, x) + (if item == x { 1nat } else { 0nat }),
 {
+    reveal(times);
     assert(all.push(item).drop_last() =~= all);
     assert(all.push(item).last() == item);
 }
@@ -100,6 +103,8 @@ pub(super) fn stored<M: Asked<u128>>(databases: &[u128], members: &M) -> Vec<u12
     let mut at: usize = 0;
     #[cfg(verus_keep_ghost)]
     proof! {
+        assert forall|x: u128| #[trigger] times(out@, x) == 0 by { reveal(times); }
+        assert forall|x: u128| #[trigger] times(databases@.take(0), x) == 0 by { reveal(times); }
         assert forall|a: int, b: int| ascending(others(databases@)) && 1 <= a <= b < databases@.len()
             implies #[trigger] databases@[a] <= #[trigger] databases@[b] by {
             assert(others(databases@)[a - 1] == databases@[a] && others(databases@)[b - 1] == databases@[b]);
@@ -152,7 +157,12 @@ pub(super) fn opened(issuer: u128, extras: &[u128], members: &[u128]) -> Result<
     let mut extra: usize = 0;
     let mut member: usize = 0;
     #[cfg(verus_keep_ghost)]
-    proof! { assert(others(all@) =~= Seq::<u128>::empty()); }
+    proof! {
+        assert(others(all@) =~= Seq::<u128>::empty());
+        assert forall|x: u128| #[trigger] times(others(all@), x) == 0 by { reveal(times); }
+        assert(extras@.take(0) =~= others(all@));
+        assert(members@.take(0) =~= others(all@));
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             extra <= extras@.len(), member <= members@.len(),

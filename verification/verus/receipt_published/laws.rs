@@ -77,6 +77,7 @@ proof fn counted(all: Seq<u128>, x: u128)
     ensures all.contains(x) <==> times(all, x) > 0,
     decreases all.len(),
 {
+    reveal(times);
     if all.len() > 0 {
         let before = all.drop_last();
         counted(before, x);
@@ -97,8 +98,10 @@ proof fn without_the_first(all: Seq<u128>, x: u128)
     ensures times(all, x) == times(others(all), x) + (if all[0] == x { 1nat } else { 0nat }),
     decreases all.len(),
 {
+    reveal(times);
     if all.len() == 1 {
         assert(all.drop_last().len() == 0);
+        assert(times(all.drop_last(), x) == 0);
         assert(others(all).len() == 0);
     } else {
         without_the_first(all.drop_last(), x);
@@ -113,6 +116,7 @@ proof fn one_order(one: Seq<u128>, other: Seq<u128>)
     ensures one =~= other,
     decreases one.len(),
 {
+    reveal(times);
     if one.len() == 0 {
         if other.len() > 0 { assert(times(one, other.last()) == times(other, other.last())); }
     } else {

@@ -58,6 +58,7 @@ pub(super) struct Listing {
 verus! {
 
 /// How many of the listed entries stand before `at`.
+#[verifier::opaque]
 pub open spec fn before(positions: Seq<u64>, at: u64) -> nat
     decreases positions.len(),
 {
@@ -76,6 +77,7 @@ pub proof fn before_a_cut(positions: Seq<u64>, at: u64, n: int)
         before(positions, at) == n,
     decreases positions.len(),
 {
+    reveal(before);
     if positions.len() > 0 {
         let last = positions.len() - 1;
         let rest = positions.drop_last();
@@ -183,6 +185,8 @@ impl Listing {
         }
         let mut earlier: u64 = 0;
         let mut read: usize = 0;
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(before(self.positions@.take(0), position) == 0) by { reveal(before); } }
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
                 read <= self.positions@.len(),
@@ -196,6 +200,8 @@ impl Listing {
                 let taken = self.positions@.take(read + 1);
                 assert(taken.drop_last() =~= self.positions@.take(read as int));
                 assert(taken.last() == self.positions@[read as int]);
+                assert(before(taken, position) == before(self.positions@.take(read as int), position)
+                    + (if self.positions@[read as int] < position { 1nat } else { 0nat })) by { reveal(before); }
             }
             if self.positions[read] < position { earlier += 1; }
             read += 1;
