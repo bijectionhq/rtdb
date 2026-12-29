@@ -11,6 +11,9 @@
 -- A hedged keyed submission holds one pipeline turn and repeats identical content on a second connection.
 -- A recorded decision settles both sends.
 -- A refusal of one send cannot erase uncertainty about another send.
+-- The client reports the supplied guard and mutation ordinals, conflicting positions, floors, index names and bound disclosures without filling in missing facts.
+-- A receipt binds the refusal class alone, independently of these details.
+-- For missing or contradictory evidence, regressed history, deferred reservations and unverifiable retries the rejection reveals only its public class.
 -- Replay incident counts and duplicate suppression belong to one opener instance, keyed by database and record position.
 -- A signed cut is self-contained and cannot rely on evidence held by a previous connection.
 -- An exact commit proof binds the requested database and version to a record under an independently trusted writer.

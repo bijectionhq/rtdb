@@ -66,7 +66,7 @@ pub use {rtdb_storage_encoding::coord::LogId, rtdb_value::{database::{DatabaseId
 
 #[cfg(feature = "arrow")]
 pub use analytics::{AnalyticalReader, ArrowPage, ArrowScan, Fetched, read_arrow_stream};
-pub use decision::{Applied, Decision, Rejection, Settlement, SubmitError, closing_request};
+pub use decision::{Applied, Decision, Rejection, RejectionDetail, Settlement, SubmitError, closing_request};
 pub use evidence::{CommitProof, CommitProver, CommitReceipt, CutRecord, CutWriter, VerifiedCut, Verify};
 pub use feed::{ChangeEvent, ChangePage, Feed, Follow, Rebuild};
 pub use fingerprint::{STORAGE_CONTRACT_VERSION, storage_fingerprint};

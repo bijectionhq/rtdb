@@ -1,14 +1,12 @@
 //! What became of a submission.
-use rtdb_value::error::public;
-use rtdb_submit::{
-    submit::{
-        AddResult, Evidence, Head, HistoryWindow, Refusal, Submit,
-        WindowSide,
-    },
-};
+use std::borrow::Cow;
+
+use rtdb_index::lifecycle::SectionCoverage;
+use rtdb_schema::model::TableName;
 use rtdb_storage_encoding::hash::Digest;
+use rtdb_submit::submit::{AddResult, Capacity, Evidence, Head, HistoryWindow, Refusal, Submit, WindowSide};
 use rtdb_value::{
-    error::{Anomaly, BusyKind, ConflictKind, FaultKind, IncorrectKind, Kind, NotFoundKind, UnavailableKind},
+    error::{Anomaly, BusyKind, ConflictKind, FaultKind, IncorrectKind, Kind, NotFoundKind, UnavailableKind, public},
     timestamp::Timestamp,
 };
 
@@ -20,7 +18,48 @@ mod decision_w50_step;
 use decision_step::{Recovered, Told};
 use decision_w41_step::receipt_after;
 
-use crate::{CommitReceipt, ErrorClass};
+use crate::{CommitReceipt, ErrorClass, Version};
+
+/// Public facts supplied with a refusal.
+/// Guard and mutation ordinals are zero-based.
+/// The receipt binds the refusal class. The server reports these details separately.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum RejectionDetail {
+    OutsideWindow(WindowSide),
+    GlobalChanged,
+    GlobalChangedAt { guard: usize },
+    NotAfterPredecessor { predecessor: Timestamp },
+    LeadsTooFar,
+    ClockExhausted,
+    BasisRetired { guard: usize, floor: Version },
+    BasisAfterPredecessor { guard: usize, predecessor: Version },
+    AssertFailed { guard: usize, competitor: Option<u64> },
+    InvalidReadWitness { guard: usize, answer_floor: Option<Version> },
+    Duplicate { table: TableName, index: String, mutation: Option<usize> },
+    CounterBound { mutation: usize },
+    /// Only a declared bound can carry a disclosure.
+    CapacityExceeded(Box<Capacity>),
+    CounterType { mutation: usize },
+    ZeroVector { mutation: usize },
+    Expired { mutation: usize },
+    UnknownTable { table: TableName },
+    IndexBuilding { mutation: usize, coverage: SectionCoverage },
+    InvalidMutation { mutation: usize },
+    IncompatibleDefinition { mutation: usize, table: TableName },
+    KeyConflict,
+    KeyExpired,
+    InvalidKey,
+    Erased { mutation: usize, unit: Vec<u8> },
+    ProtectedRowUnreadable,
+    ErasedAggregateField,
+    InvalidPredicate { detail: String },
+    Unauthorized,
+    Unsupported { feature: Cow<'static, str> },
+    ConstraintAboveWriter,
+    IncarnationChanged,
+    /// The judge's evidence and retry state stay private.
+    Other(ErrorClass),
+}
 
 /// A rejected transaction. The judge's evidence stays private to settlement and schema management.
 #[derive(Clone, Eq, PartialEq)]
@@ -36,6 +75,51 @@ impl From<Refusal> for Rejection {
 
 impl Rejection {
     pub fn key_occupied(&self) -> bool { matches!(self.0, Refusal::KeyConflict) }
+
+    /// Project the public facts without disclosing how the judge obtained them.
+    pub fn detail(&self) -> RejectionDetail {
+        use RejectionDetail as Detail;
+        match &self.0 {
+            Refusal::OutsideWindow(side) => Detail::OutsideWindow(*side),
+            Refusal::GlobalChanged => Detail::GlobalChanged,
+            Refusal::GlobalChangedAt { guard } => Detail::GlobalChangedAt { guard: *guard },
+            Refusal::NotAfterPredecessor { predecessor } => Detail::NotAfterPredecessor { predecessor: *predecessor },
+            Refusal::LeadsTooFar => Detail::LeadsTooFar,
+            Refusal::ClockExhausted => Detail::ClockExhausted,
+            Refusal::BasisRetired { guard, floor } => Detail::BasisRetired { guard: *guard, floor: *floor },
+            Refusal::BasisAfterPredecessor { guard, predecessor } =>
+                Detail::BasisAfterPredecessor { guard: *guard, predecessor: *predecessor },
+            Refusal::AssertFailed { guard, competitor } => Detail::AssertFailed { guard: *guard, competitor: *competitor },
+            Refusal::InvalidReadWitness { guard, answer_floor } =>
+                Detail::InvalidReadWitness { guard: *guard, answer_floor: *answer_floor },
+            Refusal::Duplicate { table, index, mutation } =>
+                Detail::Duplicate { table: table.clone(), index: index.clone(), mutation: *mutation },
+            Refusal::CounterBound { mutation } => Detail::CounterBound { mutation: *mutation },
+            Refusal::CapacityExceeded(capacity) => Detail::CapacityExceeded(capacity.clone()),
+            Refusal::CounterType { mutation } => Detail::CounterType { mutation: *mutation },
+            Refusal::ZeroVector { mutation } => Detail::ZeroVector { mutation: *mutation },
+            Refusal::Expired { mutation } => Detail::Expired { mutation: *mutation },
+            Refusal::UnknownTable { table } => Detail::UnknownTable { table: table.clone() },
+            Refusal::IndexBuilding { mutation, coverage } => Detail::IndexBuilding { mutation: *mutation, coverage: *coverage },
+            Refusal::InvalidMutation { mutation } => Detail::InvalidMutation { mutation: *mutation },
+            Refusal::IncompatibleDefinition { mutation, table } =>
+                Detail::IncompatibleDefinition { mutation: *mutation, table: table.clone() },
+            Refusal::KeyConflict => Detail::KeyConflict,
+            Refusal::KeyExpired => Detail::KeyExpired,
+            Refusal::InvalidKey => Detail::InvalidKey,
+            Refusal::Erased { mutation, unit } => Detail::Erased { mutation: *mutation, unit: unit.clone() },
+            Refusal::ProtectedRowUnreadable => Detail::ProtectedRowUnreadable,
+            Refusal::ErasedAggregateField => Detail::ErasedAggregateField,
+            Refusal::InvalidPredicate { detail } => Detail::InvalidPredicate { detail: detail.clone() },
+            Refusal::Unauthorized => Detail::Unauthorized,
+            Refusal::Unsupported { feature } => Detail::Unsupported { feature: feature.clone() },
+            Refusal::ConstraintAboveWriter => Detail::ConstraintAboveWriter,
+            Refusal::IncarnationChanged => Detail::IncarnationChanged,
+            Refusal::StoredContradiction { .. } | Refusal::HistoryRegressed { .. } | Refusal::EvidenceUnavailable
+            | Refusal::BoundUnread { .. } | Refusal::UniqueUnread(_) | Refusal::RetryUnverifiable { .. }
+            | Refusal::ReservationDeferred { .. } => Detail::Other(self.class()),
+        }
+    }
 
     pub fn class(&self) -> ErrorClass {
         use decision_w50_step::Failure;
@@ -300,4 +384,88 @@ fn unanswered(error: SubmitError) -> Result<Settlement, Anomaly> {
 fn still_open() -> Anomaly {
     Anomaly::from_code(public::OUTCOME_UNKNOWN.code(), "The answer does not settle the retry key")
         .with_prior_use_unknown()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Capacity, ErrorClass, Head, Refusal, Rejection, SectionCoverage, TableName, Timestamp, Version, WindowSide};
+    use crate::{LogId, RejectionDetail as Detail, model::Value, tests::ID};
+    use rtdb_storage_encoding::coord::LogCut;
+    use rtdb_submit::submit::{BoundContributors, BoundCrossing, CapacityDisclosure};
+
+    #[test]
+    fn guards_keep_their_ordinal_and_only_the_positions_supplied() {
+        for competitor in [None, Some(37)] {
+            let rejection = Rejection::from(Refusal::AssertFailed { guard: 0, competitor });
+            assert_eq!(rejection.detail(), Detail::AssertFailed { guard: 0, competitor });
+            assert_eq!(rejection.class(), ErrorClass::GuardFailed);
+        }
+        for answer_floor in [None, Some(Version(23))] {
+            let rejection = Rejection::from(Refusal::InvalidReadWitness { guard: 2, answer_floor });
+            assert_eq!(rejection.detail(), Detail::InvalidReadWitness { guard: 2, answer_floor });
+        }
+        for (reason, detail) in [
+            (Refusal::BasisRetired { guard: 4, floor: Version(21) }, Detail::BasisRetired { guard: 4, floor: Version(21) }),
+            (Refusal::BasisAfterPredecessor { guard: 3, predecessor: Version(11) },
+                Detail::BasisAfterPredecessor { guard: 3, predecessor: Version(11) }),
+            (Refusal::GlobalChanged, Detail::GlobalChanged),
+            (Refusal::GlobalChangedAt { guard: 5 }, Detail::GlobalChangedAt { guard: 5 }),
+            (Refusal::OutsideWindow(WindowSide::Late), Detail::OutsideWindow(WindowSide::Late)),
+            (Refusal::NotAfterPredecessor { predecessor: Timestamp(-7) }, Detail::NotAfterPredecessor { predecessor: Timestamp(-7) }),
+        ] {
+            assert_eq!(Rejection::from(reason).detail(), detail);
+        }
+    }
+
+    #[test]
+    fn mutation_details_identify_the_submitted_site_and_disclosed_bound() {
+        let table = TableName::new("app", "orders").unwrap();
+        for mutation in [None, Some(0)] {
+            let rejection = Rejection::from(Refusal::Duplicate { table: table.clone(), index: "by_id".into(), mutation });
+            assert_eq!(rejection.detail(), Detail::Duplicate { table: table.clone(), index: "by_id".into(), mutation });
+        }
+        let bound = CapacityDisclosure {
+            table, index: "spend".into(), scope: vec![Value::Bool(true)], full: false,
+            contributors: BoundContributors { mutations: [0, 3].into() },
+            first_crossing: Some(BoundCrossing { mutation_index: 3, headroom: 7 }), exact_bound: true,
+        };
+        for disclosure in [None, Some(bound)] {
+            let capacity = Box::new(Capacity { disclosure });
+            let rejection = Rejection::from(Refusal::CapacityExceeded(capacity.clone()));
+            assert_eq!(rejection.detail(), Detail::CapacityExceeded(capacity));
+            assert_eq!(rejection.class(), ErrorClass::CounterBound);
+        }
+        let coverage = SectionCoverage { held: 5, missing: 2, owners: 1 };
+        for (reason, detail) in [
+            (Refusal::CounterBound { mutation: 3 }, Detail::CounterBound { mutation: 3 }),
+            (Refusal::IndexBuilding { mutation: 2, coverage }, Detail::IndexBuilding { mutation: 2, coverage }),
+            (Refusal::Erased { mutation: 1, unit: vec![8] }, Detail::Erased { mutation: 1, unit: vec![8] }),
+            (Refusal::ErasedAggregateField, Detail::ErasedAggregateField),
+        ] {
+            assert_eq!(Rejection::from(reason).detail(), detail);
+        }
+    }
+
+    #[test]
+    fn private_evidence_is_class_only_in_details_and_debug_output() {
+        let table = TableName::new("app", "private").unwrap();
+        let head = Head { cut: LogCut { log: LogId::of(ID), through: Version(13) }, time: Some(Timestamp(17)) };
+        for (reason, class) in [
+            (Refusal::StoredContradiction { table: table.clone() }, ErrorClass::Unavailable),
+            (Refusal::HistoryRegressed { head }, ErrorClass::Unavailable),
+            (Refusal::EvidenceUnavailable, ErrorClass::Unavailable),
+            (Refusal::BoundUnread { keys: vec![(table, vec![1, 2, 3])] }, ErrorClass::Unavailable),
+            (Refusal::UniqueUnread(Default::default()), ErrorClass::Unavailable),
+            (Refusal::RetryUnverifiable { position: Version(19) }, ErrorClass::UnknownOutcome),
+            (Refusal::ReservationDeferred { until: Timestamp(29) }, ErrorClass::Overloaded),
+        ] {
+            let rejection = Rejection::from(reason);
+            assert_eq!(rejection.detail(), Detail::Other(class));
+            assert_eq!(format!("{rejection:?}"), format!("{class:?}"));
+        }
+        assert_eq!(Rejection::from(Refusal::KeyExpired).detail(), Detail::KeyExpired);
+        let occupied = Rejection::from(Refusal::KeyConflict);
+        assert!(occupied.key_occupied());
+        assert_eq!(occupied.detail(), Detail::KeyConflict);
+    }
 }
