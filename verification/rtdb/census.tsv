@@ -2047,7 +2047,7 @@ rust/crates/ffi-core/src/fault.rs	rust/crates/ffi-core	out-of-scope+test	16	0	0	
 rust/crates/ffi-core/src/handles.rs	rust/crates/ffi-core	out-of-scope+test	49	0	0	0	0	0	0	0	49	0	0	0	-
 rust/crates/ffi-core/src/held.rs	rust/crates/ffi-core	out-of-scope+test	11	0	0	0	0	0	0	0	11	0	0	0	-
 rust/crates/ffi-core/src/keystore.rs	rust/crates/ffi-core	out-of-scope+test	22	0	0	0	0	0	0	0	22	0	0	0	-
-rust/crates/ffi-core/src/lib.rs	rust/crates/ffi-core	out-of-scope+test	53	0	0	0	0	0	0	0	53	0	0	0	-
+rust/crates/ffi-core/src/lib.rs	rust/crates/ffi-core	out-of-scope+test	54	0	0	0	0	0	0	0	54	0	0	0	-
 rust/crates/ffi-core/src/region.rs	rust/crates/ffi-core	out-of-scope+test	19	0	0	0	0	0	0	0	19	0	0	0	-
 rust/crates/ffi-core/src/slots.rs	rust/crates/ffi-core	out-of-scope	32	0	0	0	0	0	0	0	32	0	0	0	-
 rust/crates/ffi-core/src/sql.rs	rust/crates/ffi-core	out-of-scope	28	0	0	0	0	0	0	0	28	0	0	0	-
