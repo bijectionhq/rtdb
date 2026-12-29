@@ -439,6 +439,18 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Restorable floors and collection under database standing
+
+The `restorable-floor` shell follows a writer's floor raise through `put_floor` to the revision of the database standing it read.
+The writer maps the version to its frame and retries a changed standing before collection.
+A prepared checkpoint certifies the consumed cut and carries the floor already in force.
+Committing its retention policy checks the settled writer, holds, floor and pins again.
+
+Awake collection waits for the raise and reads the requested database through the writer's log.
+Parked collection uses the standing returned by the raise.
+Archive retirement uses the recorded frame, while root ranking uses the floor version and time and filters the witness against the observed log state.
+Replacing the prior root requires the installed cursor and digest to identify the selected image and the archive to hold the required version within that image's position.
+
 ## Pin admission after `d9070ea1fd`
 
 `change-feed` checks the acknowledgement against the captured head before a covered cursor can return its existing grant.

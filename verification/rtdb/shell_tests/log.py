@@ -815,63 +815,69 @@ class LogShellTests(ShellCase):
         ):
             self.check_rejected_replacements("cut-coordinate-ports", law, original, (mutant,))
 
-    def test_collection_cannot_delete_before_the_annex_raise_completes(self):
+    def test_collection_cannot_delete_before_the_floor_raise_completes(self):
         awake = (
-            "let head = self.advance_history_floor(self.database.authority()?).await?;\n"
+            "self.advance_history_floor(self.database.authority()?).await?;\n"
             "        if let Err(error) = self.database.end_lapsed_answers().await {\n"
             "            tracing::warn!(database = %self.database.options.database, code = %error.code.name, \"The answers that have lapsed stay until the next pass\");\n"
             "        }\n"
-            "        let reclaim = &self.database.options.reclaim;"
+            "        self.database.options.reclaim.collect(self.database.log(), self.database.options.database).await"
         )
         awake_early = (
             "let raise = self.advance_history_floor(self.database.authority()?);\n"
-            "        let head = seat.log.head().await.map_err(rtdb_log::log_error)?;\n"
-            "        let reclaim = &self.database.options.reclaim;\n"
-            "        reclaim.collect(&seat.log, &head).await?;\n"
+            "        self.database.options.reclaim.collect(self.database.log(), self.database.options.database).await?;\n"
             "        raise.await.map(drop)"
         )
         parked = (
-            "let raised = log.raise_restorable_floor(observed, candidate, at).await.map_err(rtdb_log::write_error)?;\n"
-            "                return self.collect_confirmed(log, &raised).await;"
+            "let seen = self.raise_parked_floor(seen).await?;\n"
+            "        self.collect_confirmed(&seen).await"
         )
         parked_early = (
-            "let previous = observed.head.clone();\n"
-            "                let raise = log.raise_restorable_floor(observed, candidate, at);\n"
-            "                let collected = self.collect_confirmed(log, &previous).await?;\n"
-            "                raise.await.map_err(rtdb_log::write_error)?;\n"
-            "                return Ok(collected);"
+            "let collected = self.collect_confirmed(&seen).await?;\n"
+            "        self.raise_parked_floor(seen).await?;\n"
+            "        Ok(collected)"
         )
         self.check_rejected_replacements(
-            "restorable-floor", "awake collection waits for the raise and passes its returned head", awake, (awake_early,),
+            "restorable-floor", "awake collection waits for the authorized floor raise before requesting reclamation", awake, (awake_early,),
         )
         self.check_rejected_replacements(
-            "restorable-floor", "parked collection waits for the raise and passes its returned head", parked, (parked_early,),
+            "restorable-floor", "parked collection waits for the raise and uses the returned standing", parked, (parked_early,),
+        )
+        self.check_rejected_replacements(
+            "restorable-floor", "parked collection waits for the raise and uses the returned standing",
+            "Ok(SeenDatabase { standing, ..seen })", ("Ok(seen)",),
         )
 
-    def test_prepared_retention_needs_the_checked_hot_head_and_lease(self):
+    def test_prepared_retention_needs_the_checked_standing_and_lease(self):
         projected = "the policy checkpoint certifies the projected lane and reader lease"
-        policy = "the policy floor checks the current writer and holds before the physical CAS"
+        policy = "the policy floor checks the settled writer and unchanged holds before raising the floor"
         for law, original, replacement in (
             (projected, "self.pin.map(|pin| pin.0)", "None"),
             (projected, "head.meta.oldest_pin().map(|pin| pin.0)", "None"),
             (policy, 'same_holds: self.database.retention_still_applies(&prepared.snapshot),', "same_holds: true,"),
             (policy, "same_pin: self.database.pinned_floor_time() == prepared.pin,", "same_pin: true,"),
             (policy, "if !stays_in_force(now) { return Ok(false); }", ""),
-            (policy, "RestorableFloor::from_head(&observed.head).map_err(rtdb_log::log_error)? == prepared.in_force,", "true,"),
-            (policy, 'observed, prepared.floor, at', "observed, prepared.floor, Lsn(prepared.floor.position)"),
+            (projected, "reader, self.in_force.position)?", "reader, floor.position)?"),
+            (projected, "CertifiedRoot::of(root, &self.cut)?", "CertifiedRoot::of(root, &other_cut)?"),
+            (policy, "super::floor_of(&standing) == prepared.in_force,", "true,"),
+            (policy, "if !self.settled_for_flush(epoch)? {", "if false {"),
+            (policy, "put_floor(&standing, prepared.floor)", "put_floor(&standing, prepared.in_force)"),
         ):
             self.check_rejected_replacements("restorable-floor", law, original, (replacement,))
 
     def test_a_floor_raise_is_judged_at_the_floor_frame_log_position(self):
-        """Engine audit A9, rt-scales: the annex floor is a version; the cold cut and deadline appends it is judged against are log
-        positions, so the raise carries the floor frame's own position."""
+        """Engine audit A9 measures the floor in versions and the cold cut in log positions."""
+        awake = "awake collection waits for the authorized floor raise before requesting reclamation"
+        raise_floor = "the writer raises the floor at its own frame against the observed standing revision"
         map_ = "the signed floor uses the aligned stream position for its version"
         parked = "a parked floor raise is judged at the log position of the floor's signed home frame (engine audit A9)"
         for law, original, replacement in (
-            ("the awake floor is resolved under the observed writer",
-             "if seat.epoch != writer_epoch.epoch || !seat.matches_observed(&observed) {", "if seat.epoch != writer_epoch.epoch {"),
-            ("the awake floor is resolved under the observed writer",
-             "raise_restorable_floor(observed, floor, at)", "raise_restorable_floor(observed, floor, Lsn(floor.position))"),
+            (awake, "seat.closed() || seat.authority() != writer_epoch", "seat.closed()"),
+            (awake, "seat.closed() || seat.authority() != writer_epoch", "seat.authority() != writer_epoch"),
+            (awake, "self.database.put_floor(&standing, floor).await?", "Some(floor)"),
+            (raise_floor, "frame: self.require_prefix()?.floor_lsn(position)?", "frame: Lsn(position.0)"),
+            (raise_floor, "standing.revision, raise, None", "other.revision, raise, None"),
+            (raise_floor, "Ok(Some(floor_of(&standing)))", "Ok(Some(floor))"),
             (map_, "self.stream.own_lsn(version)", "Ok(Lsn(version.0))"),
             (parked, "root.digest() == *digest,", "true,"),
             (parked, "archive.home(position, through)", "archive.home(position, Lsn(u64::MAX))"),
@@ -889,32 +895,40 @@ class LogShellTests(ShellCase):
              "index_step::seek(&self.packs, self.retired_through, Lsn(position.0 + 1))"),
             ("root retirement excludes the restore basis at the floor",
              "ordered.len(), floor,", "ordered.len(), kernel_step::RestoreFloor { version: u64::MAX, ..floor },"),
-            ("root retirement is bounded by the annex position and time",
+            ("root retirement is bounded by the standing floor position and time", "let restorable = seen.floor();",
+             "let restorable = RestorableFloor::default();"),
+            ("root retirement is bounded by the standing floor position and time", "parked_through.is_none(), parked_through.map_or", "false, parked_through.map_or"),
+            ("root retirement is bounded by the standing floor position and time",
              "restorable.time_micros, catalog.fold().read_floor().0,", "None, catalog.fold().read_floor().0,"),
-            ("root retirement is bounded by the annex position and time",
+            ("root retirement is bounded by the standing floor position and time",
              "meta.as_ref().map(|meta| meta.readable_window().as_micros()), newest.root_publish.reader_lease_floor.0,",
              "None, newest.root_publish.t_through.0,"),
             ("replacing the prior root requires a pruned recovery basis and archived floor seal",
-             "if !present_recovery_basis(head, newest)?", "if false"),
+             "if !present_recovery_basis(seen, newest)?", "if false"),
+            ("replacing the prior root requires a pruned recovery basis and archived floor seal",
+             "let same_root = *digest == rtdb_log::root_digest(&body);", "let same_root = true;"),
             ("replacing the prior root requires a pruned recovery basis and archived floor seal",
              "pin_floor.map(|pin| pin.0), scoped_hold_floor.map(|held| held.0),", "None, None,"),
             ("replacing the prior root requires a pruned recovery basis and archived floor seal",
              "root_serves_pruned_floor(newest, catalog, required, raised.time)",
              "root_serves_pruned_floor(newest, catalog, 0, raised.time)"),
             ("replacing the prior root requires a pruned recovery basis and archived floor seal",
-             ".signed_floor(Version(required), newest.through, facts).await?.is_none()", ".signed_floor(Version(required), newest.through, facts).await?.is_some()"),
-            ("root retirement receives the confirmed head", "self.witnessed_lower(db).await, head,",
-             "self.witnessed_lower(db).await, &unconfirmed_head,"),
-            ("archive retirement uses only the confirmed annex",
-             "let archive_floor = archive_floor_bound(&archive, head, self.storage.frame_facts()).await?.unwrap_or(Lsn(0));",
-             "let archive_floor = head.map_or(Lsn(0), |head| head.value.recorded());"),
-            ("the writer passes the same log and head into reclamation", "self.reclaim.collect(&self.domain_floor(), log, head).await",
-             "self.reclaim.collect(&self.domain_floor(), log, &log. head().await.map_err(rtdb_log::log_error)?).await"),
-            ("the cell collection bridge forwards the same log and head", "self.reach.collect(&self.erasure_for(floor), log, head).await",
-             "self.reach.collect(&self.erasure_for(floor), log, &log.head().await.map_err(rtdb_log::log_error)?).await"),
-            ("the collection seam forwards the same log and head",
-             "Reclamation::over(storage, Arc::clone(&log.log)).with_retirement_opt(self.retirement.as_ref()).collect_confirmed(log, head)",
-             "Reclamation::over(storage, Arc::clone(&log.log)).with_retirement_opt(self.retirement.as_ref()).collect_confirmed(log, &log.head().await.map_err(rtdb_log::log_error)?)"),
+             ".home(Version(required), newest.through).await?.is_none()", ".home(Version(required), newest.through).await?.is_some()"),
+            ("root retirement receives the confirmed database observation", "self.witnessed_lower(db).await, seen,",
+             "self.witnessed_lower(db).await, &other,"),
+            ("archive retirement uses only the confirmed floor frame",
+             "seen.and_then(|seen| seen.standing.floor).map(|floor| floor.frame)",
+             "seen.and_then(|seen| seen.standing.floor).map(|floor| Lsn(floor.position.0))"),
+            ("archive retirement uses only the confirmed floor frame",
+             "archive_floor_bound(seen).unwrap_or(Lsn(0))", "Lsn(u64::MAX)"),
+            ("the writer passes its log and database into reclamation", "self.reclaim.collect(&self.domain_floor(), log, database).await",
+             "self.reclaim.collect(&self.domain_floor(), log, Uuid::nil()).await"),
+            ("the cell collection bridge forwards the same log and database", "self.reach.collect(&self.erasure_for(floor), log, database).await",
+             "self.reach.collect(&self.erasure_for(floor), log, Uuid::nil()).await"),
+            ("the collection seam observes the requested database through the supplied log",
+             "reclamation.look(database).await?", "reclamation.look(Uuid::nil()).await?"),
+            ("the collection seam observes the requested database through the supplied log",
+             "reclamation.collect_confirmed(&seen).await.map(drop)", "reclamation.collect_confirmed(&other).await.map(drop)"),
             (loss, "self.time.state(id).await", "self.time.state(DatabaseId::from(Uuid::nil())).await"),
             (loss, "self.time.verify_loss(DatabaseId::from(database), &proof)",
              "self.time.verify_loss(DatabaseId::from(Uuid::nil()), &proof)"),
