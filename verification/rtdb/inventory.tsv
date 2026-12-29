@@ -12125,6 +12125,7 @@ rust/crates/writer/src/pipeline/seat/phase.rs	seat_serving	verus	keep	r-w1-core	
 rust/crates/writer/src/pipeline/seat/phase.rs	seat_tenure	verus	keep	r-w1-core	A writing phase carries the credential of the epoch the seat admitted.	design	active
 rust/crates/writer/src/pipeline/seat/phase.rs	seat_view	verus	keep	r-w1-core	What the writer seat shows of its prefix, and how it leaves a tenure (seat_view)	inferred	active
 rust/crates/writer/src/pipeline/seat/recovery_cause.rs	seat_recovery	verus	retire	r-w1-core	How a writer settles a failed write on its seat, and when it goes on from the head it read (seat_recovery)	design	retired
+rust/crates/writer/src/pipeline/seat/seat_step.rs	opening_step	verus	keep	r-w1-core	Ledger preload, inherited fork publication and birth position at writer opening (opening_step)	design	active
 rust/crates/writer/src/pipeline/seat/seat_step.rs	w10_wte_steps	verus	keep	r-w1-core	W10C-WTE-1..8: pure verified decision steps and state machines for writer (pipeline, pipeline/writer/row_deadlines, pipeline/seat, pipeline/writer/ports), tx (transact/adapter_resolve/predecessor, transact/entry), erasure (progress), and cell-due (due_runner) (w10_wte_steps)	design	active
 rust/crates/writer/src/pipeline/seat/serving.rs	seat_serving	verus	keep	r-w1-core	Whether the writer on a seat decides, and why it recovers (seat_serving)	design	active
 rust/crates/writer/src/pipeline/seat/view.rs	seat_serving	verus	keep	r-w1-core	Whether the writer on a seat decides, and why it recovers (seat_serving)	inferred	active

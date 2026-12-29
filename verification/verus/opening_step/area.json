@@ -1,5 +1,5 @@
 {
-  "summary": "An opening replays every record above its root. Only a founder at the end of the log can use preloaded ledgers. Replayed epochs must lie at or below the writer tenure. Without replay, a reused prefix already reaches the won head.",
+  "summary": "An opening replays every record above its root. Cold metadata and the installed fold must both permit ledger reuse at the log end. An unwritten fork checks the inherited publication before birth. Replayed epochs must lie at or below the writer tenure. Without replay, a reused prefix already reaches the won head.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/seat.rs",
     "rust/crates/dr-export/src/image_export.rs"
@@ -8,6 +8,13 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::seat_step::preload_own_ledgers_eligible": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+    "proof::seat_step::at_opening_root": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+    "proof::seat_step::fork_inherited_root_matches": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+    "proof::seat_step::birth_position": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+    "proof::laws::preloaded_masks_need_both_histories": "verification/verus/opening_step/laws.rs",
+    "proof::laws::unwritten_fork_needs_its_basis": "verification/verus/opening_step/laws.rs",
+    "proof::laws::birth_follows_the_unwritten_root": "verification/verus/opening_step/laws.rs",
     "proof::opening_step::work": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
     "proof::opening_step::passed_over": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
     "proof::laws::a_writer_opens_at_the_end_of_its_log": "verification/verus/opening_step/laws.rs",
@@ -22,6 +29,56 @@
     "proof::opening_step::preload_at_root": "rust/crates/writer/src/pipeline/seat/opening_step.rs"
   },
   "controls": {
+    "preload_despite_a_suffix": {
+      "defect": "A later record can name an erase that the preloaded ledgers omit.",
+      "mutate": [{"file": "verification/verus/opening_step/laws.rs", "find": "let preloaded = at_root && eligible && loaded;", "replace": "let preloaded = eligible && loaded;"}],
+      "expect": [{"file": "verification/verus/opening_step/laws.rs", "function": "preloaded_masks_need_both_histories", "category": "assertion failed"}]
+    },
+    "ignore_failed_ledger_load": {
+      "defect": "Eligibility alone is taken as evidence that the ledgers were loaded.",
+      "mutate": [{"file": "verification/verus/opening_step/laws.rs", "find": "let preloaded = at_root && eligible && loaded;", "replace": "let preloaded = at_root && eligible;"}],
+      "expect": [{"file": "verification/verus/opening_step/laws.rs", "function": "preloaded_masks_need_both_histories", "category": "assertion failed"}]
+    },
+    "cold_loss_replaces_fold_loss": {
+      "defect": "A loss predecessor visible only in the installed fold is ignored.",
+      "mutate": [{"file": "verification/verus/opening_step/laws.rs", "find": "let founder = founder(no_ancestors, succeeds_loss);\n    let plan", "replace": "let founder = founder(no_ancestors, lost);\n    let plan"}],
+      "expect": [{"file": "verification/verus/opening_step/laws.rs", "function": "preloaded_masks_need_both_histories", "category": "assertion failed"}]
+    },
+    "preload_across_fork_depth": {
+      "defect": "A child preloads only its own erase ledgers.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/seat/seat_step.rs", "find": "    depth == 0 && !has_lost\n}", "replace": "    !has_lost\n}"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/seat/seat_step.rs", "function": "preload_own_ledgers_eligible", "category": "postcondition not satisfied"}]
+    },
+    "check_basis_after_replay": {
+      "defect": "The caller checks the inherited publication only when the fork already has a suffix.",
+      "mutate": [{"file": "verification/verus/opening_step/laws.rs", "find": "let check_basis = at_opening_root(through, opened);", "replace": "let check_basis = !at_opening_root(through, opened);"}],
+      "expect": [{"file": "verification/verus/opening_step/laws.rs", "function": "unwritten_fork_needs_its_basis", "category": "assertion failed"}]
+    },
+    "fork_attests_its_own_frontier": {
+      "defect": "The caller compares the fork frontier with itself instead of the parent publication.",
+      "mutate": [{"file": "verification/verus/opening_step/laws.rs", "find": "fork_inherited_root_matches(published, fork_at, frontier, fork_frontier, same_root)", "replace": "fork_inherited_root_matches(published, fork_at, fork_frontier, fork_frontier, same_root)"}],
+      "expect": [{"file": "verification/verus/opening_step/laws.rs", "function": "unwritten_fork_needs_its_basis", "category": "assertion failed"}]
+    },
+    "accept_another_parent_digest": {
+      "defect": "Matching coordinates suffice even when the inherited root digest differs.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/seat/seat_step.rs", "find": "    through == fork_at && frontier == fork_frontier && same_root\n}", "replace": "    through == fork_at && frontier == fork_frontier\n}"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/seat/seat_step.rs", "function": "fork_inherited_root_matches", "category": "postcondition not satisfied"}]
+    },
+    "later_tip_is_unwritten": {
+      "defect": "A tip beyond the opening root still permits a birth.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/seat/seat_step.rs", "find": "    through == root\n}", "replace": "    through >= root\n}"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/seat/seat_step.rs", "function": "at_opening_root", "category": "postcondition not satisfied"}]
+    },
+    "birth_skips_first_packet": {
+      "defect": "The birth lookup skips the first record after the won tip.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/seat/seat_step.rs", "find": "through.saturating_add(1)", "replace": "through.saturating_add(2)"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/seat/seat_step.rs", "function": "birth_position", "category": "postcondition not satisfied"}]
+    },
+    "exhausted_tip_reads_genesis": {
+      "defect": "The caller reads position zero when the won tip is already maximal.",
+      "mutate": [{"file": "verification/verus/opening_step/laws.rs", "find": "let packet = birth_position(through);", "replace": "let packet = if through == u64::MAX { 0 } else { birth_position(through) };"}],
+      "expect": [{"file": "verification/verus/opening_step/laws.rs", "function": "birth_follows_the_unwritten_root", "category": "assertion failed"}]
+    },
     "certify_requested_epoch": {
       "defect": "The cut is certified with the requested epoch even when its record witnessed another writer.",
       "mutate": [{"file": "verification/verus/opening_step/laws.rs", "find": "let epoch = if part.epoch { Some(actual) }", "replace": "let epoch = if part.epoch { Some(requested) }"}],
