@@ -5,12 +5,19 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{codec::{CanonicalCodec, Committed, ImageError, split_tag}, framing::Framing};
+use rtdb_value::{codec::{CanonicalCodec, Committed, Image, ImageError, split_tag}, framing::Framing};
 #[cfg(verus_keep_ghost)]
 use {
-    rtdb_value::{big_endian, codec::{Image, appended, list_ahead, list_exact, list_next, list_push, tagged, tagged_first, tagged_same}},
+    rtdb_value::{big_endian, codec::{appended, list_ahead, list_exact, list_next, list_push, tagged, tagged_first, tagged_same}},
     vstd::prelude::*,
 };
+
+#[cfg(not(verus_keep_ghost))]
+impl<T: Image, const W: usize> Image for Listed<T, W> {}
+#[cfg(not(verus_keep_ghost))]
+impl<const W: usize> Image for Text<W> {}
+#[cfg(not(verus_keep_ghost))]
+impl Image for Rounds {}
 
 #[cfg(verus_keep_ghost)]
 verus! {

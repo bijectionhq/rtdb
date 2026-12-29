@@ -229,6 +229,9 @@ macro_rules! image_proof {
         exact $exact:tt
     ) => {
         quote! {
+            #[cfg(not(verus_keep_ghost))]
+            impl ::rtdb_value::codec::Image for #$name {}
+
             #[cfg(verus_keep_ghost)]
             ::vstd::prelude::verus! {
                 impl #$name { $($methods)* }
@@ -940,6 +943,12 @@ mod tests {
             let file = syn::parse2::<syn::File>(tokens).unwrap_or_else(|error| panic!("{source}: {error}"));
             assert!(file.attrs.is_empty(), "{source}");
             let mut items = file.items.into_iter();
+            let Some(syn::Item::Impl(marker)) = items.next() else { panic!("{source}") };
+            let name = &declaration.ident;
+            assert_eq!(quote!(#marker).to_string(), quote! {
+                #[cfg(not(verus_keep_ghost))]
+                impl ::rtdb_value::codec::Image for #name {}
+            }.to_string(), "{source}");
             let Some(syn::Item::Macro(proof)) = items.next() else { panic!("{source}") };
             assert!(prelude(&proof.mac.path, "verus"), "{source}");
             assert_eq!(proof.attrs.len(), 1);

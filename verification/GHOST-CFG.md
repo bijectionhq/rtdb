@@ -42,8 +42,10 @@ proof driver or dead. Delete a dead one.
 
 The checker reads the writer and reader templates in `codec-derive` but does not expand `image_proof!`.
 That macro emits the two Verus impls shared by tagged and untagged codecs.
+It also emits an empty `Image` impl for the same record in ordinary builds.
+The built-in codecs and idle frame codecs keep their explicit `Image` bounds when the proofs are erased.
 The derive test `only_image_specs_and_proofs_depend_on_the_ghost_build` parses generated methods for plain and tagged records, single and multiple variants, and an enum that uses all 256 tags.
-It requires the conditional impls to come from `::vstd::prelude::verus!`.
+It checks the entire ordinary `Image` impl against the declaration and requires the two ghost impls to come from `::vstd::prelude::verus!`.
 The inherent proofs, `Image` implementation, writers and readers must all target the record being derived.
 The check rejects type and const parameters that could shadow names in either build, and where clauses that could restrict which records an implementation covers.
 Borrowed packs may introduce a lifetime, whose attributes are checked like those on other parameters.

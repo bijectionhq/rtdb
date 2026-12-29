@@ -34,10 +34,40 @@ pub enum ImageError {
     Trailing,
 }
 
+/// A type with a canonical image.
+/// Erasing the proof keeps the bounds on the fields of a composite image.
+///
+/// ```compile_fail
+/// use rtdb_value::codec::{Image, Pair};
+/// struct Unspecified;
+/// fn needs_image<T: Image>() {}
+/// needs_image::<Pair<u64, Vec<Unspecified>>>();
+/// ```
 #[cfg(not(verus_keep_ghost))]
 pub trait Image {}
+
 #[cfg(not(verus_keep_ghost))]
-impl<T: ?Sized> Image for T {}
+impl Image for () {}
+#[cfg(not(verus_keep_ghost))]
+impl Image for bool {}
+#[cfg(not(verus_keep_ghost))]
+impl Image for u16 {}
+#[cfg(not(verus_keep_ghost))]
+impl Image for u32 {}
+#[cfg(not(verus_keep_ghost))]
+impl Image for u64 {}
+#[cfg(not(verus_keep_ghost))]
+impl Image for i64 {}
+#[cfg(not(verus_keep_ghost))]
+impl Image for u128 {}
+#[cfg(not(verus_keep_ghost))]
+impl<const N: usize> Image for [u8; N] {}
+#[cfg(not(verus_keep_ghost))]
+impl<T: Image> Image for &T {}
+#[cfg(not(verus_keep_ghost))]
+impl<T: Image> Image for Vec<T> {}
+#[cfg(not(verus_keep_ghost))]
+impl<A: Image, B: Image> Image for Pair<A, B> {}
 
 #[cfg(verus_keep_ghost)]
 verus! {
