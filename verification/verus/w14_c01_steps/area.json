@@ -38,6 +38,7 @@
     "proof::row_admission_step::row_address": "rust/crates/read/src/query/row_admission_step.rs",
     "proof::row_admission_step::ordered_cursor": "rust/crates/read/src/query/row_admission_step.rs",
     "proof::row_admission_step::ordered_end": "rust/crates/read/src/query/row_admission_step.rs",
+    "proof::staged_admission::valid_address": "rust/crates/read/src/query/staged/admission.rs",
     "proof::laws::staged_and_served_agree": "verification/verus/w14_c01_steps/laws.rs",
     "proof::laws::ordered_continuation_needs_precision": "verification/verus/w14_c01_steps/laws.rs",
     "proof::row_admission_step::primary_bounds": "rust/crates/read/src/query/row_admission_step.rs",
@@ -134,6 +135,116 @@
     "proof::read_admission_step::witnessed_time": "rust/crates/adapter-api/src/typed/read_admission/step.rs"
   },
   "controls": {
+    "stage_empty_place": {
+      "defect": "A staged address accepts an empty place even though the row cursor rejects it.",
+      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "place > 0 && id > 0 && place <= most && id <= most", "replace": "id > 0 && place <= most && id <= most"}],
+      "expect": [{"file": "rust/crates/read/src/query/staged/admission.rs", "function": "valid_address", "category": "postcondition not satisfied"}]
+    },
+    "drop_fusion_capacity": {
+      "defect": "The receiving side checks component count against zero capacity.",
+      "mutate": [{"file": "verification/verus/w14_c01_steps/laws.rs", "find": "components_sound(columns.footprints.len(), most)", "replace": "components_sound(columns.footprints.len(), 0)"}],
+      "expect": [{"file": "verification/verus/w14_c01_steps/laws.rs", "function": "all_fused_slots_cross", "category": "assertion failed"}]
+    },
+    "inherit_summary_on_rows": {
+      "defect": "A row page takes the summary slot when it owns the evidence slot.",
+      "mutate": [{"file": "verification/verus/w14_c01_steps/laws.rs", "find": "section_footprint(summary, Some(rows))", "replace": "section_footprint(summary, None)"}],
+      "expect": [{"file": "verification/verus/w14_c01_steps/laws.rs", "function": "section_evidence_routing", "category": "assertion failed"}]
+    },
+    "lose_system_column": {
+      "defect": "The receiver treats a supplied time column as absent even for an empty page.",
+      "mutate": [{"file": "verification/verus/w14_c01_steps/laws.rs", "find": "system_column(times.len(), Some(times))", "replace": "system_column::<Option<i64>>(times.len(), None)"}],
+      "expect": [{"file": "verification/verus/w14_c01_steps/laws.rs", "function": "system_time_column_crosses", "category": "assertion failed"}]
+    },
+    "reset_delivered_count": {
+      "defect": "Encoding the next cursor resets its delivery count.",
+      "mutate": [{"file": "verification/verus/w14_c01_steps/laws.rs", "find": "contributor_fields(key, start, delivered)", "replace": "contributor_fields(key, start, 0)"}],
+      "expect": [{"file": "verification/verus/w14_c01_steps/laws.rs", "function": "contributor_round_trip", "category": "assertion failed"}]
+    },
+    "invent_cursor_start": {
+      "defect": "Decoding supplies a zero start for an incomplete contributor cursor.",
+      "mutate": [{"file": "verification/verus/w14_c01_steps/laws.rs", "find": "contributor_cursor(key, start, delivered)", "replace": "contributor_cursor(key, Some(0), delivered)"}],
+      "expect": [{"file": "verification/verus/w14_c01_steps/laws.rs", "function": "contributor_reencodes", "category": "assertion failed"}]
+    },
+    "forget_approximate_prefix": {
+      "defect": "Full recall ignores the approximate prefix that explicit exact mode checks.",
+      "mutate": [{"file": "verification/verus/w14_c01_steps/laws.rs", "find": "after_approximate: prior,\n    };", "replace": "after_approximate: false,\n    };"}],
+      "expect": [{"file": "verification/verus/w14_c01_steps/laws.rs", "function": "full_recall_binds_the_route", "category": "assertion failed"}]
+    },
+    "invent_exact_ceiling": {
+      "defect": "An unbounded exact request gets credit for a ceiling that excludes candidates.",
+      "mutate": [{"file": "verification/verus/w14_c01_steps/laws.rs", "find": "Some(answer_admission::VectorMode::Exact), report, None", "replace": "Some(answer_admission::VectorMode::Exact), report, Some(true)"}],
+      "expect": [{"file": "verification/verus/w14_c01_steps/laws.rs", "function": "exact_vector_reaches_the_end", "category": "assertion failed"}]
+    },
+    "ignore_ceiling_comparison": {
+      "defect": "An interior exact bound passes even when the caller ceiling is too high.",
+      "mutate": [{"file": "verification/verus/w14_c01_steps/laws.rs", "find": "vector_answers(Some(report.mode), report, outside)", "replace": "vector_answers(Some(report.mode), report, Some(true))"}],
+      "expect": [{"file": "verification/verus/w14_c01_steps/laws.rs", "function": "an_exact_interior_bound_needs_a_ceiling", "category": "assertion failed"}]
+    },
+    "serve_without_place": {
+      "defect": "The server drops the supplied place before validating the ordered cursor.",
+      "mutate": [{"file": "verification/verus/w14_c01_steps/laws.rs", "find": "ordered_cursor(true, id, Some(place), most, allowed)", "replace": "ordered_cursor(true, id, None, most, allowed)"}],
+      "expect": [{"file": "verification/verus/w14_c01_steps/laws.rs", "function": "staged_and_served_agree", "category": "assertion failed"}]
+    },
+    "promote_coarse_cursor": {
+      "defect": "A coarse continuation receives the precision of a complete row address.",
+      "mutate": [{"file": "verification/verus/w14_c01_steps/laws.rs", "find": "ordered_end(selected, false, advanced, covered)", "replace": "ordered_end(selected, true, advanced, covered)"}],
+      "expect": [{"file": "verification/verus/w14_c01_steps/laws.rs", "function": "ordered_continuation_needs_precision", "category": "assertion failed"}]
+    },
+    "charge_repeated_slice": {
+      "defect": "A further slice of the last key consumes another identity at the limit.",
+      "mutate": [{"file": "verification/verus/w14_c01_steps/laws.rs", "find": "unit_next(full, limit, true)", "replace": "unit_next(full, limit, false)"}],
+      "expect": [{"file": "verification/verus/w14_c01_steps/laws.rs", "function": "unit_limit_counts_keys", "category": "assertion failed"}]
+    },
+    "discard_unmatched_resume": {
+      "defect": "A continuation without a last identity passes as an omitted continuation.",
+      "mutate": [{"file": "verification/verus/w14_c01_steps/laws.rs", "find": "unit_end(count, limit, Some(None))", "replace": "unit_end(count, limit, None)"}],
+      "expect": [{"file": "verification/verus/w14_c01_steps/laws.rs", "function": "unit_page_needs_a_last_identity", "category": "assertion failed"}]
+    },
+    "reuse_lower_precision": {
+      "defect": "The lower cursor supplies both precisions and hides a change at the upper cursor.",
+      "mutate": [{"file": "verification/verus/w14_c01_steps/laws.rs", "find": "true, Some(!timed), selected", "replace": "true, Some(timed), selected"}],
+      "expect": [{"file": "verification/verus/w14_c01_steps/laws.rs", "function": "primary_page_cannot_switch_precision", "category": "assertion failed"}]
+    },
+    "use_left_cap_for_neighbors": {
+      "defect": "The answer checks the neighbor count against the left row budget.",
+      "mutate": [{"file": "verification/verus/w14_c01_steps/laws.rs", "find": "true, limit, rows, per, cap, distance, hits, hits", "replace": "true, limit, rows, per, rows, distance, hits, hits"}],
+      "expect": [{"file": "verification/verus/w14_c01_steps/laws.rs", "function": "nearest_request_matches_answer_bounds", "category": "assertion failed"}]
+    },
+    "skip_second_fence": {
+      "defect": "One traversal compares the first fence twice and misses an earlier fence.",
+      "mutate": [{"file": "verification/verus/w14_c01_steps/laws.rs", "find": "least(held, one)), other)", "replace": "least(held, one)), one)"}],
+      "expect": [{"file": "verification/verus/w14_c01_steps/laws.rs", "function": "earliest_fence_ignores_the_order", "category": "postcondition not satisfied"}]
+    },
+    "require_two_column_reads": {
+      "defect": "A single column operand no longer prevents constant folding.",
+      "mutate": [{"file": "verification/verus/w14_c01_steps/laws.rs", "find": "constant(left || right, volatile)", "replace": "constant(left && right, volatile)"}],
+      "expect": [{"file": "verification/verus/w14_c01_steps/laws.rs", "function": "a_constant_has_constant_operands", "category": "postcondition not satisfied"}]
+    },
+    "forget_held_moment": {
+      "defect": "The census compares the incoming moment to itself and can regress.",
+      "mutate": [{"file": "verification/verus/w14_c01_steps/laws.rs", "find": "behind(fold_step::latest(at, held), held)", "replace": "behind(fold_step::latest(at, at), held)"}],
+      "expect": [{"file": "verification/verus/w14_c01_steps/laws.rs", "function": "a_later_moment_regresses_from_neither", "category": "postcondition not satisfied"}]
+    },
+    "forgive_single_debt": {
+      "defect": "One outstanding resolution is treated as settled.",
+      "mutate": [{"file": "verification/verus/w14_c01_steps/laws.rs", "find": "owes(Some(count)) <==> count > 0", "replace": "owes(Some(count)) <==> count > 1"}],
+      "expect": [{"file": "verification/verus/w14_c01_steps/laws.rs", "function": "a_root_that_owes_nothing_settles_the_wait", "category": "postcondition not satisfied"}]
+    },
+    "lose_drain_tie_break": {
+      "defect": "Equal byte counts can never establish reverse order because the same database names both sides.",
+      "mutate": [{"file": "verification/verus/w14_c01_steps/laws.rs", "find": "|| mover_step::precedes(b, y, a, x)", "replace": "|| mover_step::precedes(b, y, a, y)"}],
+      "expect": [{"file": "verification/verus/w14_c01_steps/laws.rs", "function": "a_drain_orders_every_two_databases", "category": "postcondition not satisfied"}]
+    },
+    "reverse_second_drain_comparison": {
+      "defect": "Two databases that both precede the middle database are assumed to be ordered by their input positions.",
+      "mutate": [{"file": "verification/verus/w14_c01_steps/laws.rs", "find": "mover_step::precedes(b, y, c, z)", "replace": "mover_step::precedes(c, z, b, y)"}],
+      "expect": [{"file": "verification/verus/w14_c01_steps/laws.rs", "function": "a_drain_order_is_transitive", "category": "postcondition not satisfied"}]
+    },
+    "exclude_single_component_hit": {
+      "defect": "A valid rank in one component cannot witness a hit by itself.",
+      "mutate": [{"file": "verification/verus/w14_c01_steps/laws.rs", "find": "ensures components > 0, window >= 1", "replace": "ensures components > 1, window >= 1"}],
+      "expect": [{"file": "verification/verus/w14_c01_steps/laws.rs", "function": "a_ranked_hit_needs_a_component", "category": "postcondition not satisfied"}]
+    },
     "w14_c01_read_selector": {
       "defect": "Accept a later exact cut.",
       "mutate": [
