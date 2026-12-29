@@ -76,6 +76,36 @@
     "proof::header_step::refuses_header": "rust/crates/wire/src/grpc/header_step.rs"
   },
   "controls": {
+    "law_decode_with_writer_height": {
+      "defect": "Use the writer height flag for decoding and hide a dimension mismatch.",
+      "mutate": [{"file": "verification/verus/w16_c04_steps/laws.rs", "find": "height_mark(read) <= 7", "replace": "height_mark(written) <= 7"}],
+      "expect": [{"file": "verification/verus/w16_c04_steps/laws.rs", "function": "a_type_word_reads_back_under_its_own_heights", "category": "postcondition not satisfied"}]
+    },
+    "law_flat_stride": {
+      "defect": "Charge a two-axis stride for a position that can include height.",
+      "mutate": [{"file": "verification/verus/w16_c04_steps/laws.rs", "find": "wkb_step::stride(z)", "replace": "wkb_step::stride(false)"}],
+      "expect": [{"file": "verification/verus/w16_c04_steps/laws.rs", "function": "a_run_is_made_of_its_positions", "category": "postcondition not satisfied"}]
+    },
+    "law_omit_later_bound": {
+      "defect": "End the later attempt immediately even when both attempts have a positive allowance.",
+      "mutate": [{"file": "verification/verus/w16_c04_steps/laws.rs", "find": "birth_step::moved_on(other, bound)", "replace": "birth_step::moved_on(other, 0)"}],
+      "expect": [{"file": "verification/verus/w16_c04_steps/laws.rs", "function": "a_later_attempt_ends_no_earlier", "category": "postcondition not satisfied"}]
+    },
+    "law_include_split_twice": {
+      "defect": "Include the boundary key in both adjacent searches.",
+      "mutate": [{"file": "verification/verus/w16_c04_steps/laws.rs", "find": "starts_before(Edge::Past(key), above, at)", "replace": "starts_before(Edge::Upto(key), above, at)"}],
+      "expect": [{"file": "verification/verus/w16_c04_steps/laws.rs", "function": "searches_that_meet_share_no_key", "category": "postcondition not satisfied"}]
+    },
+    "law_retain_old_upper": {
+      "defect": "Check the new clock against the old upper bound.",
+      "mutate": [{"file": "verification/verus/w16_c04_steps/laws.rs", "find": "timing_step::within(lower, upper, clock)", "replace": "timing_step::within(lower, hi, clock)"}],
+      "expect": [{"file": "verification/verus/w16_c04_steps/laws.rs", "function": "a_widened_witness_stays_true", "category": "postcondition not satisfied"}]
+    },
+    "law_charge_only_growth": {
+      "defect": "Charge only the additional bytes of the larger request.",
+      "mutate": [{"file": "verification/verus/w16_c04_steps/laws.rs", "find": "session_service_step::decoded_bytes(more)", "replace": "session_service_step::decoded_bytes(more - bytes)"}],
+      "expect": [{"file": "verification/verus/w16_c04_steps/laws.rs", "function": "a_charge_grows_with_its_request", "category": "postcondition not satisfied"}]
+    },
     "cell_birth_forgets_bound": {
       "defect": "Expires a birth at the keeper reading without allowing its reservation time.",
       "mutate": [

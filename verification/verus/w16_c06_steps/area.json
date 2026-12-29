@@ -130,6 +130,41 @@
     "proof::restore_step::recheck": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs"
   },
   "controls": {
+    "law_ignore_foreign_name": {
+      "defect": "Discard the mismatched name and allow a matching connection id to decide.",
+      "mutate": [{"file": "verification/verus/w16_c06_steps/laws.rs", "find": "own_user(Some(false), id, own)", "replace": "own_user(None, id, own)"}],
+      "expect": [{"file": "verification/verus/w16_c06_steps/laws.rs", "function": "a_named_user_is_not_found_by_its_id", "category": "postcondition not satisfied"}]
+    },
+    "law_skip_loopback_check": {
+      "defect": "Bypass the loopback requirement for a served developer listener.",
+      "mutate": [{"file": "verification/verus/w16_c06_steps/laws.rs", "find": "config_step::stays_local(local, loopback)", "replace": "config_step::stays_local(false, loopback)"}],
+      "expect": [{"file": "verification/verus/w16_c06_steps/laws.rs", "function": "a_served_listener_is_local", "category": "postcondition not satisfied"}]
+    },
+    "law_forget_first_publication": {
+      "defect": "Forget the first publication when computing the owed mark.",
+      "mutate": [{"file": "verification/verus/w16_c06_steps/laws.rs", "find": "gate_step::owed(Some(gate_step::owed(held, one)), other)", "replace": "gate_step::owed(held, other)"}],
+      "expect": [{"file": "verification/verus/w16_c06_steps/laws.rs", "function": "an_owed_mark_ignores_the_order", "category": "postcondition not satisfied"}]
+    },
+    "law_rewind_settlement": {
+      "defect": "Allow the settled position to move behind an acknowledged send.",
+      "mutate": [{"file": "verification/verus/w16_c06_steps/laws.rs", "find": "settled <= later", "replace": "settled >= later"}],
+      "expect": [{"file": "verification/verus/w16_c06_steps/laws.rs", "function": "a_settled_stream_stays_settled", "category": "postcondition not satisfied"}]
+    },
+    "law_unanswered_as_ended": {
+      "defect": "Classify an unanswered lease as ended.",
+      "mutate": [{"file": "verification/verus/w16_c06_steps/laws.rs", "find": "gate_step::may_stand(Lease::Unanswered)", "replace": "gate_step::may_stand(Lease::Ended)"}],
+      "expect": [{"file": "verification/verus/w16_c06_steps/laws.rs", "function": "an_unanswered_lease_may_stand", "category": "postcondition not satisfied"}]
+    },
+    "law_self_certify_head": {
+      "defect": "Compare a competing head with itself instead of the parked version.",
+      "mutate": [{"file": "verification/verus/w16_c06_steps/laws.rs", "find": "stands_parked(other, expected, cold)", "replace": "stands_parked(other, other, cold)"}],
+      "expect": [{"file": "verification/verus/w16_c06_steps/laws.rs", "function": "a_resume_rests_on_one_head", "category": "postcondition not satisfied"}]
+    },
+    "law_invent_incumbent": {
+      "defect": "Treat the first seek window as if it already had a competitor.",
+      "mutate": [{"file": "verification/verus/w16_c06_steps/laws.rs", "find": "answer_step::loses(counted, false, dearer)", "replace": "answer_step::loses(counted, true, dearer)"}],
+      "expect": [{"file": "verification/verus/w16_c06_steps/laws.rs", "function": "a_first_window_is_kept", "category": "postcondition not satisfied"}]
+    },
     "skip_prefix_id_decoding": {
       "defect": "A prefix predicate sees the storage prefix instead of the logical ID.",
       "mutate": [{"file": "rust/crates/query/src/sections/read/answer_step.rs", "find": "    compare_id || in_id || prefix_id\n", "replace": "    compare_id || in_id\n"}],

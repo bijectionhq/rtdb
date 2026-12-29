@@ -67,6 +67,36 @@
     "proof::submit_step::frame_time_matches": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs"
   },
   "controls": {
+    "law_cross_nibbles": {
+      "defect": "Compare the first low nibble with the second high nibble and leave the second low nibble unchecked.",
+      "mutate": [{"file": "verification/verus/w16_c01_steps/laws.rs", "find": "digit(one_low) == history_pin_slot_step::digit(other_low)", "replace": "digit(one_low) == history_pin_slot_step::digit(other_high)"}],
+      "expect": [{"file": "verification/verus/w16_c01_steps/laws.rs", "function": "two_bytes_never_share_their_digits", "category": "postcondition not satisfied"}]
+    },
+    "law_read_counts_durable": {
+      "defect": "Use the durable slot count for the read class.",
+      "mutate": [{"file": "verification/verus/w16_c01_steps/laws.rs", "find": "held_of(1, read, durable, system)", "replace": "held_of(2, read, durable, system)"}],
+      "expect": [{"file": "verification/verus/w16_c01_steps/laws.rs", "function": "a_held_slot_counts_in_its_class_alone", "category": "postcondition not satisfied"}]
+    },
+    "law_allow_family_separator": {
+      "defect": "Allow the longer family to extend the shorter name through its slash.",
+      "mutate": [{"file": "verification/verus/w16_c01_steps/laws.rs", "find": "longer[tail.len() as int] != 47", "replace": "longer[tail.len() as int] == 47"}],
+      "expect": [{"file": "verification/verus/w16_c01_steps/laws.rs", "function": "a_byte_past_the_tail_decides_the_family", "category": "postcondition not satisfied"}]
+    },
+    "law_shift_prefix": {
+      "defect": "Look for the matched prefix one byte too late.",
+      "mutate": [{"file": "verification/verus/w16_c01_steps/laws.rs", "find": "found(text, at, part.take(length))", "replace": "found(text, at + 1, part.take(length))"}],
+      "expect": [{"file": "verification/verus/w16_c01_steps/laws.rs", "function": "a_part_that_stands_has_its_own_prefixes", "category": "postcondition not satisfied"}]
+    },
+    "law_uncapped_tip": {
+      "defect": "Compute the tip without applying the commit cap.",
+      "mutate": [{"file": "verification/verus/w16_c01_steps/laws.rs", "find": "least(last, commit) <= commit", "replace": "least(last, last) <= commit"}],
+      "expect": [{"file": "verification/verus/w16_c01_steps/laws.rs", "function": "a_tip_never_passes_its_commit", "category": "postcondition not satisfied"}]
+    },
+    "law_regressing_commit": {
+      "defect": "Permit the later batch to carry a lower commit cap.",
+      "mutate": [{"file": "verification/verus/w16_c01_steps/laws.rs", "find": "last <= later, commit <= further", "replace": "last <= later, commit >= further"}],
+      "expect": [{"file": "verification/verus/w16_c01_steps/laws.rs", "function": "a_smaller_batch_never_reaches_further", "category": "postcondition not satisfied"}]
+    },
     "w16_c01_pin_slot_class_slots": {
       "defect": "Counts the holds of the system in the durable class.",
       "mutate": [
