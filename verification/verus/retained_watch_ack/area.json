@@ -269,7 +269,8 @@
     "proof::witnessed_time_step::after_withdrawal": "rust/crates/writer/src/witnessed_time_step.rs",
     "proof::witnessed_time_step::recorded_floor": "rust/crates/writer/src/witnessed_time_step.rs",
     "proof::witnessed_time_step::still_pending": "rust/crates/writer/src/witnessed_time_step.rs",
-    "proof::applied_watch_step::reached": "rust/crates/writer/src/applied_watch_step.rs"
+    "proof::applied_watch_step::reached": "rust/crates/writer/src/applied_watch_step.rs",
+    "proof::publish_order::HeldNow::from_position": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs"
   },
   "controls": {
     "archive_omits_requested_end": {
@@ -6043,6 +6044,23 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
           "function": "lookup_exact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "held_now_position": {
+      "defect": "Lose the end that the log acknowledged when recording current ownership.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "find": "Self { database, epoch, through }",
+          "replace": "Self { database, epoch, through: Lsn(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "function": "from_position",
           "category": "postcondition not satisfied"
         }
       ]

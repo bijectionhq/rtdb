@@ -85,13 +85,19 @@ verus! {
 }
 
 impl HeldNow {
-    /// The caller asked the seat whether it still owns the append that `end` was acknowledged for.
-    pub(crate) fn of(end: &rtdb_log::LogCursor, epoch: WriterEpoch) -> Self {
-        Self { database: end.database(), epoch, through: end.through() }
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.owner() == database,
+        out.tenure() == epoch,
+        out.at() == through,
+    ))]
+    pub(super) fn from_position(
+        database: rtdb_storage_encoding::coord::DatabaseId, epoch: WriterEpoch, through: Lsn,
+    ) -> Self {
+        Self { database, epoch, through }
     }
 
     #[cfg(test)]
-    pub(crate) fn fixture(group: &Settled) -> Self { Self { database: group.database(), epoch: group.epoch(), through: group.through() } }
+    pub(crate) fn fixture(group: &Settled) -> Self { Self::from_position(group.database(), group.epoch(), group.through()) }
 }
 
 /// The sending seat owns the acknowledged group exactly when the end it holds now is this group's: the same database, writer
@@ -259,6 +265,8 @@ fn a_group_is_confirmed_only_by_its_own_databases_ownership() {
     let owns = |group: &Settled| owned(group, HeldNow::fixture(group)).unwrap();
     let authorized = |group: &Settled| owns(group).installed().authorized(Some(WriterEpoch(5))).unwrap();
     let (mine, other) = (group(1), group(2));
+    assert!(owned(&mine, HeldNow::from_position(mine.database(), WriterEpoch(6), mine.through())).is_none());
+    assert!(owned(&mine, HeldNow::from_position(mine.database(), mine.epoch(), Lsn(10))).is_none());
     assert!(owned(&mine, HeldNow::fixture(&other)).is_none(), "the seat of another database holds other records");
     assert!(authorized(&mine).confirmed(owns(&other)).is_none(), "another database, same end and epoch");
     let released = authorized(&mine).confirmed(owns(&mine)).unwrap().released(Lsn(11)).unwrap();

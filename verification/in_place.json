@@ -159982,7 +159982,8 @@
         "rtdb_writer::pipeline::flush::flush_step::upload_expiry": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
         "rtdb_writer::pipeline::flush::flush_step::publication_epoch": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
         "rtdb_writer::pipeline::fork::fork_step::published_here": "rust/crates/writer/src/pipeline/fork/fork_step.rs",
-        "rtdb_writer::pipeline::flush::flush_step::needs_commit_margin": "rust/crates/writer/src/pipeline/flush/flush_step.rs"
+        "rtdb_writer::pipeline::flush::flush_step::needs_commit_margin": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
+        "rtdb_writer::pipeline::writer::stages::publish_order::HeldNow::from_position": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs"
       },
       "controls": {
         "submit_step_departed_epoch": {
@@ -164804,6 +164805,13 @@
           "find": "    expires != 0\n",
           "replace": "    expires > 1\n",
           "defect": "Skips the fresh keeper check for the first positive deadline."
+        },
+        "held_now_position": {
+          "function": "rtdb_writer::pipeline::writer::stages::publish_order::HeldNow::from_position",
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "find": "Self { database, epoch, through }",
+          "replace": "Self { database, epoch, through: Lsn(0) }",
+          "defect": "Lose the end that the log acknowledged when recording current ownership."
         }
       }
     },

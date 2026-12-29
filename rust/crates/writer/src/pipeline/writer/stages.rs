@@ -34,6 +34,13 @@ pub(in crate::pipeline) struct Accepted {
     pub(super) packet: rtdb_log::CommittedPacket,
 }
 
+impl publish_order::HeldNow {
+    /// The caller asked the seat whether it still owns the append acknowledged by this cursor.
+    pub(super) fn of(end: &rtdb_log::LogCursor, epoch: rtdb_storage_encoding::coord::WriterEpoch) -> Self {
+        Self::from_position(end.database(), epoch, end.through())
+    }
+}
+
 impl Accepted {
     pub(super) fn confirms(&self, writer: AppendAuthority, through: Lsn, count: usize) -> bool {
         stages_step::confirmed_group(

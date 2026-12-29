@@ -38392,11 +38392,11 @@ rust/crates/writer/src/pipeline/writer/router_pass.rs	untrained	shell	untrained_
 rust/crates/writer/src/pipeline/writer/stages.rs	answer	shell	Returns the current answer or checks the unappended receipt against the acknowledged end
 rust/crates/writer/src/pipeline/writer/stages.rs	awaits	shell	Reads the acknowledged prefix for a pending original receipt and applies the wait decision
 rust/crates/writer/src/pipeline/writer/stages.rs	confirm	shell	Hands off acknowledged frames or returns every waiter with the order error
+rust/crates/writer/src/pipeline/writer/stages.rs	of	shell	Projects one verified log cursor and the sending epoch into HeldNow::from_position.
 rust/crates/writer/src/pipeline/writer/stages.rs	opened	shell	Opens the judged receipt selected by the stage and passes through existing evidence
 rust/crates/writer/src/pipeline/writer/stages/answer.rs	of	shell	Requires the prefix and takes the cut and ancestor list from one durable transaction state.
 rust/crates/writer/src/pipeline/writer/stages/answer.rs	recorded	shell	Wraps only the stored receipt that opens against current evidence.
 rust/crates/writer/src/pipeline/writer/stages/answer.rs	retried	shell	Opens RetryVerdict against current evidence and maps Replay to Answer while returning KeyConflict's receipt unchanged on the conflict branch.
-rust/crates/writer/src/pipeline/writer/stages/publish_order.rs	of	shell	Projects the database and through position of the verified log cursor with the supplied epoch.
 rust/crates/writer/src/pipeline/writer/submission.rs	abandon	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	abort_burst	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	admit	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
