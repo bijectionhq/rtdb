@@ -9679,7 +9679,7 @@
       }
     },
     "rust/crates/log": {
-      "source": "db3e4688c7240f6d99345d9b510d66a03be4bee3bac2bbb2356d3b093c181a77",
+      "source": "5239eb5668b565f05280abba487dbbf4164b884d01ac1328930144986041a46f",
       "functions": {
         "rust/crates/log/src/adapter_step.rs": {
           "25": "rtdb_log::adapter_step::serves_scope",
