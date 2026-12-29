@@ -533,6 +533,12 @@ class SystemShellTests(ShellCase):
 
     def test_arena_chunk_placement_and_retry(self):
         for law, original, mutant in (
+            ("initialization exposes exactly the array reserved by the arena",
+             "Layout::array::<T>(count)", "Layout::array::<T>(1)"),
+            ("initialization exposes exactly the array reserved by the arena",
+             "self.alloc_layout(layout)?", "self.alloc_layout(Layout::new::<T>())?"),
+            ("initialization exposes exactly the array reserved by the arena",
+             "from_raw_parts_mut(ptr.as_ptr(), count)", "from_raw_parts_mut(ptr.as_ptr(), layout.size())"),
             ("only the checked empty address bypasses the newest chunk",
              "arena_step::empty_address(layout.size(), layout.align())", "arena_step::empty_address(0, layout.align())"),
             ("only the checked empty address bypasses the newest chunk",

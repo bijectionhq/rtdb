@@ -346,6 +346,11 @@
         }
       ]
     },
+    "w19_c08_arena_place_counts_base_as_padding": {
+      "defect": "Using the absolute address as a chunk offset can consume more padding than the alignment mask permits.",
+      "mutate": [{"file":"rust/crates/budget/src/arena/arena_step.rs","find":"let start = top - over - base;","replace":"let start = top - over;"}],
+      "expect": [{"file":"rust/crates/budget/src/arena/arena_step.rs","function":"place","category":"postcondition not satisfied"}]
+    },
     "arena_skips_storage_for_a_nonempty_value": {
       "defect": "A one-byte allocation receives an address outside any allocated chunk.",
       "mutate": [{"file":"rust/crates/budget/src/arena/arena_step.rs","find":"if size == 0 { Some(align) }","replace":"if size <= 1 { Some(align) }"}],

@@ -72,6 +72,7 @@ fn bits_over(address: u64, mask: u64) -> u64 {
             &&& place.0 == moved_up(base + used, mask as int) - base
             &&& place.1 == place.0 + size
             &&& used <= place.0
+            &&& place.0 <= used + mask
             &&& place.1 <= capacity
         },
 ))]

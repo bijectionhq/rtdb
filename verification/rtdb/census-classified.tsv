@@ -3337,6 +3337,7 @@ rust/crates/budget/src/arena.rs	bump	shell	budget-counters checks that only succ
 rust/crates/budget/src/arena.rs	chunk_for	shell	budget-counters checks that both attempts use the layout and allocator with sizes from needed, wanted and retry_size
 rust/crates/budget/src/arena.rs	drop	shell	returns the memory once
 rust/crates/budget/src/arena.rs	from_scope	shell	an arena on the credit of the scope
+rust/crates/budget/src/arena.rs	initialize	shell	budget-counters checks that Layout::array and the initializer slice use the same element count and that alloc_layout supplies the storage
 rust/crates/budget/src/arena.rs	new	shell	chunk_size and chunk_align decide; allocates the chunk
 rust/crates/budget/src/arena.rs	reset	shell	drops the values in reverse order, then the chunks
 rust/crates/budget/src/arena.rs	try_alloc	shell	place decides; moves the end of the used bytes

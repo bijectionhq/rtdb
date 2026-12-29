@@ -15762,6 +15762,12 @@
           "find": "        return None;\n    }\n    Some((start, start + size))",
           "replace": "        return None;\n    }\n    Some((start, start))"
         },
+        "w19_c08_arena_place_counts_base_as_padding": {
+          "function": "rtdb_budget::arena::arena_step::place",
+          "file": "rust/crates/budget/src/arena/arena_step.rs",
+          "find": "let start = top - over - base;",
+          "replace": "let start = top - over;"
+        },
         "w19_c08_arena_retry_size": {
           "function": "rtdb_budget::arena::arena_step::retry_size",
           "file": "rust/crates/budget/src/arena/arena_step.rs",
