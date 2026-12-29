@@ -9,7 +9,9 @@ use crate::{model::AdapterSubmission, transact_step};
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> submission.publication_manifest is Some,
 ))]
-pub(super) fn publishes<Work, Replay>(submission: &AdapterSubmission<Work, Replay>) -> bool {
+pub(super) fn publishes<Work, Replay, S, A, E, Pred, W, F, T, O>(
+    submission: &AdapterSubmission<Work, Replay, S, A, E, Pred, W, F, T, O>,
+) -> bool {
     submission.publication_manifest.is_some()
 }
 

@@ -87,7 +87,7 @@ verus! {
 
     /// The predecessor of a grant is no earlier than the time of the head it is judged at (Lean `History.Time.covers`).
     // lean-link: batch_clock = RTDB.Core.History.Time.covers
-    pub(crate) open spec fn covers_time(granted: Option<i64>, prior: Option<i64>) -> bool {
+    pub open spec fn covers_time(granted: Option<i64>, prior: Option<i64>) -> bool {
         match prior {
             None => true,
             Some(last) => match granted {
@@ -105,13 +105,13 @@ verus! {
             }
         }
 
-        pub(crate) open spec fn covers(self, prior: Option<Timestamp>) -> bool {
+        pub open spec fn covers(self, prior: Option<Timestamp>) -> bool {
             covers_time(raw(self.predecessor), raw(prior))
         }
     }
 
     /// The grant that a decision at `head` takes. A decision without one samples the clock at the head's own time.
-    pub(crate) open spec fn granted_at(head: TimedCut, now: Timestamp, supplied: Option<GrantedTime>) -> Option<GrantedTime> {
+    pub open spec fn granted_at(head: TimedCut, now: Timestamp, supplied: Option<GrantedTime>) -> Option<GrantedTime> {
         let prior = if head.basis.version.0 == 0 { None } else { Some(head.system_time) };
         match supplied {
             Some(g) => if g.covers(prior) { Some(g) } else { None },
@@ -120,8 +120,8 @@ verus! {
     }
 
     impl AssignedTime {
-        pub(crate) closed spec fn from(self) -> GrantedTime { self.grant }
-        pub(crate) closed spec fn at(self) -> Timestamp { self.time }
+        pub closed spec fn from(self) -> GrantedTime { self.grant }
+        pub closed spec fn at(self) -> Timestamp { self.time }
 
         #[verifier::type_invariant]
         closed spec fn assigned_by_its_grant(self) -> bool {
@@ -130,6 +130,17 @@ verus! {
     }
 
     impl FrameOrder {
+        pub closed spec fn spec_new(
+            predecessor_position: Version,
+            predecessor_time: Option<Timestamp>,
+            position: Version,
+            time: Timestamp,
+            observed: Timestamp,
+            assignment: Option<GrantedTime>,
+        ) -> Self {
+            Self { predecessor_position, predecessor_time, position, time, observed, assignment }
+        }
+
         pub(crate) open spec fn valid(self, timed_refusal: bool) -> bool {
             &&& self.predecessor_position.0 + 1 == self.position.0
             &&& self.time.0 < i64::MAX
@@ -141,7 +152,7 @@ verus! {
             }
         }
 
-        pub(crate) open spec fn wire(self) -> OrderFields {
+        pub closed spec fn wire(self) -> OrderFields {
             let g = self.assignment;
             OrderFields {
                 predecessor_position: Some(self.predecessor_position.0),
@@ -228,10 +239,9 @@ impl GrantedTime {
                 match self.result() {
                     Err(e) => Err(e),
                     Ok(t) => if snapshot.0 <= t.0 && !(before matches Some(end) && end.0 <= t.0) {
-                        Ok(Some(FrameOrder {
-                            predecessor_position: previous, predecessor_time: prior, position,
-                            time: t, observed, assignment: Some(self),
-                        }))
+                        Ok(Some(FrameOrder::spec_new(
+                            previous, prior, position, t, observed, Some(self),
+                        )))
                     } else { Ok(None) },
                 }
             }

@@ -14,24 +14,24 @@ use rtdb_tx_contract::valid_time::ValidTime;
 /// A typed row effect of a guarded write, keyed by `(table, _id)` (Pass E §2, §3.6).
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum RowEffect {
-    Put { table: TableRef, rows: Vec<Row>, if_absent: bool },
+pub enum RowEffect<R = Row, P = PlacedEntity> {
+    Put { table: TableRef, rows: Vec<R>, if_absent: bool },
     Delete { table: TableRef, ids: Vec<EntityId>, valid: Option<ValidTime> },
-    DeletePlaced { table: TableRef, rows: Vec<PlacedEntity>, valid: Option<ValidTime> },
+    DeletePlaced { table: TableRef, rows: Vec<P>, valid: Option<ValidTime> },
 
     Erase { table: TableRef, ids: Vec<EntityId> },
-    ErasePlaced { table: TableRef, rows: Vec<PlacedEntity> },
+    ErasePlaced { table: TableRef, rows: Vec<P> },
 }
 
 /// A typed catalog effect of a guarded write (Pass E §2, §3.6).
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum CatalogEffect {
-    Declare { table: TableRef, change: Declaration },
+pub enum CatalogEffect<D = Declaration> {
+    Declare { table: TableRef, change: D },
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl RowEffect {
+impl<R, P> RowEffect<R, P> {
     /// The table whose rows the effect writes.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.written()))]
     pub fn table(&self) -> &TableRef {
@@ -55,7 +55,7 @@ impl RowEffect {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl CatalogEffect {
+impl<D> CatalogEffect<D> {
     /// The table the effect declares.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match *self { Self::Declare { table, .. } => *out == table }))]
     pub fn table(&self) -> &TableRef {
@@ -68,15 +68,15 @@ impl CatalogEffect {
 /// The effects one branch of a guarded write applies: its catalog effects, then its row effects (Pass E §2, §3.2).
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub struct Effects {
-    pub catalog: Vec<CatalogEffect>,
-    pub rows: Vec<RowEffect>,
+pub struct Effects<R = Row, P = PlacedEntity, D = Declaration> {
+    pub catalog: Vec<CatalogEffect<D>>,
+    pub rows: Vec<RowEffect<R, P>>,
 }
 
 #[cfg(verus_keep_ghost)]
 verus! {
 
-impl RowEffect {
+impl<R, P> RowEffect<R, P> {
     /// The effect removes rows from the history.
     pub open spec fn erases(self) -> bool { self is Erase || self is ErasePlaced }
 
@@ -92,7 +92,7 @@ impl RowEffect {
     }
 }
 
-impl Effects {
+impl<R, P, D> Effects<R, P, D> {
     pub open spec fn applies_nothing(self) -> bool { self.catalog@.len() == 0 && self.rows@.len() == 0 }
 }
 
@@ -100,20 +100,20 @@ impl Effects {
 
 #[allow(clippy::derivable_impls, reason = "The mounted proof needs the empty branch contract.")]
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl Default for Effects {
+impl<R, P, D> Default for Effects<R, P, D> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.applies_nothing()))]
     fn default() -> Self { Self { catalog: Vec::new(), rows: Vec::new() } }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl Effects {
+impl<R, P, D> Effects<R, P, D> {
     /// A branch of row effects alone.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.rows == rows, out.catalog@.len() == 0))]
-    pub fn rows(rows: Vec<RowEffect>) -> Self { Self { catalog: Vec::new(), rows } }
+    pub fn rows(rows: Vec<RowEffect<R, P>>) -> Self { Self { catalog: Vec::new(), rows } }
 
     /// A branch of catalog effects alone.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.catalog == catalog, out.rows@.len() == 0))]
-    pub fn catalog(catalog: Vec<CatalogEffect>) -> Self { Self { catalog, rows: Vec::new() } }
+    pub fn catalog(catalog: Vec<CatalogEffect<D>>) -> Self { Self { catalog, rows: Vec::new() } }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.applies_nothing()))]
     pub fn is_empty(&self) -> bool { self.catalog.is_empty() && self.rows.is_empty() }

@@ -11,7 +11,7 @@ use vstd::prelude::*;
 
 /// Prost's recursion limit.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(crate) const DEEPEST: u32 = 100;
+pub const DEEPEST: u32 = 100;
 
 /// A message at a level the decoder still reads.
 #[derive(Clone, Copy)]
@@ -25,7 +25,7 @@ pub struct Room {
 verus! {
 
 impl Room {
-    pub(crate) closed spec fn level(self) -> int { DEEPEST - self.left }
+    pub closed spec fn level(self) -> int { DEEPEST - self.left }
 }
 
 } // verus!

@@ -18,7 +18,12 @@ pub(super) fn payload_start(first: Option<u8>) -> bool {
     ensures out <==> (encoded@ == logged@),
 ))]
 pub(super) fn canonical_bytes(encoded: &[u8], logged: &[u8]) -> bool {
+    let same =
     encoded == logged
+    ;
+    #[cfg(verus_keep_ghost)]
+    proof! { if same { assert(encoded@ =~= logged@); } }
+    same
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
