@@ -45320,8 +45320,8 @@
         "w22_c18_purge_kept_total_valid": {
           "function": "rtdb_erase_ledger::purge::purge_step::kept_total_valid",
           "file": "rust/crates/erase-ledger/src/purge_step.rs",
-          "find": "    !database_zero && generation > 0\n",
-          "replace": "    !database_zero\n"
+          "find": "    !database_zero\n",
+          "replace": "    !database_zero && _generation > 0\n"
         },
         "w22_c18_purge_log_time": {
           "function": "rtdb_erase_ledger::purge::purge_step::log_time",
