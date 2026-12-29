@@ -10,6 +10,7 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
+#[verifier::opaque]
 spec fn ordered(indices: Seq<usize>) -> bool
     decreases indices.len(),
 {
@@ -25,6 +26,7 @@ pub(super) proof fn increasing(indices: Seq<usize>, i: int, j: int)
     ensures indices[i] < indices[j],
     decreases indices.len(),
 {
+    reveal(ordered);
     let rest = indices.drop_last();
     if j + 1 == indices.len() {
         if i + 1 < j { increasing(rest, i, j - 1); }
@@ -42,6 +44,7 @@ pub(super) proof fn valid_iff(indices: Seq<usize>)
             #[trigger] indices[i] < #[trigger] indices[j]),
     decreases indices.len(),
 {
+    reveal(ordered);
     if valid(indices) {
         assert forall|i: int, j: int| 0 <= i < j < indices.len() implies
             #[trigger] indices[i] < #[trigger] indices[j] by { increasing(indices, i, j); }
@@ -62,6 +65,7 @@ pub(super) proof fn valid_iff(indices: Seq<usize>)
     }
 }
 
+#[verifier::opaque]
 pub(super) open spec fn bytes(indices: Seq<usize>) -> Seq<u8>
     decreases indices.len(),
 {
@@ -74,10 +78,13 @@ proof fn extend(seen: Seq<usize>, next: usize)
         ordered(seen.push(next)) == (ordered(seen) && (seen.len() == 0 || seen.last() < next)),
         bytes(seen.push(next)) == bytes(seen) + varint::bytes(next as u64),
 {
+    reveal(ordered);
+    reveal(bytes);
     assert(seen.push(next).drop_last() =~= seen);
     assert(seen.push(next).last() == next);
 }
 
+#[verifier::opaque]
 spec fn scan(input: Seq<u8>, seen: Seq<usize>) -> Option<Seq<usize>>
     decreases input.len(),
 {
@@ -102,6 +109,8 @@ proof fn prepend(indices: Seq<usize>, tail: Seq<u8>)
         indices.len() <= bytes(indices).len() <= 10 * indices.len(),
     decreases indices.len(),
 {
+    reveal(bytes);
+    reveal(scan);
     if indices.len() == 0 {
         assert(indices =~= Seq::<usize>::empty());
         assert(bytes(indices) + tail =~= tail);
@@ -124,6 +133,7 @@ pub(super) proof fn recover(indices: Seq<usize>)
         parse(bytes(indices)) == Some(indices),
         indices.len() <= bytes(indices).len() <= 10 * indices.len(),
 {
+    reveal(scan);
     prepend(indices, Seq::empty());
     assert(bytes(indices) + Seq::<u8>::empty() =~= bytes(indices));
 }
@@ -156,6 +166,11 @@ pub(super) fn declare(failed: &[usize]) -> Option<Packed<'_>> {
     if failed.is_empty() { return None; }
     let mut encoded = 0u128;
     let mut i = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(ordered(failed@.take(0))) by { reveal(ordered); }
+        assert(bytes(failed@.take(0)).len() == 0) by { reveal(bytes); }
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= failed.len(), !failed.is_empty(),
@@ -204,7 +219,7 @@ impl<'a> Packed<'a> {
         #[cfg(verus_keep_ghost)]
         proof! {
             recover(self.indices());
-            assert(out@ =~= old(out)@ + bytes(self.indices().take(0)));
+            assert(out@ =~= old(out)@ + bytes(self.indices().take(0))) by { reveal(bytes); }
         }
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
@@ -243,7 +258,8 @@ pub(super) fn decode(input: &[u8]) -> Option<Vec<usize>> {
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(failed@ =~= Seq::<usize>::empty());
-        assert(bytes(failed@) + rest@ =~= input@);
+        assert(ordered(failed@)) by { reveal(ordered); }
+        assert(bytes(failed@) + rest@ =~= input@) by { reveal(bytes); }
     }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
@@ -252,6 +268,8 @@ pub(super) fn decode(input: &[u8]) -> Option<Vec<usize>> {
         decreases rest.len(),
     ))]
     while !rest.is_empty() {
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal(scan); }
         let Ok((n, tail)) = varint::split(rest) else { return None; };
         #[cfg(verus_keep_ghost)]
         proof! { varint::width(n); }
@@ -266,6 +284,8 @@ pub(super) fn decode(input: &[u8]) -> Option<Vec<usize>> {
         failed.push(next);
         rest = tail;
     }
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal(scan); }
     if failed.is_empty() { return None; }
     #[cfg(verus_keep_ghost)]
     proof! {

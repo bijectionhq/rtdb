@@ -31,6 +31,7 @@ pub open spec fn proper(units: Seq<Seq<u8>>) -> bool {
 pub open spec fn framed(unit: Seq<u8>) -> Seq<u8> { big_endian::bytes32(unit.len() as u32) + unit }
 
 /// The units one after another.
+#[verifier::opaque]
 pub open spec fn encoded(units: Seq<Seq<u8>>) -> Seq<u8>
     decreases units.len(),
 {
@@ -38,6 +39,7 @@ pub open spec fn encoded(units: Seq<Seq<u8>>) -> Seq<u8>
 }
 
 /// The units that `bytes` hold, or nothing where they end inside one.
+#[verifier::opaque]
 pub open spec fn read(bytes: Seq<u8>) -> Option<Seq<Seq<u8>>>
     decreases bytes.len(),
 {
@@ -56,6 +58,7 @@ pub open spec fn read(bytes: Seq<u8>) -> Option<Seq<Seq<u8>>>
 }
 
 /// Every unit of `bytes` is proper and comes after the one before it, the first one after `last`.
+#[verifier::opaque]
 pub open spec fn ascends_after(last: Option<Seq<u8>>, bytes: Seq<u8>) -> bool
     decreases bytes.len(),
 {
@@ -85,6 +88,8 @@ pub proof fn units_read_back(units: Seq<Seq<u8>>)
     ensures read(encoded(units)) == Some(units),
     decreases units.len(),
 {
+    reveal(encoded);
+    reveal(read);
     if units.len() == 0 {
         assert(units =~= Seq::empty());
     } else {
@@ -103,6 +108,8 @@ pub proof fn one_encoding(bytes: Seq<u8>)
     ensures read(bytes) matches Some(units) ==> encoded(units) == bytes,
     decreases bytes.len(),
 {
+    reveal(read);
+    reveal(encoded);
     if bytes.len() == 0 {
         assert(encoded(Seq::empty()) =~= bytes);
     } else if let Some((unit, rest)) = prefixed_field(bytes) {
@@ -128,6 +135,8 @@ pub proof fn ascending_units_are_proper(last: Option<Seq<u8>>, bytes: Seq<u8>)
             && (last matches Some(last) ==> units.len() > 0 ==> before(last, units[0]))),
     decreases bytes.len(),
 {
+    reveal(ascends_after);
+    reveal(read);
     if bytes.len() > 0 {
         if let Some((unit, rest)) = prefixed_field(bytes) {
             if rest.len() < bytes.len() {
@@ -162,6 +171,7 @@ proof fn one_more_unit(units: Seq<Seq<u8>>, unit: Seq<u8>)
     ensures encoded(units.push(unit)) == encoded(units) + framed(unit),
     decreases units.len(),
 {
+    reveal(encoded);
     let all = units.push(unit);
     if units.len() == 0 {
         assert(all[0] == unit);
@@ -187,7 +197,10 @@ pub fn encode(units: &[&[u8]]) -> Option<Vec<u8>> {
     let mut bytes: Vec<u8> = Vec::new();
     let mut at = 0;
     #[cfg(verus_keep_ghost)]
-    proof! { assert(listed(units@).take(0) =~= Seq::empty()); }
+    proof! {
+        assert(listed(units@).take(0) =~= Seq::empty());
+        assert(encoded(Seq::empty()) == Seq::<u8>::empty()) by { reveal(encoded); }
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= units@.len(), bytes@ == encoded(listed(units@).take(at as int)), proper(listed(units@).take(at as int)),
@@ -232,6 +245,8 @@ pub fn encode(units: &[&[u8]]) -> Option<Vec<u8>> {
     out == (read(bytes@) matches Some(units) && units.len() > 0 && proper(units)),
 ))]
 pub fn admits(bytes: &[u8]) -> bool {
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal(read); }
     if bytes.is_empty() { return false; }
     let mut rest = bytes;
     let mut last: Option<&[u8]> = None;
@@ -245,6 +260,8 @@ pub fn admits(bytes: &[u8]) -> bool {
         decreases rest@.len(),
     ))]
     while !rest.is_empty() {
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal(ascends_after); }
         let unit = match field::prefixed(&mut rest) {
             Some(unit) => unit,
             None => return false,
@@ -255,6 +272,8 @@ pub fn admits(bytes: &[u8]) -> bool {
         }
         last = Some(unit);
     }
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal(ascends_after); }
     true
 }
 
