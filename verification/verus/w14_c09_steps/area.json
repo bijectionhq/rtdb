@@ -83,7 +83,8 @@
     "proof::laws::stored_nulls_name_what_absent_ones_leave_out": "verification/verus/w14_c09_steps/laws.rs",
     "proof::laws::admission_needs_both_checks": "verification/verus/w14_c09_steps/laws.rs",
     "proof::laws::single_record_names_each_defined_field": "verification/verus/w14_c09_steps/laws.rs",
-    "proof::laws::date_round_trip": "verification/verus/w14_c09_steps/laws.rs"
+    "proof::laws::date_round_trip": "verification/verus/w14_c09_steps/laws.rs",
+    "proof::subscription_step::holds_records": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs"
   },
   "controls": {
     "calendar_forces_days": {
@@ -1068,6 +1069,23 @@
         {
           "file": "rust/crates/tx/src/family/family_step.rs",
           "function": "named_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_log_has_records": {
+      "defect": "A subscription treats the empty prefix as a record.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
+          "find": "at > 0\n}",
+          "replace": "at == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
+          "function": "holds_records",
           "category": "postcondition not satisfied"
         }
       ]

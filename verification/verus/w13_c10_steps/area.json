@@ -114,7 +114,11 @@
     "proof::laws::suffix_round_trip": "verification/verus/w13_c10_steps/laws.rs",
     "proof::native_step::assignment": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
     "proof::laws::a_foreign_pool_is_refused": "verification/verus/w13_c10_steps/laws.rs",
-    "proof::native_step::validates": "rust/crates/adapter-services/src/protocol/native/native_step.rs"
+    "proof::native_step::validates": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
+    "proof::pool_watch_step::head_stands": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::pool_watch_step::takes_cut": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::pool_watch_step::poll_supported": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::pool_watch_step::needs_page_signature": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs"
   },
   "controls": {
     "native_put_dropped": {
@@ -1558,6 +1562,74 @@
         {
           "file": "verification/verus/w13_c10_steps/laws.rs",
           "function": "a_foreign_pool_is_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "accept_an_older_head": {
+      "defect": "A watch accepts a version behind its held head.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "Some(before) => before <= version,",
+          "replace": "Some(before) => before >= version,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "function": "head_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rewind_without_loss": {
+      "defect": "A watch moves its cut backward without a declared loss.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "Some(old) => old < at || (lost && at < old),",
+          "replace": "Some(old) => old != at,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "function": "takes_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "require_a_follow_for_polling": {
+      "defect": "Polling requires an active follow.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "follow_count == 0\n}",
+          "replace": "follow_count != 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "function": "poll_supported",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skip_directory_signature": {
+      "defect": "A directory page goes out unsigned.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "database.is_none()",
+          "replace": "false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "function": "needs_page_signature",
           "category": "postcondition not satisfied"
         }
       ]

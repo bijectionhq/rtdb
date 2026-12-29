@@ -84,7 +84,8 @@
     "proof::laws::owner_feed_auth_and_authority_sound": "verification/verus/w10_admr_steps/laws.rs",
     "proof::laws::read_capture_residency_and_digest_sound": "verification/verus/w10_admr_steps/laws.rs",
     "proof::route_step::capable_binding_step": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
-    "proof::route_step::subscribe_feed_gate": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs"
+    "proof::route_step::subscribe_feed_gate": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
+    "proof::cell_step::seal_history_within": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs"
   },
   "controls": {
     "w10_disk_cache_open_capacity_allows_zero": {
@@ -1171,6 +1172,23 @@
         {
           "file": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
           "function": "subscribe_feed_gate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "allow_a_reversed_history": {
+      "defect": "A reader may start past the end of the sealed history.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
+          "find": "after <= through\n}",
+          "replace": "after >= through\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
+          "function": "seal_history_within",
           "category": "postcondition not satisfied"
         }
       ]
