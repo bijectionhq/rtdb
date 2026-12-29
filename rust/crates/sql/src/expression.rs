@@ -1428,11 +1428,10 @@ pub(crate) fn is_modified(over: bool, filter: bool, within_group: bool, quantifi
 
 /// Unmodified two-argument ST_Union and ST_MakeLine resolve to their binary scalars; one-argument or modified calls bind as aggregates.
 pub(crate) fn is_ordinary_aggregate_call(raw_name: &str, arity: usize, modified: bool) -> bool {
-    match aggregate_function(raw_name) {
-        Some(OrdinaryAggregate::StUnion | OrdinaryAggregate::StMakeLine) => arity != 2 || modified,
-        Some(_) => true,
-        None => percentile_kind(raw_name).is_some(),
-    }
+    let name = raw_name.to_lowercase();
+    lowering_step::aggregate_dispatch_step(
+        lowering_step::aggregate_named(&name), call_step::percentile_named(&name).is_some(), arity, modified,
+    )
 }
 
 fn percentile_kind(name: &str) -> Option<PercentileKind> {

@@ -56,6 +56,38 @@ pub(super) fn aggregate_named(name: &str) -> Option<OrdinaryAggregate> {
     None
 }
 
+/// Only the two overloaded spatial functions have a scalar form among the ordinary aggregates.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match ordinary {
+        None => out == percentile,
+        Some(kind) => !out <==> ((kind is StUnion || kind is StMakeLine) && arity == 2 && !modified),
+    },
+))]
+pub(super) fn aggregate_dispatch_step(
+    ordinary: Option<OrdinaryAggregate>, percentile: bool, arity: usize, modified: bool,
+) -> bool {
+    match ordinary {
+        Some(OrdinaryAggregate::StUnion | OrdinaryAggregate::StMakeLine) => arity != 2 || modified,
+        Some(_) => true,
+        None => percentile,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_unmodified_binary_spatial_overloads_bind_as_scalars() {
+    use OrdinaryAggregate::*;
+    for kind in [StUnion, StMakeLine] {
+        assert!(!aggregate_dispatch_step(Some(kind), false, 2, false));
+        assert!(aggregate_dispatch_step(Some(kind), false, 2, true));
+        assert!(aggregate_dispatch_step(Some(kind), false, 1, false));
+        assert!(aggregate_dispatch_step(Some(kind), false, 3, false));
+    }
+    assert!(aggregate_dispatch_step(Some(StCollect), false, 2, false));
+    assert!(aggregate_dispatch_step(None, true, 1, false));
+    assert!(!aggregate_dispatch_step(None, false, 1, true));
+}
+
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

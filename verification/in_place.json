@@ -122126,6 +122126,7 @@
         "rtdb_sql::expression::expression_step::sleep_answer": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::still_reaches": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::sum_widens": "rust/crates/sql/src/expression/expression_step.rs",
+        "rtdb_sql::expression::lowering_step::aggregate_dispatch_step": "rust/crates/sql/src/expression/lowering_step.rs",
         "rtdb_sql::expression::lowering_step::aggregate_named": "rust/crates/sql/src/expression/lowering_step.rs",
         "rtdb_sql::expression::lowering_step::aggregate_operand": "rust/crates/sql/src/expression/lowering_step.rs",
         "rtdb_sql::expression::lowering_step::fraction_fits": "rust/crates/sql/src/expression/lowering_step.rs",
@@ -122364,6 +122365,12 @@
           "file": "rust/crates/sql/src/expression/lowering_step.rs",
           "find": "if name == \"every\" || name == \"bool_and\" { return Some(OrdinaryAggregate::Every); }",
           "replace": "if name == \"every\" || name == \"bool_and\" { return Some(OrdinaryAggregate::Any); }"
+        },
+        "sql_aggregate_ignores_spatial_modifiers": {
+          "function": "rtdb_sql::expression::lowering_step::aggregate_dispatch_step",
+          "file": "rust/crates/sql/src/expression/lowering_step.rs",
+          "find": "=> arity != 2 || modified,",
+          "replace": "=> arity != 2,"
         },
         "sql_aggregate_population": {
           "function": "rtdb_sql::expression::lowering_step::aggregate_named",
