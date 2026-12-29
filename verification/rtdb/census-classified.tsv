@@ -10491,7 +10491,6 @@ rust/crates/embedded/src/replica.rs	fmt	shell	words each refusal of a page
 rust/crates/embedded/src/session/replication.rs	install_page	shell	Checks admit_rows, follows replica_step::turn and submits the rows and position together.
 rust/crates/embedded/src/session/replication.rs	position	shell	replica_step::position_of names the position; reads the row and guards the cut
 rust/crates/embedded/src/replica.rs	into_submission	shell	Builds the definition selected by turn and the position mutation, then delegates operation ordering to append_position.
-rust/crates/embedded/src/replica.rs	position_of	shell	Forwards the stored row to replica_step::position_of for session reads.
 rust/crates/embedded/src/replica.rs	put	shell	writes both columns of the position into its one row
 rust/crates/embedded/src/session/replication.rs	require_replica_owner	shell	refuses a client whose scope is not the whole database
 rust/crates/embedded/src/session/replication.rs	storage	shell	words a storage error as the submission failure that undelivered gives it
