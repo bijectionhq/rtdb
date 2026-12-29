@@ -30,6 +30,8 @@
     "rust/crates/fold-persisted/src/head.rs"
   ],
   "required_functions": {
+    "proof::database::DatabaseId::same": "rust/crates/value/src/database/identity.rs",
+    "proof::replay_order::admits_entry": "rust/crates/tx/src/replay/replay_order.rs",
     "proof::replay_order::following": "rust/crates/tx/src/replay/replay_order.rs",
     "proof::laws::a_captured_head_resumes_right_above_itself": "verification/verus/segment_boundary/laws.rs",
     "proof::position::TxId::from_version": "rust/crates/storage-encoding/src/position/key.rs",
@@ -132,6 +134,7 @@
     "proof::cursor::Claim::head": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::cursor::Claim::opens": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::cursor::Serving::epoch": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::cursor::Serving::database": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::cursor::Serving::fenced": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::cursor::Serving::acknowledged": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::cursor::Serving::replayed": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
@@ -1628,6 +1631,40 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
           "function": "starts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replay_accepts_an_older_epoch": {
+      "defect": "Replay accepts the next position from a writer older than the last one visited.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_order.rs",
+          "find": "    position == next && current_epoch <= entry_epoch\n",
+          "replace": "    position == next\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_order.rs",
+          "function": "admits_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "succession_conflates_database_ids": {
+      "defect": "The identity comparison treats every pair of databases as equal.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/database/identity.rs",
+          "find": "        same\n    }",
+          "replace": "        true\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/database/identity.rs",
+          "function": "same",
           "category": "postcondition not satisfied"
         }
       ]

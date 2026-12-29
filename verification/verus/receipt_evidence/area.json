@@ -6,6 +6,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::confirm_step::ReadThrough::held_by": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+    "proof::confirm_step::ReadThrough::through": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
     "proof::mode::WriterMode::serves_now": "rust/crates/writer/src/pipeline/seat/mode.rs",
     "proof::mode::ServesNow::is_of": "rust/crates/writer/src/pipeline/seat/mode.rs",
     "proof::receipt_evidence::reads_log": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
@@ -137,6 +139,40 @@
         {
           "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
           "function": "reads_owned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "confirmed_read_ignores_database": {
+      "defect": "A prefix at the right position holds a confirmed read of another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+          "find": "self.database.same(database) && self.through <= applied",
+          "replace": "self.through <= applied"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+          "function": "held_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "confirmed_read_reports_zero": {
+      "defect": "A confirmed read reports position zero regardless of the head it observed.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+          "find": "pub(crate) fn through(&self) -> u64 { self.through }",
+          "replace": "pub(crate) fn through(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+          "function": "through",
           "category": "postcondition not satisfied"
         }
       ]

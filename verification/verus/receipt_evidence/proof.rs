@@ -18,9 +18,8 @@ mod line;
 #[path = "../../../rust/crates/storage-encoding/src/coord/cut.rs"]
 mod cut;
 pub mod coord {
-    pub use crate::{cut::{Cut, TimedCut}, database::DatabaseId, line::WriterEpoch, database::Version};
+    pub use crate::{cut::{Cut, TimedCut}, database::{DatabaseId, Version}, line::{Lsn, WriterEpoch}};
 }
-pub use line::Lsn;
 
 #[path = "../../../rust/crates/tx/src/replay/replay_order.rs"]
 mod replay_order;
