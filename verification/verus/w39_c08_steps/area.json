@@ -1,7 +1,8 @@
 {
-  "summary": "Account logins and order keys, feed registration and outages, and stored series tags, extents and memory charges.",
+  "summary": "Account logins and order keys, database custody and terminal evidence, feed registration and outages, and stored series tags, extents and memory charges.",
   "caller_sources": [
     "rust/crates/client/src/admin.rs",
+    "rust/crates/client/src/admin/custody.rs",
     "rust/crates/client/src/window.rs",
     "rust/crates/series/src/series_query/numeric.rs"
   ],
@@ -17,6 +18,19 @@
     "proof::admin_step::key_fits": "rust/crates/client/src/admin/admin_step.rs",
     "proof::admin_step::key_millis": "rust/crates/client/src/admin/admin_step.rs",
     "proof::admin_step::key_dated": "rust/crates/client/src/admin/admin_step.rs",
+    "proof::admin_step::terminal_cut": "rust/crates/client/src/admin/admin_step.rs",
+    "proof::admin_step::lineage_bounds": "rust/crates/client/src/admin/admin_step.rs",
+    "proof::admin_step::create_refusal": "rust/crates/client/src/admin/admin_step.rs",
+    "proof::admin_step::fork_refusal": "rust/crates/client/src/admin/admin_step.rs",
+    "proof::admin_step::lineage_identity": "rust/crates/client/src/admin/admin_step.rs",
+    "proof::admin_step::birth_matches": "rust/crates/client/src/admin/admin_step.rs",
+    "proof::admin_step::freeze_epoch": "rust/crates/client/src/admin/admin_step.rs",
+    "proof::admin_step::ended_epoch": "rust/crates/client/src/admin/admin_step.rs",
+    "proof::admin_step::freeze_scope": "rust/crates/client/src/admin/admin_step.rs",
+    "proof::admin_step::freeze_cut": "rust/crates/client/src/admin/admin_step.rs",
+    "proof::admin_step::fence_record": "rust/crates/client/src/admin/admin_step.rs",
+    "proof::admin_step::terminal_seal": "rust/crates/client/src/admin/admin_step.rs",
+    "proof::admin_step::terminal_action": "rust/crates/client/src/admin/admin_step.rs",
     "proof::window_step::registration": "rust/crates/client/src/window_step.rs",
     "proof::window_step::all_registered": "rust/crates/client/src/window_step.rs",
     "proof::window_step::page_step": "rust/crates/client/src/window_step.rs",
@@ -40,6 +54,71 @@
     "proof::laws::a_tag_names_one_spacing": "verification/verus/w39_c08_steps/laws.rs"
   },
   "controls": {
+    "client_terminal_cut": {
+      "defect": "Accept a positive terminal position without a seal.",
+      "mutate": [{"file": "rust/crates/client/src/admin/admin_step.rs", "find": "if position == 0 { !timed && !sealed } else { sealed }", "replace": "if position == 0 { !timed && !sealed } else { true }"}],
+      "expect": [{"file": "rust/crates/client/src/admin/admin_step.rs", "function": "terminal_cut", "category": "postcondition not satisfied"}]
+    },
+    "client_lineage_bounds": {
+      "defect": "Accept a lineage head below its retained floor.",
+      "mutate": [{"file": "rust/crates/client/src/admin/admin_step.rs", "find": "    epoch > 0 && epoch >= first_epoch && head >= floor && head >= birth", "replace": "    epoch > 0 && epoch >= first_epoch && head >= birth"}],
+      "expect": [{"file": "rust/crates/client/src/admin/admin_step.rs", "function": "lineage_bounds", "category": "postcondition not satisfied"}]
+    },
+    "client_create_refusal": {
+      "defect": "Report an ended unborn database as still in progress when unavailable.",
+      "mutate": [{"file": "rust/crates/client/src/admin/admin_step.rs", "find": "if unborn { CreateRefusal::Spent }", "replace": "if unborn && !unavailable { CreateRefusal::Spent }"}],
+      "expect": [{"file": "rust/crates/client/src/admin/admin_step.rs", "function": "create_refusal", "category": "postcondition not satisfied"}]
+    },
+    "client_fork_refusal": {
+      "defect": "Propagate a lost cut instead of reporting it gone.",
+      "mutate": [{"file": "rust/crates/client/src/admin/admin_step.rs", "find": "else if retired || lost { ForkRefusal::CutGone }", "replace": "else if retired { ForkRefusal::CutGone }"}],
+      "expect": [{"file": "rust/crates/client/src/admin/admin_step.rs", "function": "fork_refusal", "category": "postcondition not satisfied"}]
+    },
+    "client_lineage_identity": {
+      "defect": "Admit an observation for a different head.",
+      "mutate": [{"file": "rust/crates/client/src/admin/admin_step.rs", "find": "    birth_matches && head_matches && !timed", "replace": "    birth_matches && !timed"}],
+      "expect": [{"file": "rust/crates/client/src/admin/admin_step.rs", "function": "lineage_identity", "category": "postcondition not satisfied"}]
+    },
+    "client_birth_matches": {
+      "defect": "Accept a matching database with a different birth origin.",
+      "mutate": [{"file": "rust/crates/client/src/admin/admin_step.rs", "find": "    same_database && same_origin", "replace": "    same_database"}],
+      "expect": [{"file": "rust/crates/client/src/admin/admin_step.rs", "function": "birth_matches", "category": "postcondition not satisfied"}]
+    },
+    "client_freeze_epoch": {
+      "defect": "Allow a suspension request for epoch zero.",
+      "mutate": [{"file": "rust/crates/client/src/admin/admin_step.rs", "find": "    epoch != 0", "replace": "    true"}],
+      "expect": [{"file": "rust/crates/client/src/admin/admin_step.rs", "function": "freeze_epoch", "category": "postcondition not satisfied"}]
+    },
+    "client_ended_epoch": {
+      "defect": "Let an ended epoch return a retry key.",
+      "mutate": [{"file": "rust/crates/client/src/admin/admin_step.rs", "find": "    same_scope && !fenced && token_len == 0 && key_len == 0", "replace": "    same_scope && !fenced && token_len == 0"}],
+      "expect": [{"file": "rust/crates/client/src/admin/admin_step.rs", "function": "ended_epoch", "category": "postcondition not satisfied"}]
+    },
+    "client_freeze_scope": {
+      "defect": "Accept a suspension receipt from a different cell.",
+      "mutate": [{"file": "rust/crates/client/src/admin/admin_step.rs", "find": "    revision != 0 && same_scope && same_cell && pool_len != 0 && same_token && same_key", "replace": "    revision != 0 && same_scope && pool_len != 0 && same_token && same_key"}],
+      "expect": [{"file": "rust/crates/client/src/admin/admin_step.rs", "function": "freeze_scope", "category": "postcondition not satisfied"}]
+    },
+    "client_freeze_cut": {
+      "defect": "Accept nested seal evidence at the fence cut.",
+      "mutate": [{"file": "rust/crates/client/src/admin/admin_step.rs", "find": "    same_database && position == Some(version) && time == expected_time && !nested_seal", "replace": "    same_database && position == Some(version) && time == expected_time"}],
+      "expect": [{"file": "rust/crates/client/src/admin/admin_step.rs", "function": "freeze_cut", "category": "postcondition not satisfied"}]
+    },
+    "client_fence_record": {
+      "defect": "Treat a birth record as a valid fence frame.",
+      "mutate": [{"file": "rust/crates/client/src/admin/admin_step.rs", "find": "FenceRecord::Birth => false,", "replace": "FenceRecord::Birth => true,"}],
+      "expect": [{"file": "rust/crates/client/src/admin/admin_step.rs", "function": "fence_record", "category": "postcondition not satisfied"}]
+    },
+    "client_terminal_seal": {
+      "defect": "Allow an empty sealed batch at a positive terminal position.",
+      "mutate": [{"file": "rust/crates/client/src/admin/admin_step.rs", "find": "!same_database && !zero && batch_len != Some(0) && terminal_cut(position, timed, batch_len.is_some())", "replace": "!same_database && !zero && terminal_cut(position, timed, batch_len.is_some())"}],
+      "expect": [{"file": "rust/crates/client/src/admin/admin_step.rs", "function": "terminal_seal", "category": "postcondition not satisfied"}]
+    },
+    "client_terminal_action": {
+      "defect": "Check a terminal seal before the database has ended.",
+      "mutate": [{"file": "rust/crates/client/src/admin/admin_step.rs", "find": "TerminalReply::Sealed(seal) => if ended { TerminalAction::Check(seal) } else { TerminalAction::Malformed },", "replace": "TerminalReply::Sealed(seal) => TerminalAction::Check(seal),"}],
+      "expect": [{"file": "rust/crates/client/src/admin/admin_step.rs", "function": "terminal_action", "category": "postcondition not satisfied"}]
+    },
     "require_distinct_millis": {
       "defect": "Require strictly increasing milliseconds even within one millisecond.",
       "mutate": [{"file": "verification/verus/w39_c08_steps/laws.rs", "find": "->Some_0 <= admin_step::millis_of(later)", "replace": "->Some_0 < admin_step::millis_of(later)"}],

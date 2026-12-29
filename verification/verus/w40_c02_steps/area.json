@@ -1,7 +1,8 @@
 {
-  "summary": "Pure decisions for the reads of a hosted database, the readings, ranges and pages of a series, the writers of a table and the admission of a reply.",
+  "summary": "Pure decisions for hosted database reads, lineage challenges, erasure settlement, series readings, ranges and pages, table writers and reply admission.",
   "caller_sources": [
     "rust/crates/client/src/database/pins.rs",
+    "rust/crates/client/src/database/evidenced.rs",
     "rust/crates/client/src/database.rs",
     "rust/crates/series/src/series_query.rs",
     "rust/crates/read/src/read/series/range.rs",
@@ -20,6 +21,8 @@
     "proof::series_w40_step::page_prefix": "rust/crates/fold-persisted/src/series_pages/series_w40_step.rs",
     "proof::database_w40_step::pin_receipt": "rust/crates/client/src/database/database_w40_step.rs",
     "proof::database_w40_step::pin_advances": "rust/crates/client/src/database/database_w40_step.rs",
+    "proof::database_w40_step::settled_erasure": "rust/crates/client/src/database/database_w40_step.rs",
+    "proof::database_w40_step::lineage_challenge": "rust/crates/client/src/database/database_w40_step.rs",
     "proof::series_w40_step::occurrences": "rust/crates/fold-persisted/src/series_pages/series_w40_step.rs",
     "proof::database_w40_step::asks_twice": "rust/crates/client/src/database/database_w40_step.rs",
     "proof::database_w40_step::judge": "rust/crates/client/src/database/database_w40_step.rs",
@@ -62,6 +65,16 @@
     "proof::typed_tables_w40_step::admits_untyped": "rust/crates/domain/src/typed_tables/typed_tables_w40_step.rs"
   },
   "controls": {
+    "client_settled_erasure": {
+      "defect": "Release an erasure certificate while destruction is pending.",
+      "mutate": [{"file": "rust/crates/client/src/database/database_w40_step.rs", "find": "    if destroyed { Some(certificate) } else { None }", "replace": "    Some(certificate)"}],
+      "expect": [{"file": "rust/crates/client/src/database/database_w40_step.rs", "function": "settled_erasure", "category": "postcondition not satisfied"}]
+    },
+    "client_lineage_challenge": {
+      "defect": "Accept a different lineage challenge of the same length.",
+      "mutate": [{"file": "rust/crates/client/src/database/database_w40_step.rs", "find": "    same\n}", "replace": "    same || echoed.len() == challenge.len()\n}"}],
+      "expect": [{"file": "rust/crates/client/src/database/database_w40_step.rs", "function": "lineage_challenge", "category": "postcondition not satisfied"}]
+    },
     "grow_full_feed_set": {
       "defect": "Keep another idle feed even at capacity.",
       "mutate": [{"file": "verification/verus/w40_c02_steps/laws.rs", "find": "database::kept(most, most) == most", "replace": "database::kept(most, most) == most + 1"}],
