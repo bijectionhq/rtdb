@@ -65,6 +65,7 @@ impl Packed<'_> {
 }
 
 /// The low `width` bits of each code, one behind the other.
+#[verifier::opaque]
 spec fn code_bits(codes: Seq<u64>, width: int) -> Seq<bool>
     decreases codes.len(),
 {
@@ -76,6 +77,7 @@ proof fn code_bits_length(codes: Seq<u64>, width: int)
     ensures code_bits(codes, width).len() == codes.len() * width,
     decreases codes.len(),
 {
+    reveal(code_bits);
     let n = codes.len() as int;
     if n == 0 {
         assert(n * width == 0) by (nonlinear_arith) requires n == 0;
@@ -100,6 +102,7 @@ proof fn code_bit(codes: Seq<u64>, width: int, i: int, k: int)
         code_bits(codes, width)[i * width + k] == one(codes[i], k),
     decreases codes.len(),
 {
+    reveal(code_bits);
     let before = codes.drop_last();
     code_bits_length(codes, width);
     code_bits_length(before, width);
@@ -211,7 +214,7 @@ pub(crate) fn pack(out: &mut Vec<u8>, codes: &[u64; ROWS], count: usize, width: 
     let mut at = 0usize;
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert(code_bits(codes@.take(0), width as int) =~= Seq::empty());
+        assert(code_bits(codes@.take(0), width as int) =~= Seq::empty()) by { reveal(code_bits); }
         assert(carry.written(out@) =~= stream(old(out)@) + code_bits(codes@.take(0), width as int));
     }
     #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -226,7 +229,7 @@ pub(crate) fn pack(out: &mut Vec<u8>, codes: &[u64; ROWS], count: usize, width: 
         proof! {
             let more = codes@.take(at + 1);
             assert(more.drop_last() =~= codes@.take(at as int) && more.last() == codes@[at as int]);
-            assert(carry.written(out@) =~= stream(old(out)@) + code_bits(more, width as int));
+            assert(carry.written(out@) =~= stream(old(out)@) + code_bits(more, width as int)) by { reveal(code_bits); }
         }
         at += 1;
     }

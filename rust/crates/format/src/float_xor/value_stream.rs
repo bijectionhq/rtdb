@@ -80,6 +80,7 @@ pub(super) open spec fn last(values: Seq<u64>) -> Option<u64> {
 }
 
 /// The window behind all of `values`.
+#[verifier::opaque]
 pub(super) open spec fn open_after(values: Seq<u64>) -> Option<Window>
     decreases values.len(),
 {
@@ -92,6 +93,7 @@ pub(super) open spec fn open_after(values: Seq<u64>) -> Option<Window>
 }
 
 /// The bits of `values`, one behind the other.
+#[verifier::opaque]
 pub(super) open spec fn stream_of(values: Seq<u64>) -> Seq<bool>
     decreases values.len(),
 {
@@ -227,6 +229,8 @@ proof fn one_more_value(before: Seq<u64>, next: u64)
         open_after(before.push(next)) == open_behind(last(before), open_after(before), next),
         last(before.push(next)) == Some(next),
 {
+    reveal(stream_of);
+    reveal(open_after);
     assert(before.push(next).drop_last() =~= before);
 }
 
@@ -235,6 +239,7 @@ proof fn a_value_takes_a_bit(values: Seq<u64>)
     ensures stream_of(values).len() >= values.len(),
     decreases values.len(),
 {
+    reveal(stream_of);
     if values.len() > 0 {
         let before = values.drop_last();
         a_value_takes_a_bit(before);
@@ -254,6 +259,7 @@ proof fn the_first_values_stand_first(values: Seq<u64>, count: int)
         assert(values.take(count) =~= values);
         assert(stream_of(values).take(stream_of(values).len() as int) =~= stream_of(values));
     } else {
+        reveal(stream_of);
         let before = values.drop_last();
         the_first_values_stand_first(before, count);
         assert(before.take(count) =~= values.take(count));
@@ -576,7 +582,8 @@ pub(super) fn read_values(bytes: &[u8], count: usize) -> Result<Vec<u64>, Misrea
     let mut values: Vec<u64> = Vec::with_capacity(count);
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert(stream(bytes@).take(0) =~= stream_of(values@));
+        assert(open_after(values@) == None) by { reveal(open_after); }
+        assert(stream(bytes@).take(0) =~= stream_of(values@)) by { reveal(stream_of); }
         assert forall|other: Seq<u64>| other.len() == count && #[trigger] stores(bytes@, other) implies
             other.take(0) == values@ by {
             assert(other.take(0) =~= values@);
@@ -701,7 +708,10 @@ pub(super) fn write_values(values: &[u64]) -> Vec<u8> {
     let mut open: Option<Window> = None;
     let mut at = 0usize;
     #[cfg(verus_keep_ghost)]
-    proof! { assert(stored.written() =~= stream_of(values@.take(0))); }
+    proof! {
+        assert(open_after(values@.take(0)) == None) by { reveal(open_after); }
+        assert(stored.written() =~= stream_of(values@.take(0))) by { reveal(stream_of); }
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= values@.len(),

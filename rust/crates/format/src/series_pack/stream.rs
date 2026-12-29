@@ -67,6 +67,7 @@ pub proof fn envelope_parts(magic: Seq<u8>, count: u64, body: Seq<u8>, check: Se
 }
 
 /// The pages of a stream in front of `tail`.
+#[verifier::opaque]
 pub open spec fn stored_onto(pages: Seq<(Encoding, Seq<u8>)>, tail: Seq<u8>) -> Seq<u8>
     decreases pages.len(),
 {
@@ -114,6 +115,7 @@ pub proof fn one_more_page(pages: Seq<(Encoding, Seq<u8>)>, next: (Encoding, Seq
     ensures stored_onto(pages.push(next), tail) == stored_onto(pages, stored_page(next.0, next.1, tail)),
     decreases pages.len(),
 {
+    reveal(stored_onto);
     let more = pages.push(next);
     if pages.len() == 0 {
         assert(more.drop_first() =~= Seq::<(Encoding, Seq<u8>)>::empty());
@@ -131,6 +133,7 @@ pub proof fn a_tail_follows(pages: Seq<(Encoding, Seq<u8>)>, tail: Seq<u8>)
     ensures stored_onto(pages, tail) == stored_onto(pages, Seq::empty()) + tail,
     decreases pages.len(),
 {
+    reveal(stored_onto);
     if pages.len() == 0 {
         assert(Seq::<u8>::empty() + tail =~= tail);
     } else {
@@ -147,6 +150,7 @@ pub proof fn one_reading_of_pages(a: Seq<(Encoding, Seq<u8>)>, r: Seq<u8>, b: Se
     ensures a == b.take(a.len() as int), r == stored_onto(b.skip(a.len() as int), t),
     decreases a.len(),
 {
+    reveal(stored_onto);
     let n = a.len() as int;
     if n == 0 {
         assert(a =~= b.take(0));
@@ -248,6 +252,8 @@ pub fn read_pages<'a>(input: &'a [u8], count: usize) -> Result<Vec<(Encoding, &'
     let mut rest: &'a [u8] = input;
     let mut left = count;
     let mut pages: Vec<(Encoding, &'a [u8])> = Vec::new();
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(input@ == stored_onto(seen(pages@), rest@)) by { reveal(stored_onto); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             left > 0 ==> left == count - 128 * pages@.len(),
@@ -278,7 +284,9 @@ pub fn read_pages<'a>(input: &'a [u8], count: usize) -> Result<Vec<(Encoding, &'
                             let later = other.skip(at);
                             assert(later[0] == other[at]);
                             assert(proper_page(other[at].0, other[at].1, rows_in(count as int, at)));
-                            assert(ahead == stored_page(later[0].0, later[0].1, stored_onto(later.drop_first(), Seq::empty())));
+                            assert(ahead == stored_page(later[0].0, later[0].1, stored_onto(later.drop_first(), Seq::empty()))) by {
+                                reveal(stored_onto);
+                            }
                         }
                     }
                 }
@@ -302,6 +310,7 @@ pub fn read_pages<'a>(input: &'a [u8], count: usize) -> Result<Vec<(Encoding, &'
                     proper_pages_are_short(other, count as int);
                     one_reading_of_pages(seen(pages@), rest@, other, Seq::empty());
                     assert(other.skip(other.len() as int).len() == 0);
+                    assert(rest@ == Seq::<u8>::empty()) by { reveal(stored_onto); }
                 }
             }
         }
@@ -322,7 +331,7 @@ pub fn write_pages(out: &mut Vec<u8>, pages: &[(Encoding, Vec<u8>)]) {
     proof_decl! { let ghost first = out@; }
     let mut at = 0usize;
     #[cfg(verus_keep_ghost)]
-    proof! { assert(out@ =~= first + stored_onto(kept(pages@.take(0)), Seq::empty())); }
+    proof! { assert(out@ =~= first + stored_onto(kept(pages@.take(0)), Seq::empty())) by { reveal(stored_onto); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= pages@.len(),
