@@ -29,11 +29,11 @@ mod line;
 pub mod coord { pub use crate::database::Version; }
 
 #[path = "../../../rust/crates/changes/src/changes/delivery.rs"]
-mod delivery;
+pub mod delivery;
 #[path = "../../../rust/crates/changes/src/changes/writer_cursor.rs"]
 mod writer_cursor;
 pub mod changes {
-    pub use crate::delivery::{is_owed, is_within, owed};
+    pub use crate::delivery::{self, owed};
     pub use crate::writer_cursor::WriterChangeCursor;
 }
 

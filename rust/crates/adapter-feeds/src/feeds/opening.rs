@@ -6,10 +6,8 @@
 #![allow(unexpected_cfgs)]
 
 use super::page_start::PageStart;
-#[cfg(all(verus_keep_ghost, feature = "verus"))]
+#[cfg(verus_keep_ghost)]
 use rtdb_changes::changes::delivery::is_within;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use rtdb_changes::changes::is_within;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

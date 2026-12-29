@@ -6,7 +6,7 @@ pub mod record_field;
 pub mod database;
 
 #[path = "../../../rust/crates/changes/src/changes/delivery.rs"]
-mod delivery;
+pub mod delivery;
 
 #[path = "../../../rust/crates/changes/src/changes/replaced.rs"]
 mod replaced;
@@ -45,7 +45,7 @@ extern crate self as rtdb_value;
 mod writer_cursor;
 pub mod changes {
     pub use crate::coverage::Reach;
-    pub use crate::delivery::is_within;
+    pub use crate::delivery;
     pub use crate::replaced::PutOrigin;
 }
 #[path = "../../../rust/crates/adapter-feeds/src/feeds/page_start.rs"]

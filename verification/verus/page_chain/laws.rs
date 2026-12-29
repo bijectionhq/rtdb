@@ -1,5 +1,5 @@
 // What a chain of feed pages gives its reader, whatever the store holds. `adapter_changes` calls the functions named here.
-use crate::changes::{WriterChangeCursor, is_within};
+use crate::changes::{WriterChangeCursor, delivery::is_within};
 use crate::coord::Version;
 use crate::noted_erases::{NotedErase, note};
 use crate::opening::{Cursor, Opening, floor_of, last_passed, shows};
