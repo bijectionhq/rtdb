@@ -46,7 +46,8 @@
     "proof::laws::a_chunk_has_one_form": "verification/verus/segment_chunks/laws.rs",
     "proof::laws::a_read_adds_its_count": "verification/verus/segment_chunks/laws.rs",
     "proof::laws::chunks_have_one_form": "verification/verus/segment_chunks/laws.rs",
-    "proof::laws::a_set_has_one_encoding": "verification/verus/segment_chunks/laws.rs"
+    "proof::laws::a_set_has_one_encoding": "verification/verus/segment_chunks/laws.rs",
+    "proof::wire::Malformed::reason": "rust/crates/format/src/segment_bitmap/wire.rs"
   },
   "controls": {
     "new_chunks_hold_a_full_word": {
@@ -453,6 +454,23 @@
         {
           "file": "rust/crates/format/src/segment_bitmap/wire.rs",
           "function": "read_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "truncated_number_reported_as_overflow": {
+      "defect": "A truncated bitmap number is reported as exceeding its width.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/wire.rs",
+          "find": "Self::Truncated => \"it ends inside a number\",",
+          "replace": "Self::Truncated => \"a number exceeds its width\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/wire.rs",
+          "function": "reason",
           "category": "postcondition not satisfied"
         }
       ]

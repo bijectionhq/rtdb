@@ -11,7 +11,8 @@
     "proof::operation::is_placed": "rust/crates/format-keys/src/log_record/operation.rs",
     "proof::operation::tag_of": "rust/crates/format-keys/src/log_record/operation.rs",
     "proof::laws::bytes_name_one_operation": "verification/verus/record_operation/laws.rs",
-    "proof::laws::a_framed_operation_keeps_its_tag": "verification/verus/record_operation/laws.rs"
+    "proof::laws::a_framed_operation_keeps_its_tag": "verification/verus/record_operation/laws.rs",
+    "proof::operation::Misread::reason": "rust/crates/format-keys/src/log_record/operation.rs"
   },
   "controls": {
     "a_retired_tag_is_placed": {
@@ -67,6 +68,23 @@
           "file": "rust/crates/format-keys/src/log_record/operation.rs",
           "function": "tag_of",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "invalid_key_reported_as_reservation": {
+      "defect": "A malformed operation key is reported as a retired reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/format-keys/src/log_record/operation.rs",
+          "find": "Self::Key => \"The key of the log record's operation is cut or not canonical\",",
+          "replace": "Self::Key => \"The log record carries a retired reservation event\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format-keys/src/log_record/operation.rs",
+          "function": "reason",
+          "category": "postcondition not satisfied"
         }
       ]
     }

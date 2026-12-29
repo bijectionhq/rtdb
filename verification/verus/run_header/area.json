@@ -13,7 +13,8 @@
     "proof::header::length": "rust/crates/format/src/run_index/header.rs",
     "proof::header::read": "rust/crates/format/src/run_index/header.rs",
     "proof::laws::a_written_prefix_reads_back": "verification/verus/run_header/laws.rs",
-    "proof::laws::the_parts_fill_the_prefix": "verification/verus/run_header/laws.rs"
+    "proof::laws::the_parts_fill_the_prefix": "verification/verus/run_header/laws.rs",
+    "proof::header::Misread::reason": "rust/crates/format/src/run_index/header.rs"
   },
   "controls": {
     "a_longer_prefix_is_taken": {
@@ -80,6 +81,23 @@
         {
           "file": "rust/crates/format/src/run_index/header.rs",
           "function": "begins",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "truncated_header_reported_as_bad_length": {
+      "defect": "A truncated run index header is reported as a bad prefix length.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/run_index/header.rs",
+          "find": "Self::Truncated => \"Run index header is truncated\",",
+          "replace": "Self::Truncated => \"Run index prefix has an invalid length\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/run_index/header.rs",
+          "function": "reason",
           "category": "postcondition not satisfied"
         }
       ]

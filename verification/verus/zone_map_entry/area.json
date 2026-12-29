@@ -16,7 +16,8 @@
     "proof::entry::sound_flags_are_told": "rust/crates/format/src/zone_map/entry.rs",
     "proof::laws::bytes_name_one_summary": "verification/verus/zone_map_entry/laws.rs",
     "proof::laws::a_sound_summary_is_stored": "verification/verus/zone_map_entry/laws.rs",
-    "proof::laws::a_stored_summary_reads_back": "verification/verus/zone_map_entry/laws.rs"
+    "proof::laws::a_stored_summary_reads_back": "verification/verus/zone_map_entry/laws.rs",
+    "proof::entry::Unsound::reason": "rust/crates/format/src/zone_map/entry.rs"
   },
   "controls": {
     "an_unknown_flag_is_sound": {
@@ -84,6 +85,23 @@
           "file": "rust/crates/format/src/zone_map/entry.rs",
           "function": "write_entry",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "unknown_flag_reported_as_field_mismatch": {
+      "defect": "An unknown zone map flag is reported as a disagreement with the fields.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/entry.rs",
+          "find": "Self::UnknownFlag => \"Unknown PageZoneMap flags\",",
+          "replace": "Self::UnknownFlag => \"PageZoneMap flags differ from its fields\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/entry.rs",
+          "function": "reason",
+          "category": "postcondition not satisfied"
         }
       ]
     }

@@ -25,7 +25,8 @@
     "proof::laws::a_root_reads_back": "verification/verus/history_directory/laws.rs",
     "proof::laws::a_range_reads_back": "verification/verus/history_directory/laws.rs",
     "proof::laws::a_range_ends_before": "verification/verus/history_directory/laws.rs",
-    "proof::laws::a_range_of_a_checked_directory_lies_in_its_object": "verification/verus/history_directory/laws.rs"
+    "proof::laws::a_range_of_a_checked_directory_lies_in_its_object": "verification/verus/history_directory/laws.rs",
+    "proof::directory::Unsound::reason": "rust/crates/format/src/entity_history/directory.rs"
   },
   "controls": {
     "a_root_past_its_object_is_read": {
@@ -217,6 +218,23 @@
           "file": "rust/crates/format/src/entity_history/directory.rs",
           "function": "same",
           "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "root_length_reported_as_placement": {
+      "defect": "A wrong root length is reported as an out-of-bounds root.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "find": "Self::RootLength => \"Entity history root has the wrong length\",",
+          "replace": "Self::RootLength => \"Entity history root lies outside its object\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "function": "reason",
+          "category": "postcondition not satisfied"
         }
       ]
     }

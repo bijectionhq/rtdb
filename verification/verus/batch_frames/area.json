@@ -18,7 +18,8 @@
     "proof::frames::read_definition": "rust/crates/format/src/batch_ipc/frames.rs",
     "proof::frames::read_compact": "rust/crates/format/src/batch_ipc/frames.rs",
     "proof::laws::a_carried_schema_reads_back": "verification/verus/batch_frames/laws.rs",
-    "proof::laws::a_named_schema_reads_back": "verification/verus/batch_frames/laws.rs"
+    "proof::laws::a_named_schema_reads_back": "verification/verus/batch_frames/laws.rs",
+    "proof::frames::Misread::reason": "rust/crates/format/src/batch_ipc/frames.rs"
   },
   "controls": {
     "the_high_half_of_a_length_is_dropped": {
@@ -187,6 +188,23 @@
         {
           "file": "rust/crates/format/src/batch_ipc/frames.rs",
           "function": "write_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "truncated_header_reported_as_bad_version": {
+      "defect": "A truncated compact frame header is reported as an unsupported version.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/frames.rs",
+          "find": "Self::Header => \"A compact fragment frame header is truncated\",",
+          "replace": "Self::Header => \"Unsupported compact fragment frame version\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/frames.rs",
+          "function": "reason",
           "category": "postcondition not satisfied"
         }
       ]

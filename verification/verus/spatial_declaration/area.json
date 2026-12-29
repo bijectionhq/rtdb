@@ -15,7 +15,8 @@
     "proof::laws::bytes_name_one_encoding": "verification/verus/spatial_declaration/laws.rs",
     "proof::laws::a_name_reads_back": "verification/verus/spatial_declaration/laws.rs",
     "proof::laws::accepted_bytes_write_back": "verification/verus/spatial_declaration/laws.rs",
-    "proof::laws::a_suffix_is_refused": "verification/verus/spatial_declaration/laws.rs"
+    "proof::laws::a_suffix_is_refused": "verification/verus/spatial_declaration/laws.rs",
+    "proof::frame::Misread::reason": "rust/crates/format-keys/src/spatial_index_spec/frame.rs"
   },
   "controls": {
     "seventeenth_partition_column": {
@@ -90,6 +91,23 @@
         {
           "file": "rust/crates/format-keys/src/spatial_index_spec/frame.rs",
           "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "malformed_shape_reported_as_truncation": {
+      "defect": "A malformed spatial index specification is reported as truncated.",
+      "mutate": [
+        {
+          "file": "rust/crates/format-keys/src/spatial_index_spec/frame.rs",
+          "find": "Self::Shape => \"Malformed spatial index specification\",",
+          "replace": "Self::Shape => \"Truncated spatial encoding specification\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format-keys/src/spatial_index_spec/frame.rs",
+          "function": "reason",
           "category": "postcondition not satisfied"
         }
       ]

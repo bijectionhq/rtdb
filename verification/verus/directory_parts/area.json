@@ -13,7 +13,8 @@
     "proof::parts::read_parts": "rust/crates/format/src/page_directory/parts.rs",
     "proof::summaries::read_summaries": "rust/crates/format/src/zone_map/summaries.rs",
     "proof::laws::a_written_head_reads_back": "verification/verus/directory_parts/laws.rs",
-    "proof::laws::each_page_has_its_entries": "verification/verus/directory_parts/laws.rs"
+    "proof::laws::each_page_has_its_entries": "verification/verus/directory_parts/laws.rs",
+    "proof::parts::Misread::reason": "rust/crates/format/src/page_directory/parts.rs"
   },
   "controls": {
     "the_end_of_the_file_is_not_checked": {
@@ -80,6 +81,23 @@
         {
           "file": "rust/crates/format/src/zone_map/summaries.rs",
           "function": "read_summaries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unknown_format_reported_as_truncation": {
+      "defect": "An unknown directory format is reported as a truncated directory.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_directory/parts.rs",
+          "find": "Self::Unknown => \"Unknown page directory format\",",
+          "replace": "Self::Unknown => \"Run directory is truncated\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_directory/parts.rs",
+          "function": "reason",
           "category": "postcondition not satisfied"
         }
       ]

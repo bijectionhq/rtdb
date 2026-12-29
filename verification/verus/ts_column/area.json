@@ -29,7 +29,8 @@
     "proof::laws::columns_have_one_stored_form": "verification/verus/ts_column/laws.rs",
     "proof::laws::a_stored_block_reads_back": "verification/verus/ts_column/laws.rs",
     "proof::laws::a_block_has_one_stored_form": "verification/verus/ts_column/laws.rs",
-    "proof::laws::a_refused_input_stores_no_block": "verification/verus/ts_column/laws.rs"
+    "proof::laws::a_refused_input_stores_no_block": "verification/verus/ts_column/laws.rs",
+    "proof::block_shape::Unfit::reason": "rust/crates/format/src/timeseries/block_shape.rs"
   },
   "controls": {
     "block_count_fault_is_misreported": {
@@ -283,6 +284,23 @@
         {
           "file": "rust/crates/format/src/timeseries/block_frame.rs",
           "function": "write_header",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "missing_columns_reported_as_overflow": {
+      "defect": "A block with no value columns is reported as having too many.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/block_shape.rs",
+          "find": "Self::NoColumns => \"TimeSeriesBlock must contain at least one value column\",",
+          "replace": "Self::NoColumns => \"TimeSeriesBlock column count exceeds u16\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/block_shape.rs",
+          "function": "reason",
           "category": "postcondition not satisfied"
         }
       ]

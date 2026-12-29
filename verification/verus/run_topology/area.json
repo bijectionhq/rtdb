@@ -18,7 +18,8 @@
     "proof::laws::a_walk_reaches_every_node": "verification/verus/run_topology/laws.rs",
     "proof::laws::a_walk_reaches_every_page": "verification/verus/run_topology/laws.rs",
     "proof::laws::blocks_are_apart": "verification/verus/run_topology/laws.rs",
-    "proof::laws::a_read_index_hides_no_page": "verification/verus/run_topology/laws.rs"
+    "proof::laws::a_read_index_hides_no_page": "verification/verus/run_topology/laws.rs",
+    "proof::topology::Misread::reason": "rust/crates/format/src/run_index/topology.rs"
   },
   "controls": {
     "a_second_parent_is_accepted": {
@@ -103,6 +104,23 @@
           "file": "rust/crates/format/src/run_index/topology.rs",
           "function": "read",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "excess_nodes_reported_as_truncation": {
+      "defect": "An excessive node count is reported as a truncated topology.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/run_index/topology.rs",
+          "find": "Self::Nodes => \"Run index node count exceeds the topology\",",
+          "replace": "Self::Nodes => \"Run index topology is truncated\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/run_index/topology.rs",
+          "function": "reason",
+          "category": "postcondition not satisfied"
         }
       ]
     }

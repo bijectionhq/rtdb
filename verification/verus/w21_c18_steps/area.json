@@ -97,7 +97,9 @@
     "proof::literals_step::pack_step": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::gather_step": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::literal_support_step": "rust/crates/query-operators/src/literals/literals_step.rs",
-    "proof::literals_step::bound_column_step": "rust/crates/query-operators/src/literals/literals_step.rs"
+    "proof::literals_step::bound_column_step": "rust/crates/query-operators/src/literals/literals_step.rs",
+    "proof::literals_step::bound_measure_step": "rust/crates/query-operators/src/literals/literals_step.rs",
+    "proof::literals_step::parameter_type_step": "rust/crates/query-operators/src/literals/literals_step.rs"
   },
   "controls": {
     "values_gather_swallows_size_error": {
@@ -1319,6 +1321,40 @@
         {
           "file": "rust/crates/query-operators/src/literals/literals_step.rs",
           "function": "bound_column_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bound_measure_resets_null_count": {
+      "defect": "Measuring a bound cell discards the null count from earlier rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "measure_cell(used, nulls, read(cell), MeasureLimit::Offset)",
+          "replace": "measure_cell(used, 0, read(cell), MeasureLimit::Offset)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "bound_measure_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "missing_parameter_accepted_at_end": {
+      "defect": "The first undeclared parameter slot is accepted without a type check.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "index < declared.len() && agrees(&declared[index])",
+          "replace": "index == declared.len() || (index < declared.len() && agrees(&declared[index]))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "parameter_type_step",
           "category": "postcondition not satisfied"
         }
       ]
