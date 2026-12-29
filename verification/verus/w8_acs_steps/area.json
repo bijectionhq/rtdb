@@ -60,6 +60,8 @@
     "proof::data_step::read_is_strict_scan": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
     "proof::data_step::query_has_staged_edits": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
     "proof::data_step::clamp_read_wait_millis": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
+    "proof::pool_heads_step::BirthSlot::is_over": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+    "proof::pool_heads_step::slot": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
     "proof::pool_heads_step::resume_open": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
     "proof::pool_heads_step::terminal_retention_consistent": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
     "proof::pool_heads_step::standing_reread_confirms_commit": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
@@ -87,6 +89,40 @@
     "proof::pool_heads_step::loss_order_matches": "rust/crates/cell/src/lifecycle/pool_heads_step.rs"
   },
   "controls": {
+    "cell_live_id_spent": {
+      "defect": "A live database is reported as permanently spent.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "matches!(self, Self::Fenced | Self::Dropped)",
+          "replace": "matches!(self, Self::Held | Self::Fenced | Self::Dropped)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "function": "is_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_fence_allows_birth": {
+      "defect": "An id retired before birth becomes available to another attempt.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "Some(StandingKind::Unborn) => BirthSlot::Fenced,",
+          "replace": "Some(StandingKind::Unborn) => BirthSlot::Free,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "function": "slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "adapter_erasure_status_defect": {
       "defect": "A destruction attestation is signed for an earlier erasure.",
       "mutate": [{"file": "rust/crates/adapter-services/src/data/adapter_step.rs", "find": "if requested != recorded { return None; }", "replace": "if requested > recorded { return None; }"}],

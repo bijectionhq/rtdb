@@ -53,10 +53,11 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/pool_heads.rs"
+        "rust/crates/cell/src/lifecycle/pool_heads.rs",
+        "rust/crates/cell/src/lifecycle/pool_heads_step.rs"
       ],
       "require": {
-        "only an unborn fence or a drop ends a head slot for every fork": "Ok\\(head\\) => Ok\\(match head_end\\(&head\\)\\.map_err\\(log_error\\)\\? \\{\\s*Some\\(HeadEnd::Dropped\\) => BirthSlot::Dropped,\\s*_ => BirthSlot::Held,\\s*\\}\\),\\s*Err\\(refusal\\) if is_retired_unborn\\(&refusal\\) => Ok\\(BirthSlot::Fenced\\),\\s*Err\\(Cause::NotFound\\) => Ok\\(BirthSlot::Free\\),\\s*Err\\(error\\) => Err\\(log_error\\(error\\)\\),",
+        "only an unborn fence or a drop ends a head slot for every fork": "async\\s+fn\\s+read_birth_slot\\(records:\\s+\\&ControlRecords,\\s+cell:\\s+\\&Cell,\\s+db:\\s+Db\\)\\s+\\->\\s+Result<BirthSlot>\\s+\\{\\s+use\\s+pool_heads_step::StandingKind;\\s+let\\s+standing\\s+=\\s+records\\.read_standing\\(cell,\\s+db\\)\\.await\\?\\.map\\(\\|row\\|\\s+row\\.value\\.standing\\(\\)\\)\\.transpose\\(\\)\\?;\\s+Ok\\(pool_heads_step::slot\\(standing\\.map\\(\\|value\\|\\s+match\\s+value\\s+\\{\\s+Standing::Live\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+StandingKind::Live,\\s+Standing::Ended\\(TerminalDecision::Unborn\\)\\s+=>\\s+StandingKind::Unborn,\\s+Standing::Ended\\(TerminalDecision::Dropped\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+StandingKind::Dropped,\\s+Standing::Ended\\(TerminalDecision::Sealed\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+StandingKind::Sealed,\\s+Standing::Ended\\(TerminalDecision::Lost\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+StandingKind::Lost,\\s+\\}\\)\\)\\)\\s+\\}[\\s\\S]*?pub\\s+async\\s+fn\\s+birth_slot\\(\\&self,\\s+db:\\s+Db\\)\\s+\\->\\s+Result<BirthSlot>\\s+\\{\\s+read_birth_slot\\(\\&self\\.records,\\s+\\&self\\.cell,\\s+db\\)\\.await\\s+\\}",
         "a free or held head slot leaves an id unspent": "pub\\ fn\\ is_over\\(self\\)\\ \\->\\ bool\\ \\{\\ matches!\\(self,\\ Self::Fenced\\ \\|\\ Self::Dropped\\)\\ \\}"
       }
     },

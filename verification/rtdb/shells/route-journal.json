@@ -82,7 +82,7 @@
         "rust/crates/cell/src/control.rs"
       ],
       "require": {
-        "no birth record is written under an id that already has a head slot": "async fn arm_birth\\([\\s\\S]*?match self\\.head\\([^;{]*\\{\\s+Err\\(logkeeper_proto::Cause::NotFound\\) => \\{\\}\\s+Err\\(refusal\\)\\s*if\\s*rtdb_log::refusal::is_retired_unborn\\(&refusal\\) => return Err\\([\\s\\S]*?Ok\\(_\\) => return Err\\([\\s\\S]*?Err\\(error\\) => return Err\\([\\s\\S]*?self\\.registers\\.timers\\(\\)\\.arm_named\\("
+        "no birth record is written under an id that already has a head slot": "async\\s+fn\\s+birth_slot\\(\\&self,\\s+db:\\s+Db\\)\\s+\\->\\s+Result<BirthSlot>\\s+\\{\\s+let\\s+cell\\s+=\\s+Cell::new\\(self\\.dialer\\.identity\\(\\)\\.scope\\(\\)\\.cell\\.as_str\\(\\)\\);\\s+read_birth_slot\\(\\&self\\.registers\\.control_records\\(\\),\\s+\\&cell,\\s+db\\)\\.await\\s+\\}[\\s\\S]*?async\\s+fn\\s+arm_birth\\([\\s\\S]*?match\\s+self\\.birth_slot\\(db\\)\\.await\\?\\s+\\{\\s+BirthSlot::Free\\s+=>\\s+\\{\\}\\s+BirthSlot::Fenced\\s+=>\\s+return\\s+Err\\(ended_unborn\\(db\\)\\),\\s+BirthSlot::Held\\s+\\|\\s+BirthSlot::Dropped\\s+=>\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(rtdb_cell_registers::errors::CLAIMED_ID_TAKEN,\\s+format!\\(\"\\{db\\}\\s+has\\s+a\\s+standing\"\\)\\)\\);\\s+\\}\\s+\\}[\\s\\S]*?self\\.registers\\.timers\\(\\)\\.arm_named\\(\\&marker,\\s+\"control\",\\s+Some\\(\\&expires_at\\.to_string\\(\\)\\)\\)\\.await"
       }
     },
     {

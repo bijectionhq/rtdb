@@ -5168,7 +5168,7 @@ rust/crates/cell/src/control.rs	admit	shell	thin control wrapper delegating pure
 rust/crates/cell/src/control.rs	advance_operator	shell	the permit's advance decides over the claims that the records read; open callees: claim_with_terminal_revocations (cell-registers/src/records/terminal_principal_revocations.rs)
 rust/crates/cell/src/control.rs	answer_or_refused	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	append_routes	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
-rust/crates/cell/src/control.rs	arm_birth	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
+rust/crates/cell/src/control.rs	arm_birth	shell	Maps a non-free slot to its typed refusal and arms the keeper-time deadline from birth_deadline only for a free slot.
 rust/crates/cell/src/control.rs	audience	shell	Passes the permit actor’s cell and proved key to DatabaseAudience::provision as the sole creator.
 rust/crates/cell/src/control.rs	authorize_operator	shell	operator::authorize decides over the claims that the records read; open callees: try_from (cell/src/peer.rs), claim_with_terminal_revocations (cell-registers/src/records/terminal_principal_revocations.rs), authorize (cell/src/lifecycle/desk/admission.rs)
 rust/crates/cell/src/control.rs	believed	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
@@ -5188,7 +5188,7 @@ rust/crates/cell/src/control.rs	dispatch	shell	asks the ranked nodes of the pool
 rust/crates/cell/src/control.rs	dispatch_placed_create	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	dispatch_to_targets	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	dispose_registers	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
-rust/crates/cell/src/control.rs	ended_unborn	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
+rust/crates/cell/src/control.rs	ended_unborn	shell	Builds the typed refusal or reports the fenced result of the cell-wide slot read.
 rust/crates/cell/src/control.rs	execute_admin	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	execute_admin_births	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	execute_admin_cell_query	shell	passes each request about the store admission and the accounts to its owner and names the answer
@@ -5198,7 +5198,7 @@ rust/crates/cell/src/control.rs	execute_admin_pool_query	shell	thin control wrap
 rust/crates/cell/src/control.rs	execute_admin_query	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	execute_admin_route_or_policy	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	execute_operator	shell	Authorizes the operation, runs execute_admin and passes the permit advance to behind_what_stands before returning the reply.
-rust/crates/cell/src/control.rs	found	shell	passes the route and the head of an id to the founder records, which open or create its authority
+rust/crates/cell/src/control.rs	found	shell	Reopens the founder for a route or an occupied slot, creates it for a free slot and reports the unborn fence.
 rust/crates/cell/src/control.rs	founder_authority	shell	passes the call to member_founder_authority
 rust/crates/cell/src/control.rs	genesis	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	genesis_databases	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
@@ -5237,7 +5237,7 @@ rust/crates/cell/src/control.rs	require_operator	shell	passes the permit to adva
 rust/crates/cell/src/control.rs	reserve_unborn_placed	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	retire_pool	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	send_act	shell	passes the act to dispatch_to_targets
-rust/crates/cell/src/control.rs	standing	shell	Reads the standing under the cell of the dialer and transposes the decoded optional record.
+rust/crates/cell/src/control.rs	birth_slot	shell	Reads the birth slot for the cell of the dialer through read_birth_slot.
 rust/crates/cell/src/control.rs	succeed_route	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	targets	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	unanswered	shell	next_ask decides; names the error of a foreign answer
@@ -6100,7 +6100,7 @@ rust/crates/cell/src/lifecycle/placed_caller.rs	require_unrevoked	shell	reads te
 rust/crates/cell/src/lifecycle/placed_caller.rs	serialize	shell	Delegates the signed token byte slice to the peer serializer.
 rust/crates/cell/src/lifecycle/placed_caller.rs	uncovered	shell	constructs BIRTH_POOL_UNCOVERED with prior use unknown
 rust/crates/cell/src/lifecycle/placement.rs	admit	shell	refuses an id that placement_step::names_database does not take and an actor that does not own the receipt, and checks the current actor before and after the desk admits the order
-rust/crates/cell/src/lifecycle/pool_heads.rs	birth_slot	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
+rust/crates/cell/src/lifecycle/pool_heads.rs	birth_slot	shell	Passes the pool records and cell to read_birth_slot.
 rust/crates/cell/src/lifecycle/pool_heads.rs	commit_standing	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	database_end	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	drop_selected	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
@@ -6108,7 +6108,7 @@ rust/crates/cell/src/lifecycle/pool_heads.rs	end_parked	shell	thin head-register
 rust/crates/cell/src/lifecycle/pool_heads.rs	ends_from_hot	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	expect	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	head_moved	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
-rust/crates/cell/src/lifecycle/pool_heads.rs	is_over	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
+rust/crates/cell/src/lifecycle/pool_heads.rs	read_birth_slot	shell	Reads and decodes the optional standing and passes each variant without its payload to pool_heads_step::slot.
 rust/crates/cell/src/lifecycle/pool_heads.rs	judge_drop	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	judge_incident	shell	Applies incident_stands and incident_quarantine_unseated_resume, then uses mark_position_step even when the faulty log cannot answer.
 rust/crates/cell/src/lifecycle/pool_heads.rs	loss_successor_status	shell	Reads the predecessor and follows its named successor, loss_can_land or predecessor_gone, propagating other refusals.

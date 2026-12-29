@@ -77,22 +77,19 @@ pub(super) enum ResumeWrite {
     Withdraw,
 }
 
-/// What an id says about a birth under it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BirthSlot {
-    /// Nothing was born, and an attempt can still be.
-    Free,
-    /// A database stands or stood. One that was sealed or lost names a successor.
-    Held,
-    /// Retired before birth, for good.
-    Fenced,
-    /// Born and dropped, for good.
-    Dropped,
-}
+pub use pool_heads_step::BirthSlot;
 
-impl BirthSlot {
-    /// Whether no database lives under the id and none ever will.
-    pub fn is_over(self) -> bool { matches!(self, Self::Fenced | Self::Dropped) }
+/// Read the cell-wide standing once. A failed read or decode cannot establish vacancy.
+pub(crate) async fn read_birth_slot(records: &ControlRecords, cell: &Cell, db: Db) -> Result<BirthSlot> {
+    use pool_heads_step::StandingKind;
+    let standing = records.read_standing(cell, db).await?.map(|row| row.value.standing()).transpose()?;
+    Ok(pool_heads_step::slot(standing.map(|value| match value {
+        Standing::Live { .. } => StandingKind::Live,
+        Standing::Ended(TerminalDecision::Unborn) => StandingKind::Unborn,
+        Standing::Ended(TerminalDecision::Dropped { .. }) => StandingKind::Dropped,
+        Standing::Ended(TerminalDecision::Sealed { .. }) => StandingKind::Sealed,
+        Standing::Ended(TerminalDecision::Lost { .. }) => StandingKind::Lost,
+    })))
 }
 
 /// Whether an ordered Drop waits until the database owes no owner counter. The owner of the database can say that they are given
@@ -551,12 +548,7 @@ impl PoolHeads {
 
     /// What the id `db` says of a birth.
     pub async fn birth_slot(&self, db: Db) -> Result<BirthSlot> {
-        let Some(row) = self.records.read_standing(&self.cell, db).await? else { return Ok(BirthSlot::Free) };
-        Ok(match row.value.standing()? {
-            Standing::Ended(TerminalDecision::Unborn) => BirthSlot::Fenced,
-            Standing::Ended(TerminalDecision::Dropped { .. }) => BirthSlot::Dropped,
-            Standing::Ended(TerminalDecision::Sealed { .. } | TerminalDecision::Lost { .. }) | Standing::Live { .. } => BirthSlot::Held,
-        })
+        read_birth_slot(&self.records, &self.cell, db).await
     }
 
     /// How `db` ended. `None` while it lives, and for an id that nothing was born under.

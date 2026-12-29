@@ -62,7 +62,7 @@ use rtdb_cell_registers::name::DatabaseName;
 use crate::peer::{self, Answer, CANDIDATES, Dialer, Handler};
 use rtdb_cell_membership::pool_envelope::{PlacementCapacity, placement_pool};
 use rtdb_cell_registers::pool_class::PoolClass;
-use rtdb_cell_registers::standing::ReceiptKey;
+use rtdb_cell_registers::standing::{ReceiptKey, Standing};
 use rtdb_store::register::ScopeRef;
 use rtdb_cell_registers::records::{
     ControlRecords, DropOrigin, EndEvidence, FounderRaise, HistoryPolicy,
@@ -74,7 +74,7 @@ use crate::maintenance::{due_queue::{DueKind, DueMarker}, due_store::DueStore};
 use rtdb_cell_registers::registers::Registers;
 use rtdb_cell_registers::timing::{ACT_TIMEOUT, ForkTimeWitness, TargetClockPolicy, ValidatedClockBounds};
 use rtdb_cell_membership::routing::{MembershipRouter, RouteControl};
-use rtdb_cell_registers::standing::{Standing, TerminalDecision};
+use crate::lifecycle::pool_heads::{BirthSlot, read_birth_slot};
 use rtdb_storage_encoding::coord::Version;
 
 /// How far Control's clock may lie behind true time at least before the keeper time that a node states is disbelieved.
@@ -130,10 +130,10 @@ fn ended_unborn(db: Db) -> Anomaly {
 }
 
 impl ControlDispatcher {
-    /// How `db` stands in the whole cell. `None` for an id that no database was ever born under and that nothing retired.
-    async fn standing(&self, db: Db) -> Result<Option<Standing>> {
+    /// What the standing in the whole cell allows under this id.
+    async fn birth_slot(&self, db: Db) -> Result<BirthSlot> {
         let cell = Cell::new(self.dialer.identity().scope().cell.as_str());
-        self.registers.control_records().read_standing(&cell, db).await?.map(|record| record.value.standing()).transpose()
+        read_birth_slot(&self.registers.control_records(), &cell, db).await
     }
 }
 
@@ -142,10 +142,12 @@ impl ActDispatcher for ControlDispatcher {
     async fn arm_birth(&self, pool: &Pool, db: Db, budget: &DispatchBudget) -> Result<()> {
         // Before a record stands under the id: the record of a refused birth would let its writer reach the id, and learn that
         // somebody used it.
-        match self.standing(db).await? {
-            None => {}
-            Some(Standing::Ended(TerminalDecision::Unborn)) => return Err(ended_unborn(db)),
-            Some(_) => return Err(Anomaly::from_code(rtdb_cell_registers::errors::CLAIMED_ID_TAKEN, format!("{db} has a standing"))),
+        match self.birth_slot(db).await? {
+            BirthSlot::Free => {}
+            BirthSlot::Fenced => return Err(ended_unborn(db)),
+            BirthSlot::Held | BirthSlot::Dropped => {
+                return Err(Anomaly::from_code(rtdb_cell_registers::errors::CLAIMED_ID_TAKEN, format!("{db} has a standing")));
+            }
         }
         // The timer fires by the time of the pool's keepers, so it is armed by that time too. It stands for a birth that no node
         // ever attempts, and leaves room for the dispatch. Each attempt arms a timer of its own beside it.
@@ -156,7 +158,7 @@ impl ActDispatcher for ControlDispatcher {
     }
 
     async fn ended_unborn(&self, _: &Pool, db: Db) -> Result<bool> {
-        Ok(self.standing(db).await? == Some(Standing::Ended(TerminalDecision::Unborn)))
+        Ok(self.birth_slot(db).await? == BirthSlot::Fenced)
     }
 
     async fn dispatch(&self, pool: &Pool, act: LifecycleAct, budget: &DispatchBudget) -> Result<LifecycleOutcome> {
@@ -287,12 +289,12 @@ impl ControlDispatcher {
             records.open_founder_birth(&cell, db, pool).await?;
             return Ok(());
         }
-        match self.standing(db).await? {
-            None => {
+        match read_birth_slot(&records, &cell, db).await? {
+            BirthSlot::Free => {
                 records.create_founder_authority(&cell, db, pool, initial_bound, control).await?;
             }
-            Some(Standing::Ended(TerminalDecision::Unborn)) => return Err(ended_unborn(db)),
-            Some(_) => {
+            BirthSlot::Fenced => return Err(ended_unborn(db)),
+            BirthSlot::Held | BirthSlot::Dropped => {
                 records.open_founder_birth(&cell, db, pool).await?;
             }
         }

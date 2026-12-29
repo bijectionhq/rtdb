@@ -16954,6 +16954,8 @@
         "rtdb_cell::lifecycle::seats::wake::seating_step::admission_floor": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
         "rtdb_cell::lifecycle::seats::wake::seating_step::quarantine_fault": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
         "rtdb_cell::lifecycle::seats::wake::seating_step::remaining_retries": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
+        "rtdb_cell::lifecycle::pool_heads::pool_heads_step::BirthSlot::is_over": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+        "rtdb_cell::lifecycle::pool_heads::pool_heads_step::slot": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
         "rtdb_cell::lifecycle::pool_heads::pool_heads_step::drop_predecessor": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
         "rtdb_cell::lifecycle::pool_heads::pool_heads_step::terminal_binding": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
         "rtdb_cell::lifecycle::pool_heads::pool_heads_step::loss_order_matches": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
@@ -19064,6 +19066,20 @@
           "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
           "find": "    due && !elsewhere",
           "replace": "    due || !elsewhere"
+        },
+        "cell_live_id_spent": {
+          "function": "rtdb_cell::lifecycle::pool_heads::pool_heads_step::BirthSlot::is_over",
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "matches!(self, Self::Fenced | Self::Dropped)",
+          "replace": "matches!(self, Self::Held | Self::Fenced | Self::Dropped)",
+          "defect": "A live database is reported as permanently spent."
+        },
+        "cell_fence_allows_birth": {
+          "function": "rtdb_cell::lifecycle::pool_heads::pool_heads_step::slot",
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "Some(StandingKind::Unborn) => BirthSlot::Fenced,",
+          "replace": "Some(StandingKind::Unborn) => BirthSlot::Free,",
+          "defect": "An id retired before birth becomes available to another attempt."
         },
         "cell_mark_position_step": {
           "function": "rtdb_cell::lifecycle::pool_heads::pool_heads_step::mark_position_step",

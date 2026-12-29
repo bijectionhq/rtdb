@@ -506,6 +506,13 @@ Both the translated head and the recorded time must agree with the requested cut
 `terminal-successor` checks the standing revision and outstanding owner counters before it accepts the child manifest and published branch.
 For a live parked database, the first writer is needed when a positive position lacks a receipt or when position zero translates to a nonzero inherited version.
 
+## Birth slots in the cell standing
+
+`fork-discard-fence` checks that the reader passes each decoded standing to `pool_heads_step::slot` and propagates failures.
+Only an absent standing leaves the id free.
+`route-journal` checks the slot before arming a birth and `founder-authority` checks that a route takes precedence over a fresh slot read.
+A sealed or lost database keeps its founder, a dropped database also spends its fork id, and an unborn fence refuses a fresh birth.
+
 ## Terminal operations on the scoped log
 
 The cutover in 78767b8ebc7 removed the hidden restore head and the separate Drop over that head.

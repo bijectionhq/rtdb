@@ -7,6 +7,53 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// What an id says about a birth under it.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum BirthSlot {
+    /// Nothing was born, and an attempt can still be.
+    Free,
+    /// A database stands or stood. One that was sealed or lost names a successor.
+    Held,
+    /// Retired before birth, for good.
+    Fenced,
+    /// Born and dropped, for good.
+    Dropped,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl BirthSlot {
+    /// Whether no database lives under the id and none ever will.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out <==> (self is Fenced || self is Dropped),
+    ))]
+    pub fn is_over(self) -> bool { matches!(self, Self::Fenced | Self::Dropped) }
+}
+
+/// The recorded standing, without the data of the database or its successor.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum StandingKind { Live, Unborn, Dropped, Sealed, Lost }
+
+/// A sealed or lost database still names its successor. Only an absent standing permits a fresh birth.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Free) <==> (standing is None),
+        (out is Fenced) <==> standing == Some(StandingKind::Unborn),
+        (out is Dropped) <==> standing == Some(StandingKind::Dropped),
+        (out is Held) <==> (standing == Some(StandingKind::Live)
+            || standing == Some(StandingKind::Sealed) || standing == Some(StandingKind::Lost)),
+))]
+pub(super) fn slot(standing: Option<StandingKind>) -> BirthSlot {
+    match standing {
+        None => BirthSlot::Free,
+        Some(StandingKind::Unborn) => BirthSlot::Fenced,
+        Some(StandingKind::Dropped) => BirthSlot::Dropped,
+        Some(StandingKind::Live | StandingKind::Sealed | StandingKind::Lost) => BirthSlot::Held,
+    }
+}
+
 /// Whether a sealed terminal decision's `retain_for` duration agrees with `retain_until_micros` presence.
 #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
     ensures
