@@ -29,10 +29,10 @@ pub struct LeftInLedger {
 /// What masks keep of a table's rows that they left in the ledger.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) struct LeftOut {
+pub struct LeftOut {
     /// The latest `t_e` among the entries.
-    pub(super) t_e: Timestamp,
-    pub(super) positions: BTreeSet<u64>,
+    pub t_e: Timestamp,
+    pub positions: BTreeSet<u64>,
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

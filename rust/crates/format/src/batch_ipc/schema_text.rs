@@ -408,10 +408,21 @@ fn put_type(text: &mut Vec<u8>, column: &ColumnTree<'_>) -> bool {
     if let ColumnKind::Timestamp { zoned: true, .. } = column.kind { put_named(text, column.zone); }
     if matches!(column.kind, ColumnKind::Struct | ColumnKind::Union { .. }) { put_count(text, column.children.len()); }
     #[cfg(verus_keep_ghost)]
-    proof! { assert(text@ =~= old(text)@ + (head(column.kind) + zone_text(*column) + count_text(*column))); }
+    proof_decl! { let ghost mid = text@; }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(mid =~= old(text)@ + (head(column.kind) + zone_text(*column) + count_text(*column))); }
     let told = put_children(text, column);
     #[cfg(verus_keep_ghost)]
-    proof! { if told { assert(text@ =~= old(text)@ + type_text(*column)); } }
+    proof! {
+        if told {
+            assert(text@ == mid + children_text(*column, column.children.len() as int));
+            assert(type_text(*column) == head(column.kind) + zone_text(*column) + count_text(*column) + children_text(*column, column.children.len() as int)) by {
+                reveal_with_fuel(type_text, 2);
+                reveal(children_text);
+            }
+            assert(text@ =~= old(text)@ + type_text(*column));
+        }
+    }
     told
 }
 

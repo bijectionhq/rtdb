@@ -10,10 +10,10 @@ use vstd::prelude::*;
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) struct Position {
-    pub(crate) node: usize,
-    pub(crate) buffer: usize,
-    pub(crate) variadic: usize,
+pub struct Position {
+    pub node: usize,
+    pub buffer: usize,
+    pub variadic: usize,
 }
 
 #[allow(clippy::derivable_impls, reason = "Verus needs the postcondition on the initial descriptor position.")]

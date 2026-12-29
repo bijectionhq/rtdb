@@ -22,11 +22,11 @@ use super::{join_step::{at, met, one_more_is_met, pairs_walk, sound, walks}, pos
 /// version alone, since a member may decide after an erase's admission time and before it reflects the erase.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) struct ClosedDependencies {
+pub struct ClosedDependencies {
     /// The bound of the latest erase, whatever it named.
-    pub(super) any: u64,
+    pub any: u64,
     /// The rows the erases named and the tables those rows lie in, each by its entry's digest.
-    pub(super) named: BTreeMap<[u8; 32], u64>,
+    pub named: BTreeMap<[u8; 32], u64>,
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

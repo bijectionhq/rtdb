@@ -52,12 +52,12 @@ pub struct RowBoundaries(pub(super) Arc<[LedgerBoundary]>);
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ErasedIids {
-    pub(super) erased: BTreeMap<Iid, EraseMark>,
+    pub erased: BTreeMap<Iid, EraseMark>,
     /// One flat map: a map for each iid would spend a whole node on a row of one version.
-    pub(super) versions: BTreeMap<(Iid, EraseMark), (Timestamp, u64)>,
+    pub versions: BTreeMap<(Iid, EraseMark), (Timestamp, u64)>,
     /// The postings that another database erased, each with the latest `t_e`. They are not hidden, but a page of them whose key
     /// is lost is explained. Only the reads of a family resolution hold any.
-    pub(super) taken: BTreeMap<Iid, Timestamp>,
+    pub taken: BTreeMap<Iid, Timestamp>,
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

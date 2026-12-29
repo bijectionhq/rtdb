@@ -16,10 +16,10 @@ use {
 
 /// `RTDBIDX1`, as a little-endian number.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(super) const FIRST: u64 = 0x3158_4449_4244_5452;
+pub(crate) const FIRST: u64 = 0x3158_4449_4244_5452;
 /// `RTDBIDX2`.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(super) const SECOND: u64 = 0x3258_4449_4244_5452;
+pub(crate) const SECOND: u64 = 0x3258_4449_4244_5452;
 
 pub(super) struct Header<'a> {
     /// Whether each leaf has a block of its ids behind the prefix.
