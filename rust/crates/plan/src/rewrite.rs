@@ -3,6 +3,8 @@ use std::sync::Arc;
 use crate::{ColumnId, Relation, RelationNode};
 use crate::rules_step::{Mapped, highest_column};
 use rtdb_value::error::Result;
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod edges;
@@ -41,10 +43,23 @@ impl Ids {
         Ok(Self(rtdb_storage_encoding::counter::next_u32(highest, exhausted)?))
     }
     pub fn next(&mut self) -> Result<ColumnId> {
-        let id = ColumnId(self.0);
-        self.0 = rtdb_storage_encoding::counter::next_u32(self.0, exhausted)?;
-        Ok(id)
+        issue_column_step(&mut self.0, exhausted).map(ColumnId)
     }
+}
+
+/// Issue the current column only if its successor can be reserved.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires call_requires(refuse, ()),
+    ensures match out {
+        Ok(id) => id == *old(next) && *final(next) == id + 1,
+        Err(error) => *old(next) == u32::MAX && *final(next) == *old(next) && call_ensures(refuse, (), error),
+    },
+))]
+pub(crate) fn issue_column_step<E, F: FnOnce() -> E>(next: &mut u32, refuse: F) -> std::result::Result<u32, E> {
+    let id = *next;
+    *next = rtdb_storage_encoding::counter::next_u32(id, refuse)?;
+    Ok(id)
 }
 
 pub(crate) fn exhausted() -> rtdb_value::error::Anomaly { rtdb_value::error::Anomaly::from_code(crate::errors::QUERY_TOO_LARGE, "Column identifier space is exhausted") }
@@ -101,6 +116,15 @@ mod tests {
         let Some(RelationNode::Let { binding: kept, body: rewritten }) = result else { panic!() };
         assert!(Arc::ptr_eq(&kept, &binding));
         assert!(Arc::ptr_eq(&rewritten, &replacement));
+    }
+
+    #[test]
+    fn issuing_a_column_returns_the_old_slot_and_preserves_a_refusal() {
+        let mut next = u32::MAX - 1;
+        assert_eq!(issue_column_step(&mut next, || -> u8 { panic!() }), Ok(u32::MAX - 1));
+        assert_eq!(next, u32::MAX);
+        assert_eq!(issue_column_step(&mut next, || 7), Err(7));
+        assert_eq!(next, u32::MAX);
     }
 
     #[test]

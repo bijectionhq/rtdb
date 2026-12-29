@@ -258,11 +258,7 @@ impl PhysicalNode {
     pub fn schema(&self) -> &Schema { self.relation.schema() }
 
     pub fn children(&self) -> &[Arc<Self>] {
-        match &self.shape {
-            Shape::Leaf | Shape::Scan(_) => &[],
-            Shape::Unary(children) | Shape::Filter { input: children, .. } | Shape::Window { input: children, .. } => children,
-            Shape::Binary(children) | Shape::Join { inputs: children, .. } => children,
-        }
+        projection_step::children_step(&self.shape)
     }
 
     #[allow(clippy::expect_used, reason = "with_inputs assigns each node the strategy for that same operator.")]

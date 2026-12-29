@@ -80,6 +80,22 @@ pub(super) enum Shape<C, P, F, W, J> {
     Join { inputs: [C; 2], evidence: Option<J> },
 }
 
+/// Consumers see the complete input sequence in the order recorded by lowering.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match shape {
+        Shape::Leaf | Shape::Scan(_) => out@.len() == 0,
+        Shape::Unary(input) | Shape::Filter { input, .. } | Shape::Window { input, .. } => out@ == input@,
+        Shape::Binary(inputs) | Shape::Join { inputs, .. } => out@ == inputs@,
+    },
+))]
+pub(super) fn children_step<C, P, F, W, J>(shape: &Shape<C, P, F, W, J>) -> &[C] {
+    match shape {
+        Shape::Leaf | Shape::Scan(_) => &[],
+        Shape::Unary(input) | Shape::Filter { input, .. } | Shape::Window { input, .. } => input,
+        Shape::Binary(inputs) | Shape::Join { inputs, .. } => inputs,
+    }
+}
+
 /// A strategy sees its own child and arguments. Only joins carry build evidence.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires match rule {
@@ -159,6 +175,9 @@ fn lowering_preserves_child_order_and_strategy_arguments() {
     assert!(lower(Lowering::Join, vec![2]).is_none());
     assert!(lower(Lowering::Filter(1), vec![2, 7]).is_none());
     assert!(lower(Lowering::Leaf, vec![2]).is_none());
+    assert!(children_step(&lower(Lowering::Scan(3), vec![]).unwrap()).is_empty());
+    assert_eq!(children_step(&lower(Lowering::Window(3, 5), vec![2]).unwrap()), &[2]);
+    assert_eq!(children_step(&lower(Lowering::Join, vec![2, 7]).unwrap()), &[2, 7]);
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

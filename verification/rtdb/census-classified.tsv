@@ -23154,7 +23154,7 @@ rust/crates/plan/src/catalog.rs	default	shell	thin planner catalog/schema/lookup
 rust/crates/plan/src/catalog.rs	default_database	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
 rust/crates/plan/src/catalog.rs	empty_fields	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
 rust/crates/plan/src/catalog.rs	family	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
-rust/crates/plan/src/catalog.rs	field	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
+rust/crates/plan/src/catalog.rs	field	shell	Builds the field with the identifier issued by issue_column_step.
 rust/crates/plan/src/catalog.rs	field_matches_parts	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
 rust/crates/plan/src/catalog.rs	finish_table_resolution	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
 rust/crates/plan/src/catalog.rs	from	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
@@ -23511,7 +23511,7 @@ rust/crates/plan/src/patch.rs	invalid_endpoint	shell	Builds the fixed PATCH_ENDP
 rust/crates/plan/src/patch.rs	resolve	shell	Dispatches dates and local datetimes to the session zone, passing absolute instants through
 rust/crates/plan/src/patch.rs	to_expr	shell	Renders date_literal and clock results or projects the parameter and delegates microsecond conversion to Instant
 rust/crates/plan/src/physical.rs	bind	shell	Passes scalar metadata to layout_step or numeric_storage_step and supplies order columns for numeric_order
-rust/crates/plan/src/physical.rs	children	shell	Borrows the fixed input array already held in the physical shape or an empty slice for leaves
+rust/crates/plan/src/physical.rs	children	shell	Exposes the ordered input slice selected by children_step.
 rust/crates/plan/src/physical.rs	field_type	shell	Forwards the declared type or asks the columnar layer for its execution type according to emission mode
 rust/crates/plan/src/physical.rs	literal_rows	shell	Reads the literal status of every cell in a row or page sequence
 rust/crates/plan/src/physical.rs	lower	shell	Uses ScanPath::planned as the scan selector for lower_with_scan_paths.
@@ -23613,7 +23613,7 @@ rust/crates/plan/src/relation.rs	validate_window	shell	thin planner relation she
 rust/crates/plan/src/relation.rs	with_ordinality	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/rewrite.rs	after	shell	Folds schema fields and expression references with highest_column and requests a fresh ID from next_u32
 rust/crates/plan/src/rewrite.rs	exhausted	shell	Builds the fixed QUERY_TOO_LARGE anomaly for column identifier exhaustion
-rust/crates/plan/src/rewrite.rs	next	shell	Returns the saved ColumnId after next_u32 succeeds and leaves the counter untouched on refusal
+rust/crates/plan/src/rewrite.rs	next	shell	Wraps the identifier returned by issue_column_step as a ColumnId.
 rust/crates/plan/src/rewrite.rs	over_children	shell	Supplies map_inputs_step with the rewrite callback and pointer comparison, then applies rewrite_step only to edges selected by install_step
 rust/crates/plan/src/rewrite.rs	with_children	shell	Supplies parent_step with the original Arc and the schema validator for the operator from over_children
 rust/crates/plan/src/rules.rs	all_of	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step

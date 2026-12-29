@@ -654,8 +654,7 @@ impl Binder {
         Ok(Self { next_column, parameter_types: BTreeMap::new() })
     }
     pub fn field(&mut self, name: impl Into<String>, qualifier: Option<String>, data_type: LogicalType) -> Result<Field> {
-        let id = ColumnId(self.next_column);
-        self.next_column = rtdb_storage_encoding::counter::next_u32(self.next_column, crate::rewrite::exhausted)?;
+        let id = ColumnId(crate::rewrite::issue_column_step(&mut self.next_column, crate::rewrite::exhausted)?);
         Ok(Field { id, name: name.into(), qualifier: qualifier.map(|q| ColumnQualifier::Alias(Arc::from(q))), qualified_only: false, unnamed: false, data_type })
     }
     pub fn parameter(&mut self, index: usize, data_type: LogicalType) -> Expr {
