@@ -98,6 +98,41 @@
     "proof::reply_step::writer_effect": "rust/crates/adapter-api/src/reply_step.rs"
   },
   "controls": {
+    "w20_c06_trust_confirmation_owner": {
+      "defect": "Substitute the current epoch for the confirmation owner and accept a stale confirmation.",
+      "mutate": [{"file": "verification/verus/w20_c06_steps/laws.rs", "find": "applied, None, Some((owner, at))", "replace": "applied, None, Some((epoch, at))"}],
+      "expect": [{"file": "verification/verus/w20_c06_steps/laws.rs", "function": "no_tail_leaves_no_room_for_another_confirmation", "category": "assertion failed"}]
+    },
+    "w20_c06_keep_first_decision": {
+      "defect": "Keep the earlier readiness time after the retry is decided.",
+      "mutate": [{"file": "verification/verus/w20_c06_steps/laws.rs", "find": "submission_time_step::decided(retry, last)", "replace": "submission_time_step::decided(retry, ready)"}],
+      "expect": [{"file": "verification/verus/w20_c06_steps/laws.rs", "function": "retry_preserves_service_and_replaces_only_readiness", "category": "assertion failed"}]
+    },
+    "w20_c06_waive_quorum": {
+      "defect": "Accept writer evidence alone when the caller requires quorum.",
+      "mutate": [{"file": "verification/verus/w20_c06_steps/laws.rs", "find": "crate::reply_step::proof_suffices(true, quorum)", "replace": "crate::reply_step::proof_suffices(false, quorum)"}],
+      "expect": [{"file": "verification/verus/w20_c06_steps/laws.rs", "function": "no_quorum_downgrade", "category": "assertion failed"}]
+    },
+    "w20_c06_hide_commit": {
+      "defect": "Classify an unsealed commit as an unsigned decision.",
+      "mutate": [{"file": "verification/verus/w20_c06_steps/laws.rs", "find": "erased_form(position, sealed, frame, commit, timed)", "replace": "erased_form(position, sealed, frame, false, timed)"}],
+      "expect": [{"file": "verification/verus/w20_c06_steps/laws.rs", "function": "an_unsigned_answer_claims_nothing", "category": "assertion failed"}]
+    },
+    "w20_c06_deny_prior_attempt": {
+      "defect": "Allow a non-append reply to deny application of a previous attempt.",
+      "mutate": [{"file": "verification/verus/w20_c06_steps/laws.rs", "find": "unrecorded_refusal(recorded, reason, effect, true)", "replace": "unrecorded_refusal(recorded, reason, effect, false)"}],
+      "expect": [{"file": "verification/verus/w20_c06_steps/laws.rs", "function": "nothing_appended_is_no_denial", "category": "assertion failed"}]
+    },
+    "w20_c06_ignore_right_columns": {
+      "defect": "Choose a fresh key without reserving the right input column IDs.",
+      "mutate": [{"file": "verification/verus/w20_c06_steps/laws.rs", "find": "join_key_step::first_free_id(left, right)", "replace": "join_key_step::first_free_id(left, None)"}],
+      "expect": [{"file": "verification/verus/w20_c06_steps/laws.rs", "function": "a_key_column_is_new", "category": "assertion failed"}]
+    },
+    "w20_c06_release_reservation": {
+      "defect": "Drop the live reservation when pricing the resolved layout.",
+      "mutate": [{"file": "verification/verus/w20_c06_steps/laws.rs", "find": "join_key_step::resolved_bytes(originals, left, right, held)", "replace": "join_key_step::resolved_bytes(originals, left, right, 0)"}],
+      "expect": [{"file": "verification/verus/w20_c06_steps/laws.rs", "function": "a_resolved_layout_keeps_its_charge", "category": "assertion failed"}]
+    },
     "join_compaction_uses_later_error": {
       "defect": "Compaction is claimed to return the latest error of a row even when an earlier key already failed.",
       "mutate": [{"file":"verification/verus/w20_c06_steps/laws.rs","find":"Some(earlier) => Some(((0usize, row), earlier)),","replace":"Some(earlier) => Some(((0usize, row), error)),"}],

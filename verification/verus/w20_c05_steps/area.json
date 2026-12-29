@@ -91,6 +91,41 @@
     "proof::physical_step::order_flags_step": "rust/crates/plan/src/physical_step.rs"
   },
   "controls": {
+    "w20_c05_ignore_expected_database": {
+      "defect": "Accept an undo even when the expected database disagrees.",
+      "mutate": [{"file": "verification/verus/w20_c05_steps/laws.rs", "find": "reply_step::undo_fits(marker, cap, expected, true)", "replace": "reply_step::undo_fits(marker, cap, None, true)"}],
+      "expect": [{"file": "verification/verus/w20_c05_steps/laws.rs", "function": "undo_preserves_inheritance", "category": "assertion failed"}]
+    },
+    "w20_c05_report_cap": {
+      "defect": "Report the surviving cap instead of the restored marker, losing the position at a genesis cap.",
+      "mutate": [{"file": "verification/verus/w20_c05_steps/laws.rs", "find": "answer_step::outcome_position(marker, true, true)", "replace": "answer_step::outcome_position(cap, true, true)"}],
+      "expect": [{"file": "verification/verus/w20_c05_steps/laws.rs", "function": "a_marker_above_its_cap_states_its_position", "category": "assertion failed"}]
+    },
+    "w20_c05_assume_certified": {
+      "defect": "Skip the exact seal for an uncertified later cut.",
+      "mutate": [{"file": "verification/verus/w20_c05_steps/laws.rs", "find": "reply_step::needs_exact_seal(false, true, false, later)", "replace": "reply_step::needs_exact_seal(false, true, true, later)"}],
+      "expect": [{"file": "verification/verus/w20_c05_steps/laws.rs", "function": "what_lies_above_a_record_is_past_the_empty_cut", "category": "assertion failed"}]
+    },
+    "w20_c05_reuse_first_receipt": {
+      "defect": "Route every reported answer to the first work receipt.",
+      "mutate": [{"file": "verification/verus/w20_c05_steps/laws.rs", "find": "if index < work { Some(index) } else { None }", "replace": "if index < work { Some(0) } else { None }"}],
+      "expect": [{"file": "verification/verus/w20_c05_steps/laws.rs", "function": "each_reported_slot_preserves_its_receipt", "category": "assertion failed"}]
+    },
+    "w20_c05_count_answers_as_work": {
+      "defect": "Use the answer count as evidence that all work receipts arrived.",
+      "mutate": [{"file": "verification/verus/w20_c05_steps/laws.rs", "find": "reply_step::page_is_whole(queries, answers, true, work);\n    assert(whole", "replace": "reply_step::page_is_whole(queries, answers, true, answers);\n    assert(whole"}],
+      "expect": [{"file": "verification/verus/w20_c05_steps/laws.rs", "function": "every_reported_answer_gets_one_work_receipt", "category": "assertion failed"}]
+    },
+    "w20_c05_advance_twice": {
+      "defect": "Append two zero bytes and skip the immediate successor of the last expiry key.",
+      "mutate": [{"file": "verification/verus/w20_c05_steps/laws.rs", "find": "expiry_step::key_after(last)", "replace": "expiry_step::key_after(expiry_step::key_after(last))"}],
+      "expect": [{"file": "verification/verus/w20_c05_steps/laws.rs", "function": "a_page_never_begins_at_the_last_key_again", "category": "assertion failed"}]
+    },
+    "w20_c05_trust_unread_listing": {
+      "defect": "Treat an unread expiry listing as known even with live entries.",
+      "mutate": [{"file": "verification/verus/w20_c05_steps/laws.rs", "find": "expiry_step::holds_unread(false, live)", "replace": "expiry_step::holds_unread(true, live)"}],
+      "expect": [{"file": "verification/verus/w20_c05_steps/laws.rs", "function": "missing_expiry_evidence_cannot_release_an_entry", "category": "assertion failed"}]
+    },
     "plan_replays_filtered_input": {
       "defect": "A filter can evaluate its predicate again when the window reopens its input.",
       "mutate": [

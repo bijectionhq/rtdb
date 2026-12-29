@@ -104,6 +104,51 @@
     "proof::sum_step::sum_fits": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs"
   },
   "controls": {
+    "w20_c09_resume_forward_at_next": {
+      "defect": "Resume a forward page at the next group instead of the last delivered group.",
+      "mutate": [{"file": "verification/verus/w20_c09_steps/laws.rs", "find": "change_step::resumes_at(false, Some(next), Some(last), true)", "replace": "change_step::resumes_at(true, Some(next), Some(last), true)"}],
+      "expect": [{"file": "verification/verus/w20_c09_steps/laws.rs", "function": "a_page_never_goes_on_past_its_stop", "category": "assertion failed"}]
+    },
+    "w20_c09_omit_second_erase": {
+      "defect": "Compare the first table twice and miss an earlier erase in the second table.",
+      "mutate": [{"file": "verification/verus/w20_c09_steps/laws.rs", "find": "change_step::earliest(Some(one), b)", "replace": "change_step::earliest(Some(one), a)"}],
+      "expect": [{"file": "verification/verus/w20_c09_steps/laws.rs", "function": "the_first_erase_ignores_the_order_of_tables", "category": "assertion failed"}]
+    },
+    "w20_c09_ignore_table_identity": {
+      "defect": "Include a put from another table in the pre-drop image.",
+      "mutate": [{"file": "verification/verus/w20_c09_steps/laws.rs", "find": "change_step::put_for_table(same_table, put)", "replace": "change_step::put_for_table(true, put)"}],
+      "expect": [{"file": "verification/verus/w20_c09_steps/laws.rs", "function": "an_image_is_shown_before_the_drop", "category": "assertion failed"}]
+    },
+    "w20_c09_north_beyond_pole": {
+      "defect": "Encode the north pole one floating-point step beyond the latitude limit.",
+      "mutate": [{"file": "verification/verus/w20_c09_steps/laws.rs", "find": "encounter_step::admits_metric(4636033603912859648, radius)", "replace": "encounter_step::admits_metric(4636033603912859649, radius)"}],
+      "expect": [{"file": "verification/verus/w20_c09_steps/laws.rs", "function": "both_poles_admit_exactly_the_geodesic_radii", "category": "assertion failed"}]
+    },
+    "w20_c09_compare_motion_to_itself": {
+      "defect": "Test the left motion against itself and admit disjoint spans.",
+      "mutate": [{"file": "verification/verus/w20_c09_steps/laws.rs", "find": "time_step::overlaps(left, right)", "replace": "time_step::overlaps(left, left)"}],
+      "expect": [{"file": "verification/verus/w20_c09_steps/laws.rs", "function": "motions_that_meet_overlap", "category": "assertion failed"}]
+    },
+    "w20_c09_uncapped_pair_room": {
+      "defect": "Reserve all possible pairs even when the paid maximum is smaller.",
+      "mutate": [{"file": "verification/verus/w20_c09_steps/laws.rs", "find": "encounter_step::pair_room(possible, maximum);\n    assert((index", "replace": "encounter_step::pair_room(possible, possible);\n    assert((index"}],
+      "expect": [{"file": "verification/verus/w20_c09_steps/laws.rs", "function": "a_paid_pair_always_has_a_slot", "category": "assertion failed"}]
+    },
+    "w20_c09_count_prior_survivors": {
+      "defect": "Use the previous row count to decide whether to retain the incoming batch.",
+      "mutate": [{"file": "verification/verus/w20_c09_steps/laws.rs", "find": "top_k_step::batch_fate(accepted, slot, allocated)", "replace": "top_k_step::batch_fate(prior, slot, allocated)"}],
+      "expect": [{"file": "verification/verus/w20_c09_steps/laws.rs", "function": "sources_stay_within_the_kept_rows", "category": "assertion failed"}]
+    },
+    "w20_c09_reuse_occupied_slot": {
+      "defect": "Give the incoming source slot zero even when all existing slots are occupied.",
+      "mutate": [{"file": "verification/verus/w20_c09_steps/laws.rs", "find": "top_k_step::incoming_slot(None, limit)", "replace": "top_k_step::incoming_slot(Some(0), limit)"}],
+      "expect": [{"file": "verification/verus/w20_c09_steps/laws.rs", "function": "an_admitted_heap_can_stage_one_more_source", "category": "assertion failed"}]
+    },
+    "w20_c09_advance_by_offset": {
+      "defect": "Advance the arrival counter by a row offset instead of the batch size.",
+      "mutate": [{"file": "verification/verus/w20_c09_steps/laws.rs", "find": "top_k_step::next_arrival(base, rows)", "replace": "top_k_step::next_arrival(base, row)"}],
+      "expect": [{"file": "verification/verus/w20_c09_steps/laws.rs", "function": "each_batch_precedes_the_next", "category": "assertion failed"}]
+    },
     "skip_all_default_tables": {
       "defect": "Skip ordinary tables when the reader supplies no table list.",
       "mutate": [{"file": "rust/crates/adapter-feeds/src/change_step.rs", "find": "Some(named) => named, None => !system", "replace": "Some(named) => named, None => false"}],
