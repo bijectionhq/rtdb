@@ -212,7 +212,7 @@ fn mapped_schema(
             Ok(input)
         }
         SchemaMap::Sort(order_by) => {
-            for order in order_by { expression_type(&order.expr, &input, emitter)?; }
+            schema_step::check_inputs_step(order_by, |order| expression_type(&order.expr, &input, emitter).map(drop))?;
             Ok(input)
         }
         SchemaMap::Preserve => Ok(input),
@@ -230,12 +230,12 @@ fn appended_schema(
     let mut fields = input.fields().to_vec();
     match rule {
         SchemaAppend::Window(expressions, order_by) => {
-            for order in order_by { expression_type(&order.expr, &input, emitter)?; }
+            schema_step::check_inputs_step(order_by, |order| expression_type(&order.expr, &input, emitter).map(drop))?;
             for expr in expressions { fields.push(field_type(&expr.field, expr.function.result_type(&input)?)); }
         }
         SchemaAppend::Ordinality(field) => fields.push(field.clone()),
         SchemaAppend::Effect(args, output) => {
-            for arg in args { expression_type(arg, &input, emitter)?; }
+            schema_step::check_inputs_step(args, |arg| expression_type(arg, &input, emitter).map(drop))?;
             fields.push(output.clone());
         }
         SchemaAppend::Unnest(expr, element, ordinality, nullable) => {
@@ -313,7 +313,7 @@ fn scan_schema(scan: &rtdb_plan::Scan, emitter: &Emitter<'_>) -> Result<Schema> 
         }
     }).collect())?;
     for filter in [&scan.valid_time, &scan.system_time] { check_temporal(filter, emitter)?; }
-    for predicate in &scan.predicates { expression_type(predicate, &schema, emitter)?; }
+    schema_step::check_inputs_step(&scan.predicates, |predicate| expression_type(predicate, &schema, emitter).map(drop))?;
     Ok(schema)
 }
 
@@ -334,8 +334,7 @@ fn aggregate_types(expression: &rtdb_plan::AggregateExpr, input: &Schema, global
     let argument = expression.argument.as_ref().map(|argument| expression_type(argument, input, emitter));
     let input_type = schema_step::aggregate_input_step(argument, L::Nothing, || {
         if let Some(filter) = &expression.filter { expression_type(filter, input, emitter)?; }
-        for order in &expression.order_by { expression_type(&order.expr, input, emitter)?; }
-        Ok(())
+        schema_step::check_inputs_step(&expression.order_by, |order| expression_type(&order.expr, input, emitter).map(drop))
     })?;
     crate::reduction::aggregate_types(expression, input_type, global, emitter.mode)
 }

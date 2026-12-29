@@ -373,6 +373,48 @@ fn empty_rows_skip_probes_and_bad_rows_preempt_column_inference() {
     assert!(literal_support_step(Some(0), |width| width == 0, |width| width == 0));
 }
 
+/// A decline and a refusal both stop the page probe at the first unaccepted row.
+#[allow(clippy::indexing_slicing, reason = "The loop guard bounds the row index.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|i: usize| i < rows@.len() ==> #[trigger] probe.requires((i, &rows@[i as int])),
+    ensures
+        out == Ok::<bool, E>(true) ==> forall|i: usize| i < rows@.len() ==>
+            #[trigger] probe.ensures((i, &rows@[i as int]), Ok::<bool, E>(true)),
+        out != Ok::<bool, E>(true) ==> exists|at: usize| at < rows@.len()
+            && #[trigger] probe.ensures((at, &rows@[at as int]), out)
+            && (forall|i: usize| i < at ==> #[trigger] probe.ensures((i, &rows@[i as int]), Ok::<bool, E>(true))),
+))]
+pub(super) fn probe_rows_step<T, E, F: Fn(usize, &T) -> Result<bool, E>>(rows: &[T], probe: F) -> Result<bool, E> {
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= rows@.len(),
+            forall|i: usize| i < rows@.len() ==> #[trigger] probe.requires((i, &rows@[i as int])),
+            forall|i: usize| i < at ==> #[trigger] probe.ensures((i, &rows@[i as int]), Ok::<bool, E>(true)),
+        decreases rows@.len() - at,
+    ))]
+    while at < rows.len() {
+        let answer = probe(at, &rows[at]);
+        if !matches!(answer, Ok(true)) { return answer; }
+        at += 1;
+    }
+    Ok(true)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn row_probes_preserve_the_first_decline_or_refusal() {
+    for stop in [Ok(false), Err(7)] {
+        let result = probe_rows_step(&[3, 5, 9], |at, row| match (at, *row) {
+            (0, 3) => Ok(true),
+            (1, 5) => stop,
+            _ => panic!(),
+        });
+        assert_eq!(result, stop);
+    }
+    assert_eq!(probe_rows_step(&[3, 5], |_, _| Ok::<_, u8>(true)), Ok(true));
+}
+
 /// Reject ragged rows before probing any cell.
 /// A declined row has a first incompatible column, even when the remaining columns are unreadable.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

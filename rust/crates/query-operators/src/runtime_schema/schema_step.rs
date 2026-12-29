@@ -393,6 +393,46 @@ fn case_comparison_refusal_precedes_the_branch_result() {
     assert_eq!(case_branch_step(Some(5), |_| Ok(()), || Err::<u8, _>(7)), Err(7));
 }
 
+/// Type every input in written order, preserving the first refusal.
+#[allow(clippy::indexing_slicing, reason = "The loop guard bounds the input index.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|i: int| 0 <= i < items@.len() ==> #[trigger] check.requires((&items@[i],)),
+    ensures
+        out is Ok ==> forall|i: int| 0 <= i < items@.len() ==>
+            #[trigger] check.ensures((&items@[i],), Ok::<(), E>(())),
+        out is Err ==> exists|at: int| 0 <= at < items@.len()
+            && #[trigger] check.ensures((&items@[at],), out)
+            && (forall|i: int| 0 <= i < at ==> #[trigger] check.ensures((&items@[i],), Ok::<(), E>(()))),
+))]
+pub(super) fn check_inputs_step<T, E, F: Fn(&T) -> Result<(), E>>(items: &[T], check: F) -> Result<(), E> {
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= items@.len(),
+            forall|i: int| 0 <= i < items@.len() ==> #[trigger] check.requires((&items@[i],)),
+            forall|i: int| 0 <= i < at ==> #[trigger] check.ensures((&items@[i],), Ok::<(), E>(())),
+        decreases items@.len() - at,
+    ))]
+    while at < items.len() {
+        check(&items[at])?;
+        at += 1;
+    }
+    Ok(())
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn runtime_input_checks_stop_before_the_item_after_a_refusal() {
+    let check = |value: &u8| match *value {
+        0 => Ok(()),
+        1 => Err(7),
+        _ => panic!(),
+    };
+    assert_eq!(check_inputs_step(&[], check), Ok(()));
+    assert_eq!(check_inputs_step(&[0, 0], check), Ok(()));
+    assert_eq!(check_inputs_step(&[0, 1, 2], check), Err(7));
+}
+
 /// An absent argument gets the empty type.
 /// An argument error takes precedence over errors in the filter or ordering.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -276,22 +276,19 @@ fn materialize_bound_rows(rows: &[Vec<Expr>], width: usize, execution: &Expressi
 fn compatible_rows(rows: &[Vec<Expr>], width: usize, execution: &ExpressionExecution) -> Result<bool> {
     let cell = |expression: &Expr| bound_table_cell(expression, execution);
     let Some(leading) = rows.first() else { return Ok(false); };
-    for (index, row) in rows.iter().enumerate() {
+    literals_step::probe_rows_step(rows, |index, row| {
         execution.context.check_cancelled_at(index)?;
-        if !literals_step::gather_row(row.len(), width, |at| {
+        Ok(literals_step::gather_row(row.len(), width, |at| {
             let candidate = row.get(at).and_then(cell).zip(leading.get(at).and_then(cell))
                 .map(|((array, row), (first, _))| ((array, row), array.data_type() == first.data_type()));
             literals_step::gather_cell(candidate).is_some()
-        }) {
-            return Ok(false);
-        }
-    }
-    Ok(true)
+        }))
+    })
 }
 
 fn prepared_rows(rows: &[Vec<Expr>], execution: &ExpressionExecution) -> Result<bool> {
     let input = Schema::default();
-    for (index, row) in rows.iter().enumerate() {
+    literals_step::probe_rows_step(rows, |index, row| {
         execution.context.check_cancelled_at(index)?;
         let scope = execution.scope()?;
         for expression in row {
@@ -301,8 +298,8 @@ fn prepared_rows(rows: &[Vec<Expr>], execution: &ExpressionExecution) -> Result<
                 return Ok(false);
             }
         }
-    }
-    Ok(true)
+        Ok(true)
+    })
 }
 
 fn gather_measure<'a>(
