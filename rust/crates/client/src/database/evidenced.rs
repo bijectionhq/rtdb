@@ -7,7 +7,7 @@ use rtdb_storage_encoding::coord::Version;
 use rtdb_value::error::{Anomaly, Kind, UnsupportedKind};
 use prost::Message as _;
 
-use super::{HostedDatabase, database_w40_step};
+use super::{DatabaseAccess, HostedDatabase, database_w40_step};
 use crate::{
     admin::{BirthReceipt, VerifiedLineage},
     answers::{self, malformed},
@@ -15,6 +15,24 @@ use crate::{
 };
 
 impl HostedDatabase {
+    /// How far the erase is that a submission named `erasure` in its answer. The call needs a capability, because the pool seals
+    /// nothing for a caller without one.
+    pub async fn erase_progress(&self, erasure: [u8; 16]) -> Result<ErasureProof, Anomaly> {
+        Ok(self.access.erasure_certificate(erasure).await?.proof)
+    }
+
+    /// Only a verified certificate of destruction settles an erasure.
+    pub async fn erasure_settlement(&self, erasure: [u8; 16]) -> Result<EvidenceSettlement<ErasureCertificate>, Anomaly> {
+        self.access.erasure_settlement(erasure).await
+    }
+
+    /// A fresh, pool-signed snapshot. Requires trust anchors, whole reads and footprint access.
+    pub async fn attest_lineage(&self) -> Result<VerifiedLineage, Anomaly> {
+        self.access.attest_lineage().await
+    }
+}
+
+impl DatabaseAccess {
     fn anchors(&self) -> Result<&TrustBundle, Anomaly> {
         self.config.evidence.as_ref().map(|evidence| &evidence.anchors).ok_or_else(|| {
             Anomaly::from_code(Kind::Unsupported(UnsupportedKind::Unsupported).code(), "The client holds no trust anchors to verify evidence by")
@@ -25,14 +43,7 @@ impl HostedDatabase {
         Ok(EvidenceVerifier::new(self.anchors()?.clone()))
     }
 
-    /// How far the erase is that a submission named `erasure` in its answer. The call needs a capability, because the pool seals
-    /// nothing for a caller without one.
-    pub async fn erase_progress(&self, erasure: [u8; 16]) -> Result<ErasureProof, Anomaly> {
-        Ok(self.erasure_certificate(erasure).await?.proof)
-    }
-
-    /// Only a verified certificate of destruction settles an erasure.
-    pub async fn erasure_settlement(&self, erasure: [u8; 16]) -> Result<EvidenceSettlement<ErasureCertificate>, Anomaly> {
+    async fn erasure_settlement(&self, erasure: [u8; 16]) -> Result<EvidenceSettlement<ErasureCertificate>, Anomaly> {
         Ok(settlement(self.erasure_certificate(erasure).await?))
     }
 
@@ -54,8 +65,7 @@ impl HostedDatabase {
         self.verifier()?.erasure_certificate(self.config.id, erasure, &proof)
     }
 
-    /// A fresh, pool-signed snapshot. Requires trust anchors, whole reads and footprint access.
-    pub async fn attest_lineage(&self) -> Result<VerifiedLineage, Anomaly> {
+    async fn attest_lineage(&self) -> Result<VerifiedLineage, Anomaly> {
         let trust = self.anchors()?;
         let challenge = self.connections.effects.draw()?;
         let retained = self.read_retained(Some(Bytes::copy_from_slice(&challenge))).await?;

@@ -195,7 +195,7 @@ mod tests {
             requires: Default::default(), evidence: None, patience,
         });
         let admin_reply = admin.in_time(async { sleep(patience).await; Ok(tonic::Response::new(1)) });
-        let database_reply = database.in_time(async { sleep(patience).await; Ok(2) });
+        let database_reply = database.access.in_time(async { sleep(patience).await; Ok(2) });
         let (first, second) = tokio::join!(admin_reply, database_reply);
         assert_eq!(first.unwrap(), 1);
         assert_eq!(second.unwrap(), 2);
@@ -204,7 +204,7 @@ mod tests {
         let admin_timeout = timeout(patience * 2, admin.in_time::<()>(pending())).await.unwrap();
         assert_eq!(start.elapsed(), patience);
         let start = Instant::now();
-        let database_timeout = timeout(patience * 2, database.in_time::<()>(pending())).await.unwrap();
+        let database_timeout = timeout(patience * 2, database.access.in_time::<()>(pending())).await.unwrap();
         assert_eq!(start.elapsed(), patience);
         for error in [admin_timeout.unwrap_err(), database_timeout.unwrap_err()] {
             assert_eq!(error.code, crate::answers::unanswered().code);

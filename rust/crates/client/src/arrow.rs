@@ -33,11 +33,11 @@ fn batches(stream: Bytes) -> Result<Vec<RecordBatch>, Anomaly> {
 
 impl HostedDatabase {
     async fn arrow_once(&self, asked: &Asked<'_>, message: &rtdb_adapter_api::v1::QueryRequest, features: &'static str, lane: Lane) -> Result<Reply, Anomaly> {
-        self.in_time(async {
-            let mut request = self.admitted(message.clone()).await?;
+        self.access.in_time(async {
+            let mut request = self.access.admitted(message.clone()).await?;
             // Beside what the handle requires of every call.
             request.metadata_mut().append(REQUIRE_HEADER, MetadataValue::from_static(features));
-            let mut client = self.connections.call(lane);
+            let mut client = self.access.connections.call(lane);
             let mut replies = client.read_within(request, admission::affordable).await.map_err(answers::failed)?.into_inner();
             let reply = crate::database::only(&mut replies).await?;
             match asked.admit(reply).map_err(|_| malformed())? {
@@ -59,16 +59,16 @@ impl AnalyticalReader for HostedDatabase {
     async fn arrow_page(&self, scan: &ArrowScan, rows: u32, after: Option<&Keyset>) -> Result<Fetched, Anomaly> {
         let query = typed::query_to_wire(&scan.query(rows, after), None).map_err(|status| answers::invalid(status.message()))?;
         let message = rtdb_adapter_api::v1::QueryRequest {
-            identity: Some(rtdb_adapter_api::v1::query_request::Identity::of(Some(self.id_bytes()))),
-            selector: typed::ReadAt::Exact(scan.at.0).to_wire(), queries: vec![query], database: self.config.name.clone(),
+            identity: Some(rtdb_adapter_api::v1::query_request::Identity::of(Some(self.access.id_bytes()))),
+            selector: typed::ReadAt::Exact(scan.at.0).to_wire(), queries: vec![query], database: self.access.config.name.clone(),
             max_page_bytes: scan.max_page_bytes, ..Default::default()
         };
         let features = request_step::required_features(scan.include_system_from);
         let asked = Asked { database: self.id(), at: scan.at, after };
-        let effects = &self.connections.effects;
-        let reply = self.session.read(&*effects.entropy, Some(self.config.patience), |pause| Some(effects.clock.sleep(pause)), || async {
-            let lane = self.connections.turn();
-            self.connections.hedges.ask(&*effects.clock, |copy| {
+        let effects = &self.access.connections.effects;
+        let reply = self.access.session.read(&*effects.entropy, Some(self.access.config.patience), |pause| Some(effects.clock.sleep(pause)), || async {
+            let lane = self.access.connections.turn();
+            self.access.connections.hedges.ask(&*effects.clock, |copy| {
                 self.arrow_once(&asked, &message, features, if copy == Copied::First { lane } else { lane.beside() })
             }).await
         }, |answer| answer.as_ref().err().cloned()).await?;

@@ -22,11 +22,11 @@ impl HostedPins {
     async fn order(&self, id: u64, action: Action) -> Result<Outcome, Anomaly> {
         let database = &self.database;
         let order = proto::HistoryPinOrder {
-            database_id: database.id_bytes(), database: database.config.name.clone(), id: Some(id), action: Some(action),
+            database_id: database.access.id_bytes(), database: database.access.config.name.clone(), id: Some(id), action: Some(action),
         };
-        database.repeated(|| database.in_time(async {
-            let request = database.admitted(order.clone()).await?;
-            let mut client = database.connections.call(database.connections.turn());
+        database.access.repeated(|| database.access.in_time(async {
+            let request = database.access.admitted(order.clone()).await?;
+            let mut client = database.access.connections.call(database.access.connections.turn());
             let receipt = client.history_pin(request).await.map_err(answers::failed)?.into_inner();
             answers::from_database(database.id(), &receipt.database_id)?;
             step::pin_receipt(id, receipt.id, receipt.outcome).ok_or_else(malformed)
@@ -39,7 +39,7 @@ impl PinStore for HostedPins {
     fn database(&self) -> DatabaseId { self.database.id() }
 
     fn fresh_id(&self) -> Result<u64, Anomaly> {
-        let draw = rtdb_client_api::schema::SchemaHost::draw(&self.database.connections.effects)?;
+        let draw = rtdb_client_api::schema::SchemaHost::draw(&self.database.access.connections.effects)?;
         Ok(u128::from_le_bytes(draw) as u64)
     }
 

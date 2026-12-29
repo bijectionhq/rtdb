@@ -68,10 +68,16 @@ impl std::fmt::Debug for SpeculativeCut {
 /// Submissions of one handle that meet are decided in the order in which they were made, and the others are in flight together.
 /// Two handles of one database have no order between them.
 pub struct HostedDatabase {
-    pub(crate) connections: Arc<Connections>,
-    pub(crate) config: HostedConfig,
-    pub(crate) session: DatabaseSession,
+    pub(crate) access: DatabaseAccess,
     idle: IdleFeeds,
+}
+
+/// One database's transport, authority and learned route, independent of any open feeds.
+#[derive(Clone)]
+pub(crate) struct DatabaseAccess {
+    pub(crate) connections: Arc<Connections>,
+    pub(crate) config: Arc<HostedConfig>,
+    pub(crate) session: Arc<DatabaseSession>,
     login: Option<crate::admin::Login>,
 }
 
@@ -106,15 +112,20 @@ impl Drop for Followed<'_> {
 
 impl HostedDatabase {
     pub fn new(connections: Arc<Connections>, config: HostedConfig) -> Self {
-        Self { session: DatabaseSession::new(config.id), connections, config, idle: IdleFeeds(Mutex::default()), login: None }
+        let access = DatabaseAccess {
+            session: Arc::new(DatabaseSession::new(config.id)), connections, config: Arc::new(config), login: None,
+        };
+        Self { access, idle: IdleFeeds(Mutex::default()) }
     }
 
     /// Use the same configured account for every data call, including stream registration.
     pub fn with_login(mut self, login: crate::admin::Login) -> Self {
-        self.login = Some(login);
+        self.access.login = Some(login);
         self
     }
+}
 
+impl DatabaseAccess {
     pub(crate) fn id_bytes(&self) -> Bytes { Bytes::copy_from_slice(&self.config.id.0) }
 
     fn now(&self) -> Tick { self.connections.effects.clock.now() }
@@ -153,7 +164,9 @@ impl HostedDatabase {
     {
         self.session.repeated(&self.connections.effects, self.config.patience, send).await
     }
+}
 
+impl HostedDatabase {
     /// The features of the process that answers this call. Another one can have others, so a caller that relies on a feature names
     /// it in [`HostedConfig::requires`]. This tells beforehand what a cell lacks: see [`Capabilities::missing`].
     pub async fn capabilities(&self) -> Result<Capabilities, Anomaly> {
@@ -161,23 +174,23 @@ impl HostedDatabase {
     }
 
     async fn offered(&self) -> Result<rtdb_adapter_api::v1::Capabilities, Anomaly> {
-        self.repeated(|| self.in_time(async {
-            let token = self.config.credentials.bearer().await?;
+        self.access.repeated(|| self.access.in_time(async {
+            let token = self.access.config.credentials.bearer().await?;
             let mut request = Request::new(rtdb_adapter_api::v1::CapabilitiesRequest {});
             credentials::admit(&mut request, token.as_ref());
             // It requires nothing, or a cell that lacks a feature could not say so.
-            self.route(&mut request);
-            rtdb_wire::grpc::set_timeout(&mut request, self.config.patience);
-            let mut client = self.connections.call(self.connections.turn());
+            self.access.route(&mut request);
+            rtdb_wire::grpc::set_timeout(&mut request, self.access.config.patience);
+            let mut client = self.access.connections.call(self.access.connections.turn());
             Ok(client.capabilities(request).await.map_err(answers::failed)?.into_inner())
         })).await
     }
 
     /// Who verifies the page of a read, if it asks for that. Every record that a client verifies is by a certified writer.
     fn page_evidence(&self, verify: Verify) -> Result<Option<&HandleEvidence>, Anomaly> {
-        match database_w40_step::judge(verify != Verify::No, self.config.evidence.is_some()) {
+        match database_w40_step::judge(verify != Verify::No, self.access.config.evidence.is_some()) {
             Judge::Nobody => Ok(None),
-            Judge::Handle => Ok(self.config.evidence.as_ref()),
+            Judge::Handle => Ok(self.access.config.evidence.as_ref()),
             Judge::Missing => Err(Anomaly::from_code(
                 Kind::Unsupported(UnsupportedKind::Unsupported).code(), "The client holds no authority to verify a cut by",
             )),
@@ -188,8 +201,8 @@ impl HostedDatabase {
     fn read_message(&self, at: ReadAt, expected: Option<&VersionExpectation>, verify: Verify) -> rtdb_adapter_api::v1::QueryRequest {
         let verify = verify != Verify::No;
         rtdb_adapter_api::v1::QueryRequest {
-            identity: Some(rtdb_adapter_api::v1::query_request::Identity::of(Some(self.id_bytes()))), selector: answers::selector(at).to_wire(),
-            database: self.config.name.clone(),
+            identity: Some(rtdb_adapter_api::v1::query_request::Identity::of(Some(self.access.id_bytes()))), selector: answers::selector(at).to_wire(),
+            database: self.access.config.name.clone(),
             expect_versions: expected.map(typed::table_versions::expectation_to_wire),
             require_cut_evidence: verify, signed_cut: verify.then(proto::SignedCutRequest::default),
             ..Default::default()
@@ -205,15 +218,15 @@ impl HostedDatabase {
         let twice = database_w40_step::asks_twice(matches!(at, ReadAt::Exact(_)), message.request_query_witnesses);
         let once = |lane| self.read_once(expected, message, lane, &admit);
         let send = || async {
-            let lane = self.connections.turn();
+            let lane = self.access.connections.turn();
             if !twice { return once(lane).await; }
-            self.connections.hedges.ask(&*self.connections.effects.clock, |copy| {
+            self.access.connections.hedges.ask(&*self.access.connections.effects.clock, |copy| {
                 once(if copy == Copied::First { lane } else { lane.beside() })
             }).await
         };
-        if !twice { return self.repeated(send).await; }
-        let effects = &self.connections.effects;
-        self.session.read(&*effects.entropy, Some(self.config.patience), |pause| Some(effects.clock.sleep(pause)), send, |answer| {
+        if !twice { return self.access.repeated(send).await; }
+        let effects = &self.access.connections.effects;
+        self.access.session.read(&*effects.entropy, Some(self.access.config.patience), |pause| Some(effects.clock.sleep(pause)), send, |answer| {
             answer.as_ref().err().cloned()
         }).await
     }
@@ -222,14 +235,14 @@ impl HostedDatabase {
         &self, expected: Option<&VersionExpectation>, message: &rtdb_adapter_api::v1::QueryRequest, lane: Lane,
         admit: &(impl Fn(&proto::ReadPage) -> Result<T, Anomaly> + Sync),
     ) -> Result<T, Anomaly> {
-        self.in_time(async {
-            let mut request = self.admitted(message.clone()).await?;
+        self.access.in_time(async {
+            let mut request = self.access.admitted(message.clone()).await?;
             if message.unwitnessed {
                 request.metadata_mut().append(REQUIRE_HEADER, MetadataValue::from_static(UNWITNESSED_READ_FEATURE));
             }
-            let mut replies = self.connections.call(lane).read(request).await.map_err(answers::failed)?.into_inner();
+            let mut replies = self.access.connections.call(lane).read(request).await.map_err(answers::failed)?.into_inner();
             let reply = only(&mut replies).await?;
-            answers::from_database(self.config.id, &reply.database_id)?;
+            answers::from_database(self.access.config.id, &reply.database_id)?;
             match reply.outcome.ok_or_else(malformed)? {
                 rtdb_adapter_api::v1::query_frame::Outcome::Lookup(_) | rtdb_adapter_api::v1::query_frame::Outcome::ArrowIpc(_) | rtdb_adapter_api::v1::query_frame::Outcome::Trailer(_) => Err(malformed()),
                 rtdb_adapter_api::v1::query_frame::Outcome::Page(page) => admit(&page),
@@ -244,9 +257,9 @@ impl HostedDatabase {
         use typed::submit_stream::{Exchange, Failure};
         let Sent { message, floor, verified_by } = sent;
         let exchange = Exchange::new(message, *floor).map_err(|_| SubmitError::NotApplied(malformed()))?;
-        let request = self.admitted(rtdb_adapter_api::v1::TransactRequest::clone(message)).await.map_err(SubmitError::NotApplied)?;
-        let decided = self.in_time(async {
-            let mut client = self.connections.call(lane);
+        let request = self.access.admitted(rtdb_adapter_api::v1::TransactRequest::clone(message)).await.map_err(SubmitError::NotApplied)?;
+        let decided = self.access.in_time(async {
+            let mut client = self.access.connections.call(lane);
             let receipt = client.transact(request).await.map_err(answers::failed)?.into_inner();
             let told = |position, generation| progress(SpeculativeCut { position: Version(position), generation });
             match exchange.receipt(receipt, told) {
@@ -262,10 +275,10 @@ impl HostedDatabase {
         &self, reply: &rtdb_adapter_api::v1::Receipt, verified_by: Option<&(&HandleEvidence, DecisionRequest)>,
     ) -> Result<Result<Decision, SubmitError>, Anomaly> {
         let receipt = match verified_by {
-            Some((evidence, request)) => evidence.decision(self.config.id, request, reply)?,
+            Some((evidence, request)) => evidence.decision(self.access.config.id, request, reply)?,
             None => None,
         };
-        let decision = answers::decision(self.config.id, reply);
+        let decision = answers::decision(self.access.config.id, reply);
         Ok(match receipt {
             Some(receipt) => decision.map(|decision| decision.verified_by(receipt)),
             None => decision,
@@ -300,21 +313,21 @@ impl HostedDatabase {
         &self, request: &Submit, basis: Option<SpeculativeCut>, progress: &mut (dyn FnMut(SpeculativeCut) + Send),
         submission: Submission,
     ) -> Result<Decision, SubmitError> {
-        let require_keeper_quorum = database_w45_step::keeper_quorum(submission, self.config.evidence.is_some())
+        let require_keeper_quorum = database_w45_step::keeper_quorum(submission, self.access.config.evidence.is_some())
             .ok_or_else(|| SubmitError::NotApplied(answers::invalid("Quorum verification requires cell trust anchors")))?;
         let hedge = database_w45_step::hedge(submission, request.ops.len());
-        require_log(self.config.id, request)?;
+        require_log(self.access.config.id, request)?;
         let mut message = typed::submit_to_wire(
-            request, self.config.id, &self.config.name, None, basis.map(|basis| basis.generation),
+            request, self.access.config.id, &self.access.config.name, None, basis.map(|basis| basis.generation),
         ).map_err(|status| {
             SubmitError::NotApplied(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), status.message()))
         })?;
         message.require_keeper_quorum = require_keeper_quorum;
         // The digest is of the request as it is sent, so nothing of a reply enters it.
-        let verified_by = self.config.evidence.as_ref().map(|evidence| DecisionRequest::submit(&message).map(|request| (evidence, request)))
+        let verified_by = self.access.config.evidence.as_ref().map(|evidence| DecisionRequest::submit(&message).map(|request| (evidence, request)))
             .transpose().map_err(SubmitError::NotApplied)?;
         let sent = Sent { message: &message, floor: basis.map(|basis| basis.position.0), verified_by };
-        let _place = self.session.turn(Footprint::of(request)).await;
+        let _place = self.access.session.turn(Footprint::of(request)).await;
         let (mut sends, mut told) = (Sends::new(), Told::default());
         loop {
             let answer = self.submission_attempt(&sent, hedge, progress).await;
@@ -322,9 +335,9 @@ impl HostedDatabase {
                 Next::Return(answer) => return answer,
                 Next::SendAgain(error) => error,
             };
-            self.session.learn(error.anomaly());
-            let effects = &self.connections.effects;
-            let Some(pause) = sends.pause(error.anomaly(), Some(self.config.patience), &*effects.entropy) else { return Err(error) };
+            self.access.session.learn(error.anomaly());
+            let effects = &self.access.connections.effects;
+            let Some(pause) = sends.pause(error.anomaly(), Some(self.access.config.patience), &*effects.entropy) else { return Err(error) };
             if !pause.is_zero() {
                 effects.clock.sleep(pause).await;
             }
@@ -334,9 +347,9 @@ impl HostedDatabase {
     async fn submission_attempt(
         &self, sent: &Sent<'_>, hedge: bool, progress: &mut (dyn FnMut(SpeculativeCut) + Send),
     ) -> Result<Decision, SubmitError> {
-        let lane = self.connections.turn();
+        let lane = self.access.connections.turn();
         if !hedge { return self.submit_once(sent, lane, progress).await; }
-        self.connections.submit_hedges.submit(&*self.connections.effects.clock, |copy| async move {
+        self.access.connections.submit_hedges.submit(&*self.access.connections.effects.clock, |copy| async move {
             let lane = if copy == Copied::First { lane } else { lane.beside() };
             self.submit_once(sent, lane, &mut |_| {}).await
         }).await
@@ -344,11 +357,11 @@ impl HostedDatabase {
 
     /// Opens a feed that is registered at the cursor of `follow`, or says what ended it before that.
     async fn open_feed(&self, follow: &Follow) -> Result<LiveFeed, Result<Feed, Ended>> {
-        let opened = self.in_time(async {
-            let token = self.config.credentials.bearer().await?;
-            let client = self.connections.feed();
+        let opened = self.access.in_time(async {
+            let token = self.access.config.credentials.bearer().await?;
+            let client = self.access.connections.feed();
             let mut feed = LiveFeed::open(
-                client, self.config.id, follow, token, |request| self.address(request), &self.config.name,
+                client, self.access.config.id, follow, token, |request| self.access.address(request), &self.access.config.name,
             ).await?;
             loop {
                 match feed.hear().await {
@@ -391,9 +404,9 @@ impl HostedDatabase {
         };
         match opened {
             Ok(feed) => {
-                let started = self.now();
+                let started = self.access.now();
                 let told = self.hear(feed).await;
-                (told, self.now().saturating_duration_since(started))
+                (told, self.access.now().saturating_duration_since(started))
             }
             Err(told) => (told, Duration::ZERO),
         }
@@ -410,19 +423,19 @@ struct Sent<'a> {
 
 impl InterestSource for HostedDatabase {
     fn open(self: Arc<Self>, after: Version) -> Box<dyn InterestStream> {
-        let HostedConfig { id, patience, .. } = self.config;
-        let clock = Arc::clone(&self.connections.effects.clock);
+        let HostedConfig { id, patience, .. } = *self.access.config;
+        let clock = Arc::clone(&self.access.connections.effects.clock);
         Box::new(SharedFeed::new(id, after, clock, patience, |rest: Commands| {
             async move {
-                let HostedConfig { credentials, name, .. } = &self.config;
+                let HostedConfig { credentials, name, .. } = self.access.config.as_ref();
                 let token = credentials.bearer().await?;
                 let opening = Opening { id, database: name, after, limit_commits: 0 };
-                opening.send(self.connections.feed(), token, |request| self.address(request), rest).await
+                opening.send(self.access.connections.feed(), token, |request| self.access.address(request), rest).await
             }.boxed()
         }))
     }
 
-    fn learn(&self, anomaly: &Anomaly) { self.session.learn(anomaly); }
+    fn learn(&self, anomaly: &Anomaly) { self.access.session.learn(anomaly); }
 }
 
 /// How a feed ended without an answer.
@@ -453,7 +466,7 @@ pub(crate) async fn only<T>(replies: &mut Streaming<T>) -> Result<T, Anomaly> {
 
 #[async_trait]
 impl Database for HostedDatabase {
-    fn id(&self) -> DatabaseId { self.config.id }
+    fn id(&self) -> DatabaseId { self.access.config.id }
 
     async fn submit(&self, request: &Submit) -> Result<Decision, SubmitError> {
         self.submit_phased(request, None, &mut |_| {}).await
@@ -467,12 +480,12 @@ impl Database for HostedDatabase {
             ..self.read_message(request.at, request.expect_versions.as_ref(), request.verify)
         };
         self.read_page(request.at, request.expect_versions.as_ref(), &message, |page| {
-            answers::page(self.config.id, request, &message, evidence, page)
+            answers::page(self.access.config.id, request, &message, evidence, page)
         }).await
     }
 
     async fn changes(&self, follow: &Follow) -> Result<Feed, Anomaly> {
-        let mut recovery = self.session.feed_recovery(Some(self.config.patience));
+        let mut recovery = self.access.session.feed_recovery(Some(self.access.config.patience));
         let mut idle = self.idle.take(follow);
         loop {
             let (told, standing) = self.follow_once(idle.take(), follow).await;
@@ -481,7 +494,7 @@ impl Database for HostedDatabase {
                 Err(Ended::Failed(anomaly)) => return Err(anomaly),
                 Err(Ended::Broken(anomaly)) => anomaly,
             };
-            let effects = &self.connections.effects;
+            let effects = &self.access.connections.effects;
             let Some(pause) = recovery.broken(&anomaly, standing, &*effects.entropy) else { return Err(anomaly) };
             if !pause.is_zero() {
                 effects.clock.sleep(pause).await;
@@ -494,28 +507,28 @@ impl Database for HostedDatabase {
     }
 
     async fn retained_floor(&self) -> Result<Version, Anomaly> {
-        let retained = self.read_retained(None).await?;
-        let admitted = rtdb_adapter_api::evidence::floors::admit_retained(&self.config.id.0, &retained).map_err(|_| malformed())?;
-        self.verify_retained(&retained).await?;
+        let retained = self.access.read_retained(None).await?;
+        let admitted = rtdb_adapter_api::evidence::floors::admit_retained(&self.access.config.id.0, &retained).map_err(|_| malformed())?;
+        self.access.verify_retained(&retained).await?;
         Ok(Version(admitted.floor.position))
     }
 
     async fn raise_floor(&self, floor: Version) -> Result<RaisedFloor<rtdb_client_api::Cut>, Anomaly> {
         let message = proto::AdvanceRetentionFloorRequest {
-            database_id: self.id_bytes(), database: self.config.name.clone(),
+            database_id: self.access.id_bytes(), database: self.access.config.name.clone(),
             floor: Some(floor.0),
         };
-        let raised = self.repeated(|| self.in_time(async {
-            let request = self.admitted(message.clone()).await?;
-            let mut client = self.connections.admin(self.connections.turn());
+        let raised = self.access.repeated(|| self.access.in_time(async {
+            let request = self.access.admitted(message.clone()).await?;
+            let mut client = self.access.connections.admin(self.access.connections.turn());
             let reply = client.advance_retention_floor(request).await.map_err(answers::failed)?.into_inner();
-            answers::from_database(self.config.id, &reply.database_id)?;
+            answers::from_database(self.access.config.id, &reply.database_id)?;
             match reply.outcome.ok_or_else(malformed)? {
                 proto::advance_retention_floor_reply::Outcome::Raised(raised) => Ok(raised),
                 proto::advance_retention_floor_reply::Outcome::Refusal(refusal) => Err(answers::rejection(&refusal)),
             }
         })).await?;
-        self.verify_raise(&raised).await?;
+        self.access.verify_raise(&raised).await?;
         self.raised(floor, &raised)
     }
 
@@ -523,22 +536,22 @@ impl Database for HostedDatabase {
     /// Every look and every step is bounded and repeated as a call of its own is. The wait for the builds has no bound but the
     /// caller, and stops when the caller does.
     async fn apply_schema(&self, schema: &Schema) -> Result<SchemaStatus, SchemaError> {
-        schema::apply(self, &self.connections.effects, schema).await
+        schema::apply(self, &self.access.connections.effects, schema).await
     }
 
     async fn witnessed_time(&self) -> Result<Timestamp, Anomaly> {
         let message = rtdb_adapter_api::v1::QueryRequest {
-            identity: Some(rtdb_adapter_api::v1::query_request::Identity::of(Some(self.id_bytes()))), selector: typed::ReadAt::Head.to_wire(),
-            database: self.config.name.clone(), ..Default::default()
+            identity: Some(rtdb_adapter_api::v1::query_request::Identity::of(Some(self.access.id_bytes()))), selector: typed::ReadAt::Head.to_wire(),
+            database: self.access.config.name.clone(), ..Default::default()
         };
-        self.repeated(|| self.in_time(async {
-            let request = self.admitted(message.clone()).await?;
-            let mut replies = self.connections.call(self.connections.turn()).read(request).await.map_err(answers::failed)?.into_inner();
+        self.access.repeated(|| self.access.in_time(async {
+            let request = self.access.admitted(message.clone()).await?;
+            let mut replies = self.access.connections.call(self.access.connections.turn()).read(request).await.map_err(answers::failed)?.into_inner();
             let reply = only(&mut replies).await?;
-            answers::from_database(self.config.id, &reply.database_id)?;
+            answers::from_database(self.access.config.id, &reply.database_id)?;
             match reply.outcome.ok_or_else(malformed)? {
                 rtdb_adapter_api::v1::query_frame::Outcome::Lookup(_) | rtdb_adapter_api::v1::query_frame::Outcome::ArrowIpc(_) | rtdb_adapter_api::v1::query_frame::Outcome::Trailer(_) => Err(malformed()),
-                rtdb_adapter_api::v1::query_frame::Outcome::Page(page) => answers::witnessed(self.config.id, &page),
+                rtdb_adapter_api::v1::query_frame::Outcome::Page(page) => answers::witnessed(self.access.config.id, &page),
                 rtdb_adapter_api::v1::query_frame::Outcome::Refusal(refusal) => Err(answers::rejection(&refusal)),
             }
         })).await
@@ -548,7 +561,7 @@ impl Database for HostedDatabase {
 impl HostedDatabase {
     fn raised(&self, asked: Version, raised: &proto::RaisedFloor) -> Result<RaisedFloor<rtdb_client_api::Cut>, Anomaly> {
         let rtdb_history::history_pin::RaisedFloor { floor, clamp } =
-            rtdb_adapter_api::evidence::floors::admit_raise(&self.config.id.0, asked.0, raised).map_err(|_| malformed())?;
+            rtdb_adapter_api::evidence::floors::admit_raise(&self.access.config.id.0, asked.0, raised).map_err(|_| malformed())?;
         let system_time = Timestamp(floor.time_micros.ok_or_else(malformed)?);
         Ok(rtdb_history::history_pin::RaisedFloor { floor: TimedCut { basis: Cut::new(floor.database, floor.position), system_time }, clamp }.into())
     }
@@ -574,7 +587,7 @@ impl rtdb_client_api::CommitProver for HostedDatabase {
 
     fn verify_commit(&self, version: Version, proof: &rtdb_client_api::CommitProof) -> Result<rtdb_client_api::VerifiedCut, Anomaly> {
         let evidence = self.page_evidence(Verify::Certified)?.ok_or_else(malformed)?;
-        crate::EvidenceVerifier::new(evidence.anchors.clone()).commit_proof(self.config.id, version, proof)
+        crate::EvidenceVerifier::new(evidence.anchors.clone()).commit_proof(self.access.config.id, version, proof)
     }
 }
 
@@ -604,14 +617,14 @@ mod tests {
             },
         );
 
-        let unary = db.admitted(()).await.unwrap();
+        let unary = db.access.admitted(()).await.unwrap();
         assert_eq!(
             unary.metadata().get(rtdb_wire::grpc::TIMEOUT_HEADER).unwrap().to_str().unwrap(),
             rtdb_wire::grpc::encode_timeout(patience),
         );
 
         let mut feed = Request::new(());
-        db.address(&mut feed);
+        db.access.address(&mut feed);
         assert!(feed.metadata().get(rtdb_wire::grpc::TIMEOUT_HEADER).is_none());
     }
 }
