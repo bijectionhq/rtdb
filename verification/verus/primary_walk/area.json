@@ -177,6 +177,131 @@
     "proof::live_runs::Charged::of": "rust/crates/fold-persisted/src/persisted/read_set/live_runs.rs"
   },
   "controls": {
+    "reverse-separated-keys": {
+      "defect": "Place the key of the second disjoint range before the first.",
+      "mutate": [{"file": "verification/verus/primary_walk/laws.rs", "find": "holds(second, b),\n    ensures leads(reverse, a, b),", "replace": "holds(second, b),\n    ensures leads(reverse, b, a),"}],
+      "expect": [{"file": "verification/verus/primary_walk/laws.rs", "function": "ranges_apart_order_their_keys", "category": "postcondition not satisfied"}]
+    },
+    "reverse-separated-ranges": {
+      "defect": "Infer the opposite range order from ordered neighbours.",
+      "mutate": [{"file": "verification/verus/primary_walk/laws.rs", "find": "ensures apart(reverse, ranges[i], ranges[j]),", "replace": "ensures apart(reverse, ranges[j], ranges[i]),"}],
+      "expect": [{"file": "verification/verus/primary_walk/laws.rs", "function": "neighbours_apart_are_all_apart", "category": "postcondition not satisfied"}]
+    },
+    "walk-beyond-frontier": {
+      "defect": "Require a partial walk to have observed keys beyond its frontier.",
+      "mutate": [{"file": "verification/verus/primary_walk/laws.rs", "find": "&& (done == ranges.len() || !leads(reverse, frontier, key)) ==> observed(key),", "replace": "&& (done == ranges.len() || leads(reverse, frontier, key)) ==> observed(key),"}],
+      "expect": [{"file": "verification/verus/primary_walk/laws.rs", "function": "a_walk_misses_nothing", "category": "postcondition not satisfied"}]
+    },
+    "live-before-settled": {
+      "defect": "Put every remaining live key ahead of the settled key.",
+      "mutate": [{"file": "verification/verus/primary_walk/laws.rs", "find": "forall|i: int| 0 <= i < live.len() ==> leads(reverse, key, #[trigger] live[i]),", "replace": "forall|i: int| 0 <= i < live.len() ==> leads(reverse, #[trigger] live[i], key),"}],
+      "expect": [{"file": "verification/verus/primary_walk/laws.rs", "function": "a_settled_key_precedes_both_layers", "category": "postcondition not satisfied"}]
+    },
+    "reverse-slice-chain": {
+      "defect": "Place the last slice of an ordered triple before the first.",
+      "mutate": [{"file": "verification/verus/primary_walk/laws.rs", "find": "ensures precedes_in(reverse, a, c),", "replace": "ensures precedes_in(reverse, c, a),"}],
+      "expect": [{"file": "verification/verus/primary_walk/laws.rs", "function": "slices_transitive", "category": "postcondition not satisfied"}]
+    },
+    "drop-cursor-key": {
+      "defect": "Exclude the cursor key even when a later slice belongs to that key.",
+      "mutate": [{"file": "verification/verus/primary_walk/laws.rs", "find": "ensures owed(reverse, cursor.0, true, slice.0),", "replace": "ensures owed(reverse, cursor.0, false, slice.0),"}],
+      "expect": [{"file": "verification/verus/primary_walk/laws.rs", "function": "a_later_slice_is_in_an_owed_key", "category": "postcondition not satisfied"}]
+    },
+    "skip-only-page": {
+      "defect": "Choose page one when the chain has only page zero.",
+      "mutate": [{"file": "verification/verus/primary_walk/laws.rs", "find": "if stops.len() == 0 {\n        0\n    } else if precedes_in(reverse, stops.last(), slice) {", "replace": "if stops.len() == 0 {\n        1\n    } else if precedes_in(reverse, stops.last(), slice) {"}],
+      "expect": [{"file": "verification/verus/primary_walk/laws.rs", "function": "some_page_delivers_each_slice", "category": "postcondition not satisfied"}]
+    },
+    "count-same-page-twice": {
+      "defect": "Treat two references to one page as duplicate delivery.",
+      "mutate": [{"file": "verification/verus/primary_walk/laws.rs", "find": "m < n, delivers(reverse, stops, m, slice), delivers(reverse, stops, n, slice),", "replace": "m <= n, delivers(reverse, stops, m, slice), delivers(reverse, stops, n, slice),"}],
+      "expect": [{"file": "verification/verus/primary_walk/laws.rs", "function": "no_two_pages_deliver_a_slice", "category": "postcondition not satisfied"}]
+    },
+    "skip-consumes-live": {
+      "defect": "Treat skipping an already nominated page as consuming a live key.",
+      "mutate": [{"file": "verification/verus/primary_walk/laws.rs", "find": "ensures reads_page(before, after),", "replace": "ensures takes_live(before, after),"}],
+      "expect": [{"file": "verification/verus/primary_walk/laws.rs", "function": "a_page_of_a_named_row_is_read_unopened", "category": "postcondition not satisfied"}]
+    },
+    "nomination-changes-membership": {
+      "defect": "Make nomination change whether a key remains to be resolved.",
+      "mutate": [{"file": "verification/verus/primary_walk/laws.rs", "find": "ensures left(before, key) == left(after, key),", "replace": "ensures left(before, key) != left(after, key),"}],
+      "expect": [{"file": "verification/verus/primary_walk/laws.rs", "function": "only_the_first_moves", "category": "postcondition not satisfied"}]
+    },
+    "unread-before-candidate": {
+      "defect": "Order an unread key before the settled candidate.",
+      "mutate": [{"file": "verification/verus/primary_walk/laws.rs", "find": "on_page(seek.pages, b) || seek.live.contains(b),\n    ensures leads(reverse, a, b),", "replace": "on_page(seek.pages, b) || seek.live.contains(b),\n    ensures leads(reverse, b, a),"}],
+      "expect": [{"file": "verification/verus/primary_walk/laws.rs", "function": "a_settled_candidate_leads", "category": "postcondition not satisfied"}]
+    },
+    "flip-step-direction": {
+      "defect": "Judge the resulting seek in the opposite traversal direction.",
+      "mutate": [{"file": "verification/verus/primary_walk/laws.rs", "find": "ensures sound(reverse, stored, after),", "replace": "ensures sound(!reverse, stored, after),"}],
+      "expect": [{"file": "verification/verus/primary_walk/laws.rs", "function": "a_step_keeps_every_key", "category": "postcondition not satisfied"}]
+    },
+    "steps-already-drained": {
+      "defect": "Require every intermediate seek to have consumed all pages.",
+      "mutate": [{"file": "verification/verus/primary_walk/laws.rs", "find": "ensures sound(reverse, stored, states[n]),", "replace": "ensures sound(reverse, stored, states[n]), states[n].pages.len() == 0,"}],
+      "expect": [{"file": "verification/verus/primary_walk/laws.rs", "function": "every_step_keeps_every_key", "category": "postcondition not satisfied"}]
+    },
+    "stop-reports-suffix": {
+      "defect": "Claim a stopped seek has reported a stored key strictly past the frontier.",
+      "mutate": [{"file": "verification/verus/primary_walk/laws.rs", "find": "seek.seen.contains(frontier), stored(key), !leads(reverse, frontier, key),", "replace": "seek.seen.contains(frontier), stored(key), leads(reverse, frontier, key),"}],
+      "expect": [{"file": "verification/verus/primary_walk/laws.rs", "function": "a_stopped_seek_reports_its_prefix", "category": "postcondition not satisfied"}]
+    },
+    "drain-reports-absent": {
+      "defect": "Require the drained seek to report a key absent from storage.",
+      "mutate": [{"file": "verification/verus/primary_walk/laws.rs", "find": "stands_drained(reverse, seek), stored(key),", "replace": "stands_drained(reverse, seek), !stored(key),"}],
+      "expect": [{"file": "verification/verus/primary_walk/laws.rs", "function": "a_drained_seek_reports_its_range", "category": "postcondition not satisfied"}]
+    },
+    "point-unresolved": {
+      "defect": "Leave a stored point match unresolved.",
+      "mutate": [{"file": "verification/verus/primary_walk/laws.rs", "find": "ensures held == key, resolved,", "replace": "ensures held == key, !resolved,"}],
+      "expect": [{"file": "verification/verus/primary_walk/laws.rs", "function": "a_point_misses_nothing", "category": "postcondition not satisfied"}]
+    },
+    "strict-bound-includes-equality": {
+      "defect": "Start a strict greater-than range at the comparison key itself.",
+      "mutate": [{"file": "verification/verus/primary_walk/laws.rs", "find": "!lex::before(held, key.push(0u8)) == lex::before(key, held),", "replace": "!lex::before(held, key) == lex::before(key, held),"}],
+      "expect": [{"file": "verification/verus/primary_walk/laws.rs", "function": "a_comparison_is_its_key_range", "category": "postcondition not satisfied"}]
+    },
+    "place-reverses-ids": {
+      "defect": "Reverse ID order under a common place prefix.",
+      "mutate": [{"file": "verification/verus/primary_walk/laws.rs", "find": "ensures lex::before(front + a, front + b) == lex::before(a, b),", "replace": "ensures lex::before(front + a, front + b) == lex::before(b, a),"}],
+      "expect": [{"file": "verification/verus/primary_walk/laws.rs", "function": "keys_of_a_place_order_as_its_ids", "category": "postcondition not satisfied"}]
+    },
+    "transpose-id-condition": {
+      "defect": "Swap the row ID and comparison constant for directional predicates.",
+      "mutate": [{"file": "verification/verus/primary_walk/laws.rs", "find": "side.meets(front + held, front + id) == side.meets(held, id),", "replace": "side.meets(front + held, front + id) == side.meets(id, held),"}],
+      "expect": [{"file": "verification/verus/primary_walk/laws.rs", "function": "an_id_condition_is_its_key_condition", "category": "postcondition not satisfied"}]
+    },
+    "skip-reporting-window": {
+      "defect": "Return the window after the one that contains the entry.",
+      "mutate": [{"file": "verification/verus/primary_walk/laws.rs", "find": "assert(window.seen.contains(key));\n        from\n    } else {", "replace": "assert(window.seen.contains(key));\n        from + 1\n    } else {"}],
+      "expect": [{"file": "verification/verus/primary_walk/laws.rs", "function": "a_later_window_reports", "category": "postcondition not satisfied"}]
+    },
+    "omit-initial-window": {
+      "defect": "Exclude the initial window as a witness for an entry.",
+      "mutate": [{"file": "verification/verus/primary_walk/laws.rs", "find": "ensures 0 <= n < windows.len(), windows[n].seen.contains(key),", "replace": "ensures 0 < n < windows.len(), windows[n].seen.contains(key),"}],
+      "expect": [{"file": "verification/verus/primary_walk/laws.rs", "function": "a_unit_walk_reports_every_entry", "category": "postcondition not satisfied"}]
+    },
+    "descending-window-ends": {
+      "defect": "Require later window ends to be no greater than earlier ones.",
+      "mutate": [{"file": "verification/verus/primary_walk/laws.rs", "find": "windows[n].last is Some, !lex::before(windows[n].last->Some_0, windows[m].last->Some_0),", "replace": "windows[n].last is Some, !lex::before(windows[m].last->Some_0, windows[n].last->Some_0),"}],
+      "expect": [{"file": "verification/verus/primary_walk/laws.rs", "function": "last_entries_ascend", "category": "postcondition not satisfied"}]
+    },
+    "short-unit-prefix": {
+      "defect": "Leave the last digest byte attached to the row key.",
+      "mutate": [{"file": "verification/verus/primary_walk/laws.rs", "find": "(digest + key).skip(32) == key,", "replace": "(digest + key).skip(31) == key,"}],
+      "expect": [{"file": "verification/verus/primary_walk/laws.rs", "function": "an_entry_names_one_unit_and_its_row", "category": "postcondition not satisfied"}]
+    },
+    "exhaustion-with-keys-left": {
+      "defect": "Declare exhaustion with ranges still outstanding and claim complete coverage.",
+      "mutate": [{"file": "verification/verus/primary_walk/laws.rs", "find": "end is Exhausted ==> !keys_left,\n        end is Exhausted,", "replace": "end is Exhausted ==> keys_left,\n        end is Exhausted,"}],
+      "expect": [{"file": "verification/verus/primary_walk/laws.rs", "function": "a_page_without_a_continuation_is_the_last", "category": "postcondition not satisfied"}]
+    },
+    "point-page-reports-misses": {
+      "defect": "Count only unresolved point lookups as reports of stored keys.",
+      "mutate": [{"file": "verification/verus/primary_walk/laws.rs", "find": "reports_every(|held: Seq<u8>| holds((key, end), held), stored, |held: Seq<u8>| held == key && resolved),", "replace": "reports_every(|held: Seq<u8>| holds((key, end), held), stored, |held: Seq<u8>| held == key && !resolved),"}],
+      "expect": [{"file": "verification/verus/primary_walk/laws.rs", "function": "a_point_page_reports_its_key", "category": "postcondition not satisfied"}]
+    },
     "a_fresh_walk_has_a_previous_row": {
       "defect": "A fresh walk treats the first single-row page as a repeat of an earlier page.",
       "mutate": [
