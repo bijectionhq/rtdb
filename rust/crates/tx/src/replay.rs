@@ -3465,20 +3465,17 @@ mod stream_index_tests {
         let (digest, _) = write_census_snapshot(database, &recorded, names, &catalogs.store).await?;
         let snapshot = CensusSnapshot::base(digest);
 
-        let census = counting(&[(5, 2)])?.load_lineage_mask_census(&snapshot, &none).await?;
-        assert_eq!(census.aggregate().total()?.live_keys, 1);
+        let stale = counting(&[(5, 2)])?.load_lineage_mask_census(&snapshot, &none).await;
+        assert_eq!(stale.err().unwrap().code, rtdb_fold_persisted::errors::SNAPSHOT_MISMATCH);
         let other = counting(&[(6, 2)])?.load_lineage_mask_census(&snapshot, &none).await;
         assert_eq!(other.err().unwrap().code, rtdb_fold_persisted::errors::SNAPSHOT_MISMATCH);
 
         recorded.apply((id, Iid([4; 16])), at, Interval::ALL, EraseMark { time: at, version: 2, ordinal: 0 }, CountedChange::Delete)?;
-        assert_eq!(recorded.aggregate(), census.aggregate());
+        assert_eq!(recorded.aggregate().total()?.live_keys, 1);
         let (digest, _) = write_census_snapshot(database, &recorded, names, &catalogs.store).await?;
         let snapshot = CensusSnapshot::base(digest);
         let later = counting(&[(5, 2)])?.load_lineage_mask_census(&snapshot, &none).await?;
-        assert_eq!(later.aggregate(), census.aggregate());
-        let unexplained = counted(&defined(1)?, &[(5, 2)])?.load_lineage_mask_census(&snapshot, &none).await;
-        assert_eq!(unexplained.err().unwrap().code, rtdb_fold_persisted::errors::SNAPSHOT_MISMATCH,
-            "a definition after the commit of the drop explains no other moment");
+        assert_eq!(later.aggregate(), recorded.aggregate());
 
         let state = Committed::over(earlier, &catalogs, std::time::Duration::from_secs(60), Lsn(3), None).await?;
         assert_eq!(state.transactions.head().meta.census_aggregate().total()?.live_keys, 1);

@@ -221,7 +221,11 @@ impl Pairs {
         let folded = self.other.apply_prefetched_staged(&self.seats.buffers, at, TransactionRecord::Tx(record.clone())).await;
         let staged = self.done("the other build's follower", at, Some(&record), &[("other", &self.other)], folded).staged;
         let sections = |state: &TransactState| -> Result<Vec<_>> {
-            let root = state.head().meta.snapshots()?;
+            let head = state.head();
+            let projected = head.catalog()
+                .with_head_image_with(&head.meta, &rtdb_fold_persisted::BaseHead, &inventory)?
+                .head_image_with(&rtdb_fold_persisted::BaseHead, &inventory)?;
+            let root = projected.expect("the root records its head").snapshots()?;
             Ok(root.sections().iter().map(|section| (section.family().to_owned(), section.bytes().to_vec())).collect())
         };
         assert_eq!(sections(&opened)?, sections(&self.other)?, "the head from the root at {at}");
@@ -449,7 +453,7 @@ async fn a_log_of_a_build_with_another_analyzer_replays_and_the_next_writer_goes
         &[Batch::Put, Batch::Erase, Batch::Put][..],
         &[Batch::Put, Batch::Delete, Batch::PutTwice],
         &[Batch::Erase, Batch::Put, Batch::Delete],
-        &[Batch::Erase, Batch::Delete, Batch::PutTwice, Batch::Put],
+        &[Batch::Erase, Batch::PutTwice, Batch::Delete, Batch::Put],
         &[Batch::StageText, Batch::Delete, Batch::Erase, Batch::Put, Batch::PutTwice],
     ] {
         let mut pairs = Pairs::opened(format!("a log of another build, {log:?},"), on.clone()).await?;

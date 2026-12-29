@@ -383,6 +383,10 @@ fn decode_refusal(code: i32, details: &[u8]) -> Result<Anomaly> {
         error.code = declared.clone();
     } else if wire_code == proto::RecordedRefusalCode::ErasedUnit {
         error.code = rtdb_value::error::Code::new(rtdb_value::error::ERASED_UNIT, error.kind.clone());
+    } else if error.code.detail.is_some()
+        && REFUSAL_CODES.iter().any(|(_, declared)| declared.detail == error.code.detail)
+    {
+        return Err(invalid_record());
     }
     refusal_code(&error, Some(code)).ok_or_else(invalid_record)?;
     Ok(error)

@@ -975,7 +975,9 @@ fn finish_empty_typed_write(
     if !derive_step::empty_typed_replay_valid(replay.is_some(), replay.is_none_or(BTreeMap::is_empty)) {
         return Err(crate::errors::invalid_record());
     }
-    if let Some(expiries) = automatic_expiries && expiries.erases_typed_rows() {
+    if let Some(expiries) = automatic_expiries && expiries.erases_typed_rows()
+        && (base.snapshot().contains_table(&cells::definitions()) || write.tables().contains_key(&cells::definitions()))
+    {
         expiries.end_unwritten_rows(&definitions(write, histories)?, histories, base, meta)?;
     }
     Ok(())

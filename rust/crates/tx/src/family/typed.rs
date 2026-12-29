@@ -1470,7 +1470,7 @@ mod tests {
         let mut unknown_schema = submit(&submit_value());
         unknown_schema.guards.clear();
         unknown_schema.ops = vec![proto::Mutation { kind: Some(proto::mutation::Kind::Delete(proto::mutation::Delete {
-            table: Some(proto::TypedTable { schema: Some("other".into()), name: Some("notes".into()) }),
+            table: Some(proto::TypedTable { schema: Some("public".into()), name: Some("notes".into()) }),
             primary_key: Some(rtdb_storage_encoding::row_key::row_key(b"p", b"a")), scope_keys: Vec::new(),
         })) }];
         for refused in [empty_window, twice, unknown_schema] {

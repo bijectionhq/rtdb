@@ -224,7 +224,17 @@ async fn a_witness_ends_with_its_row_at_the_instant_of_the_commit() -> Result<()
 async fn a_receipt_names_the_unit_of_the_version_at_the_basis_and_of_no_older_one() -> Result<()> {
     for erased in [5, 3] {
         let mut seats = named_row(5).await?;
-        let guarded = request(6, vec![unchanged(5)], vec![put_beside()]);
+        let absent = Guard::Absent {
+            predicate: Predicate {
+                table: table(), partition_in: [b"home".to_vec()].into(), partition_prefixes: Default::default(),
+                valid: ValidSelect::All,
+                filter: Some(Filter::And(vec![
+                    Filter::Compare { column: Column::Id, op: Compare::Eq, value: Typed::Id(ID.to_vec()) },
+                    Filter::Compare { column: Column::Field("note".into()), op: Compare::Eq, value: Typed::Int64(999) },
+                ])),
+            },
+        };
+        let guarded = request(6, vec![absent], vec![put_beside()]);
         let append = prepare_typed(&seats.author, &seats.buffers, &guarded, 6, None).await?;
         let TransactionRecord::Tx(tx) = append.record();
         let named: Vec<u8> = (3..=5).filter(|at| tx.receipt_units().contains(&unit(*at))).collect();

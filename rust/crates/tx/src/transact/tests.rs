@@ -1026,7 +1026,7 @@ fn an_erase_only_submit_s_own_change_entries_leave_a_suspension_unbroken() {
     use rtdb_submit::submit::{EraseScope, Mutation as AdapterMutation, Submit};
     use rtdb_typed_index::seek::Index;
     use rtdb_schema::model::TableName;
-    let notes = TableName { schema: "public".into(), name: "notes".into() };
+    let notes = TableName { schema: "app".into(), name: "notes".into() };
     let typed = |ops: Vec<AdapterMutation>| GuardedWrite::adapter([4; 32], Submit {
         blinding: None,
         database_id: [1; 32], retry_key: test_key(&[9; 16]), guards: Vec::new(), ops, within: None,
@@ -1055,7 +1055,7 @@ fn an_erase_only_submit_s_own_change_entries_leave_a_suspension_unbroken() {
     assert!(!beyond(Some(&typed(vec![erase()])), &[erased.clone(), put(Index::Changes.of(&notes))]),
         "an erase's own change entry");
     assert!(beyond(Some(&typed(vec![erase()])), &[erased.clone(), put(notes.table_ref())]), "a put of the erased table");
-    assert!(beyond(Some(&typed(vec![erase()])), &[erased.clone(), put(TableRef::new("public", "other$changes"))]),
+    assert!(beyond(Some(&typed(vec![erase()])), &[erased.clone(), put(TableRef::new("app", "other$changes"))]),
         "the change entry of a table the record does not erase");
     let client = AdapterMutation::Put { table: notes.clone(), row: rtdb_submit::submit::PutRow {
         key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() }, units: Default::default(),
@@ -1751,7 +1751,7 @@ pub(super) async fn prepare_typed(
 }
 
 /// Decides `request` with every read that it needs.
-async fn resolve_typed(
+pub(super) async fn resolve_typed(
     state: &TransactState, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, request: &GuardedWrite, position: u64,
     authority: Option<WriteAuthority>,
 ) -> Result<Resolved> {

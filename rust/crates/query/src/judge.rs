@@ -1037,7 +1037,10 @@ impl<'v, V: Predecessor> MutationAt<'_, 'v, V> {
         judged.require_write()?;
         let key = row_key(place, id);
         let valid = DeleteValidTime::of(def.valid_time());
-        let stands = overlay.row(table, &key)?.is_some();
+        let span = valid.at(self.identity.time.0);
+        let stands = overlay.slices(table, &key)?.iter()
+            .any(|row| row.live_at(self.identity.time.0) && row.valid.intersection(span).is_some());
+        if stands { judged.require_read()?; }
         admit_removal(judged.view, self.closing, units, mutation)?;
         if stands {
             emitted.push(Write::Delete { table: table.clone(), key, valid, units: units.clone() });

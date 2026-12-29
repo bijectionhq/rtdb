@@ -1087,6 +1087,8 @@ async fn rows_since_a_cut_and_a_seek_at_the_head_show_what_their_whole_histories
     let delete = |id: u8| Mutation::Delete { table: table(), key: rtdb_schema::model::PrimaryKey { prefix: b"here".to_vec(), suffix: vec![id] }, units: Default::default() };
     let mut carried = Vec::new();
     let (mut masks, mut cuts) = (LineageErasures::default(), Vec::new());
+    let mut dropped_cut = None;
+    let mut next_pos = 1u64;
     for at in 1..=LAST {
         let id = any(4) as u8;
         let op = match any(8) {
@@ -1117,14 +1119,19 @@ async fn rows_since_a_cut_and_a_seek_at_the_head_show_what_their_whole_histories
             database_id: LogId::of(DATABASE).bytes(), retry_key: RetryIdentity::perpetual([at as u8; 16]).unwrap(),
             guards: vec![], ops: vec![op], blinding: None, within: None,
         }, DecisionScope::unrestricted());
-        let append = crate::transact::tests::prepare_typed(&state, &buffers, &request, at, None).await?;
+        let Resolved::Decided(append) = crate::transact::tests::resolve_typed(&state, &buffers, &request, next_pos, None).await? else {
+            continue;
+        };
         let TransactionRecord::Tx(tx) = append.record();
         for effect in tx.effects() {
             let Effect::EraseVersions { table, iid, versions, .. } = effect else { continue };
-            for version in versions { masks.erase_version(table, *iid, *version, (tx.receipt.system_time, at)); }
+            for version in versions { masks.erase_version(table, *iid, *version, (tx.receipt.system_time, next_pos)); }
         }
         assert_eq!(state.adopt_prepared(&append)?.outcome, Outcome::Then);
-        cuts.push(state.head().cut());
+        let cut = state.head().cut();
+        if at == DROPPED + 1 { dropped_cut = Some(cut); }
+        cuts.push(cut);
+        next_pos += 1;
     }
 
     let head = state.head().with_lineage_erasures(Arc::new(masks));
@@ -1153,7 +1160,8 @@ async fn rows_since_a_cut_and_a_seek_at_the_head_show_what_their_whole_histories
             assert_eq!(standing, whole(view.cut)?);
             let before = cuts.iter().rev().nth(1).copied().expect("a cut before the last");
             let ended = rtdb_storage_encoding::row_key::row_key(b"here", &[9]);
-            assert!(whole(cuts[DROPPED as usize])?.is_empty() && !standing.is_empty(), "no row of the ended generation shows");
+            let dropped = dropped_cut.expect("redefined table cut");
+            assert!(whole(dropped)?.is_empty() && !standing.is_empty(), "no row of the ended generation shows");
             assert!(whole(before)?.contains_key(&ended) && !standing.contains_key(&ended));
             Ok(())
         })
