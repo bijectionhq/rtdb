@@ -49,6 +49,41 @@
     "proof::laws::packing_never_shrinks_a_block": "verification/verus/w39_c05_steps/laws.rs"
   },
   "controls": {
+    "alias_input_numbers": {
+      "defect": "Treat equal input numbers as different sources.",
+      "mutate": [{"file": "verification/verus/w39_c05_steps/laws.rs", "find": "requires source_number_spec(one) == source_number_spec(other),\n    ensures one == other,", "replace": "requires source_number_spec(one) == source_number_spec(other),\n    ensures one != other,"}],
+      "expect": [{"file": "verification/verus/w39_c05_steps/laws.rs", "function": "inputs_have_their_own_numbers", "category": "postcondition not satisfied"}]
+    },
+    "alias_reading_numbers": {
+      "defect": "Treat equal method numbers as different readings.",
+      "mutate": [{"file": "verification/verus/w39_c05_steps/laws.rs", "find": "requires reading_number_spec(one) == reading_number_spec(other),\n    ensures one == other,", "replace": "requires reading_number_spec(one) == reading_number_spec(other),\n    ensures one != other,"}],
+      "expect": [{"file": "verification/verus/w39_c05_steps/laws.rs", "function": "methods_have_their_own_numbers", "category": "postcondition not satisfied"}]
+    },
+    "zero_source_number": {
+      "defect": "Assign the unset number to a real input.",
+      "mutate": [{"file": "verification/verus/w39_c05_steps/laws.rs", "find": "ensures source_number_spec(source) != 0, reading_number_spec(reading) != 0,", "replace": "ensures source_number_spec(source) == 0, reading_number_spec(reading) != 0,"}],
+      "expect": [{"file": "verification/verus/w39_c05_steps/laws.rs", "function": "zero_names_no_input_and_no_method", "category": "postcondition not satisfied"}]
+    },
+    "open_upper_filter": {
+      "defect": "Exclude the meeting point from the upper filter.",
+      "mutate": [{"file": "verification/verus/w39_c05_steps/laws.rs", "find": "== (holds(ExternalComparison::LessOrEqual, column, bound) && holds(ExternalComparison::GreaterOrEqual, column, bound)),", "replace": "== (holds(ExternalComparison::Less, column, bound) && holds(ExternalComparison::GreaterOrEqual, column, bound)),"}],
+      "expect": [{"file": "verification/verus/w39_c05_steps/laws.rs", "function": "a_range_that_meets_keeps_one_value", "category": "postcondition not satisfied"}]
+    },
+    "include_equal_in_less": {
+      "defect": "Include the boundary in the strict lower comparison.",
+      "mutate": [{"file": "verification/verus/w39_c05_steps/laws.rs", "find": "ensures holds(ExternalComparison::Less, column, bound) == !holds(ExternalComparison::GreaterOrEqual, column, bound),", "replace": "ensures holds(ExternalComparison::LessOrEqual, column, bound) == !holds(ExternalComparison::GreaterOrEqual, column, bound),"}],
+      "expect": [{"file": "verification/verus/w39_c05_steps/laws.rs", "function": "less_is_what_greater_or_equal_leaves", "category": "postcondition not satisfied"}]
+    },
+    "pack_first_twice": {
+      "defect": "Charge the first sample twice in the forward order.",
+      "mutate": [{"file": "verification/verus/w39_c05_steps/laws.rs", "find": "ensures capped(capped(held + one) + other) == capped(capped(held + other) + one),", "replace": "ensures capped(capped(held + one) + one) == capped(capped(held + other) + one),"}],
+      "expect": [{"file": "verification/verus/w39_c05_steps/laws.rs", "function": "packing_ignores_the_order_of_samples", "category": "postcondition not satisfied"}]
+    },
+    "grow_saturated_block": {
+      "defect": "Require a saturated block to grow on every sample.",
+      "mutate": [{"file": "verification/verus/w39_c05_steps/laws.rs", "find": "ensures held <= capped(held + sample),", "replace": "ensures held < capped(held + sample),"}],
+      "expect": [{"file": "verification/verus/w39_c05_steps/laws.rs", "function": "packing_never_shrinks_a_block", "category": "postcondition not satisfied"}]
+    },
     "w39_c05_external_mirrored": {
       "defect": "Offers a closed bound where the statement wrote a strict one.",
       "mutate": [

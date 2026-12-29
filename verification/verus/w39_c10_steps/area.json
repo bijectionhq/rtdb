@@ -59,6 +59,51 @@
     "proof::laws::the_last_slice_ends_the_image": "verification/verus/w39_c10_steps/laws.rs"
   },
   "controls": {
+    "check_first_run_twice": {
+      "defect": "Check the first run twice and leave the other run unconstrained.",
+      "mutate": [{"file": "verification/verus/w39_c10_steps/laws.rs", "find": "requires interests_step::current(open, one), interests_step::current(open, other),", "replace": "requires interests_step::current(open, one), interests_step::current(open, one),"}],
+      "expect": [{"file": "verification/verus/w39_c10_steps/laws.rs", "function": "a_stream_belongs_to_one_run", "category": "postcondition not satisfied"}]
+    },
+    "invert_recovery_threshold": {
+      "defect": "Use the longer duration as the recovery threshold for the original standing time.",
+      "mutate": [{"file": "verification/verus/w39_c10_steps/laws.rs", "find": "ensures interests_step::recovered(Some(other), standing),", "replace": "ensures interests_step::recovered(Some(standing), other),"}],
+      "expect": [{"file": "verification/verus/w39_c10_steps/laws.rs", "function": "standing_longer_never_costs_a_send", "category": "postcondition not satisfied"}]
+    },
+    "drop_first_wake": {
+      "defect": "Ignore the first change in the reverse wake order.",
+      "mutate": [{"file": "verification/verus/w39_c10_steps/laws.rs", "find": "== subscription_step::later(subscription_step::later(held, other), one),", "replace": "== subscription_step::later(held, other),"}],
+      "expect": [{"file": "verification/verus/w39_c10_steps/laws.rs", "function": "a_wake_ignores_the_order_of_changes", "category": "postcondition not satisfied"}]
+    },
+    "forget_first_selection": {
+      "defect": "Compute the common cut without the first selection.",
+      "mutate": [{"file": "verification/verus/w39_c10_steps/laws.rs", "find": "subscription_step::earliest(Some(subscription_step::earliest(held, one)), other)", "replace": "subscription_step::earliest(held, other)"}],
+      "expect": [{"file": "verification/verus/w39_c10_steps/laws.rs", "function": "what_is_known_ignores_the_order_of_selections", "category": "postcondition not satisfied"}]
+    },
+    "ignore_last_domain": {
+      "defect": "Assume domain agreement for the second placement pair.",
+      "mutate": [{"file": "verification/verus/w39_c10_steps/laws.rs", "find": "placement_step::one_database(other, third, cells.1 == cells.2, domains.1 == domains.2),", "replace": "placement_step::one_database(other, third, cells.1 == cells.2, true),"}],
+      "expect": [{"file": "verification/verus/w39_c10_steps/laws.rs", "function": "a_database_has_one_identity", "category": "postcondition not satisfied"}]
+    },
+    "reset_unrotated_pause": {
+      "defect": "Reset the pause after a turn without rotation.",
+      "mutate": [{"file": "verification/verus/w39_c10_steps/laws.rs", "find": "ensures pause <= maintenance_step::after_pause(false, pause, first, last) <= last,", "replace": "ensures pause <= maintenance_step::after_pause(true, pause, first, last) <= last,"}],
+      "expect": [{"file": "verification/verus/w39_c10_steps/laws.rs", "function": "a_pause_grows_up_to_the_longest", "category": "postcondition not satisfied"}]
+    },
+    "block_partial_image": {
+      "defect": "Wait for collection after a partial image.",
+      "mutate": [{"file": "verification/verus/w39_c10_steps/laws.rs", "find": "maintenance_step::blocks(at, false) is None,", "replace": "maintenance_step::blocks(at, false) == Some(at),"}],
+      "expect": [{"file": "verification/verus/w39_c10_steps/laws.rs", "function": "only_a_full_image_waits", "category": "postcondition not satisfied"}]
+    },
+    "skip_image_slice": {
+      "defect": "Start the next write two slots ahead.",
+      "mutate": [{"file": "verification/verus/w39_c10_steps/laws.rs", "find": "== root_w39_step::slice(slot + 1, bytes as int, width as int).0,", "replace": "== root_w39_step::slice(slot + 2, bytes as int, width as int).0,"}],
+      "expect": [{"file": "verification/verus/w39_c10_steps/laws.rs", "function": "slices_follow_each_other", "category": "postcondition not satisfied"}]
+    },
+    "truncate_last_slice": {
+      "defect": "End the last slice one byte before the image ends.",
+      "mutate": [{"file": "verification/verus/w39_c10_steps/laws.rs", "find": "ensures root_w39_step::slice(count - 1, bytes as int, width as int).1 == bytes,", "replace": "ensures root_w39_step::slice(count - 1, bytes as int, width as int).1 == bytes - 1,"}],
+      "expect": [{"file": "verification/verus/w39_c10_steps/laws.rs", "function": "the_last_slice_ends_the_image", "category": "postcondition not satisfied"}]
+    },
     "client_refresh_floor": {
       "defect": "Retain the previous floor after a restore instead of following the marker.",
       "mutate": [

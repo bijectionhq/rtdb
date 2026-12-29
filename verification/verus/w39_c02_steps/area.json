@@ -50,6 +50,46 @@
     "proof::laws::pauses_grow_up_to_the_last": "verification/verus/w39_c02_steps/laws.rs"
   },
   "controls": {
+    "forget_new_floor": {
+      "defect": "Keep the old history floor when a later commit expires.",
+      "mutate": [{"file": "verification/verus/w39_c02_steps/laws.rs", "find": "ensures !state_step::carried(Some(state_step::later_of(from, at)), cursor),", "replace": "ensures !state_step::carried(Some(from), cursor),"}],
+      "expect": [{"file": "verification/verus/w39_c02_steps/laws.rs", "function": "a_forgotten_commit_is_read_in_the_history", "category": "postcondition not satisfied"}]
+    },
+    "lose_second_position": {
+      "defect": "Apply the first page position twice and skip the second.",
+      "mutate": [{"file": "verification/verus/w39_c02_steps/laws.rs", "find": "state_step::later_of(state_step::later_of(cursor, one), other)", "replace": "state_step::later_of(state_step::later_of(cursor, one), one)"}],
+      "expect": [{"file": "verification/verus/w39_c02_steps/laws.rs", "function": "cursors_ignore_the_order_of_positions", "category": "postcondition not satisfied"}]
+    },
+    "regress_carried_cursor": {
+      "defect": "Replace the cursor with a possibly older position.",
+      "mutate": [{"file": "verification/verus/w39_c02_steps/laws.rs", "find": "ensures state_step::carried(from, state_step::later_of(cursor, position)),", "replace": "ensures state_step::carried(from, position),"}],
+      "expect": [{"file": "verification/verus/w39_c02_steps/laws.rs", "function": "a_carried_cursor_stays_carried", "category": "postcondition not satisfied"}]
+    },
+    "refund_two_credits": {
+      "defect": "Return two credits for one answer.",
+      "mutate": [{"file": "verification/verus/w39_c02_steps/laws.rs", "find": "state_step::beyond(limit, state_step::beyond(in_flight, 1) as usize) == state_step::beyond(limit, in_flight) + 1,", "replace": "state_step::beyond(limit, state_step::beyond(in_flight, 1) as usize) == state_step::beyond(limit, in_flight) + 2,"}],
+      "expect": [{"file": "verification/verus/w39_c02_steps/laws.rs", "function": "an_answer_gives_one_credit_back", "category": "postcondition not satisfied"}]
+    },
+    "join_unsolicited_interest": {
+      "defect": "Let an unrequested interest join at the feed cursor.",
+      "mutate": [{"file": "verification/verus/w39_c02_steps/laws.rs", "find": "ensures shared_step::joined_at(asked, at, cursor) is Here <==> (asked && at == cursor),", "replace": "ensures shared_step::joined_at(asked, at, cursor) is Here <==> (at == cursor),"}],
+      "expect": [{"file": "verification/verus/w39_c02_steps/laws.rs", "function": "only_an_asked_interest_joins_here", "category": "postcondition not satisfied"}]
+    },
+    "limit_lapse_to_followed": {
+      "defect": "End a lapsed feed only for a followed interest.",
+      "mutate": [{"file": "verification/verus/w39_c02_steps/laws.rs", "find": "shared_step::ending(true, followed) is Feed,", "replace": "(shared_step::ending(true, followed) is Feed) <==> followed,"}],
+      "expect": [{"file": "verification/verus/w39_c02_steps/laws.rs", "function": "a_lapse_ends_the_feed_for_every_interest", "category": "postcondition not satisfied"}]
+    },
+    "exclude_single_row_view": {
+      "defect": "Require at least two rows for a valid top-k view.",
+      "mutate": [{"file": "verification/verus/w39_c02_steps/laws.rs", "find": "ensures columns > 0, !again, limit is Some ==> 1 <= limit->Some_0 <= most,", "replace": "ensures columns > 0, !again, limit is Some ==> 2 <= limit->Some_0 <= most,"}],
+      "expect": [{"file": "verification/verus/w39_c02_steps/laws.rs", "function": "a_view_without_a_fault_can_be_kept", "category": "postcondition not satisfied"}]
+    },
+    "grow_at_pause_cap": {
+      "defect": "Require a pause to grow even at its cap.",
+      "mutate": [{"file": "verification/verus/w39_c02_steps/laws.rs", "find": "ensures pause <= upkeep_step::twice(pause, last) <= last, upkeep_step::twice(last, last) == last,", "replace": "ensures pause < upkeep_step::twice(pause, last) <= last, upkeep_step::twice(last, last) == last,"}],
+      "expect": [{"file": "verification/verus/w39_c02_steps/laws.rs", "function": "pauses_grow_up_to_the_last", "category": "postcondition not satisfied"}]
+    },
     "w39_c02_state_is_carried": {
       "defect": "Takes an interest without a start for one that the stream carries.",
       "mutate": [

@@ -47,6 +47,46 @@
     "proof::laws::no_instant_is_told_of_twice": "verification/verus/w39_c07_steps/laws.rs"
   },
   "controls": {
+    "ignore_second_rewind": {
+      "defect": "Check the other order as if the head had never been rewound.",
+      "mutate": [{"file": "verification/verus/w39_c07_steps/laws.rs", "find": "requires accounted(true, kept, named), accounted(true, kept, other),", "replace": "requires accounted(true, kept, named), accounted(false, kept, other),"}],
+      "expect": [{"file": "verification/verus/w39_c07_steps/laws.rs", "function": "an_undone_head_fits_one_order", "category": "postcondition not satisfied"}]
+    },
+    "require_both_silence_reasons": {
+      "defect": "Require both a missing expectation and disabled checks for silence.",
+      "mutate": [{"file": "verification/verus/w39_c07_steps/laws.rs", "find": "ensures expected is None || !checks,", "replace": "ensures expected is None && !checks,"}],
+      "expect": [{"file": "verification/verus/w39_c07_steps/laws.rs", "function": "a_silent_page_checked_nothing", "category": "postcondition not satisfied"}]
+    },
+    "accept_unexpected_epoch": {
+      "defect": "Treat an unsolicited epoch as unasked.",
+      "mutate": [{"file": "verification/verus/w39_c07_steps/laws.rs", "find": "None => met(expected, checks, Some(told)) is Broken,", "replace": "None => met(expected, checks, Some(told)) is Unasked,"}],
+      "expect": [{"file": "verification/verus/w39_c07_steps/laws.rs", "function": "told_epochs_are_compared_or_refused", "category": "postcondition not satisfied"}]
+    },
+    "omit_reverse_charge": {
+      "defect": "Skip the final charge when reversing the order.",
+      "mutate": [{"file": "verification/verus/w39_c07_steps/laws.rs", "find": "== budget_step::capped(budget_step::capped(held + other, most) + one, most),", "replace": "== budget_step::capped(held + other, most),"}],
+      "expect": [{"file": "verification/verus/w39_c07_steps/laws.rs", "function": "charges_come_in_any_order", "category": "postcondition not satisfied"}]
+    },
+    "strict_directory_growth": {
+      "defect": "Require directory cost to grow even at saturation.",
+      "mutate": [{"file": "verification/verus/w39_c07_steps/laws.rs", "find": "<= budget_step::capped(128 + 96 * budget_step::pages(longer, false), most),", "replace": "< budget_step::capped(128 + 96 * budget_step::pages(longer, false), most),"}],
+      "expect": [{"file": "verification/verus/w39_c07_steps/laws.rs", "function": "a_longer_value_costs_no_less", "category": "postcondition not satisfied"}]
+    },
+    "exclude_exact_previous": {
+      "defect": "Reject a previous sample exactly on the grid.",
+      "mutate": [{"file": "verification/verus/w39_c07_steps/laws.rs", "find": "before matches Cell::At(t) ==> t <= at,", "replace": "before matches Cell::At(t) ==> t < at,"}],
+      "expect": [{"file": "verification/verus/w39_c07_steps/laws.rs", "function": "a_forward_grid_reads_no_later_sample", "category": "postcondition not satisfied"}]
+    },
+    "invent_exact_sample": {
+      "defect": "Report an exact sample when both neighbors are absent.",
+      "mutate": [{"file": "verification/verus/w39_c07_steps/laws.rs", "find": "ensures value is Null, basis == 0,", "replace": "ensures value is Null, basis == 1,"}],
+      "expect": [{"file": "verification/verus/w39_c07_steps/laws.rs", "function": "no_sample_gives_no_number", "category": "postcondition not satisfied"}]
+    },
+    "require_two_ticks": {
+      "defect": "Require adjacent distinct instants to be at least two ticks apart.",
+      "mutate": [{"file": "verification/verus/w39_c07_steps/laws.rs", "find": "ensures times[first] < times[last],", "replace": "ensures times[first] + 1 < times[last],"}],
+      "expect": [{"file": "verification/verus/w39_c07_steps/laws.rs", "function": "no_instant_is_told_of_twice", "category": "postcondition not satisfied"}]
+    },
     "a_series_directory_omits_an_index": {
       "defect": "The charge omits one of the five index contributions.",
       "mutate": [

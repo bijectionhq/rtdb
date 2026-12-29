@@ -50,6 +50,56 @@
     "proof::laws::a_complete_prefix_takes_no_more": "verification/verus/w39_c04_steps/laws.rs"
   },
   "controls": {
+    "reverse_tag_identity": {
+      "defect": "Require matching tags to identify different kinds.",
+      "mutate": [{"file": "verification/verus/w39_c04_steps/laws.rs", "find": "requires scalar_key_step::tagged(one) == scalar_key_step::tagged(other),\n    ensures one == other,", "replace": "requires scalar_key_step::tagged(one) == scalar_key_step::tagged(other),\n    ensures one != other,"}],
+      "expect": [{"file": "verification/verus/w39_c04_steps/laws.rs", "function": "a_tag_names_one_kind", "category": "postcondition not satisfied"}]
+    },
+    "tie_signed_words": {
+      "defect": "Include equal words in strict signed ordering.",
+      "mutate": [{"file": "verification/verus/w39_c04_steps/laws.rs", "find": "ensures one < other <==> scalar_key_step::lifted(one, half) < scalar_key_step::lifted(other, half),", "replace": "ensures one < other <==> scalar_key_step::lifted(one, half) <= scalar_key_step::lifted(other, half),"}],
+      "expect": [{"file": "verification/verus/w39_c04_steps/laws.rs", "function": "words_keep_the_order", "category": "postcondition not satisfied"}]
+    },
+    "sort_end_last": {
+      "defect": "Sort a payload terminator after an escaped zero.",
+      "mutate": [{"file": "verification/verus/w39_c04_steps/laws.rs", "find": "ensures scalar_key_step::marked(scalar_key_step::Mark::End) < scalar_key_step::marked(scalar_key_step::Mark::Zero),", "replace": "ensures scalar_key_step::marked(scalar_key_step::Mark::End) > scalar_key_step::marked(scalar_key_step::Mark::Zero),"}],
+      "expect": [{"file": "verification/verus/w39_c04_steps/laws.rs", "function": "an_end_sorts_before_a_zero", "category": "postcondition not satisfied"}]
+    },
+    "positive_before_zero": {
+      "defect": "Sort positive decimals before zero.",
+      "mutate": [{"file": "verification/verus/w39_c04_steps/laws.rs", "find": "scalar_key_step::signed(scalar_key_step::Sign::Zero) < scalar_key_step::signed(scalar_key_step::Sign::Positive),", "replace": "scalar_key_step::signed(scalar_key_step::Sign::Zero) > scalar_key_step::signed(scalar_key_step::Sign::Positive),"}],
+      "expect": [{"file": "verification/verus/w39_c04_steps/laws.rs", "function": "signs_sort_as_their_numbers", "category": "postcondition not satisfied"}]
+    },
+    "allow_empty_tail": {
+      "defect": "Allow one extra page at an exact page boundary.",
+      "mutate": [{"file": "verification/verus/w39_c04_steps/laws.rs", "find": "requires 0 <= length, pages::paged(length, one), pages::paged(length, other),", "replace": "requires 0 <= length, pages::paged(length, one), pages::paged(length, other) || length == (other - 1) * pages::PAGE,"}],
+      "expect": [{"file": "verification/verus/w39_c04_steps/laws.rs", "function": "a_length_has_one_page_count", "category": "postcondition not satisfied"}]
+    },
+    "exclude_full_parts": {
+      "defect": "Require every page to be shorter than its capacity.",
+      "mutate": [{"file": "verification/verus/w39_c04_steps/laws.rs", "find": "ensures 0 < pages::part(length - index * pages::PAGE) <= pages::PAGE,", "replace": "ensures 0 < pages::part(length - index * pages::PAGE) < pages::PAGE,"}],
+      "expect": [{"file": "verification/verus/w39_c04_steps/laws.rs", "function": "every_page_holds_something", "category": "postcondition not satisfied"}]
+    },
+    "keep_consumed_page": {
+      "defect": "Count the consumed page among those remaining.",
+      "mutate": [{"file": "verification/verus/w39_c04_steps/laws.rs", "find": "pages::paged(length - pages::part(length), count - 1),", "replace": "pages::paged(length - pages::part(length), count),"}],
+      "expect": [{"file": "verification/verus/w39_c04_steps/laws.rs", "function": "pages_leave_no_gap", "category": "postcondition not satisfied"}]
+    },
+    "short_full_page": {
+      "defect": "Leave the last byte of a full page unused.",
+      "mutate": [{"file": "verification/verus/w39_c04_steps/laws.rs", "find": "ensures pages::part(left) == pages::PAGE,", "replace": "ensures pages::part(left) == pages::PAGE - 1,"}],
+      "expect": [{"file": "verification/verus/w39_c04_steps/laws.rs", "function": "a_full_page_has_the_declared_width", "category": "postcondition not satisfied"}]
+    },
+    "skip_next_page": {
+      "defect": "Advance two page widths after reading one page.",
+      "mutate": [{"file": "verification/verus/w39_c04_steps/laws.rs", "find": "== (index + 1) * pages::PAGE,", "replace": "== (index + 2) * pages::PAGE,"}],
+      "expect": [{"file": "verification/verus/w39_c04_steps/laws.rs", "function": "a_page_starts_after_its_predecessors", "category": "postcondition not satisfied"}]
+    },
+    "use_period_separator": {
+      "defect": "Use a permitted name byte as the header separator.",
+      "mutate": [{"file": "verification/verus/w39_c04_steps/laws.rs", "find": "ensures !capabilities_step::lawful(44),", "replace": "ensures !capabilities_step::lawful(46),"}],
+      "expect": [{"file": "verification/verus/w39_c04_steps/laws.rs", "function": "the_separator_is_in_no_name", "category": "postcondition not satisfied"}]
+    },
     "w39_c04_scalar_tag_of": {
       "defect": "Gives an integer the tag of a float.",
       "mutate": [
