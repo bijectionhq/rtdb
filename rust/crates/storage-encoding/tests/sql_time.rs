@@ -2,6 +2,19 @@ use rtdb_value::timestamp::Timestamp;
 use rtdb_storage_encoding::sql_time::{parse_query_clock, parse_sql_timestamp_micros, parse_sql_date_literal, parse_sql_timestamp_instant};
 
 #[test]
+fn stored_instants_preserve_signed_seconds_and_the_full_fraction() {
+    use rtdb_storage_encoding::instant_text::Instant;
+
+    for (seconds, nanos) in [(i64::MIN, 0), (-1, 999_999_999), (0, 1), (i64::MAX, 123_456_789)] {
+        let instant = Instant::new(seconds, nanos).unwrap();
+        let wire = serde_json::to_value(instant).unwrap();
+        assert_eq!(wire, serde_json::json!({ "seconds": seconds, "nanos": nanos }));
+        assert_eq!(serde_json::from_value::<Instant>(wire).unwrap(), instant);
+    }
+    assert!(serde_json::from_value::<Instant>(serde_json::json!({ "seconds": 0, "nanos": 1_000_000_000 })).is_err());
+}
+
+#[test]
 fn sql_timestamp_literals_preserve_local_time_and_resolve_offset_and_region_suffixes() {
     let local = parse_sql_timestamp_micros("2020-01-01 12:34:56.123456789").unwrap();
     assert_eq!(local, (1_577_882_096_123_456, None));

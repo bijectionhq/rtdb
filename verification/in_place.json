@@ -153753,6 +153753,7 @@
         "rtdb_storage_encoding::instant_text::instant::Instant::nanos": "rust/crates/storage-encoding/src/instant_text/instant.rs",
         "rtdb_storage_encoding::instant_text::instant::Instant::seconds": "rust/crates/storage-encoding/src/instant_text/instant.rs",
         "rtdb_storage_encoding::instant_text::instant::Instant::whole": "rust/crates/storage-encoding/src/instant_text/instant.rs",
+        "rtdb_storage_encoding::instant_text::instant::InstantParts::from": "rust/crates/storage-encoding/src/instant_text/instant.rs",
         "rtdb_storage_encoding::instant_text::iso_step::admits_sign": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
         "rtdb_storage_encoding::instant_text::iso_step::civil_parts": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
         "rtdb_storage_encoding::instant_text::iso_step::clock_second": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
@@ -168908,6 +168909,13 @@
           "find": "Some(stop) => Some(stop.as_slice())",
           "replace": "Some(stop) => None",
           "defect": "Erases a present upper endpoint."
+        },
+        "instant_wire_drops_seconds": {
+          "function": "rtdb_storage_encoding::instant_text::instant::InstantParts::from",
+          "file": "rust/crates/storage-encoding/src/instant_text/instant.rs",
+          "find": "Self { seconds: value.seconds, nanos: value.nanos }",
+          "replace": "Self { seconds: 0, nanos: value.nanos }",
+          "defect": "Moves every stored instant to the first second of the Unix epoch."
         },
         "key_range_wire_drops_start": {
           "function": "rtdb_storage_encoding::key_range::KeyRangeFields::from",

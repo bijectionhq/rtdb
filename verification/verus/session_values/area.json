@@ -48,6 +48,7 @@
     "proof::phase::TxnState::is_read_only": "rust/crates/session/src/session/state/phase.rs",
     "proof::phase::TxnState::is_read_write": "rust/crates/session/src/session/state/phase.rs",
     "proof::instant::Instant::at_or_before": "rust/crates/storage-encoding/src/instant_text/instant.rs",
+    "proof::instant::InstantParts::from": "rust/crates/storage-encoding/src/instant_text/instant.rs",
     "proof::applied::head_covers": "rust/crates/session/src/query_basis/applied.rs",
     "proof::applied::uncovered": "rust/crates/session/src/query_basis/applied.rs",
     "proof::named::same_database": "rust/crates/session/src/snapshot_token/named.rs",
@@ -436,6 +437,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "stored_instant_loses_fraction": {
+      "defect": "Serializing an instant rounds it down to the start of its second.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/instant_text/instant.rs", "find": "Self { seconds: value.seconds, nanos: value.nanos }", "replace": "Self { seconds: value.seconds, nanos: 0 }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/instant_text/instant.rs", "function": "from", "category": "postcondition not satisfied"}]
     },
     "an_instant_loses_its_nanoseconds": {
       "defect": "A reader that asks for a time within a microsecond is answered from before it.",

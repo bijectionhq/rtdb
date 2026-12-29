@@ -1,5 +1,4 @@
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, crate::{exact_ticks::exact_ticks, logical::TimeUnit}};
-use serde::{Deserialize, Serialize};
 
 use crate::{calendar::{CivilDate, calendar_step::{self, YearForm}, clock_fraction, two_digits}, zone::FixedOffset};
 
@@ -8,9 +7,7 @@ mod instant;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod iso_step;
 pub use instant::Instant;
-
-#[derive(Serialize, Deserialize)]
-struct InstantParts { seconds: i64, nanos: u32 }
+use instant::InstantParts;
 
 impl Instant {
     pub fn new(seconds: i64, nanos: u32) -> Result<Self> {
@@ -31,9 +28,6 @@ impl Instant {
 impl TryFrom<InstantParts> for Instant {
     type Error = Anomaly;
     fn try_from(value: InstantParts) -> Result<Self> { Self::new(value.seconds, value.nanos) }
-}
-impl From<Instant> for InstantParts {
-    fn from(value: Instant) -> Self { Self { seconds: value.seconds, nanos: value.nanos } }
 }
 impl From<Timestamp> for Instant {
     fn from(value: Timestamp) -> Self {

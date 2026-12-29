@@ -10,9 +10,32 @@ use rtdb_value::timestamp::Timestamp;
 /// Seconds since the Unix epoch and the nanoseconds within that second.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize))]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(try_from = "super::InstantParts", into = "super::InstantParts"))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(try_from = "InstantParts", into = "InstantParts"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct Instant { pub(super) seconds: i64, pub(super) nanos: u32 }
+
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
+pub(super) struct InstantParts { pub(super) seconds: i64, pub(super) nanos: u32 }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+impl vstd::std_specs::convert::FromSpecImpl<Instant> for InstantParts {
+    open spec fn obeys_from_spec() -> bool { true }
+    closed spec fn from_spec(source: Instant) -> Self {
+        Self { seconds: source.second(), nanos: source.nano() }
+    }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl From<Instant> for InstantParts {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.seconds == value.second(),
+        out.nanos == value.nano(),
+    ))]
+    fn from(value: Instant) -> Self { Self { seconds: value.seconds, nanos: value.nanos } }
+}
 
 #[allow(clippy::derivable_impls, reason = "Verus needs the postcondition on the default instant.")]
 #[cfg_attr(verus_keep_ghost, verus_verify)]
