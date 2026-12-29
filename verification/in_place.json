@@ -18590,6 +18590,202 @@
           "replace": "    requested\n",
           "defect": "Reschedules a deferred act in the past."
         },
+        "cell_due_scope_collect": {
+          "function": "rtdb_cell::maintenance::asked_dues::asked_dues_step::request_for",
+          "file": "rust/crates/cell/src/maintenance/asked_dues_step.rs",
+          "find": "DueKind::ScopeJob => Ok(Some(Work::CloseHold))",
+          "replace": "DueKind::ScopeJob => Ok(Some(Work::Collect))",
+          "defect": "Requests collection instead of closing a scope hold."
+        },
+        "cell_due_unissued_hold": {
+          "function": "rtdb_cell::maintenance::asked_step::closes_hold",
+          "file": "rust/crates/cell/src/maintenance/asked_step.rs",
+          "find": "may_ask(asker) && stands",
+          "replace": "may_ask(asker) || stands",
+          "defect": "Lets an entitled asker close a hold with no standing instance."
+        },
+        "cell_due_rejects_full_window": {
+          "function": "rtdb_cell::maintenance::asked_step::take",
+          "file": "rust/crates/cell/src/maintenance/asked_step.rs",
+          "find": "open.works > WINDOW_WORKS - works",
+          "replace": "open.works >= WINDOW_WORKS - works",
+          "defect": "Rejects a request that exactly fills the work window."
+        },
+        "cell_due_wraps_long_gap": {
+          "function": "rtdb_cell::maintenance::attempt_step::between",
+          "file": "rust/crates/cell/src/maintenance/attempt_step.rs",
+          "find": "gap > i64::MAX as i128 { i64::MAX }",
+          "replace": "gap > i64::MAX as i128 { 0 }",
+          "defect": "Reports zero elapsed time for a gap beyond the signed range."
+        },
+        "cell_due_inflates_previous_duration": {
+          "function": "rtdb_cell::maintenance::attempt_step::failing_for",
+          "file": "rust/crates/cell/src/maintenance/attempt_step.rs",
+          "find": "if before < failing { before } else { failing }",
+          "replace": "if before > failing { before } else { failing }",
+          "defect": "Charges the current failure interval to the previous duration."
+        },
+        "cell_due_late_escalation": {
+          "function": "rtdb_cell::maintenance::backoff::escalated",
+          "file": "rust/crates/cell/src/maintenance/backoff.rs",
+          "find": "    attempts >= max_attempts\n",
+          "replace": "    attempts > max_attempts\n",
+          "defect": "Delays escalation until the attempt limit has been exceeded."
+        },
+        "cell_due_late_cap": {
+          "function": "rtdb_cell::maintenance::backoff::failure_phase",
+          "file": "rust/crates/cell/src/maintenance/backoff.rs",
+          "find": "attempt >= CAPPED_ATTEMPT",
+          "replace": "attempt > CAPPED_ATTEMPT",
+          "defect": "Counts the tenth consecutive failure as ordinary backoff."
+        },
+        "cell_due_resets_at_saturation": {
+          "function": "rtdb_cell::maintenance::backoff::failures_after",
+          "file": "rust/crates/cell/src/maintenance/backoff.rs",
+          "find": "FailureStep::Failed => if prior == 255 { prior }",
+          "replace": "FailureStep::Failed => if prior == 255 { 0 }",
+          "defect": "Resets a saturated failure count on another failure."
+        },
+        "cell_due_splits_deepest": {
+          "function": "rtdb_cell::maintenance::bucket_bits::has_children",
+          "file": "rust/crates/cell/src/maintenance/bucket_bits.rs",
+          "find": "depth < MAX_BUCKET_BITS",
+          "replace": "depth <= MAX_BUCKET_BITS",
+          "defect": "Allows a bucket at maximum depth to split."
+        },
+        "cell_due_root_parent": {
+          "function": "rtdb_cell::maintenance::bucket_bits::has_parent",
+          "file": "rust/crates/cell/src/maintenance/bucket_bits.rs",
+          "find": "depth > ROOT_BITS",
+          "replace": "depth >= ROOT_BITS",
+          "defect": "Assigns a parent to a root bucket."
+        },
+        "cell_due_excludes_root": {
+          "function": "rtdb_cell::maintenance::bucket_bits::is_bucket_depth",
+          "file": "rust/crates/cell/src/maintenance/bucket_bits.rs",
+          "find": "ROOT_BITS <= depth && depth <= MAX_BUCKET_BITS",
+          "replace": "ROOT_BITS < depth && depth <= MAX_BUCKET_BITS",
+          "defect": "Rejects a valid root depth."
+        },
+        "cell_due_short_root": {
+          "function": "rtdb_cell::maintenance::bucket_bits::root_digits",
+          "file": "rust/crates/cell/src/maintenance/bucket_bits.rs",
+          "find": "    hash >> 60\n",
+          "replace": "    hash >> 61\n",
+          "defect": "Uses only three of the four root bits."
+        },
+        "cell_due_locates_returned_claim": {
+          "function": "rtdb_cell::maintenance::due_runner::claim_step::asks_place",
+          "file": "rust/crates/cell/src/maintenance/due_runner/claim_step.rs",
+          "find": "!matches!(fired, Fired::HandedOver | Fired::NotHandedOver | Fired::GivenBack)",
+          "replace": "!matches!(fired, Fired::HandedOver | Fired::NotHandedOver)",
+          "defect": "Checks placement after giving a claim back."
+        },
+        "cell_due_late_expiry": {
+          "function": "rtdb_cell::maintenance::due_runner::lease_step::spent",
+          "file": "rust/crates/cell/src/maintenance/due_runner/lease_step.rs",
+          "find": "at as i128 <= now as i128 + unused as i128",
+          "replace": "(at as i128) < now as i128 + unused as i128",
+          "defect": "Keeps a claim live at the exact cutoff for its holder."
+        },
+        "cell_due_returns_success": {
+          "function": "rtdb_cell::maintenance::due_runner::leave_step::gives_back",
+          "file": "rust/crates/cell/src/maintenance/due_runner/leave_step.rs",
+          "find": "    leaving && failed\n",
+          "replace": "    leaving || failed\n",
+          "defect": "Returns a successful claim when the node is leaving."
+        },
+        "cell_due_skips_initial_page": {
+          "function": "rtdb_cell::maintenance::due_runner::tenure::Tenure::new",
+          "file": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+          "find": "phase: Phase::Waiting, repair: Repair::AtOnce, repair_first: false",
+          "replace": "phase: Phase::Waiting, repair: Repair::Settled, repair_first: false",
+          "defect": "Starts a tenure with no initial listing owed."
+        },
+        "cell_due_misses_rescan": {
+          "function": "rtdb_cell::maintenance::due_runner::tenure::Tenure::relisting",
+          "file": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+          "find": "repair_first: true, rescan: self.rescan || self.open",
+          "replace": "repair_first: true, rescan: self.rescan",
+          "defect": "Fails to repeat an open listing after a queue change."
+        },
+        "cell_due_hides_repair_time": {
+          "function": "rtdb_cell::maintenance::due_runner::tenure::Tenure::repair_at",
+          "file": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+          "find": "Repair::At(at) => Some(at),\n            Repair::Settled",
+          "replace": "Repair::At(_) => None,\n            Repair::Settled",
+          "defect": "Hides the scheduled time of an owed repair."
+        },
+        "cell_due_partial_scan": {
+          "function": "rtdb_cell::maintenance::due_runner::tenure::Tenure::scanned",
+          "file": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+          "find": "        self.scanned\n",
+          "replace": "        self.scanned || self.open\n",
+          "defect": "Counts the first open listing as complete."
+        },
+        "cell_due_merges_open_listing": {
+          "function": "rtdb_cell::maintenance::due_runner::tenure::Tenure::settling",
+          "file": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+          "find": "let merges = empty && self.split && !self.open && !self.sweeping;",
+          "replace": "let merges = empty && self.split && !self.sweeping;",
+          "defect": "Merges a split shard between listing pages."
+        },
+        "cell_due_scan_as_sweep": {
+          "function": "rtdb_cell::maintenance::due_runner::tenure::Tenure::swept",
+          "file": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+          "find": "        self.sweeping\n",
+          "replace": "        self.sweeping || self.scanned\n",
+          "defect": "Reports a completed scan as a pressure sweep."
+        },
+        "cell_due_armed_skips_repair": {
+          "function": "rtdb_cell::maintenance::due_runner::tenure::Tenure::turn",
+          "file": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+          "find": "(Phase::Waiting, TenureNews::Armed) => Self { repair_first: true",
+          "replace": "(Phase::Waiting, TenureNews::Armed) => Self { repair_first: false",
+          "defect": "Lets new dues precede an owed page after an arm."
+        },
+        "cell_due_matches_token": {
+          "function": "rtdb_cell::maintenance::meet_step::answers",
+          "file": "rust/crates/cell/src/maintenance/meet_step.rs",
+          "find": "by_name || (plain && same_deadline) || (plain && for_now && retimed)",
+          "replace": "by_name || same_deadline || (plain && for_now && retimed)",
+          "defect": "Matches a token-bearing arm by deadline alone."
+        },
+        "cell_due_skips_claim_mark": {
+          "function": "rtdb_cell::maintenance::meet_step::meeting",
+          "file": "rust/crates/cell/src/maintenance/meet_step.rs",
+          "find": "return if marks || extends",
+          "replace": "return if marks && extends",
+          "defect": "Drops a claim mark when the expiry stays unchanged."
+        },
+        "cell_due_early_deadline": {
+          "function": "rtdb_cell::maintenance::pacing::pacing_millis",
+          "file": "rust/crates/cell/src/maintenance/pacing.rs",
+          "find": "if at % 1_000 > 0 { whole + 1 }",
+          "replace": "if at % 1_000 > 1 { whole + 1 }",
+          "defect": "Rounds a deadline one microsecond past a millisecond down."
+        },
+        "cell_due_misses_announcement": {
+          "function": "rtdb_cell::maintenance::page_step::lists_again",
+          "file": "rust/crates/cell/src/maintenance/page_step.rs",
+          "find": "beyond || (later && (revised || announced))",
+          "replace": "beyond || (later && revised && announced)",
+          "defect": "Skips a repeat listing for an announcement alone on a later page."
+        },
+        "cell_due_stale_minimum": {
+          "function": "rtdb_cell::maintenance::page_step::writes_minimum",
+          "file": "rust/crates/cell/src/maintenance/page_step.rs",
+          "find": "ended && !revised && !same",
+          "replace": "ended && revised && !same",
+          "defect": "Publishes a new minimum only when the shard changed during listing."
+        },
+        "cell_due_recloses_generation": {
+          "function": "rtdb_cell::maintenance::route_step::closes_route",
+          "file": "rust/crates/cell/src/maintenance/route_step.rs",
+          "find": "if closed < generation { Some(generation) }",
+          "replace": "if closed <= generation { Some(generation) }",
+          "defect": "Closes the same route generation twice."
+        },
         "cell_due_posture": {
           "function": "rtdb_cell::maintenance::due_runner::tenure::Tenure::phase_action",
           "file": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
