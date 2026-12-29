@@ -56,6 +56,7 @@
     "proof::spatial_step::merge_seam_step": "rust/crates/lang/src/functions/spatial_step.rs",
     "proof::spatial_step::split_fits_step": "rust/crates/lang/src/functions/spatial_step.rs",
     "proof::spatial_step::member_step": "rust/crates/lang/src/functions/spatial_step.rs",
+    "proof::spatial_step::extent_longitudes_step": "rust/crates/lang/src/functions/spatial_step.rs",
     "proof::spatial_step::envelope_step": "rust/crates/lang/src/functions/spatial_step.rs",
     "proof::spatial_step::max_arguments": "rust/crates/lang/src/functions/spatial_step.rs",
     "proof::spatial_step::valid_bounds": "rust/crates/lang/src/functions/spatial_step.rs",
@@ -103,6 +104,40 @@
     "proof::laws::cached_objects_have_a_bucket": "verification/verus/w20_c18_steps/laws.rs"
   },
   "controls": {
+    "extent_expands_open_arc": {
+      "defect": "A long arc with distinct endpoints loses its gap.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "if short || !aligned { observed } else { full }",
+          "replace": "if short { observed } else { full }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "extent_longitudes_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "extent_expands_short_arc": {
+      "defect": "A single meridian expands into a full turn.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "if short || !aligned { observed } else { full }",
+          "replace": "if !aligned { observed } else { full }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "extent_longitudes_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "grpc_bearer_cannot_skip_listener": {
       "defect": "Claims a permitted transport can check a bearer without an issuer.",
       "mutate": [

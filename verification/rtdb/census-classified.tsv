@@ -35710,7 +35710,7 @@ rust/crates/lang/src/functions/spatial/execution.rs	evaluate_region	shell	reserv
 rust/crates/lang/src/functions/spatial/execution.rs	extend	shell	adds a member to the extent state of the geometry crate, widens the latitudes of its positions and updates the samples
 rust/crates/lang/src/functions/spatial/execution.rs	finish	shell	returns the retained band, or hands the reduction to the finishing function of its variant
 rust/crates/lang/src/functions/spatial/execution.rs	finish_collect	shell	charges, encodes and admits the collected members
-rust/crates/lang/src/functions/spatial/execution.rs	finish_extent_bounds	shell	maps optional directed bounds and level samples to the canonical SQL envelope kind and coordinates
+rust/crates/lang/src/functions/spatial/execution.rs	finish_extent_bounds	shell	Projects endpoint directions for extent_longitudes_step and draws the shape and meridian midpoint chosen by envelope_step.
 rust/crates/lang/src/functions/spatial/execution.rs	finish_makeline	shell	returns LineString EMPTY for fewer than two distinct positions or admits the assembled LineString under LARGE
 rust/crates/lang/src/functions/spatial/execution.rs	finish_streaming	shell	finalizes StreamingExtent from rtdb_geometry::extent::State bounds and validates the resulting envelope under LARGE
 rust/crates/lang/src/functions/spatial/execution.rs	finish_union	shell	dissolves a single value that is no point or polygon against nothing

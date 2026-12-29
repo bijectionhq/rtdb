@@ -85097,6 +85097,7 @@
         "rtdb_lang::functions::spatial::spatial_step::merge_seam_step": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::split_fits_step": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::member_step": "rust/crates/lang/src/functions/spatial_step.rs",
+        "rtdb_lang::functions::spatial::spatial_step::extent_longitudes_step": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::envelope_step": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::max_arguments": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::ordered": "rust/crates/lang/src/functions/spatial_step.rs",
@@ -85562,6 +85563,27 @@
           "find": "if count == 0 { empty } else { populated }",
           "replace": "populated",
           "defect": "Emits a zero-length coordinate container for a typed empty part."
+        },
+        "extent_expands_short_arc": {
+          "function": "rtdb_lang::functions::spatial::spatial_step::extent_longitudes_step",
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "if short || !aligned { observed } else { full }",
+          "replace": "if !aligned { observed } else { full }",
+          "defect": "A single meridian expands into a full turn."
+        },
+        "extent_expands_open_arc": {
+          "function": "rtdb_lang::functions::spatial::spatial_step::extent_longitudes_step",
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "if short || !aligned { observed } else { full }",
+          "replace": "if short { observed } else { full }",
+          "defect": "A long arc with distinct endpoints loses its gap."
+        },
+        "envelope_omits_equator": {
+          "function": "rtdb_lang::functions::spatial::spatial_step::envelope_step",
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "(true, false) if half_turn => Envelope::PoleToPole,",
+          "replace": "(true, false) if half_turn => Envelope::Meridian,",
+          "defect": "A pole-to-pole meridian loses the midpoint that disambiguates its arc."
         },
         "envelope_full_turn": {
           "function": "rtdb_lang::functions::spatial::spatial_step::envelope_step",

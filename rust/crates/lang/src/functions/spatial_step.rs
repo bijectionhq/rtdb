@@ -68,7 +68,7 @@ pub(super) fn region_and_operation<T>(distance: bool, within_first: bool, second
 
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Envelope { Point, Meridian, Parallel, Area }
+pub(super) enum Envelope { Point, Meridian, PoleToPole, Parallel, Area }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> used + count <= capacity,
@@ -179,20 +179,43 @@ fn geometry_ordinals_are_one_based_and_bounded_before_narrowing() {
     assert_eq!(part_coords(1, 7, 9), 7);
 }
 
+/// Coincident directions can describe a single meridian or both ends of a full turn.
+/// Preserve the original longitude spelling unless the long arc closes the turn.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if aligned && !short { full } else { observed },
+))]
+pub(super) fn extent_longitudes_step<T>(short: bool, aligned: bool, observed: (T, T), full: (T, T)) -> (T, T) {
+    if short || !aligned { observed } else { full }
+}
+
 /// At the seam, coincident endpoint directions do not collapse a full turn.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Point <==> (short && aligned && level),
-    out is Meridian <==> (short && aligned && !level),
+    out is Meridian <==> (short && aligned && !level && !half_turn),
+    out is PoleToPole <==> (short && aligned && !level && half_turn),
     out is Parallel <==> ((!short || !aligned) && level),
     out is Area <==> ((!short || !aligned) && !level),
 ))]
-pub(super) fn envelope_step(short: bool, aligned: bool, level: bool) -> Envelope {
+pub(super) fn envelope_step(short: bool, aligned: bool, level: bool, half_turn: bool) -> Envelope {
     match (short && aligned, level) {
         (true, true) => Envelope::Point,
+        (true, false) if half_turn => Envelope::PoleToPole,
         (true, false) => Envelope::Meridian,
         (false, true) => Envelope::Parallel,
         (false, false) => Envelope::Area,
     }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn the_seam_only_expands_for_a_complete_turn_and_a_half_turn_needs_a_midpoint() {
+    let full = (-180, 180);
+    assert_eq!(extent_longitudes_step(false, true, (15, 15), full), full);
+    assert_eq!(extent_longitudes_step(true, true, (15, 15), full), (15, 15));
+    assert_eq!(extent_longitudes_step(false, false, (0, 180), full), (0, 180));
+    assert!(matches!(envelope_step(true, true, false, true), Envelope::PoleToPole));
+    assert!(matches!(envelope_step(true, true, false, false), Envelope::Meridian));
+    assert!(matches!(envelope_step(false, true, false, true), Envelope::Area));
 }
 
 /// A complete turn needs both seam endpoints even though they name the same meridian.
