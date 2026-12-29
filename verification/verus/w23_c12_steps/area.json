@@ -80,6 +80,61 @@
     "proof::index_planning_step::still_owing": "rust/crates/maintenance/src/jobs/domain/index_planning_step.rs"
   },
   "controls": {
+    "w23_c12_retry_partial": {
+      "defect": "Retry even when one publication signal establishes settlement.",
+      "mutate": [{"file": "verification/verus/w23_c12_steps/laws.rs", "find": "(!applied && !already)", "replace": "(!applied || !already)"}],
+      "expect": [{"file": "verification/verus/w23_c12_steps/laws.rs", "function": "retirement_retries_only_an_unsettled_publication", "category": "postcondition not satisfied"}]
+    },
+    "w23_c12_uncapped_pass": {
+      "defect": "Restore the full manifest count after two capped passes.",
+      "mutate": [{"file": "verification/verus/w23_c12_steps/laws.rs", "find": "== planning::pass_size(count),", "replace": "== count,"}],
+      "expect": [{"file": "verification/verus/w23_c12_steps/laws.rs", "function": "a_second_pass_cannot_increase_the_first_pass", "category": "postcondition not satisfied"}]
+    },
+    "w23_c12_extra_eof_byte": {
+      "defect": "Read one more byte after the final part.",
+      "mutate": [{"file": "verification/verus/w23_c12_steps/laws.rs", "find": "input::chunk(input::end(start, input::chunk(start, size) as u64) as u64, size) == 0", "replace": "input::chunk(input::end(start, input::chunk(start, size) as u64) as u64, size) == 1"}],
+      "expect": [{"file": "verification/verus/w23_c12_steps/laws.rs", "function": "a_short_final_part_reaches_eof", "category": "postcondition not satisfied"}]
+    },
+    "w23_c12_rewrite_equal": {
+      "defect": "Rewrite mutually covering clock policies.",
+      "mutate": [{"file": "verification/verus/w23_c12_steps/laws.rs", "find": "!clock::needs_write(Some(held == asked))", "replace": "clock::needs_write(Some(held == asked))"}],
+      "expect": [{"file": "verification/verus/w23_c12_steps/laws.rs", "function": "covering_policies_need_no_change", "category": "postcondition not satisfied"}]
+    },
+    "w23_c12_reverse_coverage": {
+      "defect": "Reverse the coverage implied by two successive reopenings.",
+      "mutate": [{"file": "verification/verus/w23_c12_steps/laws.rs", "find": "ensures clock::covers(a, c)", "replace": "ensures clock::covers(c, a)"}],
+      "expect": [{"file": "verification/verus/w23_c12_steps/laws.rs", "function": "reopening_is_transitive", "category": "postcondition not satisfied"}]
+    },
+    "w23_c12_lose_erase_position": {
+      "defect": "Drop the recorded erase position.",
+      "mutate": [{"file": "verification/verus/w23_c12_steps/laws.rs", "find": "mask::position_fields(position).0 == Some(position)", "replace": "mask::position_fields(position).0 == None"}],
+      "expect": [{"file": "verification/verus/w23_c12_steps/laws.rs", "function": "a_written_erase_takes_its_reflection_from_the_frame", "category": "postcondition not satisfied"}]
+    },
+    "w23_c12_issuer_at_limit": {
+      "defect": "Treat the first index outside the old issuer table as known.",
+      "mutate": [{"file": "verification/verus/w23_c12_steps/laws.rs", "find": "index < old_count <= new_count", "replace": "index <= old_count <= new_count"}],
+      "expect": [{"file": "verification/verus/w23_c12_steps/laws.rs", "function": "a_known_issuer_keeps_its_slot", "category": "postcondition not satisfied"}]
+    },
+    "w23_c12_overwrite_object": {
+      "defect": "Let the second writer create an already occupied object.",
+      "mutate": [{"file": "verification/verus/w23_c12_steps/laws.rs", "find": "memory::created(memory::created(false, first) is Some, second) is None", "replace": "memory::created(memory::created(false, first) is Some, second) is Some"}],
+      "expect": [{"file": "verification/verus/w23_c12_steps/laws.rs", "function": "creation_excludes_a_second_writer", "category": "postcondition not satisfied"}]
+    },
+    "w23_c12_disabled_initial_key": {
+      "defect": "Start with a disabled replica key.",
+      "mutate": [{"file": "verification/verus/w23_c12_steps/laws.rs", "find": "!memory::disabled(memory::initial_key().1)", "replace": "memory::disabled(memory::initial_key().1)"}],
+      "expect": [{"file": "verification/verus/w23_c12_steps/laws.rs", "function": "both_replicas_start_usable", "category": "postcondition not satisfied"}]
+    },
+    "w23_c12_reuse_offset": {
+      "defect": "Reuse an offset after appending at it.",
+      "mutate": [{"file": "verification/verus/w23_c12_steps/laws.rs", "find": "!scan::can_append(offset, (queued + 1) as usize, capacity)", "replace": "scan::can_append(offset, (queued + 1) as usize, capacity)"}],
+      "expect": [{"file": "verification/verus/w23_c12_steps/laws.rs", "function": "one_append_closes_that_offset", "category": "postcondition not satisfied"}]
+    },
+    "w23_c12_extra_digit": {
+      "defect": "Partition again after consuming all 64 digits.",
+      "mutate": [{"file": "verification/verus/w23_c12_steps/laws.rs", "find": "scan::child_depth(64) is None", "replace": "scan::child_depth(64) is Some"}],
+      "expect": [{"file": "verification/verus/w23_c12_steps/laws.rs", "function": "the_last_digit_ends_partitioning", "category": "postcondition not satisfied"}]
+    },
     "w23_c12_policy_covers": {
       "defect": "Ignores the rate bound when reopening.",
       "mutate": [

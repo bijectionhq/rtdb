@@ -68,6 +68,46 @@
     "proof::key_watch_step::seats_in_doubt": "rust/crates/cell/src/agent/key_watch_step.rs"
   },
   "controls": {
+    "w23_c14_mismatched_widths": {
+      "defect": "Check the left width against itself and infer agreement with the right.",
+      "mutate": [{"file": "verification/verus/w23_c14_steps/laws.rs", "find": "compiled_step::comparable(schema, left, right)", "replace": "compiled_step::comparable(schema, left, left)"}],
+      "expect": [{"file": "verification/verus/w23_c14_steps/laws.rs", "function": "comparable_inputs_agree_on_emptiness", "category": "postcondition not satisfied"}]
+    },
+    "w23_c14_forget_single_move": {
+      "defect": "Forget a single move once activity expires.",
+      "mutate": [{"file": "verification/verus/w23_c14_steps/laws.rs", "find": "<==> moves > 0,", "replace": "<==> moves > 1,"}],
+      "expect": [{"file": "verification/verus/w23_c14_steps/laws.rs", "function": "expired_activity_leaves_only_moves", "category": "postcondition not satisfied"}]
+    },
+    "w23_c14_advance_generation": {
+      "defect": "Require a continued rule to advance its generation.",
+      "mutate": [{"file": "verification/verus/w23_c14_steps/laws.rs", "find": "old_generation == generation,", "replace": "old_generation < generation,"}],
+      "expect": [{"file": "verification/verus/w23_c14_steps/laws.rs", "function": "a_continued_rule_is_live", "category": "postcondition not satisfied"}]
+    },
+    "w23_c14_replace_basis": {
+      "defect": "Replace the carried epoch with the second basis.",
+      "mutate": [{"file": "verification/verus/w23_c14_steps/laws.rs", "find": "group_counts_step::epoch(Some(group_counts_step::epoch(None, first)), next) == first", "replace": "group_counts_step::epoch(Some(group_counts_step::epoch(None, first)), next) == next"}],
+      "expect": [{"file": "verification/verus/w23_c14_steps/laws.rs", "function": "carrying_an_epoch_twice_keeps_the_first_basis", "category": "postcondition not satisfied"}]
+    },
+    "w23_c14_read_at_end": {
+      "defect": "Place a successful payload read one row past the page.",
+      "mutate": [{"file": "verification/verus/w23_c14_steps/laws.rs", "find": "!null, read < len,", "replace": "!null, read == len,"}],
+      "expect": [{"file": "verification/verus/w23_c14_steps/laws.rs", "function": "every_payload_read_belongs_to_the_page", "category": "postcondition not satisfied"}]
+    },
+    "w23_c14_zero_widening": {
+      "defect": "Lose nonzero values during integer widening.",
+      "mutate": [{"file": "verification/verus/w23_c14_steps/laws.rs", "find": "arrow_kernel_step::widened(Some(n)) == Some(n as i64)", "replace": "arrow_kernel_step::widened(Some(n)) == Some(0i64)"}],
+      "expect": [{"file": "verification/verus/w23_c14_steps/laws.rs", "function": "a_widened_integer_still_has_its_value", "category": "postcondition not satisfied"}]
+    },
+    "w23_c14_resume_all": {
+      "defect": "Resume non-relation pages at the preceding end ordinal.",
+      "mutate": [{"file": "verification/verus/w23_c14_steps/laws.rs", "find": "== if relation { end } else { 0 }", "replace": "== end"}],
+      "expect": [{"file": "verification/verus/w23_c14_steps/laws.rs", "function": "the_next_page_resumes_only_relation_ordinals", "category": "postcondition not satisfied"}]
+    },
+    "w23_c14_double_base": {
+      "defect": "Charge the base twice against a budget that includes it once.",
+      "mutate": [{"file": "verification/verus/w23_c14_steps/laws.rs", "find": "ensures list_step::fits(base + field)", "replace": "ensures list_step::fits(base + base + field)"}],
+      "expect": [{"file": "verification/verus/w23_c14_steps/laws.rs", "function": "metadata_room_covers_the_field", "category": "postcondition not satisfied"}]
+    },
     "w23_c14_compiled_cached_or_build": {
       "defect": "Rebuilds an already cached value.",
       "mutate": [

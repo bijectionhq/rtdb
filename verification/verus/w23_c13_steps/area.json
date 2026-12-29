@@ -69,6 +69,56 @@
     "proof::row_groups_step::accepted_page": "rust/crates/fold-persisted/src/row_groups_step.rs"
   },
   "controls": {
+    "w23_c13_strict_release": {
+      "defect": "Require settlement to release bytes even when the reservation is exact.",
+      "mutate": [{"file": "verification/verus/w23_c13_steps/laws.rs", "find": "row_groups_step::retained(decoded, held) <= held", "replace": "row_groups_step::retained(decoded, held) < held"}],
+      "expect": [{"file": "verification/verus/w23_c13_steps/laws.rs", "function": "settling_twice_holds_the_same_bytes", "category": "postcondition not satisfied"}]
+    },
+    "w23_c13_system_as_lower": {
+      "defect": "Substitute system time for the lower validity bound.",
+      "mutate": [{"file": "verification/verus/w23_c13_steps/laws.rs", "find": "row_groups_step::times(b, lower, upper).1", "replace": "row_groups_step::times(b, b, upper).1"}],
+      "expect": [{"file": "verification/verus/w23_c13_steps/laws.rs", "function": "the_valid_window_does_not_depend_on_system_time", "category": "postcondition not satisfied"}]
+    },
+    "w23_c13_route_reservation": {
+      "defect": "Route a reserved birth before publication.",
+      "mutate": [{"file": "verification/verus/w23_c13_steps/laws.rs", "find": "phase_step::after(Phase::Vacant, Act::ReserveBirth) == Some(Phase::BirthReserved)", "replace": "phase_step::after(Phase::Vacant, Act::ReserveBirth) == Some(Phase::Routed)"}],
+      "expect": [{"file": "verification/verus/w23_c13_steps/laws.rs", "function": "either_kind_of_birth_can_publish", "category": "postcondition not satisfied"}]
+    },
+    "w23_c13_wrong_withdrawal": {
+      "defect": "Accept a withdrawal from the wrong admission phase.",
+      "mutate": [{"file": "verification/verus/w23_c13_steps/laws.rs", "find": "transition_step::withdrawn(!admitted)) == None", "replace": "transition_step::withdrawn(!admitted)) == Some(Phase::Routed)"}],
+      "expect": [{"file": "verification/verus/w23_c13_steps/laws.rs", "function": "withdrawal_must_match_the_admission_phase", "category": "postcondition not satisfied"}]
+    },
+    "w23_c13_reverse_move_kind": {
+      "defect": "Return only non-directory moves to the withdrawal phase.",
+      "mutate": [{"file": "verification/verus/w23_c13_steps/laws.rs", "find": "transition_step::withdrawn(true))) <==> directory", "replace": "transition_step::withdrawn(true))) <==> !directory"}],
+      "expect": [{"file": "verification/verus/w23_c13_steps/laws.rs", "function": "only_directory_moves_finish_at_the_source_return_phase", "category": "postcondition not satisfied"}]
+    },
+    "w23_c13_truncate_restore": {
+      "defect": "Preserve a restore hit after truncating the file at its original start.",
+      "mutate": [{"file": "verification/verus/w23_c13_steps/laws.rs", "find": "lineage_step::overlaps(lo, hi, cap, marker)", "replace": "lineage_step::overlaps(lo, first, cap, marker)"}],
+      "expect": [{"file": "verification/verus/w23_c13_steps/laws.rs", "function": "widening_a_file_preserves_a_restore_hit", "category": "postcondition not satisfied"}]
+    },
+    "w23_c13_lose_evicted_entry": {
+      "defect": "Evict a recent entry without counting it in compact evidence.",
+      "mutate": [{"file": "verification/verus/w23_c13_steps/laws.rs", "find": "lineage_step::evidence((compact + 1) as usize, (recent - 1) as usize, spans, inherited)", "replace": "lineage_step::evidence(compact, (recent - 1) as usize, spans, inherited)"}],
+      "expect": [{"file": "verification/verus/w23_c13_steps/laws.rs", "function": "eviction_preserves_restore_evidence", "category": "postcondition not satisfied"}]
+    },
+    "w23_c13_backdate_coverage": {
+      "defect": "Extend erase coverage to a version preceding the erase.",
+      "mutate": [{"file": "verification/verus/w23_c13_steps/laws.rs", "find": "old_version <= new_version, shipped_step::covered(erase, old_version)", "replace": "new_version <= old_version, shipped_step::covered(erase, old_version)"}],
+      "expect": [{"file": "verification/verus/w23_c13_steps/laws.rs", "function": "a_later_version_covers_the_same_erase", "category": "postcondition not satisfied"}]
+    },
+    "w23_c13_split_database": {
+      "defect": "Assign different databases to two regions with the same escrow.",
+      "mutate": [{"file": "verification/verus/w23_c13_steps/laws.rs", "find": "ensures a == b,", "replace": "ensures a != b,"}],
+      "expect": [{"file": "verification/verus/w23_c13_steps/laws.rs", "function": "both_regions_identify_one_database", "category": "postcondition not satisfied"}]
+    },
+    "w23_c13_skip_validity": {
+      "defect": "Visit children before a present validity buffer.",
+      "mutate": [{"file": "verification/verus/w23_c13_steps/laws.rs", "find": "observation_step::tail(true, children) == Visit::Validity", "replace": "observation_step::tail(true, children) == observation_step::child_start(children)"}],
+      "expect": [{"file": "verification/verus/w23_c13_steps/laws.rs", "function": "validity_is_visited_before_any_child", "category": "postcondition not satisfied"}]
+    },
     "w23_c13_row_groups_page_bytes": {
       "defect": "Retains the larger of the reservation and the decoded size.",
       "mutate": [
