@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/query/src/join.rs",
     "rust/crates/budget/src/traffic_lane.rs",
-    "rust/crates/cell/src/passes.rs",
+    "rust/crates/cell-registers/src/passes.rs",
     "rust/crates/storage-encoding/src/order.rs"
   ],
   "flags": [
@@ -33,6 +33,13 @@
     "proof::number::beside_double": "rust/crates/storage-encoding/src/order/number.rs",
     "proof::number::beside_decimal": "rust/crates/storage-encoding/src/order/number.rs",
     "proof::number::written": "rust/crates/storage-encoding/src/order/number.rs",
+    "proof::number::number_step::product": "rust/crates/storage-encoding/src/order/number_step.rs",
+    "proof::number::number_step::decimal_scale": "rust/crates/storage-encoding/src/order/number_step.rs",
+    "proof::number::number_step::decided": "rust/crates/storage-encoding/src/order/number_step.rs",
+    "proof::float_as_decimal::by_sign": "rust/crates/scalar/src/float_as_decimal.rs",
+    "proof::float_as_decimal::parts": "rust/crates/scalar/src/float_as_decimal.rs",
+    "proof::decimal_order::decimals": "rust/crates/scalar/src/decimal_order.rs",
+    "proof::decimal_order::numerals": "rust/crates/scalar/src/decimal_order.rs",
     "proof::laws::a_partial_count_overflows_only_with_the_whole": "verification/verus/w25_c10_steps/laws.rs",
     "proof::laws::integers_stand_by_value": "verification/verus/w25_c10_steps/laws.rs",
     "proof::laws::the_order_of_numbers_reverses": "verification/verus/w25_c10_steps/laws.rs"
@@ -220,6 +227,31 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "fraction_written_as_binary_product": {
+      "defect": "A fractional significand is multiplied by powers of two instead of five.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/number_step.rs", "find": "(negative(bits), of_five, times)", "replace": "(negative(bits), false, times)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/number_step.rs", "function": "product", "category": "postcondition not satisfied"}]
+    },
+    "negative_scale_zero_extended": {
+      "defect": "Widening a negative decimal scale through u32 makes it positive.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/number_step.rs", "find": "    places as i64\n", "replace": "    places as u32 as i64\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/number_step.rs", "function": "decimal_scale", "category": "postcondition not satisfied"}]
+    },
+    "unresolved_pair_skips_digits": {
+      "defect": "An unresolved comparison stops before the numeral path.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/number_step.rs", "find": "order.is_some()", "replace": "true"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/number_step.rs", "function": "decided", "category": "postcondition not satisfied"}]
+    },
+    "left_rescaling_ignored": {
+      "defect": "When the right scale is larger the comparison uses the original left coefficient.",
+      "mutate": [{"file": "rust/crates/scalar/src/decimal_order.rs", "find": "scalar_order::integers(scaled, right)", "replace": "scalar_order::integers(left, right)"}],
+      "expect": [{"file": "rust/crates/scalar/src/decimal_order.rs", "function": "decimals", "category": "postcondition not satisfied"}]
+    },
+    "negative_numerals_lose_ties": {
+      "defect": "Two equal negative numerals compare strictly less on the wide path.",
+      "mutate": [{"file": "rust/crates/scalar/src/decimal_order.rs", "find": "Some(if left_negative { scalar_order::reversed(magnitude) } else { magnitude })", "replace": "Some(if left_negative { match magnitude { Order::Equal => Order::Less, _ => scalar_order::reversed(magnitude) } } else { magnitude })"}],
+      "expect": [{"file": "rust/crates/scalar/src/decimal_order.rs", "function": "numerals", "category": "postcondition not satisfied"}]
     },
     "w25_c10_number_compare": {
       "defect": "The order of a double and an integer is not turned round.",
