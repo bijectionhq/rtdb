@@ -45205,6 +45205,12 @@
           "replace": "        Some(_) => (covered, census_us),",
           "defect": "Brings a region back to a version that an open erase may not have reached."
         },
+        "hash_range_serialization_clips_the_last_coordinate": {
+          "function": "rtdb_domain::cell::impl&%3::from",
+          "file": "rust/crates/domain/src/cell.rs",
+          "find": "range.into_bounds()",
+          "replace": "(range.start(), if range.end() == 0x1_0000_0000 { 0xffff_ffff } else { range.end() })"
+        },
         "hash_range_serializes_wrong_start": {
           "function": "rtdb_domain::cell::impl&%3::from",
           "file": "rust/crates/domain/src/cell.rs",
@@ -45216,6 +45222,12 @@
           "file": "rust/crates/domain/src/cell.rs",
           "find": "(self.start(), self.end())",
           "replace": "(self.start(), 0)"
+        },
+        "hash_range_reports_an_unrelated_refusal": {
+          "function": "rtdb_domain::cell::hash_range::KeyHashRange::try_from",
+          "file": "rust/crates/domain/src/cell.rs",
+          "find": "None => Err(\"The hash range is outside the placement coordinate\"),",
+          "replace": "None => Err(\"The cell range is empty\"),"
         },
         "hash_range_ignores_lower_bound": {
           "function": "rtdb_domain::cell::hash_range::KeyHashRange::try_from",
@@ -45294,6 +45306,18 @@
           "file": "rust/crates/domain/src/retry_identity.rs",
           "find": "match ledger::receipt_horizon(self, stored) {",
           "replace": "match ledger::receipt_horizon(self, None) {"
+        },
+        "perpetual_projection_substitutes_payload": {
+          "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::into_perpetual",
+          "file": "rust/crates/domain/src/retry_identity.rs",
+          "find": "Self::Perpetual(key) => Some(key),",
+          "replace": "Self::Perpetual(key) => match PerpetualIdentity::from_digest([1; 32]) { Ok(other) => Some(other), Err(_) => Some(key) },"
+        },
+        "bounded_projection_substitutes_deadline": {
+          "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::into_bounded",
+          "file": "rust/crates/domain/src/retry_identity.rs",
+          "find": "Self::Bounded(key) => Some(key),",
+          "replace": "Self::Bounded(key) => match BoundedIdentity::minted(Timestamp(0), [1; 16]) { Ok(other) => Some(other), Err(_) => Some(key) },"
         },
         "retry_rejects_matching_perpetual_identity": {
           "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::into_perpetual",

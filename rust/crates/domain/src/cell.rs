@@ -84,6 +84,7 @@ impl TryFrom<(u32, u64)> for KeyHashRange {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out is Ok <==> bounds.0 < bounds.1 && bounds.1 <= 0x1_0000_0000,
         out matches Ok(range) ==> range.stands() && range.low() == bounds.0 && range.high() == bounds.1,
+        out matches Err(message) ==> message@ == "The hash range is outside the placement coordinate"@,
     ))]
     fn try_from(bounds: (u32, u64)) -> std::result::Result<Self, Self::Error> {
         match Self::new(bounds.0, bounds.1) {
@@ -104,6 +105,7 @@ impl From<KeyHashRange> for (u32, u64) {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.0 == range.low(), out.1 == range.high(),
         range.stands() <==> out.0 < out.1 && out.1 <= 0x1_0000_0000,
+        forall|coordinate: int| #[trigger] range.holds(coordinate) <==> out.0 <= coordinate < out.1,
     ))]
     fn from(range: KeyHashRange) -> Self { range.into_bounds() }
 }

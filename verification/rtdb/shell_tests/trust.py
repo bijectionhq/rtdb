@@ -597,6 +597,10 @@ class TrustShellTests(ShellCase):
 
     def test_receipt_namespace_encoding_mutants(self):
         for law, original, mutant in (
+            ("the perpetual conversion passes the original identity to its constructor",
+             "Self::from_perpetual(value)", "Self::from_perpetual(PerpetualIdentity::from_digest([1; 32]).unwrap())"),
+            ("the bounded conversion passes the original identity to its constructor",
+             "Self::from_bounded(value)", "Self::from_bounded(BoundedIdentity::minted(Timestamp(0), [1; 16]).unwrap())"),
             ("the receipt binds the original key, domain and principal and translates only ledger refusals",
              "identity_result(receipt::derived(self, domain, principal))", "identity_result(receipt::derived(self, &[], principal))"),
             ("every owner gives its names and its key to the encoder of its kind",
