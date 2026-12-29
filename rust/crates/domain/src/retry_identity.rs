@@ -83,7 +83,7 @@ pub use ledger::{
     PERPETUAL_TAG, PerpetualIdentity, ReceiptKey, RetryIdentity, RetryWindow, earlier_horizon, expired, retain_unexpired, split_derived,
 };
 #[cfg(verus_keep_ghost)]
-pub use ledger::{Deadlines, column, reached};
+pub use ledger::{Deadlines, column, deadline, reached, window};
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out.raised_by(INVALID_RETRY_IDENTITY), out.message is Some,
