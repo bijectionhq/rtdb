@@ -439,6 +439,13 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Recovery checkpoint shipping
+
+The `shared-reach` shell checks that collection resumes closed root attempts before reading the database standing, log state and durable root.
+It follows the newest published registration through image selection and a fresh read of the selected object.
+The checkpoint must name the database, digest and position of that object.
+The collector accounts for missing dependencies before shipping the root and announces the shipment before checking the register again.
+
 ## Upload coverage during reclamation
 
 The `lost-roots` shell follows the collector's database observation into the archive floor and checks that the archive uses the lower bound sampled before listing claims.

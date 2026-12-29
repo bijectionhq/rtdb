@@ -925,10 +925,28 @@ class ReclamationShellTests(ShellCase):
         ):
             self.check_rejected_replacements("reclaim-wiring", law, original, (mutant,))
 
+    def test_closed_root_attempts_resume_before_the_database_observation(self):
+        law = "closed root attempts precede recovery selection"
+        for original, mutant in (
+            ("store.unsettled_names(&directory).await?", "Vec::new()"),
+            ("root_objects::resume_closed(store, self.storage.object_retirement(), &names).await?;", ""),
+            ("let Some(seen) = self.look(db).await?", "let Some(seen) = self.look(Uuid::nil()).await?"),
+            ("self.time.state(id)", "self.time.state(DatabaseId::from(Uuid::nil()))"),
+            ("let root = self.time.durable_root(id).await.map_err(StorageRefusal::anomaly)?;", "let root = None;"),
+        ):
+            self.check_rejected_replacements("shared-reach", law, original, (mutant,))
+
     def test_a_root_object_is_announced_before_its_pass_reads_that_the_root_is_the_newest(self):
         law = "recovery shipping uses the selected registered body after the dependency walk"
         announce = "        store.announce_recovery_point(key).await?;\n"
         for original, mutant in (
+            ("register.published_image(identity, &image.basis.own()?.digest)", "register.published_image(identity, &[0; 32])"),
+            ("inventory.unopened(db, Some(newest)).is_some()", "false"),
+            ("cut.database == db, cut.digest == image.digest()", "true, cut.digest == image.digest()"),
+            ("cut.database == db, cut.digest == image.digest()", "cut.database == db, true"),
+            ("self.ship_reached(db, (through, digest), cut.through, &held, &cache).await?;", ""),
+            ("if let Some(gap) = walk_gap(walked)? { misses(gap); }", "let _ = walked;"),
+            ("missing.into_inner().unwrap_or_else(PoisonError::into_inner).none(db, end)?;", ""),
             (announce, ""),
             (announce, "        store.announce_recovery_point(key).await.ok();\n"),
             ("if records.read_root_register(db).await?.as_ref() == Some(&register)\n            && let", "if let"),
