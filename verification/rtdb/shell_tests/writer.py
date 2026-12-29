@@ -3614,6 +3614,9 @@ class WriterShellTests(ShellCase):
         origin = "the signed import names the child and the lost predecessor at the opened cut"
         for law, original, replacement in (
             ("uncovered frames check the imported origin before replay",
+             "crate::log_entry::decode(view.codec, at, frame, OpeningPurpose::OrderedReplay)",
+             "crate::log_entry::decode(view.codec, self.head, frame, OpeningPurpose::OrderedReplay)"),
+            ("uncovered frames check the imported origin before replay",
              "opening.check_import(at, self)", "opening.check_import(Lsn(2), self)"),
             ("incremental replay checks the opened origin before applying the entry",
              "opening.check_import(at, self)", "opening.check_import(Lsn(2), self)"),
@@ -3831,7 +3834,8 @@ class WriterShellTests(ShellCase):
             ("Sha256::digest(&frame.body).into()", "[0; 32]"),
             ("                entry.epoch.0,\n", "                self.epoch.0,\n"),
             ("self.records.last() == Some(&entry.record)", "true"),
-            ("codec.decode(at, frame, OpeningPurpose::OrderedReplay).await?", "codec.decode(self.head, frame, OpeningPurpose::OrderedReplay).await?"),
+            ("crate::log_entry::decode(codec, at, frame, OpeningPurpose::OrderedReplay)",
+             "crate::log_entry::decode(codec, self.head, frame, OpeningPurpose::OrderedReplay)"),
         ):
             self.check_rejected_replacements("multi-replay", law, original, (mutant,))
 
@@ -4130,6 +4134,12 @@ class WriterShellTests(ShellCase):
         self.check_rejected_replacements(
             "suspension", "a suspended scan supplies the transaction classifier and treats a gap as unread",
             'commits_beyond_erasure(record, sections, facts)?', ("false",),
+        )
+        self.check_rejected_replacements(
+            "suspension", "a suspended scan supplies the transaction classifier and treats a gap as unread",
+            "rtdb_tx::log_entry::decode(log.codec(), at, &frame, OpeningPurpose::Read).await? else { return Ok(Scanned::Lacks) }",
+            ("rtdb_tx::log_entry::decode(log.codec(), at, &frame, OpeningPurpose::OrderedReplay).await? else { return Ok(Scanned::Lacks) }",
+             "rtdb_tx::log_entry::decode(log.codec(), at, &frame, OpeningPurpose::Read).await? else { return Ok(Scanned::Erasure) }"),
         )
         self.check_forbidden_replacements(
             "suspension", "seated writers expose no admit_writes mutator",

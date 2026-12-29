@@ -647,6 +647,9 @@ class LogShellTests(ShellCase):
         shell = "frame-extension"
         for law, original, mutants in (
             ("base replay carries the authenticated prefix and exact stop position to its caller",
+             "crate::log_entry::decode(view.codec, at, frame, OpeningPurpose::OrderedReplay).await.map_err(refuse)?",
+             ("crate::log_entry::decode(view.codec, at, frame, OpeningPurpose::OrderedReplay).await.map_err(WarmStop::Failed)?",)),
+            ("base replay carries the authenticated prefix and exact stop position to its caller",
              "if replay_order::resumable(state.head.0, at.0, through.0) {",
              ("if replay_order::resumable(state.head.0, through.0, through.0) {", "if true {")),
             ("base replay carries the authenticated prefix and exact stop position to its caller",

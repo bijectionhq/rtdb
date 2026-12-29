@@ -4258,6 +4258,12 @@ class HistoryShellTests(ShellCase):
         shell = "held-data-frame-reader"
         for law, original, mutants in (
             ("X1-S checks Held using the recorded position in both entry readers",
+             "decoded(codec, at, opened)", ("decoded(codec, Lsn(1), opened)",)),
+            ("X1-S checks Held using the recorded position in both entry readers",
+             "decoded(codec, at, codec.open_image(at, image)?)", ("decoded(codec, Lsn(1), codec.open_image(at, image)?)",)),
+            ("X1-S checks Held using the recorded position in both entry readers",
+             "continuing_parts(codec, body, &header, at)?", ("continuing_parts(codec, body, &header, Lsn(1))?",)),
+            ("X1-S checks Held using the recorded position in both entry readers",
              "codec.validate_retained_operation(&operation, header, at)?;",
              ("codec.validate_retained_operation(&operation, header, Lsn(1))?;",)),
             ("X1-S opens the protected Held body at its authenticated position",

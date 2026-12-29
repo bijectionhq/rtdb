@@ -1044,6 +1044,10 @@ class ProtocolsShellTests(ShellCase):
     def test_replay_charges_the_original_wire_size_once(self):
         for law, original, changed in (
             ("log and recovery image decodes share one charged projection",
+             "codec.open(at, frame, purpose)", "codec.open(at, frame, OpeningPurpose::Read)"),
+            ("log and recovery image decodes share one charged projection",
+             "decoded(codec, at, codec.open_image(at, image)?)", "decoded(codec, at, codec.open_image(Lsn(1), image)?)"),
+            ("log and recovery image decodes share one charged projection",
              "entry, charge, digest: header.digest(), masking, imported", "entry, charge: 0, digest: header.digest(), masking, imported"),
             ("log and recovery image decodes share one charged projection",
              "digest: header.digest(), masking, imported", "digest: [0; 32], masking, imported"),
