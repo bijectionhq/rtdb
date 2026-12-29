@@ -269,10 +269,16 @@ fn signs(error: &Anomaly) -> Signs<'_> {
     }
 }
 
+const _: () = {
+    assert!(GoneCause::Ended as i32 == anomaly_step::ENDED);
+    assert!(GoneCause::Unspecified as i32 == anomaly_step::UNSPECIFIED);
+};
+
 fn gone(error: &Anomaly) -> Reason {
     let cause = error.context.get("cause").and_then(|cause| cause.as_str()).map(str::as_bytes);
-    let cause = if anomaly_step::names_cause(cause, "ended".as_bytes()) { GoneCause::Ended } else { GoneCause::Unspecified };
-    Reason::Gone(Gone { cause: cause.into(), rescope: None, current_scope: scope_told(error) })
+    Reason::Gone(Gone {
+        cause: anomaly_step::gone_cause_step(cause, b"ended"), rescope: None, current_scope: scope_told(error),
+    })
 }
 
 /// Names the feature of the anomaly's context, or else its code.
@@ -497,6 +503,17 @@ mod tests {
         let expected = |name: &str| Reason::Unsupported(Unsupported { feature: name.to_owned() });
         assert_eq!(reason_for_anomaly(&error), expected(ERASE_FAMILY.name));
         assert_eq!(reason_for_anomaly(&error.with_context("feature", "".into())), expected(""));
+    }
+
+    #[test]
+    fn only_the_exact_route_cause_reports_an_ended_database() {
+        for (error, expected) in [
+            (Anomaly::ended(), GoneCause::Ended),
+            (Anomaly::gone("ended"), GoneCause::Unspecified),
+            (Anomaly::gone("ended").with_context("cause", "ended-later".into()), GoneCause::Unspecified),
+        ] {
+            assert_eq!(anomaly_refusal(&error), Some(Reason::Gone(Gone { cause: expected.into(), ..Default::default() })));
+        }
     }
 
     #[test]

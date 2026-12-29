@@ -349,19 +349,25 @@ pub(super) fn access_class(tag: i32) -> Option<Access> {
     }
 }
 
-/// An omitted executor adds no constraint, but still needs a defined access path.
+/// Only a compatible execution can expose its original fallback tag for decoding.
+/// Even an omitted executor needs a defined access path.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (1 <= tag && tag <= 12 && match executor {
+    out is Some <==> (1 <= tag && tag <= 12 && match executor {
         None | Some(Requirement::Any) => true,
         Some(Requirement::IndexCount) | Some(Requirement::IndexRows) => tag == 3,
         Some(Requirement::Primary) => tag == 12,
         Some(Requirement::Scan) => tag == 5,
     }),
+    out matches Some(original) ==> original == fallback,
 ))]
-pub(super) fn executor_access(tag: i32, executor: Option<Requirement>) -> bool {
-    let Some(access) = access_class(tag) else { return false };
-    let Some(rule) = executor else { return true };
-    permits_access(rule, matches!(access, Access::Ordered), matches!(access, Access::Primary), matches!(access, Access::Whole))
+pub(super) fn fallback_tag_step(tag: i32, executor: Option<Requirement>, fallback: i32) -> Option<i32> {
+    let Some(access) = access_class(tag) else { return None };
+    if let Some(rule) = executor {
+        if !permits_access(rule, matches!(access, Access::Ordered), matches!(access, Access::Primary), matches!(access, Access::Whole)) {
+            return None;
+        }
+    }
+    Some(fallback)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

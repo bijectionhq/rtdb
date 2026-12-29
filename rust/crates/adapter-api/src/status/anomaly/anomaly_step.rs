@@ -110,14 +110,19 @@ pub(super) fn same_text(left: &[u8], right: &[u8]) -> bool {
     true
 }
 
-/// Whether an anomaly that may name a cause names this one.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) const UNSPECIFIED: i32 = 0;
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) const ENDED: i32 = 5;
+
+/// Only an exact cause in the route context identifies an ended database.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (cause is Some && cause->0@ == asked@),
+    ensures out == if cause is Some && cause->0@ == ended@ { 5i32 } else { 0i32 },
 ))]
-pub(super) fn names_cause(cause: Option<&[u8]>, asked: &[u8]) -> bool {
+pub(super) fn gone_cause_step(cause: Option<&[u8]>, ended: &[u8]) -> i32 {
     match cause {
-        Some(cause) => same_text(cause, asked),
-        None => false,
+        Some(name) => if same_text(name, ended) { ENDED } else { UNSPECIFIED },
+        None => UNSPECIFIED,
     }
 }
 

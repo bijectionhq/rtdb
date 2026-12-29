@@ -86,7 +86,7 @@
     "proof::anomaly_step::early_step": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
     "proof::anomaly_step::may_repeat": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
     "proof::anomaly_step::same_text": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
-    "proof::anomaly_step::names_cause": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+    "proof::anomaly_step::gone_cause_step": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
     "proof::anomaly_step::names_pins": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
     "proof::anomaly_step::class_number": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
     "proof::anomaly_step::cut_told": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
@@ -1102,19 +1102,19 @@
         }
       ]
     },
-    "w19_c05_anomaly_names_cause": {
-      "defect": "Finds a cause where none is named.",
+    "w19_c05_anomaly_gone_cause": {
+      "defect": "Report an ended database when the route has no cause.",
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
-          "find": "        None => false,",
-          "replace": "        None => true,"
+          "find": "        None => UNSPECIFIED,",
+          "replace": "        None => ENDED,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
-          "function": "names_cause",
+          "function": "gone_cause_step",
           "category": "postcondition not satisfied"
         }
       ]

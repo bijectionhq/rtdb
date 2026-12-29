@@ -24,7 +24,7 @@
     "proof::work_step::joined_step": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::refused_access_step": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::precision": "rust/crates/adapter-api/src/typed/work/work_step.rs",
-    "proof::work_step::executor_access": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+    "proof::work_step::fallback_tag_step": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::permits_access": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::permits_strategy": "rust/crates/adapter-api/src/typed/work/work_step.rs"
   },
@@ -92,7 +92,7 @@
       "expect": [
         {
           "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
-          "function": "executor_access",
+          "function": "fallback_tag_step",
           "category": "postcondition not satisfied"
         }
       ]

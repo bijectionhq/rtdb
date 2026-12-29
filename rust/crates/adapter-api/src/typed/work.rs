@@ -99,10 +99,9 @@ fn read_execution(work: &proto::QueryWork) -> Result<(AccessPath, Option<Executo
         .ok_or_else(|| invalid("completed read query work cannot carry submit work"))?;
     let access = access_path_from_wire(tag)?;
     let executor = executor_from_wire(executor)?;
-    if !work_step::executor_access(tag, executor.map(requirement)) {
-        return Err(invalid("query work executor contradicts access path"));
-    }
-    let exact_fallback = exact_fallback_from_wire(work.exact_fallback)?;
+    let fallback = work_step::fallback_tag_step(tag, executor.map(requirement), work.exact_fallback)
+        .ok_or_else(|| invalid("query work executor contradicts access path"))?;
+    let exact_fallback = exact_fallback_from_wire(fallback)?;
     Ok((access, executor, exact_fallback))
 }
 
@@ -439,8 +438,13 @@ mod tests {
     #[test]
     fn executor_access_uses_the_reported_tag_before_decoding_fallback() {
         use proto::query_work::{AccessPath as Path, Executor as Method};
-        assert!(!work_step::executor_access(0, None));
-        assert!(!work_step::executor_access(13, None));
+        use work_step::fallback_tag_step;
+        assert_eq!(fallback_tag_step(0, None, 1), None);
+        assert_eq!(fallback_tag_step(13, None, 2), None);
+        for access in 1..=12 {
+            assert_eq!(fallback_tag_step(access, None, i32::MIN), Some(i32::MIN));
+            assert_eq!(fallback_tag_step(access, Some(requirement(Executor::TypedPages)), 2), Some(2));
+        }
         for (method, path) in [
             (Method::IndexOnlyCount, Path::OrderedIndexSeek),
             (Method::IndexOnlyRows, Path::OrderedIndexSeek),
@@ -457,8 +461,6 @@ mod tests {
                     "query work executor contradicts access path"
                 };
                 assert_eq!(read_execution(&work).unwrap_err().message(), expected);
-                assert!(work_step::executor_access(access, None));
-                assert!(work_step::executor_access(access, Some(requirement(Executor::TypedPages))));
             }
         }
     }

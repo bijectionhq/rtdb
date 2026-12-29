@@ -352,7 +352,7 @@ rust/crates/adapter-api/src/status/anomaly.rs	forbidden_refusal	shell	Renders fo
 rust/crates/adapter-api/src/status/anomaly.rs	from_anomaly	shell	Copies the diagnostic code and uses specific_step for the optional message.
 rust/crates/adapter-api/src/status/anomaly.rs	from_status	shell	opens a predicate refusal, or names the general one
 rust/crates/adapter-api/src/status/anomaly.rs	full_pins	shell	class_number decides the class; builds the refusal
-rust/crates/adapter-api/src/status/anomaly.rs	gone	shell	names_cause decides; builds the refusal
+rust/crates/adapter-api/src/status/anomaly.rs	gone	shell	Copies the scope and uses gone_cause_step for the exact route cause tag.
 rust/crates/adapter-api/src/status/anomaly.rs	head_moved	shell	cut_told decides the cut; builds the refusal
 rust/crates/adapter-api/src/status/anomaly.rs	incorrect_refusal	shell	Renders incorrect_leaf and delegates only its Query case to query_refusal.
 rust/crates/adapter-api/src/status/anomaly.rs	invalid_request	shell	renders the remedy and unapplied class in the invalid request reply
@@ -961,7 +961,7 @@ rust/crates/adapter-api/src/typed/work.rs	plan_domain_from_wire	shell	Maps proto
 rust/crates/adapter-api/src/typed/work.rs	plan_domain_to_wire	shell	maps each plan domain variant to its matching protobuf variant
 rust/crates/adapter-api/src/typed/work.rs	plan_receipt_from_wire	shell	Decodes the bounded alternatives after alternatives_fit and returns only a well-formed typed receipt.
 rust/crates/adapter-api/src/typed/work.rs	plan_receipt_to_wire	shell	Encodes the chosen strategy and the prefix returned by work_step::reported.
-rust/crates/adapter-api/src/typed/work.rs	read_execution	shell	Decodes read_tags and checks executor_access against the same access tag before decoding the fallback.
+rust/crates/adapter-api/src/typed/work.rs	read_execution	shell	Decodes read_tags and only the fallback returned by fallback_tag_step for that access and executor.
 rust/crates/adapter-api/src/typed/work.rs	rejection_reason_from_wire	shell	Maps protobuf rejection reasons and hands required-tag admission to work_step::required.
 rust/crates/adapter-api/src/typed/work.rs	rejection_reason_to_wire	shell	maps each rejection reason variant to its matching protobuf variant
 rust/crates/adapter-api/src/typed/work.rs	requirement	shell	Projects each native executor to its namesake Method for requirement_step to select the access and strategy family.

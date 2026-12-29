@@ -229,7 +229,7 @@
         "rtdb_adapter_api::status::anomaly::anomaly_step::early_step": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::limit_told": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::may_repeat": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
-        "rtdb_adapter_api::status::anomaly::anomaly_step::names_cause": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+        "rtdb_adapter_api::status::anomaly::anomaly_step::gone_cause_step": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::names_pins": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::suspension_cut": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::restore_told": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
@@ -440,7 +440,7 @@
         "rtdb_adapter_api::typed::work::work_step::completed_receipt_step": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::completion": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::joined_step": "rust/crates/adapter-api/src/typed/work/work_step.rs",
-        "rtdb_adapter_api::typed::work::work_step::executor_access": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+        "rtdb_adapter_api::typed::work::work_step::fallback_tag_step": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::permits_access": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::permits_strategy": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::plan_matches": "rust/crates/adapter-api/src/typed/work/work_step.rs",
@@ -1172,8 +1172,15 @@
           "find": "if submit { None } else { Some((access, executor)) }",
           "replace": "if submit { None } else { Some((executor, access)) }"
         },
+        "query_work_fallback_tag_lost": {
+          "function": "rtdb_adapter_api::typed::work::work_step::fallback_tag_step",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "    Some(fallback)\n",
+          "replace": "    Some(0)\n",
+          "defect": "Discard the reported exact fallback after admitting the executor."
+        },
         "query_work_swapped_executor_access": {
-          "function": "rtdb_adapter_api::typed::work::work_step::executor_access",
+          "function": "rtdb_adapter_api::typed::work::work_step::fallback_tag_step",
           "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
           "find": "permits_access(rule, matches!(access, Access::Ordered), matches!(access, Access::Primary), matches!(access, Access::Whole))",
           "replace": "permits_access(rule, matches!(access, Access::Primary), matches!(access, Access::Ordered), matches!(access, Access::Whole))",
@@ -2951,12 +2958,12 @@
           "replace": "    passes || head_moved && !structural\n",
           "defect": "Repeats a request that needs a remedy."
         },
-        "w19_c05_anomaly_names_cause": {
-          "function": "rtdb_adapter_api::status::anomaly::anomaly_step::names_cause",
+        "w19_c05_anomaly_gone_cause": {
+          "function": "rtdb_adapter_api::status::anomaly::anomaly_step::gone_cause_step",
           "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
-          "find": "        None => false,",
-          "replace": "        None => true,",
-          "defect": "Finds a cause where none is named."
+          "find": "        None => UNSPECIFIED,",
+          "replace": "        None => ENDED,",
+          "defect": "Report an ended database when the route has no cause."
         },
         "w19_c05_anomaly_names_pins": {
           "function": "rtdb_adapter_api::status::anomaly::anomaly_step::names_pins",
