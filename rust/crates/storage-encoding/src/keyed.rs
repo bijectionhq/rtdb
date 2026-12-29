@@ -62,7 +62,12 @@ mod erased {
     impl<T> StoredForm<T> for T {}
     impl<T> StoredForm<T> for &T {}
     impl<A, T> StoredForm<(A, T)> for (A, &T) {}
-    pub trait Stored<S>: StoredForm<S> {}
+    /// The proof takes each name by value, so erasure must still rule out trait objects.
+    /// ```compile_fail,E0038
+    /// use rtdb_storage_encoding::keyed::Stored;
+    /// let _: &dyn Stored<u32> = &1u32;
+    /// ```
+    pub trait Stored<S>: Sized + StoredForm<S> {}
     impl<S, T: StoredForm<S>> Stored<S> for T {}
 
     /// Borrowing a name for insertion requires a clone of its borrowed component.

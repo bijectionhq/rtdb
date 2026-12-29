@@ -38,6 +38,13 @@ read both texts again, set the digest back to `unpinned` and pin it once more.
 A function that Verus checks and production lacks is a reference decision, a
 proof driver or dead. Delete a dead one.
 
+## Erased trait bounds
+
+The executable comparison does not compare the supertraits of a marker with those of its Verus declaration.
+For example, dropping `Sized` from `Stored<S>` would let production form `&dyn Stored<S>` even though the proof takes names by value.
+The [keyed adapter check](rtdb/shells/keyed-adapters.json) pins both declarations and the three erased key forms.
+Borrowed names need `Clone` on the borrowed component for `Lent`, while `Stored` alone requires no clone.
+
 ## Generated codecs
 
 The checker reads the writer and reader templates in `codec-derive` but does not expand `image_proof!`.
