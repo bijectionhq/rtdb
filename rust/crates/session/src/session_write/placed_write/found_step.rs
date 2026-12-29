@@ -6,13 +6,8 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use crate::basis::{Found, JudgedAt, judged_at, opens_confirmed};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use crate::basis::judged;
-#[cfg(all(verus_keep_ghost, feature = "verus"))]
+#[cfg(verus_keep_ghost)]
 use crate::txn::basis::judged;
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use crate::txn::basis::{Found, JudgedAt, judged_at, opens_confirmed};
 
 /// How a session write opens its resolution read.

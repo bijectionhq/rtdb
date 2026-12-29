@@ -3,9 +3,6 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use crate::big_endian;
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use rtdb_value::big_endian;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;

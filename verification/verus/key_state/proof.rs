@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_value;
+
 #[path = "../../../rust/crates/keys/src/key_state.rs"]
 mod production;
 #[path = "../../../rust/crates/dr-recovery/src/family_head/recovery/settlement.rs"]
