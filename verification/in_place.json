@@ -68313,6 +68313,7 @@
         "rtdb_format::batch_ipc::ipc_step::inline_schema_needed": "rust/crates/format/src/batch_ipc/ipc_step.rs",
         "rtdb_format::batch_ipc::ipc_step::narrow_frame_limit": "rust/crates/format/src/batch_ipc/ipc_step.rs",
         "rtdb_format::batch_ipc::ipc_step::schema_column_count_matches": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+        "rtdb_format::batch_ipc::ipc_step::schema_column_matches": "rust/crates/format/src/batch_ipc/ipc_step.rs",
         "rtdb_format::batch_ipc::ipc_step::scratch_bound_step": "rust/crates/format/src/batch_ipc/ipc_step.rs",
         "rtdb_format::batch_ipc::ipc_step::slice_strategy": "rust/crates/format/src/batch_ipc/ipc_step.rs",
         "rtdb_format::batch_ipc::run_limit::largest_end": "rust/crates/format/src/batch_ipc/run_limit.rs",
@@ -75428,6 +75429,12 @@
           "file": "rust/crates/format/src/batch_ipc/ipc_step.rs",
           "find": "    batch_cols == layout_cols\n}",
           "replace": "    batch_cols <= layout_cols\n}"
+        },
+        "w8_ipc_schema_column_ignores_logical": {
+          "function": "rtdb_format::batch_ipc::ipc_step::schema_column_matches",
+          "file": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+          "find": "    array_rows == batch_rows && same_field && same_logical\n}",
+          "replace": "    array_rows == batch_rows && same_field\n}"
         },
         "w8_ipc_scratch_bound_wrong_factor": {
           "function": "rtdb_format::batch_ipc::ipc_step::scratch_bound_step",

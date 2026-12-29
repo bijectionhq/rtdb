@@ -115,9 +115,9 @@ impl RegisteredSchema {
             matches!(
                 column,
                 Column::Arrow { array, field, logical }
-                    if array.len() == batch.len
-                        && field.as_ref() == expected_field.as_ref()
-                        && logical == expected_logical
+                    if ipc_step::schema_column_matches(
+                        array.len(), batch.len, field.as_ref() == expected_field.as_ref(), logical == expected_logical,
+                    )
             )
         })
     }
@@ -1475,6 +1475,28 @@ mod tests {
         }
         let _ = ScalarType::I64;
         ColumnBatch::settled(columns, 1, memory.reserve(1024).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn registered_schema_rejects_logical_drift_and_selected_columns() {
+        let memory = MemoryBudget::new(8 << 20);
+        let mut batch = oltp_one_row_batch(&memory, 1001, "Alice");
+        let registry = SchemaRegistry::new();
+        let registered = registry.register_arrow_batch_schema(&batch).unwrap();
+        assert!(registered.matches_arrow_batch(&batch));
+
+        let Column::Arrow { logical, .. } = batch.columns.last_mut().unwrap() else { unreachable!() };
+        let original = logical.take();
+        assert!(!registered.matches_arrow_batch(&batch));
+
+        let Column::Arrow { array, field, .. } = batch.columns.pop().unwrap() else { unreachable!() };
+        batch.columns.push(Column::Selected(rtdb_columnar::SelectedColumn::new(
+            vec![Some((array, field, original, None))], Arc::new(vec![(0, 0)]),
+        )));
+        assert!(!registered.matches_arrow_batch(&batch));
+        let fresh = SchemaRegistry::new();
+        assert!(fresh.register_arrow_batch_schema(&batch).is_err());
+        assert!(fresh.is_empty());
     }
 
     #[test]

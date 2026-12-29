@@ -20,6 +20,14 @@ pub fn schema_column_count_matches(batch_cols: usize, layout_cols: usize) -> boo
     batch_cols == layout_cols
 }
 
+/// A packed column must cover the batch and preserve both parts of its registered layout.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (array_rows == batch_rows && same_field && same_logical),
+))]
+pub fn schema_column_matches(array_rows: usize, batch_rows: usize, same_field: bool, same_logical: bool) -> bool {
+    array_rows == batch_rows && same_field && same_logical
+}
+
 /// Whether batch encoding emits one whole frame or computes selected-column split boundaries.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
