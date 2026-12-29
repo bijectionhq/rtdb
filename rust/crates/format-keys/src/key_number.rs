@@ -30,6 +30,7 @@ pub open spec fn all_digits(text: Seq<u8>, hex: bool) -> bool {
     forall|i: int| 0 <= i < text.len() ==> counts(#[trigger] text[i]) < width(hex)
 }
 
+#[verifier::opaque]
 pub open spec fn number(text: Seq<u8>, hex: bool) -> int
     decreases text.len(),
 {
@@ -37,6 +38,7 @@ pub open spec fn number(text: Seq<u8>, hex: bool) -> int
 }
 
 /// The fewest digits that write `value`.
+#[verifier::opaque]
 pub open spec fn numeral(value: int, hex: bool) -> Seq<u8>
     decreases value,
 {
@@ -55,6 +57,7 @@ pub open spec fn power(size: int, hex: bool) -> int
 }
 
 /// The last `size` decimal digits of `value`.
+#[verifier::opaque]
 pub open spec fn padded(value: int, size: int) -> Seq<u8>
     decreases size,
 {
@@ -72,6 +75,8 @@ pub proof fn a_numeral_is_plain(value: int, hex: bool)
         plain(numeral(value, hex), hex), number(numeral(value, hex), hex) == value, value > 0 ==> numeral(value, hex)[0] != 48,
     decreases value,
 {
+    reveal(numeral);
+    reveal(number);
     let text = numeral(value, hex);
     if value < width(hex) {
         assert(text.drop_last() =~= Seq::<u8>::empty());
@@ -95,6 +100,8 @@ pub proof fn a_plain_text_is_the_numeral(text: Seq<u8>, hex: bool)
         0 <= number(text, hex), text[0] != 48 ==> number(text, hex) >= 1, text == numeral(number(text, hex), hex),
     decreases text.len(),
 {
+    reveal(number);
+    reveal(numeral);
     let before = text.drop_last();
     let end = counts(text.last());
     assert(digit(end) == text.last() && 0 <= end < width(hex));
@@ -126,6 +133,7 @@ proof fn a_longer_text_counts_no_less(text: Seq<u8>, size: int, hex: bool)
     ensures 0 <= number(text.take(size), hex) <= number(text, hex),
     decreases text.len(),
 {
+    reveal(number);
     if size == text.len() {
         assert(text.take(size) =~= text);
         if size > 0 { a_longer_text_counts_no_less(text.drop_last(), size - 1, hex); }
@@ -140,6 +148,7 @@ pub proof fn a_numeral_is_short(value: int, size: int, hex: bool)
     ensures 1 <= numeral(value, hex).len() <= size,
     decreases size,
 {
+    reveal(numeral);
     if value >= width(hex) {
         if size == 1 { assert(power(0, hex) == 1); }
         assert(over(value, hex) < power(size - 1, hex));
@@ -160,6 +169,8 @@ pub proof fn digits_are_below(text: Seq<u8>)
     ensures 0 <= number(text, false) < power(text.len() as int, false), text == padded(number(text, false), text.len() as int),
     decreases text.len(),
 {
+    reveal(number);
+    reveal(padded);
     if text.len() == 0 {
         assert(text =~= padded(0, 0));
     } else {
@@ -178,6 +189,8 @@ pub proof fn padded_digits_count(value: int, size: int)
     ensures padded(value, size).len() == size, all_digits(padded(value, size), false), number(padded(value, size), false) == value,
     decreases size,
 {
+    reveal(padded);
+    reveal(number);
     if size > 0 {
         let (text, before) = (padded(value, size), padded(value / 10, size - 1));
         padded_digits_count(value / 10, size - 1);
@@ -213,7 +226,7 @@ pub(crate) fn push_numeral(out: &mut Vec<u8>, value: u64, hex: bool) {
     if before > 0 { push_numeral(out, before, hex); }
     out.push(digit_of(last as u8));
     #[cfg(verus_keep_ghost)]
-    proof! { assert(out@ =~= old(out)@ + numeral(value as int, hex)); }
+    proof! { assert(out@ =~= old(out)@ + numeral(value as int, hex)) by { reveal(numeral); } }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -222,7 +235,10 @@ pub(crate) fn push_numeral(out: &mut Vec<u8>, value: u64, hex: bool) {
 ))]
 fn digit_count(value: u64) -> u8 {
     #[cfg(verus_keep_ghost)]
-    proof! { a_count_is_a_digit(value); }
+    proof! {
+        a_count_is_a_digit(value);
+        reveal(numeral);
+    }
     if value < 16 { 1 } else { digit_count(value / 16) + 1 }
 }
 
@@ -243,7 +259,7 @@ pub(crate) fn push_padded(out: &mut Vec<u8>, value: u32, size: u8) {
         out.push(digit_of((value % 10) as u8));
     }
     #[cfg(verus_keep_ghost)]
-    proof! { assert(out@ =~= old(out)@ + padded(value as int, size as int)); }
+    proof! { assert(out@ =~= old(out)@ + padded(value as int, size as int)) by { reveal(padded); } }
 }
 
 /// Where the digits that start at `from` end.
@@ -300,6 +316,8 @@ pub(crate) fn read_numeral(text: &[u8], from: usize, to: usize, hex: bool) -> Op
     }
     let mut value = 0u64;
     let mut at = from;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(number(text@.subrange(from as int, at as int), hex) == 0) by { reveal(number); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             from <= at <= to <= text@.len(), whole == text@.subrange(from as int, to as int),
@@ -315,6 +333,7 @@ pub(crate) fn read_numeral(text: &[u8], from: usize, to: usize, hex: bool) -> Op
             let more = text@.subrange(from as int, at + 1);
             assert(more =~= held.push(text@[at as int]));
             assert(more.drop_last() =~= held);
+            assert(number(more, hex) == times(value as int, hex) + next) by { reveal(number); }
             assert(whole[at - from] == text@[at as int]);
             assert(whole.take(at + 1 - from) =~= more);
         }
@@ -358,7 +377,10 @@ pub(crate) fn read_padded(text: &[u8], from: usize, to: usize) -> u32 {
     let mut value = 0u32;
     let mut at = from;
     #[cfg(verus_keep_ghost)]
-    proof! { small_powers(); }
+    proof! {
+        small_powers();
+        assert(number(text@.subrange(from as int, at as int), false) == 0) by { reveal(number); }
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             from <= at <= to <= text@.len(), to - from <= 4, forall|i: int| from <= i < to ==> counts(#[trigger] text@[i]) < 10,
@@ -371,6 +393,7 @@ pub(crate) fn read_padded(text: &[u8], from: usize, to: usize) -> u32 {
             let more = text@.subrange(from as int, at + 1);
             assert(more.drop_last() =~= text@.subrange(from as int, at as int));
             assert(more.last() == text@[at as int]);
+            assert(number(more, false) == 10 * value + counts(text@[at as int])) by { reveal(number); }
             small_powers();
             let done = at - from;
             assert(done == 0 || done == 1 || done == 2 || done == 3);

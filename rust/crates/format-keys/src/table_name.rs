@@ -161,6 +161,7 @@ pub open spec fn place_text(lead: u8, named: Named, rest: Seq<u8>) -> Seq<u8> {
     seq![lead] + (counted(named.level) + from_date(named, rest))
 }
 
+#[verifier::opaque]
 pub open spec fn members_text(named: Seq<Named>, rest: Seq<u8>) -> Seq<u8>
     decreases named.len(),
 {
@@ -309,6 +310,7 @@ proof fn one_more_member(named: Seq<Named>, next: Named, rest: Seq<u8>)
     ensures members_text(named.push(next), rest) == members_text(named, seq![126u8] + place_text(108, next, rest)),
     decreases named.len(),
 {
+    reveal(members_text);
     let all = named.push(next);
     if named.len() == 0 {
         assert(all.drop_first() =~= Seq::<Named>::empty());
@@ -324,6 +326,7 @@ proof fn members_go_on(named: Seq<Named>, rest: Seq<u8>)
     ensures members_text(named, rest) == members_text(named, Seq::empty()) + rest,
     decreases named.len(),
 {
+    reveal(members_text);
     let none = Seq::<u8>::empty();
     if named.len() == 0 {
         assert(rest =~= none + rest);
@@ -367,6 +370,7 @@ proof fn members_stop(named: Seq<Named>, rest: Seq<u8>)
     requires ends(rest),
     ensures stops(members_text(named, rest)), named.len() > 0 ==> members_text(named, rest)[0] == 126,
 {
+    reveal(members_text);
 }
 
 /// Where a version and what stands before it lie.
@@ -523,7 +527,11 @@ pub(crate) fn push_owner(out: &mut Vec<u8>, owner: &Owner) {
     out.push(b'k');
     let mut at = 0usize;
     #[cfg(verus_keep_ghost)]
-    proof! { assert(out@ =~= before + (seq![112u8, 97u8, 99u8, 107u8] + members_text(named.take(0), Seq::empty()))); }
+    proof! {
+        assert(out@ =~= before + (seq![112u8, 97u8, 99u8, 107u8] + members_text(named.take(0), Seq::empty()))) by {
+            reveal(members_text);
+        }
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= places@.len(), named == all_say(places@), all_nameable(named),
@@ -888,6 +896,7 @@ fn read_members(text: &[u8], at: usize) -> Option<(Vec<Place>, usize)> {
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(all_say(places@) =~= Seq::<Named>::empty());
+        assert(members_text(all_say(places@), text@.skip(end as int)) == text@.skip(end as int)) by { reveal(members_text); }
         assert forall|named: Seq<Named>, rest: Seq<u8>| #[trigger] members_at(text@, at as int, named, rest) implies
             named.take(0) == all_say(places@) && members_at(text@, end as int, named.skip(0), rest) by {
             assert(named.take(0) =~= Seq::<Named>::empty());
@@ -916,6 +925,7 @@ fn read_members(text: &[u8], at: usize) -> Option<(Vec<Place>, usize)> {
                 held.len() < named.len()
                 && place_at(text@, here + 1, 108, named[held.len() as int], members_text(named.skip(held.len() as int + 1), rest)) by {
                 let more = named.skip(held.len() as int);
+                reveal(members_text);
                 assert(members_at(text@, here, more, rest));
                 assert(text@.skip(here)[0] == 126);
                 assert(more.len() > 0);
@@ -975,6 +985,7 @@ proof fn read_members_done(text: Seq<u8>, at: int, end: int, held: Seq<Named>)
     assert forall|named: Seq<Named>, rest: Seq<u8>| #[trigger] members_at(text, at, named, rest) implies
         held == named && text.skip(end) == rest by {
         let more = named.skip(held.len() as int);
+        reveal(members_text);
         assert(members_at(text, end, more, rest));
         members_stop(more, rest);
         if more.len() > 0 {
