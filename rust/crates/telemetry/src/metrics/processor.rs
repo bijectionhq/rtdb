@@ -52,15 +52,19 @@ fn sample(at: Tick) -> Option<CpuSample> {
 #[cfg(unix)]
 #[allow(unsafe_code)]
 fn process_cpu_time() -> Option<Duration> {
-    // SAFETY: `getrusage` only writes the `rusage` it is given, which is plain data valid when zeroed.
-    let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
-    // SAFETY: as above.
-    if unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut usage) } != 0 { return None; }
+    let mut usage = std::mem::MaybeUninit::<libc::rusage>::uninit();
+    let ptr = usage.as_mut_ptr();
+    // SAFETY: getrusage has exclusive, aligned storage for one rusage.
+    // Success initializes both timevals. No other fields are read.
+    let (user, system) = unsafe {
+        if libc::getrusage(libc::RUSAGE_SELF, ptr) != 0 { return None; }
+        ((*ptr).ru_utime, (*ptr).ru_stime)
+    };
     let time = |value: libc::timeval| {
         Duration::from_secs(step::nonnegative(value.tv_sec as i64))
             + Duration::from_micros(step::nonnegative(value.tv_usec as i64))
     };
-    Some(time(usage.ru_utime) + time(usage.ru_stime))
+    Some(time(user) + time(system))
 }
 #[cfg(not(unix))]
 fn process_cpu_time() -> Option<Duration> { None }
