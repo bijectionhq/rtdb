@@ -48,6 +48,21 @@
     "proof::laws::a_longer_cut_reports_no_less": "verification/verus/w21_c04_steps/laws.rs"
   },
   "controls": {
+    "w21_c04_repeat_section": {
+      "defect": "Count the second section twice when reversing the order.",
+      "mutate": [{"file": "verification/verus/w21_c04_steps/laws.rs", "find": "section_step::sum(section_step::sum(held, other), one)", "replace": "section_step::sum(section_step::sum(held, other), other)"}],
+      "expect": [{"file": "verification/verus/w21_c04_steps/laws.rs", "function": "sections_add_up_in_any_order", "category": "postcondition not satisfied"}]
+    },
+    "w21_c04_extra_tag": {
+      "defect": "Include one extra tag byte in the second size calculation.",
+      "mutate": [{"file": "verification/verus/w21_c04_steps/laws.rs", "find": "size_step::exact(other, sum)", "replace": "size_step::exact(other, sum + 1)"}],
+      "expect": [{"file": "verification/verus/w21_c04_steps/laws.rs", "function": "an_exact_total_is_the_only_one", "category": "postcondition not satisfied"}]
+    },
+    "w21_c04_strict_elapsed": {
+      "defect": "Demand distinct reports even when both elapsed times saturate.",
+      "mutate": [{"file": "verification/verus/w21_c04_steps/laws.rs", "find": "cut_step::reported(short) <= cut_step::reported(long)", "replace": "cut_step::reported(short) < cut_step::reported(long)"}],
+      "expect": [{"file": "verification/verus/w21_c04_steps/laws.rs", "function": "a_longer_cut_reports_no_less", "category": "postcondition not satisfied"}]
+    },
     "a_field_omits_its_value": {
       "defect": "A full field name budget hides the overflow of a nonempty payload.",
       "mutate": [

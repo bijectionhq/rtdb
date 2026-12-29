@@ -65,6 +65,36 @@
     "proof::laws::an_equation_names_both_columns": "verification/verus/w21_c08_steps/laws.rs"
   },
   "controls": {
+    "w21_c08_reuse_range": {
+      "defect": "Attribute a tied candidate to the first range.",
+      "mutate": [{"file": "verification/verus/w21_c08_steps/laws.rs", "find": "candidate::head_seat(suffix, place, other)", "replace": "candidate::head_seat(suffix, place, range)"}],
+      "expect": [{"file": "verification/verus/w21_c08_steps/laws.rs", "function": "a_seat_is_read_back", "category": "assertion failed"}]
+    },
+    "w21_c08_lose_source": {
+      "defect": "Read the source from an absent head even when a candidate exists.",
+      "mutate": [{"file": "verification/verus/w21_c08_steps/laws.rs", "find": "candidate::range_of(head)", "replace": "candidate::range_of(None)"}],
+      "expect": [{"file": "verification/verus/w21_c08_steps/laws.rs", "function": "a_candidate_and_its_source_exist_together", "category": "assertion failed"}]
+    },
+    "w21_c08_keep_prefix": {
+      "defect": "Leave the entire key as a suffix on an exact prefix match.",
+      "mutate": [{"file": "verification/verus/w21_c08_steps/laws.rs", "find": "candidate::offered(Some(key), key.len())", "replace": "candidate::offered(Some(key), 0)"}],
+      "expect": [{"file": "verification/verus/w21_c08_steps/laws.rs", "function": "an_ended_range_offers_no_candidate", "category": "assertion failed"}]
+    },
+    "w21_c08_reset_fit": {
+      "defect": "Restart the fit calculation after an overflowing sum.",
+      "mutate": [{"file": "verification/verus/w21_c08_steps/laws.rs", "find": "footprint_step::all_fit(footprint_step::all_fit(so_far, None), later)", "replace": "footprint_step::all_fit(so_far, later)"}],
+      "expect": [{"file": "verification/verus/w21_c08_steps/laws.rs", "function": "a_lost_sum_is_never_forgotten", "category": "postcondition not satisfied"}]
+    },
+    "w21_c08_disconnect_classes": {
+      "defect": "Repeat the first class comparison and leave the third column unconstrained.",
+      "mutate": [{"file": "verification/verus/w21_c08_steps/laws.rs", "find": "equality_step::shares(b, c)", "replace": "equality_step::shares(b, a)"}],
+      "expect": [{"file": "verification/verus/w21_c08_steps/laws.rs", "function": "classes_are_an_equivalence", "category": "postcondition not satisfied"}]
+    },
+    "w21_c08_repeat_left": {
+      "defect": "Read both column positions from the left side of the equation.",
+      "mutate": [{"file": "verification/verus/w21_c08_steps/laws.rs", "find": "other == Some(pair.1)", "replace": "other == Some(pair.0)"}],
+      "expect": [{"file": "verification/verus/w21_c08_steps/laws.rs", "function": "an_equation_names_both_columns", "category": "postcondition not satisfied"}]
+    },
     "reply_database_checks_only_width": {
       "defect": "A different database of the same width passes the identity check.",
       "mutate": [

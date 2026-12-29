@@ -78,6 +78,36 @@
     "proof::laws::one_counter_has_one_tenure_and_actor": "verification/verus/w21_c07_steps/laws.rs"
   },
   "controls": {
+    "w21_c07_zero_revision": {
+      "defect": "Discard the positive revision when retiring an admitted counter.",
+      "mutate": [{"file": "verification/verus/w21_c07_steps/laws.rs", "find": "settlement(epoch, key, revision, Terms::Retire, cap)", "replace": "settlement(epoch, key, 0, Terms::Retire, cap)"}],
+      "expect": [{"file": "verification/verus/w21_c07_steps/laws.rs", "function": "adds_and_settlements_share_the_key", "category": "assertion failed"}]
+    },
+    "w21_c07_self_limit": {
+      "defect": "Check a fresh retry against its own delay instead of the decision limit.",
+      "mutate": [{"file": "verification/verus/w21_c07_steps/laws.rs", "find": "wait_allowed(terms, limit)", "replace": "wait_allowed(terms, delay)"}],
+      "expect": [{"file": "verification/verus/w21_c07_steps/laws.rs", "function": "retry_wait_is_decision_only", "category": "assertion failed"}]
+    },
+    "w21_c07_repeat_leg": {
+      "defect": "Repeat the second sort leg and lose the first in the reversed order.",
+      "mutate": [{"file": "verification/verus/w21_c07_steps/laws.rs", "find": "order_step::joined(order_step::joined(legs, other), one)", "replace": "order_step::joined(order_step::joined(legs, other), other)"}],
+      "expect": [{"file": "verification/verus/w21_c07_steps/laws.rs", "function": "the_order_of_legs_does_not_count", "category": "postcondition not satisfied"}]
+    },
+    "w21_c07_ignore_refusal": {
+      "defect": "Recognize only mixed precision as a reason to reject the extended sort key.",
+      "mutate": [{"file": "verification/verus/w21_c07_steps/laws.rs", "find": "next.may_refuse || (next.exact && next.inexact)", "replace": "next.exact && next.inexact"}],
+      "expect": [{"file": "verification/verus/w21_c07_steps/laws.rs", "function": "a_ruled_out_type_stays_out", "category": "postcondition not satisfied"}]
+    },
+    "w21_c07_omit_remainder": {
+      "defect": "Reconstruct the position from the row alone.",
+      "mutate": [{"file": "verification/verus/w21_c07_steps/laws.rs", "find": "items * (place / items) + place % items == place", "replace": "items * (place / items) == place"}],
+      "expect": [{"file": "verification/verus/w21_c07_steps/laws.rs", "function": "a_pick_names_one_place", "category": "postcondition not satisfied"}]
+    },
+    "w21_c07_distinct_actor": {
+      "defect": "Require equal counter addresses to name different actors.",
+      "mutate": [{"file": "verification/verus/w21_c07_steps/laws.rs", "find": "one.actor == other.actor", "replace": "one.actor != other.actor"}],
+      "expect": [{"file": "verification/verus/w21_c07_steps/laws.rs", "function": "one_counter_has_one_tenure_and_actor", "category": "postcondition not satisfied"}]
+    },
     "counter_empty_scope": {
       "defect": "Admits an empty scope as an actor counter key.",
       "mutate": [{"file":"rust/crates/bounds/src/owner_counter/admission.rs","find":"end > 0 && width != 0 && width <= cap","replace":"end > 0 && width <= cap"}],

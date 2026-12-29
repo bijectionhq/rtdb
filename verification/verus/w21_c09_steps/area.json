@@ -54,6 +54,26 @@
     "proof::cost_step::Choice::uncosted": "rust/crates/query/src/sections/read/cost_step.rs"
   },
   "controls": {
+    "w21_c09_reverse_revocation": {
+      "defect": "Carry permission forward across a new revocation.",
+      "mutate": [{"file": "verification/verus/w21_c09_steps/laws.rs", "find": "revocations_step::acts(member, later) ==> revocations_step::acts(member, earlier)", "replace": "revocations_step::acts(member, earlier) ==> revocations_step::acts(member, later)"}],
+      "expect": [{"file": "verification/verus/w21_c09_steps/laws.rs", "function": "a_revocation_is_never_taken_back", "category": "postcondition not satisfied"}]
+    },
+    "w21_c09_invert_hit": {
+      "defect": "Decode the tag for the opposite cache outcome when checking a hit.",
+      "mutate": [{"file": "verification/verus/w21_c09_steps/laws.rs", "find": "peer_cache_step::known(peer_cache_step::tagged(hit)) is Hit", "replace": "peer_cache_step::known(peer_cache_step::tagged(!hit)) is Hit"}],
+      "expect": [{"file": "verification/verus/w21_c09_steps/laws.rs", "function": "a_tag_is_read_as_it_was_written", "category": "postcondition not satisfied"}]
+    },
+    "w21_c09_absolute_end": {
+      "defect": "Use the absolute end as the stated length of a partial reply.",
+      "mutate": [{"file": "verification/verus/w21_c09_steps/laws.rs", "find": "stated == end - start", "replace": "stated == end"}],
+      "expect": [{"file": "verification/verus/w21_c09_steps/laws.rs", "function": "a_served_range_is_taken", "category": "postcondition not satisfied"}]
+    },
+    "w21_c09_admit_outsider": {
+      "defect": "Serve an outsider through the admitted peer path.",
+      "mutate": [{"file": "verification/verus/w21_c09_steps/laws.rs", "find": "peer_cache_step::serves(false, start, end, limit)", "replace": "peer_cache_step::serves(true, start, end, limit)"}],
+      "expect": [{"file": "verification/verus/w21_c09_steps/laws.rs", "function": "an_outsider_learns_nothing", "category": "postcondition not satisfied"}]
+    },
     "w21_c09_idle_owner_session_failure": {
       "defect": "Ends a broken session as if it went well.",
       "mutate": [

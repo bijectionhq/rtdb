@@ -84,6 +84,51 @@
     "proof::laws::advancing_a_fence_never_restores_a_retired_cut": "verification/verus/w20_c14_steps/laws.rs"
   },
   "controls": {
+    "w20_c14_zero_chunk": {
+      "defect": "Allow a zero chunk limit while requiring forward progress.",
+      "mutate": [{"file": "verification/verus/w20_c14_steps/laws.rs", "find": "requires at < length, limit > 0,", "replace": "requires at < length,"}],
+      "expect": [{"file": "verification/verus/w20_c14_steps/laws.rs", "function": "a_peer_chunk_consumes_only_the_outstanding_span", "category": "postcondition not satisfied"}]
+    },
+    "w20_c14_charge_peer": {
+      "defect": "Charge provider bytes for a peer fill.",
+      "mutate": [{"file": "verification/verus/w20_c14_steps/laws.rs", "find": "Fetch::PeerObject, bytes).0 is None", "replace": "Fetch::PeerObject, bytes).0 == Some(bytes)"}],
+      "expect": [{"file": "verification/verus/w20_c14_steps/laws.rs", "function": "a_peer_fill_saves_the_charge_without_losing_the_object", "category": "postcondition not satisfied"}]
+    },
+    "w20_c14_narrow_config": {
+      "defect": "Narrow an admitted 32-bit configuration value to 16 bits.",
+      "mutate": [{"file": "verification/verus/w20_c14_steps/laws.rs", "find": "(row_step::signed(bits) as i32) as int", "replace": "(row_step::signed(bits) as i16) as int"}],
+      "expect": [{"file": "verification/verus/w20_c14_steps/laws.rs", "function": "configured_integers_survive_a_signed_row_word", "category": "postcondition not satisfied"}]
+    },
+    "w20_c14_drop_required_null": {
+      "defect": "Drop nulls even for required fields.",
+      "mutate": [{"file": "verification/verus/w20_c14_steps/laws.rs", "find": "!yaml_step::keep(nullable, null)", "replace": "!yaml_step::keep(true, null)"}],
+      "expect": [{"file": "verification/verus/w20_c14_steps/laws.rs", "function": "a_null_is_dropped_only_when_nullable", "category": "postcondition not satisfied"}]
+    },
+    "w20_c14_reuse_depth": {
+      "defect": "Leave the final nesting level available after descent.",
+      "mutate": [{"file": "verification/verus/w20_c14_steps/laws.rs", "find": "row_step::child(1) == Some(0)", "replace": "row_step::child(1) == Some(1)"}],
+      "expect": [{"file": "verification/verus/w20_c14_steps/laws.rs", "function": "the_last_descent_exhausts_nesting", "category": "postcondition not satisfied"}]
+    },
+    "w20_c14_repeat_first_read": {
+      "defect": "Credit the first preface read twice in place of the second.",
+      "mutate": [{"file": "verification/verus/w20_c14_steps/laws.rs", "find": "server_step::outstanding(needed, first) as usize, second", "replace": "server_step::outstanding(needed, first) as usize, first"}],
+      "expect": [{"file": "verification/verus/w20_c14_steps/laws.rs", "function": "two_preface_reads_consume_their_combined_length", "category": "postcondition not satisfied"}]
+    },
+    "w20_c14_restart_preface": {
+      "defect": "Start the deadline calculation with no credit for received bytes.",
+      "mutate": [{"file": "verification/verus/w20_c14_steps/laws.rs", "find": "server_step::outstanding(needed, arrived)", "replace": "server_step::outstanding(needed, 0)"}],
+      "expect": [{"file": "verification/verus/w20_c14_steps/laws.rs", "function": "a_complete_preface_never_needs_a_deadline", "category": "postcondition not satisfied"}]
+    },
+    "w20_c14_exclude_floor": {
+      "defect": "Reject the first admissible version at the custody floor.",
+      "mutate": [{"file": "verification/verus/w20_c14_steps/laws.rs", "find": ", fork_retention_step::admitted(floor, floor)", "replace": ", !fork_retention_step::admitted(floor, floor)"}],
+      "expect": [{"file": "verification/verus/w20_c14_steps/laws.rs", "function": "empty_custody_is_a_fenced_head", "category": "postcondition not satisfied"}]
+    },
+    "w20_c14_retreat_fence": {
+      "defect": "Allow the fence to retreat while claiming retired cuts stay excluded.",
+      "mutate": [{"file": "verification/verus/w20_c14_steps/laws.rs", "find": "requires old_floor <= new_floor", "replace": "requires old_floor >= new_floor"}],
+      "expect": [{"file": "verification/verus/w20_c14_steps/laws.rs", "function": "advancing_a_fence_never_restores_a_retired_cut", "category": "postcondition not satisfied"}]
+    },
     "fsst_omits_offset_capacity": {
       "defect": "The settlement forgets retained row offsets.",
       "mutate": [{"file":"rust/crates/format/src/fsst_step.rs","find":"offsets.saturating_mul(word).saturating_add(data).saturating_add(32768)","replace":"data.saturating_add(32768)"}],
