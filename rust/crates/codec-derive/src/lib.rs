@@ -619,6 +619,71 @@ fn tagged(name: &Ident, openness: &Openness, arms: &[(u8, Shape<'_>)]) -> Tokens
 #[cfg(test)]
 mod tests {
     use super::*;
+    use syn::visit::Visit;
+
+    fn prelude(path: &syn::Path, name: &str) -> bool {
+        path.leading_colon.is_some()
+            && path.segments.iter().map(|part| &part.ident).eq(["vstd", "prelude", name])
+    }
+
+    #[derive(Default)]
+    struct BuildChoices {
+        conditional: bool,
+    }
+
+    impl<'ast> Visit<'ast> for BuildChoices {
+        fn visit_attribute(&mut self, attr: &'ast Attribute) {
+            if attr.path().is_ident("cfg_attr") {
+                let args = attr.parse_args_with(
+                    syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated,
+                ).unwrap();
+                let mut parts = args.iter();
+                if let Some(syn::Meta::Path(condition)) = parts.next()
+                    && condition.is_ident("verus_keep_ghost")
+                    && let Some(contract) = parts.next()
+                    && (prelude(contract.path(), "verus_spec") || prelude(contract.path(), "verus_verify"))
+                    && parts.next().is_none()
+                {
+                    return;
+                }
+                self.conditional = true;
+            } else if attr.path().is_ident("cfg") {
+                self.conditional = true;
+            }
+        }
+
+        fn visit_stmt_macro(&mut self, stmt: &'ast syn::StmtMacro) {
+            if let [attr] = stmt.attrs.as_slice()
+                && attr.path().is_ident("cfg")
+                && attr.parse_args::<Ident>().is_ok_and(|name| name == "verus_keep_ghost")
+                && prelude(&stmt.mac.path, "proof")
+            {
+                return;
+            }
+            syn::visit::visit_stmt_macro(self, stmt);
+        }
+
+        fn visit_macro(&mut self, _: &'ast syn::Macro) {
+            // A macro can hide a build choice in tokens that syn does not visit.
+            self.conditional = true;
+        }
+    }
+
+    #[test]
+    fn conditional_codec_operations_are_rejected_even_inside_a_method() {
+        for body in [
+            "match self { _ => { #[cfg(verus_keep_ghost)] write(out); } }",
+            "if empty { #[cfg(not(verus_keep_ghost))] return; }",
+            "#[cfg_attr(verus_keep_ghost, cfg(test))] read(bytes);",
+            "if cfg!(verus_keep_ghost) { return; }",
+            "#[cfg(verus_keep_ghost)] other::proof! { write(out); }",
+        ] {
+            let block = syn::parse_str(&format!("{{ {body} }}")).unwrap();
+            let mut check = BuildChoices::default();
+            check.visit_block(&block);
+            assert!(check.conditional, "{body}");
+        }
+    }
 
     fn image_methods(input: syn::parse::ParseStream<'_>) -> syn::Result<Vec<Ident>> {
         use syn::{Token, braced};
@@ -677,10 +742,11 @@ mod tests {
             let mut executable = Vec::new();
             for item in rest {
                 let syn::Item::Impl(block) = item else { panic!("{source}") };
-                assert!(block.attrs.iter().all(|attr| !attr.path().is_ident("cfg")));
+                let mut check = BuildChoices::default();
+                check.visit_item_impl(block);
+                assert!(!check.conditional, "{source}");
                 for method in &block.items {
                     let syn::ImplItem::Fn(method) = method else { panic!("{source}") };
-                    assert!(method.attrs.iter().all(|attr| !attr.path().is_ident("cfg")));
                     executable.push(method.sig.ident.to_string());
                 }
             }

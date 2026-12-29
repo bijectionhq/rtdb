@@ -44,3 +44,5 @@ The checker reads the writer and reader templates in `codec-derive` but does not
 That macro emits the two Verus impls shared by tagged and untagged codecs.
 The derive test `only_image_specs_and_proofs_depend_on_the_ghost_build` parses the generated methods, including those for individual variants.
 It checks that only spec and proof methods appear in the conditional impls and that every expected executable method is unconditional.
+It walks the executable impls, including signatures and nested statements, allowing only Verus contract and verification attributes under `cfg_attr` and ghost-only `::vstd::prelude::proof!` statements under `cfg`.
+Other macros in those impls fail the check because their tokens could hide a build choice.
