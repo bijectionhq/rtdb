@@ -960,7 +960,7 @@ The table says what is registered. A run record says what passed.
 | [`decimal_shape`](../verus/decimal_shape/area.json) | 3 | 11 | `rust/crates/scalar/src/decimal_shape.rs` |
 | [`decimal_sum`](../verus/decimal_sum/area.json) | 31 | 31 | `rust/crates/read/src/query/group_total/decimal_sum.rs`, `rust/crates/storage-encoding/src/exact_sum.rs` |
 | [`decimal_total`](../verus/decimal_total/area.json) | 23 | 26 | `rust/crates/storage-encoding/src/exact_sum/coefficients.rs`, `rust/crates/storage-encoding/src/exact_sum/decimal_words.rs`, `rust/crates/storage-encoding/src/exact_sum/state.rs` |
-| [`decision_encoding`](../verus/decision_encoding/area.json) | 27 | 17 | `rust/crates/scalar/src/big_endian.rs`, `rust/crates/submit/src/submit/decision/layout.rs`, `rust/crates/value/src/framing.rs` |
+| [`decision_encoding`](../verus/decision_encoding/area.json) | 29 | 30 | `rust/crates/scalar/src/big_endian.rs`, `rust/crates/submit/src/submit/decision/layout.rs`, `rust/crates/value/src/framing.rs` |
 | [`decision_support`](../verus/decision_support/area.json) | 5 | 4 | `rust/crates/read/src/filter/places.rs` |
 | [`declared_loss_read`](../verus/declared_loss_read/area.json) | 6 | 6 | `rust/crates/deploy/src/providers/recovery/read_step.rs` |
 | [`declared_name`](../verus/declared_name/area.json) | 1 | 1 | `rust/crates/domain/src/typed_tables/declared_name.rs` |
@@ -1496,7 +1496,7 @@ The table says what is registered. A run record says what passed.
 | [`replayed_witness`](../verus/replayed_witness/area.json) | 2 | 4 | `rust/crates/fold-persisted/src/witness.rs`, `rust/crates/tx/src/replay/newest_fact.rs` |
 | [`replica_publication`](../verus/replica_publication/area.json) | 6 | 6 | `rust/crates/database/src/replica/answer.rs`, `rust/crates/database/src/replica/publication.rs` |
 | [`replica_turn`](../verus/replica_turn/area.json) | 8 | 6 | `rust/crates/database/src/replica/follow_step.rs` |
-| [`reply_inputs`](../verus/reply_inputs/area.json) | 23 | 21 | `rust/crates/domain/src/birth_terms/audience/layout.rs`, `rust/crates/domain/src/retry_identity/ledger.rs`, `rust/crates/domain/src/retry_identity/receipt.rs`, `rust/crates/domain/src/tenant/layout.rs`, `rust/crates/frame-evidence/src/frame_header/plain_commitment.rs`, `rust/crates/storage-encoding/src/domain_hash.rs`, `rust/crates/trust/src/actor/layout.rs`, `rust/crates/value/src/framing.rs` |
+| [`reply_inputs`](../verus/reply_inputs/area.json) | 23 | 28 | `rust/crates/domain/src/birth_terms/audience/layout.rs`, `rust/crates/domain/src/retry_identity/ledger.rs`, `rust/crates/domain/src/retry_identity/receipt.rs`, `rust/crates/domain/src/tenant/layout.rs`, `rust/crates/frame-evidence/src/frame_header/plain_commitment.rs`, `rust/crates/storage-encoding/src/domain_hash.rs`, `rust/crates/trust/src/actor/layout.rs`, `rust/crates/value/src/framing.rs` |
 | [`request_charge`](../verus/request_charge/area.json) | 4 | 2 | `rust/crates/adapter-services/src/protocol/charge/size_step.rs` |
 | [`request_limit`](../verus/request_limit/area.json) | 17 | 10 | `rust/crates/storage-encoding/src/request_limit.rs` |
 | [`requirement_step`](../verus/requirement_step/area.json) | 5 | 3 | `rust/crates/adapter-services/src/protocol/requirement_step.rs` |

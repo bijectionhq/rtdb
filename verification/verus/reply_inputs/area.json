@@ -45,6 +45,41 @@
     "proof::actor::of_owner": "rust/crates/trust/src/actor/layout.rs"
   },
   "controls": {
+    "zero_horizon_refused": {
+      "defect": "Require a strictly positive horizon even when the tagged prefix encodes zero.",
+      "mutate": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "find": "ensures opens(bytes) >= 0, prefix(opens(bytes)) == bytes.take(8),", "replace": "ensures opens(bytes) > 0, prefix(opens(bytes)) == bytes.take(8),"}],
+      "expect": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "function": "opens_prefix", "category": "postcondition not satisfied"}]
+    },
+    "derived_key_loses_deadline": {
+      "defect": "Rebuild a bounded identity as a perpetual one.",
+      "mutate": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "find": "Self::Bounded(b) => Ok(Self::Bounded(bounded(b.horizon(), digest)?)),", "replace": "Self::Bounded(_) => Ok(Self::Perpetual(perpetual(digest)?)),"}],
+      "expect": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "function": "derive_key", "category": "postcondition not satisfied"}]
+    },
+    "empty_perpetual_key": {
+      "defect": "Return an empty slice for every perpetual retry identity.",
+      "mutate": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "find": "Self::Perpetual(perpetual) => perpetual.as_bytes(),", "replace": "Self::Perpetual(_) => &[],"}],
+      "expect": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "function": "as_bytes", "category": "postcondition not satisfied"}]
+    },
+    "receipt_ignores_key": {
+      "defect": "Infer equal retry keys after comparing only the domain, principal and separator.",
+      "mutate": [{"file": "verification/verus/reply_inputs/proof.rs", "find": "receipt::receipt_layout(domain, p, k) == receipt::receipt_layout(domain, q, l),", "replace": "receipt::receipt_layout(domain, p, k).take(domain.len() as int + 33) == receipt::receipt_layout(domain, q, l).take(domain.len() as int + 33),"}],
+      "expect": [{"file": "verification/verus/reply_inputs/proof.rs", "function": "receipt_binds", "category": "postcondition not satisfied"}]
+    },
+    "compare_only_salts": {
+      "defect": "Infer equal hidden fields from the domain and salt alone.",
+      "mutate": [{"file": "verification/verus/reply_inputs/proof.rs", "find": "domain + audience::salted_layout(s, a) == domain + audience::salted_layout(t, b),", "replace": "domain + s == domain + t,"}],
+      "expect": [{"file": "verification/verus/reply_inputs/proof.rs", "function": "salted_binds", "category": "postcondition not satisfied"}]
+    },
+    "different_domains_need_different_lengths": {
+      "defect": "Assume distinct domain bytes also imply distinct total lengths.",
+      "mutate": [{"file": "rust/crates/value/src/framing.rs", "find": "ensures left + x != right + y,", "replace": "ensures left + x != right + y, (left + x).len() != (right + y).len(),"}],
+      "expect": [{"file": "rust/crates/value/src/framing.rs", "function": "parted_never_meets", "category": "postcondition not satisfied"}]
+    },
+    "grant_loses_upper_rights": {
+      "defect": "Write zero in place of the high byte of the grant rights.",
+      "mutate": [{"file": "rust/crates/trust/src/actor/layout.rs", "find": "input.tag((grant.rights >> 8u16) as u8);", "replace": "input.tag(0);"}],
+      "expect": [{"file": "rust/crates/trust/src/actor/layout.rs", "function": "of_grant", "category": "assertion failed"}]
+    },
     "no_identity_is_signed": {
       "defect": "the identities of an audience are not part of what is signed",
       "mutate": [

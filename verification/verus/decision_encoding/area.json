@@ -35,10 +35,12 @@
     "proof::framing::joined_push": "rust/crates/value/src/framing.rs",
     "proof::framing::each_push": "rust/crates/value/src/framing.rs",
     "proof::layout::RefusalClass::code": "rust/crates/submit/src/submit/decision/layout.rs",
+    "proof::layout::seq_assoc": "rust/crates/submit/src/submit/decision/layout.rs",
     "proof::layout::put_adds": "rust/crates/submit/src/submit/decision/layout.rs",
     "proof::layout::put_erasures": "rust/crates/submit/src/submit/decision/layout.rs",
     "proof::layout::encoding": "rust/crates/submit/src/submit/decision/layout.rs",
     "proof::big_endian::value_bytes": "rust/crates/scalar/src/big_endian.rs",
+    "proof::big_endian::value_bytes32": "rust/crates/scalar/src/big_endian.rs",
     "proof::big_endian::bytes_value": "rust/crates/scalar/src/big_endian.rs",
     "proof::big_endian::encode": "rust/crates/scalar/src/big_endian.rs",
     "proof::big_endian::split": "rust/crates/scalar/src/big_endian.rs",
@@ -47,6 +49,71 @@
     "proof::hashing::Hashing::finish": "verification/verus/reply_inputs/hashing.rs"
   },
   "controls": {
+    "count_loses_high_bits": {
+      "defect": "Truncate a list count to 32 bits before writing the word.",
+      "mutate": [{"file": "rust/crates/value/src/framing.rs", "find": "ensures count_layout(n as nat) == word(n),", "replace": "ensures count_layout(n as nat) == word(n), count_layout(n as nat) == word(n as u32 as u64),"}],
+      "expect": [{"file": "rust/crates/value/src/framing.rs", "function": "count_word", "category": "postcondition not satisfied"}]
+    },
+    "half_accepts_matching_low_byte": {
+      "defect": "Treat equal low bytes as sufficient to recover equal four-byte values.",
+      "mutate": [{"file": "rust/crates/value/src/framing.rs", "find": "requires half(a) == half(b),", "replace": "requires a as u8 == b as u8,"}],
+      "expect": [{"file": "rust/crates/value/src/framing.rs", "function": "half_binds", "category": "postcondition not satisfied"}]
+    },
+    "frame_consumes_suffix": {
+      "defect": "Claim that the frame exhausts the input even when another field follows.",
+      "mutate": [{"file": "rust/crates/value/src/framing.rs", "find": "ensures a == b, x == y,", "replace": "ensures a == b, x == y, x.len() == 0,"}],
+      "expect": [{"file": "rust/crates/value/src/framing.rs", "function": "framed_ends", "category": "postcondition not satisfied"}]
+    },
+    "prepend_last_item": {
+      "defect": "Place the final item before the earlier items in a joined list.",
+      "mutate": [{"file": "rust/crates/value/src/framing.rs", "find": "ensures joined_layout(items.push(item)) == joined_layout(items) + item,", "replace": "ensures joined_layout(items.push(item)) == joined_layout(items) + item,\n        joined_layout(items.push(item)) == item + joined_layout(items),"}],
+      "expect": [{"file": "rust/crates/value/src/framing.rs", "function": "joined_push", "category": "postcondition not satisfied"}]
+    },
+    "repeat_first_item": {
+      "defect": "Reuse the first item when extending a nonempty encoded prefix.",
+      "mutate": [{"file": "rust/crates/value/src/framing.rs", "find": "ensures joined_layout(each(items, one, n + 1)) == joined_layout(each(items, one, n)) + one(items[n as int]),", "replace": "ensures joined_layout(each(items, one, n + 1)) == joined_layout(each(items, one, n)) + one(items[n as int]),\n        0 < n < items.len() ==> joined_layout(each(items, one, n + 1)) == joined_layout(each(items, one, n)) + one(items[0]),"}],
+      "expect": [{"file": "rust/crates/value/src/framing.rs", "function": "each_push", "category": "postcondition not satisfied"}]
+    },
+    "swap_statement_parts": {
+      "defect": "Exchange the last two fields while regrouping a statement.",
+      "mutate": [{"file": "rust/crates/submit/src/submit/decision/layout.rs", "find": "ensures (a + b) + c == a + (b + c),", "replace": "ensures (a + b) + c == a + (b + c), (a + b) + c == a + (c + b),"}],
+      "expect": [{"file": "rust/crates/submit/src/submit/decision/layout.rs", "function": "seq_assoc", "category": "postcondition not satisfied"}]
+    },
+    "word_discards_low_byte": {
+      "defect": "Claim the decoded word always has a zero low byte.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "ensures value(bytes(n)) == n,", "replace": "ensures value(bytes(n)) == n, value(bytes(n)) as u8 == 0,"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "value_bytes", "category": "postcondition not satisfied"}]
+    },
+    "half_discards_low_byte": {
+      "defect": "Claim the decoded four-byte value always has a zero low byte.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "ensures value32(bytes32(n)) == n,", "replace": "ensures value32(bytes32(n)) == n, value32(bytes32(n)) as u8 == 0,"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "value_bytes32", "category": "postcondition not satisfied"}]
+    },
+    "word_includes_payload": {
+      "defect": "Reconstruct the payload along with the first word from just eight bytes.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "ensures bytes(value(data)) == data.take(8),", "replace": "ensures bytes(value(data)) == data.take(8), bytes(value(data)) == data,"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "bytes_value", "category": "postcondition not satisfied"}]
+    },
+    "reverse_leading_bytes": {
+      "defect": "Swap the two most significant bytes of the encoded word.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "(n >> 56) as u8, (n >> 48) as u8,", "replace": "(n >> 48) as u8, (n >> 56) as u8,"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "encode", "category": "assertion failed"}]
+    },
+    "split_repeats_last_byte": {
+      "defect": "Start the remaining input at the last byte of the word.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "Some((n, &data[8..]))", "replace": "Some((n, &data[7..]))"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "split", "category": "postcondition not satisfied"}]
+    },
+    "empty_statement_input": {
+      "defect": "Discard the decision bytes when constructing the input.",
+      "mutate": [{"file": "verification/verus/reply_inputs/hashing.rs", "find": "        Self(bytes)", "replace": "        Self(Vec::new())"}],
+      "expect": [{"file": "verification/verus/reply_inputs/hashing.rs", "function": "new", "category": "postcondition not satisfied"}]
+    },
+    "discard_finished_result": {
+      "defect": "Return a fixed nonzero array in place of the computed result.",
+      "mutate": [{"file": "verification/verus/reply_inputs/hashing.rs", "find": "        out\n    }", "replace": "        [1u8; 32]\n    }"}],
+      "expect": [{"file": "verification/verus/reply_inputs/hashing.rs", "function": "finish", "category": "postcondition not satisfied"}]
+    },
     "a_text_is_written_empty": {
       "defect": "A text is told without bytes.",
       "mutate": [
