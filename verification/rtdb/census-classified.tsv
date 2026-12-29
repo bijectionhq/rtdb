@@ -31014,6 +31014,8 @@ rust/crates/tx-derive/src/erased_units.rs	marker_table	shell	names the marker ta
 rust/crates/tx-derive/src/erased_units.rs	names_no_unit	shell	Passes the optional decoded count unchanged to no_units, preserving malformed evidence
 rust/crates/tx-derive/src/erased_units.rs	row_units	shell	listed_units decides what an unreadable cell names
 rust/crates/tx-derive/src/errors.rs	invalid_record	shell	Constructs the INVALID_RESOLVED_TRANSACTION anomaly with a fixed message.
+rust/crates/tx-derive/src/log_entry.rs	adapter_evidence	shell	Decodes the submitted frame and passes the digest of the same bytes to its evidence constructor.
+rust/crates/tx-derive/src/log_entry.rs	frame_transaction	shell	Supplies select_transaction with a lazy projection lookup and delegates carried payload opening to open_local.
 rust/crates/tx/src/follower.rs	catch_up_head	shell	Checks step::permit before taking the prefix, follows step::head and passes the read result to finish_step.
 rust/crates/tx/src/follower.rs	catch_up_to	shell	Checks step::permit before taking the prefix and forwards the requested end to Committed::read_through.
 rust/crates/tx/src/follower.rs	finish_step	shell	Installs the successful prefix or projects the replay error into step::recovery, retaining exactly its prefix and latching only on Latch.

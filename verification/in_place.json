@@ -176675,6 +176675,8 @@
         "rtdb_tx_derive::family::typed_step::membership_group_conflicts_ordered": "rust/crates/tx-derive/src/family/typed_step.rs",
         "rtdb_tx_derive::family::typed_step::retract_interval_nonempty": "rust/crates/tx-derive/src/family/typed_step.rs",
         "rtdb_tx_derive::family::typed_step::staged_indexes_unique": "rust/crates/tx-derive/src/family/typed_step.rs",
+        "rtdb_tx_derive::log_entry::transaction_step::open_local": "rust/crates/tx-derive/src/log_entry/transaction_step.rs",
+        "rtdb_tx_derive::log_entry::transaction_step::select_transaction": "rust/crates/tx-derive/src/log_entry/transaction_step.rs",
         "rtdb_tx_derive::model::effect_use::EffectUse::and": "rust/crates/tx-derive/src/model/effect_use.rs",
         "rtdb_tx_derive::model::effect_use::EffectUse::with": "rust/crates/tx-derive/src/model/effect_use.rs",
         "rtdb_tx_derive::model::effects::CatalogEffect::table": "rust/crates/tx-derive/src/model/effects.rs",
@@ -176834,6 +176836,20 @@
           "find": "if at.shared { return PlaceStep::Partial; }",
           "replace": "if at.shared { return PlaceStep::Count; }",
           "defect": "Recounts a shared place instead of updating partial counts."
+        },
+        "log_entry_open_local": {
+          "function": "rtdb_tx_derive::log_entry::transaction_step::open_local",
+          "file": "rust/crates/tx-derive/src/log_entry/transaction_step.rs",
+          "find": "Err(error) => Err(error),",
+          "replace": "Err(error) => Ok(None),",
+          "defect": "Silently discards a refused carried transaction."
+        },
+        "log_entry_select_transaction": {
+          "function": "rtdb_tx_derive::log_entry::transaction_step::select_transaction",
+          "file": "rust/crates/tx-derive/src/log_entry/transaction_step.rs",
+          "find": "Some(batch) => Ok(Some(batch)),",
+          "replace": "Some(batch) => Ok(None),",
+          "defect": "Drops the application batch that owns the frame."
         },
         "claim_step_answer_only": {
           "function": "rtdb_tx_derive::claim_step::answer_only",
