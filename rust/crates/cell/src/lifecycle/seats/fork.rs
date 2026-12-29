@@ -18,6 +18,8 @@ use rtdb_cell_registers::records::EndingOrder;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fork_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod retention_step;
 
 /// How long a birth's edge on the parent may stay open before its due item or collection closes it, when the node
 /// that opened it did not. Bound is measured in keeper time (`expires_at = keeper_upper + FORK_EDGE_BOUND`), never
@@ -183,24 +185,27 @@ impl Seats {
         let Some(until) = evidence.retain_until_micros else { return Ok(false) };
         let witness = self.fork_time(rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT).await?;
         // The terminal retention is a lease the ended parent's forks hold: only the keeper-witnessed lower bound lapses it.
-        if lapse::lapsed(Timestamp(until), Some(witness.safe_lower())) { return Ok(false); }
-        if !lapse::before(Timestamp(until), witness.safe_upper()) {
-            return Err(Anomaly::from_code(rtdb_cell_registers::errors::TERMINAL_RETENTION_OVERLAP, "Keeper time overlaps the parent's terminal retention deadline; retry the fork"));
+        use retention_step::Retention;
+        match retention_step::retention(
+            lapse::lapsed(Timestamp(until), Some(witness.safe_lower())),
+            lapse::before(Timestamp(until), witness.safe_upper()),
+            cut.0, parent.record.value.retained().floor.position,
+        ) {
+            Retention::Expired => Ok(false),
+            Retention::Overlap => Err(Anomaly::from_code(rtdb_cell_registers::errors::TERMINAL_RETENTION_OVERLAP,
+                "Keeper time overlaps the parent's terminal retention deadline; retry the fork")),
+            Retention::Retired => Err(Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED,
+                "The fork cut is below the sealed parent's restorable floor")),
+            Retention::Retained => Ok(true),
         }
-        if cut.0 < parent.record.value.retained().floor.position {
-            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The fork cut is below the sealed parent's restorable floor"));
-        }
-        Ok(true)
     }
 
     /// A reader of the database as `observed` has it.
     pub(super) async fn reader_of(&self, observed: &Observed) -> Result<WriterHandle> {
         let (opener, db) = (self.databases.opener(), observed.db.0);
-        match &observed.log {
-            LogPlace::Returning => return Err(crate::observed::coming_back(observed.db)),
-            LogPlace::Absent if !observed.standing.is_ended() =>
-                return Err(self.records.departure(&self.cell, &self.pool, observed.db, observed.life()).await?.refusal()),
-            LogPlace::Absent | LogPlace::Over { .. } | LogPlace::Parked { .. } | LogPlace::Writing(_) => {}
+        if let LogPlace::Returning = &observed.log { return Err(crate::observed::coming_back(observed.db)); }
+        if observed.left() {
+            return Err(self.records.departure(&self.cell, &self.pool, observed.db, observed.life()).await?.refusal());
         }
         let ended = observed.standing.is_ended();
         let rooted = ended && self.own.log.durable_root(DatabaseId::from(db)).await.map_err(rtdb_log::StorageRefusal::anomaly)?.is_some();

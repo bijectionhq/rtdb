@@ -12,6 +12,8 @@
 #[path = "partner_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod partner_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod birth_read_step;
 
 pub(super) use partner_step::{destination, fresh_replacement};
 
@@ -455,7 +457,7 @@ impl PartnerRecovery {
 async fn first_record(log: &dyn RtdbLog, database: Uuid) -> Result<Option<FrameHeader>> {
     const FIRST: Lsn = Lsn(1);
     let database = database.into();
-    if log.tip(database).await.map_err(StorageRefusal::anomaly)? < FIRST { return Ok(None); }
+    if !birth_read_step::birth_reachable(log.tip(database).await.map_err(StorageRefusal::anomaly)?.0, FIRST.0) { return Ok(None); }
     let mut frames = log.read(database, FIRST, FIRST).map_err(StorageRefusal::anomaly)?;
     match frames.next().await {
         Some(Ok((FIRST, frame))) => Ok(Some(StoredFrame::decode(&frame.body)?.opening.header)),

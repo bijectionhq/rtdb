@@ -508,13 +508,13 @@ impl HeadAccess {
         let hold = self.confirm_sealed_hold(reader, pool, database).await?;
         let database = database.uuid();
         let log = self.logs.of(reader.views.pool()).await?;
-        let mut pinned_floor = hold.pinned_floor;
+        let pinned = hold.pinned_floor;
         let view = reader.views.open_cut_view(DatabaseId::from(database), HeadSelector::Sealed(hold)).await?;
         let head = view.admission().mask(&view.handle().applied_head().await?);
-        let position = view.admission().floor_in_force();
-        if position > pinned_floor.position {
-            pinned_floor = RestorableFloor { position, time_micros: None };
-        }
+        let (position, time_micros) = head_evidence::cut_check_step::effective_floor(
+            pinned.position, pinned.time_micros, view.admission().floor_in_force(),
+        );
+        let pinned_floor = RestorableFloor { position, time_micros };
         Ok(SealedDatabase { head, view, log, pinned_floor })
     }
 

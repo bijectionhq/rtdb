@@ -27,6 +27,8 @@ use rtdb_head_look::told_end::{EndRead, LossRead, NameRead, ToldEnd, told_end};
 #[path = "head_evidence_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod head_evidence_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod cut_check_step;
 #[path = "head_evidence_w33_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod head_evidence_w33_step;
@@ -47,7 +49,7 @@ pub async fn observe(records: &ControlRecords, cell: &Cell, log: &ScopedLog, db:
 pub fn require_scope(log: &ScopedLog, observed: &Observed, asked: u64) -> Result<()> {
     observed.record.value.require_not_moving()?;
     let (db, epoch) = (log.scope.db(observed.db.0), observed.writer_epoch());
-    if (epoch, asked) != (0, 0) { return observed.standing.require_reader_scope(&db, WriterEpoch(epoch), asked); }
+    if !cut_check_step::before_first_writer(epoch, asked) { return observed.standing.require_reader_scope(&db, WriterEpoch(epoch), asked); }
     // No writer had the seat yet. Heads tells epoch 0 of such a database, and a reader may name it.
     observed.standing.require_unquarantined(observed.db)?;
     observed.standing.require_not_resuming()?;
@@ -58,7 +60,7 @@ pub fn require_scope(log: &ScopedLog, observed: &Observed, asked: u64) -> Result
 /// receipt is of another position.
 async fn kept_seal(records: &ControlRecords, cell: &Cell, log: &ScopedLog, observed: &Observed, through: Lsn) -> Result<Option<KeptSeal>> {
     let Some(parked) = records.parked_seal(cell, observed.db).await? else { return Ok(None) };
-    if parked.writer_epoch != observed.writer_epoch() { return Ok(None); }
+    if !cut_check_step::seal_applies(parked.writer_epoch, observed.writer_epoch()) { return Ok(None); }
     match parked.sealed.opened(log.log.as_ref(), observed.db, through) {
         Ok(_) => Ok(Some(parked.sealed)),
         Err(error) if error.code == rtdb_log::errors::CUT_EVIDENCE => Ok(None),
@@ -83,7 +85,7 @@ async fn shown_restore(log: &ScopedLog, observed: &Observed, history: Option<&St
     let kept = receipt_seals::restore_opening(history.store(), &history.domain, observed.db.0, Lsn(restore.frame), log.log.as_ref())
         .await?.ok_or_else(unavailable)?;
     let fields = &kept.opening.fields;
-    if (fields.cap_position.0, fields.cap_time_micros) != (restore.target.position, restore.target.time_micros) {
+    if !cut_check_step::same_cut(fields.cap_position.0, fields.cap_time_micros, restore.target.position, restore.target.time_micros) {
         return Err(Anomaly::from_code(rtdb_log::errors::HEAD_DAMAGED, "The restore frame and the standing name different cuts"));
     }
     Ok(Some(ShownRestore { restore, packet: kept.packet, opening: kept.opening }))

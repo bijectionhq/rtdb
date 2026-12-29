@@ -6,6 +6,8 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod disposal_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cleanup_step;
 
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -80,7 +82,7 @@ impl DisposalRunner {
     /// `Some(at)` asks the timer to fire again at `at` (milliseconds).
     async fn dispose(&self, ending: &Disposable) -> Result<Option<Millis>> {
         let step = self.dispose_storage(ending).await;
-        if !matches!(step, Ok(None)) {
+        if !cleanup_step::storage_complete(&step) {
             self.page_unfinished_drop(ending).await;
             return step;
         }
@@ -129,7 +131,7 @@ impl DisposalRunner {
         }
         let next = collect_drop_record(&self.registers, &self.pool, db, now, time.as_ref()).await?;
         let unborn = ending.over == Over::Unborn;
-        let named = next.is_none() && unborn && self.registers.control_records().named(&self.cell, db).await?.is_some();
+        let named = cleanup_step::check_unborn_name(next, unborn) && self.registers.control_records().named(&self.cell, db).await?.is_some();
         if disposal_step::arm_registers(next.is_none(), unborn, named) {
             let marker = DueMarker::of_db(self.pool.clone(), 0, DueKind::RegisterDisposal, db);
             self.registers.timers().arm(&marker, "disposal").await?;
@@ -389,7 +391,8 @@ impl RegisterDisposer<'_> {
         let Some(row) = records.read_standing(cell, db).await? else { return Ok(None) };
         let Some(ending) = Disposable::of(db, &row.value)? else { return Ok(None) };
         let Over::Dropped { end, order } = &ending.over else { return Ok(Some(RegistersOver::Unborn)) };
-        if records.read_route(cell, db).await?.is_some_and(|route| route.value.pool != *pool) { return Ok(None); }
+        let local = records.read_route(cell, db).await?.map(|route| route.value.pool == *pool);
+        if !cleanup_step::route_allows_cleanup(local) { return Ok(None); }
         Ok(Some(RegistersOver::Dropped(EndedAt::of(row.value.revision(), *end, Some(&order.record), now))))
     }
 

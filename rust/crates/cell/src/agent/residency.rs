@@ -1,6 +1,8 @@
 #[path = "residency_w34_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod residency_w34_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod attachment_step;
 
 use rtdb_value::error::public;
 use std::{sync::{Arc, Weak, atomic::{AtomicU64, Ordering}}, time::Duration};
@@ -86,7 +88,7 @@ impl InUse {
         seat.writer().require_scope_in_pool(epoch, Some(scope.pool.as_str())).await?;
         let scope_ok = node.active_scope_matches(self.db_id, scope, observed, &seat, epoch);
         let holding_ok = node.active_holding_matches(self.db_id, &seat, epoch);
-        if !scope_ok || !holding_ok {
+        if !attachment_step::active_attachment(scope_ok, holding_ok) {
             return Err(not_held());
         }
         Ok(())
@@ -450,7 +452,7 @@ impl NodeServing {
 
     async fn prove_keys_observed(&self, asked: &crate::peer::ProbeKeys, asker: [u8; 32]) -> Result<()> {
         let observed = self.seats.observe(asked.db).await?.ok_or_else(not_held)?;
-        if observed.version() != asked.version || observed.writer().is_none_or(|writer| writer.key != asker) {
+        if !attachment_step::probe_matches(observed.version(), asked.version, observed.writer().is_some_and(|writer| writer.key == asker)) {
             return Err(Anomaly::from_code(rtdb_cell_registers::errors::WRITER_MOVING, "The standing is not the one that the question names"));
         }
         self.keys_ready().await

@@ -517,6 +517,8 @@ impl MoveFenceTarget {
 /// [`Tenancy`] turn inside [`Residency`] (Pass C §1.3, §3.2).
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod acts_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod report_step;
 mod bind_run;
 mod birth;
 mod clear_run;
@@ -729,7 +731,8 @@ impl LifecycleActs {
     /// Where an exact report ranks. A writer that serves here goes on to report at its own positions, so a report beside it ranks
     /// among those. Else, and where the seal ended that writer, the database rests as its standing says at `version`.
     fn report_position(&self, tenancy: &Tenancy, released: bool, writer_epoch: u64, version: u64, lsn: Lsn) -> ReportPosition {
-        if !released && tenancy.held().is_some_and(|held| held.writer_epoch() == writer_epoch) {
+        let held = if released { None } else { tenancy.held().map(|held| held.writer_epoch()) };
+        if report_step::writer_reports(released, held, writer_epoch) {
             ReportPosition::of_writer(writer_epoch, lsn)
         } else {
             ReportPosition::sealed(writer_epoch, version, lsn)

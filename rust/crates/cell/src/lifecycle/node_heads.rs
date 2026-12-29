@@ -47,6 +47,8 @@ mod node_heads_step;
 use node_heads_step as step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod node_heads_w41_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod seal_check_step;
 
 /// How long one birth attempt may write. Its fork edge and its unbound timer end later ([`super::seats::BIRTH_BOUND`]),
 /// which leaves a request it sent last the time to land.
@@ -83,7 +85,7 @@ impl NodeHeads {
     /// restores always seals a `Sealed` head. A head another node writes is not this node's to seal.
     async fn parked_version(&self, db: Db, expected_version: u64) -> Result<u64> {
         match self.seats.locate(db).await? {
-            Some((version, Place::Here)) if version == expected_version => Ok(self.seats.park(db).await?.version),
+            Some((version, Place::Here)) if node_heads_w41_step::stands_at(version, expected_version) => Ok(self.seats.park(db).await?.version),
             Some((_, Place::Writer(_))) => Err(written_elsewhere(db)),
             _ => Ok(expected_version),
         }
@@ -264,7 +266,7 @@ impl HeadAuthority for NodeHeads {
         let position = self.heads.position(&observed).await?;
         // The cut of a suspension states the time of its end. Of another parked database its writer said it.
         let time_micros = match &observed.standing {
-            Standing::Live { service: Service::Suspended { cut, .. }, .. } if cut.head_position == position.0 => cut.time_micros,
+            Standing::Live { service: Service::Suspended { cut, .. }, .. } if seal_check_step::suspension_at(cut.head_position, position.0) => cut.time_micros,
             _ => observed.parked_end().and_then(|end| end.time_micros),
         };
         Ok(Some(HeadView {
@@ -300,7 +302,7 @@ impl HeadAuthority for NodeHeads {
         self.seats.require_hold_drained(db).await?;
         self.seats.verify_terminal_children(db, expected_version, evidence, self.pools.as_ref()).await?;
         let version = self.parked_version(db, expected_version).await?;
-        if version != expected_version {
+        if !node_heads_w41_step::stands_at(version, expected_version) {
             self.seats.verify_terminal_children(db, version, evidence, self.pools.as_ref()).await?;
         }
         Ok(version)
@@ -447,7 +449,7 @@ impl NodeHeads {
             // Asked before the mark, since after it no caller can resume the database and deliver them. An order whose
             // suspension carries the mark already goes on.
             if node_heads_w50_step::before_mark(waits_for_counters(&evidence), standing.is_relied_on())
-                && self.owed_counters(db, expected_version, ledgers).await.map_err(|error| counters_unread(db, error))?.is_some_and(|owed| owed != 0)
+                && self.owed_counters(db, expected_version, ledgers).await.map_err(|error| counters_unread(db, error))?.is_some_and(|owed| seal_check_step::counters_block(true, owed))
             {
                 return Err(counters_pending(db).into());
             }
@@ -512,7 +514,7 @@ impl NodeHeads {
 
     async fn drop_counters(&self, db: Db, version: u64, ledgers: LedgerReads<'_>, refuses: bool) -> Result<Option<u64>> {
         match self.owed_counters(db, version, ledgers).await {
-            Ok(Some(owed)) if refuses && owed != 0 => Err(counters_pending(db)),
+            Ok(Some(owed)) if seal_check_step::counters_block(refuses, owed) => Err(counters_pending(db)),
             Ok(owed) => Ok(owed),
             Err(error) if refuses => Err(counters_unread(db, error)),
             Err(error) => {

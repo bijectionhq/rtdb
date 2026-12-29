@@ -41,6 +41,8 @@ use rtdb_cell_registers::standing::{Service, Standing, SuspensionId, TerminalDec
 mod drop_due_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod executor_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod collection_step;
 use drop_due_step::{DropDue, drop_due};
 use executor_step::{
     DestroyLateAction, HeadStateDecision, MaintenanceAction, PinExpiryAction, PlaceKind, RowExpiryAction, StandingKind,
@@ -87,7 +89,7 @@ fn unended(standing: &Standing, waited: Millis) -> Unended<'_> {
         Standing::Live { service: Service::Suspended { identity, relied_on: true, .. }, .. } => Some(identity),
         _ => None,
     };
-    match drop_due(waited >= DROP_UNFINISHED_AFTER, standing.is_quarantined(), judged.is_some()) {
+    match drop_due(collection_step::drop_wait_elapsed(waited, DROP_UNFINISHED_AFTER), standing.is_quarantined(), judged.is_some()) {
         DropDue::Wait => Unended::Wait,
         DropDue::Left => judged.map_or(Unended::Wait, Unended::Left),
         DropDue::Refused => Unended::Refused,
@@ -221,7 +223,7 @@ async fn arm_member_drops(registers: &DueStore, cell: &Cell, here: &Pool, member
 async fn arm_unfinished(
     registers: &DueStore, cell: &Cell, here: &Pool, db: Db, asker: Db, collected: &rtdb_erasure::Collected,
 ) -> Result<()> {
-    if collected.pending == 0 { return Ok(()); }
+    if !collection_step::needs_collection(collected.pending) { return Ok(()); }
     arm_member_drops(registers, cell, here, db, asker, &[DueKind::Collect]).await
 }
 
@@ -263,7 +265,7 @@ impl NodePoolDueWork {
 
     /// The parked `db`, live or suspended. `None` while it has a writer, and once it ended.
     async fn parked(&self, db: Db) -> Result<Option<Observed>> {
-        Ok(self.observed(db).await?.filter(|observed| observed.stage() == Stage::Cold))
+        Ok(self.observed(db).await?.filter(|observed| collection_step::parked_head(observed.stage())))
     }
 
     async fn drive_local_head_drops(
@@ -548,8 +550,8 @@ impl NodePoolDueWork {
 
     async fn archive_frontier_below(&self, issuer: Db, position: u64) -> Result<bool> {
         let opener = self.databases.opener();
-        Ok(rtdb_erase_ledger::settled::frontier(opener.store().as_ref(), opener.domain_name(), issuer.0).await?
-            .is_none_or(|settled| settled.through < position))
+        let settled = rtdb_erase_ledger::settled::frontier(opener.store().as_ref(), opener.domain_name(), issuer.0).await?;
+        Ok(collection_step::frontier_below(settled.map(|row| row.through), position))
     }
 }
 
@@ -574,7 +576,7 @@ fn owed_after_erase(
 
 /// Router retirement requires coverage of the issuer, judged landings, and the recovery copy.
 fn retirement_ready(issuer: Uuid, evidence: &rtdb_erasure::progress::EraseEvidence) -> bool {
-    evidence.covered.contains_key(&issuer) && evidence.landings_judged() && evidence.recovery_settled()
+    collection_step::ready_for_recovery_check(evidence.covered.contains_key(&issuer), evidence.landings_judged()) && evidence.recovery_settled()
 }
 
 /// What the ledger says of the erase that a follow-up belongs to.
@@ -660,7 +662,7 @@ impl PoolDueWork for NodePoolDueWork {
         // The collection raises through which erase the ledger is settled, and retires where the policy says so.
         let has_windows = collection.erase_retirement_windows().is_some();
         let is_reviewed = matches!(visit, ArchiveVisit::Reviewed);
-        let settled_below = if is_reviewed && !has_windows { self.archive_frontier_below(issuer, position).await? } else { false };
+        let settled_below = if collection_step::check_frontier(is_reviewed, has_windows) { self.archive_frontier_below(issuer, position).await? } else { false };
         if executor_step::archive_owes_collection(matches!(visit, ArchiveVisit::Pending), is_reviewed, has_windows, settled_below) {
             let reporter = opener.due_reporter().ok_or_else(|| {
                 Anomaly::from_code(rtdb_cell_registers::errors::DUE_EXECUTOR, "Archive retirement has no collection reporter")
@@ -769,7 +771,7 @@ impl PoolDueWork for NodePoolDueWork {
         let opener = self.databases.opener();
         let collected = collection.collect_parked(&opener.domain_floor(), &self.log.log, db.0).await;
         let collected = self.arming_damaged(db, db, collected).await?;
-        if collected.pending > 0 && let Some(mover) = &self.family_peers {
+        if collection_step::needs_collection(collected.pending) && let Some(mover) = &self.family_peers {
             self.collect_follow_up(db, mover).await?;
         }
         Ok(collected)
@@ -1329,13 +1331,9 @@ impl NodeDueExecutor {
             DuePurpose::Collect { .. } => {
                 let collected = self.work.collect(db).await?;
                 let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
-                Ok(match collected.revisit.map(|at| crate::maintenance::pacing::pacing_millis(at.0)) {
-                    _ if collected.pending != 0 => FireOutcome::NotYet,
-                    None => FireOutcome::Done,
-                    // The keepers' lower bound can trail this node's clock past the instant.
-                    Some(at) if at <= now => FireOutcome::NotYet,
-                    Some(at) => FireOutcome::Later { at },
-                })
+                // The keepers' lower bound can trail this node's clock past the instant.
+                let revisit = collected.revisit.map(|at| crate::maintenance::pacing::pacing_millis(at.0));
+                Ok(collection_step::after_collection(collected.pending, revisit, now))
             }
             other => self.run_lifecycle_purpose(db, other).await,
         }
