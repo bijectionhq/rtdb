@@ -37,6 +37,21 @@
     "proof::review_step::check_unit_survival": "rust/crates/gc/src/retirement_review_step.rs"
   },
   "controls": {
+    "frontier_skips_prefix": {
+      "defect": "Leave earlier entries unpassed despite passing a later position.",
+      "mutate": [{"file": "verification/verus/w25_c06_steps/laws.rs", "find": "ensures review_step::passed(earlier, through)", "replace": "ensures !review_step::passed(earlier, through)"}],
+      "expect": [{"file": "verification/verus/w25_c06_steps/laws.rs", "function": "a_frontier_passes_a_prefix", "category": "postcondition not satisfied"}]
+    },
+    "advance_loses_position": {
+      "defect": "Lose an already passed position when advancing the frontier.",
+      "mutate": [{"file": "verification/verus/w25_c06_steps/laws.rs", "find": "ensures review_step::passed(position, Some(later))", "replace": "ensures !review_step::passed(position, Some(later))"}],
+      "expect": [{"file": "verification/verus/w25_c06_steps/laws.rs", "function": "a_later_frontier_passes_as_much", "category": "postcondition not satisfied"}]
+    },
+    "failed_review_counts_as_success": {
+      "defect": "Report a failed review as successful when deciding settlement.",
+      "mutate": [{"file": "verification/verus/w25_c06_steps/laws.rs", "find": "review_step::told(held, false)", "replace": "review_step::told(held, true)"}],
+      "expect": [{"file": "verification/verus/w25_c06_steps/laws.rs", "function": "a_failed_review_never_settles", "category": "postcondition not satisfied"}]
+    },
     "a_reserved_entry_drops_its_key": {
       "defect": "The context map omits an allocated key.",
       "mutate": [

@@ -45,6 +45,51 @@
     "proof::laws::a_foreign_reservation_learns_nothing": "verification/verus/w25_c07_steps/laws.rs"
   },
   "controls": {
+    "swap_path_depths": {
+      "defect": "Use the opposite trie depth to compute the shared path.",
+      "mutate": [{"file": "verification/verus/w25_c07_steps/laws.rs", "find": "scope_step::path_levels(by_cells)", "replace": "scope_step::path_levels(!by_cells)"}],
+      "expect": [{"file": "verification/verus/w25_c07_steps/laws.rs", "function": "the_path_of_a_range_leads_to_both_its_bounds", "category": "assertion failed"}]
+    },
+    "retain_longer_prefix": {
+      "defect": "Keep the original prefix length after a shorter match.",
+      "mutate": [{"file": "verification/verus/w25_c07_steps/laws.rs", "find": "same_start(one, three, kept)", "replace": "same_start(one, three, held)"}],
+      "expect": [{"file": "verification/verus/w25_c07_steps/laws.rs", "function": "a_shared_start_narrows", "category": "postcondition not satisfied"}]
+    },
+    "colons_always_increase": {
+      "defect": "Demand strict growth of the colon count even at equal offsets.",
+      "mutate": [{"file": "verification/verus/w25_c07_steps/laws.rs", "find": "colons(bytes, one) <= key_bucket_step::colons(bytes, other)", "replace": "colons(bytes, one) < key_bucket_step::colons(bytes, other)"}],
+      "expect": [{"file": "verification/verus/w25_c07_steps/laws.rs", "function": "colons_never_decrease", "category": "postcondition not satisfied"}]
+    },
+    "part_starts_strictly_later": {
+      "defect": "Require a strictly later start for the same part number.",
+      "mutate": [{"file": "verification/verus/w25_c07_steps/laws.rs", "find": "ensures one.0 >= other.0", "replace": "ensures one.0 > other.0"}],
+      "expect": [{"file": "verification/verus/w25_c07_steps/laws.rs", "function": "a_later_part_follows_more_colons", "category": "postcondition not satisfied"}]
+    },
+    "split_arn_region": {
+      "defect": "Claim two spans naming the same ARN part differ.",
+      "mutate": [{"file": "verification/verus/w25_c07_steps/laws.rs", "find": "ensures one == other", "replace": "ensures one != other"}],
+      "expect": [{"file": "verification/verus/w25_c07_steps/laws.rs", "function": "a_part_of_an_arn_is_at_one_place", "category": "postcondition not satisfied"}]
+    },
+    "expiry_excludes_instant": {
+      "defect": "Keep a lease current at the exact instant of expiry.",
+      "mutate": [{"file": "verification/verus/w25_c07_steps/laws.rs", "find": "expires_at <= later", "replace": "expires_at < later"}],
+      "expect": [{"file": "verification/verus/w25_c07_steps/laws.rs", "function": "a_lapsed_member_stays_lapsed", "category": "postcondition not satisfied"}]
+    },
+    "reuse_census_version": {
+      "defect": "Read the ending version twice and miss a version change.",
+      "mutate": [{"file": "verification/verus/w25_c07_steps/laws.rs", "find": "stood_through(after, before)", "replace": "stood_through(after, after)"}],
+      "expect": [{"file": "verification/verus/w25_c07_steps/laws.rs", "function": "a_census_stands_under_one_version_either_way", "category": "assertion failed"}]
+    },
+    "discard_followed_clock": {
+      "defect": "Drop the saved clock and follow the later cut.",
+      "mutate": [{"file": "verification/verus/w25_c07_steps/laws.rs", "find": "clock_of(Some(clock), later)", "replace": "clock_of(None, later)"}],
+      "expect": [{"file": "verification/verus/w25_c07_steps/laws.rs", "function": "a_followed_total_keeps_its_clock", "category": "assertion failed"}]
+    },
+    "foreign_owner_sees_attachment": {
+      "defect": "Give a foreign reservation the local attachment decision.",
+      "mutate": [{"file": "verification/verus/w25_c07_steps/laws.rs", "find": "attaching(false, held)", "replace": "attaching(true, held)"}],
+      "expect": [{"file": "verification/verus/w25_c07_steps/laws.rs", "function": "a_foreign_reservation_learns_nothing", "category": "assertion failed"}]
+    },
     "w25_c07_scope_last_cell": {
       "defect": "Names the first cell of a range as its last.",
       "mutate": [

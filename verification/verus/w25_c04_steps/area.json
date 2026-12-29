@@ -46,6 +46,46 @@
     "proof::root_objects_step::is_fenced": "rust/crates/gc/src/root_objects_step.rs"
   },
   "controls": {
+    "first_weight_wins": {
+      "defect": "Keep the first weight after a second assignment to the same term.",
+      "mutate": [{"file": "verification/verus/w25_c04_steps/laws.rs", "find": "=~= operand_step::weighed_at(held, Some(term), second)", "replace": "=~= operand_step::weighed_at(held, Some(term), first)"}],
+      "expect": [{"file": "verification/verus/w25_c04_steps/laws.rs", "function": "a_later_weight_replaces_the_earlier", "category": "postcondition not satisfied"}]
+    },
+    "lose_replacement_root": {
+      "defect": "Treat a child with its own root as unreplaced when deciding protection.",
+      "mutate": [{"file": "verification/verus/w25_c04_steps/laws.rs", "find": "reference_says(refusal, true)", "replace": "reference_says(refusal, false)"}],
+      "expect": [{"file": "verification/verus/w25_c04_steps/laws.rs", "function": "a_child_with_its_own_root_protects_none", "category": "postcondition not satisfied"}]
+    },
+    "orphan_replaced_child": {
+      "defect": "Classify an admitted replacement as orphaned on a negative refusal.",
+      "mutate": [{"file": "verification/verus/w25_c04_steps/laws.rs", "find": "refusal == Some(false) && !replaced", "replace": "refusal == Some(false) && replaced"}],
+      "expect": [{"file": "verification/verus/w25_c04_steps/laws.rs", "function": "only_a_lost_child_is_kept_by_an_orphaned_reference", "category": "postcondition not satisfied"}]
+    },
+    "pass_excludes_equal_cut": {
+      "defect": "Exclude roots from the second pass even when the cuts agree.",
+      "mutate": [{"file": "verification/verus/w25_c04_steps/laws.rs", "find": "ensures root_objects_step::in_pass(Some(higher), at)", "replace": "ensures !root_objects_step::in_pass(Some(higher), at)"}],
+      "expect": [{"file": "verification/verus/w25_c04_steps/laws.rs", "function": "a_pass_below_a_higher_cut_takes_no_less", "category": "postcondition not satisfied"}]
+    },
+    "send_placed_row_home": {
+      "defect": "Route a placed row to the home cell regardless of its locality.",
+      "mutate": [{"file": "verification/verus/w25_c04_steps/laws.rs", "find": "home) == (key, cell)", "replace": "home) == (key, home)"}],
+      "expect": [{"file": "verification/verus/w25_c04_steps/laws.rs", "function": "a_row_without_a_locality_value_has_the_empty_key", "category": "postcondition not satisfied"}]
+    },
+    "contributors_descend": {
+      "defect": "Require adjacent contributors of a stated bound to descend.",
+      "mutate": [{"file": "verification/verus/w25_c04_steps/laws.rs", "find": "indices[at] < indices[at + 1]", "replace": "indices[at] > indices[at + 1]"}],
+      "expect": [{"file": "verification/verus/w25_c04_steps/laws.rs", "function": "a_stated_bound_has_contributors_in_order", "category": "postcondition not satisfied"}]
+    },
+    "reuse_first_generation": {
+      "defect": "Compute the second successor from the first generation.",
+      "mutate": [{"file": "verification/verus/w25_c04_steps/laws.rs", "find": "let b = successor(other);", "replace": "let b = successor(first);"}],
+      "expect": [{"file": "verification/verus/w25_c04_steps/laws.rs", "function": "a_generation_follows_only_one", "category": "assertion failed"}]
+    },
+    "rewrite_standing_order": {
+      "defect": "Treat a repeated order as missing and write it again.",
+      "mutate": [{"file": "verification/verus/w25_c04_steps/laws.rs", "find": "let repeat: Ruling<(), ()> = ordering(true);", "replace": "let repeat: Ruling<(), ()> = ordering(false);"}],
+      "expect": [{"file": "verification/verus/w25_c04_steps/laws.rs", "function": "a_settled_exchange_tells_the_order_that_stands", "category": "assertion failed"}]
+    },
     "w25_c04_pool_kek_successor": {
       "defect": "Reuses the generation that the order replaces.",
       "mutate": [

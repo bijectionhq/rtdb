@@ -55,6 +55,41 @@
     "proof::laws::one_lost_history_corrects_nothing": "verification/verus/w25_c03_steps/laws.rs"
   },
   "controls": {
+    "ignore_cohort_verdict": {
+      "defect": "Claim both cohort answers mark the event alike when the event is unmarked.",
+      "mutate": [{"file": "verification/verus/w25_c03_steps/laws.rs", "find": "marked(erase, Some(true)) != visit_step::marked(erase, Some(false))", "replace": "marked(erase, Some(true)) == visit_step::marked(erase, Some(false))"}],
+      "expect": [{"file": "verification/verus/w25_c03_steps/laws.rs", "function": "a_cohort_is_asked_only_where_it_decides", "category": "postcondition not satisfied"}]
+    },
+    "discard_current_date": {
+      "defect": "Drop the date of an event ahead of the erase.",
+      "mutate": [{"file": "verification/verus/w25_c03_steps/laws.rs", "find": "== (false, erase, until)", "replace": "== (false, erase, None)"}],
+      "expect": [{"file": "verification/verus/w25_c03_steps/laws.rs", "function": "a_covered_event_is_never_current", "category": "postcondition not satisfied"}]
+    },
+    "empty_call_unknown": {
+      "defect": "Treat an unconditional call with no arguments as unknown.",
+      "mutate": [{"file": "verification/verus/w25_c03_steps/laws.rs", "find": "ensures fold_step::all_known(true, Seq::empty())", "replace": "ensures !fold_step::all_known(true, Seq::empty())"}],
+      "expect": [{"file": "verification/verus/w25_c03_steps/laws.rs", "function": "a_call_without_arguments_is_known", "category": "postcondition not satisfied"}]
+    },
+    "fold_unknown_argument": {
+      "defect": "Allow a call with an unknown argument to fold.",
+      "mutate": [{"file": "verification/verus/w25_c03_steps/laws.rs", "find": "!fold_step::all_known(true, before.push(false) + after)", "replace": "fold_step::all_known(true, before.push(false) + after)"}],
+      "expect": [{"file": "verification/verus/w25_c03_steps/laws.rs", "function": "one_unknown_argument_keeps_the_call", "category": "postcondition not satisfied"}]
+    },
+    "ignore_conditional_context": {
+      "defect": "Treat a conditional node as unconditional when testing whether folding is blocked.",
+      "mutate": [{"file": "verification/verus/w25_c03_steps/laws.rs", "find": "!fold_step::all_known(false, operands)", "replace": "!fold_step::all_known(true, operands)"}],
+      "expect": [{"file": "verification/verus/w25_c03_steps/laws.rs", "function": "a_condition_keeps_every_node", "category": "postcondition not satisfied"}]
+    },
+    "omit_checkpoint_hold": {
+      "defect": "Rely on partials alone to retain every checkpoint correction.",
+      "mutate": [{"file": "verification/verus/w25_c03_steps/laws.rs", "find": "still_held_spec(true, partials)", "replace": "still_held_spec(false, partials)"}],
+      "expect": [{"file": "verification/verus/w25_c03_steps/laws.rs", "function": "a_checkpoint_keeps_its_correction", "category": "postcondition not satisfied"}]
+    },
+    "accept_lost_history": {
+      "defect": "Count a list containing a lost history as entirely live.",
+      "mutate": [{"file": "verification/verus/w25_c03_steps/laws.rs", "find": "!text_erase_step::every_live(before.push(false) + after)", "replace": "text_erase_step::every_live(before.push(false) + after)"}],
+      "expect": [{"file": "verification/verus/w25_c03_steps/laws.rs", "function": "one_lost_history_corrects_nothing", "category": "postcondition not satisfied"}]
+    },
     "archived_runs_skip_the_birth_edge": {
       "defect": "An archive on the inherited cut is classified as local.",
       "mutate": [{"file": "verification/verus/w25_c03_steps/laws.rs", "find": "decision::Held::archived(through, Some(birth))", "replace": "decision::Held::archived(through, None)"}],

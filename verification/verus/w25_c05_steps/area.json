@@ -53,6 +53,36 @@
     "proof::laws::an_ended_database_applies_nothing": "verification/verus/w25_c05_steps/laws.rs"
   },
   "controls": {
+    "omit_one_waiter": {
+      "defect": "Combine the other line twice and omit the first line.",
+      "mutate": [{"file": "verification/verus/w25_c05_steps/laws.rs", "find": "== last_word_step::either(last_word_step::either(open, other), one)", "replace": "== last_word_step::either(last_word_step::either(open, other), other)"}],
+      "expect": [{"file": "verification/verus/w25_c05_steps/laws.rs", "function": "waiting_ignores_the_order_of_lines", "category": "postcondition not satisfied"}]
+    },
+    "issuer_is_relative": {
+      "defect": "Return the issuer as its own relative.",
+      "mutate": [{"file": "verification/verus/w25_c05_steps/laws.rs", "find": "other_than(issuer, named) != Some(issuer)", "replace": "other_than(issuer, named) == Some(issuer)"}],
+      "expect": [{"file": "verification/verus/w25_c05_steps/laws.rs", "function": "the_issuer_is_no_relative", "category": "postcondition not satisfied"}]
+    },
+    "reverse_nested_prefix": {
+      "defect": "Require the shortest prefix to contain the whole word.",
+      "mutate": [{"file": "verification/verus/w25_c05_steps/laws.rs", "find": "ensures known_step::starts(whole, part)", "replace": "ensures known_step::starts(part, whole)"}],
+      "expect": [{"file": "verification/verus/w25_c05_steps/laws.rs", "function": "beginnings_nest", "category": "postcondition not satisfied"}]
+    },
+    "list_overrides_value": {
+      "defect": "Use list membership to accept a name with a fixed value.",
+      "mutate": [{"file": "verification/verus/w25_c05_steps/laws.rs", "find": "is Taken <==> same", "replace": "is Taken <==> kept"}],
+      "expect": [{"file": "verification/verus/w25_c05_steps/laws.rs", "function": "no_list_excuses_a_bearing", "category": "postcondition not satisfied"}]
+    },
+    "last_frame_strict": {
+      "defect": "Require even the last frame to end strictly before the terminal time.",
+      "mutate": [{"file": "verification/verus/w25_c05_steps/laws.rs", "find": "end_of(next) <= series_frames_step::end_of(None)", "replace": "end_of(next) < series_frames_step::end_of(None)"}],
+      "expect": [{"file": "verification/verus/w25_c05_steps/laws.rs", "function": "the_last_frame_ends_last", "category": "postcondition not satisfied"}]
+    },
+    "forget_database_end": {
+      "defect": "Expect every report to be ignored without checking that the database ended.",
+      "mutate": [{"file": "verification/verus/w25_c05_steps/laws.rs", "find": "answer(true, landed, superseded)", "replace": "answer(false, landed, superseded)"}],
+      "expect": [{"file": "verification/verus/w25_c05_steps/laws.rs", "function": "an_ended_database_applies_nothing", "category": "postcondition not satisfied"}]
+    },
     "order_loses_the_last_part": {
       "defect": "Reversing the traversal loses one part.",
       "mutate": [
