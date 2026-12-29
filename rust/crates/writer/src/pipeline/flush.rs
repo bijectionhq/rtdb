@@ -2077,7 +2077,13 @@ impl FlushWriter<'_> {
         self.database.seat_lifecycle().release_read_records(cursor.through()).await?;
         if !drop_scope::within_limit(cursor.through().0, self.database.drop_limit()?.0) { return Ok(()); }
         let log = Arc::clone(self.database.log());
-        let installed = log.admin().trim(&cursor, root.cut().digest).await.map_err(MutationError::anomaly)?;
+        let installed = match log.admin().trim(&cursor, root.cut().digest).await {
+            Ok(installed) => installed,
+            // A departed segment accepts only a committed end or its boundary, and a segment that
+            // still holds unarchived records is kept until a later root covers it.
+            Err(MutationError::Refused(StorageRefusal::EndMismatch { .. } | StorageRefusal::StillNeeded { .. })) => return Ok(()),
+            Err(error) => return Err(error.anomaly()),
+        };
         if let Some(seat) = self.database.db_log.seat() { seat.adopt_generation(); }
         let evidence = root.trim_evidence(installed.clone()).ok_or_else(|| super::errors::records_kept(TrimRefusal::Unnamed))?;
         self.retire_below(evidence).await?;

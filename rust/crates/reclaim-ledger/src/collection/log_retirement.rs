@@ -143,7 +143,7 @@ impl CollectionRecords<'_> {
         if !row.is_owed() || row.ending.is_some() || row.through() != cursor.through() { return Ok(row); }
         let installed = match log.admin().trim(cursor, basis.digest()).await {
             Ok(root) => root,
-            Err(MutationError::Refused(StorageRefusal::StillNeeded { .. })) => return Ok(row),
+            Err(MutationError::Refused(StorageRefusal::StillNeeded { .. } | StorageRefusal::EndMismatch { .. })) => return Ok(row),
             Err(error) => return Err(error.anomaly()),
         };
         if installed.cursor() != cursor || installed.digest() != basis.digest() { return Err(malformed_retirement()); }
