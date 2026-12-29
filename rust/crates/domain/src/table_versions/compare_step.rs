@@ -11,9 +11,8 @@ use crate::cut_selection::{CutSelection, select_epoch};
 use vstd::prelude::*;
 
 /// One version of an expectation beside the one in force.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Compared {
     /// It is the version in force, or the caller names none.
     Holds,

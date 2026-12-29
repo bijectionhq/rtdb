@@ -18,9 +18,8 @@ use std::time::Duration;
 use vstd::prelude::*;
 
 /// A place that has values, or a key that opens them, for a bounded time.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: plaintext_hold
 pub enum PlaintextPlace {
     /// A page keyring, and the opened units and sections that live under its lease.

@@ -18,9 +18,8 @@
 use vstd::prelude::*;
 
 /// What a cut view decides of a requested cut.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CutSelection {
     /// `floor <= c <= head`: the view answers at `c`.
     Admitted,
@@ -31,8 +30,8 @@ pub enum CutSelection {
 }
 
 /// Whether a read at a resolved cut covers the floor that its caller must see.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum FloorHeld<U> {
     Held,
     /// This restore undid the floor. A later head has a greater position and still lacks the commit.

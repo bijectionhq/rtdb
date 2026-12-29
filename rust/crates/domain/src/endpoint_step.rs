@@ -102,9 +102,8 @@ pub(crate) fn memory_offset(address: &[u8], scheme: &[u8]) -> Option<usize> {
 }
 
 /// Why an address is not a member address.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum MemberAddressError {
     /// An IPv4 address.
     Ipv4,

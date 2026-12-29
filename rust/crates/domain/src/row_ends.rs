@@ -15,8 +15,7 @@ use vstd::prelude::*;
 
 /// A version of the row, by the numbers under which an erase names it.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VersionName {
     pub time: i64,
     pub version: u64,
@@ -25,8 +24,7 @@ pub struct VersionName {
 
 /// A version that stands, and its end. A version without an end has no deadline and is not listed.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ending {
     pub name: VersionName,
     pub at: i64,
@@ -34,8 +32,7 @@ pub struct Ending {
 
 /// An end that the index takes up (`armed`) or gives up.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EndChange {
     pub at: i64,
     pub armed: bool,
@@ -43,8 +40,7 @@ pub struct EndChange {
 
 /// The end of a version that a read shows.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShownEnd {
     Never,
     At(i64),
