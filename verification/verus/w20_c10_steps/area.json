@@ -97,6 +97,51 @@
     "proof::laws::parameter_order_does_not_affect_the_bound": "verification/verus/w20_c10_steps/laws.rs"
   },
   "controls": {
+    "w20_c10_retry_without_delay": {
+      "defect": "Skip the delay after the initial attempt.",
+      "mutate": [{"file": "verification/verus/w20_c10_steps/laws.rs", "find": "passthrough_step::needs_delay_rule(passthrough_step::next_ceiling_rule(ms)),", "replace": "!passthrough_step::needs_delay_rule(passthrough_step::next_ceiling_rule(ms)),"}],
+      "expect": [{"file": "verification/verus/w20_c10_steps/laws.rs", "function": "a_retry_after_the_initial_attempt_waits", "category": "postcondition not satisfied"}]
+    },
+    "w20_c10_discard_annotated_width": {
+      "defect": "Discard the annotated coefficient width.",
+      "mutate": [{"file": "verification/verus/w20_c10_steps/laws.rs", "find": ") == Some(width),", "replace": ") == None,"}],
+      "expect": [{"file": "verification/verus/w20_c10_steps/laws.rs", "function": "annotated_coefficients_always_keep_their_width", "category": "postcondition not satisfied"}]
+    },
+    "w20_c10_discard_sign_extension": {
+      "defect": "Report value loss when only a sign extension is removed.",
+      "mutate": [{"file": "verification/verus/w20_c10_steps/laws.rs", "find": "ensures !decimals_step::discards_value_rule(", "replace": "ensures decimals_step::discards_value_rule("}],
+      "expect": [{"file": "verification/verus/w20_c10_steps/laws.rs", "function": "sign_extension_does_not_change_the_value", "category": "postcondition not satisfied"}]
+    },
+    "w20_c10_zero_weight_contributes": {
+      "defect": "Count a zero-weight contribution toward the window.",
+      "mutate": [{"file": "verification/verus/w20_c10_steps/laws.rs", "find": "!fuse_step::contributes_rule(true, ranked),", "replace": "fuse_step::contributes_rule(true, ranked),"}],
+      "expect": [{"file": "verification/verus/w20_c10_steps/laws.rs", "function": "zero_weight_cannot_enable_a_window", "category": "postcondition not satisfied"}]
+    },
+    "w20_c10_more_terms_lose_score": {
+      "defect": "Drop an existing score when more terms are available.",
+      "mutate": [{"file": "verification/verus/w20_c10_steps/laws.rs", "find": "ensures fuse_step::has_score_rule(more),", "replace": "ensures !fuse_step::has_score_rule(more),"}],
+      "expect": [{"file": "verification/verus/w20_c10_steps/laws.rs", "function": "adding_terms_preserves_a_score", "category": "postcondition not satisfied"}]
+    },
+    "w20_c10_advance_ring_twice": {
+      "defect": "Advance twice instead of undoing a forward ring step.",
+      "mutate": [{"file": "verification/verus/w20_c10_steps/laws.rs", "find": "previous_rule(measure_step::following_rule(i, count), count) == i", "replace": "following_rule(measure_step::following_rule(i, count), count) == i"}],
+      "expect": [{"file": "verification/verus/w20_c10_steps/laws.rs", "function": "a_ring_step_can_be_reversed", "category": "postcondition not satisfied"}]
+    },
+    "w20_c10_skip_seen_seam": {
+      "defect": "Skip boundary reduction after observing a seam.",
+      "mutate": [{"file": "verification/verus/w20_c10_steps/laws.rs", "find": "ensures measure_step::use_boundary_rule(false, false,", "replace": "ensures !measure_step::use_boundary_rule(false, false,"}],
+      "expect": [{"file": "verification/verus/w20_c10_steps/laws.rs", "function": "a_seen_seam_still_requires_boundary_reduction", "category": "postcondition not satisfied"}]
+    },
+    "w20_c10_setting_skips_read": {
+      "defect": "Apply a transaction setting without reading the transaction.",
+      "mutate": [{"file": "verification/verus/w20_c10_steps/laws.rs", "find": "ensures control_step::needs_read_rule(false,", "replace": "ensures !control_step::needs_read_rule(false,"}],
+      "expect": [{"file": "verification/verus/w20_c10_steps/laws.rs", "function": "a_transaction_setting_needs_a_read", "category": "postcondition not satisfied"}]
+    },
+    "w20_c10_omit_parameter_b": {
+      "defect": "Ignore the second parameter when computing the bound.",
+      "mutate": [{"file": "verification/verus/w20_c10_steps/laws.rs", "find": "== control_step::parameter_bound_rule(control_step::parameter_bound_rule(bound, b), a),", "replace": "== control_step::parameter_bound_rule(bound, a),"}],
+      "expect": [{"file": "verification/verus/w20_c10_steps/laws.rs", "function": "parameter_order_does_not_affect_the_bound", "category": "postcondition not satisfied"}]
+    },
     "w20_c10_tail_set_count_as_extent": {
       "defect": "A mismatched tail compares its set-bit count with itself.",
       "mutate": [{"file":"rust/crates/ipc/src/record_spans_step.rs","find":"Some(ones) => all_valid(ones, rows),","replace":"Some(ones) => all_valid(ones, ones),"}],

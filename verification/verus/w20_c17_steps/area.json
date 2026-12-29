@@ -77,6 +77,51 @@
     "proof::candidates_step::retain_step": "rust/crates/plan/src/candidates_step.rs"
   },
   "controls": {
+    "w20_c17_uncompressed_sample": {
+      "defect": "Disable compression for a production sample.",
+      "mutate": [{"file": "verification/verus/w20_c17_steps/laws.rs", "find": "!parquet_step::plain(Some(seed)),", "replace": "parquet_step::plain(Some(seed)),"}],
+      "expect": [{"file": "verification/verus/w20_c17_steps/laws.rs", "function": "production_samples_keep_the_default_compression", "category": "postcondition not satisfied"}]
+    },
+    "w20_c17_halve_archive_group": {
+      "defect": "Size an archive group for only two indexed groups.",
+      "mutate": [{"file": "verification/verus/w20_c17_steps/laws.rs", "find": "rows(true) == 4 * parquet_step::rows(false)", "replace": "rows(true) == 2 * parquet_step::rows(false)"}],
+      "expect": [{"file": "verification/verus/w20_c17_steps/laws.rs", "function": "one_archive_group_holds_four_indexed_groups", "category": "postcondition not satisfied"}]
+    },
+    "w20_c17_miss_closed_singleton": {
+      "defect": "Report a miss for a matching singleton.",
+      "mutate": [{"file": "verification/verus/w20_c17_steps/laws.rs", "find": "located(row, Some(held), target) == Some(row)", "replace": "located(row, Some(held), target) == None"}],
+      "expect": [{"file": "verification/verus/w20_c17_steps/laws.rs", "function": "a_closed_singleton_finds_exactly_the_position", "category": "postcondition not satisfied"}]
+    },
+    "w20_c17_reject_numeric_extrema": {
+      "defect": "Refuse numeric extrema despite admitting numeric averages.",
+      "mutate": [{"file": "verification/verus/w20_c17_steps/laws.rs", "find": "aggregate_step::comparable(false, aggregate_step::ordered(true, temporal, lexical)),", "replace": "!aggregate_step::comparable(false, aggregate_step::ordered(true, temporal, lexical)),"}],
+      "expect": [{"file": "verification/verus/w20_c17_steps/laws.rs", "function": "numeric_averages_and_extrema_agree_on_admission", "category": "postcondition not satisfied"}]
+    },
+    "w20_c17_repeat_clock_observation": {
+      "defect": "Repeat the second observation and lose flags unique to the first.",
+      "mutate": [{"file": "verification/verus/w20_c17_steps/laws.rs", "find": "== aggregate_step::observed(b, a),", "replace": "== aggregate_step::observed(b, b),"}],
+      "expect": [{"file": "verification/verus/w20_c17_steps/laws.rs", "function": "clock_observations_commute", "category": "postcondition not satisfied"}]
+    },
+    "w20_c17_skip_settled_walk": {
+      "defect": "Mark a settled object covered without a walk.",
+      "mutate": [{"file": "verification/verus/w20_c17_steps/laws.rs", "find": "ensures !removal_step::covered(known, removal_step::pending(held), false),", "replace": "ensures removal_step::covered(known, removal_step::pending(held), false),"}],
+      "expect": [{"file": "verification/verus/w20_c17_steps/laws.rs", "function": "a_settled_object_needs_a_walk", "category": "postcondition not satisfied"}]
+    },
+    "w20_c17_release_without_order": {
+      "defect": "Release a claim without an ordered release.",
+      "mutate": [{"file": "verification/verus/w20_c17_steps/laws.rs", "find": "removal_step::holds(None),", "replace": "!removal_step::holds(None),"}],
+      "expect": [{"file": "verification/verus/w20_c17_steps/laws.rs", "function": "a_negative_walk_cannot_release_an_unordered_claim", "category": "postcondition not satisfied"}]
+    },
+    "w20_c17_omit_path_separator": {
+      "defect": "Omit the separator when checking the minimum path length.",
+      "mutate": [{"file": "verification/verus/w20_c17_steps/laws.rs", "find": "cell.len() + 1 + pool.len()", "replace": "cell.len() + pool.len()"}],
+      "expect": [{"file": "verification/verus/w20_c17_steps/laws.rs", "function": "the_path_precheck_keeps_every_valid_pair", "category": "postcondition not satisfied"}]
+    },
+    "w20_c17_forbid_hyphen": {
+      "defect": "Treat a permitted hyphen as a forbidden separator.",
+      "mutate": [{"file": "verification/verus/w20_c17_steps/laws.rs", "find": "ensures name[at] != 47,", "replace": "ensures name[at] != 45,"}],
+      "expect": [{"file": "verification/verus/w20_c17_steps/laws.rs", "function": "a_component_cannot_hide_a_separator", "category": "postcondition not satisfied"}]
+    },
     "w20_c17_parquet_row_group_rows": {
       "defect": "Swaps archive and indexed group limits.",
       "mutate": [
