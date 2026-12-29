@@ -7,11 +7,29 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::work::RewriteWork::default": "rust/crates/erasure/src/progress/work.rs",
     "proof::work::RewriteWork::add": "rust/crates/erasure/src/progress/work.rs",
     "proof::work::RewriteWork::wrote": "rust/crates/erasure/src/progress/work.rs",
     "proof::laws::a_sum_hides_no_write_and_no_loss": "verification/verus/rewrite_work/laws.rs"
   },
   "controls": {
+    "default_work_reports_loss": {
+      "defect": "A fresh work tally reports a lost page before any rewrite.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/progress/work.rs",
+          "find": "index_sections: 0, lost: false",
+          "replace": "index_sections: 0, lost: true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/progress/work.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_loss_is_forgotten": {
       "defect": "The sum is without loss because one part is.",
       "mutate": [

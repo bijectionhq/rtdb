@@ -15,7 +15,6 @@ pub(crate) const MOVED_REBUILDS: usize = 3;
 
 /// One job visits erase positions sequentially. Only the retry counters
 /// reset between positions, never the minimum lease generation.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Default))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct SwapFloor(u64);
 
@@ -29,6 +28,12 @@ impl SwapFloor {
 /// The floor after the generation `closed` is spent.
 pub(crate) open spec fn past(floor: u64, closed: u64) -> int { if closed >= floor { closed + 1 } else { floor as int } }
 
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for SwapFloor {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.lowest() == 0))]
+    fn default() -> Self { Self(0) }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

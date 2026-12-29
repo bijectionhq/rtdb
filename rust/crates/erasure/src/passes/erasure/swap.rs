@@ -1739,6 +1739,8 @@ async fn skewed_rings_rebuild_above_the_highest_floor_and_recheck_a_raced_close(
 #[test]
 fn consecutive_erases_keep_the_highest_witness_and_reset_only_the_retry_count() {
     let mut job = SwapFloor::default();
+    assert_eq!(job.lease(0), 0);
+    assert_eq!(job.lease(12), 12);
     let mut first = ClosedSwap { key: "a".into(), closed_through: 15 };
     first.observe(19, || "b".into());
     first.observe(16, || "c".into());

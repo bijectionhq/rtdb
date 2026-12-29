@@ -8,7 +8,7 @@ use vstd::prelude::*;
 
 /// The work one pass recorded for an erase.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RewriteWork {
     pub patched: u64,
@@ -30,6 +30,14 @@ impl RewriteWork {
     }
 }
 
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for RewriteWork {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out.wrote_something(), !out.lost))]
+    fn default() -> Self {
+        Self { patched: 0, punctured: 0, sketch_pages: 0, index_sections: 0, lost: false }
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

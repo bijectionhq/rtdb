@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::verdict::EraseAudit::default": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
     "proof::verdict::EraseAudit::passed": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
     "proof::verdict::EraseAudit::failed": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
     "proof::verdict::Budget::of": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
@@ -20,6 +21,23 @@
     "proof::laws::a_finding_is_never_a_pass": "verification/verus/audit_verdict/laws.rs"
   },
   "controls": {
+    "default_verdict_invents_a_finding": {
+      "defect": "A fresh audit reports an unnamed file before reading any object.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
+          "find": "unnamed_files: 0, unfinished: false",
+          "replace": "unnamed_files: 1, unfinished: false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_partial_walk_claims_a_complete_reading": {
       "defect": "The caller concludes a fresh audit without carrying the budget's unread work.",
       "mutate": [

@@ -46382,6 +46382,7 @@
     "rust/crates/erasure": {
       "required": {
         "rtdb_erasure::asked_step::asked_at": "rust/crates/erasure/src/asked_step.rs",
+        "rtdb_erasure::audits::Audits::default": "rust/crates/erasure/src/audits.rs",
         "rtdb_erasure::audits::Audits::failures": "rust/crates/erasure/src/audits.rs",
         "rtdb_erasure::audits::Audits::owed_after": "rust/crates/erasure/src/audits.rs",
         "rtdb_erasure::audits::Audits::passed": "rust/crates/erasure/src/audits.rs",
@@ -46471,6 +46472,7 @@
         "rtdb_erasure::passes::erasure::audit::verdict::Budget::leave_unread": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
         "rtdb_erasure::passes::erasure::audit::verdict::Budget::of": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
         "rtdb_erasure::passes::erasure::audit::verdict::Budget::spend": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
+        "rtdb_erasure::passes::erasure::audit::verdict::EraseAudit::default": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
         "rtdb_erasure::passes::erasure::audit::verdict::EraseAudit::failed": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
         "rtdb_erasure::passes::erasure::audit::verdict::EraseAudit::passed": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
         "rtdb_erasure::passes::erasure::deadline::next_review": "rust/crates/erasure/src/passes/erasure/deadline.rs",
@@ -46611,6 +46613,7 @@
         "rtdb_erasure::passes::erasure::retained::member_hold": "rust/crates/erasure/src/passes/erasure/retained.rs",
         "rtdb_erasure::passes::erasure::retained::needs_writer": "rust/crates/erasure/src/passes/erasure/retained.rs",
         "rtdb_erasure::passes::erasure::retained::retired_after": "rust/crates/erasure/src/passes/erasure/retained.rs",
+        "rtdb_erasure::passes::erasure::swap::floor::SwapFloor::default": "rust/crates/erasure/src/passes/erasure/swap/floor.rs",
         "rtdb_erasure::passes::erasure::swap::floor::SwapFloor::lease": "rust/crates/erasure/src/passes/erasure/swap/floor.rs",
         "rtdb_erasure::passes::erasure::swap::floor::SwapFloor::observe_landed": "rust/crates/erasure/src/passes/erasure/swap/floor.rs",
         "rtdb_erasure::passes::erasure::swap::floor::SwapFloor::raise": "rust/crates/erasure/src/passes/erasure/swap/floor.rs",
@@ -46705,6 +46708,7 @@
         "rtdb_erasure::progress::reader_lease::expired": "rust/crates/erasure/src/progress/reader_lease.rs",
         "rtdb_erasure::progress::reader_lease::in_step": "rust/crates/erasure/src/progress/reader_lease.rs",
         "rtdb_erasure::progress::work::RewriteWork::add": "rust/crates/erasure/src/progress/work.rs",
+        "rtdb_erasure::progress::work::RewriteWork::default": "rust/crates/erasure/src/progress/work.rs",
         "rtdb_erasure::progress::work::RewriteWork::wrote": "rust/crates/erasure/src/progress/work.rs",
         "rtdb_erasure::receipt::standing::still_stands": "rust/crates/erasure/src/receipt/standing.rs",
         "rtdb_erasure::receipt::window::attributed": "rust/crates/erasure/src/receipt/window.rs",
@@ -47069,6 +47073,34 @@
           "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
           "find": "Some(false) | None => None,",
           "replace": "Some(false) | None => Some((database, end)),"
+        },
+        "default_audits_claim_settlement": {
+          "function": "rtdb_erasure::audits::Audits::default",
+          "file": "rust/crates/erasure/src/audits.rs",
+          "find": "settled: None, masks: Vec::new()",
+          "replace": "settled: Some(0), masks: Vec::new()",
+          "defect": "A fresh audit history reports a settlement time before any pass."
+        },
+        "default_swap_skips_generation": {
+          "function": "rtdb_erasure::passes::erasure::swap::floor::SwapFloor::default",
+          "file": "rust/crates/erasure/src/passes/erasure/swap/floor.rs",
+          "find": "fn default() -> Self { Self(0) }",
+          "replace": "fn default() -> Self { Self(2) }",
+          "defect": "A fresh swap job skips the first lease before a ring closes it."
+        },
+        "default_verdict_invents_a_finding": {
+          "function": "rtdb_erasure::passes::erasure::audit::verdict::EraseAudit::default",
+          "file": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
+          "find": "unnamed_files: 0, unfinished: false",
+          "replace": "unnamed_files: 1, unfinished: false",
+          "defect": "A fresh audit reports an unnamed file before reading any object."
+        },
+        "default_work_reports_loss": {
+          "function": "rtdb_erasure::progress::work::RewriteWork::default",
+          "file": "rust/crates/erasure/src/progress/work.rs",
+          "find": "index_sections: 0, lost: false",
+          "replace": "index_sections: 0, lost: true",
+          "defect": "A fresh work tally reports a lost page before any rewrite."
         },
         "discard_repeats_lease": {
           "function": "rtdb_erasure::passes::erasure::swap::upload_discard_run::DiscardRun::step",

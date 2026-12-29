@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::floor::SwapFloor::default": "rust/crates/erasure/src/passes/erasure/swap/floor.rs",
     "proof::floor::SwapFloor::lease": "rust/crates/erasure/src/passes/erasure/swap/floor.rs",
     "proof::floor::SwapFloor::raise": "rust/crates/erasure/src/passes/erasure/swap/floor.rs",
     "proof::floor::SwapFloor::observe_landed": "rust/crates/erasure/src/passes/erasure/swap/floor.rs",
@@ -14,6 +15,23 @@
     "proof::laws::a_retry_passes_the_closed_generation": "verification/verus/swap_floor/laws.rs"
   },
   "controls": {
+    "default_swap_skips_generation": {
+      "defect": "A fresh swap job skips the first lease before a ring closes it.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/floor.rs",
+          "find": "fn default() -> Self { Self(0) }",
+          "replace": "fn default() -> Self { Self(2) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/floor.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_clock_beats_the_floor": {
       "defect": "The lease of the clock is taken although a ring closed it.",
       "mutate": [

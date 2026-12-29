@@ -9,6 +9,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::audits::Audits::default": "rust/crates/erasure/src/audits.rs",
     "proof::audits::names": "rust/crates/erasure/src/audits.rs",
     "proof::audits::joined": "rust/crates/erasure/src/audits.rs",
     "proof::audits::answers_each": "rust/crates/erasure/src/audits.rs",
@@ -32,6 +33,23 @@
     "proof::laws::a_joint_time_needs_both_audits": "verification/verus/erase_audits/laws.rs"
   },
   "controls": {
+    "default_audits_claim_settlement": {
+      "defect": "A fresh audit history reports a settlement time before any pass.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/audits.rs",
+          "find": "settled: None, masks: Vec::new()",
+          "replace": "settled: Some(0), masks: Vec::new()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/audits.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_reached_unit_is_told_as_cleared": {
       "defect": "the answer whether a unit is still reached is turned round",
       "mutate": [

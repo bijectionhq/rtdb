@@ -11,7 +11,7 @@ use rtdb_storage_encoding::algebra::members::{pushed, taken_grows};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Audits {
     /// The latest keeper-witnessed time by which a pass whose audit passed settled the erase. `None` until one did.
@@ -150,6 +150,20 @@ pub(crate) fn answers_each(passes: &[[u8; 16]], answers: &[[u8; 16]]) -> bool {
         read += 1;
     }
     true
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for Audits {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out.settled_by() is None,
+            forall|mask: [u8; 32]| !(#[trigger] out.passed_mask(mask)),
+            forall|pass: [u8; 16]| !(#[trigger] out.has_failed(pass)),
+            forall|pass: [u8; 16]| !(#[trigger] out.has_answered(pass)),
+    ))]
+    fn default() -> Self {
+        Self { settled: None, masks: Vec::new(), failed: Vec::new(), answered: Vec::new() }
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

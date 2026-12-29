@@ -914,6 +914,23 @@ mod tests {
     }
 
     #[test]
+    fn fresh_progress_neither_claims_an_audit_nor_answers_a_writer() {
+        let audits = Audits::default();
+        assert_eq!(audits.passed_at(), None);
+        assert!(!audits.passed());
+        assert!(!audits.passed_under(&[0; 32]));
+        assert!(audits.failures().is_empty());
+        assert!(!audits.owed_after(&[]));
+        assert!(audits.owed_after(&[[0; 16]]));
+
+        let empty = RewriteWork::default();
+        let work = RewriteWork { patched: 1, punctured: 2, sketch_pages: 3, index_sections: 4, lost: false };
+        assert!(!empty.wrote());
+        assert_eq!(empty.add(work), work);
+        assert_eq!(work.add(empty), work);
+    }
+
+    #[test]
     fn only_an_audit_that_began_after_a_failure_or_a_rewrite_answers_it() {
         let [first, second, third] = [[1; 16], [2; 16], [3; 16]];
         let mut evidence = EraseEvidence::default();
