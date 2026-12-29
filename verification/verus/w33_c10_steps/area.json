@@ -1,9 +1,9 @@
 {
-  "summary": "Local keys, route steps, tier scopes and unread evidence.",
+  "summary": "Local writer domains, route transitions and route feed delivery.",
   "caller_sources": [
     "rust/crates/crypto/src/local.rs",
     "rust/crates/cell-registers/src/records/routes/transition.rs",
-    "rust/crates/log/src/refusal.rs"
+    "rust/crates/cell-registers/src/records/routes/feed.rs"
   ],
   "flags": [
     "--edition",
@@ -32,6 +32,74 @@
     "proof::laws::a_settling_route_takes_no_step": "verification/verus/w33_c10_steps/laws.rs"
   },
   "controls": {
+    "abort_leaves_move_pending": {
+      "defect": "Return to the requested phase after aborting an admitted move.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/routes/phase_step.rs", "find": "(Phase::MoveAdmitted, Act::AbortAdmitted) => Some(Phase::Routed),", "replace": "(Phase::MoveAdmitted, Act::AbortAdmitted) => Some(Phase::MoveAsked),"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/routes/phase_step.rs", "function": "phase_after", "category": "postcondition not satisfied"}]
+    },
+    "reservation_advances_generation": {
+      "defect": "Advance the generation when requesting a move.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/routes/phase_step.rs", "find": "Act::Replace | Act::Reserve | Act::Admit | Act::Vacate => Count::Same,", "replace": "Act::Reserve => Count::Next,\n        Act::Replace | Act::Admit | Act::Vacate => Count::Same,"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/routes/phase_step.rs", "function": "counted", "category": "postcondition not satisfied"}]
+    },
+    "closed_pool_accepts_replacement": {
+      "defect": "Allow a closed pool to take a replacement database.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/routes/phase_step.rs", "find": "Act::Claim | Act::ReserveBirth | Act::Replace | Act::Admit => !closed,", "replace": "Act::Claim | Act::ReserveBirth | Act::Admit => !closed,"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/routes/phase_step.rs", "function": "pool_takes", "category": "postcondition not satisfied"}]
+    },
+    "unrestricted_request_refused": {
+      "defect": "Require a local pool match even for an unrestricted request.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/routes/phase_step.rs", "find": "None => true,\n        Some(same) => same,", "replace": "None => false,\n        Some(same) => same,"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/routes/phase_step.rs", "function": "in_scope", "category": "postcondition not satisfied"}]
+    },
+    "nonce_confirms_another_pool": {
+      "defect": "Consume a matching nonce from the wrong pool.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/routes/phase_step.rs", "find": "    same_nonce && same_pool\n}", "replace": "    same_nonce\n}"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/routes/phase_step.rs", "function": "confirms", "category": "postcondition not satisfied"}]
+    },
+    "last_position_refused": {
+      "defect": "Reject the largest representable journal position.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/routes/phase_step.rs", "find": "if offset > u64::MAX - first", "replace": "if offset >= u64::MAX - first"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/routes/phase_step.rs", "function": "page_position", "category": "postcondition not satisfied"}]
+    },
+    "lost_successor_still_readable": {
+      "defect": "Keep the cursor live when retention has removed exactly its successor.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/routes/phase_step.rs", "find": "floor > 0 && after < floor - 1", "replace": "floor > 1 && after < floor - 2"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/routes/phase_step.rs", "function": "cursor_expired", "category": "postcondition not satisfied"}]
+    },
+    "replayed_cursor_is_a_gap": {
+      "defect": "Check the cursor entry itself against the next expected position.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/routes/phase_step.rs", "find": "if position <= after { return Delivery::Skip; }", "replace": "if position < after { return Delivery::Skip; }"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/routes/phase_step.rs", "function": "deliver", "category": "postcondition not satisfied"}]
+    },
+    "gap_completes_page": {
+      "defect": "Return a buffered prefix as a completed page on a gap.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/routes/phase_step.rs", "find": "Delivery::Gap => Progress::Gap,\n        Delivery::Last => {", "replace": "Delivery::Gap => Progress::Done,\n        Delivery::Last => {"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/routes/phase_step.rs", "function": "take_entry", "category": "postcondition not satisfied"}]
+    },
+    "zero_limit_hides_ahead_cursor": {
+      "defect": "Return an empty page for a cursor ahead of the tip when the limit is zero.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/routes/phase_step.rs", "find": "if after > tip { return Resume::Ahead; }", "replace": "if after > tip && limit > 0 { return Resume::Ahead; }"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/routes/phase_step.rs", "function": "resume", "category": "postcondition not satisfied"}]
+    },
+    "database_includes_purpose": {
+      "defect": "Identify the database with the entire prefixed message.",
+      "mutate": [{"file": "verification/verus/w33_c10_steps/laws.rs", "find": "ensures one == other,", "replace": "ensures one == local_step::domain(purpose, other),"}],
+      "expect": [{"file": "verification/verus/w33_c10_steps/laws.rs", "function": "a_domain_names_one_database", "category": "postcondition not satisfied"}]
+    },
+    "admit_without_request": {
+      "defect": "Let the proposal and its contract agree to admit a move directly from a routed database.",
+      "mutate": [
+        {"file": "rust/crates/cell-registers/src/records/routes/transition_w33_step.rs", "find": "Asked::Admit => phase is MoveAsked,", "replace": "Asked::Admit => phase is MoveAsked || phase is Routed,"},
+        {"file": "rust/crates/cell-registers/src/records/routes/transition_w33_step.rs", "find": "(Asked::Admit, Phase::MoveAsked)", "replace": "(Asked::Admit, Phase::MoveAsked | Phase::Routed)"}
+      ],
+      "expect": [{"file": "verification/verus/w33_c10_steps/laws.rs", "function": "a_proposed_step_applies", "category": "postcondition not satisfied"}]
+    },
+    "admitted_move_has_no_settlement": {
+      "defect": "Treat an admitted move as terminal before publication.",
+      "mutate": [{"file": "verification/verus/w33_c10_steps/laws.rs", "find": "!transition_w33_step::applies(asked, Phase::MovePublished),", "replace": "!transition_w33_step::applies(asked, Phase::MoveAdmitted),"}],
+      "expect": [{"file": "verification/verus/w33_c10_steps/laws.rs", "function": "a_settling_route_takes_no_step", "category": "postcondition not satisfied"}]
+    },
     "w33_c10_local_writer_domain": {
       "defect": "Derives the seed of every database from one message.",
       "mutate": [

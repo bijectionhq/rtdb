@@ -1,4 +1,4 @@
-//! Local keys, route steps, tier scopes and unread evidence.
+//! Local writer domains, route transitions and route feed delivery.
 
 use crate::{local_step, phase_step::{self, Act, Phase}, transition_w33_step::{self, Asked}};
 use vstd::prelude::*;
