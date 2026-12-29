@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/catalog/src/cold_manifest.rs",
     "rust/crates/format-keys/src/table_keys.rs",
+    "rust/crates/format/src/artefact.rs",
     "rust/crates/format/src/zone_map.rs",
     "rust/crates/ipc/src/admission.rs",
     "rust/crates/ipc/src/nulls.rs",
@@ -113,6 +114,7 @@
     "proof::reader_step::use_nomination_prefetch": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
     "proof::reader_step::waiting_keys_add_bytes": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
     "proof::reader_step::waiting_keys_remove_bytes": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
+    "proof::owner_step::accepts_pack": "rust/crates/format/src/artefact/owner_step.rs",
     "proof::table_keys_step::artefact_pack_valid": "rust/crates/format-keys/src/table_keys_step.rs",
     "proof::table_keys_step::artefact_packed_matches": "rust/crates/format-keys/src/table_keys_step.rs",
     "proof::table_keys_step::artefact_record_names": "rust/crates/format-keys/src/table_keys_step.rs",
@@ -139,6 +141,23 @@
     "proof::zone_map_step::stored_events_is_empty": "rust/crates/format/src/zone_map/zone_map_step.rs"
   },
   "controls": {
+    "artefact_pack_accepts_either_check": {
+      "defect": "Admits an artefact pack that satisfies only one of membership and canonical spelling.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/artefact/owner_step.rs",
+          "find": "    contains_trie && canonical_members\n",
+          "replace": "    contains_trie || canonical_members\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/artefact/owner_step.rs",
+          "function": "accepts_pack",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "reader_ignores_captured_archive_window": {
       "defect": "Ignore a captured historical window when choosing cold files.",
       "mutate": [

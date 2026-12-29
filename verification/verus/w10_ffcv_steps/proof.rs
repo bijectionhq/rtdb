@@ -4,6 +4,8 @@
 mod cold_manifest_step;
 #[path = "../../../rust/crates/format-keys/src/table_keys_step.rs"]
 mod table_keys_step;
+#[path = "../../../rust/crates/format/src/artefact/owner_step.rs"]
+mod owner_step;
 #[path = "../../../rust/crates/format/src/zone_map/zone_map_step.rs"]
 mod zone_map_step;
 #[path = "../../../rust/crates/ipc/src/admission_step.rs"]
