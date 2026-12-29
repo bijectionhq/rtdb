@@ -59,6 +59,66 @@
     "proof::laws::a_hint_for_an_absent_table_requires_a_definition": "verification/verus/w22_c10_steps/laws.rs"
   },
   "controls": {
+    "hint_requires_both_sources": {
+      "defect": "Require a local definition even when the parent supplies the table.",
+      "mutate": [{"file": "verification/verus/w22_c10_steps/laws.rs", "find": "assert(known <==> (parent || defined));", "replace": "assert(known <==> (parent && defined));"}],
+      "expect": [{"file": "verification/verus/w22_c10_steps/laws.rs", "function": "a_hint_for_an_absent_table_requires_a_definition", "category": "assertion failed"}]
+    },
+    "first_commit_is_genesis": {
+      "defect": "Accept the first undated commit as genesis.",
+      "mutate": [{"file": "verification/verus/w22_c10_steps/laws.rs", "find": "assert(decoded == Ok(0) <==> position == 0);", "replace": "assert(decoded == Ok(0) <==> position <= 1);"}],
+      "expect": [{"file": "verification/verus/w22_c10_steps/laws.rs", "function": "only_the_empty_cut_goes_without_a_time", "category": "assertion failed"}]
+    },
+    "forget_parent_mask": {
+      "defect": "Forget the inherited null mask when descending to a child.",
+      "mutate": [{"file": "verification/verus/w22_c10_steps/laws.rs", "find": "ensures layout::null_covers(layout::null_covers(masked, nullable), below),", "replace": "ensures layout::null_covers(false, below),"}],
+      "expect": [{"file": "verification/verus/w22_c10_steps/laws.rs", "function": "a_cover_reaches_every_level", "category": "postcondition not satisfied"}]
+    },
+    "packed_rows_leave_gap": {
+      "defect": "Insert an extra byte between consecutive packed values.",
+      "mutate": [{"file": "verification/verus/w22_c10_steps/laws.rs", "find": "layout::value_start(row, offset, width) + width,", "replace": "layout::value_start(row, offset, width) + width + 1,"}],
+      "expect": [{"file": "verification/verus/w22_c10_steps/laws.rs", "function": "packed_values_lie_side_by_side", "category": "postcondition not satisfied"}]
+    },
+    "clean_prefix_suffices": {
+      "defect": "Allow a clean prefix to certify a dirty suffix.",
+      "mutate": [{"file": "verification/verus/w22_c10_steps/laws.rs", "find": "ensures layout::all_zero(left) && layout::all_zero(right) ==> layout::all_zero(left + right),", "replace": "ensures layout::all_zero(left) ==> layout::all_zero(left + right),"}],
+      "expect": [{"file": "verification/verus/w22_c10_steps/laws.rs", "function": "clean_parts_make_a_clean_whole", "category": "postcondition not satisfied"}]
+    },
+    "footer_needs_gap": {
+      "defect": "Reject a body ending exactly at the footer.",
+      "mutate": [{"file": "verification/verus/w22_c10_steps/laws.rs", "find": "assert(next is Some <==> body + bytes <= footer);", "replace": "assert(next is Some <==> body + bytes < footer);"}],
+      "expect": [{"file": "verification/verus/w22_c10_steps/laws.rs", "function": "body_before_footer", "category": "assertion failed"}]
+    },
+    "budget_excludes_exact_fit": {
+      "defect": "Reject a framed message that exactly fills its budget.",
+      "mutate": [{"file": "verification/verus/w22_c10_steps/laws.rs", "find": "assert(total <= budget <==> 64 * metadata + 4 * body <= budget),", "replace": "assert(total <= budget <==> 64 * metadata + 4 * body < budget),"}],
+      "expect": [{"file": "verification/verus/w22_c10_steps/laws.rs", "function": "message_fits_budget", "category": "assertion failed"}]
+    },
+    "unchanged_body_costs_more": {
+      "defect": "Require a larger reservation even for zero additional body bytes.",
+      "mutate": [{"file": "verification/verus/w22_c10_steps/laws.rs", "find": "copy::framing(metadata, body) <= copy::framing(metadata, body + more),", "replace": "copy::framing(metadata, body) < copy::framing(metadata, body + more),"}],
+      "expect": [{"file": "verification/verus/w22_c10_steps/laws.rs", "function": "framing_grows_with_the_message", "category": "postcondition not satisfied"}]
+    },
+    "fetch_answered_rows": {
+      "defect": "Fetch rows precisely when the entries already answer the request.",
+      "mutate": [{"file": "verification/verus/w22_c10_steps/laws.rs", "find": "cover::Route::Fetch <==> !answers,", "replace": "cover::Route::Fetch <==> answers,"}],
+      "expect": [{"file": "verification/verus/w22_c10_steps/laws.rs", "function": "rows_are_fetched_only_where_entries_fail", "category": "postcondition not satisfied"}]
+    },
+    "discard_partition_source": {
+      "defect": "Claim the partition still supplies the name after omitting it from lookup.",
+      "mutate": [{"file": "verification/verus/w22_c10_steps/laws.rs", "find": "cover::first(Some(at), key, filter) == Some(cover::Held::Partition(at)),", "replace": "cover::first(None, key, filter) == Some(cover::Held::Partition(at)),"}],
+      "expect": [{"file": "verification/verus/w22_c10_steps/laws.rs", "function": "a_partition_goes_before_the_rest", "category": "postcondition not satisfied"}]
+    },
+    "untimed_requires_slice": {
+      "defect": "Require a slice even for an untimed table.",
+      "mutate": [{"file": "verification/verus/w22_c10_steps/laws.rs", "find": "cover::tells_time(false, sliced),", "replace": "cover::tells_time(false, sliced) == sliced,"}],
+      "expect": [{"file": "verification/verus/w22_c10_steps/laws.rs", "function": "an_untimed_table_needs_no_slices", "category": "postcondition not satisfied"}]
+    },
+    "empty_key_fits": {
+      "defect": "Admit an empty key under the larger bound.",
+      "mutate": [{"file": "verification/verus/w22_c10_steps/laws.rs", "find": "!placer::fits(0, more),", "replace": "placer::fits(0, more),"}],
+      "expect": [{"file": "verification/verus/w22_c10_steps/laws.rs", "function": "a_larger_bound_keeps_every_key", "category": "postcondition not satisfied"}]
+    },
     "copy_reversed_range": {
       "defect": "A reversed range is lent to the COPY reader.",
       "mutate": [

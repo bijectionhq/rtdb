@@ -77,6 +77,66 @@
     "proof::laws::floor_selection_ignores_iteration_order": "verification/verus/w22_c13_steps/laws.rs"
   },
   "controls": {
+    "inherit_previous_fence": {
+      "defect": "Let a new instance inherit the previous owner's held state.",
+      "mutate": [{"file": "verification/verus/w22_c13_steps/laws.rs", "find": "assert(before is Held ==> after == appender_step::Acquisition::Fence(tag));", "replace": "assert(before is Held ==> after is Held);"}],
+      "expect": [{"file": "verification/verus/w22_c13_steps/laws.rs", "function": "a_new_owner_needs_a_fresh_fence", "category": "assertion failed"}]
+    },
+    "collapse_write_verbs": {
+      "defect": "Assign the same verb to distinct document writes.",
+      "mutate": [{"file": "verification/verus/w22_c13_steps/laws.rs", "find": "assert((first == second) == (one == other));", "replace": "assert(first == second);"}],
+      "expect": [{"file": "verification/verus/w22_c13_steps/laws.rs", "function": "a_verb_tells_its_write", "category": "assertion failed"}]
+    },
+    "singleton_loses_document": {
+      "defect": "Decode a singleton write with zero documents.",
+      "mutate": [{"file": "verification/verus/w22_c13_steps/laws.rs", "find": "== write_intent_step::fields(verb, from, to, 1),", "replace": "== write_intent_step::fields(verb, from, to, 0),"}],
+      "expect": [{"file": "verification/verus/w22_c13_steps/laws.rs", "function": "decoded_singleton_preserves_the_document_count", "category": "postcondition not satisfied"}]
+    },
+    "retry_after_last_attempt": {
+      "defect": "Permit another retry after consuming the last attempt.",
+      "mutate": [{"file": "verification/verus/w22_c13_steps/laws.rs", "find": "appender_step::can_retry(rest) <==> left > 1,", "replace": "appender_step::can_retry(rest) <==> left >= 1,"}],
+      "expect": [{"file": "verification/verus/w22_c13_steps/laws.rs", "function": "a_retry_consumes_exactly_one_attempt", "category": "postcondition not satisfied"}]
+    },
+    "settlement_retires_pool": {
+      "defect": "Retire the pool on a settled reply.",
+      "mutate": [{"file": "verification/verus/w22_c13_steps/laws.rs", "find": "ensures appender_step::retired(reply) is None,", "replace": "ensures appender_step::retired(reply) is Some,"}],
+      "expect": [{"file": "verification/verus/w22_c13_steps/laws.rs", "function": "a_settlement_never_retires_a_pool", "category": "postcondition not satisfied"}]
+    },
+    "reverse_range_coverage": {
+      "defect": "Claim the narrowed interval covers the original range.",
+      "mutate": [{"file": "verification/verus/w22_c13_steps/laws.rs", "find": "ensures unread_step::contains_range(low, high, start, end),", "replace": "ensures unread_step::contains_range(start, end, low, high),"}],
+      "expect": [{"file": "verification/verus/w22_c13_steps/laws.rs", "function": "coverage_survives_two_narrowings", "category": "postcondition not satisfied"}]
+    },
+    "repeat_ignores_new_relative": {
+      "defect": "Skip a write after discovering a new relative.",
+      "mutate": [{"file": "verification/verus/w22_c13_steps/laws.rs", "find": "ensures unread_step::needs_write(Some(unread_step::same_pass(recorded, end, false))),", "replace": "ensures !unread_step::needs_write(Some(unread_step::same_pass(recorded, end, false))),"}],
+      "expect": [{"file": "verification/verus/w22_c13_steps/laws.rs", "function": "a_new_relative_invalidates_a_repeat", "category": "postcondition not satisfied"}]
+    },
+    "present_field_encodes_absence": {
+      "defect": "Accept the encoded digest as an absent field.",
+      "mutate": [{"file": "verification/verus/w22_c13_steps/laws.rs", "find": "!fingerprint_step::optional(field, None),", "replace": "fingerprint_step::optional(field, None),"}],
+      "expect": [{"file": "verification/verus/w22_c13_steps/laws.rs", "function": "a_present_digest_cannot_encode_absence", "category": "postcondition not satisfied"}]
+    },
+    "child_loses_base": {
+      "defect": "Omit the base directory when naming a listed child.",
+      "mutate": [{"file": "verification/verus/w22_c13_steps/laws.rs", "find": "Some(key_step::qualified(base, child)),", "replace": "Some(key_step::qualified(None, child)),"}],
+      "expect": [{"file": "verification/verus/w22_c13_steps/laws.rs", "function": "listing_a_child_uses_the_qualified_path", "category": "postcondition not satisfied"}]
+    },
+    "omit_directory_delimiter": {
+      "defect": "Leave the separator out of the combined path length.",
+      "mutate": [{"file": "verification/verus/w22_c13_steps/laws.rs", "find": "== key_step::capped(base as int + 1 + suffix as int),", "replace": "== key_step::capped(base as int + suffix as int),"}],
+      "expect": [{"file": "verification/verus/w22_c13_steps/laws.rs", "function": "a_directory_delimiter_can_be_counted_before_the_suffix", "category": "postcondition not satisfied"}]
+    },
+    "hold_reuses_database": {
+      "defect": "Compare a hold with its own database instead of the requested database.",
+      "mutate": [{"file": "verification/verus/w22_c13_steps/laws.rs", "find": "scoped_hold_step::same_cut((a, position), (b, position))", "replace": "scoped_hold_step::same_cut((a, position), (a, position))"}],
+      "expect": [{"file": "verification/verus/w22_c13_steps/laws.rs", "function": "holds_on_different_databases_never_share_a_view", "category": "postcondition not satisfied"}]
+    },
+    "floor_drops_first_candidate": {
+      "defect": "Discard the first candidate even when it sets the earliest floor.",
+      "mutate": [{"file": "verification/verus/w22_c13_steps/laws.rs", "find": "== scoped_hold_step::floor_of(Some(scoped_hold_step::floor_of(previous, b)), a),", "replace": "== scoped_hold_step::floor_of(previous, b),"}],
+      "expect": [{"file": "verification/verus/w22_c13_steps/laws.rs", "function": "floor_selection_ignores_iteration_order", "category": "postcondition not satisfied"}]
+    },
     "w22_c13_resolution_document_verb": {
       "defect": "Gives an Arrow patch the canonical verb of a put.",
       "mutate": [

@@ -67,6 +67,66 @@
     "proof::laws::a_selection_reopens_at_the_same_named_cut": "verification/verus/w22_c09_steps/laws.rs"
   },
   "controls": {
+    "charge_borrowed_capacity": {
+      "defect": "Charge borrowed capacity as owned memory.",
+      "mutate": [{"file": "verification/verus/w22_c09_steps/laws.rs", "find": "assert(!lent ==> before + capacity <= total);", "replace": "assert(before + capacity <= total);"}],
+      "expect": [{"file": "verification/verus/w22_c09_steps/laws.rs", "function": "each_allocation_is_charged", "category": "assertion failed"}]
+    },
+    "reduction_must_save_bytes": {
+      "defect": "Require a saving even when the retained part equals the whole.",
+      "mutate": [{"file": "verification/verus/w22_c09_steps/laws.rs", "find": "assert(before <= less <= total);", "replace": "assert(before <= less < total);"}],
+      "expect": [{"file": "verification/verus/w22_c09_steps/laws.rs", "function": "a_charge_never_shrinks", "category": "assertion failed"}]
+    },
+    "gap_includes_next_byte": {
+      "defect": "Count the next span's first byte in the gap.",
+      "mutate": [{"file": "verification/verus/w22_c09_steps/laws.rs", "find": "pages_step::between(first_end as int, start as int) == start,", "replace": "pages_step::between(first_end as int, start as int) == start + 1,"}],
+      "expect": [{"file": "verification/verus/w22_c09_steps/laws.rs", "function": "a_gap_joins_two_spans", "category": "postcondition not satisfied"}]
+    },
+    "skip_first_data_byte": {
+      "defect": "Exclude the first byte after the four magic bytes.",
+      "mutate": [{"file": "verification/verus/w22_c09_steps/laws.rs", "find": "ensures 4 <= at < footer,", "replace": "ensures 4 < at < footer,"}],
+      "expect": [{"file": "verification/verus/w22_c09_steps/laws.rs", "function": "a_chunk_keeps_off_the_footer", "category": "postcondition not satisfied"}]
+    },
+    "skip_dictionary": {
+      "defect": "Start the chunk at the data even when a dictionary precedes it.",
+      "mutate": [{"file": "verification/verus/w22_c09_steps/laws.rs", "find": "pages_step::first_byte(data, Some(dictionary)) == dictionary,", "replace": "pages_step::first_byte(data, Some(dictionary)) == data,"}],
+      "expect": [{"file": "verification/verus/w22_c09_steps/laws.rs", "function": "a_dictionary_opens_its_chunk", "category": "postcondition not satisfied"}]
+    },
+    "earlier_window_also_fits": {
+      "defect": "Assume moving the next window earlier preserves separation.",
+      "mutate": [{"file": "verification/verus/w22_c09_steps/laws.rs", "find": "assert(first && start <= later ==> next);", "replace": "assert(first && later <= start ==> next);"}],
+      "expect": [{"file": "verification/verus/w22_c09_steps/laws.rs", "function": "windows_apart_stay_apart", "category": "assertion failed"}]
+    },
+    "scan_needs_two_bindings": {
+      "defect": "Require two bindings for a single certified scan.",
+      "mutate": [{"file": "verification/verus/w22_c09_steps/laws.rs", "find": "assert(queries == 1 && bindings == 1 && windows@.len() == 1);", "replace": "assert(queries == 1 && bindings == 2 && windows@.len() == 1);"}],
+      "expect": [{"file": "verification/verus/w22_c09_steps/laws.rs", "function": "certified_scan_is_exclusive", "category": "assertion failed"}]
+    },
+    "uncertified_has_window": {
+      "defect": "Require a window on an uncertified read.",
+      "mutate": [{"file": "verification/verus/w22_c09_steps/laws.rs", "find": "assert(window && !certified ==> exact is None);", "replace": "assert(window && !certified ==> exact is Some);"}],
+      "expect": [{"file": "verification/verus/w22_c09_steps/laws.rs", "function": "a_certificate_answers_one_kind_of_read", "category": "assertion failed"}]
+    },
+    "finished_seal_always_matches": {
+      "defect": "Treat completion as sufficient evidence for any expected digest.",
+      "mutate": [{"file": "verification/verus/w22_c09_steps/laws.rs", "find": "assert(finished && (bound <==> digest == expected));", "replace": "assert(finished && bound);"}],
+      "expect": [{"file": "verification/verus/w22_c09_steps/laws.rs", "function": "a_seal_keeps_its_digest", "category": "assertion failed"}]
+    },
+    "reopen_without_position": {
+      "defect": "Drop the named position when reopening a selection.",
+      "mutate": [{"file": "verification/verus/w22_c09_steps/laws.rs", "find": "assert(named && asked.1 == Some(version));", "replace": "assert(named && asked.1 is None);"}],
+      "expect": [{"file": "verification/verus/w22_c09_steps/laws.rs", "function": "a_selection_reopens_at_the_same_named_cut", "category": "assertion failed"}]
+    },
+    "oid_reuse_ignores_name": {
+      "defect": "Permit reuse of a positive identifier under a different name.",
+      "mutate": [{"file": "verification/verus/w22_c09_steps/laws.rs", "find": "(oid > 0 && same && names == ids)", "replace": "(oid > 0 && names == ids)"}],
+      "expect": [{"file": "verification/verus/w22_c09_steps/laws.rs", "function": "a_reused_oid_retains_its_name", "category": "assertion failed"}]
+    },
+    "cancellation_preserves_answer": {
+      "defect": "Treat a cancelled administrative request as having a response.",
+      "mutate": [{"file": "verification/verus/w22_c09_steps/laws.rs", "find": "assert(outcome is Lost);", "replace": "assert(!(outcome is Lost));"}],
+      "expect": [{"file": "verification/verus/w22_c09_steps/laws.rs", "function": "admin_cancellation_is_never_an_answer", "category": "assertion failed"}]
+    },
     "selection_first_of_many": {
       "defect": "Let the first of multiple signed windows answer a strict scan.",
       "mutate": [{"file":"rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs","find":"if windows.len() == 1","replace":"if windows.len() >= 1"}],
