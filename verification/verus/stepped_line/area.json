@@ -23,6 +23,21 @@
     "proof::laws::a_joined_change_adds_what_is_new": "verification/verus/stepped_line/laws.rs"
   },
   "controls": {
+    "stepped_line_first_in_base": {
+      "defect": "The first change leaves the history without advancing the base.",
+      "mutate": [{"file": "verification/verus/stepped_line/laws.rs", "find": "stepped(step(base, changes[0].1), changes.skip(1), step)", "replace": "stepped(base, changes.skip(1), step)"}],
+      "expect": [{"file": "verification/verus/stepped_line/laws.rs", "function": "first_in_base", "category": "postcondition not satisfied"}]
+    },
+    "stepped_line_first_is_reached": {
+      "defect": "Reaching the first change requires reaching a second change.",
+      "mutate": [{"file": "verification/verus/stepped_line/laws.rs", "find": "upto(changes, through).len() > 0", "replace": "upto(changes, through).len() > 1"}],
+      "expect": [{"file": "verification/verus/stepped_line/laws.rs", "function": "first_is_reached", "category": "postcondition not satisfied"}]
+    },
+    "stepped_line_a_joined_change_adds_what_is_new": {
+      "defect": "The cut at the joined version still sees the old change.",
+      "mutate": [{"file": "verification/verus/stepped_line/laws.rs", "find": "through < changes.last().0.0 ==> upto(next, through)", "replace": "through <= changes.last().0.0 ==> upto(next, through)"}],
+      "expect": [{"file": "verification/verus/stepped_line/laws.rs", "function": "a_joined_change_adds_what_is_new", "category": "postcondition not satisfied"}]
+    },
     "stepped_line_default_invents_history": {
       "defect": "A default register refuses the genesis cut even though it holds no changes.",
       "mutate": [

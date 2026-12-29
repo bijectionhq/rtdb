@@ -48,6 +48,36 @@
     "proof::laws::an_edit_needs_a_route_and_room": "verification/verus/w24_c02_steps/laws.rs"
   },
   "controls": {
+    "w24_c02_an_erase_owes_one_entry": {
+      "defect": "A second finding replaces the first when no entry was initially owed.",
+      "mutate": [{"file": "verification/verus/w24_c02_steps/laws.rs", "find": "taint::entry(Some(taint::entry(owed, one)), other)", "replace": "taint::entry(owed, other)"}],
+      "expect": [{"file": "verification/verus/w24_c02_steps/laws.rs", "function": "an_erase_owes_one_entry", "category": "postcondition not satisfied"}]
+    },
+    "w24_c02_an_erase_of_a_subject_keeps_its_rows": {
+      "defect": "A subject erase loses the rows it owes.",
+      "mutate": [{"file": "verification/verus/w24_c02_steps/laws.rs", "find": "subjects > 0 ==> taint::entry(taint::owing(subjects, rows), empty) == rows", "replace": "subjects > 0 ==> taint::entry(taint::owing(subjects, rows), empty) == empty"}],
+      "expect": [{"file": "verification/verus/w24_c02_steps/laws.rs", "function": "an_erase_of_a_subject_keeps_its_rows", "category": "postcondition not satisfied"}]
+    },
+    "w24_c02_only_catalog_jobs_share_a_slot": {
+      "defect": "A catalog job shares a slot with unrelated maintenance.",
+      "mutate": [{"file": "verification/verus/w24_c02_steps/laws.rs", "find": "asked::runs_jobs(one) && asked::runs_jobs(other)", "replace": "asked::runs_jobs(one) || asked::runs_jobs(other)"}],
+      "expect": [{"file": "verification/verus/w24_c02_steps/laws.rs", "function": "only_catalog_jobs_share_a_slot", "category": "postcondition not satisfied"}]
+    },
+    "w24_c02_a_forgotten_failure_stays_forgotten": {
+      "defect": "Using the later age as the retention limit revives a forgotten failure.",
+      "mutate": [{"file": "verification/verus/w24_c02_steps/laws.rs", "find": "!asked::kept(Some(later), limit)", "replace": "!asked::kept(Some(age), later)"}],
+      "expect": [{"file": "verification/verus/w24_c02_steps/laws.rs", "function": "a_forgotten_failure_stays_forgotten", "category": "postcondition not satisfied"}]
+    },
+    "w24_c02_a_known_break_is_told_once": {
+      "defect": "The notification decision forgets that the operator already knows this break.",
+      "mutate": [{"file": "verification/verus/w24_c02_steps/laws.rs", "find": "!served::owes(lasted, after, served::knows(Some((number, true)), number))", "replace": "!served::owes(lasted, after, false)"}],
+      "expect": [{"file": "verification/verus/w24_c02_steps/laws.rs", "function": "a_known_break_is_told_once", "category": "postcondition not satisfied"}]
+    },
+    "w24_c02_a_new_break_is_told_again": {
+      "defect": "Acknowledging an earlier break suppresses the new notification.",
+      "mutate": [{"file": "verification/verus/w24_c02_steps/laws.rs", "find": "served::knows(Some((before, told)), number)", "replace": "served::knows(Some((number, told)), number)"}],
+      "expect": [{"file": "verification/verus/w24_c02_steps/laws.rs", "function": "a_new_break_is_told_again", "category": "postcondition not satisfied"}]
+    },
     "w24_c02_drop_birth": {
       "defect": "Discard the dedicated limits recorded at birth.",
       "mutate": [{"file": "verification/verus/w24_c02_steps/laws.rs", "find": "limits::limit_read(birth)", "replace": "limits::limit_read(None::<Option<T>>)"}],

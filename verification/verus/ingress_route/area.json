@@ -47,6 +47,46 @@
     "proof::laws::method_frame_round_trip": "verification/verus/ingress_route/laws.rs"
   },
   "controls": {
+    "ingress_route_closed_slots_cannot_reuse_a_handshake": {
+      "defect": "A closed connection enters the cache lookup as live.",
+      "mutate": [{"file": "verification/verus/ingress_route/laws.rs", "find": "slot_action(Some((key, Some(true))), limit, limit)", "replace": "slot_action(Some((key, Some(false))), limit, limit)"}],
+      "expect": [{"file": "verification/verus/ingress_route/laws.rs", "function": "closed_slots_cannot_reuse_a_handshake", "category": "assertion failed"}]
+    },
+    "ingress_route_a_lost_change_is_never_settled": {
+      "defect": "A forwarded mutation is reported as a read after reply loss.",
+      "mutate": [{"file": "verification/verus/ingress_route/laws.rs", "find": "handed_on(Some(is_mutating(verb))).effect()", "replace": "handed_on(Some(!is_mutating(verb))).effect()"}],
+      "expect": [{"file": "verification/verus/ingress_route/laws.rs", "function": "a_lost_change_is_never_settled", "category": "assertion failed"}]
+    },
+    "ingress_route_an_unknown_path_is_never_settled": {
+      "defect": "An unknown path is reported as a known read.",
+      "mutate": [{"file": "verification/verus/ingress_route/laws.rs", "find": "handed_on(None).effect()", "replace": "handed_on(Some(false)).effect()"}],
+      "expect": [{"file": "verification/verus/ingress_route/laws.rs", "function": "an_unknown_path_is_never_settled", "category": "assertion failed"}]
+    },
+    "ingress_route_a_keyed_write_is_never_settled": {
+      "defect": "A dispatched keyed write is treated as unsent.",
+      "mutate": [{"file": "verification/verus/ingress_route/laws.rs", "find": "let out = key_claim(is_repeatable(verb), sent);", "replace": "let out = key_claim(is_repeatable(verb), false);"}],
+      "expect": [{"file": "verification/verus/ingress_route/laws.rs", "function": "a_keyed_write_is_never_settled", "category": "assertion failed"}]
+    },
+    "ingress_route_database_calls_keep_their_identity": {
+      "defect": "A database name is routed as a numeric identifier.",
+      "mutate": [{"file": "verification/verus/ingress_route/laws.rs", "find": "destination::<u64, u64>(false, capabilities, None, Some(name))", "replace": "destination::<u64, u64>(false, capabilities, Some(name), None)"}],
+      "expect": [{"file": "verification/verus/ingress_route/laws.rs", "function": "database_calls_keep_their_identity", "category": "assertion failed"}]
+    },
+    "ingress_route_cell_entry_is_limited": {
+      "defect": "Discovery loses access to cell entry without a selector.",
+      "mutate": [{"file": "verification/verus/ingress_route/laws.rs", "find": "destination::<u64, u64>(create, capabilities, None, None)", "replace": "destination::<u64, u64>(create, false, None, None)"}],
+      "expect": [{"file": "verification/verus/ingress_route/laws.rs", "function": "cell_entry_is_limited", "category": "assertion failed"}]
+    },
+    "ingress_route_creation_refuses_a_destination": {
+      "defect": "Creation follows an ordinary database selector.",
+      "mutate": [{"file": "verification/verus/ingress_route/laws.rs", "find": "destination(true, false, id, name)", "replace": "destination(false, false, id, name)"}],
+      "expect": [{"file": "verification/verus/ingress_route/laws.rs", "function": "creation_refuses_a_destination", "category": "assertion failed"}]
+    },
+    "ingress_route_method_frame_round_trip": {
+      "defect": "The method starts on the separating slash.",
+      "mutate": [{"file": "verification/verus/ingress_route/laws.rs", "find": "assert(found == start);", "replace": "assert(found == start - 1);"}],
+      "expect": [{"file": "verification/verus/ingress_route/laws.rs", "function": "method_frame_round_trip", "category": "assertion failed"}]
+    },
     "keyed_changes_look_read_only": {
       "defect": "A lost transaction is treated as a read.",
       "mutate": [{"file": "rust/crates/adapter-services/src/protocol/verb/table.rs", "find": "Work::Changes | Work::ChangesUnderKey | Work::ChangesByOrder => true,\n        Work::Reads => false,", "replace": "Work::Changes | Work::ChangesByOrder => true,\n        Work::Reads | Work::ChangesUnderKey => false,"}],

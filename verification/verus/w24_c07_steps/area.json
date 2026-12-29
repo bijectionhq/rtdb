@@ -47,6 +47,26 @@
     "proof::laws::a_draining_follower_does_not_serve": "verification/verus/w24_c07_steps/laws.rs"
   },
   "controls": {
+    "w24_c07_probes_add_up": {
+      "defect": "The combined probe omits the first addition.",
+      "mutate": [{"file": "verification/verus/w24_c07_steps/laws.rs", "find": "grown(false, pairs, one + other, limit)", "replace": "grown(false, pairs, other, limit)"}],
+      "expect": [{"file": "verification/verus/w24_c07_steps/laws.rs", "function": "probes_add_up", "category": "postcondition not satisfied"}]
+    },
+    "w24_c07_the_pairs_of_a_page_have_a_size": {
+      "defect": "A full page must leave room for one more pair.",
+      "mutate": [{"file": "verification/verus/w24_c07_steps/laws.rs", "find": "sized(pairs + size) is Some", "replace": "sized(pairs + size + 1) is Some"}],
+      "expect": [{"file": "verification/verus/w24_c07_steps/laws.rs", "function": "the_pairs_of_a_page_have_a_size", "category": "postcondition not satisfied"}]
+    },
+    "w24_c07_a_workspace_covers_each_part": {
+      "defect": "The workspace reserves only half the multiplier for the added part.",
+      "mutate": [{"file": "verification/verus/w24_c07_steps/laws.rs", "find": "workspace(bound) + 16 * part", "replace": "workspace(bound) + 8 * part"}],
+      "expect": [{"file": "verification/verus/w24_c07_steps/laws.rs", "function": "a_workspace_covers_each_part", "category": "postcondition not satisfied"}]
+    },
+    "w24_c07_a_draining_follower_does_not_serve": {
+      "defect": "A follower with a matching address stops serving before it drains.",
+      "mutate": [{"file": "verification/verus/w24_c07_steps/laws.rs", "find": "!follower_step::serving(names_address, true)", "replace": "!follower_step::serving(names_address, false)"}],
+      "expect": [{"file": "verification/verus/w24_c07_steps/laws.rs", "function": "a_draining_follower_does_not_serve", "category": "postcondition not satisfied"}]
+    },
     "w24_c07_reuse_watch": {
       "defect": "Reuse a lost watch when releasing history.",
       "mutate": [{"file": "verification/verus/w24_c07_steps/laws.rs", "find": "page_step::history_access(true, None::<u64>)", "replace": "page_step::history_access(true, Some(watch))"}],

@@ -58,6 +58,26 @@
     "proof::laws::a_larger_window_cannot_recover_an_overflow": "verification/verus/w26_c20_steps/laws.rs"
   },
   "controls": {
+    "w26_c20_a_published_identity_is_reused": {
+      "defect": "Recovery treats a published identity as a missing identity.",
+      "mutate": [{"file": "verification/verus/w26_c20_steps/laws.rs", "find": "recovery(Some(Some(saved)))", "replace": "recovery(Some(None::<u128>))"}],
+      "expect": [{"file": "verification/verus/w26_c20_steps/laws.rs", "function": "a_published_identity_is_reused", "category": "postcondition not satisfied"}]
+    },
+    "w26_c20_the_fallback_follows_every_registered_key": {
+      "defect": "The fallback index points one slot beyond the allocation.",
+      "mutate": [{"file": "verification/verus/w26_c20_steps/laws.rs", "find": "incidents_step::last(count) == keys", "replace": "incidents_step::last(count) == count"}],
+      "expect": [{"file": "verification/verus/w26_c20_steps/laws.rs", "function": "the_fallback_follows_every_registered_key", "category": "postcondition not satisfied"}]
+    },
+    "w26_c20_registration_overhead_is_part_of_the_charge": {
+      "defect": "The total omits the registration overhead.",
+      "mutate": [{"file": "verification/verus/w26_c20_steps/laws.rs", "find": "total == count * size + 256", "replace": "total == count * size"}],
+      "expect": [{"file": "verification/verus/w26_c20_steps/laws.rs", "function": "registration_overhead_is_part_of_the_charge", "category": "postcondition not satisfied"}]
+    },
+    "w26_c20_each_wall_reading_keeps_its_label": {
+      "defect": "The second wall reading carries the first label.",
+      "mutate": [{"file": "verification/verus/w26_c20_steps/laws.rs", "find": "reading(false, names, gap) == (names.1, gap.1)", "replace": "reading(false, names, gap) == (names.0, gap.1)"}],
+      "expect": [{"file": "verification/verus/w26_c20_steps/laws.rs", "function": "each_wall_reading_keeps_its_label", "category": "postcondition not satisfied"}]
+    },
     "wall_error_reads_the_round_backwards": {
       "defect": "The reading of the start of the round stands in for the reading of its end.",
       "mutate": [

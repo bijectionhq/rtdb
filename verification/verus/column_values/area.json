@@ -41,6 +41,21 @@
     "proof::laws::written_integers_read_back": "verification/verus/column_values/laws.rs"
   },
   "controls": {
+    "column_values_each_row_is_read": {
+      "defect": "The decoder counts an extra offset before the first row.",
+      "mutate": [{"file": "verification/verus/column_values/laws.rs", "find": "Some((ends, _)) ==> ends.len() == rows", "replace": "Some((ends, _)) ==> ends.len() == rows + 1"}],
+      "expect": [{"file": "verification/verus/column_values/laws.rs", "function": "each_row_is_read", "category": "postcondition not satisfied"}]
+    },
+    "column_values_each_row_has_its_value": {
+      "defect": "The cell reader discards the requested row count.",
+      "mutate": [{"file": "verification/verus/column_values/laws.rs", "find": "read_cells(input, rows)", "replace": "read_cells(input, 0)"}],
+      "expect": [{"file": "verification/verus/column_values/laws.rs", "function": "each_row_has_its_value", "category": "assertion failed"}]
+    },
+    "column_values_written_integers_read_back": {
+      "defect": "The second integer is left in the suffix.",
+      "mutate": [{"file": "verification/verus/column_values/laws.rs", "find": "read_integers(&mut rest, 2)", "replace": "read_integers(&mut rest, 1)"}],
+      "expect": [{"file": "verification/verus/column_values/laws.rs", "function": "written_integers_read_back", "category": "assertion failed"}]
+    },
     "a_cell_length_is_reported_as_total_overflow": {
       "defect": "The reader reports a single oversized cell as overflow of the column total.",
       "mutate": [
