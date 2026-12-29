@@ -204,7 +204,7 @@ impl RecoveryWatcher {
                 let mut watched = self.watch.watched();
                 let origin = *watched.origin.get_or_insert(self.clock.now());
                 let recovery = watched.failing.filter(|failing| step::still_fails(failing.serves)).map(lasting::judged_next);
-                recovery.into_iter().chain(self.space.judged_next()).min()
+                step::next_judgement(recovery, self.space.judged_next())
                     .map(|due| origin.saturating_add(std::time::Duration::from_nanos(due)))
             };
             let began = self.watch.0.began.notified();

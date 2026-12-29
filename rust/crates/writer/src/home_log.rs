@@ -309,7 +309,7 @@ impl LogSeat {
                 Landing::Committed(verified)
             }
             AppendOutcome::Refused(why) => {
-                if why == StorageRefusal::Unauthorized { self.held().key_refused = true; }
+                if step::refuses_key(why) { self.held().key_refused = true; }
                 Landing::Refused(why)
             }
             AppendOutcome::NeedsRoll(_) => Landing::Rolled,

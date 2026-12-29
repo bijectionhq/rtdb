@@ -3382,7 +3382,7 @@ impl Writes<'_> {
     /// The latest time that the committed head witnesses.
     fn head_floor(&self) -> Result<Timestamp> {
         let head = self.database.require_prefix()?.transactions.head();
-        Ok(head.meta.witnessed_lo().unwrap_or(Timestamp::MIN).max(head.cut().system_time))
+        Ok(Timestamp(beacon_step::head_floor(head.meta.witnessed_lo().map(|lo| lo.0), head.cut().system_time.0)))
     }
 
     /// The bound that the next record folds, if it is above every bound that the log records.
@@ -3433,7 +3433,7 @@ impl Writes<'_> {
         // Declared loss starts at a checkpoint even if no keeper can supply the committed log tail.
         self.publish_head(epoch).await?;
         let committed_lo = self.database.require_prefix()?.transactions.head().meta.witnessed_lo();
-        Ok(committed_lo.filter(|lo| *lo > floor).map(|time| IdleMark { at, time }))
+        Ok(beacon_step::idle_mark(committed_lo.map(|lo| lo.0), floor.0).map(|lo| IdleMark { at, time: Timestamp(lo) }))
     }
 
     async fn advance_receipt_witness(&mut self, horizon: Timestamp) -> Result<ReceiptWitness> {

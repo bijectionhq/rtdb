@@ -132,3 +132,26 @@ pub fn loss_image_owned(lost: bool, own: bool, empty_basis: bool) -> bool {
 pub fn drop_precedes(end: u64, base: u64) -> bool {
     end < base
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out >= moment && out >= floor,
+    out == moment || out == floor,
+))]
+pub(super) fn census_bound(moment: i64, floor: i64) -> i64 {
+    if moment < floor { floor } else { moment }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out >= census && out >= upper && out >= lower,
+    out == census || out == upper || out == lower,
+))]
+pub(super) fn grant_floor(census: i64, upper: i64, lower: i64) -> i64 {
+    census_bound(census_bound(census, upper), lower)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> target > applied,
+))]
+pub(super) fn follower_behind(applied: u64, target: u64) -> bool {
+    applied < target
+}

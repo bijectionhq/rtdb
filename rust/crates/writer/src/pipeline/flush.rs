@@ -848,8 +848,7 @@ impl WriterCore {
     /// history before that commit is kept for a window of the line that follows it, so a person has that long to cut there.
     fn tell_time_ahead(&self, now: rtdb_domain::time::TimeWindow) -> Result<()> {
         let cut = self.require_prefix()?.transactions.head().cut();
-        const TEN_MINUTES_US: i64 = 600_000_000;
-        if cut.system_time.0 <= now.upper().0.saturating_add(TEN_MINUTES_US) { return Ok(()); }
+        if !flush_step::commit_ahead(cut.system_time.0, now.upper().0) { return Ok(()); }
         self.options.incidents.record(rtdb_observe::Incident::new(
             crate::incidents::COMMIT_TIME_AHEAD_TOTAL, crate::errors::COMMIT_TIME_AHEAD.name,
             format!("The commit at {} has the time {} us, and the keepers' time is at most {} us. Every later commit takes a later time still",
@@ -1074,7 +1073,7 @@ impl PreparedPublication {
         let head = state.transactions.head();
         let moved = || Anomaly::publication_moved(rtdb_value::error::PublicationMoveCause::Root,
             "The publication needs preparation at the new ordered prefix");
-        if self.epoch.epoch != epoch.epoch { return Err(no_writer()); }
+        if !flush_step::publication_epoch(self.epoch.epoch.0, epoch.epoch.0) { return Err(no_writer()); }
         if publication_step::must_reprepare(exact, matches!(self.dependency, PublicationDependency::OrderedSections)) {
             return Err(moved());
         }
@@ -2408,7 +2407,7 @@ impl FlushRead<'_> {
     async fn upload_lease(&self) -> Result<(rtdb_domain::time::TimeWindow, u64)> {
         let now = self.database.log().time_window().await?;
         let deadline = rtdb_reclaim_ledger::deadline::Deadline::after(now.into(), WRITER_UPLOAD_LEASE)?.as_micros();
-        let expires = u64::try_from(deadline).ok().filter(|expires| *expires > 0).ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH,
+        let expires = flush_step::upload_expiry(deadline).ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH,
             "Keeper time gives an upload no positive deadline"))?;
         Ok((now, expires))
     }
@@ -2427,7 +2426,7 @@ impl FlushRead<'_> {
 
     /// `UPLOAD_COMMIT_MARGIN` past a fresh keeper ceiling. A claim without a deadline needs no keeper.
     async fn commit_margin(&self, expires: u64) -> Result<i64> {
-        if expires == 0 { return Ok(0); }
+        if !flush_step::needs_commit_margin(expires) { return Ok(0); }
         let now = self.database.log().time_window().await?;
         Ok(rtdb_reclaim_ledger::deadline::Deadline::after(now.into(), UPLOAD_COMMIT_MARGIN)?.as_micros())
     }

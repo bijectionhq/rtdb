@@ -98,3 +98,17 @@ pub(crate) fn serves_at_prefix(acknowledged: u64, head: u64, epoch: u64, prefix_
     acknowledged == head && epoch >= prefix_epoch
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (match (recovery, space) {
+        (Some(r), Some(s)) => Some(if r <= s { r } else { s }),
+        (None, _) => space,
+        (_, None) => recovery,
+    }),
+))]
+pub(super) fn next_judgement(recovery: Option<u64>, space: Option<u64>) -> Option<u64> {
+    match (recovery, space) {
+        (Some(r), Some(s)) => Some(if r < s { r } else { s }),
+        (Some(r), None) => Some(r),
+        (None, due) => due,
+    }
+}

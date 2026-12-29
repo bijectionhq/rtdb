@@ -59,10 +59,10 @@ impl SeatStatus<'_> {
     /// earlier writer committed.
     pub(super) async fn committed_tenure(&self, epoch: WriterEpoch, through: Lsn) -> Result<(Generation, CommittedPacket)> {
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
-        if seat.closed() || seat.authority().epoch != epoch { return Err(no_writer()); }
+        if !park_step::holds_tenure(seat.closed(), seat.authority().epoch.0, epoch.0) { return Err(no_writer()); }
         let packet = self.database.write_view().applied_packet(through).await?.ok_or_else(no_writer)?;
         let own = packet.frame(through).is_some_and(|frame| park_step::of_tenure(frame.epoch.0, epoch.0));
-        if packet.last() != through || !own { return Err(no_writer()); }
+        if !park_step::packet_at_end(packet.last().0, through.0, own) { return Err(no_writer()); }
         Ok((seat.generation(), packet))
     }
 }

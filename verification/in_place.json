@@ -159054,7 +159054,27 @@
         "rtdb_writer::pipeline::seat::opening_step::preload_at_root": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
         "rtdb_writer::pipeline::replay::evidence_step::tip_at_prefix": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
         "rtdb_writer::pipeline::erasure::erasure_step::history_behind": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
-        "rtdb_writer::pipeline::cut_evidence::evidence_step::archive_available": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs"
+        "rtdb_writer::pipeline::cut_evidence::evidence_step::archive_available": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+        "rtdb_writer::home_log::home_log_step::refuses_key": "rust/crates/writer/src/home_log_step.rs",
+        "rtdb_writer::pipeline::pipeline_step::census_bound": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+        "rtdb_writer::pipeline::pipeline_step::grant_floor": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+        "rtdb_writer::pipeline::pipeline_step::follower_behind": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+        "rtdb_writer::pipeline::seat::seat_step::missing_closing_root": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+        "rtdb_writer::pipeline::seat::seat_step::terminal_complete": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+        "rtdb_writer::pipeline::seat::seat_step::at_opening_root": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+        "rtdb_writer::pipeline::seat::seat_step::birth_position": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+        "rtdb_writer::pipeline::park::park_step::holds_tenure": "rust/crates/writer/src/pipeline/park_step.rs",
+        "rtdb_writer::pipeline::park::park_step::packet_at_end": "rust/crates/writer/src/pipeline/park_step.rs",
+        "rtdb_writer::pipeline::fork::fork_step::needs_exact_cut": "rust/crates/writer/src/pipeline/fork/fork_step.rs",
+        "rtdb_writer::pipeline::flush::flush_step::commit_ahead": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
+        "rtdb_writer::pipeline::writer::append::append_w29_step::seal_capacity": "rust/crates/writer/src/pipeline/writer/append/append_w29_step.rs",
+        "rtdb_writer::pipeline::writer::recovery::recovery_step::next_judgement": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
+        "rtdb_writer::pipeline::writer::beacon_step::head_floor": "rust/crates/writer/src/pipeline/writer/beacon_step.rs",
+        "rtdb_writer::pipeline::writer::beacon_step::idle_mark": "rust/crates/writer/src/pipeline/writer/beacon_step.rs",
+        "rtdb_writer::pipeline::flush::flush_step::upload_expiry": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
+        "rtdb_writer::pipeline::flush::flush_step::publication_epoch": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
+        "rtdb_writer::pipeline::fork::fork_step::published_here": "rust/crates/writer/src/pipeline/fork/fork_step.rs",
+        "rtdb_writer::pipeline::flush::flush_step::needs_commit_margin": "rust/crates/writer/src/pipeline/flush/flush_step.rs"
       },
       "controls": {
         "submit_step_departed_epoch": {
@@ -159468,7 +159488,7 @@
           "file": "rust/crates/writer/src/pipeline/cut_evidence/birth_place.rs",
           "find": "    asked == own\n}",
           "replace": "    asked != own\n}",
-          "defect": "Accepts a birth of another database as this database\u2019s own."
+          "defect": "Accepts a birth of another database as this database’s own."
         },
         "look_beyond_last_birth": {
           "function": "rtdb_writer::pipeline::cut_evidence::birth_place::birth_at",
@@ -163736,6 +163756,146 @@
           "find": "match finished { Some(done) => done, None => true }",
           "replace": "match finished { Some(_) => true, None => true }",
           "defect": "Replace and abort a running pack archive."
+        },
+        "writer_refuses_key": {
+          "function": "rtdb_writer::home_log::home_log_step::refuses_key",
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "find": "matches!(refusal, StorageRefusal::Unauthorized)",
+          "replace": "matches!(refusal, StorageRefusal::Fenced)",
+          "defect": "Marks a fence as a key refusal and misses unauthorized writes."
+        },
+        "writer_census_bound": {
+          "function": "rtdb_writer::pipeline::pipeline_step::census_bound",
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "find": "moment < floor { floor }",
+          "replace": "moment < floor { moment }",
+          "defect": "Lets the grant fall below a witnessed time bound."
+        },
+        "writer_grant_floor": {
+          "function": "rtdb_writer::pipeline::pipeline_step::grant_floor",
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "find": "census_bound(census_bound(census, upper), lower)",
+          "replace": "census_bound(census, lower)",
+          "defect": "Ignores the upper time witness when granting a batch."
+        },
+        "writer_follower_behind": {
+          "function": "rtdb_writer::pipeline::pipeline_step::follower_behind",
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "find": "    applied < target\n",
+          "replace": "    applied <= target\n",
+          "defect": "Requests a suffix even at the requested end."
+        },
+        "writer_missing_closing_root": {
+          "function": "rtdb_writer::pipeline::seat::seat_step::missing_closing_root",
+          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+          "find": "root < end && retained_only",
+          "replace": "root <= end && retained_only",
+          "defect": "Rejects the retained root at the exact closing position."
+        },
+        "writer_terminal_complete": {
+          "function": "rtdb_writer::pipeline::seat::seat_step::terminal_complete",
+          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+          "find": "    applied == end\n",
+          "replace": "    applied >= end\n",
+          "defect": "Accepts a terminal prefix past the declared end."
+        },
+        "writer_at_opening_root": {
+          "function": "rtdb_writer::pipeline::seat::seat_step::at_opening_root",
+          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+          "find": "    through == root\n",
+          "replace": "    through >= root\n",
+          "defect": "Treats a log with later erases as fully covered by the opening root."
+        },
+        "writer_birth_position": {
+          "function": "rtdb_writer::pipeline::seat::seat_step::birth_position",
+          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+          "find": "through.saturating_add(1)",
+          "replace": "through.saturating_add(2)",
+          "defect": "Skips the first packet of the birth."
+        },
+        "writer_holds_tenure": {
+          "function": "rtdb_writer::pipeline::park::park_step::holds_tenure",
+          "file": "rust/crates/writer/src/pipeline/park_step.rs",
+          "find": "!closed && held == requested",
+          "replace": "held == requested",
+          "defect": "Accepts a closed seat for parking."
+        },
+        "writer_packet_at_end": {
+          "function": "rtdb_writer::pipeline::park::park_step::packet_at_end",
+          "file": "rust/crates/writer/src/pipeline/park_step.rs",
+          "find": "last == through && own",
+          "replace": "last == through || own",
+          "defect": "Accepts a matching end committed by a previous tenure."
+        },
+        "writer_needs_exact_cut": {
+          "function": "rtdb_writer::pipeline::fork::fork_step::needs_exact_cut",
+          "file": "rust/crates/writer/src/pipeline/fork/fork_step.rs",
+          "find": "!head || version != frontier",
+          "replace": "version != frontier",
+          "defect": "Loses an explicit exact request at the publication frontier."
+        },
+        "writer_commit_ahead": {
+          "function": "rtdb_writer::pipeline::flush::flush_step::commit_ahead",
+          "file": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
+          "find": "upper as i128) > 600_000_000",
+          "replace": "upper as i128) >= 600_000_000",
+          "defect": "Reports a commit exactly ten minutes ahead as beyond tolerance."
+        },
+        "writer_seal_capacity": {
+          "function": "rtdb_writer::pipeline::writer::append::append_w29_step::seal_capacity",
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_w29_step.rs",
+          "find": "Some(n) => if n > 8 { 8 }",
+          "replace": "Some(n) => if n > 8 { n }",
+          "defect": "Allows sealing to consume more than eight workers."
+        },
+        "writer_next_judgement": {
+          "function": "rtdb_writer::pipeline::writer::recovery::recovery_step::next_judgement",
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
+          "find": "Some(if r < s { r } else { s })",
+          "replace": "Some(if r > s { r } else { s })",
+          "defect": "Waits for the later of two outstanding recovery deadlines."
+        },
+        "writer_head_floor": {
+          "function": "rtdb_writer::pipeline::writer::beacon_step::head_floor",
+          "file": "rust/crates/writer/src/pipeline/writer/beacon_step.rs",
+          "find": "Some(lo) if lo > system => lo",
+          "replace": "Some(lo) if lo < system => lo",
+          "defect": "Picks the earlier of the committed clock and witnessed lower bound."
+        },
+        "writer_idle_mark": {
+          "function": "rtdb_writer::pipeline::writer::beacon_step::idle_mark",
+          "file": "rust/crates/writer/src/pipeline/writer/beacon_step.rs",
+          "find": "Some(lo) if floor < lo => Some(lo)",
+          "replace": "Some(lo) if floor <= lo => Some(lo)",
+          "defect": "Reports an idle advance at an unchanged committed bound."
+        },
+        "writer_upload_expiry": {
+          "function": "rtdb_writer::pipeline::flush::flush_step::upload_expiry",
+          "file": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
+          "find": "if deadline > 0 { Some(deadline as u64) }",
+          "replace": "if deadline >= 0 { Some(deadline as u64) }",
+          "defect": "Turns a zero deadline into an unlimited claim."
+        },
+        "writer_publication_epoch": {
+          "function": "rtdb_writer::pipeline::flush::flush_step::publication_epoch",
+          "file": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
+          "find": "    prepared == current\n",
+          "replace": "    prepared <= current\n",
+          "defect": "Lets a new tenure publish objects prepared under an earlier epoch."
+        },
+        "writer_published_here": {
+          "function": "rtdb_writer::pipeline::fork::fork_step::published_here",
+          "file": "rust/crates/writer/src/pipeline/fork/fork_step.rs",
+          "find": "    record == appended\n",
+          "replace": "    record >= appended\n",
+          "defect": "Uses a later publication instead of the root just appended."
+        },
+        "writer_needs_commit_margin": {
+          "function": "rtdb_writer::pipeline::flush::flush_step::needs_commit_margin",
+          "file": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
+          "find": "    expires != 0\n",
+          "replace": "    expires > 1\n",
+          "defect": "Skips the fresh keeper check for the first positive deadline."
         }
       }
     },

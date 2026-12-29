@@ -119,3 +119,10 @@ pub(super) fn received<L, E>(reply: Result<L, E>, unknown: L) -> L {
         Err(_) => unknown,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> refusal is Unauthorized,
+))]
+pub(super) fn refuses_key(refusal: StorageRefusal) -> bool {
+    matches!(refusal, StorageRefusal::Unauthorized)
+}

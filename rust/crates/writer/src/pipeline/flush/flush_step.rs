@@ -46,3 +46,32 @@ pub(super) fn waited(now: i64, oldest: i64) -> u64 {
         (now - oldest) as u64
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (commit as int) - upper > 600_000_000,
+))]
+pub(super) fn commit_ahead(commit: i64, upper: i64) -> bool {
+    (commit as i128) - (upper as i128) > 600_000_000
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    deadline <= 0 ==> out is None,
+    deadline > 0 ==> (out matches Some(end) && end == deadline),
+))]
+pub(super) fn upload_expiry(deadline: i64) -> Option<u64> {
+    if deadline > 0 { Some(deadline as u64) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> current == prepared,
+))]
+pub(super) fn publication_epoch(prepared: u64, current: u64) -> bool {
+    prepared == current
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> expires > 0,
+))]
+pub(super) fn needs_commit_margin(expires: u64) -> bool {
+    expires != 0
+}

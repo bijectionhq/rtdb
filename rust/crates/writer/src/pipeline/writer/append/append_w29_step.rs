@@ -27,6 +27,16 @@ pub(crate) fn seal_tasks(frames: usize, available: usize) -> usize {
     if wanted < 1 { 1 } else if wanted > available { available } else { wanted }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (match reported { None => 1, Some(n) => if n <= 8 { n } else { 8 } }),
+))]
+pub(super) fn seal_capacity(reported: Option<usize>) -> usize {
+    match reported {
+        None => 1,
+        Some(n) => if n > 8 { 8 } else { n },
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;

@@ -210,9 +210,8 @@ async fn encode_group(
 async fn encode_group_parallel(
     runtime: &dyn bijection_effects::Monotonic, inputs: Vec<(Append, CapturedFrame)>, last: Lsn,
 ) -> Result<Vec<Sealed>> {
-    const MAX_WORKERS: usize = 8;
     let count = inputs.len();
-    let available = std::thread::available_parallelism().map_or(1, |n| n.get().min(MAX_WORKERS));
+    let available = append_w29_step::seal_capacity(std::thread::available_parallelism().ok().map(|n| n.get()));
     let chunk_size = count.div_ceil(append_w29_step::seal_tasks(count, available));
     let mut inputs = inputs.into_iter();
     let mut tasks = Vec::new();

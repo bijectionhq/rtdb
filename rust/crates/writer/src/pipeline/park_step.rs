@@ -73,3 +73,17 @@ fn a_writer_goes_on_only_after_a_refusal_that_changed_nothing() {
     assert_eq!(rest(Reply::Refused { ends: false }), Rest::Stays);
     for reply in [Reply::Parked, Reply::Unknown, Reply::Refused { ends: true }] { assert_eq!(rest(reply), Rest::Leaves); }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> !(closed || requested != held),
+))]
+pub(super) fn holds_tenure(closed: bool, held: u64, requested: u64) -> bool {
+    !closed && held == requested
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> !(last != through || !own),
+))]
+pub(super) fn packet_at_end(last: u64, through: u64, own: bool) -> bool {
+    last == through && own
+}

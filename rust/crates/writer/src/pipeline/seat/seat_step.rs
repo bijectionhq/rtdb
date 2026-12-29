@@ -39,3 +39,32 @@ pub fn fork_inherited_root_matches(
 pub fn birth_filter_consistent(has_opening: bool, has_staged: bool) -> bool {
     has_opening || !has_staged
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> !(root >= end || !retained_only),
+))]
+pub(super) fn missing_closing_root(root: u64, end: u64, retained_only: bool) -> bool {
+    root < end && retained_only
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> end == applied,
+))]
+pub(super) fn terminal_complete(applied: u64, end: u64) -> bool {
+    applied == end
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> root == through,
+))]
+pub(super) fn at_opening_root(through: u64, root: u64) -> bool {
+    through == root
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    through < u64::MAX ==> out == through + 1,
+    through == u64::MAX ==> out == through,
+))]
+pub(super) fn birth_position(through: u64) -> u64 {
+    through.saturating_add(1)
+}

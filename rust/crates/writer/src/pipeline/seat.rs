@@ -526,12 +526,12 @@ impl SeatLifecycle<'_> {
             State::Writing(_) | State::Parked { .. } => return Err(rtdb_log::errors::no_writer()),
         };
         let (_, image) = database.installed_root().await?;
-        if image.through < end && matches!(read, TerminalRead::RetainedOnly) {
+        if seat_step::missing_closing_root(image.through.0, end.0, matches!(read, TerminalRead::RetainedOnly)) {
             return Err(Anomaly::gone("The database has no retained closing root"));
         }
         let (opening, state) = database.hydrate_reader(image).await?;
         database.stand_on_root(opening, state, end).await?;
-        if database.require_prefix()?.head != end {
+        if !seat_step::terminal_complete(database.require_prefix()?.head.0, end.0) {
             return Err(Anomaly::from_code(rtdb_fold_persisted::errors::INCOMPLETE, "The ended member has no settled readable suffix"));
         }
         database.erasure_work().refresh_ledgers_now().await
@@ -616,7 +616,7 @@ impl SeatLifecycle<'_> {
         self.database.bound_reclaim.restart();
         self.database.bound_seed.restart();
         self.database.seat.writer_opening = opening;
-        let birth = if bears { self.database.write_view().applied_packet(Lsn(lease.through.0.saturating_add(1))).await? } else { None };
+        let birth = if bears { self.database.write_view().applied_packet(Lsn(seat_step::birth_position(lease.through.0))).await? } else { None };
         let state = self.database.require_prefix()?;
         Ok(Opened {
             generation: lease.seat.won(), root_through: opened, through: state.head, version: state.stream.version(state.head)?,
@@ -731,7 +731,7 @@ impl SeatLifecycle<'_> {
         self.database.install_committed(state);
         if ledgers_preloaded { self.database.erasure().report_ledger_growth(0); }
         // Until a record of its own lands, a birth rests on its basis alone. Whoever wrote that record passed this check.
-        if lease.through == opened { self.check_root_basis(cold, &root.basis).await?; }
+        if seat_step::at_opening_root(lease.through.0, opened.0) { self.check_root_basis(cold, &root.basis).await?; }
         let opening = opening.or_else(|| match cold {
             ColdRoot::Root(root) => Some(WriterOpening::Checkpoint { through: opened, digest: root.root_publish.root }),
             _ => None,
@@ -770,7 +770,7 @@ impl SeatLifecycle<'_> {
 
     /// The genesis that the first writer of a birth owes its log.
     async fn first_record(&mut self, lease: &WriterLease) -> Result<Option<GenesisAppend>> {
-        let unwritten = self.database.require_prefix()?.head == lease.root.through;
+        let unwritten = seat_step::at_opening_root(self.database.require_prefix()?.head.0, lease.root.through.0);
         self.database.prepare_birth_append(lease.base.root(), unwritten).await
     }
 

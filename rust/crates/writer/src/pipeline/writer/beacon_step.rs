@@ -70,3 +70,25 @@ pub(super) fn reaches_horizon(lo: Option<i64>, horizon: i64) -> bool {
         None => false,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out >= system,
+    out == (match witness { Some(lo) => if lo >= system { lo } else { system }, None => system }),
+))]
+pub(super) fn head_floor(witness: Option<i64>, system: i64) -> i64 {
+    match witness {
+        Some(lo) if lo > system => lo,
+        _ => system,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (committed is Some && committed->Some_0 > floor),
+    out is Some ==> out == committed,
+))]
+pub(super) fn idle_mark(committed: Option<i64>, floor: i64) -> Option<i64> {
+    match committed {
+        Some(lo) if floor < lo => Some(lo),
+        _ => None,
+    }
+}

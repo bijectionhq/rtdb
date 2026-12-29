@@ -234,7 +234,7 @@ impl Forks<'_> {
         let at = flush.publish_current_root(writer_epoch).await?;
         self.database.flush_writer().trim_covered(writer_epoch).await?;
         let state = self.database.require_prefix()?;
-        let publish = state.newest_root().filter(|record| record.at == at)
+        let publish = state.newest_root().filter(|record| step::published_here(record.at.0, at.0))
             .map(|record| record.root_publish.clone())
             .filter(|publish| step::retained_frontier(publish.covers_version(frontier), state.root_history.covers((publish.through.0, publish.root))))
             .ok_or_else(|| Anomaly::from_code(crate::errors::FORK_ROOT_BEHIND, "The registered root does not cover the observed frontier"))?;
@@ -512,7 +512,7 @@ impl Forks<'_> {
         rtdb_erase_ledger::retirement::require_lineage_basis(
             self.database.store.as_ref(), &self.database.options.domain, database, version.0,
         ).await?;
-        let exact = (!matches!(from, ForkFrom::Head) || version != publication.frontier).then_some((version, time));
+        let exact = step::needs_exact_cut(matches!(from, ForkFrom::Head), version.0, publication.frontier.0).then_some((version, time));
         Ok(ForkSelection {
             cap: opened.effective_cap(), exact, window: head.meta.readable_window(),
             witnessed_floor: head.meta.witnessed_lo(),

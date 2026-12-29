@@ -133,3 +133,17 @@ pub(crate) fn is_publication_of(through: u64, root: &[u8; 32], held_through: u64
 pub(super) fn retained_frontier(covers_frontier: bool, in_history: bool) -> bool {
     covers_frontier && in_history
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> !(head && version == frontier),
+))]
+pub(super) fn needs_exact_cut(head: bool, version: u64, frontier: u64) -> bool {
+    !head || version != frontier
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> appended == record,
+))]
+pub(super) fn published_here(record: u64, appended: u64) -> bool {
+    record == appended
+}

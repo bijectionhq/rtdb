@@ -297,7 +297,8 @@ impl Speculation {
         &self, stream: FrameCoordinates, witnessed: &rtdb_domain::time::TimeWindow, census_moment: Timestamp,
         window: rtdb_tx::time_window::TimeWindow,
     ) -> Result<Grant> {
-        self.grant_at_floor(stream, census_moment.max(witnessed.upper()).max(witnessed.lower().timestamp()), window)
+        let floor = pipeline_step::grant_floor(census_moment.0, witnessed.upper().0, witnessed.lower().timestamp().0);
+        self.grant_at_floor(stream, Timestamp(floor), window)
     }
 
     fn grant_at_floor(
@@ -764,7 +765,7 @@ impl WriterCore {
                 self.options.adapter_receipt_retention,
             ),
         };
-        if follower.position() < target_head {
+        if pipeline_step::follower_behind(follower.position().0, target_head.0) {
             follower.catch_up_to(target_head).await?;
         }
         Ok(FollowerSeed {
