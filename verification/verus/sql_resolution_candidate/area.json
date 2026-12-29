@@ -1,5 +1,5 @@
 {
-  "summary": "Checked Int64 addition within inclusive limits and the possible resulting values.",
+  "summary": "Checked Int64 addition within inclusive limits, zero initialization for absent counters and replay of reachable results.",
   "flags": [
     "--edition=2024",
     "--no-external-by-default"
@@ -11,6 +11,16 @@
     "proof::a_checked_add_replays": "verification/verus/sql_resolution_candidate/proof.rs"
   },
   "controls": {
+    "initialize_missing_counter_at_one": {
+      "defect": "Start a missing or expired counter at one so its first result exceeds the delta.",
+      "mutate": [{"file": "verification/verus/sql_resolution_candidate/proof.rs", "find": "let current = match live { Some(value) => value, None => 0 };", "replace": "let current = match live { Some(value) => value, None => 1 };"}],
+      "expect": [{"file": "verification/verus/sql_resolution_candidate/proof.rs", "function": "a_checked_add_replays", "category": "assertion failed"}]
+    },
+    "replay_before_instead_of_after": {
+      "defect": "Check the predecessor against the result bounds even when the delta brought the counter into range.",
+      "mutate": [{"file": "verification/verus/sql_resolution_candidate/proof.rs", "find": "let accepted = atomic_add::may_reach(delta, next, minimum, maximum);", "replace": "let accepted = atomic_add::may_reach(delta, current, minimum, maximum);"}],
+      "expect": [{"file": "verification/verus/sql_resolution_candidate/proof.rs", "function": "a_checked_add_replays", "category": "assertion failed"}]
+    },
     "upper_endpoint": {
       "defect": "Refuses the inclusive upper endpoint.",
       "mutate": [
