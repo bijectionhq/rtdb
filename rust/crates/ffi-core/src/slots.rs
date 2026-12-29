@@ -2,7 +2,9 @@
 #![forbid(unsafe_code)]
 
 use std::sync::Arc;
+use arrow_schema::ffi::FFI_ArrowSchema;
 use prost::Message;
+use crate::boundary::Output;
 use crate::{RtdbSlice, durable, errors, fault::{Answer, Fault}, handles::{self, Handle, Handles}, invalid, message, wire};
 
 pub(super) type Request = fn(&'static Handles, Arc<durable::Durable>, &[u8]) -> Answer<u64>;
@@ -135,6 +137,26 @@ pub(super) type Operation<R> = fn(&'static Handles, u64) -> Answer<R>;
 /// The result type selects the output slot, with unit for actions.
 pub(super) trait HandleCall<R> {
     const RUN: Operation<R>;
+}
+
+pub(super) trait HandleResult<R> {
+    fn deliver(handles: &'static Handles, handle: u64, out: Output<'_, R>) -> Answer<()>;
+}
+
+impl<A: HandleCall<R>, R: HandleOutput> HandleResult<R> for A {
+    fn deliver(handles: &'static Handles, handle: u64, out: Output<'_, R>) -> Answer<()> {
+        let out = out.write(R::EMPTY);
+        *out = (A::RUN)(handles, handle)?;
+        Ok(())
+    }
+}
+
+pub(super) enum CursorSchema {}
+impl HandleResult<FFI_ArrowSchema> for CursorSchema {
+    fn deliver(handles: &'static Handles, cursor: u64, out: Output<'_, FFI_ArrowSchema>) -> Answer<()> {
+        let out = out.empty_schema()?;
+        crate::deliver_cursor_schema(handles.any_cursor(cursor)?, out)
+    }
 }
 
 pub(super) trait HandleOutput: Copy {

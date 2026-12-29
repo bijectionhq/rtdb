@@ -167,8 +167,8 @@ where BindInputs: From<(A, S)> {
             let rows = match BindInputs::from((array, schema)) {
                 BindInputs::Borrowed(array, schema) => arrow::RowInput::Borrowed(scope.input(array)?, scope.input(schema)?),
                 BindInputs::Retained(array, schema) => {
-                    let array = scope.output(array)?.assume_init_mut();
-                    let schema = scope.output(schema)?.assume_init_mut();
+                    let array = scope.output(array)?.into_slot().assume_init_mut();
+                    let schema = scope.output(schema)?.into_slot().assume_init_mut();
                     arrow::RowInput::Retained(array, schema)
                 }
             };
@@ -218,8 +218,7 @@ where SchemaRequest: From<P> {
             if matches!(request, SchemaRequest::WithParameters(pointer) if std::ptr::eq(pointer, out)) {
                 return Err(invalid("Parameter and output schemas must be distinct").into());
             }
-            let out = scope.output(out)?;
-            if arrow::ArrowOutput::Schema(out).is_owned() { return Err(invalid("Output Arrow schema is still owned").into()); }
+            let out = scope.output(out)?.empty_schema()?;
             match request {
                 SchemaRequest::Describe { parameters } => deliver_schema(handles, statement, operation, out, |statement, running| {
                     statement.schema(parameters, running.token())

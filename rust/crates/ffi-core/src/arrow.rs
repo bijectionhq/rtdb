@@ -16,6 +16,7 @@ use {arrow_array::{RecordBatch, RecordBatchOptions, make_array}, rtdb_columnar::
 #[cfg(feature = "ephemeral")]
 use rtdb_session::{ReadableSqlArgumentSchema, Schema as SqlSchema, UploadedSqlArguments};
 use rtdb_value::error::{Anomaly, Result};
+use super::boundary::Output;
 
 #[cfg(feature = "ephemeral")]
 pub(crate) fn logical_schema(schema: &SqlSchema) -> Result<Schema> {
@@ -310,25 +311,32 @@ const _: () = {
     assert!(align_of::<SchemaHeader>() == align_of::<FFI_ArrowSchema>());
 };
 
-pub(super) enum ArrowOutput<'a> {
-    Array(&'a MaybeUninit<FFI_ArrowArray>),
-    Schema(&'a MaybeUninit<FFI_ArrowSchema>),
+pub(super) enum ArrowOutput<'a, 'call> {
+    Array(&'a Output<'call, FFI_ArrowArray>),
+    Schema(&'a Output<'call, FFI_ArrowSchema>),
 }
 
-impl ArrowOutput<'_> {
-    /// # Safety
-    /// The caller must initialize the nullable release callback.
-    /// All other fields may be uninitialized.
+impl ArrowOutput<'_, '_> {
     #[allow(unsafe_code)]
-    pub(super) unsafe fn is_owned(&self) -> bool {
-        // SAFETY: each variant projects the release field of its matching repr(C)
-        // header. A raw field address avoids borrowing any uninitialized fields.
+    pub(super) fn is_owned(&self) -> bool {
+        // SAFETY: CallScope lends the matching repr(C) slot with release initialized.
+        // Output cannot be written or consumed during this borrow. A raw field
+        // address avoids borrowing any uninitialized fields.
         unsafe {
             match self {
                 Self::Array(slot) => (&raw const (*slot.as_ptr().cast::<ArrayHeader>()).release).read().is_some(),
                 Self::Schema(slot) => (&raw const (*slot.as_ptr().cast::<SchemaHeader>()).release).read().is_some(),
             }
         }
+    }
+}
+
+impl<'call> Output<'call, FFI_ArrowSchema> {
+    pub(super) fn empty_schema(self) -> Result<&'call mut MaybeUninit<FFI_ArrowSchema>> {
+        if ArrowOutput::Schema(&self).is_owned() {
+            return Err(super::invalid("Output Arrow schema is still owned"));
+        }
+        Ok(self.into_slot())
     }
 }
 
@@ -353,15 +361,22 @@ fn output_ownership_reads_only_the_initialized_callback_of_each_header() {
     extern "C" fn release_schema(_: *mut FFI_ArrowSchema) {}
 
     let (mut array, mut schema) = empty_outputs();
-    // SAFETY: the slots have the matching C layouts. Only release is initialized
-    // and each write replaces it with a callback of the corresponding type.
-    unsafe {
-        assert!(!ArrowOutput::Array(&array).is_owned());
-        assert!(!ArrowOutput::Schema(&schema).is_owned());
-        (&raw mut (*array.as_mut_ptr().cast::<ArrayHeader>()).release).write(Some(release_array));
-        (&raw mut (*schema.as_mut_ptr().cast::<SchemaHeader>()).release).write(Some(release_schema));
-        assert!(ArrowOutput::Array(&array).is_owned());
-        assert!(ArrowOutput::Schema(&schema).is_owned());
+    for (array_owned, schema_owned) in [(false, false), (true, false), (false, true), (true, true)] {
+        let mut result = None;
+        // SAFETY: each slot has its matching C layout. Initialize only the
+        // release callbacks before lending the two slots exclusively.
+        let status = unsafe {
+            (&raw mut (*array.as_mut_ptr().cast::<ArrayHeader>()).release).write(array_owned.then_some(release_array));
+            (&raw mut (*schema.as_mut_ptr().cast::<SchemaHeader>()).release).write(schema_owned.then_some(release_schema));
+            super::call::<super::RtdbEmbeddedAbi>(std::ptr::null_mut(), |_, scope| {
+                let array = scope.output(array.as_mut_ptr())?;
+                let schema = scope.output(schema.as_mut_ptr())?;
+                result = Some((ArrowOutput::Array(&array).is_owned(), ArrowOutput::Schema(&schema).is_owned()));
+                Ok(())
+            })
+        };
+        assert_eq!(status, 0);
+        assert_eq!(result, Some((array_owned, schema_owned)));
     }
 }
 

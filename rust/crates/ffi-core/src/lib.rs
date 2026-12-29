@@ -122,7 +122,7 @@ const fn directory_table<L: Library>() -> RtdbEmbeddedAbi {
         write_commit: handle_result::<L, slots::WriteCommit, _>,
         commit_settle: handle_result::<L, slots::CommitSettle, _>,
         database_query: database_request::<L, slots::Query>,
-        cursor_schema: cursor_schema::<L>,
+        cursor_schema: handle_result::<L, slots::CursorSchema, _>,
         cursor_next: cursor_next::<L>,
         cursor_next_array: cursor_next_array::<L>,
         cursor_consumer_error: handle_action::<L, slots::CursorConsumerError>,
@@ -244,7 +244,7 @@ static ABI: RtdbAbi = RtdbAbi {
     write_commit: handle_result::<RtdbAbi, slots::WriteCommit, _>,
     commit_settle: handle_result::<RtdbAbi, slots::CommitSettle, _>,
     database_query: database_request::<RtdbAbi, slots::Query>,
-    cursor_schema: cursor_schema::<RtdbAbi>,
+    cursor_schema: handle_result::<RtdbAbi, slots::CursorSchema, _>,
     cursor_next: cursor_next::<RtdbAbi>,
     cursor_next_array: cursor_next_array::<RtdbAbi>,
     cursor_consumer_error: handle_action::<RtdbAbi, slots::CursorConsumerError>,
@@ -304,15 +304,27 @@ mod boundary {
     #[derive(Clone, Copy)]
     pub(super) struct CallScope<'call>(std::marker::PhantomData<&'call ()>);
 
+    /// An exclusive table output. For Arrow headers only the release field
+    /// is known to be initialized. Giving up the slot consumes that guarantee.
+    pub(super) struct Output<'call, T>(&'call mut MaybeUninit<T>);
+
+    impl<'call, T> Output<'call, T> {
+        pub(super) fn as_ptr(&self) -> *const T { self.0.as_ptr() }
+        pub(super) fn into_slot(self) -> &'call mut MaybeUninit<T> { self.0 }
+        pub(super) fn write(self, value: T) -> &'call mut T { self.0.write(value) }
+    }
+
     impl<'call> CallScope<'call> {
         /// # Safety
         /// A non-null aligned pointer must lend exclusive storage for T through this call.
+        /// For Arrow arrays and schemas the nullable release callback must be initialized.
         /// Borrow each slot only once.
         #[allow(unsafe_code)]
-        pub(super) unsafe fn output<T>(self, pointer: *mut T) -> Result<&'call mut MaybeUninit<T>> {
+        pub(super) unsafe fn output<T>(self, pointer: *mut T) -> Result<Output<'call, T>> {
             if !pointer.is_aligned() { return Err(invalid("Output pointer is not aligned")); }
-            // SAFETY: the caller lends exclusive storage for T. MaybeUninit has its layout and accepts unwritten bytes.
-            unsafe { pointer.cast::<MaybeUninit<T>>().as_mut() }.ok_or_else(|| invalid("Output pointer is null"))
+            // SAFETY: the caller lends exclusive storage with any Arrow release field initialized.
+            // MaybeUninit has T's layout and accepts all remaining unwritten bytes.
+            unsafe { pointer.cast::<MaybeUninit<T>>().as_mut() }.map(Output).ok_or_else(|| invalid("Output pointer is null"))
         }
 
         /// # Safety
@@ -402,14 +414,11 @@ unsafe extern "C" fn handle_action<L: Library, A: slots::HandleCall<()>>(handle:
 }
 
 #[allow(unsafe_code)]
-unsafe extern "C" fn handle_result<L: Library, A: slots::HandleCall<R>, R: slots::HandleOutput>(handle: u64, out: *mut R, error: *mut u64) -> i32 {
-    // SAFETY: the table lends distinct writable slots. Initialize the result before any handle lookup.
+unsafe extern "C" fn handle_result<L: Library, A: slots::HandleResult<R>, R>(handle: u64, out: *mut R, error: *mut u64) -> i32 {
+    // SAFETY: the table lends distinct writable slots and initializes the release
+    // field for a schema result. The selected operation consumes the slot once.
     unsafe {
-        call::<L>(error, |handles, scope| {
-            let out = scope.output(out)?.write(R::EMPTY);
-            *out = (A::RUN)(handles, handle)?;
-            Ok(())
-        })
+        call::<L>(error, |handles, scope| A::deliver(handles, handle, scope.output(out)?))
     }
 }
 
@@ -478,19 +487,6 @@ unsafe extern "C" fn write_rows<L: Library>(
     }
 }
 
-#[allow(unsafe_code)]
-unsafe extern "C" fn cursor_schema<L: Library>(cursor: u64, out: *mut FFI_ArrowSchema, error: *mut u64) -> i32 {
-    // SAFETY: the caller lends distinct output and diagnostic slots. Only the
-    // initialized release callback is read before the schema is written.
-    unsafe {
-        call::<L>(error, |handles, scope| {
-            let out = scope.output(out)?;
-            if arrow::ArrowOutput::Schema(out).is_owned() { return Err(invalid("Output Arrow schema is still owned").into()); }
-            deliver_cursor_schema(handles.any_cursor(cursor)?, out)
-        })
-    }
-}
-
 #[forbid(unsafe_code)]
 fn deliver_cursor_schema(cursor: AnyCursor, out: &mut MaybeUninit<FFI_ArrowSchema>) -> Answer<()> {
     match cursor {
@@ -516,9 +512,6 @@ unsafe extern "C" fn cursor_next<L: Library>(
             let has_batch = scope.output(has_batch)?.write(0);
             let out_array = scope.output(array)?;
             let out_schema = scope.output(schema)?;
-            if arrow::ArrowOutput::Array(out_array).is_owned() || arrow::ArrowOutput::Schema(out_schema).is_owned() {
-                return Err(invalid("Output Arrow structs are still owned").into());
-            }
             deliver_cursor_batch(handles, cursor, out_array, Some(out_schema), has_batch)
         })
     }
@@ -532,9 +525,6 @@ unsafe extern "C" fn cursor_next_array<L: Library>(cursor: u64, array: *mut FFI_
         call::<L>(error, |handles, scope| {
             let has_batch = scope.output(has_batch)?.write(0);
             let out_array = scope.output(array)?;
-            if arrow::ArrowOutput::Array(out_array).is_owned() {
-                return Err(invalid("Output Arrow structs are still owned").into());
-            }
             deliver_cursor_batch(handles, cursor, out_array, None, has_batch)
         })
     }
@@ -542,9 +532,14 @@ unsafe extern "C" fn cursor_next_array<L: Library>(cursor: u64, array: *mut FFI_
 
 #[forbid(unsafe_code)]
 fn deliver_cursor_batch(
-    handles: &Handles, cursor: u64, out_array: &mut MaybeUninit<FFI_ArrowArray>,
-    out_schema: Option<&mut MaybeUninit<FFI_ArrowSchema>>, has_batch: &mut u32,
+    handles: &Handles, cursor: u64, out_array: boundary::Output<'_, FFI_ArrowArray>,
+    out_schema: Option<boundary::Output<'_, FFI_ArrowSchema>>, has_batch: &mut u32,
 ) -> Answer<()> {
+    if arrow::ArrowOutput::Array(&out_array).is_owned()
+        || out_schema.as_ref().is_some_and(|schema| arrow::ArrowOutput::Schema(schema).is_owned())
+    {
+        return Err(invalid("Output Arrow structs are still owned").into());
+    }
     match out_schema {
         Some(out_schema) => handles.cursor_next(cursor, |(array, schema)| {
             out_array.write(array);

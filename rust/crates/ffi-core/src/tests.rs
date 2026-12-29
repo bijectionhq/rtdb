@@ -394,7 +394,30 @@ fn array_only_delivery_checks_ownership_before_lookup_and_leaves_end_empty() {
     present = 1;
     ok(unsafe { next(cursor, end.as_mut_ptr(), &mut present, &mut error) }, error);
     assert_eq!(present, 0);
-    assert!(!unsafe { arrow::ArrowOutput::Array(&end).is_owned() });
+    let status = unsafe { next(0, end.as_mut_ptr(), &mut present, &mut error) };
+    assert_eq!(diagnostic(status, error).code, errors::INVALID_HANDLE);
+}
+
+#[test]
+fn cursor_schema_checks_ownership_before_lookup_and_preserves_the_output_on_refusal() {
+    let mut native = Native::open_ephemeral();
+    let operation = native.operation();
+    let statement = native.statement("SELECT 1");
+    let cursor = native.query(statement, operation);
+    let (_, mut out) = arrow::empty_outputs();
+    let mut error = 0;
+    let schema = abi().cursor_schema;
+    let status = unsafe { schema(0, out.as_mut_ptr(), &mut error) };
+    assert_eq!(diagnostic(status, error).code, errors::INVALID_HANDLE);
+    ok(unsafe { schema(cursor, out.as_mut_ptr(), &mut error) }, error);
+    let mut out = unsafe { out.assume_init() };
+    let expected = Schema::try_from(&out).unwrap();
+    for handle in [0, cursor] {
+        let status = unsafe { schema(handle, &mut out, &mut error) };
+        assert_eq!(diagnostic(status, error).code, errors::INVALID_ARGUMENT);
+        assert!(out.release().is_some());
+        assert_eq!(Schema::try_from(&out).unwrap(), expected);
+    }
 }
 
 #[test]
