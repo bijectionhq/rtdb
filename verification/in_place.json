@@ -6450,6 +6450,34 @@
         "rtdb_adapter_services::verbs::verbs_step::watch_event_valid": "rust/crates/adapter-services/src/verbs/verbs_step.rs"
       },
       "controls": {
+        "postings_start_with_every_id": {
+          "function": "rtdb_adapter_services::protocol::interests::posting_step::no_postings",
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "find": "ensures whole(out), forall|id: u64| !#[trigger] out.all@.contains(id)",
+          "replace": "ensures whole(out), forall|id: u64| #[trigger] out.all@.contains(id)",
+          "defect": "List every interest before any posting is added."
+        },
+        "table_starts_with_every_id": {
+          "function": "rtdb_adapter_services::protocol::interests::posting_step::no_table",
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "find": "ensures stands(out), forall|id: u64| !#[trigger] out.every.all@.contains(id)",
+          "replace": "ensures stands(out), forall|id: u64| #[trigger] out.every.all@.contains(id)",
+          "defect": "List every interest in the universal posting of a fresh table."
+        },
+        "roll_starts_live": {
+          "function": "rtdb_adapter_services::protocol::interests::recheck_step::no_roll",
+          "file": "rust/crates/adapter-services/src/protocol/interests/recheck_step.rs",
+          "find": "standing(out), forall|id: u64| !#[trigger] out.live@.contains(id)",
+          "replace": "standing(out), forall|id: u64| #[trigger] out.live@.contains(id)",
+          "defect": "Treat every witness as live on an empty recheck roll."
+        },
+        "watchers_start_populated": {
+          "function": "rtdb_adapter_services::protocol::interests::witness_step::no_watchers",
+          "file": "rust/crates/adapter-services/src/protocol/interests/witness_step.rs",
+          "find": "ensures watching(out), forall|id: u64| !#[trigger] out.all@.contains(id)",
+          "replace": "ensures watching(out), forall|id: u64| #[trigger] out.all@.contains(id)",
+          "defect": "Report every witness as registered before the first watch."
+        },
         "writer_needs_assumes_write": {
           "function": "rtdb_adapter_services::data::writer_step::needs",
           "file": "rust/crates/adapter-services/src/data/writer_step.rs",
@@ -11654,6 +11682,20 @@
         "rtdb_blob::upload::upload_step::settle_staged_upload": "rust/crates/blob/src/upload/upload_step.rs"
       },
       "controls": {
+        "walked_seen_changes_names": {
+          "function": "rtdb_blob::object::walked::Walked::seen",
+          "file": "rust/crates/blob/src/object/walked.rs",
+          "find": "ensures *out == self.names()",
+          "replace": "ensures *out != self.names()",
+          "defect": "Return names different from those collected by the walk."
+        },
+        "walked_edit_changes_gap": {
+          "function": "rtdb_blob::object::walked::Walked::seen_mut",
+          "file": "rust/crates/blob/src/object/walked.rs",
+          "find": "final(self).gap() == old(self).gap()",
+          "replace": "final(self).gap() != old(self).gap()",
+          "defect": "Change the recorded gap when editing collected names."
+        },
         "blob_key_empty_text": {
           "function": "rtdb_blob::key::path::ObjectKey::as_str",
           "file": "rust/crates/blob/src/key/path.rs",
@@ -13275,6 +13317,13 @@
         "rtdb_bounds::bound::addresses::block_key_of": "rust/crates/bounds/src/bound/addresses.rs"
       },
       "controls": {
+        "timeline_changes_reader": {
+          "function": "rtdb_bounds::bound::timeline::tree::Timeline::new",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "out.reader() == read, out.steady()",
+          "replace": "out.reader() != read, out.steady()",
+          "defect": "Attach a different reader to the new timeline."
+        },
         "bound_clone_debt_as_free": {
           "function": "rtdb_bounds::bound::account::BoundRow::clone",
           "file": "rust/crates/bounds/src/bound/account.rs",
@@ -14579,6 +14628,13 @@
         "rtdb_budget::workspace::workspace_step::try_absorb_checked": "rust/crates/budget/src/workspace/workspace_step.rs"
       },
       "controls": {
+        "journal_starts_with_observation": {
+          "function": "rtdb_budget::memory::levels::Journal::start",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "out.sheet() == opening@, out.seen().len() == 0",
+          "replace": "out.sheet() == opening@, out.seen().len() == 1",
+          "defect": "Record an observation before the first counter operation."
+        },
         "room_vector_ignores_entry_size": {
           "function": "rtdb_budget::memory::room::Kind::claim",
           "file": "rust/crates/budget/src/memory/room.rs",
@@ -16009,6 +16065,13 @@
         "rtdb_catalog::unit_set::unit_set_step::least_following": "rust/crates/catalog/src/unit_set_step.rs"
       },
       "controls": {
+        "empty_owed_erase_has_debt": {
+          "function": "rtdb_catalog::taint::owed::OwedErase::none",
+          "file": "rust/crates/catalog/src/taint/owed.rs",
+          "find": "ensures out.held() is None",
+          "replace": "ensures out.held() is Some",
+          "defect": "Report a pending erase before folding any erases."
+        },
         "a_cap_does_not_lower_the_floor": {
           "function": "rtdb_catalog::cold_manifest::standing::may_stand",
           "file": "rust/crates/catalog/src/cold_manifest/standing.rs",
@@ -28206,6 +28269,13 @@
         "rtdb_cell_registers::records::restore_step::AdmittedRestore::covers_scope": "rust/crates/cell-registers/src/records/restore_step.rs"
       },
       "controls": {
+        "rebuildable_changes_database": {
+          "function": "rtdb_cell_registers::records::rebuildable::Rebuildable::db",
+          "file": "rust/crates/cell-registers/src/records/rebuildable.rs",
+          "find": "ensures out == self.database()",
+          "replace": "ensures out != self.database()",
+          "defect": "Identify a different database from the rebuildable record."
+        },
         "wrong_fence_digest": {
           "function": "rtdb_cell_registers::records::records_step::select_seal",
           "file": "rust/crates/cell-registers/src/records/records_step.rs",
@@ -34328,6 +34398,20 @@
         "rtdb_columnar::values_step::union_struct_count_valid": "rust/crates/columnar/src/values_step.rs"
       },
       "controls": {
+        "row_runs_start_with_row": {
+          "function": "rtdb_columnar::row_runs::RowRuns::new",
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "find": "out.total() == 0, out.items().len() == 0,\n    ))]\n    pub fn new()",
+          "replace": "out.total() == 1, out.items().len() == 0,\n    ))]\n    pub fn new()",
+          "defect": "Count a row before adding a run."
+        },
+        "unnest_starts_with_tail": {
+          "function": "rtdb_columnar::unnest_runs::UnnestRuns::new",
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "find": "out.total() == 0, out.tail() is None",
+          "replace": "out.total() == 0, out.tail() is Some",
+          "defect": "Give an empty unnest sequence a last group."
+        },
         "columnar_prefix_flips_continuation": {
           "function": "rtdb_columnar::ipc::message_place::a_prefix_has_one_form",
           "file": "rust/crates/columnar/src/ipc/message_place.rs",
@@ -41841,6 +41925,13 @@
         "rtdb_domain::birth_terms::statement::BirthStatement::new": "rust/crates/domain/src/birth_terms/statement.rs"
       },
       "controls": {
+        "default_revocations_hold_every_principal": {
+          "function": "rtdb_domain::principal_revocation::RevocationRows::default",
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "find": "out.stands(), forall|p: Digest| !(#[trigger] out.holds(p)),",
+          "replace": "out.stands(), forall|p: Digest| (#[trigger] out.holds(p)),",
+          "defect": "Treat every principal as revoked by default."
+        },
         "bounded_retry_expires_without_floor": {
           "function": "rtdb_domain::retry_identity::ledger::BoundedIdentity::expired",
           "file": "rust/crates/domain/src/retry_identity/ledger.rs",
@@ -47994,6 +48085,13 @@
         "rtdb_erasure::storage::storage_step::unmarked": "rust/crates/erasure/src/storage_step.rs"
       },
       "controls": {
+        "hold_changes_deadline": {
+          "function": "rtdb_erasure::passes::erasure::swap::hold::Hold::until",
+          "file": "rust/crates/erasure/src/passes/erasure/swap/hold.rs",
+          "find": "ensures out == self.held().0",
+          "replace": "ensures out != self.held().0",
+          "defect": "Read a deadline different from the one held."
+        },
         "erasure_failures_list_answers": {
           "function": "rtdb_erasure::audits::Audits::failures",
           "file": "rust/crates/erasure/src/audits.rs",
@@ -52983,6 +53081,13 @@
         "rtdb_fold_core::temporal::time_map::batch_key::encode": "rust/crates/fold-core/src/temporal/time_map/batch_key.rs"
       },
       "controls": {
+        "placed_table_changes_reference": {
+          "function": "rtdb_fold_core::temporal::table_class::PlacedTable::table",
+          "file": "rust/crates/fold-core/src/temporal/table_class.rs",
+          "find": "ensures *out == self.inner()",
+          "replace": "ensures *out != self.inner()",
+          "defect": "Expose a different table from the one placed."
+        },
         "address_rejects_matching_digest": {
           "function": "rtdb_fold_core::temporal::time_map::address::decode",
           "file": "rust/crates/fold-core/src/temporal/time_map/address.rs",
@@ -71075,6 +71180,27 @@
         "rtdb_format::zone_skip::decide": "rust/crates/format/src/zone_skip.rs"
       },
       "controls": {
+        "bits_invert_membership": {
+          "function": "rtdb_format::bloom::container::of_bits",
+          "file": "rust/crates/format/src/bloom/container.rs",
+          "find": "out.has(low) == marked(bits@, low)",
+          "replace": "out.has(low) != marked(bits@, low)",
+          "defect": "Invert membership for each bit in the stored bitmap."
+        },
+        "default_deltas_have_entry": {
+          "function": "rtdb_format::timeseries::retraction_cut::Deltas::default",
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "find": "ensures out.well(), out.list().len() == 0",
+          "replace": "ensures out.well(), out.list().len() == 1",
+          "defect": "Give the default delta list a phantom entry."
+        },
+        "new_deltas_nonempty": {
+          "function": "rtdb_format::timeseries::retraction_cut::Deltas::new",
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "find": "out.list() == Seq::<(Version, T)>::empty()",
+          "replace": "out.list() != Seq::<(Version, T)>::empty()",
+          "defect": "Require a newly allocated delta list to contain data."
+        },
         "format_history_directory_starts_at_zero": {
           "function": "rtdb_format::entity_history::directory::HistoryRoot::range",
           "file": "rust/crates/format/src/entity_history/directory.rs",
@@ -91804,6 +91930,20 @@
         "rust/crates/history/src/section_family.rs"
       ],
       "controls": {
+        "checked_entry_changes_frames": {
+          "function": "rtdb_history::entry::placement::Entry::checked",
+          "file": "rust/crates/history/src/entry/validation.rs",
+          "find": "out matches Ok(entry) ==> entry.frames() == sections@",
+          "replace": "out matches Ok(entry) ==> entry.frames() != sections@",
+          "defect": "Change the supplied frame sequence on successful validation."
+        },
+        "default_entry_has_frame": {
+          "function": "rtdb_history::entry::placement::Entry::default",
+          "file": "rust/crates/history/src/entry/placement.rs",
+          "find": "ensures out.frames().len() == 0",
+          "replace": "ensures out.frames().len() == 1",
+          "defect": "Report one frame in the default history entry."
+        },
         "entry_hides_frames": {
           "function": "rtdb_history::entry::placement::Entry::sections",
           "file": "rust/crates/history/src/entry/placement.rs",
@@ -98052,6 +98192,20 @@
         "rtdb_index::total_rule::counts_erased": "rust/crates/index/src/total_rule.rs"
       },
       "controls": {
+        "timeline_starts_erased": {
+          "function": "rtdb_index::derive::timeline::Timeline::new",
+          "file": "rust/crates/index/src/derive/timeline.rs",
+          "find": "Self { covered: ValidCoverage::new(), erased: false }",
+          "replace": "Self { covered: ValidCoverage::new(), erased: true }",
+          "defect": "Mark every instant taken before examining the first version."
+        },
+        "sum_column_changes_name": {
+          "function": "rtdb_index::kept_total::coverage::SumColumn::name",
+          "file": "rust/crates/index/src/kept_total/coverage.rs",
+          "find": "ensures out@ == measure(*self)",
+          "replace": "ensures out@ != measure(*self)",
+          "defect": "Return a column name different from the selected measure."
+        },
         "index_unmet_slice_splits": {
           "function": "rtdb_index::derive::moves::an_unmet_slice_stays",
           "file": "rust/crates/index/src/derive/moves.rs",
@@ -104070,6 +104224,13 @@
         "rtdb_lang::volatility::Volatility::is_volatile": "rust/crates/lang/src/volatility.rs"
       },
       "controls": {
+        "statement_changes_instant": {
+          "function": "rtdb_lang::context::statement_instant::StatementInstant::as_instant",
+          "file": "rust/crates/lang/src/context/statement_instant.rs",
+          "find": "ensures out == self.clock()",
+          "replace": "ensures out != self.clock()",
+          "defect": "Read a different instant from the statement clock."
+        },
         "clock_mix_misses_day_local": {
           "function": "rtdb_lang::aggregate_inputs::mixes_clocks",
           "file": "rust/crates/lang/src/aggregate_inputs.rs",
@@ -117172,6 +117333,13 @@
         "rtdb_query::trace::trace_step::start_span": "rust/crates/query/src/trace_step.rs"
       },
       "controls": {
+        "moved_changes_blocks": {
+          "function": "rtdb_query::judge::bounds::moved::Moved::blocks",
+          "file": "rust/crates/query/src/judge/bounds/moved.rs",
+          "find": "ensures out@ == self.held()",
+          "replace": "ensures out@ != self.held()",
+          "defect": "Expose a block map different from the one held."
+        },
         "page_hides_shown_rows": {
           "function": "rtdb_query::sections::read::row_page::RowPage::rows",
           "file": "rust/crates/query/src/sections/read/row_page.rs",
@@ -123225,6 +123393,20 @@
         "rtdb_query_operators::window::window_step::text_cell": "rust/crates/query-operators/src/window/window_step.rs"
       },
       "controls": {
+        "chains_start_with_row": {
+          "function": "rtdb_query_operators::row_chains::Chains::new",
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "find": "ensures out.sound(), out.count() == 0",
+          "replace": "ensures out.sound(), out.count() == 1",
+          "defect": "Count a row in a fresh set of chains."
+        },
+        "runs_substitute_chains": {
+          "function": "rtdb_query_operators::row_chains::Runs::rows",
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "find": "ensures *out == self.chains(), self.sound()",
+          "replace": "ensures *out != self.chains(), self.sound()",
+          "defect": "Return chains different from those backing the runs."
+        },
         "query_operators_deal_swaps_coordinates": {
           "function": "rtdb_query_operators::hash_split::Split::deal",
           "file": "rust/crates/query-operators/src/hash_split.rs",
@@ -130731,6 +130913,20 @@
         "rust/crates/read/src/read/point_ids.rs"
       ],
       "controls": {
+        "decimal_total_changes_sum": {
+          "function": "rtdb_read::query::group_total::decimal_sum::DecimalGroup::total",
+          "file": "rust/crates/read/src/query/group_total/decimal_sum.rs",
+          "find": "out.count() == self.held(), out.number() == self.sum()",
+          "replace": "out.count() == self.held(), out.number() != self.sum()",
+          "defect": "Report a different decimal sum while preserving the row count."
+        },
+        "shown_changes_value": {
+          "function": "rtdb_read::query::tuple_expr::shown::Shown::held",
+          "file": "rust/crates/read/src/query/tuple_expr/shown.rs",
+          "find": "ensures *out == self.thing()",
+          "replace": "ensures *out != self.thing()",
+          "defect": "Return a different value from the one shown."
+        },
         "ranked_cursor_resets_version": {
           "function": "rtdb_read::read::batch_cut::CursorCut::cut",
           "file": "rust/crates/read/src/read/batch_cut.rs",
@@ -134513,6 +134709,20 @@
         "rtdb_reclaim::unneeded::Unneeded::object": "rust/crates/reclaim/src/unneeded.rs"
       },
       "controls": {
+        "abandoned_changes_object": {
+          "function": "rtdb_reclaim::unneeded::Abandoned::object",
+          "file": "rust/crates/reclaim/src/unneeded.rs",
+          "find": "ensures *out == self.evidence().of_object()",
+          "replace": "ensures *out != self.evidence().of_object()",
+          "defect": "Identify an object other than the one in the abandonment evidence."
+        },
+        "unneeded_changes_object": {
+          "function": "rtdb_reclaim::unneeded::Unneeded::object",
+          "file": "rust/crates/reclaim/src/unneeded.rs",
+          "find": "ensures *out == self.of_object()",
+          "replace": "ensures *out != self.of_object()",
+          "defect": "Return a different object key from the unneeded record."
+        },
         "reclaim_founder_reports_last": {
           "function": "rtdb_reclaim::family_end::CondemnedFamily::founder",
           "file": "rust/crates/reclaim/src/family_end.rs",
@@ -142878,6 +143088,13 @@
         "rust/crates/schema/src/model/index_value.rs"
       ],
       "controls": {
+        "seen_starts_full": {
+          "function": "rtdb_schema::seen::Seen::new",
+          "file": "rust/crates/schema/src/seen.rs",
+          "find": "ensures out.stands(), forall|key: K| !#[trigger] out.has(key)",
+          "replace": "ensures out.stands(), forall|key: K| #[trigger] out.has(key)",
+          "defect": "Report every key as seen before the first insertion."
+        },
         "w17_c09_sample_end": {
           "function": "rtdb_schema::instant::sample_step::sample_end",
           "file": "rust/crates/schema/src/instant/sample_step.rs",
@@ -145173,6 +145390,20 @@
         "rtdb_session::txn::undecided::after_undecided": "rust/crates/session/src/txn/undecided.rs"
       },
       "controls": {
+        "default_clock_is_fixed": {
+          "function": "rtdb_session::settings::clock::SessionClock::default",
+          "file": "rust/crates/session/src/settings/clock.rs",
+          "find": "ensures out is Live",
+          "replace": "ensures out is Fixed",
+          "defect": "Pin the default session clock to a fixed instant."
+        },
+        "submission_changes_client_key": {
+          "function": "rtdb_session::txn::submission_key::SubmissionKey::identity",
+          "file": "rust/crates/session/src/txn/submission_key.rs",
+          "find": "SubmissionKey::Client(key) => *out == key",
+          "replace": "SubmissionKey::Client(key) => *out != key",
+          "defect": "Substitute another identity for a client-supplied key."
+        },
         "session_discards_fixed_clock": {
           "function": "rtdb_session::settings::clock::SessionClock::from_option",
           "file": "rust/crates/session/src/settings/clock.rs",
@@ -152633,6 +152864,13 @@
         "rtdb_storage_encoding::algebra::page_hits::turn_away": "rust/crates/storage-encoding/src/algebra/page_hits.rs"
       },
       "controls": {
+        "iid_changes_bytes": {
+          "function": "rtdb_storage_encoding::id::iid::Iid::as_bytes",
+          "file": "rust/crates/storage-encoding/src/id/iid.rs",
+          "find": "ensures *out == self.0",
+          "replace": "ensures *out != self.0",
+          "defect": "Expose bytes different from the stored identifier."
+        },
         "boundary_includes_first_failure": {
           "function": "rtdb_storage_encoding::algebra::cut::boundary_cuts",
           "file": "rust/crates/storage-encoding/src/algebra/cut.rs",
@@ -166605,6 +166843,13 @@
         "rtdb_store::register::numbered_edit::numbering": "rust/crates/store/src/register/numbered_edit.rs"
       },
       "controls": {
+        "proposal_changes_next": {
+          "function": "rtdb_store::register::exchange::Proposal::next",
+          "file": "rust/crates/store/src/register/exchange.rs",
+          "find": "ensures *out == self.proposed()",
+          "replace": "ensures *out != self.proposed()",
+          "defect": "Return a value different from the proposed successor."
+        },
         "proposal_forgets_prior_reading": {
           "function": "rtdb_store::register::exchange::Proposal::over",
           "file": "rust/crates/store/src/register/exchange.rs",
