@@ -36715,7 +36715,8 @@ rust/crates/wire/src/grpc.rs	decode_status_anomaly	shell	extracts rtdb-error-bin
 rust/crates/wire/src/grpc.rs	detail	shell	passes the anomaly to encode_anomaly
 rust/crates/wire/src/grpc.rs	encode_timeout	shell	writes the count of timeout_step::timeout_parts and the letter of timeout_step::unit_letter
 rust/crates/wire/src/grpc.rs	foreign_anomaly	shell	passes the number of the status to foreign_kind and keeps the message
-rust/crates/wire/src/grpc.rs	grpc_code	shell	passes Kind to verified error_codec::table::grpc_code_number and tonic::Code::from_i32
+rust/crates/wire/src/grpc.rs	from	shell	translates each decoded status variant to the same named tonic::Code at the transport boundary
+rust/crates/wire/src/grpc.rs	grpc_code	shell	passes grpc_code_number to the shared plain_step::code_of through PlainCode::from_i32 and converts the result to tonic
 rust/crates/wire/src/grpc.rs	set_timeout	shell	puts the text of encode_timeout into one metadata entry; digits and a letter are always a valid value
 rust/crates/wire/src/grpc.rs	with_error_detail	shell	writes the encoded detail into one metadata entry
 rust/crates/wire/src/grpc/database.rs	take_database_target	shell	checks one canonical database selector with check_sole_header and exact_bytes before consuming it

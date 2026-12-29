@@ -8,7 +8,8 @@ pub use crate::grpc::{anomaly, anomaly_with_details, decode_status_anomaly};
 #[cfg(feature = "grpc")]
 pub use tonic::{Code, Status};
 
-#[cfg(any(not(feature = "grpc"), all(verus_keep_ghost, feature = "verus")))]
 mod plain;
+#[cfg(feature = "grpc")]
+pub(crate) use plain::Code as PlainCode;
 #[cfg(not(feature = "grpc"))]
 pub use plain::{Code, Status, anomaly, anomaly_with_details, decode_status_anomaly};

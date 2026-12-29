@@ -1,4 +1,4 @@
-//! The codes of gRPC and their numbers, in a process that links no gRPC.
+//! The codes of gRPC and their numbers, shared by both transports.
 //!
 //! `verification/verus/w38_c04_steps` mounts this file.
 

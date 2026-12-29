@@ -5,7 +5,7 @@ use prost::Message;
 use rtdb_value::error::{Anomaly, Kind};
 use tonic::{Code, Status, metadata::MetadataValue};
 
-use crate::{error::v1::Error, error_codec};
+use crate::{error::v1::Error, error_codec, status::PlainCode};
 
 pub mod database;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -29,8 +29,32 @@ pub fn set_timeout<T>(request: &mut tonic::Request<T>, timeout: std::time::Durat
     }
 }
 
+impl From<PlainCode> for Code {
+    fn from(code: PlainCode) -> Self {
+        match code {
+            PlainCode::Ok => Self::Ok,
+            PlainCode::Cancelled => Self::Cancelled,
+            PlainCode::Unknown => Self::Unknown,
+            PlainCode::InvalidArgument => Self::InvalidArgument,
+            PlainCode::DeadlineExceeded => Self::DeadlineExceeded,
+            PlainCode::NotFound => Self::NotFound,
+            PlainCode::AlreadyExists => Self::AlreadyExists,
+            PlainCode::PermissionDenied => Self::PermissionDenied,
+            PlainCode::ResourceExhausted => Self::ResourceExhausted,
+            PlainCode::FailedPrecondition => Self::FailedPrecondition,
+            PlainCode::Aborted => Self::Aborted,
+            PlainCode::OutOfRange => Self::OutOfRange,
+            PlainCode::Unimplemented => Self::Unimplemented,
+            PlainCode::Internal => Self::Internal,
+            PlainCode::Unavailable => Self::Unavailable,
+            PlainCode::DataLoss => Self::DataLoss,
+            PlainCode::Unauthenticated => Self::Unauthenticated,
+        }
+    }
+}
+
 pub fn grpc_code(kind: &Kind, detail: Option<public::Detail>) -> Code {
-    Code::from_i32(error_codec::table::grpc_code_number(kind, detail))
+    PlainCode::from_i32(error_codec::table::grpc_code_number(kind, detail)).into()
 }
 
 /// The anomaly of a status that carries no RTDB error: its kind is all that its code says.
@@ -83,6 +107,13 @@ mod tests {
     use super::*;
     use rtdb_value::error::{BusyKind, Code as ErrorCode, ConflictKind, InterruptedKind};
     use crate::error::v1::OutcomeEffect as WireEffect;
+
+    #[test]
+    fn shared_status_codes_agree_with_tonic() {
+        for number in (-1..=17).chain([i32::MIN, i32::MAX]) {
+            assert_eq!(Code::from(PlainCode::from_i32(number)), Code::from_i32(number), "{number}");
+        }
+    }
 
     #[test]
     fn keyed_stale_order_keeps_its_indeterminate_effect_through_native_grpc() {
