@@ -850,14 +850,14 @@
       "defect": "The copy of a covered root is promised to be another one.",
       "mutate": [
         {
-          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
           "find": "ensures out == *self",
           "replace": "ensures out != *self"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
           "function": "clone",
           "category": "postcondition not satisfied"
         }
