@@ -153,17 +153,18 @@ impl Answer {
         if !receipt.replayed && acknowledged.covers(receipt.basis) { Ok(Self(receipt)) } else { Err(receipt) }
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.receipt_value().replayed))]
+    pub(crate) fn replayed(&self) -> bool { self.0.replayed }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.receipt_value().basis.version.0))]
+    pub(crate) fn position(&self) -> u64 { self.0.basis.position() }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.receipt_value().erasure is Some)))]
+    pub(crate) fn has_erasure(&self) -> bool { self.0.erasure.is_some() }
+
     /// Ends the answer's custody: the receipt goes to its caller.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.receipt_value()))]
     pub(crate) fn into_receipt(self) -> Receipt { self.0 }
-}
-
-/// An answer is read as its receipt and never written as one.
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-impl std::ops::Deref for Answer {
-    type Target = Receipt;
-
-    fn deref(&self) -> &Receipt { &self.0 }
 }
 
 /// Verus area `receipt_evidence` proves when the evidence opens a stored receipt. The type checker alone carries it here.

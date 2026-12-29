@@ -1346,7 +1346,7 @@ impl WriterCore {
                 Err(error) => self.recover_or_answer(error, started).await?,
             }
         };
-        if decisions_w30_step::needs_live_seat(request.validates_only(), resolved.receipt.replayed) {
+        if decisions_w30_step::needs_live_seat(request.validates_only(), resolved.receipt.replayed()) {
             self.require_live_seat().map_err(interrupted)?;
         }
         Ok(resolved)
@@ -1589,7 +1589,7 @@ impl WriterCore {
         let planned = match planned {
             Planned::Answer(unsent) => {
                 let receipt = unsent.answer(self).await?;
-                if receipt.replayed { return Ok(self.finish_transaction_replay(receipt).await?); }
+                if receipt.replayed() { return Ok(self.finish_transaction_replay(receipt).await?); }
                 Planned::Answer(Unsent::Current(receipt))
             }
             planned => planned,
@@ -1637,7 +1637,7 @@ impl WriterCore {
         // (Forks::refuse_pin_request). A validation arms nothing.
         self.forks().refuse_pin_request(request.key.as_bytes()).await?;
         let receipt = unsent.answer(self).await?;
-        self.end_serial_attempt(request, receipt.replayed).await?;
+        self.end_serial_attempt(request, receipt.replayed()).await?;
         Ok(self.finish_transaction_replay(receipt).await?)
     }
 
@@ -1686,26 +1686,26 @@ impl WriterCore {
         if erases {
             self.acknowledge_serial_erase(&receipt).await?;
         }
-        Ok(SerialReceipt { new_position: Some(receipt.basis.position()), receipt })
+        Ok(SerialReceipt { new_position: Some(receipt.position()), receipt })
     }
 
     /// The erase is durable, so any failure to acknowledge it leaves the outcome to a retry.
     async fn acknowledge_serial_erase(&mut self, receipt: &Answer) -> AfterApply<()> {
         self.retire_staged_payload_keys().await?;
-        self.erasure().write_owed_ledger_entry(receipt.basis.position()).await?;
+        self.erasure().write_owed_ledger_entry(receipt.position()).await?;
         // A cut older than the erase hides its rows only through the ledger, so its reads take the entry before
         // the erase is acknowledged.
         self.erasure_work().refresh_ledgers().await?;
         self.publish_exact_mirror();
         self.erasure().report_due().await;
-        self.erasure().require_acknowledgeable(receipt.basis.position()).await?;
+        self.erasure().require_acknowledgeable(receipt.position()).await?;
         Ok(())
     }
 
     async fn finish_transaction_replay(&mut self, receipt: Answer) -> AfterApply<SerialReceipt> {
-        if receipt.erasure.is_some() {
+        if receipt.has_erasure() {
             self.erasure_work().finish_owed_erasure().await?;
-            self.erasure().require_acknowledgeable(receipt.basis.position()).await?;
+            self.erasure().require_acknowledgeable(receipt.position()).await?;
         }
         Ok(SerialReceipt { receipt, new_position: None })
     }
@@ -1986,7 +1986,7 @@ pub(super) mod tests {
             assert!(database.state().head > applied);
             assert!(database.current_receipts().await.is_ok());
             if let Ok(Some(replayed)) = database.retry_transaction(&request, TransactionOrder::Local, premises, None).await {
-                assert_eq!(replayed.basis, original.basis);
+                assert_eq!(replayed.into_receipt().basis, original.basis);
             }
         }
     }
@@ -2003,7 +2003,10 @@ pub(super) mod tests {
         let replayed = writer.retry_transaction(
             &request, TransactionOrder::Local, rtdb_tx_contract::premises::FreshPremises::NONE, None,
         ).await.unwrap().expect("the receipt is recorded");
-        assert_eq!(replayed.basis, original.basis);
+        assert!(replayed.replayed());
+        assert_eq!(replayed.position(), original.basis.position());
+        assert_eq!(replayed.has_erasure(), original.erasure.is_some());
+        assert_eq!(replayed.into_receipt().basis, original.basis);
     }
 
     /// A reader is told of none of the writer's appends, so it asks the log for its end. Otherwise the receipt would answer

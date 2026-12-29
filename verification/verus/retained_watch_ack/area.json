@@ -95,6 +95,9 @@
     "proof::publish_order::Released::interval": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
     "proof::answer::Answer::acknowledged": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
     "proof::answer::Answer::unappended": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
+    "proof::answer::Answer::replayed": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
+    "proof::answer::Answer::position": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
+    "proof::answer::Answer::has_erasure": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
     "proof::answer::Answer::into_receipt": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
     "proof::answer::AcknowledgedEnd::holds": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
     "proof::answer::AcknowledgedEnd::awaits": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
@@ -518,6 +521,57 @@
         {
           "file": "verification/verus/retained_watch_ack/proof.rs",
           "function": "acknowledge_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "answer_replayed_misread": {
+      "defect": "Invert the replay flag used to decide whether to require a live seat.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
+          "find": "pub(crate) fn replayed(&self) -> bool { self.0.replayed }",
+          "replace": "pub(crate) fn replayed(&self) -> bool { !self.0.replayed }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
+          "function": "replayed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "answer_position_misread": {
+      "defect": "Use position zero for every applied answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
+          "find": "pub(crate) fn position(&self) -> u64 { self.0.basis.position() }",
+          "replace": "pub(crate) fn position(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
+          "function": "position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "answer_has_erasure_misread": {
+      "defect": "Skip the acknowledgement check for a replayed erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
+          "find": "pub(crate) fn has_erasure(&self) -> bool { self.0.erasure.is_some() }",
+          "replace": "pub(crate) fn has_erasure(&self) -> bool { self.0.erasure.is_none() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
+          "function": "has_erasure",
           "category": "postcondition not satisfied"
         }
       ]
