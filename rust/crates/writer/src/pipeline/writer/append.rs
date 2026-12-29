@@ -1063,7 +1063,7 @@ impl Writes<'_> {
         let applied = Self::withdraw_on_failure(applied, &mut occupant)?;
         let owned = Self::withdraw_on_failure(claim.still_owned(self.database), &mut occupant)?;
         let installing = now();
-        Self::withdraw_on_failure(self.database.install_committed(state).await, &mut occupant)?;
+        self.database.install_committed(state);
         let installed = owned.installed();
         self.database.seat.phase.reoccupy(occupant);
         self.database.kept_packets.keep(packet, &self.database.options.memory);

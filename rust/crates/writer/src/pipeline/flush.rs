@@ -2735,7 +2735,7 @@ impl ChainScan {
                 .ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH_CHAIN, "The applied frames do not reach the root's cut")),
             Self::Log { log, database, chain, from, target } => (log, database, chain, from, target),
         };
-        let mut frames = log.read(database, from, target).await.map_err(StorageRefusal::anomaly)?;
+        let mut frames = log.read(database, from, target).map_err(StorageRefusal::anomaly)?;
         while let Some(read) = frames.next().await {
             let (at, frame) = read.map_err(StorageRefusal::anomaly)?;
             chain = chain.link(at.0, rtdb_tx::record_codec::frame_digest(&frame)?, chain_link)

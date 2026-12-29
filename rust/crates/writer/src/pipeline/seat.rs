@@ -1026,7 +1026,6 @@ async fn prewarm_requires_the_applied_publication_and_cannot_infer_birth_debt() 
 #[cfg(test)]
 #[tokio::test]
 async fn prewarmed_reader_promotes_to_writer_replaying_only_cutover_delta() {
-    use rtdb_log::physical::{Next, SealEnvelope, Sealed};
     use rtdb_tx::transact::{Cell as TxCell, Effects, GuardedWrite, Row, RowEffect, Window};
     use rtdb_storage_encoding::{id::{EntityId, TableRef}, value::Value};
     use super::test_support::{Cell, DATABASE};
@@ -1056,14 +1055,16 @@ async fn prewarmed_reader_promotes_to_writer_replaying_only_cutover_delta() {
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
-    let writer_a = crate::WriterHandle::new(cell.writer(DATABASE, 1).await);
+    let first = cell.writer(DATABASE, 1).await;
+    let epoch_a = first.authority().unwrap().epoch;
+    let writer_a = crate::WriterHandle::new(first);
     let mut originals = Vec::new();
     for id in 1..=5 {
         originals.push((id, writer_a.transact(put(id)).await.unwrap()));
     }
 
     // Phase 1: Target B hydrates cold root and tails the live segment while Writer A serves writes.
-    let mut target_b = cell.reader(DATABASE).await;
+    let mut target_b = cell.logs.opener(2).reader_state(DATABASE).await.unwrap();
     assert_eq!(target_b.role(), super::Role::Follower);
     let prewarmed_through = target_b.state().head;
     assert!(prewarmed_through.0 >= 5);
@@ -1076,29 +1077,19 @@ async fn prewarmed_reader_promotes_to_writer_replaying_only_cutover_delta() {
     let delta = parked_cut.0 - prewarmed_through.0;
     assert!((2..=4).contains(&delta), "expected 2 delta batches (plus at most 2 flush records), got {delta}");
 
-    // Phase 2: Node A fences its segment cleanly, then Node B seals the successor epoch and promotes.
-    let fenced = writer_a.fence_for_move(crate::MoveBasis::Settled).await.unwrap().confirmed().unwrap();
-    // The fence flushes and settles, so the segment ends above the last write.
-    let end = fenced.end();
-    let log_b = cell.logs.database_log(Arc::new(cell.logs.handle(2)), DATABASE);
-    let sealed = log_b
-        .heads()
-        .seal(SealEnvelope::new(&log_b.log_ref(), fenced.version(), Next::Open { checkpoint: None, last_allowed: None }))
-        .await
-        .unwrap();
-    let Sealed::Hot { head, writer } = sealed else { panic!("expected Hot seal") };
-    let won = Won::failover(log_b, writer, cell.store.as_ref(), head).await.unwrap();
-
+    // Phase 2: Node A withdraws cleanly, then Node B takes over and promotes.
+    writer_a.withdraw().await.unwrap();
+    let end = writer_a.watch_applied().position();
+    let won = target_b.db_log.log().open_writer(DATABASE.into()).await.unwrap();
     target_b.seat_lifecycle().open_writer(won).await.unwrap();
     assert_eq!(target_b.seat_status().prewarmed_through(), Some(prewarmed_through));
     assert_eq!(target_b.seat_status().opened_checkpoint(), None);
-    // Successor replays (prewarmed_through..=end] and appends its 1 claim boundary cut.
     let head_after_open = target_b.state().head;
     assert!(
         head_after_open.0 >= end.0 && head_after_open.0 <= end.0 + 1,
-        "expected successor head at the fenced end ({end:?}) or +1 boundary cut, got {head_after_open:?}"
+        "expected successor head at the withdrawn end ({end:?}) or +1 boundary cut, got {head_after_open:?}"
     );
-    assert!(matches!(target_b.role(), super::Role::Writer(epoch) if epoch.0 > fenced.version().0));
+    assert!(matches!(target_b.role(), super::Role::Writer(epoch) if epoch.0 > epoch_a.0));
 
     let mut cold = cell.reader(DATABASE).await;
     let writer_b = crate::WriterHandle::new(target_b);
@@ -1120,26 +1111,17 @@ async fn prewarmed_reader_promotes_to_writer_replaying_only_cutover_delta() {
 #[cfg(test)]
 #[tokio::test]
 async fn a_superseded_writer_names_no_hold_and_refuses_restore() {
-    use rtdb_log::physical::Next;
-    use rtdb_value::error::{ConflictKind, Kind};
     use super::test_support::{Cell, DATABASE};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer_a = cell.writer(DATABASE, 1).await;
-    let epoch_a = writer_a.authority().unwrap().epoch;
 
-    // Externally fence writer A's segment and seal a successor epoch while writer A remains locally seated.
-    let log_b = cell.logs.database_log(Arc::new(cell.logs.handle(2)), DATABASE);
-    let head = log_b.head().await.unwrap();
-    let segment = head.value.segment().expect("hot head carries segment");
-    log_b.fence(&segment).await.unwrap();
-    crate::cell_logs::seal_after_quiet(&log_b, head.version, Next::Open { checkpoint: None, last_allowed: None })
-        .await
-        .unwrap();
+    // Externally take over while writer A remains locally seated.
+    let _writer_b = cell.writer(DATABASE, 2).await;
 
-    let refused = writer_a.seat_status().generation(epoch_a).await.err().expect("a superseded writer names no hold");
-    assert!(refused.is(&Kind::Conflict(ConflictKind::Fenced)));
+    let refused = writer_a.db_log.seat().unwrap().require_current().await.err().expect("a superseded writer names no hold");
+    assert_eq!(refused, StorageRefusal::Fenced);
     assert!(writer_a.forks().restore_to(Timestamp(10)).await.is_err());
 }
 
@@ -1190,26 +1172,15 @@ async fn prewarmed_reader_rejects_changed_branch_and_rehydrates_from_new_cold_ro
     // Branch 2: Distinct history on the same logical database id with different committed records at Lsn 1..=6.
     let branch_2 = Cell::new();
     branch_2.create(DATABASE).await;
-    let writer_2 = crate::WriterHandle::new(branch_2.writer(DATABASE, 1).await);
+    let first_2 = branch_2.writer(DATABASE, 1).await;
+    let epoch_2 = first_2.authority().unwrap().epoch;
+    let writer_2 = crate::WriterHandle::new(first_2);
     for id in 1..=6 {
         writer_2.transact(put(id, "branch2")).await.unwrap();
     }
-    let mut target_b = branch_2.reader(DATABASE).await;
-    let fenced_2 = writer_2.fence_for_move(crate::MoveBasis::Settled).await.unwrap().confirmed().unwrap();
-    let log_b = branch_2.logs.database_log(Arc::new(branch_2.logs.handle(2)), DATABASE);
-    let rtdb_log::physical::Sealed::Hot { head, writer } = log_b
-        .heads()
-        .seal(rtdb_log::physical::SealEnvelope::new(
-            &log_b.log_ref(),
-            fenced_2.version(),
-            rtdb_log::physical::Next::Open { checkpoint: None, last_allowed: None },
-        ))
-        .await
-        .unwrap()
-    else {
-        panic!("expected Hot seal on branch 2");
-    };
-    let won_2 = Won::failover(log_b, writer, branch_2.store.as_ref(), head).await.unwrap();
+    let mut target_b = branch_2.logs.opener(2).reader_state(DATABASE).await.unwrap();
+    writer_2.withdraw().await.unwrap();
+    let won_2 = target_b.db_log.log().open_writer(DATABASE.into()).await.unwrap();
 
     // Target B stands in branch 2's cell with the prefix that it pre-warmed from branch 1. The promotion must reject that prefix.
     target_b.seat.phase.take_prefix();
@@ -1217,7 +1188,7 @@ async fn prewarmed_reader_rejects_changed_branch_and_rehydrates_from_new_cold_ro
     target_b.seat.opening_root = prewarmed.seat.opening_root.take();
     target_b.seat_lifecycle().open_writer(won_2).await.unwrap();
     assert_eq!(target_b.seat_status().prewarmed_through(), None, "changed branch must reject prewarmed prefix reuse");
-    assert!(matches!(target_b.role(), super::Role::Writer(epoch) if epoch.0 > fenced_2.version().0));
+    assert!(matches!(target_b.role(), super::Role::Writer(epoch) if epoch.0 > epoch_2.0));
 }
 
 /// Paired history (stale fence & stale callbacks after takeover):
@@ -1227,7 +1198,6 @@ async fn prewarmed_reader_rejects_changed_branch_and_rehydrates_from_new_cold_ro
 #[tokio::test]
 async fn superseded_writer_refuses_stale_park_due_report_and_staged_payload_retirement() {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use rtdb_log::physical::Next;
     use super::test_support::{Cell, DATABASE};
 
     #[derive(Default)]
@@ -1249,14 +1219,8 @@ async fn superseded_writer_refuses_stale_park_due_report_and_staged_payload_reti
     let reporter = Arc::new(CountingDueReporter::default());
     writer_a.options.due_reporter = Some(reporter.clone());
 
-    // Successor writer B fences A's segment and installs a newer Hot tenure.
-    let log_b = cell.logs.database_log(Arc::new(cell.logs.handle(2)), DATABASE);
-    let head = log_b.head().await.unwrap();
-    let segment = head.value.segment().expect("hot head carries segment");
-    log_b.fence(&segment).await.unwrap();
-    crate::cell_logs::seal_after_quiet(&log_b, head.version, Next::Open { checkpoint: None, last_allowed: None })
-        .await
-        .unwrap();
+    // Successor writer B takes over and installs a newer tenure.
+    let _writer_b = cell.writer(DATABASE, 2).await;
 
     // Superseded writer A cannot retire staged payload keys, cannot park, and emits zero due reports once withdrawn.
     assert!(writer_a.retire_staged_payload_keys().await.is_err());

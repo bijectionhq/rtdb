@@ -631,14 +631,14 @@ mod tests {
     }
 
     #[test]
-    fn only_a_definite_segment_refusal_can_require_a_reseal_or_keep_the_key() {
-        for (error, expected) in [
-            (SegmentLogError::KeyUnavailable, AttemptFailureKind::Unsent),
-            (SegmentLogError::Refused, AttemptFailureKind::Expired),
-            (SegmentLogError::Expired, AttemptFailureKind::Expired),
-            (SegmentLogError::Fenced, AttemptFailureKind::Absent),
+    fn only_a_definite_log_refusal_is_absent_and_never_may_hold() {
+        for error in [
+            StorageRefusal::Transient,
+            StorageRefusal::Capacity,
+            StorageRefusal::Fenced,
+            StorageRefusal::Ended,
         ] {
-            assert_eq!(AttemptFailureKind::of(&AttemptError::SegmentLog(error.clone())), expected);
+            assert_eq!(AttemptFailureKind::of(&AttemptError::Log(error)), AttemptFailureKind::Absent);
             assert_eq!(AttemptFailureKind::of(&AttemptError::MayHold(error)), AttemptFailureKind::MayHold);
         }
     }
@@ -648,29 +648,31 @@ mod tests {
     #[test]
     fn a_refusal_after_part_of_the_batch_may_have_landed_is_never_definite() {
         let refusals = [
-            SegmentLogError::Fenced,
-            SegmentLogError::Expired,
-            SegmentLogError::Refused,
-            SegmentLogError::KeyUnavailable,
-            SegmentLogError::PastEnd { last_allowed: Lsn(9), end: None },
-            SegmentLogError::Unauthorized,
-            SegmentLogError::Ended { size: Lsn(9), split: true },
-            SegmentLogError::Full,
-            SegmentLogError::Unavailable,
-            SegmentLogError::Conflict { head: Lsn(9) },
+            StorageRefusal::Fenced,
+            StorageRefusal::Transient,
+            StorageRefusal::Invalid,
+            StorageRefusal::Unauthorized,
+            StorageRefusal::NotFound,
+            StorageRefusal::OutOfOrder,
+            StorageRefusal::TooLarge,
+            StorageRefusal::Ended,
+            StorageRefusal::Capacity,
+            StorageRefusal::Quarantined,
+            StorageRefusal::IntegrityFault,
+            StorageRefusal::Unknown,
         ];
         for refusal in refusals {
-            let unsent = AttemptFailureKind::of(&AttemptError::SegmentLog(refusal.clone()));
-            let held = AttemptFailureKind::of(&AttemptError::MayHold(refusal.clone()));
+            let unsent = AttemptFailureKind::of(&AttemptError::Log(refusal));
+            let held = AttemptFailureKind::of(&AttemptError::MayHold(refusal));
             assert_eq!(held, AttemptFailureKind::MayHold, "{refusal:?}");
             assert!(!held.is_definite(), "{refusal:?}");
             let ctx = LocalResetContext {
-                has_prefix: true, has_seat: true, fence_seen: true, unknown_seen: false, serving_at_prefix: true, has_quota: true,
+                has_prefix: true, has_seat: true, closed: true, in_doubt: false, serving_at_prefix: true,
             };
-            let kind = super::super::super::segment_log_error(refusal.clone()).code.detail;
+            let kind = refusal.anomaly().code.detail;
             let disposition = held.disposition(RefusalKind::of(kind), ctx);
             assert_eq!(disposition.write, WriteState::MaybeHeld, "{refusal:?} after a committed group is answered as unknown");
-            assert_eq!(disposition.kind, RecoveryDispositionKind::Recover(RecoveryCause::Other), "{refusal:?} never resets locally");
+            assert_eq!(disposition.kind, RecoveryDispositionKind::Recover, "{refusal:?} never resets locally");
             assert!(unsent.is_definite(), "{refusal:?} with nothing held stays definite");
         }
         let anomaly = || super::super::order_error("The group was not prepared");
@@ -679,9 +681,8 @@ mod tests {
             AttemptError::BeforeAppend(anomaly()),
             AttemptError::Local(anomaly()),
             AttemptError::Unresolved(anomaly()),
-            AttemptError::SegmentLog(SegmentLogError::Refused),
-            AttemptError::MayHold(SegmentLogError::Refused),
-            AttemptError::Reserving(anomaly()),
+            AttemptError::Log(StorageRefusal::Transient),
+            AttemptError::MayHold(StorageRefusal::Transient),
         ];
         for failure in failures {
             let named = format!("{failure:?}");
@@ -696,11 +697,11 @@ mod tests {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut db = cell.writer(DATABASE, 1).await;
-        let refused = db.writes().append_failed(AttemptError::SegmentLog(SegmentLogError::Fenced)).await;
+        let refused = db.writes().begin_write_recovery(AttemptError::Log(StorageRefusal::Fenced));
         assert_eq!(refused.code, rtdb_log::errors::WRITER_FENCED, "every member refused: nothing landed");
         assert_eq!(refused.effect(), rtdb_value::error::OutcomeEffect::NotApplied);
 
-        let held = db.writes().append_failed(AttemptError::MayHold(SegmentLogError::Fenced)).await;
+        let held = db.writes().begin_write_recovery(AttemptError::MayHold(StorageRefusal::Fenced));
         assert_eq!(held.code, crate::errors::WRITE_OUTCOME_UNKNOWN);
         assert_eq!(held.effect(), rtdb_value::error::OutcomeEffect::MayHaveApplied);
         assert_eq!(held.retry(), rtdb_value::error::Retry::ResolveFirst);
@@ -711,11 +712,9 @@ mod tests {
     fn failure_disposition_exhaustive_matrix_matches_contract() {
         let failures = [
             AttemptFailureKind::Unsent,
-            AttemptFailureKind::Expired,
             AttemptFailureKind::Absent,
             AttemptFailureKind::Indefinite,
             AttemptFailureKind::MayHold,
-            AttemptFailureKind::Reserving,
         ];
         let kinds = [
             Some(public::QUARANTINED),
@@ -726,156 +725,43 @@ mod tests {
 
         for failure in failures {
             for anomaly_kind in &kinds {
-                for bits in 0u8..64 {
+                for bits in 0u8..32 {
                     let ctx = LocalResetContext {
                         has_prefix: (bits & 1) != 0,
                         has_seat: (bits & 2) != 0,
-                        fence_seen: (bits & 4) != 0,
-                        unknown_seen: (bits & 8) != 0,
+                        closed: (bits & 4) != 0,
+                        in_doubt: (bits & 8) != 0,
                         serving_at_prefix: (bits & 16) != 0,
-                        has_quota: (bits & 32) != 0,
                     };
                     let d = failure.disposition(RefusalKind::of(*anomaly_kind), ctx);
 
-                    // Quarantined + definite always withdraws without wrapping or pressure.
-                    if failure.is_definite() && anomaly_kind == &Some(public::QUARANTINED) {
-                        assert_eq!(d.kind, RecoveryDispositionKind::WithdrawQuarantined);
-                        assert!(!d.note_flush_pressure);
-                        assert_eq!(d.write, WriteState::NotSent);
-                        continue;
-                    }
-
                     // Flush pressure notification.
-                    let expected_pressure = anomaly_kind == &Some(public::FLUSH_PRESSURE)
-                        || (ctx.has_quota && anomaly_kind == &Some(public::LOG_FULL));
+                    let expected_pressure = matches!(anomaly_kind, Some(public::FLUSH_PRESSURE | public::LOG_FULL));
                     assert_eq!(d.note_flush_pressure, expected_pressure);
 
                     // Local reset eligibility.
-                    let expected_local_reset = ctx.has_prefix
-                        && ctx.has_seat
-                        && match failure {
-                            AttemptFailureKind::Expired => false,
-                            AttemptFailureKind::Unsent => {
-                                !ctx.fence_seen && !ctx.unknown_seen && ctx.serving_at_prefix
-                            }
-                            AttemptFailureKind::Absent | AttemptFailureKind::Indefinite | AttemptFailureKind::MayHold
-                            | AttemptFailureKind::Reserving => false,
-                        };
-                    if expected_local_reset {
-                        assert_eq!(d.kind, RecoveryDispositionKind::LocalReset);
-                    } else {
-                        assert_eq!(d.kind, RecoveryDispositionKind::Recover(failure.recovery_cause()));
-                    }
+                    let expected_local_reset = matches!(failure, AttemptFailureKind::Unsent)
+                        && ctx.has_prefix && ctx.has_seat && !ctx.closed && !ctx.in_doubt && ctx.serving_at_prefix;
+                    assert_eq!(d.kind, if expected_local_reset { RecoveryDispositionKind::LocalReset } else { RecoveryDispositionKind::Recover });
 
                     // A batch the log may hold is never told as refused, whatever refusal the error names.
-                    let held = matches!(failure,
-                        AttemptFailureKind::Indefinite | AttemptFailureKind::MayHold | AttemptFailureKind::Reserving);
+                    let held = matches!(failure, AttemptFailureKind::Indefinite | AttemptFailureKind::MayHold);
                     assert_eq!(d.write, if held { WriteState::MaybeHeld } else { WriteState::NotSent });
-
-                    // Mode after resume fallback.
-                    assert_eq!(failure.cause_after_resume(true), None);
-                    assert_eq!(failure.cause_after_resume(false), Some(failure.recovery_cause()));
                 }
             }
         }
     }
 
-    #[test]
-    fn seat_recovery_steps_cover_every_cause_and_stand() {
-        use SeatRecoveryStep::{CheckUnfenced, FailRollError, FailUnreachable, Proceed, ReadFreshHead, RecoverAppend, RollSegment, Withdraw};
-
-        let mut stands = vec![None];
-        for bits in 0u8..8 {
-            stands.push(Some(StandFlags {
-                unknown_seen: (bits & 1) != 0,
-                fence_seen: (bits & 2) != 0,
-                reseal_forced: (bits & 4) != 0,
-            }));
-        }
-        for cause in [RecoveryCause::Expired, RecoveryCause::Reservation, RecoveryCause::Other] {
-            let reserves = cause == RecoveryCause::Reservation;
-            for stand in &stands {
-                let expected = match stand {
-                    None => ReadFreshHead,
-                    // An unknown append goes before a fence and before a roll.
-                    Some(flags) if flags.unknown_seen => RecoverAppend { after_roll: false },
-                    Some(flags) if flags.fence_seen => Withdraw,
-                    Some(flags) if reserves || cause == RecoveryCause::Other && flags.reseal_forced => CheckUnfenced,
-                    // An expired segment waits for its caller to roll it, also where a reseal is forced.
-                    Some(_) => ReadFreshHead,
-                };
-                assert_eq!(SeatRecoveryStep::first(cause, *stand), expected, "{cause:?} {stand:?}");
-            }
-
-            let next = |step: SeatRecoveryStep, outcome| step.after(cause, outcome);
-            for after_roll in [false, true] {
-                let append = RecoverAppend { after_roll };
-                assert_eq!(next(append, StepOutcome::AppendRecovered { rolled: true }), ReadFreshHead);
-                assert_eq!(next(append, StepOutcome::AppendFencedOrHeadMoved), Withdraw);
-                // No head write settled the reservation: one roll per recovery, and the next recovery rolls again.
-                let resumed = if !reserves { ReadFreshHead } else if after_roll { FailUnreachable } else { CheckUnfenced };
-                assert_eq!(next(append, StepOutcome::AppendRecovered { rolled: false }), resumed);
-            }
-            assert_eq!(next(CheckUnfenced, StepOutcome::Unfenced { unfenced: true, fence_seen: false }), RollSegment);
-            assert_eq!(next(CheckUnfenced, StepOutcome::Unfenced { unfenced: false, fence_seen: true }), Withdraw);
-            assert_eq!(next(CheckUnfenced, StepOutcome::Unfenced { unfenced: false, fence_seen: false }), FailUnreachable);
-            assert_eq!(next(RollSegment, StepOutcome::Roll(RollOutcome::Rolled)), ReadFreshHead);
-            assert_eq!(next(RollSegment, StepOutcome::Roll(RollOutcome::UnknownWithUnknownSeen)), RecoverAppend { after_roll: true });
-            assert_eq!(next(RollSegment, StepOutcome::Roll(RollOutcome::LostHold)), Withdraw);
-            assert_eq!(next(RollSegment, StepOutcome::Roll(RollOutcome::FencedOrHeadMoved)), Withdraw);
-            assert_eq!(next(RollSegment, StepOutcome::Roll(RollOutcome::OtherError)), FailRollError);
-            assert_eq!(next(ReadFreshHead, StepOutcome::FreshHead(Some(9))), Proceed(9));
-            assert_eq!(next(ReadFreshHead, StepOutcome::FreshHead(None)), Withdraw);
-        }
-    }
-
-    #[test]
-    fn a_recovery_step_refuses_an_outcome_it_did_not_ask_for() {
-        use SeatRecoveryStep::{CheckUnfenced, FailRollError, FailUnreachable, Proceed, ReadFreshHead, RecoverAppend, RollSegment, Unasked, Withdraw};
-
-        let append = StepOutcome::AppendRecovered { rolled: true };
-        let head = StepOutcome::FreshHead(Some(3));
-        for (step, outcome) in [
-            (RecoverAppend { after_roll: false }, head), (RecoverAppend { after_roll: true }, head), (CheckUnfenced, append),
-            (RollSegment, append), (ReadFreshHead, append), (Proceed(3), head), (Withdraw, head), (FailUnreachable, head),
-            (FailRollError, head), (Unasked, head),
-        ] {
-            assert_eq!(step.after(RecoveryCause::Other, outcome), Unasked, "{step:?}");
-        }
-    }
-
     #[tokio::test]
     async fn rejected_append_preserves_pending_witness_and_recovers_previously_unknown_committed_entry() {
-        use std::collections::VecDeque;
-        use std::sync::{Arc, Mutex};
-
-        use rtdb_log::physical::{Next, SealEnvelope, Sealed};
-        use rtdb_log::{PoolLog, seat::test_support::{AckRewrite, InterceptAck}};
-
+        use crate::pipeline::test_support::region::Region;
         use crate::pipeline::tests::put;
         use crate::test_support::{Cell, DATABASE};
 
         let cell = Cell::new();
         cell.create(DATABASE).await;
-        let log = PoolLog::over(
-            rtdb_effects::system::monotonic(),
-            Arc::new(cell.logs.handle(1)),
-            cell.logs.segment_keys(),
-            cell.logs.verifier(),
-            rtdb_log::CellLimits::TEST_DEFAULT,
-            crate::pipeline::test_support::cell_logs::CellLogs::scope(),
-        ).database(DATABASE);
-        let current = log.head().await.unwrap();
-        let root = cell.logs.image_of(DATABASE, &current).await;
-        let Sealed::Hot { head, writer } = log.heads().seal(
-            SealEnvelope::new(&log.log_ref(), current.version, Next::Open { checkpoint: None, last_allowed: None }),
-        ).await.unwrap() else { panic!("expected hot seal") };
-        let script = Arc::new(Mutex::new(VecDeque::new()));
-        let (wrapped, _) = InterceptAck::new(writer, Arc::clone(&script));
-        let mut db = cell.storage.writer_state(DATABASE).await.unwrap();
-        db.seat_lifecycle().open_writer(crate::recovery::Won {
-            log, writer: Box::new(wrapped), version: head.version, root, tail: Vec::new(),
-        }).await.unwrap();
+        let region = Region::new();
+        let mut db = cell.logs.regional_writer(DATABASE, 1, &region, None).await.unwrap();
 
         // First transaction commits at `seed_lsn`, leaving unfolded pending witness W0 (through = seed_lsn).
         let seed = db.apply_transaction(&put(1, 1, "seed")).await.unwrap();
@@ -883,30 +769,17 @@ mod tests {
         let seed_pos = seed.basis.position();
         assert!(db.db_log.seat().unwrap().witnessed.has_unfolded());
 
-        // Second transaction carries W0 onto `seed_lsn + 1`, commits on keepers, but returns a truncated short-quorum reply.
-        script.lock().unwrap().push_back(AckRewrite::TruncateQuorum);
+        // Second transaction carries W0 onto `seed_lsn + 1`, commits on keepers, but the region withholds the outcome.
+        region.withhold_next_answer();
         let unknown_req = put(2, 2, "unknown-committed");
         let err = db.apply_transaction(&unknown_req).await.unwrap_err();
-        assert_eq!(err.code, crate::errors::WRITE_OUTCOME_UNKNOWN);
         assert_eq!(err.effect(), rtdb_value::error::OutcomeEffect::MayHaveApplied);
         let seat = db.db_log.seat().unwrap();
-        assert!(seat.stand().unknown_seen());
-        assert!(seat.witnessed.has_unfolded(), "rejected reply must not clear carried pending witness W0");
+        assert!(seat.in_doubt());
+        assert!(seat.witnessed.has_unfolded(), "withheld outcome must not clear carried pending witness W0");
         assert!(db.seat.phase.recovering());
 
-        let origin = seat.stand().cursor();
-        assert!(matches!(
-            seat.resolution(origin, rtdb_storage_encoding::coord::WriterEpoch::GENESIS).await,
-            Err(RecoveryError::Write(error)) if error.kind() == RecoveryRefusal::Superseded,
-        ));
-        let round = seat.resolution(origin, seat.epoch).await.unwrap();
-        assert!(matches!(&round, rtdb_log::seat::Resolution::Live(_)));
-        drop(round);
-        assert!(seat.stand().unknown_seen());
-        assert!(seat.stand().cursor() == origin);
-
-        // Authoritative recovery, live here since the keepers hold the batch, discovers committed `seed_lsn + 1`, replays its receipt,
-        // independently confirms W0 was folded inside `seed_lsn + 1`, and settles W0.
+        // Authoritative recovery settles the withheld claim, replays `seed_lsn + 1`, confirms W0 was folded inside it, and clears W0.
         db.writes().recover_writer().await.unwrap();
         let writer = db.seat.phase.serving().unwrap();
         assert_eq!(writer.acknowledged, Lsn(seed_lsn.0 + 1));
@@ -918,37 +791,6 @@ mod tests {
 
         let after = db.apply_transaction(&put(3, 3, "after")).await.unwrap();
         assert_eq!(after.basis.position(), seed_pos + 2);
-    }
-
-    #[tokio::test]
-    async fn settlement_refusals_carry_the_prior_doubt_and_distinguish_an_unrecorded_end() {
-        use crate::test_support::{Cell, DATABASE};
-        use rtdb_log::physical::Cause;
-
-        let cell = Cell::new();
-        cell.create(DATABASE).await;
-        let mut db = cell.writer(DATABASE, 1).await;
-        let denied = db.writes().settlement_refused(Cause::StorageDenied {
-            access: rtdb_log::physical::StorageAccess::Read, object: "packet".into(),
-        }.into()).await;
-        assert_eq!(denied.code, rtdb_blob::error::PERMISSION_DENIED);
-        assert_eq!(denied.context["object"], "packet");
-        assert!(denied.prior_use_unknown());
-        assert_eq!(denied.effect(), OutcomeEffect::MayHaveApplied);
-        assert!(db.seat.phase.writer().is_none());
-        let incidents = cell.incidents.take();
-        assert!(incidents.iter().any(|incident| incident.detail.starts_with(denied.code.name)));
-
-        let cell = Cell::new();
-        cell.create(DATABASE).await;
-        let mut db = cell.writer(DATABASE, 1).await;
-        let busy = db.writes().settlement_refused(Cause::Busy.into()).await;
-        assert!(busy.prior_use_unknown());
-        assert!(db.seat.phase.recovering());
-        let missing = db.writes().settlement_refused(Cause::EndUnrecorded.into()).await;
-        assert_eq!(missing.code, rtdb_log::errors::LOG_END_UNRECORDED);
-        assert_eq!(missing.effect(), OutcomeEffect::MayHaveApplied);
-        assert!(db.seat.phase.writer().is_none());
     }
 
     #[tokio::test]
@@ -1046,7 +888,7 @@ mod tests {
         let mut authority = db.write_view().append_authority(epoch.epoch).unwrap();
         let _prepared = authority.prepare(vec![write2]).await.unwrap_or_else(|_| panic!("prepare append"));
         // Prepared carried W0 onto `seed_lsn + 1`, but that entry never committed.
-        let _ = db.writes().begin_write_recovery(AttemptError::MayHold(SegmentLogError::Corrupted));
+        let _ = db.writes().begin_write_recovery(AttemptError::MayHold(StorageRefusal::Transient));
         assert!(db.seat.phase.recovering());
 
         // Recovery finds head == acknowledged == seed_lsn: W0 was NOT folded and must remain pending.
@@ -1066,19 +908,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn history_a_takeover_settles_interior_prefix_and_lost_group_two_absent_vs_committed_across_same_node_return() {
-        use std::collections::VecDeque;
-        use std::sync::Mutex;
-
-        use rtdb_log::physical::{Heads, Next, SealEnvelope, Sealed};
-        use rtdb_log::{
-            PoolLog,
-            seat::test_support::{AckRewrite, InterceptAck},
-        };
+    async fn history_a_takeover_settles_withheld_group_across_same_node_return_and_park() {
+        use crate::pipeline::test_support::region::Region;
         use crate::pipeline::tests::put;
         use crate::test_support::{Cell, DATABASE};
-
-        use rtdb_log::physical::KeeperId;
 
         async fn decide(db: &mut WriterCore, requests: &[GuardedWrite]) -> Vec<Append> {
             let mut writes = Vec::new();
@@ -1093,141 +926,66 @@ mod tests {
             writes
         }
 
-        let (k1, k2, k3) = (KeeperId(1), KeeperId(2), KeeperId(3));
-        for (holders, fence, installed) in [
-            (vec![k1], vec![k2, k3], false),
-            (vec![k1], vec![k1, k2], true),
-            (vec![k1, k2], vec![k2, k3], true),
-        ] {
-            let cell = Cell::new();
-            cell.create(DATABASE).await;
-            let log_a = PoolLog::over(
-                rtdb_effects::system::monotonic(),
-                Arc::new(cell.logs.handle(1)),
-                cell.logs.segment_keys(),
-                cell.logs.verifier(),
-                rtdb_log::CellLimits::TEST_DEFAULT,
-                crate::pipeline::test_support::cell_logs::CellLogs::scope(),
-            )
-            .database(DATABASE);
-            let current = log_a.head().await.unwrap();
-            let root = cell.logs.image_of(DATABASE, &current).await;
-            let Sealed::Hot { head: head_a, writer: writer_a } = log_a
-                .heads()
-                .seal(SealEnvelope::new(&log_a.log_ref(), current.version, Next::Open { checkpoint: None, last_allowed: None }))
-                .await
-                .unwrap()
-            else {
-                panic!("expected hot seal for writer A");
-            };
-            let script = Arc::new(Mutex::new(VecDeque::new()));
-            let (wrapped_a, _) = InterceptAck::new(writer_a, Arc::clone(&script));
-            let mut db_a = cell.storage.writer_state(DATABASE).await.unwrap();
-            db_a.seat_lifecycle()
-                .open_writer(crate::recovery::Won {
-                    log: log_a,
-                    writer: Box::new(wrapped_a),
-                    version: head_a.version,
-                    root,
-                    tail: Vec::new(),
-                })
-                .await
-                .unwrap();
-            let epoch_a = db_a.authority().unwrap();
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let region = Region::new();
+        let mut db_a = cell.logs.regional_writer(DATABASE, 1, &region, None).await.unwrap();
+        let epoch_a = db_a.authority().unwrap();
 
-            let first = [put(1, 1, "one"), put(2, 2, "two"), put(3, 3, "three")];
-            let second = [put(4, 4, "four"), put(5, 5, "five"), put(6, 6, "six")];
-            let writes = decide(&mut db_a, &first).await;
-            let receipts = db_a.writes().commit_group(epoch_a, writes).await.unwrap().receipts();
-            let two = receipts[1].basis.position();
-            let writes = decide(&mut db_a, &second).await;
-            let start = writes[0].at;
-            let origin = db_a.db_log.seat().unwrap().segment();
-            let mut authority = db_a.write_view().append_authority(epoch_a.epoch).unwrap();
-            let prepared = authority.prepare(writes).await.unwrap_or_else(|_| panic!("prepare append"));
-            let packet: Vec<_> = prepared.records.iter().map(|(_, record)| record.clone()).collect();
-            let five_digest = prepared.frame_digest(1);
-            let five_at = Lsn(start.0 + 1);
-            let expectation = rtdb_log::physical::AppendExpectation::for_records(origin.id, start, &packet).unwrap();
-            if holders.len() == 2 {
-                script.lock().unwrap().push_back(AckRewrite::TruncateQuorum);
-            }
-            cell.logs.keepers().partition_segment(origin.id, start, holders, fence);
-            let Sending::Sent(sent) = authority.send(prepared, AppendKind::Submits).await else { panic!("claim") };
-            let Err(AppendFailed::Unknown(failed)) = sent.await else { panic!("lost suffix reply") };
-            let error = db_a.writes().append_failed(failed).await;
-            assert_eq!(error.code, crate::errors::WRITE_OUTCOME_UNKNOWN);
-            assert!(db_a.db_log.seat().unwrap().stand().unknown_seen());
-            assert!(db_a.seat.phase.recovering());
+        let first = [put(1, 1, "one"), put(2, 2, "two"), put(3, 3, "three")];
+        let second = [put(4, 4, "four"), put(5, 5, "five"), put(6, 6, "six")];
+        let writes = decide(&mut db_a, &first).await;
+        let receipts = db_a.writes().commit_group(epoch_a, writes).await.unwrap().receipts();
+        let two = receipts[1].basis.position();
 
-            let mut db_b = cell.writer(DATABASE, 2).await;
-            let epoch_b = db_b.authority().unwrap();
-            assert!(epoch_b.epoch.0 > epoch_a.epoch.0);
-            let observer = cell.logs.handle(0);
-            let recovered = expectation.settle(&observer, &observer, &origin, cell.logs.verifier().as_ref()).await.unwrap();
-            match recovered {
-                rtdb_log::physical::AppendSettlement::Admitted(batch) => {
-                    assert!(installed);
-                    let verifier = cell.logs.verifier();
-                    assert_eq!(expectation.authenticated_position(&origin, &batch, five_at, verifier.as_ref()).unwrap(),
-                        packet[1].plain_commit);
-                    assert!(expectation.authenticated_position(&origin, &batch, Lsn(start.0 - 1), verifier.as_ref()).is_err());
-                    assert_eq!(db_b.state().frame_digests(five_at, five_at).as_deref(), Some(five_digest.as_slice()));
-                }
-                rtdb_log::physical::AppendSettlement::Excluded { through } => {
-                    assert!(!installed);
-                    assert_eq!(through.0 + 1, start.0);
-                }
-                rtdb_log::physical::AppendSettlement::Lost(_) => panic!("no loss declared"),
-                rtdb_log::physical::AppendSettlement::Undecided => panic!("a successor is installed"),
-            }
-            assert!(db_a.writes().recover_writer().await.is_err());
-            assert_eq!(db_b.writes().tx_status(&first[1].key).await.unwrap().basis.position(), two);
-            assert_eq!(crate::pipeline::tests::visible_docs(&db_b).await, if installed { 6 } else { 3 });
-            let mut five_position = None;
-            for index in [0, 2, 1] {
-                let request = &second[index];
-                let status = db_b.writes().tx_status(&request.key).await;
-                assert_eq!(status.is_ok(), installed);
-                let before = db_b.state().head;
-                let receipt = db_b.apply_transaction(request).await.unwrap();
-                assert_eq!(receipt.replayed, installed);
-                if installed {
-                    assert_eq!(receipt.basis, status.unwrap().basis);
-                    assert_eq!(receipt.basis.position(), two + 2 + index as u64);
-                    assert_eq!(db_b.state().head, before);
-                } else {
-                    assert!(db_b.state().head > before);
-                    assert_eq!(receipt.basis.position(), db_b.state().stream.version(db_b.state().head).unwrap().0);
-                }
-                if index == 1 {
-                    five_position = Some(receipt.basis.position());
-                }
-            }
-            let five_position = five_position.unwrap();
-            if !installed {
-                assert!(five_position > two + 4);
-                assert_ne!(db_b.state().frame_digests(five_at, five_at).as_deref(), Some(five_digest.as_slice()));
-            }
-            let conflict = db_b.apply_transaction(&put(5, 5, "changed")).await.unwrap_err();
-            assert_eq!(conflict.code.name, "rtdb/idempotency-key");
-            db_b.flush_writer().flush().await.unwrap();
-            let mut reader = cell.reader(DATABASE).await;
-            assert_eq!(reader.writes().tx_status(&second[1].key).await.unwrap().basis.position(), five_position);
-            let mut returned = cell.writer(DATABASE, 1).await;
-            assert!(returned.authority().unwrap().epoch.0 > epoch_b.epoch.0);
-            let replay = returned.apply_transaction(&second[1]).await.unwrap();
-            assert!(replay.replayed);
-            assert_eq!(replay.basis.position(), five_position);
-            assert_eq!(crate::pipeline::tests::visible_docs(&returned).await, 6);
-            let parked = returned.seat_lifecycle().park_cold().await.unwrap();
-            returned.seat_lifecycle().seal_parked(parked).await.unwrap();
-            let mut cold = cell.writer(DATABASE, 2).await;
-            let after_park = cold.apply_transaction(&second[1]).await.unwrap();
-            assert!(after_park.replayed);
-            assert_eq!(after_park.basis, replay.basis);
-            assert_eq!(crate::pipeline::tests::visible_docs(&cold).await, 6);
+        // Group 2 commits to the log, but its outcome is withheld from writer A.
+        let writes = decide(&mut db_a, &second).await;
+        region.withhold_next_answer();
+        let err = db_a.writes().commit_group(epoch_a, writes).await.unwrap_err();
+        assert_eq!(err.effect(), OutcomeEffect::MayHaveApplied);
+        assert!(db_a.db_log.seat().unwrap().in_doubt());
+        assert!(db_a.seat.phase.recovering());
+
+        // Node 2 takes over, replays group 2, and supersedes writer A.
+        let mut db_b = cell.writer(DATABASE, 2).await;
+        let epoch_b = db_b.authority().unwrap();
+        assert!(epoch_b.epoch.0 > epoch_a.epoch.0);
+        assert!(db_a.writes().recover_writer().await.is_err());
+        assert_eq!(db_b.writes().tx_status(&first[1].key).await.unwrap().basis.position(), two);
+        assert_eq!(crate::pipeline::tests::visible_docs(&db_b).await, 6);
+
+        let mut five_position = None;
+        for index in [0, 2, 1] {
+            let request = &second[index];
+            let status = db_b.writes().tx_status(&request.key).await.unwrap();
+            let before = db_b.state().head;
+            let receipt = db_b.apply_transaction(request).await.unwrap();
+            assert!(receipt.replayed);
+            assert_eq!(receipt.basis, status.basis);
+            assert_eq!(receipt.basis.position(), two + 2 + index as u64);
+            assert_eq!(db_b.state().head, before);
+            if index == 1 { five_position = Some(receipt.basis.position()); }
         }
+        let five_position = five_position.unwrap();
+        let conflict = db_b.apply_transaction(&put(5, 5, "changed")).await.unwrap_err();
+        assert_eq!(conflict.code.name, "rtdb/idempotency-key");
+        db_b.flush_writer().flush().await.unwrap();
+
+        let mut reader = cell.reader(DATABASE).await;
+        assert_eq!(reader.writes().tx_status(&second[1].key).await.unwrap().basis.position(), five_position);
+        let mut returned = cell.writer(DATABASE, 1).await;
+        assert!(returned.authority().unwrap().epoch.0 > epoch_b.epoch.0);
+        let replay = returned.apply_transaction(&second[1]).await.unwrap();
+        assert!(replay.replayed);
+        assert_eq!(replay.basis.position(), five_position);
+        assert_eq!(crate::pipeline::tests::visible_docs(&returned).await, 6);
+        returned.seat_lifecycle().park_cold().await.unwrap();
+
+        let mut cold = cell.writer(DATABASE, 2).await;
+        let after_park = cold.apply_transaction(&second[1]).await.unwrap();
+        assert!(after_park.replayed);
+        assert_eq!(after_park.basis, replay.basis);
+        assert_eq!(crate::pipeline::tests::visible_docs(&cold).await, 6);
     }
 
     #[tokio::test]
@@ -1243,9 +1001,9 @@ mod tests {
         let _uncheckpointed = db.apply_transaction(&put(2, 2, "above-durable")).await.unwrap();
 
         let successor = Uuid::from_u128(0xdead_beef);
-        let lost = cell.logs.declare_loss(DATABASE, successor, durable_at).await.unwrap();
-        assert_eq!(lost.db(), DATABASE);
-        assert_eq!(lost.durable(), Some(durable_at));
+        let lost = cell.logs.declare_loss(DATABASE, successor).await.unwrap();
+        assert_eq!(lost.database(), DATABASE);
+        assert_eq!(lost.end(), Lsn(durable_at));
         assert_eq!(lost.successor(), successor);
 
         // Opening a writer on the declared-loss database fails explicitly (`Gone`) rather than fabricating history.

@@ -970,7 +970,7 @@ fn route_work(
             joined.retries.entry(key).or_default().push(work);
         }
         Route::Hold => deferred.held.push(work),
-        Route::Wait => side.blocked_keys.entry(key).or_default().push(without_witness(work)),
+        Route::Wait => side.blocked_keys.entry(key).or_default().push(work),
         Route::Miss => deferred.missed.push((work, None)),
         Route::Decide => {
             keys.insert(key);
@@ -982,11 +982,6 @@ fn route_work(
 fn can_bypass(work: &Work) -> bool {
     let individual = work.request.publication_live_until().is_some();
     intake_step::bypasses_refresh(work.preparation == Preparation::Pinned, individual, work.batchable())
-}
-
-fn without_witness(mut work: Work) -> Work {
-    if let Some(prepared) = &mut work.prefetched { prepared.witness = None; }
-    work
 }
 
 #[derive(Default)]
@@ -1033,7 +1028,6 @@ impl SideRefresh {
                 deferred_writes = missed.len() as u64);
             for (work, repair) in missed {
                 use std::collections::btree_map::Entry;
-                let work = without_witness(work);
                 match self.blocked_keys.entry(work.key()) {
                     Entry::Vacant(slot) => {
                         slot.insert(Vec::new());
@@ -1045,7 +1039,7 @@ impl SideRefresh {
         }
         if !held.is_empty() {
             // The pinned member closes intake and precedes any trailing chunks of this round.
-            self.held.splice(..0, held.into_iter().map(without_witness));
+            self.held.splice(..0, held);
             if let Some(job) = &mut self.active { job.hold_tail = true; }
         }
         self.start_pending(database);
@@ -1122,7 +1116,7 @@ impl SideRefresh {
         let mut queued = Vec::new();
         for work in batch { self.release(work, &mut queued); }
         if hold_tail {
-            self.held.extend(queued.into_iter().map(without_witness));
+            self.held.extend(queued);
             return Vec::new();
         }
         queued
@@ -1608,7 +1602,7 @@ async fn fail(
     waiters: Vec<Work>,
     error: AttemptError,
 ) {
-    let error = database.writes().append_failed(error).await;
+    let error = database.writes().begin_write_recovery(error);
     status.publish(database);
     for work in waiters {
         joined.fail(work, error.clone());
@@ -1633,7 +1627,7 @@ mod tests {
 
     fn work(
         request: GuardedWrite, epoch: u64, basis: SpeculativeGeneration,
-    ) -> (Work, oneshot::Receiver<Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)>>) {
+    ) -> (Work, oneshot::Receiver<Result<(Receipt, Option<rtdb_log::CommittedPacket>)>>) {
         let (reply, result) = oneshot::channel();
         let origin = Origin::Typed {
             epoch,

@@ -659,7 +659,7 @@ impl ColdImage {
     pub fn digest(&self) -> [u8; 32] { root_digest(&self.root) }
 
     /// `root`, which `database` cut from its own log at `root.through`.
-    fn own(database: Uuid, root: &RootRef) -> Result<Self> {
+    pub fn own(database: Uuid, root: &RootRef) -> Result<Self> {
         let stated = ColdRoot::Root(root.clone());
         let digest = root_digest(&stated.encode()?);
         Self::of(&stated, RootBasis::Own(RootCut { database, through: root.through, digest }))

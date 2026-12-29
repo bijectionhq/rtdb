@@ -4,10 +4,8 @@ use rtdb_storage_encoding::{id::{EntityId, TableRef}, ordered::StructFields, val
 use futures::StreamExt;
 use rtdb_dr_export::image_export::{ExportCut, ExportedHistory};
 use rtdb_fold_persisted::durable_roots::ColdRoot;
-use rtdb_log::{DatabaseLog, physical::Lsn};
-use rtdb_storage_encoding::coord::{Cut, WriterEpoch};
+use rtdb_storage_encoding::coord::{Cut, Lsn, WriterEpoch};
 use rtdb_value::{error::Result, timestamp::Timestamp};
-use crate::DatabaseOpener;
 use crate::test_support::{Cell, DATABASE};
 
 fn put(key: u8, id: i64, text: &str) -> GuardedWrite {
@@ -35,17 +33,12 @@ fn put(key: u8, id: i64, text: &str) -> GuardedWrite {
 
 /// The writer epoch the committed record at `at` carries, read back from the keepers.
 async fn epoch_at(cell: &Cell, at: Lsn) -> WriterEpoch {
-    let reader = cell.reader(DATABASE).await;
-    let log = reader.segment_log();
-    let mut scan = log.records_for_replay(at..=at);
-    let (_, bytes) = scan.next().await.unwrap().unwrap();
-    log.decode_record_frame(&bytes).unwrap().2.epoch
+    cell.logs.frame(DATABASE, at).await.unwrap().unwrap().epoch
 }
 
 async fn export(cell: &Cell, at: ExportCut) -> Result<ExportedHistory> {
-    let log = cell.logs.observer(DATABASE);
-    let head = log.head().await.map_err(rtdb_log::log_anomaly)?;
-    exporter(&cell.storage).export_image(log, head, at).await
+    let log = cell.observer_log();
+    exporter(&cell.storage).export_image(log.as_ref(), DATABASE, at).await
 }
 
 #[tokio::test]
@@ -114,10 +107,11 @@ async fn an_export_at_a_cut_is_what_a_reader_at_that_cut_sees() {
     assert_eq!(exported.through(), (at.position.0, at.recorded_time));
     let last = records.last().unwrap();
     assert_eq!(Cut::new(DATABASE.into_bytes(), last.version), tail.basis);
-    let mut scan = reader.segment_log().records_for_replay(Lsn(records[0].position)..=at.position);
+    let log = cell.observer_log();
+    let mut scan = log.read(DATABASE.into(), Lsn(records[0].position), at.position).unwrap();
     for record in &records {
-        let (lsn, bytes) = scan.next().await.unwrap().unwrap();
-        assert_eq!((lsn.0, bytes.as_ref()), (record.position, record.batch.as_slice()));
+        let (lsn, frame) = scan.next().await.unwrap().unwrap();
+        assert_eq!((lsn.0, frame.body.as_ref()), (record.position, record.batch.as_slice()));
     }
 }
 
@@ -169,61 +163,34 @@ async fn a_census_cut_is_the_committed_cut_an_export_reaches_exactly() {
     let tail = writer.apply_transaction(&put(2, 2, "tail")).await.unwrap();
     let position = cell.committed(DATABASE).await;
 
-    let log = cell.logs.observer(DATABASE);
-    let head = log.head().await.map_err(rtdb_log::log_anomaly).unwrap();
-    let census = exporter(&cell.storage).committed_cut(log, head).await.unwrap();
+    let log = cell.observer_log();
+    let census = exporter(&cell.storage).committed_cut(log.as_ref(), DATABASE).await.unwrap();
     assert_eq!(census, ExportCut { position, recorded_time: tail.system_time, writer_epoch: epoch_at(&cell, position).await });
     assert_eq!(export(&cell, census).await.unwrap().through(), (position.0, tail.system_time));
-}
-
-struct ParkExport {
-    cell: DatabaseOpener,
-    log: DatabaseLog,
-    captured: std::sync::Mutex<Vec<(WriterEpoch, rtdb_log::physical::SegmentId, Lsn, Timestamp, [u8; 32])>>,
-}
-
-#[async_trait::async_trait]
-impl crate::CertifyPark for ParkExport {
-    async fn certify(&self, image: crate::ParkImage<'_>) -> Result<()> {
-        let head = self.log.head().await.map_err(rtdb_log::log_error)?;
-        assert_eq!(head.value.segment().unwrap().id, image.segment);
-        let tenure = image.evidence.verify(self.log.verifier.as_ref()).unwrap();
-        assert_eq!(tenure.segment_key, image.signer.public_key());
-        assert!(tenure.holds(image.root.through));
-        let exported = exporter(&self.cell).export_park_image(&self.log, image.root).await?;
-        assert!(exported.suffix.is_empty());
-        assert!(!exported.base.units.is_empty());
-        assert_eq!(exported.base.position, image.root.through.0);
-        let root = rtdb_log::root_digest(&ColdRoot::Root(image.root.clone()).encode()?);
-        self.captured.lock().unwrap().push((
-            image.epoch, image.segment, image.root.through, exported.base.cut.system_time, root,
-        ));
-        Ok(())
-    }
 }
 
 #[tokio::test]
 async fn park_exports_the_final_cut_under_its_tenure_and_wake_then_write_changes_the_park() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
-    let capture = ParkExport {
-        cell: cell.storage.clone(),
-        log: cell.logs.observer(DATABASE),
-        captured: Default::default(),
-    };
+    let mut captures = Vec::new();
 
     for node in [1, 2] {
         let mut writer = cell.writer(DATABASE, node).await;
         let receipt = writer.apply_transaction(&put(node, i64::from(node), "before park")).await.unwrap();
-        let parked = writer.seat_lifecycle().park_cold_with(Some(&capture)).await.unwrap();
-        let head = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
-        let checkpoint = head.value.checkpoint().unwrap();
-        let captures = capture.captured.lock().unwrap();
-        let (_, _, through, time, root) = captures.last().copied().unwrap();
-        assert_eq!((through, root), (checkpoint.through, checkpoint.opaque_root_digest));
-        assert_eq!(time, receipt.system_time);
+        let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+        let durable = cell.logs.durable_root(DATABASE).await.unwrap().unwrap();
+        let image = cell.logs.image_of(DATABASE).await;
+        let ColdRoot::Root(root) = image.decode().unwrap() else { panic!("parked root") };
+        let exported = exporter(&cell.storage).export_park_image(DATABASE, &root).await.unwrap();
+        assert!(exported.suffix.is_empty());
+        assert!(!exported.base.units.is_empty());
+        assert_eq!(exported.base.position, parked.end.through.0);
+        assert_eq!(exported.base.cut.system_time, receipt.system_time);
+        assert_eq!(durable.cursor().through(), parked.end.through);
+        assert_eq!(durable.digest(), image.digest());
+        captures.push((parked.generation.epoch(), parked.generation.segment(), parked.end.through));
     }
-    let captures = capture.captured.lock().unwrap();
     let (old, new) = (captures[0], captures[1]);
     assert!(old.0.0 < new.0.0);
     assert_ne!(old.1, new.1);

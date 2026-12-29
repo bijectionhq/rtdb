@@ -1734,7 +1734,7 @@ impl Submission {
 fn refuse_unsettled_after_cut(control: ports::AfterCutControl, error: Anomaly) {
     use ports::AfterCutControl as After;
     match control {
-        After::ParkCold { reply, .. } => drop(reply.send(Err(error))),
+        After::ParkCold(reply) => drop(reply.send(Err(error))),
         After::ForkScan(reply) => drop(reply.send(Err(error))),
         After::JobCheckpoint(reply) => drop(reply.send(Err(error))),
         After::InstallJobRoot(_, reply) => drop(reply.send(Err(error))),
@@ -3154,7 +3154,7 @@ impl Writes<'_> {
         let frame = grant.frame().with_census_moment(census_moment.max(writer.pipeline.meta().census_fold().moment_time()))
             .with_witnessed_upper(witnessed.upper());
         let claims = VerifiedClaims::default();
-        let context = rtdb_tx::decide::DecisionContext::for_kernel(frame, witnessed.lower(), Timestamp::MIN, &claims);
+        let context = rtdb_tx::decide::DecisionContext::for_kernel(frame, witnessed.lower().timestamp(), Timestamp::MIN, &claims);
         let resident = resident_router_head(&head, scope_table.as_ref(), looked_up).await?;
         let (decision, admission) = resolve_prefetched(
             &writer.pipeline, resident.clone(), &self.database.buffers, reads, admission,
@@ -3801,7 +3801,7 @@ impl Append {
             decision: None,
             _admission: None,
             armed_expiry_micros: None,
-            entry: Entry {
+            entry: rtdb_tx::record_codec::Entry {
                 epoch,
                 record,
                 fork: None,

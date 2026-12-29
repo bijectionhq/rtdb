@@ -6,7 +6,12 @@
 use std::{sync::{Arc, Mutex}, time::Duration};
 
 use futures::future::BoxFuture;
-use logkeeper::{Admin, Log, LogBackend, LogConfig, LogId, LogReader, LogRef, LogWriter, Refusal, TrustedTime};
+use logkeeper::{
+    Admin, ClusterId, KeeperId, Log, LogBackend, LogConfig, LogId, LogReader, LogRef, LogWriter, Refusal, ScopeId,
+    StoreDestructionAuthority, StoreIncarnation, TrustedTime,
+};
+use logkeeper_contract::Signer;
+use logkeeper_proto::{HeadReads, StoreDestroyed};
 use logkeeper_testkit::{Node, TestCluster};
 use rtdb_fold_persisted::{domain_reclaim::EndedDatabase, durable_roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootBasis}};
 use rtdb_log::{Adapter, DurableRoot, Frame, RtdbLog, State, StorageRefusal};
@@ -59,9 +64,23 @@ pub struct CellKeepers {
     time: Arc<ProvenTime>,
 }
 
+struct Operator(Signer);
+
+impl StoreDestructionAuthority for Operator {
+    fn statement<'a>(
+        &'a self, cluster: &'a ClusterId, _scope: &'a ScopeId, keeper: KeeperId, store: StoreIncarnation,
+    ) -> BoxFuture<'a, std::result::Result<Vec<u8>, Refusal>> {
+        Box::pin(async move { Ok(StoreDestroyed::sign(cluster.clone(), keeper, store, &self.0).bytes()) })
+    }
+}
+
+fn operator() -> Signer { Signer::from_seed(&[45; 32]) }
+
 impl CellKeepers {
     pub fn new() -> Self {
-        let cluster = TestCluster::builder().config(LogConfig::new(QUIET)).build();
+        let mut config = LogConfig::new(QUIET);
+        config.operator_key = Some(operator().public_key());
+        let cluster = TestCluster::builder().config(config).build();
         Self { cluster: Arc::new(cluster), time: Arc::default() }
     }
 
@@ -199,6 +218,51 @@ impl CellLogs {
         let State::Closed { through } = state else { panic!("a retired log is closed: {state:?}") };
         Ok(EndedDatabase::checked(db, Some(&state), DisposalEnd::Dropped { end: through.0 }, last_masking, None)
             .expect("a closed log shows its drop"))
+    }
+
+    /// Declares the log of `db` lost at its installed durable root, records the standing with `successor`, and returns the
+    /// verified [`rtdb_reclaim_ledger::collection::ContinuedLoss`].
+    pub async fn declare_loss(&self, db: Uuid, successor: Uuid) -> Result<rtdb_reclaim_ledger::collection::ContinuedLoss> {
+        let database = DatabaseId::from_uuid(db);
+        let _opened = match self.state(db).await? {
+            State::Writing(_) => None,
+            State::Parked { .. } => Some(self.observer.open_writer(database).await.map_err(rtdb_log::MutationError::anomaly)?),
+            State::Closed { .. } | State::Lost { .. } => {
+                return Err(rtdb_value::error::Anomaly::gone("the log is already ended"));
+            }
+        };
+        let client = self.keepers.cluster().log(Node(usize::from(OBSERVER)));
+        let name = client.log_ref_of(LogId(db.as_u128()));
+        let head = client.head(&name).await.map_err(|e| StorageRefusal::from(e).anomaly())?
+            .ok_or_else(|| StorageRefusal::NotFound.anomaly())?;
+        let segment = head.value.segment().expect("writing log has an open segment").clone();
+        let operated = client.clone().with_operator(Arc::new(Operator(operator())))
+            .map_err(|e| StorageRefusal::from(e).anomaly())?;
+        let destroyed: Vec<_> = segment.members().iter().take(2).cloned().collect();
+        for member in &destroyed {
+            let replica = self.keepers.cluster().replicas()
+                .find(|replica| self.keepers.cluster().keeper_id(*replica) == member.keeper).unwrap();
+            self.keepers.cluster().crash(replica);
+            operated.declare_store_destroyed(&name.owner.scope, member.keeper, member.store).await
+                .map_err(|e| StorageRefusal::from(e).anomaly())?;
+        }
+        let lost = self.observer.admin().declare_loss(database).await.map_err(rtdb_log::MutationError::anomaly)?;
+        drop(_opened);
+        for replica in self.keepers.cluster().replicas() {
+            if !self.keepers.cluster().is_up(replica) { self.keepers.cluster().wipe(replica); }
+        }
+        self.standings.end(db, End::Lost { successor, proof: lost.proof().clone() });
+        rtdb_reclaim_ledger::collection::ContinuedLoss::new(&lost, successor)
+    }
+
+    /// Records the cut lost by `lost`, as the pass that releases its log does, so what is left of it may go.
+    pub async fn record_loss(&self, lost: rtdb_reclaim_ledger::collection::ContinuedLoss) -> Result<()> {
+        let version = rtdb_fold_persisted::durable_roots::newest_cold(self.store.as_ref(), lost.database()).await?
+            .map(|root| root.version_line()?.version(lost.end()))
+            .transpose()?
+            .unwrap_or(rtdb_storage_encoding::coord::Version(lost.end().0));
+        rtdb_reclaim_ledger::collection::CollectionRecords::new(self.store.as_ref())
+            .record_lost_cut(lost, version).await
     }
 
     /// The newest root object of `db`, which a database at rest stands on.

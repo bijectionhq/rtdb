@@ -111,7 +111,7 @@ impl WriterCore {
 
     pub(super) fn observe_principal_revocations(&self) -> BoxFuture<'static, Observation> {
         let reader = self.options.principal_revocations.clone();
-        let cell = self.db_log.seat().map(|seat| rtdb_store::register::Cell::new(seat.log.scope().cell.as_str()));
+        let cell = self.db_log.seat().map(|_| rtdb_store::register::Cell::new(self.options.place.cell.as_str()));
         Box::pin(async move {
             let (reader, cell) = step::read_source(reader, cell).map_err(|missing| match missing {
                 step::Missing::Reader => unavailable(),

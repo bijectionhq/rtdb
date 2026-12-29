@@ -748,7 +748,7 @@ impl WriterCore {
         let target_head = state.head;
         let mut catalogs = self.catalogs.clone();
         catalogs.roots.store = Arc::new(catalogs.store.with_read_context(&rtdb_unit_store::ReadContext::new(rtdb_unit_store::IoClass::Replay)));
-        let (log, codec) = (Arc::clone(self.log()), self.db_log.codec().clone());
+        let (log, codec) = (Arc::clone(self.log()), Arc::new(self.db_log.codec().clone()));
         let mut follower = match &self.seat.opening_root {
             Some(opening) => rtdb_tx::follower::Follower::from_cold(
                 &opening.root,

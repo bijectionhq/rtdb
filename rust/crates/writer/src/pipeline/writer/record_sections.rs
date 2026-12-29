@@ -8,7 +8,7 @@ use super::{Anomaly, Append, DatabaseId, Lsn, Record, Result, SectionFamily, Tim
 use rtdb_catalog::publish::RootPublish;
 use rtdb_fold_persisted::durable_roots::publication::{FileRecords, PublishableNow};
 use rtdb_history::Entry;
-use rtdb_tx::log_entry::Entry as LogEntry;
+use rtdb_tx::record_codec::Entry as LogEntry;
 use rtdb_tx::replay::AdmittedRoot;
 
 /// The sections of one record, and the time by which a keeper must admit it.

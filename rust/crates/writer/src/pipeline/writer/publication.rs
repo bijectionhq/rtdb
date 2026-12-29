@@ -186,13 +186,13 @@ impl WriterCore {
         let has_dir = self.durable_transactions()?.head().meta.staging_root().directory().is_some();
         if publication_flow_step::discard_over_skipped(self.leaves_lapses(), has_dir) { return Ok(0); }
         let Some(epoch) = self.flush_read().settled_authority()? else { return Ok(0) };
-        let witnessed = self.seat.phase.writer().ok_or_else(no_writer)?.log.time_window().await?;
+        let witnessed = self.log().time_window().await?;
         let at = self.publication_decision_time(witnessed.upper())?;
         let pages = self.publication_pages().await?;
         let root = self.require_prefix()?.transactions.head().meta.staging_root().clone();
         let directory = Directory::new(&pages, &self.options.memory);
         let position = self.require_prefix()?.stream.version(pages.next_position())?.0;
-        let over = directory.discard_lapsed(&root, position, at, |until| is_over(until.map(|until| until.0), witnessed.lower().0)).await?;
+        let over = directory.discard_lapsed(&root, position, at, |until| is_over(until.map(|until| until.0), witnessed.lower().timestamp().0)).await?;
         let Some((released, edit)) = over else { return Ok(0) };
         pages.finish().await?;
         let edit = edit.at_stage_decision(at, None)?;
@@ -215,8 +215,8 @@ impl WriterCore {
         };
         self.begin_publication(admission, id).await?;
         self.require_open_publication(id).await?;
-        let witnessed = self.seat.phase.writer().ok_or_else(no_writer)?.log.time_window().await?;
-        if !may_lease(rtdb_domain::lapse::before(until, witnessed.witnessed_upper()), until.0, witnessed.lower().0) {
+        let witnessed = self.log().time_window().await?;
+        if !may_lease(rtdb_domain::lapse::before(until, rtdb_domain::lapse::WitnessedUpper::from_widened(witnessed.upper())), until.0, witnessed.lower().timestamp().0) {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "A stage lease must expire after the keeper witness and within thirty seconds"));
         }
@@ -407,7 +407,7 @@ impl WriterCore {
         let pages = self.publication_pages().await?;
         let directory = Directory::new(&pages, &self.options.memory);
         let meta = &self.require_prefix()?.transactions.head().meta;
-        let witnessed = self.seat.phase.writer().ok_or_else(no_writer)?.log.time_window().await?;
+        let witnessed = self.log().time_window().await?;
         let at = self.publication_decision_time(witnessed.upper())?;
         let position = self.require_prefix()?.stream.version(pages.next_position())?.0;
         let (released, edit) = directory.abandon(meta.staging_root(), id, manifest, position, at).await?;
@@ -543,10 +543,7 @@ impl WriterCore {
             state.retry_publication(reads, &key, intent)
         }).await.map_err(Anomaly::with_prior_use_unknown)?;
         // The refresh above is the evidence, for a recorded answer and for a refusal of its key alike.
-        match current {
-            Some(current) => Recorded::at(applied, retry).answer(&current),
-            None => Err(no_writer().with_prior_use_unknown()),
-        }
+        Recorded::at(applied, retry).answer(&current)
     }
 
     /// Resumes the erasure that a retained decision owes. Its answer waits for that.
@@ -660,10 +657,10 @@ impl WriterCore {
     ) -> Result<rtdb_fold_persisted::history::StagingRootEdit> {
         match install {
             StagingRootInstall::Stage { lease_until, lease_cutoff, .. } => {
-                let witnessed = self.seat.phase.writer().ok_or_else(no_writer)?.log.time_window().await?;
+                let witnessed = self.log().time_window().await?;
                 let at = self.publication_decision_time(witnessed.upper())?;
                 self.require_live_publication_time(at, lease_cutoff).await?;
-                if !within_longest(lease_until.0, witnessed.lower().0) {
+                if !within_longest(lease_until.0, witnessed.lower().timestamp().0) {
                     return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                         "A stage lease exceeds thirty seconds at the ordered decision"));
                 }

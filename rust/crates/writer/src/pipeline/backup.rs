@@ -31,7 +31,7 @@ mod backup_w33_step;
 mod backup_w41_step;
 
 /// The lower end of a time round, whose clock margin the log already took off.
-const fn lower_of(window: TimeWindow) -> WitnessedLower { WitnessedLower::from_persisted_widened(window.lower().timestamp()) }
+fn lower_of(window: TimeWindow) -> WitnessedLower { WitnessedLower::from_persisted_widened(window.lower().timestamp()) }
 
 /// What a call for a cursor pin comes to: the grant of a pin that already answers it, or what is left to do.
 enum CursorStep<T> {

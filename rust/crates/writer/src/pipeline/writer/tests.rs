@@ -31,54 +31,27 @@ fn pinned_input<'a>(request: &'a GuardedWrite, claims: &'a VerifiedClaims, prefe
 /// The wall clock of this host is minutes behind the keepers.
 #[tokio::test]
 async fn an_open_write_takes_its_time_from_a_round_of_its_own() {
-    use crate::{pipeline::tests::put, test_support::{Cell, DATABASE}};
+    use std::sync::atomic::Ordering::Relaxed;
+    use crate::{pipeline::{test_support::watched::Watched, tests::put}, test_support::{Cell, DATABASE}};
 
     const ELEVEN_MINUTES: i64 = 660_000_000;
     let cell = Cell::new();
     cell.create(DATABASE).await;
-    let database = cell.writer(DATABASE, 1).await;
-    let seat = database.db_log.seat().unwrap().clone();
+    let watched = Watched::new(cell.logs.keepers().log(1));
+    let database = cell.logs.writer_of(cell.storage.over_log(watched.clone()), DATABASE).await.unwrap();
     let clock = database.seat.phase.writer().unwrap().log.clone();
     let writer = WriterHandle::new(database);
     cell.at(1_000);
     cell.set_keeper_interval(ELEVEN_MINUTES, ELEVEN_MINUTES);
-    let (rounds, before) = (seat.stamp_rounds(), clock.lower());
+    let (rounds, before) = (watched.times.load(Relaxed), clock.lower());
     let first = writer.transact(put(1, 1, "first")).await.unwrap();
-    let after_first = seat.stamp_rounds();
+    let after_first = watched.times.load(Relaxed);
     assert!(after_first > rounds);
     assert!(first.system_time >= Timestamp(ELEVEN_MINUTES));
     assert!(clock.lower() > before);
     let second = writer.transact(put(2, 2, "second")).await.unwrap();
-    assert!(seat.stamp_rounds() > after_first);
+    assert!(watched.times.load(Relaxed) > after_first);
     assert!(second.system_time > first.system_time);
-}
-
-/// The first keeper group of a batch takes the last room, so the second waits after the first landed. A command that ends the
-/// writer ends the wait, and the batch is told as one that may be held.
-#[tokio::test]
-async fn a_batch_that_waits_for_room_behind_its_first_group_hears_that_the_writer_leaves() {
-    use crate::{pipeline::test_support::gated::Gate, test_support::{Cell, DATABASE}};
-    use std::time::Duration;
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let gate = Gate::new();
-    let mut writer = cell.logs.gated_writer(DATABASE, 1, std::num::NonZeroUsize::new(2).unwrap(), &gate).await.unwrap();
-    let epoch = writer.authority().unwrap();
-    let leave = writer.write_state.leave.clone();
-    let mut busy = gate.busy.subscribe();
-    gate.fill_after_next();
-    let beacons = vec![rtdb_format_keys::log_record::ContinuingRecord::Beacon; rtdb_log::physical::MAX_APPEND_RECORDS + 1];
-    let mut writes = writer.writes();
-    let append = writes.append_group(epoch, beacons);
-    let asks = async {
-        busy.wait_for(|busy| *busy >= 2).await.unwrap();
-        leave.ask()
-    };
-    let (ended, _leaving) = tokio::time::timeout(Duration::from_secs(30), async { tokio::join!(append, asks) }).await
-        .expect("the batch hears that the writer leaves");
-    let refused = ended.unwrap_err();
-    assert_ne!(refused.kind, rtdb_value::error::Kind::Interrupted(rtdb_value::error::InterruptedKind::Withdrawn), "the first group landed");
 }
 
 /// The wall clock of the host jumps two years ahead while a turn is live.
@@ -131,27 +104,28 @@ async fn a_wall_years_ahead_ends_no_live_turn() {
 
 #[tokio::test]
 async fn each_bounded_write_takes_one_round() {
-    use crate::{pipeline::tests::put, test_support::{Cell, DATABASE}};
+    use std::sync::atomic::Ordering::Relaxed;
+    use crate::{pipeline::{test_support::watched::Watched, tests::put}, test_support::{Cell, DATABASE}};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
-    let database = cell.writer(DATABASE, 1).await;
-    let seat = database.db_log.seat().unwrap().clone();
+    let watched = Watched::new(cell.logs.keepers().log(1));
+    let database = cell.logs.writer_of(cell.storage.over_log(watched.clone()), DATABASE).await.unwrap();
     let writer = WriterHandle::new(database);
     cell.at(2_000_000);
-    let rounds = seat.stamp_rounds();
+    let rounds = watched.times.load(Relaxed);
     let mut lower = put(1, 1, "lower");
     lower.window.not_before = Some(Timestamp(400_000));
     writer.transact(lower).await.unwrap();
-    assert_eq!(seat.stamp_rounds(), rounds + 1);
+    assert_eq!(watched.times.load(Relaxed), rounds + 1);
     let mut upper = put(2, 2, "upper");
     upper.key = rtdb_domain::retry_identity::RetryIdentity::bounded(Timestamp(2_700_000), upper.key.as_bytes()).unwrap();
     writer.transact(upper).await.unwrap();
-    assert_eq!(seat.stamp_rounds(), rounds + 2);
+    assert_eq!(watched.times.load(Relaxed), rounds + 2);
     let mut bounded = put(3, 3, "horizon");
     bounded.key = rtdb_domain::retry_identity::RetryIdentity::bounded(Timestamp(30_000_000), bounded.key.as_bytes()).unwrap();
     let receipt = writer.transact(bounded.clone()).await.unwrap();
-    assert_eq!(seat.stamp_rounds(), rounds + 3);
+    assert_eq!(watched.times.load(Relaxed), rounds + 3);
     assert_eq!(receipt.key, bounded.key);
 }
 
@@ -196,29 +170,6 @@ async fn concurrent_bounded_key_writes_survive_clock_advance_and_rebind() {
             t.await.unwrap().unwrap();
         }
     }
-}
-
-#[tokio::test]
-async fn confirm_cut_accepts_a_segment_this_writer_rolled_off_in_place() {
-    use crate::{pipeline::tests::put, test_support::{Cell, DATABASE}};
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut database = cell.writer(DATABASE, 1).await;
-    cell.at(10_000);
-    database.apply_transaction(&put(1, 1, "before-roll")).await.unwrap();
-    let old_segment = database.db_log.seat().unwrap().segment().id;
-    let old_head = database.state().head;
-    let rolled_cut = rtdb_log::FreshCut::Hot { segment: old_segment, target: old_head };
-
-    let seat = database.db_log.seat().unwrap().clone();
-    seat.writer.roll(old_segment, None).await.unwrap();
-    assert_ne!(seat.segment().id, old_segment);
-    assert!(seat.writer.owns_segment(old_segment));
-
-    let confirmed = database.seat_lifecycle().confirm_cut(rolled_cut).await.unwrap();
-    assert_eq!(confirmed.through(), old_head.0);
-    assert!(database.seat.phase.serving().is_some(), "rolling off its own segment must not withdraw the writer");
 }
 
 #[test]
@@ -1186,8 +1137,7 @@ async fn a_stage_overtaken_by_an_ancestors_erase_uploads_no_payload() {
         root.apply_transaction(&put(1, 1, "history")).await.unwrap();
         let origin = root.forks().fork_root(CHILD, ForkFrom::Head).await.unwrap();
         let birth = root.forks().shared_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
-        put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
-        cell.logs.observer(CHILD).create(birth.root).await.unwrap();
+        cell.logs.bear(CHILD, &birth).await.unwrap();
         let mut member = cell.writer(CHILD, 1).await;
 
         let bind = member.writes().adapter_writer().await.unwrap();

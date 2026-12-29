@@ -1,4 +1,3 @@
-use rtdb_log::physical::Head;
 use rtdb_value::timestamp::Timestamp;
 use crate::pipeline::test_support::{Cell as TestCell, DATABASE};
 use rtdb_tx::transact::{Cell as TxCell, Effects, GuardedWrite, Row, RowEffect, Window};
@@ -38,41 +37,21 @@ async fn parked_floor_matches_writer_retention_floor_for_cold_head() {
     writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
     cell.at(2_000_000);
     writer.apply_transaction(&put(2, 2, "second")).await.unwrap();
-    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
-    let cold = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
-    let log = cell.logs.observer(DATABASE);
+    writer.seat_lifecycle().park_cold().await.unwrap();
+    let root = cell.logs.durable_root(DATABASE).await.unwrap().expect("parked root");
 
     let via_reader = cell
-        .storage
-        .reader_at_head(log.clone(), cold.clone(), cell.storage.store().as_ref())
+        .reader(DATABASE)
         .await
-        .unwrap()
+        .fork_history()
         .retention_floor(Some(rtdb_domain::lapse::WitnessedLower::from_persisted_widened(Timestamp(3_000_000))))
         .await
         .unwrap();
     let via_standalone = cell
         .storage
         .parked_floor()
-        .retention_floor(&log, &cold, rtdb_domain::lapse::WitnessedLower::from_persisted_widened(Timestamp(3_000_000)))
+        .retention_floor(DATABASE, &root, rtdb_domain::lapse::WitnessedLower::from_persisted_widened(Timestamp(3_000_000)))
         .await
         .unwrap();
     assert_eq!(via_standalone, via_reader);
-}
-
-#[tokio::test]
-async fn parked_floor_refuses_hot_head_without_opening_a_writer() {
-    let cell = TestCell::new();
-    cell.create(DATABASE).await;
-    let _writer = cell.writer(DATABASE, 1).await;
-    let log = cell.logs.observer(DATABASE);
-    let head = log.head().await.unwrap();
-    assert!(matches!(head.value, Head::Open { .. }));
-
-    let error = cell
-        .storage
-        .parked_floor()
-        .retention_floor(&log, &head, rtdb_domain::lapse::WitnessedLower::from_persisted_widened(Timestamp(1_000_000)))
-        .await
-        .unwrap_err();
-    assert_eq!(error.code, rtdb_log::errors::no_writer().code);
 }

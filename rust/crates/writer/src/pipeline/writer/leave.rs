@@ -42,7 +42,11 @@ impl LeaveAsks {
                 let due = clock.now().saturating_add(LANDING_WAIT);
                 tokio::select! {
                     () = clock.sleep_until(due) => return,
-                    stays = asks.wait_for(|asks| *asks == 0) => if stays.is_err() { std::future::pending::<()>().await; }
+                    stays = asks.wait_for(|asks| *asks == 0) => {
+                        let closed = stays.is_err();
+                        drop(stays);
+                        if closed { std::future::pending::<()>().await; }
+                    }
                 }
             }
         }

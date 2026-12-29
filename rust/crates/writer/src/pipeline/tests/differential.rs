@@ -301,8 +301,6 @@ fn json_error(error: serde_json::Error) -> Anomaly {
     Anomaly::from_code(JSON, error.to_string())
 }
 
-const CELL_LIMITS: rtdb_log::CellLimits = rtdb_log::CellLimits::from_quiet_ms(100, 64 << 20, 1 << 20);
-
 struct ClosureWall(Arc<dyn Fn() -> Timestamp + Send + Sync>);
 
 impl bijection_effects::WallClock for ClosureWall {
@@ -329,8 +327,7 @@ impl rtdb_fold_persisted::domain_reclaim::DomainReclaim for NoopCollection {
     }
 
     async fn collect(
-        &self, _: &Arc<dyn rtdb_fold_persisted::domain_reclaim::DomainFloor>, _: &rtdb_log::DatabaseLog,
-        _: &rtdb_log::physical::Versioned<rtdb_log::physical::Head>,
+        &self, _: &Arc<dyn rtdb_fold_persisted::domain_reclaim::DomainFloor>, _: &Arc<dyn rtdb_log::RtdbLog>, _: Uuid,
     ) -> Result<()> { Ok(()) }
     async fn run_erasures(&self, _: &Arc<dyn rtdb_fold_persisted::domain_reclaim::DomainFloor>, _: &std::sync::Arc<dyn rtdb_log::RtdbLog>, _: Uuid) -> Result<()> { Ok(()) }
     async fn owe_root(&self, _: &Arc<dyn rtdb_fold_persisted::domain_reclaim::DomainFloor>, _: Uuid, _: Uuid, _: (u64, [u8; 32]), _: Option<u64>) -> Result<()> { Ok(()) }
@@ -338,7 +335,8 @@ impl rtdb_fold_persisted::domain_reclaim::DomainReclaim for NoopCollection {
     fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows> { None }
     fn erasure_behind(&self, _: Uuid) -> Arc<rtdb_catalog::ErasureBehind> { Arc::default() }
     async fn dispose_ended(
-        &self, _: &Arc<dyn rtdb_fold_persisted::domain_reclaim::DomainFloor>, _: &rtdb_log::PoolLog, _: rtdb_log::ended::LogEnded,
+        &self, _: &Arc<dyn rtdb_fold_persisted::domain_reclaim::DomainFloor>, _: &Arc<dyn rtdb_log::RtdbLog>,
+        _: rtdb_fold_persisted::domain_reclaim::EndedDatabase,
     ) -> Result<rtdb_fold_persisted::domain_reclaim::DisposalProgress> {
         Ok(rtdb_fold_persisted::domain_reclaim::DisposalProgress::Pending)
     }
@@ -397,9 +395,12 @@ impl DifferentialCell {
         );
         let keys = Arc::new(rtdb_keys::memory::LocalKeyService::new(rtdb_effects::system::entropy()));
         let incidents = Arc::new(IncidentRecorder::default());
+        let keepers = crate::cell_logs::CellKeepers::new();
+        let standings = Arc::new(rtdb_writer_retention::standing::memory::MemoryStandings::default());
         let reclaim = Arc::new(NoopCollection(rtdb_erasure::DomainCollection::new(
             rtdb_erasure::ByReachability::without_retirement(),
             rtdb_erasure::CollectionParts {
+                cell: rtdb_store::register::Cell::new("cell"),
                 domain: domain.clone(),
                 units: units.clone(),
                 keys: keys.clone(),
@@ -410,10 +411,16 @@ impl DifferentialCell {
                 incidents: incidents.clone(),
                 terminals: None,
                 objects: rtdb_unit_store::retirement::ObjectRetirement::new(Arc::new(retirement)),
+                standings: Arc::clone(&standings) as Arc<dyn rtdb_writer_retention::standing::Standings>,
             },
         ).unwrap()));
         let storage = rtdb_writer::DatabaseOpener::new(rtdb_writer::OpenerParts {
-            replication: rtdb_log::physical::Replication::Standard,
+            log: keepers.log(0),
+            place: crate::opener::PoolPlace {
+                cell: rtdb_domain::names::CellName::try_from("cell".to_owned()).unwrap(),
+                pool: rtdb_domain::placement::PoolId::new("test".to_owned().try_into().unwrap(), "pool".to_owned().try_into().unwrap()),
+            },
+            standings: Arc::clone(&standings) as Arc<dyn rtdb_writer_retention::standing::Standings>,
             interpreters: crate::OpenerInterpreters::aligned(),
             domain: domain.clone(),
             units: units.clone(),
@@ -432,7 +439,7 @@ impl DifferentialCell {
             rtdb_fold_core::erasure::ErasurePolicy::new(rtdb_fold_core::erasure::EraseInflight::DEFAULT), storage.masking_marks().cloned(),
         ));
         let store = Arc::clone(storage.store());
-        let logs = crate::test_support::cell_logs::CellLogs::new(storage, jobs, store).with_limits(CELL_LIMITS);
+        let logs = crate::test_support::cell_logs::CellLogs::new(keepers, storage, jobs, store, standings);
         logs.set_keeper_interval(0, 1);
         Self { logs, _lease: lease }
     }
@@ -456,7 +463,7 @@ impl DifferentialCell {
 
 /// Captures the entry framing and exact application bytes, independent of record compression.
 fn fixture_plaintext(bytes: &[u8]) -> Result<String> {
-    let entry = rtdb_log::segment_log::unframe_payload(bytes)?;
+    let entry = rtdb_tx::record_codec::unframe_payload(bytes)?;
     let framing_bytes = 16 + entry.witnessed.len() * 24;
     let mut stable = bytes[..framing_bytes].to_vec();
     stable.extend(entry.record);
@@ -491,7 +498,7 @@ async fn run(workload: &Workload) -> Result<(DifferentialCell, Vec<Json>)> {
             }
             (None, Write::Park) => {
                 requests.push(json!("park"));
-                pipeline.park().await?;
+                pipeline.park_cold().await?;
             }
             (None, _) => {
                 requests.push(json!("flush"));
@@ -516,8 +523,8 @@ pub async fn capture(workload: &Workload) -> Result<Json> {
     let mut frames = Vec::new();
     for position in 1..=committed.0 {
         let lsn = Lsn(position);
-        let Some(record) = logs.record(DATABASE, lsn).await? else { continue };
-        let stored = rtdb_log::segment_log::commitment::StoredFrame::decode(&record.bytes)?;
+        let Some(frame) = logs.frame(DATABASE, lsn).await? else { continue };
+        let stored = rtdb_frame_evidence::stored_frame::StoredFrame::decode(&frame.body)?;
         let header = &stored.opening.header;
         let mut golden = stored.opening.record_leaf.to_vec();
         golden.extend([10, u8::from(header.birth().is_none())]);
@@ -541,11 +548,12 @@ pub async fn capture(workload: &Workload) -> Result<Json> {
         let mut envelope = b"RTDB-RECORD\x03".to_vec();
         envelope.extend((golden.len() as u32).to_be_bytes());
         envelope.extend(golden);
-        assert_eq!(&record.bytes[..record.bytes.len() - stored.ciphertext.len()], envelope.as_slice(),
+        assert_eq!(&frame.body[..frame.body.len() - stored.ciphertext.len()], envelope.as_slice(),
             "{}: N = 1 opening at {position}", workload.name);
         let coordinates = header.coordinates()?;
         let address = coordinates.address(lsn)?;
-        let opened = keys.open(address, header, &record.plain_commit, stored.ciphertext).await?;
+        let commit = stored.opening.commitment()?;
+        let opened = keys.open(address, header, &commit, &stored.ciphertext).await?;
         frames.push(json!({
             "lsn": position,
             "kind": kind_name(header),
@@ -824,8 +832,8 @@ pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
     let mut broken = Vec::new();
     for position in 1..=committed.0 {
         let lsn = Lsn(position);
-        let Some(record) = logs.record(DATABASE, lsn).await? else { continue };
-        let stored = rtdb_log::segment_log::commitment::StoredFrame::decode(&record.bytes)?;
+        let Some(frame) = logs.frame(DATABASE, lsn).await? else { continue };
+        let stored = rtdb_frame_evidence::stored_frame::StoredFrame::decode(&frame.body)?;
         let header = &stored.opening.header;
         if header.requires_extension() {
             broken.push(format!("frame at {position}: a placed header at N = 1"));
@@ -838,7 +846,8 @@ pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
         if coordinates != FrameCoordinates::default() {
             broken.push(format!("frame at {position}: coordinates {coordinates:?} at N = 1, not home's at its log position"));
         }
-        let Some(payload) = keys.open(coordinates.address(lsn)?, header, &record.plain_commit, stored.ciphertext).await? else { continue };
+        let commit = stored.opening.commitment()?;
+        let Some(payload) = keys.open(coordinates.address(lsn)?, header, &commit, &stored.ciphertext).await? else { continue };
         let (_, body) = rtdb_tx::log_entry::payload_body(payload.plaintext(), header, lsn)?;
         match body {
             OpenedBody::Reservation(_, _) => broken.push(format!("frame at {position}: a dedicated turn on a Shared database")),

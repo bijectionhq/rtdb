@@ -41,7 +41,7 @@ impl AuthenticatedOpening {
             return None;
         }
         let head = follower.head()?;
-        Some(Self::from_head(*follower.db_log().database.as_bytes(), &head.meta))
+        Some(Self::from_head(follower.codec().database().into_bytes(), &head.meta))
     }
 
     pub fn database(&self) -> [u8; 16] { self.database }

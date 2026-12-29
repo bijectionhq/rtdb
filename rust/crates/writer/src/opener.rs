@@ -393,6 +393,7 @@ impl DatabaseOpener {
             monotonic: Arc::clone(&self.settings.monotonic),
             wall: Arc::clone(&self.settings.wall),
             limits: self.settings.limits,
+            log_quota_bytes: None,
             staging_stock_bytes: self.settings.staging_stock_bytes,
             reservation_policy: self.ports.reservation_policy.clone(),
             fold_meta_limits: self.settings.fold_meta_limits,
@@ -879,6 +880,7 @@ impl rtdb_tx::replay::source::ReplaySource for DatabaseOpener {
         let codec = self.record_codec(database, founder);
         let image = codec.open_for_image(at, frame).await?.ok_or_else(|| Anomaly::gone("The key of a record of the log was erased"))?;
         let entry = codec.decode_image(at, &image)?.entry;
-        Ok(rtdb_fold_persisted::replay_source::OpenedRecord { system_time: entry.system_time(), sections: entry.sections, image })
+        let system_time = rtdb_frame_evidence::stored_frame::StoredFrame::decode(&frame.body)?.opening.header.system_time()?;
+        Ok(rtdb_fold_persisted::replay_source::OpenedRecord { system_time, sections: entry.sections, image })
     }
 }

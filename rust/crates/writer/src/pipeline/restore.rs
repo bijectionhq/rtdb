@@ -275,7 +275,7 @@ impl Forks<'_> {
     fn require_own_scope(&self, scope: &RestoreScopeChange) -> Result<()> {
         let (database, place) = (self.database.options.database, &self.database.options.place);
         if plan_step::private_scope_valid(
-            scope.database == database.into_bytes(), scope.pool == place.pool.as_str(), scope.cell == place.cell.as_str(),
+            scope.database == database.into_bytes(), scope.pool == place.pool.name.as_str(), scope.cell == place.cell.as_str(),
         ) {
             return Ok(());
         }
@@ -312,7 +312,7 @@ impl Forks<'_> {
             let (through, root) = point.registered.identity();
             let restore = Restore {
                 position, cap: point.cap, marker_commit: Some(time), at: at_version.0, through: through.0, root, scope_change,
-                previous_marker: point.head.meta.last_restore_marker(),
+                previous_marker: point.head.meta.last_restore_marker().map(|version| version.0),
             };
             let census = self.database.erasure().masked(&point.head)?
                 .census_at_restore(&restore, time, &self.database.buffers, &self.database.options.memory).await?;
@@ -557,7 +557,7 @@ impl ForkHistory<'_> {
             FloorSource::Birth => {
                 let (packet, fork) = self.fork_birth().await?;
                 let cut = fork.branch().ok_or_else(invalid_restore)?;
-                let own = fork.child() == self.database.database_id();
+                let own = fork.child() == self.database.db_log.database_id();
                 let inherited = meta.inherited_birth_version().map(|version| version.0);
                 let position = floor_step::birth_floor(own, inherited, cut.cut.basis.version().0).ok_or_else(invalid_restore)?;
                 (RestorableFloor { position, time_micros: cut.time_micros() }, Some(RestoreCutProof::ForkBirth(packet_bytes(&packet)?)))
@@ -571,7 +571,7 @@ impl ForkHistory<'_> {
 
         let (store, database) = (self.database.store.as_ref(), self.database.options.database);
         let birth = RegisteredForkBirth::current(store, database).await?.ok_or_else(birth_evidence_missing)?;
-        let installed = self.database.log().durable_root(self.database.database_id()).await.map_err(StorageRefusal::anomaly)?;
+        let installed = self.database.log().durable_root(self.database.db_log.database_id()).await.map_err(StorageRefusal::anomaly)?;
         let same_root = installed.is_some_and(|root| root.matches(&birth.image().root));
         if !floor_step::stands_on_birth(same_root, matches!(birth.fork().cut, ForkCut::DeclaredLoss { .. })) {
             return Err(invalid_restore());
@@ -593,7 +593,7 @@ impl ForkHistory<'_> {
             rtdb_history::lineage::LossStart::At(point) => Some(point),
         };
         let signed = LossBirth {
-            own: fork.child() == self.database.database_id(), succeeds: lost.0 == predecessor,
+            own: fork.child() == self.database.db_log.database_id(), succeeds: lost.0 == predecessor,
             cut: point.map(|point| point.cut.basis.version.0),
         };
         let root = match (point, fork.import_cut()) {

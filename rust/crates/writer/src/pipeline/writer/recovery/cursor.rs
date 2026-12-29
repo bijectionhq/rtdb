@@ -76,7 +76,7 @@ impl Tip {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out.owner() == database && out.authority() == epoch.0 && out.at() == head,
     ))]
-    pub(super) fn read(database: DatabaseId, epoch: WriterEpoch, head: u64) -> Self { Self { database, epoch, head } }
+    pub(in crate::pipeline) fn read(database: DatabaseId, epoch: WriterEpoch, head: u64) -> Self { Self { database, epoch, head } }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.at()))]
     pub(crate) fn head(&self) -> u64 { self.head }

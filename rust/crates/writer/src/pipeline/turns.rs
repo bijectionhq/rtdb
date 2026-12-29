@@ -228,7 +228,7 @@ impl super::WriterCore {
     pub fn reservation_limits_source(&self) -> ReservationLimitsSource {
         ReservationLimitsSource {
             policy: self.options.reservation_policy.clone(),
-            cell: self.db_log.seat().map(|seat| rtdb_store::register::Cell::new(seat.log.db.cell.as_str())),
+            cell: self.db_log.seat().map(|_| rtdb_store::register::Cell::new(self.options.place.cell.as_str())),
             db: rtdb_store::register::Db(self.options.database),
         }
     }

@@ -68,6 +68,8 @@ uuid.workspace = true
 [dev-dependencies]
 rtdb-series.workspace = true
 logkeeper.workspace = true
+logkeeper-contract.workspace = true
+logkeeper-proto.workspace = true
 logkeeper-testkit.workspace = true
 rtdb-store = { workspace = true, features = ["test-support"] }
 bijection-object-store.workspace = true

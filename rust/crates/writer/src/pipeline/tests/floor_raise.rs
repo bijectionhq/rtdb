@@ -2,11 +2,22 @@
 //! followers and its next writer, collection below it, monotone, clamped by what still reads, one advance per raise.
 
 use rtdb_erasure::Reclamation;
-use rtdb_log::restorable_floor::RestorableFloor;
+use rtdb_fold_persisted::restorable_floor::RestorableFloor;
 use rtdb_storage_encoding::coord::TimedCut;
 
 use super::*;
 use rtdb_history::history_pin::{FloorClamp, FloorHolder};
+
+async fn standing_of(cell: &Cell, db: Uuid) -> rtdb_writer_retention::standing::DatabaseStanding {
+    use rtdb_writer_retention::standing::Standings;
+    cell.logs.standings().read(db).await.unwrap().expect("database standing")
+}
+
+async fn floor_of(cell: &Cell, db: Uuid) -> RestorableFloor {
+    standing_of(cell, db).await.floor.map_or_else(RestorableFloor::default, |floor| {
+        RestorableFloor { position: floor.position.0, time_micros: floor.time_micros }
+    })
+}
 
 /// Four writes a second apart, each flushed into its own root; returns their receipts.
 async fn four_rooted_writes(cell: &Cell, writer: &mut WriterCore) -> Vec<Receipt> {
@@ -54,8 +65,7 @@ async fn policy_retention_reprojects_a_pin_admitted_after_the_search_while_write
     cell.at(1_000_000);
     let first = writer.apply_transaction(&put(1, 1, "held")).await.unwrap();
     writer.flush_writer().flush().await.unwrap();
-    let log = cell.logs.observer(DATABASE);
-    let prior = RestorableFloor::from_head(&log.head().await.unwrap()).unwrap();
+    let prior = floor_of(&cell, DATABASE).await;
     let gate = Arc::new(tokio::sync::Barrier::new(2));
     writer.flush_cut.retention_gate = Some(Arc::clone(&gate));
     let pipeline = crate::WriterHandle::new(writer);
@@ -67,13 +77,13 @@ async fn policy_retention_reprojects_a_pin_admitted_after_the_search_while_write
         cell.at(3_000_000);
         pipeline.transact(put(3, 3, "later")).await.unwrap();
         pipeline.pin_time("held", first.system_time, longest(first.system_time)).await.unwrap();
-        assert_eq!(RestorableFloor::from_head(&log.head().await.unwrap()).unwrap(), prior);
+        assert_eq!(floor_of(&cell, DATABASE).await, prior);
         gate.wait().await;
         while pipeline.inspect(|db| db.state().cut.is_some()).await { tokio::task::yield_now().await; }
         assert_eq!(pipeline.job_root().await.unwrap().unwrap().through, frontier);
         let held = pipeline.inspect(|db| db.state().newest_root().unwrap().root_publish.reader_lease_floor).await;
         assert_eq!(held, first.system_time);
-        assert_eq!(RestorableFloor::from_head(&log.head().await.unwrap()).unwrap(), prior);
+        assert_eq!(floor_of(&cell, DATABASE).await, prior);
     }).await.unwrap();
     let reader = cell.reader(DATABASE).await;
     assert!(reader.history_floor().unwrap() <= first.system_time);
@@ -109,8 +119,7 @@ async fn withdrawing_during_retention_leaves_the_floor_and_logged_cut_for_the_su
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.set_history_window(Duration::from_micros(1)).await.unwrap();
-    let log = cell.logs.observer(DATABASE);
-    let prior = RestorableFloor::from_head(&log.head().await.unwrap()).unwrap();
+    let prior = floor_of(&cell, DATABASE).await;
     let gate = Arc::new(tokio::sync::Barrier::new(2));
     writer.flush_cut.retention_gate = Some(Arc::clone(&gate));
     let pipeline = crate::WriterHandle::new(writer);
@@ -120,7 +129,7 @@ async fn withdrawing_during_retention_leaves_the_floor_and_logged_cut_for_the_su
         gate.wait().await;
         pipeline.shutdown().await.unwrap();
     }).await.unwrap();
-    assert_eq!(RestorableFloor::from_head(&log.head().await.unwrap()).unwrap(), prior);
+    assert_eq!(floor_of(&cell, DATABASE).await, prior);
     let mut successor = cell.writer(DATABASE, 2).await;
     successor.flush_writer().flush().await.unwrap();
     assert!(successor.state().cut.is_none());
@@ -165,7 +174,7 @@ async fn a_raise_refuses_reads_below_it_on_the_writer_its_followers_and_its_next
     assert_eq!(writer.history_floor().unwrap(), at.system_time, "the catalog's read floor moved in the same act");
     assert!(refused_below_the_floor(&writer, below), "a read below the floor is refused CutRetired");
     rtdb_fold_persisted::read::read(&writer.head(), None, cut(at)).unwrap();
-    let observed = RestorableFloor::from_head(&cell.logs.observer(DATABASE).head().await.unwrap()).unwrap();
+    let observed = floor_of(&cell, DATABASE).await;
     assert_eq!(observed, raised.floor);
     assert_eq!(writer.state().newest_root().unwrap().root_publish.writer_history_floor, raised.floor.position,
         "the root the raise published records it");
@@ -175,12 +184,9 @@ async fn a_raise_refuses_reads_below_it_on_the_writer_its_followers_and_its_next
     assert_eq!(follower.head().meta.raised_floor(), writer.head().meta.raised_floor());
     assert!(refused_below_the_floor(&follower, below));
     for seat in [&writer, &follower] {
-        let register = seat.seat_status().floor_register().expect("a seat opened at a head keeps its head register");
-        assert_eq!(crate::pipeline::flush::history_floor_in_force(&register).await.unwrap(), raised.floor.position,
-            "the floor in force comes from the register, for a writer and a reader alike");
+        assert_eq!(seat.floor_in_force().await.unwrap().position, raised.floor.position,
+            "the floor in force comes from the standing record, for a writer and a reader alike");
     }
-    let unopened = cell.storage.writer_state(DATABASE).await.unwrap();
-    assert!(unopened.seat_status().floor_register().is_none(), "a database opened at no head has no floor to admit under");
     drop(writer);
     let next = cell.writer(DATABASE, 2).await;
     assert_eq!(next.history_floor().unwrap(), at.system_time, "the next writer opens from the root at the raised floor");
@@ -239,25 +245,67 @@ async fn a_raise_is_clamped_by_a_live_hold() {
 
 #[tokio::test]
 async fn a_release_stands_when_the_floor_can_not_advance_past_it() {
-    use rtdb_log::physical::{Cause, WriteFailure};
-    use logkeeper_testkit::{FaultLog, LogCall};
+    use std::sync::atomic::AtomicUsize;
+    use rtdb_log::{MutationError, StorageRefusal};
+    use rtdb_writer_retention::standing::{
+        CollectionPass, CommittedRestore, DatabaseStanding, RaisedFloor, StandingRevision, Standings,
+    };
+
+    struct RefuseFloorOnce {
+        inner: Arc<dyn Standings>,
+        remaining: AtomicUsize,
+    }
+
+    #[async_trait::async_trait]
+    impl Standings for RefuseFloorOnce {
+        async fn read(&self, database: Uuid) -> std::result::Result<Option<DatabaseStanding>, StorageRefusal> {
+            self.inner.read(database).await
+        }
+        async fn raise_floor(
+            &self, database: Uuid, prior: StandingRevision, floor: RaisedFloor, image_through: Option<Lsn>,
+        ) -> std::result::Result<DatabaseStanding, MutationError> {
+            if self.remaining.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)).is_ok() {
+                return Err(MutationError::Refused(StorageRefusal::Transient));
+            }
+            self.inner.raise_floor(database, prior, floor, image_through).await
+        }
+        async fn record_collection(
+            &self, database: Uuid, prior: StandingRevision, pass: CollectionPass,
+        ) -> std::result::Result<DatabaseStanding, MutationError> {
+            self.inner.record_collection(database, prior, pass).await
+        }
+        async fn record_restore(
+            &self, database: Uuid, prior: StandingRevision, restore: CommittedRestore,
+        ) -> std::result::Result<DatabaseStanding, MutationError> {
+            self.inner.record_restore(database, prior, restore).await
+        }
+        async fn give_up_restore(
+            &self, database: Uuid, prior: StandingRevision, retry: [u8; 32],
+        ) -> std::result::Result<DatabaseStanding, MutationError> {
+            self.inner.give_up_restore(database, prior, retry).await
+        }
+    }
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
-    let faults = Arc::new(FaultLog::new(cell.logs.handle(1)));
-    let mut writer = cell.logs.writer_on(DATABASE, 1, Arc::clone(&faults)).await.unwrap();
+    let faults = Arc::new(RefuseFloorOnce {
+        inner: Arc::clone(cell.logs.standings()) as Arc<dyn Standings>,
+        remaining: AtomicUsize::new(0),
+    });
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.options.standings = Arc::clone(&faults) as Arc<dyn Standings>;
     let receipts = four_rooted_writes(&cell, &mut writer).await;
     let held = receipts[0].basis.position();
     writer.forks().pin_feed("feed", held, longest(receipts[0].system_time), rtdb_history::history_pin::PinClass::Read, rtdb_history::history_pin::PinTerms::default()).await.unwrap();
     writer.set_history_window(Duration::from_micros(1)).await.unwrap();
     writer.flush_read().collect().await.unwrap();
-    let floor = async || RestorableFloor::from_head(&cell.logs.observer(DATABASE).head().await.unwrap()).unwrap().position;
+    let floor = async || floor_of(&cell, DATABASE).await.position;
     let before = floor().await;
     assert!(before <= held);
 
-    faults.inject(LogCall::SetAnnex, WriteFailure::Definite(Cause::Busy));
+    faults.remaining.store(1, Ordering::SeqCst);
     writer.forks().release_pin("feed").await.unwrap();
-    assert_eq!(faults.pending(LogCall::SetAnnex), 0, "the advance was refused");
+    assert_eq!(faults.remaining.load(Ordering::SeqCst), 0, "the advance was refused");
     assert!(writer.head().meta.pin("feed").is_none());
     writer.flush_read().collect().await.unwrap();
     assert!(floor().await > before, "a collection advances the floor");
@@ -299,7 +347,6 @@ async fn a_cursor_renewal_across_two_reseats_keeps_one_account_slot() {
 #[tokio::test]
 async fn a_cursor_pin_clamps_retention_at_its_acknowledged_commit_after_reseat() {
     use rtdb_history::history_pin::CursorPinCommand::{Acknowledge, Enroll};
-    use rtdb_log::restorable_floor::RetainedHistory;
     use rtdb_storage_encoding::coord::Version;
 
     let cell = Cell::new();
@@ -311,9 +358,8 @@ async fn a_cursor_pin_clamps_retention_at_its_acknowledged_commit_after_reseat()
     let account = Some(rtdb_history::history_pin::PinAccount::of(b"reader", 1));
     let grant = writer.forks().update_cursor_pin("cursor".into(), Enroll { after: first, account }).await.unwrap();
     assert_eq!(writer.raise_floor(fourth.0).await.unwrap().raised_to, first.0);
-    let log = cell.logs.observer(DATABASE);
-    let retained = || async { RetainedHistory::from_head(&log.observe_head().await.unwrap().head).unwrap() };
-    assert!(retained().await.collected_before <= first.0);
+    let collected_before = || async { standing_of(&cell, DATABASE).await.collected_before.0 };
+    assert!(collected_before().await <= first.0);
     drop(writer);
 
     let mut writer = cell.writer(DATABASE, 2).await;
@@ -331,7 +377,7 @@ async fn a_cursor_pin_clamps_retention_at_its_acknowledged_commit_after_reseat()
         let moved = writer.forks().update_cursor_pin("cursor".into(), ack).await.unwrap();
         assert_eq!((moved.enrollment, moved.window), (grant.enrollment, grant.window));
     }
-    let keeper_position = log.observe_head().await.unwrap().head.value.recorded();
+    let keeper_position = cell.committed(DATABASE).await;
     let earlier = Acknowledge { enrollment: grant.enrollment, after: second };
     let replayed = writer.forks().update_cursor_pin("cursor".into(), earlier).await.unwrap();
     assert_eq!((replayed.enrollment, replayed.window), (grant.enrollment, grant.window));
@@ -339,18 +385,18 @@ async fn a_cursor_pin_clamps_retention_at_its_acknowledged_commit_after_reseat()
     let refusal = writer.forks().update_cursor_pin("cursor".into(), ahead).await.unwrap_err();
     assert!(refusal.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)));
     assert_eq!(refusal.remedy(), Some(rtdb_value::error::Remedy::CutPastHead { greatest: None }));
-    assert_eq!(log.observe_head().await.unwrap().head.value.recorded(), keeper_position);
+    assert_eq!(cell.committed(DATABASE).await, keeper_position);
     let pin = writer.head().meta.pin("cursor").unwrap();
     assert_eq!((pin.after, pin.expires), (Some(third.0), grant.window.expires));
     assert_eq!(writer.raise_floor(fourth.0).await.unwrap().raised_to, third.0);
-    assert!(retained().await.collected_before <= third.0);
+    assert!(collected_before().await <= third.0);
     assert!(refused_below_the_floor(&writer, &receipts[1]));
-    let keeper_position = log.observe_head().await.unwrap().head.value.recorded();
+    let keeper_position = cell.committed(DATABASE).await;
     for retried in [earlier, ack] {
         let replayed = writer.forks().update_cursor_pin("cursor".into(), retried).await.unwrap();
         assert_eq!((replayed.enrollment, replayed.window), (grant.enrollment, grant.window));
     }
-    assert_eq!(log.observe_head().await.unwrap().head.value.recorded(), keeper_position);
+    assert_eq!(cell.committed(DATABASE).await, keeper_position);
     let pin = writer.head().meta.pin("cursor").unwrap();
     assert_eq!((pin.after, pin.expires), (Some(third.0), grant.window.expires));
     assert!(writer.forks().update_cursor_pin("cursor".into(), Enroll { after: second, account }).await.is_err());
@@ -393,11 +439,11 @@ async fn collection_reaps_the_roots_below_a_raised_floor() {
         publish_root(&mut writer, key).await;
     }
     let before = root_objects(&cell, DATABASE).await;
-    Reclamation::over(&cell.passes, cell.observer_log()).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
+    Reclamation::over(&cell.passes, cell.observer_log()).with_retirement(&cell.key_retirement).collect_db(DATABASE).await.unwrap();
     assert_eq!(root_objects(&cell, DATABASE).await, before, "under the default window every root is restorable");
 
     let raised = writer.raise_floor(writer.head().cut().basis.position()).await.unwrap();
-    Reclamation::over(&cell.passes, cell.observer_log()).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
+    Reclamation::over(&cell.passes, cell.observer_log()).with_retirement(&cell.key_retirement).collect_db(DATABASE).await.unwrap();
 
     let after = root_objects(&cell, DATABASE).await;
     assert!(after.len() < before.len(), "the roots below the raised floor are collected");
@@ -419,21 +465,18 @@ async fn a_takeover_resumes_a_floor_raise_interrupted_before_collection() {
         time: target.system_time.0,
     }).unwrap();
     writer.writes().append_sections(authority, section).await.unwrap();
-    let log = cell.logs.observer(DATABASE);
-    assert!(RestorableFloor::from_head(&log.head().await.unwrap()).unwrap().position < position);
+    assert!(floor_of(&cell, DATABASE).await.position < position);
     let before = root_objects(&cell, DATABASE).await.len();
     drop(writer);
 
     let mut successor = cell.writer(DATABASE, 2).await;
-    let boundary = successor.db_log.seat().unwrap().segment().genesis.predecessor_end().0;
     successor.flush_writer().flush().await.unwrap();
-    let floor = RestorableFloor::from_head(&log.head().await.unwrap()).unwrap();
+    let floor = floor_of(&cell, DATABASE).await;
     assert_eq!(floor.position, position);
     assert!(refused_below_the_floor(&successor, &receipts[1]));
     assert!(successor.state().newest_root().unwrap().root_publish.writer_history_floor >= position);
     let all = root_objects(&cell, DATABASE).await;
-    let retained = all.into_iter().filter(|(_, through, _)| *through != boundary).count();
-    assert!(retained < before, "the resumed raise collects root objects below the floor, beside the claim's boundary root");
+    assert!(all.len() < before, "the resumed raise collects root objects below the floor");
 }
 
 #[tokio::test]
@@ -449,48 +492,39 @@ async fn parking_preserves_the_due_for_an_unpruned_raise() {
 
     let (_, due) = writer.erasure().due_report(false, Disposition::Parked).await.unwrap();
     assert!(due.by_key().contains_key(&DueKey::Collect));
-    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
-    let cold = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
-    let log = cell.logs.observer(DATABASE);
+    writer.seat_lifecycle().park_cold().await.unwrap();
     let collector = rtdb_erasure::ByReachability::without_retirement();
-    assert_eq!(collector.history_writer_needed(&cell.passes, &log, &cold).await.unwrap(), rtdb_erasure::HistoryWriter::Prune);
+    assert_eq!(collector.history_writer_needed(&cell.passes, &cell.observer_log(), DATABASE).await.unwrap(), rtdb_erasure::HistoryWriter::Prune);
 }
 
 #[tokio::test]
 async fn retained_floor_certifies_only_after_pruning_root_release_and_key_leases() {
-    use rtdb_log::restorable_floor::RetainedHistory;
-
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     let receipts = four_rooted_writes(&cell, &mut writer).await;
     let raised = writer.raise_floor(receipts[2].basis.position()).await.unwrap();
-    let log = cell.logs.observer(DATABASE);
-    let read = || async {
-        RetainedHistory::from_head(&log.observe_head().await.unwrap().head).unwrap()
-    };
-    assert_eq!(read().await.in_force, raised.floor);
-    assert_eq!(read().await.collected_before, 0);
+    assert_eq!(floor_of(&cell, DATABASE).await, raised.floor);
+    assert_eq!(standing_of(&cell, DATABASE).await.collected_before.0, 0);
 
     drop(writer);
     let mut successor = cell.writer(DATABASE, 2).await;
     cell.logs.compact_all(DATABASE, &mut successor).await.unwrap();
-    let active = successor.db_log.seat().unwrap().segment();
-    let parked = successor.seat_lifecycle().park_cold().await.unwrap();
-    let cold = successor.seat_lifecycle().seal_parked(parked).await.unwrap();
-    successor.write_view().drop_parked_history(&log, cold.value.checkpoint().unwrap()).await.unwrap();
+    successor.seat_lifecycle().park_cold().await.unwrap();
+    let root = cell.logs.durable_root(DATABASE).await.unwrap().expect("parked root");
+    successor.write_view().drop_parked_history(cell.observer_log().as_ref(), &root).await.unwrap();
     drop(successor);
-    assert_eq!(read().await.collected_before, 0);
+    assert_eq!(standing_of(&cell, DATABASE).await.collected_before.0, 0);
 
     cell.at(200_000_000_000);
-    Reclamation::over(&cell.passes, cell.observer_log()).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap();
-    assert_eq!(read().await.collected_before, 0);
+    Reclamation::over(&cell.passes, cell.observer_log()).with_retirement(&cell.key_retirement).collect_db(DATABASE).await.unwrap();
+    assert_eq!(standing_of(&cell, DATABASE).await.collected_before.0, 0);
     let roots = root_objects(&cell, DATABASE).await;
     assert!(roots.iter().all(|(_, through, _)| *through >= raised.floor.position));
 
     cell.at(200_060_000_000);
-    assert_eq!(Reclamation::over(&cell.passes, cell.observer_log()).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap().pending, 0);
-    assert_eq!(read().await.collected_before, raised.floor.position);
+    assert_eq!(Reclamation::over(&cell.passes, cell.observer_log()).with_retirement(&cell.key_retirement).collect_db(DATABASE).await.unwrap().pending, 0);
+    assert_eq!(standing_of(&cell, DATABASE).await.collected_before.0, raised.floor.position);
 }
 
 /// The archive holds the version of row 1 that the later floor retired, and no pruning rewrite replaces an archived
@@ -498,8 +532,6 @@ async fn retained_floor_certifies_only_after_pruning_root_release_and_key_leases
 /// nothing of the archive is certified beside it.
 #[tokio::test]
 async fn an_archived_run_holds_back_the_certificate_of_a_floor_only_if_it_starts_below_it() {
-    use rtdb_log::restorable_floor::RetainedHistory;
-
     const DAY: i64 = 86_400_000_000;
     for (archived, retires) in [(false, true), (true, true), (true, false)] {
         let cell = Cell::new();
@@ -524,28 +556,26 @@ async fn an_archived_run_holds_back_the_certificate_of_a_floor_only_if_it_starts
         let raised = writer.raise_floor(floor.basis.position()).await.unwrap();
         assert_eq!(raised.floor.position, floor.basis.position());
         drop(writer);
-        let log = cell.logs.observer(DATABASE);
         let mut successor = cell.writer(DATABASE, 2).await;
         cell.logs.compact_all(DATABASE, &mut successor).await.unwrap();
         assert_eq!(successor.head().cold_archive(&table()).is_some(), archived);
-        let active = successor.db_log.seat().unwrap().segment();
-        let parked = successor.seat_lifecycle().park_cold().await.unwrap();
-        let cold = successor.seat_lifecycle().seal_parked(parked).await.unwrap();
-        successor.write_view().drop_parked_history(&log, cold.value.checkpoint().unwrap()).await.unwrap();
+        successor.seat_lifecycle().park_cold().await.unwrap();
+        let root = cell.logs.durable_root(DATABASE).await.unwrap().expect("parked root");
+        successor.write_view().drop_parked_history(cell.observer_log().as_ref(), &root).await.unwrap();
         drop(successor);
 
         let mut pending = 0;
         for later in [200_000_000_000, 200_060_000_000] {
             cell.at(40 * DAY + later);
-            pending = Reclamation::over(&cell.passes, cell.observer_log()).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap().pending;
+            pending = Reclamation::over(&cell.passes, cell.observer_log()).with_retirement(&cell.key_retirement).collect_db(DATABASE).await.unwrap().pending;
         }
-        let history = RetainedHistory::from_head(&log.observe_head().await.unwrap().head).unwrap();
-        assert_eq!(history.in_force, raised.floor);
+        assert_eq!(floor_of(&cell, DATABASE).await, raised.floor);
+        let collected_before = standing_of(&cell, DATABASE).await.collected_before.0;
         if archived && retires {
-            assert_eq!(history.collected_before, 0, "the archive still holds the retired version");
+            assert_eq!(collected_before, 0, "the archive still holds the retired version");
             assert_ne!(pending, 0, "the raise stays owed");
         } else {
-            assert_eq!(history.collected_before, raised.floor.position);
+            assert_eq!(collected_before, raised.floor.position);
             assert_eq!(pending, 0);
         }
     }
@@ -671,7 +701,7 @@ async fn the_history_window_ends_a_held_answer_once_the_head_refuses_its_cut() {
     // The floor in force passes the older cuts before a root moves the head's read floor.
     writer.set_history_window(Duration::from_micros(1)).await.unwrap();
     writer.flush_read().collect().await.unwrap();
-    let in_force = RestorableFloor::from_head(&cell.logs.observer(DATABASE).head().await.unwrap()).unwrap().position;
+    let in_force = floor_of(&cell, DATABASE).await.position;
     assert!(in_force > receipts[0].basis.position());
     assert!(!refused_below_the_floor(&writer, &receipts[0]));
     assert!(held.get(handles[0]).await.is_ok(), "the judge still admits this cut, so its answer stays");
@@ -757,7 +787,7 @@ async fn a_new_writer_ends_the_held_answers_of_a_raise_its_predecessor_did_not_f
     let unfinished = writer.raise_floor(requested).await.unwrap_err();
     assert_eq!(unfinished.effect(), rtdb_value::error::OutcomeEffect::MayHaveApplied, "the raise is recorded");
     assert_eq!(cell.faults.failures(), 1);
-    let in_force = RestorableFloor::from_head(&cell.logs.observer(DATABASE).head().await.unwrap()).unwrap().position;
+    let in_force = floor_of(&cell, DATABASE).await.position;
     assert!(in_force > receipts[0].basis.position(), "the keepers' floor is already raised");
     assert_eq!(held_floor().await, 0);
     let (ended, kept) = (receipts[0].basis.position(), in_force);
