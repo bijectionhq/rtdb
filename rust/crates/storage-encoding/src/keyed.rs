@@ -1245,6 +1245,104 @@ mod tests {
         assert!(oracle::stopped_at_three(hit, &visits), "{hit:?} {visits:?}");
     }
 
+    const SLOT_CASES: [oracle::Slots; 8] = [
+        (None, None, None),
+        (Some(7), None, None),
+        (None, Some(8), None),
+        (None, None, Some(9)),
+        (Some(7), Some(8), None),
+        (Some(7), None, Some(9)),
+        (None, Some(8), Some(9)),
+        (Some(7), Some(8), Some(9)),
+    ];
+
+    #[test]
+    fn every_endpoint_subset_selects_the_first_eligible_payload() {
+        let cuts = [None, Some(0), Some(1), Some(2), Some(u32::MAX)];
+        for rows in SLOT_CASES {
+            let mut tree = BTreeMap::new();
+            for key in [0, 1, u32::MAX] {
+                if let Some(value) = oracle::slot_value(rows, key) {
+                    tree.insert(key, value);
+                }
+            }
+            assert_eq!(oracle::read_slots(&tree), rows);
+            assert_eq!(oracle::read_value(&tree, 2), oracle::slot_value(rows, 2));
+            for after in cuts {
+                for through in cuts {
+                    for odd in [false, true] {
+                        let expected = oracle::first_slot(
+                            oracle::slot_candidate(0, rows.0, after, through, odd),
+                            oracle::slot_candidate(1, rows.1, after, through, odd),
+                            oracle::slot_candidate(u32::MAX, rows.2, after, through, odd),
+                        );
+                        let hit = tree.first_where(after.as_ref(), through.as_ref(), |_, v| oracle::passes_filter(*v, odd));
+                        assert_eq!(oracle::copy_hit(hit), expected, "{rows:?} {after:?} {through:?} {odd}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn persistent_map_edits_preserve_every_other_endpoint_and_the_saved_map() {
+        for rows in SLOT_CASES {
+            let mut saved = imbl::OrdMap::<u32, u32>::new();
+            for key in [0, 1, u32::MAX] {
+                if let Some(value) = oracle::slot_value(rows, key) {
+                    saved.insert(key, value);
+                }
+            }
+            for key in [0, 1, u32::MAX] {
+                let mut written = saved.clone();
+                let mut taken = saved.clone();
+                let filled = oracle::slot_edit(rows, key, Some(0));
+                let cleared = oracle::slot_edit(rows, key, None);
+                assert!(oracle::write_slots(&mut written, key, 0, filled));
+                assert_eq!(oracle::take_slots(&mut taken, key, cleared), (oracle::slot_value(rows, key), true));
+                assert_eq!(written.len(), oracle::slot_count(filled));
+                assert_eq!(taken.len(), oracle::slot_count(cleared));
+                assert_eq!(oracle::read_slots(&saved), rows);
+            }
+        }
+    }
+
+    #[test]
+    fn endpoint_set_edits_agree_on_membership_change_and_emptiness() {
+        for rows in SLOT_CASES {
+            let mut tree = BTreeSet::<u32>::new();
+            let (mut saved, empty) = oracle::new_group::<u32, imbl::OrdSet<u32>>();
+            assert!(oracle::slot_group((None, None, None), saved.len(), (
+                saved.contains(&0), saved.contains(&1), saved.contains(&u32::MAX),
+            ), empty));
+            for key in [0, 1, u32::MAX] {
+                if oracle::slot_value(rows, key).is_some() {
+                    tree.insert(key);
+                    saved.insert(key);
+                }
+            }
+            for key in [0, 1, u32::MAX] {
+                for removing in [false, true] {
+                    let mut standard = tree.clone();
+                    let mut shared = saved.clone();
+                    let expected = oracle::slot_edit(rows, key, (!removing).then_some(0));
+                    let size = oracle::slot_count(expected);
+                    let changed = oracle::membership_changes(oracle::slot_value(rows, key).is_some(), removing);
+                    assert_eq!(oracle::edit_slot_member(&mut standard, key, removing, size), (changed, true));
+                    assert_eq!(oracle::edit_slot_member(&mut shared, key, removing, size), (changed, true));
+                    assert_eq!(oracle::held_slots(&standard), oracle::slot_members(expected));
+                    assert_eq!(standard.len(), size);
+                    assert!(oracle::slot_group(expected, shared.len(), (
+                        shared.contains(&0), shared.contains(&1), shared.contains(&u32::MAX),
+                    ), EmptyGroup::<u32>::is_none(&shared)));
+                    assert!(oracle::slot_group(rows, saved.len(), (
+                        saved.contains(&0), saved.contains(&1), saved.contains(&u32::MAX),
+                    ), EmptyGroup::<u32>::is_none(&saved)));
+                }
+            }
+        }
+    }
+
     #[test]
     fn map_adapters_agree_at_unsigned_endpoints() {
         use std::ops::Bound::{Excluded, Included, Unbounded};

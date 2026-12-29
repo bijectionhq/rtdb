@@ -6902,3 +6902,134 @@ pub(super) fn pop_frame(low: Option<u32>, high: Option<u32>, first: Option<u32>,
         _ => false,
     }
 }
+
+// Slots are ordered by key: zero, one, then u32::MAX.
+pub(super) type Slots = (Option<u32>, Option<u32>, Option<u32>);
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if key == 0 { rows.0 } else if key == 1 { rows.1 }
+        else if key == u32::MAX { rows.2 } else { None }),
+))]
+pub(super) fn slot_value(rows: Slots, key: u32) -> Option<u32> {
+    match key { 0 => rows.0, 1 => rows.1, u32::MAX => rows.2, _ => None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 == (if key == 0 { value } else { rows.0 }),
+        out.1 == (if key == 1 { value } else { rows.1 }),
+        out.2 == (if key == u32::MAX { value } else { rows.2 }),
+))]
+pub(super) fn slot_edit(rows: Slots, key: u32, value: Option<u32>) -> Slots {
+    (
+        value_after(0, key, rows.0, value),
+        value_after(1, key, rows.1, value),
+        value_after(u32::MAX, key, rows.2, value),
+    )
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (rows.0 is Some, rows.1 is Some, rows.2 is Some),
+))]
+pub(super) fn slot_members(rows: Slots) -> (bool, bool, bool) {
+    (rows.0.is_some(), rows.1.is_some(), rows.2.is_some())
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if rows.0 is Some { 1int } else { 0int })
+        + (if rows.1 is Some { 1int } else { 0int })
+        + (if rows.2 is Some { 1int } else { 0int }),
+))]
+pub(super) fn slot_count(rows: Slots) -> usize {
+    let (low, middle, high) = slot_members(rows);
+    (if low { 1usize } else { 0 }) + (if middle { 1 } else { 0 }) + (if high { 1 } else { 0 })
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match value {
+        Some(v) => if (after is Some ==> after->Some_0 < key)
+            && (through is Some ==> key <= through->Some_0) && (!odd || v % 2 == 1) {
+            Some((key, v))
+        } else { None },
+        None => None,
+    }),
+))]
+pub(super) fn slot_candidate(
+    key: u32, value: Option<u32>, after: Option<u32>, through: Option<u32>, odd: bool,
+) -> Option<(u32, u32)> {
+    match value {
+        Some(v) if in_range(key, after, through) && passes_filter(v, odd) => Some((key, v)),
+        _ => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if low is Some { low } else if middle is Some { middle } else { high }),
+))]
+pub(super) fn first_slot(
+    low: Option<(u32, u32)>, middle: Option<(u32, u32)>, high: Option<(u32, u32)>,
+) -> Option<(u32, u32)> {
+    match low { Some(_) => low, None => match middle { Some(_) => middle, None => high } }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (map.held(0), map.held(1), map.held(u32::MAX)),
+))]
+pub(super) fn read_slots<M: Tables<u32, u32>>(map: &M) -> Slots {
+    (read_value(map, 0), read_value(map, 1), read_value(map, u32::MAX))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (set.has(0), set.has(1), set.has(u32::MAX)),
+))]
+pub(super) fn held_slots<S: super::Asked<u32>>(set: &S) -> (bool, bool, bool) {
+    (set.holds(&0), set.holds(&1), set.holds(&u32::MAX))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures only(*old(map), *final(map), key, Some(value)),
+        out == (expected == (final(map).held(0), final(map).held(1), final(map).held(u32::MAX))),
+))]
+pub(super) fn write_slots<M: Edited<u32, u32>>(
+    map: &mut M, key: u32, value: u32, expected: Slots,
+) -> bool {
+    map.set(key, value);
+    read_slots(map) == expected
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures only(*old(map), *final(map), key, None::<u32>),
+        out.0 == old(map).held(key),
+        out.1 == (expected == (final(map).held(0), final(map).held(1), final(map).held(u32::MAX))),
+))]
+pub(super) fn take_slots<M: Rows<u32, u32>>(
+    map: &mut M, key: u32, expected: Slots,
+) -> (Option<u32>, bool) {
+    let taken = map.take(&key);
+    (taken, read_slots(map) == expected)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 == (if removing { old(set).has(key) } else { !old(set).has(key) }),
+        out.1 == ((expected_size == 0) == (forall|item: u32| !#[trigger] final(set).has(item))),
+        forall|item: u32| #[trigger] final(set).has(item)
+            == (if item == key { !removing } else { old(set).has(item) }),
+))]
+pub(super) fn edit_slot_member<S: Members<u32> + EmptyGroup<u32>>(
+    set: &mut S, key: u32, removing: bool, expected_size: usize,
+) -> (bool, bool) {
+    let changed = apply_membership(set, key, removing);
+    (changed, compare_empty(set, expected_size))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (members == (rows.0 is Some, rows.1 is Some, rows.2 is Some)
+        && empty == (size == 0)
+        && size == (if rows.0 is Some { 1int } else { 0int })
+            + (if rows.1 is Some { 1int } else { 0int })
+            + (if rows.2 is Some { 1int } else { 0int })),
+))]
+pub(super) fn slot_group(
+    rows: Slots, size: usize, members: (bool, bool, bool), empty: bool,
+) -> bool {
+    members == slot_members(rows) && size == slot_count(rows) && empty == (size == 0)
+}

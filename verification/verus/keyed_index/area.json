@@ -9,6 +9,18 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::keyed::oracle::slot_value": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::slot_edit": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::slot_members": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::slot_count": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::slot_candidate": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::first_slot": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::read_slots": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::held_slots": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::write_slots": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::take_slots": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::edit_slot_member": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::slot_group": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::map_reverse_position": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::set_reverse_position": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::page_split_size": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -572,6 +584,66 @@
     "proof::keyed::oracle::pair_searches": "rust/crates/storage-encoding/src/keyed/oracle.rs"
   },
   "controls": {
+    "incorrect_slot_value": {
+      "defect": "Reads the minimum for the middle key.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn slot_value(rows: Slots, key: u32) -> Option<u32> {\n    match key { 0 => rows.0, 1 => rows.1, u32::MAX => rows.2, _ => None }\n}", "replace": "pub(super) fn slot_value(rows: Slots, key: u32) -> Option<u32> {\n    match key { 0 => rows.0, 1 => rows.0, u32::MAX => rows.2, _ => None }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "slot_value", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_slot_edit": {
+      "defect": "Writes the largest slot on a middle edit.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn slot_edit(rows: Slots, key: u32, value: Option<u32>) -> Slots {\n    (\n        value_after(0, key, rows.0, value),\n        value_after(1, key, rows.1, value),\n        value_after(u32::MAX, key, rows.2, value),\n    )\n}", "replace": "pub(super) fn slot_edit(rows: Slots, key: u32, value: Option<u32>) -> Slots {\n    (\n        value_after(0, key, rows.0, value),\n        value_after(1, key, rows.1, value),\n        value_after(1, key, rows.2, value),\n    )\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "slot_edit", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_slot_members": {
+      "defect": "Reverses maximum membership.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn slot_members(rows: Slots) -> (bool, bool, bool) {\n    (rows.0.is_some(), rows.1.is_some(), rows.2.is_some())\n}", "replace": "pub(super) fn slot_members(rows: Slots) -> (bool, bool, bool) {\n    (rows.0.is_some(), rows.1.is_some(), rows.2.is_none())\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "slot_members", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_slot_count": {
+      "defect": "Counts the lowest slot twice.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn slot_count(rows: Slots) -> usize {\n    let (low, middle, high) = slot_members(rows);\n    (if low { 1usize } else { 0 }) + (if middle { 1 } else { 0 }) + (if high { 1 } else { 0 })\n}", "replace": "pub(super) fn slot_count(rows: Slots) -> usize {\n    let (low, middle, high) = slot_members(rows);\n    (if low { 1usize } else { 0 }) + (if low { 1 } else { 0 }) + (if high { 1 } else { 0 })\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "slot_count", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_slot_candidate": {
+      "defect": "Filters the key instead of the payload.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn slot_candidate(\n    key: u32, value: Option<u32>, after: Option<u32>, through: Option<u32>, odd: bool,\n) -> Option<(u32, u32)> {\n    match value {\n        Some(v) if in_range(key, after, through) && passes_filter(v, odd) => Some((key, v)),\n        _ => None,\n    }\n}", "replace": "pub(super) fn slot_candidate(\n    key: u32, value: Option<u32>, after: Option<u32>, through: Option<u32>, odd: bool,\n) -> Option<(u32, u32)> {\n    match value {\n        Some(v) if in_range(key, after, through) && passes_filter(key, odd) => Some((key, v)),\n        _ => None,\n    }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "slot_candidate", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_first_slot": {
+      "defect": "Skips an eligible middle row.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn first_slot(\n    low: Option<(u32, u32)>, middle: Option<(u32, u32)>, high: Option<(u32, u32)>,\n) -> Option<(u32, u32)> {\n    match low { Some(_) => low, None => match middle { Some(_) => middle, None => high } }\n}", "replace": "pub(super) fn first_slot(\n    low: Option<(u32, u32)>, middle: Option<(u32, u32)>, high: Option<(u32, u32)>,\n) -> Option<(u32, u32)> {\n    match low { Some(_) => low, None => match middle { Some(_) => high, None => high } }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "first_slot", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_read_slots": {
+      "defect": "Repeats the minimum probe.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn read_slots<M: Tables<u32, u32>>(map: &M) -> Slots {\n    (read_value(map, 0), read_value(map, 1), read_value(map, u32::MAX))\n}", "replace": "pub(super) fn read_slots<M: Tables<u32, u32>>(map: &M) -> Slots {\n    (read_value(map, 0), read_value(map, 0), read_value(map, u32::MAX))\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "read_slots", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_held_slots": {
+      "defect": "Omits the zero membership probe.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn held_slots<S: super::Asked<u32>>(set: &S) -> (bool, bool, bool) {\n    (set.holds(&0), set.holds(&1), set.holds(&u32::MAX))\n}", "replace": "pub(super) fn held_slots<S: super::Asked<u32>>(set: &S) -> (bool, bool, bool) {\n    (set.holds(&1), set.holds(&1), set.holds(&u32::MAX))\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "held_slots", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_write_slots": {
+      "defect": "Rejects the correct state after replacement.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn write_slots<M: Edited<u32, u32>>(\n    map: &mut M, key: u32, value: u32, expected: Slots,\n) -> bool {\n    map.set(key, value);\n    read_slots(map) == expected\n}", "replace": "pub(super) fn write_slots<M: Edited<u32, u32>>(\n    map: &mut M, key: u32, value: u32, expected: Slots,\n) -> bool {\n    map.set(key, value);\n    read_slots(map) != expected\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "write_slots", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_take_slots": {
+      "defect": "Rejects the correct state after removal.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn take_slots<M: Rows<u32, u32>>(\n    map: &mut M, key: u32, expected: Slots,\n) -> (Option<u32>, bool) {\n    let taken = map.take(&key);\n    (taken, read_slots(map) == expected)\n}", "replace": "pub(super) fn take_slots<M: Rows<u32, u32>>(\n    map: &mut M, key: u32, expected: Slots,\n) -> (Option<u32>, bool) {\n    let taken = map.take(&key);\n    (taken, read_slots(map) != expected)\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "take_slots", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_edit_slot_member": {
+      "defect": "Inverts the membership change report.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn edit_slot_member<S: Members<u32> + EmptyGroup<u32>>(\n    set: &mut S, key: u32, removing: bool, expected_size: usize,\n) -> (bool, bool) {\n    let changed = apply_membership(set, key, removing);\n    (changed, compare_empty(set, expected_size))\n}", "replace": "pub(super) fn edit_slot_member<S: Members<u32> + EmptyGroup<u32>>(\n    set: &mut S, key: u32, removing: bool, expected_size: usize,\n) -> (bool, bool) {\n    let changed = apply_membership(set, key, removing);\n    (!changed, compare_empty(set, expected_size))\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "edit_slot_member", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_slot_group": {
+      "defect": "Treats a singleton as empty.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn slot_group(\n    rows: Slots, size: usize, members: (bool, bool, bool), empty: bool,\n) -> bool {\n    members == slot_members(rows) && size == slot_count(rows) && empty == (size == 0)\n}", "replace": "pub(super) fn slot_group(\n    rows: Slots, size: usize, members: (bool, bool, bool), empty: bool,\n) -> bool {\n    members == slot_members(rows) && size == slot_count(rows) && empty == (size == 1)\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "slot_group", "category": "postcondition not satisfied"}]
+    },
     "incorrect_map_reverse_position": {
       "defect": "A reverse map lookup uses the forward offset.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "page_at(rows, rows.len() - offset - 1, hit)", "replace": "page_at(rows, offset, hit)"}],

@@ -153842,6 +153842,18 @@
         "rtdb_storage_encoding::keyed::keyed_step::was_present": "rust/crates/storage-encoding/src/keyed_step.rs",
         "rtdb_storage_encoding::keyed::map_probe": "rust/crates/storage-encoding/src/keyed.rs",
         "rtdb_storage_encoding::keyed::map_replace": "rust/crates/storage-encoding/src/keyed.rs",
+        "rtdb_storage_encoding::keyed::oracle::slot_value": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::slot_edit": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::slot_members": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::slot_count": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::slot_candidate": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::first_slot": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::read_slots": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::held_slots": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::write_slots": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::take_slots": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::edit_slot_member": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::slot_group": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::absent_tag": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::accepts_even": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::accepts_value": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -161183,6 +161195,90 @@
           "find": "pub(super) fn repeated_take(taken: Option<u32>, size: usize, other: Option<u32>) -> bool {\n    other == Some(3) && taken.is_none() && size == 1\n}",
           "replace": "pub(super) fn repeated_take(taken: Option<u32>, size: usize, other: Option<u32>) -> bool {\n    other == Some(3) && taken.is_some() && size == 1\n}",
           "defect": "Allows a borrowed key to be removed twice."
+        },
+        "keyed_oracle_slot_value": {
+          "function": "rtdb_storage_encoding::keyed::oracle::slot_value",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn slot_value(rows: Slots, key: u32) -> Option<u32> {\n    match key { 0 => rows.0, 1 => rows.1, u32::MAX => rows.2, _ => None }\n}",
+          "replace": "pub(super) fn slot_value(rows: Slots, key: u32) -> Option<u32> {\n    match key { 0 => rows.0, 1 => rows.0, u32::MAX => rows.2, _ => None }\n}",
+          "defect": "Reads the minimum for the middle key."
+        },
+        "keyed_oracle_slot_edit": {
+          "function": "rtdb_storage_encoding::keyed::oracle::slot_edit",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn slot_edit(rows: Slots, key: u32, value: Option<u32>) -> Slots {\n    (\n        value_after(0, key, rows.0, value),\n        value_after(1, key, rows.1, value),\n        value_after(u32::MAX, key, rows.2, value),\n    )\n}",
+          "replace": "pub(super) fn slot_edit(rows: Slots, key: u32, value: Option<u32>) -> Slots {\n    (\n        value_after(0, key, rows.0, value),\n        value_after(1, key, rows.1, value),\n        value_after(1, key, rows.2, value),\n    )\n}",
+          "defect": "Writes the largest slot on a middle edit."
+        },
+        "keyed_oracle_slot_members": {
+          "function": "rtdb_storage_encoding::keyed::oracle::slot_members",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn slot_members(rows: Slots) -> (bool, bool, bool) {\n    (rows.0.is_some(), rows.1.is_some(), rows.2.is_some())\n}",
+          "replace": "pub(super) fn slot_members(rows: Slots) -> (bool, bool, bool) {\n    (rows.0.is_some(), rows.1.is_some(), rows.2.is_none())\n}",
+          "defect": "Reverses maximum membership."
+        },
+        "keyed_oracle_slot_count": {
+          "function": "rtdb_storage_encoding::keyed::oracle::slot_count",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn slot_count(rows: Slots) -> usize {\n    let (low, middle, high) = slot_members(rows);\n    (if low { 1usize } else { 0 }) + (if middle { 1 } else { 0 }) + (if high { 1 } else { 0 })\n}",
+          "replace": "pub(super) fn slot_count(rows: Slots) -> usize {\n    let (low, middle, high) = slot_members(rows);\n    (if low { 1usize } else { 0 }) + (if low { 1 } else { 0 }) + (if high { 1 } else { 0 })\n}",
+          "defect": "Counts the lowest slot twice."
+        },
+        "keyed_oracle_slot_candidate": {
+          "function": "rtdb_storage_encoding::keyed::oracle::slot_candidate",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn slot_candidate(\n    key: u32, value: Option<u32>, after: Option<u32>, through: Option<u32>, odd: bool,\n) -> Option<(u32, u32)> {\n    match value {\n        Some(v) if in_range(key, after, through) && passes_filter(v, odd) => Some((key, v)),\n        _ => None,\n    }\n}",
+          "replace": "pub(super) fn slot_candidate(\n    key: u32, value: Option<u32>, after: Option<u32>, through: Option<u32>, odd: bool,\n) -> Option<(u32, u32)> {\n    match value {\n        Some(v) if in_range(key, after, through) && passes_filter(key, odd) => Some((key, v)),\n        _ => None,\n    }\n}",
+          "defect": "Filters the key instead of the payload."
+        },
+        "keyed_oracle_first_slot": {
+          "function": "rtdb_storage_encoding::keyed::oracle::first_slot",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn first_slot(\n    low: Option<(u32, u32)>, middle: Option<(u32, u32)>, high: Option<(u32, u32)>,\n) -> Option<(u32, u32)> {\n    match low { Some(_) => low, None => match middle { Some(_) => middle, None => high } }\n}",
+          "replace": "pub(super) fn first_slot(\n    low: Option<(u32, u32)>, middle: Option<(u32, u32)>, high: Option<(u32, u32)>,\n) -> Option<(u32, u32)> {\n    match low { Some(_) => low, None => match middle { Some(_) => high, None => high } }\n}",
+          "defect": "Skips an eligible middle row."
+        },
+        "keyed_oracle_read_slots": {
+          "function": "rtdb_storage_encoding::keyed::oracle::read_slots",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn read_slots<M: Tables<u32, u32>>(map: &M) -> Slots {\n    (read_value(map, 0), read_value(map, 1), read_value(map, u32::MAX))\n}",
+          "replace": "pub(super) fn read_slots<M: Tables<u32, u32>>(map: &M) -> Slots {\n    (read_value(map, 0), read_value(map, 0), read_value(map, u32::MAX))\n}",
+          "defect": "Repeats the minimum probe."
+        },
+        "keyed_oracle_held_slots": {
+          "function": "rtdb_storage_encoding::keyed::oracle::held_slots",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn held_slots<S: super::Asked<u32>>(set: &S) -> (bool, bool, bool) {\n    (set.holds(&0), set.holds(&1), set.holds(&u32::MAX))\n}",
+          "replace": "pub(super) fn held_slots<S: super::Asked<u32>>(set: &S) -> (bool, bool, bool) {\n    (set.holds(&1), set.holds(&1), set.holds(&u32::MAX))\n}",
+          "defect": "Omits the zero membership probe."
+        },
+        "keyed_oracle_write_slots": {
+          "function": "rtdb_storage_encoding::keyed::oracle::write_slots",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn write_slots<M: Edited<u32, u32>>(\n    map: &mut M, key: u32, value: u32, expected: Slots,\n) -> bool {\n    map.set(key, value);\n    read_slots(map) == expected\n}",
+          "replace": "pub(super) fn write_slots<M: Edited<u32, u32>>(\n    map: &mut M, key: u32, value: u32, expected: Slots,\n) -> bool {\n    map.set(key, value);\n    read_slots(map) != expected\n}",
+          "defect": "Rejects the correct state after replacement."
+        },
+        "keyed_oracle_take_slots": {
+          "function": "rtdb_storage_encoding::keyed::oracle::take_slots",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn take_slots<M: Rows<u32, u32>>(\n    map: &mut M, key: u32, expected: Slots,\n) -> (Option<u32>, bool) {\n    let taken = map.take(&key);\n    (taken, read_slots(map) == expected)\n}",
+          "replace": "pub(super) fn take_slots<M: Rows<u32, u32>>(\n    map: &mut M, key: u32, expected: Slots,\n) -> (Option<u32>, bool) {\n    let taken = map.take(&key);\n    (taken, read_slots(map) != expected)\n}",
+          "defect": "Rejects the correct state after removal."
+        },
+        "keyed_oracle_edit_slot_member": {
+          "function": "rtdb_storage_encoding::keyed::oracle::edit_slot_member",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn edit_slot_member<S: Members<u32> + EmptyGroup<u32>>(\n    set: &mut S, key: u32, removing: bool, expected_size: usize,\n) -> (bool, bool) {\n    let changed = apply_membership(set, key, removing);\n    (changed, compare_empty(set, expected_size))\n}",
+          "replace": "pub(super) fn edit_slot_member<S: Members<u32> + EmptyGroup<u32>>(\n    set: &mut S, key: u32, removing: bool, expected_size: usize,\n) -> (bool, bool) {\n    let changed = apply_membership(set, key, removing);\n    (!changed, compare_empty(set, expected_size))\n}",
+          "defect": "Inverts the membership change report."
+        },
+        "keyed_oracle_slot_group": {
+          "function": "rtdb_storage_encoding::keyed::oracle::slot_group",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn slot_group(\n    rows: Slots, size: usize, members: (bool, bool, bool), empty: bool,\n) -> bool {\n    members == slot_members(rows) && size == slot_count(rows) && empty == (size == 0)\n}",
+          "replace": "pub(super) fn slot_group(\n    rows: Slots, size: usize, members: (bool, bool, bool), empty: bool,\n) -> bool {\n    members == slot_members(rows) && size == slot_count(rows) && empty == (size == 1)\n}",
+          "defect": "Treats a singleton as empty."
         },
         "keyed_oracle_absent_tag": {
           "function": "rtdb_storage_encoding::keyed::oracle::absent_tag",
