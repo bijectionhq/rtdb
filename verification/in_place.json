@@ -61985,6 +61985,230 @@
         "rtdb_format::zone_skip::decide": "rust/crates/format/src/zone_skip.rs"
       },
       "controls": {
+        "format_batch_legs_rank_grows": {
+          "function": "rtdb_format::batch::legs::rank_grows",
+          "file": "rust/crates/format/src/batch/legs.rs",
+          "find": "ensures rank(rows, leg, i) <= rank(rows, leg, j),",
+          "replace": "ensures rank(rows, leg, i) < rank(rows, leg, j),",
+          "defect": "Requires rank to increase even at the same row."
+        },
+        "format_batch_page_rules_the_forms": {
+          "function": "rtdb_format::batch::page_rules::the_forms",
+          "file": "rust/crates/format/src/batch/page_rules.rs",
+          "find": "&&& legs[0] == (0i8, LegKind::Delete)",
+          "replace": "&&& legs[0] == (0i8, LegKind::Erase)",
+          "defect": "Assigns the erase leg to the delete tag."
+        },
+        "format_iid_native_number_order": {
+          "function": "rtdb_format::iid_native::number_order",
+          "file": "rust/crates/format/src/iid_native.rs",
+          "find": "ensures lex::before(a, b) == (number(a) < number(b)),",
+          "replace": "ensures lex::before(a, b) == (number(a) <= number(b)),",
+          "defect": "Orders an identifier before itself."
+        },
+        "format_ipc_page_cut_one_piece_more": {
+          "function": "rtdb_format::ipc::page_cut::one_piece_more",
+          "file": "rust/crates/format/src/ipc/page_cut.rs",
+          "find": "total(pieces.push(next)) == total(pieces) + next.1,",
+          "replace": "total(pieces.push(next)) == total(pieces),",
+          "defect": "Omits the appended piece from the page length."
+        },
+        "format_ipc_pages_step_one_count_more": {
+          "function": "rtdb_format::ipc::pages::pages_step::one_count_more",
+          "file": "rust/crates/format/src/ipc/pages_step.rs",
+          "find": "ensures total(counts.take(at + 1)) == total(counts.take(at)) + counts[at],",
+          "replace": "ensures total(counts.take(at + 1)) == total(counts.take(at)) + 1,",
+          "defect": "Counts each part as one regardless of its size."
+        },
+        "format_ipc_pages_step_a_part_is_no_more": {
+          "function": "rtdb_format::ipc::pages::pages_step::a_part_is_no_more",
+          "file": "rust/crates/format/src/ipc/pages_step.rs",
+          "find": "ensures total(counts.take(at)) <= total(counts),",
+          "replace": "ensures total(counts.take(at)) < total(counts),",
+          "defect": "Requires a strict decrease even for the full prefix."
+        },
+        "format_page_bounds_a_count_speaks_of_each_row": {
+          "function": "rtdb_format::page_bounds::a_count_speaks_of_each_row",
+          "file": "rust/crates/format/src/page_bounds.rs",
+          "find": "present_among(present, from, to) <= to - from,",
+          "replace": "present_among(present, from, to) < to - from,",
+          "defect": "Rules out a range in which every row is present."
+        },
+        "format_page_facts_still_covers": {
+          "function": "rtdb_format::page_facts::PageFold::still_covers",
+          "file": "rust/crates/format/src/page_facts.rs",
+          "find": "ensures next.covers_one(row),",
+          "replace": "ensures !next.covers_one(row),",
+          "defect": "Claims that widening the page summary loses a covered row."
+        },
+        "format_page_facts_each_flag_reads_back": {
+          "function": "rtdb_format::page_facts::each_flag_reads_back",
+          "file": "rust/crates/format/src/page_facts.rs",
+          "find": "(a | b | c | d | e | f | g) & 64 == g,",
+          "replace": "(a | b | c | d | e | f | g) & 32 == g,",
+          "defect": "Reads the seventh flag through the sixth flag mask."
+        },
+        "format_page_facts_marks_only_grow": {
+          "function": "rtdb_format::page_facts::marks_only_grow",
+          "file": "rust/crates/format/src/page_facts.rs",
+          "find": "join(unions(), held, more) & more == more,",
+          "replace": "join(unions(), held, more) & more == 0,",
+          "defect": "Claims that the union drops every incoming mark."
+        },
+        "format_page_walk_a_visit_loses_no_leaf": {
+          "function": "rtdb_format::page_walk::a_visit_loses_no_leaf",
+          "file": "rust/crates/format/src/page_walk.rs",
+          "find": "|| (follows(id, before.last().1@) && (shape.kind_of)(before.last().0) is Leaf && before.last().0 == leaf),",
+          "replace": "&& (follows(id, before.last().1@) && (shape.kind_of)(before.last().0) is Leaf && before.last().0 == leaf),",
+          "defect": "Requires the visited leaf to remain pending even after its last visit."
+        },
+        "format_run_index_topology_one_more_edge": {
+          "function": "rtdb_format::run_index::topology::one_more_edge",
+          "file": "rust/crates/format/src/run_index/topology.rs",
+          "find": "ensures edged(edges.push(next), child) == (edged(edges, child) || next.1 == child),",
+          "replace": "ensures edged(edges.push(next), child) == edged(edges, child),",
+          "defect": "Ignores the first edge to a child."
+        },
+        "format_run_index_topology_one_more_node": {
+          "function": "rtdb_format::run_index::topology::one_more_node",
+          "file": "rust/crates/format/src/run_index/topology.rs",
+          "find": "ensures grown(nodes.push(next), held_after, named_after),",
+          "replace": "ensures grown(nodes.push(next), held, named),",
+          "defect": "Uses the old child and page marks after appending a node."
+        },
+        "format_run_index_topology_one_more_slot": {
+          "function": "rtdb_format::run_index::topology::one_more_slot",
+          "file": "rust/crates/format/src/run_index/topology.rs",
+          "find": "ensures slotted(slots.update(upto, next), upto + 1, child)",
+          "replace": "ensures slotted(slots.update(upto, next), upto, child)",
+          "defect": "Leaves the updated slot outside the scanned prefix."
+        },
+        "format_segment_bitmap_chunks_a_prefix_is_canonical": {
+          "function": "rtdb_format::segment_bitmap::chunks::a_prefix_is_canonical",
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "ensures canonical(chunks.drop_last()),",
+          "replace": "ensures !canonical(chunks.drop_last()),",
+          "defect": "Claims that removing the last chunk breaks canonical order."
+        },
+        "format_segment_bitmap_chunks_chunks_ascend": {
+          "function": "rtdb_format::segment_bitmap::chunks::chunks_ascend",
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "first_word(chunks[i]) <= first_word(chunks[j]),",
+          "replace": "first_word(chunks[i]) < first_word(chunks[j]),",
+          "defect": "Requires a chunk to start before itself when the indices coincide."
+        },
+        "format_segment_bitmap_chunks_clear_between": {
+          "function": "rtdb_format::segment_bitmap::chunks::clear_between",
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "ensures bits_at(chunks, word) == 0,",
+          "replace": "ensures bits_at(chunks, word) == 1,",
+          "defect": "Sets the low bit of a word in a gap."
+        },
+        "format_segment_bitmap_chunks_cut_in_two": {
+          "function": "rtdb_format::segment_bitmap::chunks::cut_in_two",
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "chunks == chunks.take(at) + chunks.skip(at),",
+          "replace": "chunks == chunks.skip(at) + chunks.take(at),",
+          "defect": "Reassembles the suffix ahead of the prefix."
+        },
+        "format_segment_bitmap_chunks_joined_are_canonical": {
+          "function": "rtdb_format::segment_bitmap::chunks::joined_are_canonical",
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "ensures canonical(left + right),",
+          "replace": "ensures canonical(right + left),",
+          "defect": "Reverses the two runs despite checking only the forward boundary."
+        },
+        "format_segment_bitmap_chunks_joined_bits": {
+          "function": "rtdb_format::segment_bitmap::chunks::joined_bits",
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "ensures bits_at(left + right, word) == if bits_at(right, word) != 0",
+          "replace": "ensures bits_at(left + right, word) == if bits_at(right, word) == 0",
+          "defect": "Discards a nonzero right-hand word in favor of the left."
+        },
+        "format_series_pack_bit_lanes_no_bit_past": {
+          "function": "rtdb_format::series_pack::bit_lanes::no_bit_past",
+          "file": "rust/crates/format/src/series_pack/bit_lanes.rs",
+          "find": "ensures !wide(word, at as int),",
+          "replace": "ensures wide(word, at as int),",
+          "defect": "Requires a set bit beyond the used width."
+        },
+        "format_zone_map_compiled_a_listed_tag_is_marked": {
+          "function": "rtdb_format::zone_map::compiled::a_listed_tag_is_marked",
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "find": "ensures marked(raised_by(unions(), 0u64, marks(tags)), tag),",
+          "replace": "ensures !marked(raised_by(unions(), 0u64, marks(tags)), tag),",
+          "defect": "Claims the combined marks exclude a listed tag."
+        },
+        "format_zone_map_compiled_no_common_slot": {
+          "function": "rtdb_format::zone_map::compiled::no_common_slot",
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "find": "ensures !has_slot(stems.list(), asked, tag),",
+          "replace": "ensures has_slot(stems.list(), asked, tag),",
+          "defect": "Claims disjoint slot masks share a dictionary tag."
+        },
+        "format_zone_map_compiled_no_common_tag": {
+          "function": "rtdb_format::zone_map::compiled::no_common_tag",
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "find": "ensures !marked(asked, tag),",
+          "replace": "ensures marked(asked, tag),",
+          "defect": "Requires a disjoint query mask to include a held mark."
+        },
+        "format_zone_map_compiled_tags_have_one_width": {
+          "function": "rtdb_format::zone_map::compiled::tags_have_one_width",
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "find": "ensures end_to_end(views(tags)).len() == 32 * tags.len(),",
+          "replace": "ensures end_to_end(views(tags)).len() == 31 * tags.len(),",
+          "defect": "Drops one byte per tag from the encoded length."
+        },
+        "format_zone_map_entry_an_instant_keeps_its_bits": {
+          "function": "rtdb_format::zone_map::entry::an_instant_keeps_its_bits",
+          "file": "rust/crates/format/src/zone_map/entry.rs",
+          "find": "ensures (n as u64) as i64 == n,",
+          "replace": "ensures (n as u64) as i64 != n,",
+          "defect": "Claims a signed instant changes on an unsigned round trip."
+        },
+        "format_zone_map_entry_one_reading": {
+          "function": "rtdb_format::zone_map::entry::one_reading",
+          "file": "rust/crates/format/src/zone_map/entry.rs",
+          "find": "ensures a == b,",
+          "replace": "ensures a.labels != b.labels,",
+          "defect": "Requires identical entry images to decode to different label masks."
+        },
+        "format_zone_map_entry_sound_flags_are_told": {
+          "function": "rtdb_format::zone_map::entry::sound_flags_are_told",
+          "file": "rust/crates/format/src/zone_map/entry.rs",
+          "find": "ensures told(page) == page.flags,",
+          "replace": "ensures told(page) == (page.flags | 1u8),",
+          "defect": "Forces the epoch flag on even when no erase epoch is present."
+        },
+        "format_zone_map_question_one_label_further": {
+          "function": "rtdb_format::zone_map::question::one_label_further",
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "find": "lists(list.take(at), label) || label == list[at]@",
+          "replace": "lists(list.take(at), label) && label == list[at]@",
+          "defect": "Requires the next label to have already appeared in the prefix."
+        },
+        "format_zone_map_question_one_more_digest": {
+          "function": "rtdb_format::zone_map::question::one_more_digest",
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "find": "#[trigger] holds(list.push(next), unit) == (holds(list, unit) || unit == next@)",
+          "replace": "#[trigger] holds(list.push(next), unit) == (unit == next@)",
+          "defect": "Drops all earlier distinct digests when appending one."
+        },
+        "format_zone_map_question_one_more_label": {
+          "function": "rtdb_format::zone_map::question::one_more_label",
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "find": "#[trigger] lists(list.push(next), label) == (lists(list, label) || label == next@)",
+          "replace": "#[trigger] lists(list.push(next), label) == lists(list, label)",
+          "defect": "Ignores a newly appended label."
+        },
+        "format_zone_map_summary_a_join_has_both": {
+          "function": "rtdb_format::zone_map::summary::a_join_has_both",
+          "file": "rust/crates/format/src/zone_map/summary.rs",
+          "find": "has_all(held | more, more),",
+          "replace": "has_all(held & more, more),",
+          "defect": "Claims an intersection preserves even marks absent from the held mask."
+        },
         "format_dod_directory_short_entry": {
           "function": "rtdb_format::dod::directory::laid_out_length",
           "file": "rust/crates/format/src/dod/directory.rs",
