@@ -32756,6 +32756,7 @@ rust/crates/query/src/judge.rs	label_column	shell	thin judge shell over verified
 rust/crates/query/src/judge.rs	labelled	shell	Checks that each emitted put supplies a nonempty label when its table declares a scope column.
 rust/crates/query/src/judge.rs	live_row	shell	Filters the stored row at commit time and asks for read permission only when a live row remains.
 rust/crates/query/src/judge.rs	materialize	shell	Visits operations in order and checks labels and erasure before appending each write to the overlay.
+rust/crates/query/src/judge.rs	new_counter_validity	shell	Uses written for the initial interval and folds ValidTime::beside over live overlay slices only for valid-time tables.
 rust/crates/query/src/judge.rs	of	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/query/src/judge.rs	of_tuple	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/query/src/judge.rs	publication	shell	Projects the materialized batch and lazily asks for mandatory append operations before mutation_policy::publication.

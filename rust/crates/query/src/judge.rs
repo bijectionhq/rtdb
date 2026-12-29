@@ -1094,6 +1094,21 @@ impl<'v, V: Predecessor> MutationAt<'_, 'v, V> {
         Ok(())
     }
 
+    fn new_counter_validity(
+        &self, def: &TableDef, d: &rtdb_submit::submit::AtomicAdd,
+    ) -> Result<ValidTime, Refusal> {
+        let mut valid = written(def.valid_time(), None, None, self.identity.time)
+            .ok_or(Refusal::InvalidMutation { mutation: self.ordinal as usize })?;
+        if def.valid_time() {
+            let at = self.overlay.view.time;
+            let slices = self.overlay.slices(&d.table, &d.key.encoded())?;
+            for slice in slices.iter().filter(|row| row.live_at(at)) {
+                valid = valid.beside(slice.valid, at);
+            }
+        }
+        Ok(valid)
+    }
+
     fn counter_row(&self, d: &rtdb_submit::submit::AtomicAdd) -> Result<Row, Refusal> {
         let overlay = self.overlay;
         let judged = overlay.view;
@@ -1125,12 +1140,7 @@ impl<'v, V: Predecessor> MutationAt<'_, 'v, V> {
                 suffix = tail;
             }
         }
-        let mut valid = written(def.valid_time(), None, None, self.identity.time).ok_or_else(invalid)?;
-        if def.valid_time() {
-            for slice in overlay.slices(&d.table, &d.key.encoded())?.iter().filter(|row| row.live_at(judged.time)) {
-                valid = valid.beside(slice.valid, judged.time);
-            }
-        }
+        let valid = self.new_counter_validity(&def, d)?;
         let row = Row { key: d.key.clone(), units: BTreeSet::new(), valid, expires: None, columns };
         // Conformance re-encodes the entire address, including the single-column suffix, and requires every non-null field.
         row.conforms(&def).map_err(|_| invalid())?;
