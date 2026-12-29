@@ -15,6 +15,91 @@
     "proof::laws::only_the_named_writer_hands_over": "verification/verus/ask_step/laws.rs"
   },
   "controls": {
+    "foreign_request_marked_local": {
+      "defect": "Mark two different data pools as the same pool.",
+      "mutate": [
+        {
+          "file": "verification/verus/ask_step/laws.rs",
+          "find": "may_ask(PoolOf::Data, PoolOf::Data, false, writes, asks)",
+          "replace": "may_ask(PoolOf::Data, PoolOf::Data, true, writes, asks)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ask_step/laws.rs",
+          "function": "pools_are_kept_apart",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "reader_presents_write_permission": {
+      "defect": "Give the reader a certificate that allows writes.",
+      "mutate": [
+        {
+          "file": "verification/verus/ask_step/laws.rs",
+          "find": "may_ask(own, from, same_pool, false, asks)",
+          "replace": "may_ask(own, from, same_pool, true, asks)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ask_step/laws.rs",
+          "function": "a_reader_only_keeps_its_claims",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "control_uses_data_pool_rules": {
+      "defect": "Judge a request to Control as a request to a data pool.",
+      "mutate": [
+        {
+          "file": "verification/verus/ask_step/laws.rs",
+          "find": "may_ask(PoolOf::Control, from, same_pool, writes, asks)",
+          "replace": "may_ask(PoolOf::Data, from, same_pool, writes, asks)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ask_step/laws.rs",
+          "function": "control_takes_no_act",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "recovery_substitutes_control_sender": {
+      "defect": "Attribute a recovery request from another sender to Control.",
+      "mutate": [
+        {
+          "file": "verification/verus/ask_step/laws.rs",
+          "find": "may_ask(own, from, same_pool, writes, Asks::Recovery)",
+          "replace": "may_ask(own, PoolOf::Control, same_pool, writes, Asks::Recovery)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ask_step/laws.rs",
+          "function": "only_control_orders_a_recovery",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "handoff_assumes_named_writer": {
+      "defect": "Report every handoff as coming from the named writer.",
+      "mutate": [
+        {
+          "file": "verification/verus/ask_step/laws.rs",
+          "find": "Asks::Handoff { by_writer }",
+          "replace": "Asks::Handoff { by_writer: true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ask_step/laws.rs",
+          "function": "only_the_named_writer_hands_over",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "another_pool_reads": {
       "defect": "A node of any pool reads a database of this one.",
       "mutate": [

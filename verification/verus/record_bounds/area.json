@@ -38,6 +38,108 @@
     "proof::laws::the_birth_is_the_ceiling": "verification/verus/record_bounds/laws.rs"
   },
   "controls": {
+    "unrouted_edit_gets_a_route": {
+      "defect": "Give an unrouted edit a route at admission.",
+      "mutate": [
+        {
+          "file": "verification/verus/record_bounds/laws.rs",
+          "find": "admit_edit(false, edit, born)",
+          "replace": "admit_edit(true, edit, born)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/record_bounds/laws.rs",
+          "function": "routing_gates_edits_and_replay_is_exact",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "readback_discards_the_edit": {
+      "defect": "Read the birth limits even after an edit was recorded.",
+      "mutate": [
+        {
+          "file": "verification/verus/record_bounds/laws.rs",
+          "find": "effective_limits(born, Some(edit))",
+          "replace": "effective_limits(born, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/record_bounds/laws.rs",
+          "function": "accepted_limits_survive_readback",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "page_reuses_previous_index": {
+      "defect": "Check consecutive positions against the same page index.",
+      "mutate": [
+        {
+          "file": "verification/verus/record_bounds/laws.rs",
+          "find": "follows_in_page(first, index + 1, after)",
+          "replace": "follows_in_page(first, index, after)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/record_bounds/laws.rs",
+          "function": "positions_have_no_gap",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "journal_uses_future_tip": {
+      "defect": "Compute the current retention boundary from the later tip.",
+      "mutate": [
+        {
+          "file": "verification/verus/record_bounds/laws.rs",
+          "find": "kept_from(tip, beyond)",
+          "replace": "kept_from(later, beyond)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/record_bounds/laws.rs",
+          "function": "a_journal_keeps_its_tip",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "size_substitutes_for_coverage": {
+      "defect": "Treat an unchanged list size as proof that the list covers every seen revocation.",
+      "mutate": [
+        {
+          "file": "verification/verus/record_bounds/laws.rs",
+          "find": "seeing(false, same_size)",
+          "replace": "seeing(same_size, same_size)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/record_bounds/laws.rs",
+          "function": "a_seen_revocation_stays",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "request_sets_its_own_ceiling": {
+      "defect": "Check the requested stock against itself.",
+      "mutate": [
+        {
+          "file": "verification/verus/record_bounds/laws.rs",
+          "find": "let above = within_birth(asked, born);",
+          "replace": "let above = within_birth(asked, asked);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/record_bounds/laws.rs",
+          "function": "the_birth_is_the_ceiling",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "ingress_accepts_databases": {
       "defect": "The ingress pool accepts data.",
       "mutate": [

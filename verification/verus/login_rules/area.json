@@ -28,6 +28,74 @@
     "proof::principal_step::AccountProof::proves_account": "rust/crates/trust/src/principal/principal_step.rs"
   },
   "controls": {
+    "membership_requires_account_proof": {
+      "defect": "Exclude the embedded owner by requiring account proof for membership.",
+      "mutate": [
+        {
+          "file": "verification/verus/login_rules/laws.rs",
+          "find": "let member = kind.identifies_member();",
+          "replace": "let member = kind.proves_account();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/login_rules/laws.rs",
+          "function": "credentials_identify_a_member",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "name_gets_owner_membership": {
+      "defect": "Give a named login the membership of the embedded owner.",
+      "mutate": [
+        {
+          "file": "verification/verus/login_rules/laws.rs",
+          "find": "AccountProof::Named.identifies_member()",
+          "replace": "AccountProof::EmbeddedOwner.identifies_member()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/login_rules/laws.rs",
+          "function": "a_name_is_no_proof",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "block_checks_itself": {
+      "defect": "Compare the network with itself when checking a full address.",
+      "mutate": [
+        {
+          "file": "verification/verus/login_rules/laws.rs",
+          "find": "in_block(network, address, 128, 128)",
+          "replace": "in_block(network, network, 128, 128)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/login_rules/laws.rs",
+          "function": "a_full_block_is_one_address",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "holding_implies_known_actor": {
+      "defect": "Infer the identity of an unknown actor from possession alone.",
+      "mutate": [
+        {
+          "file": "verification/verus/login_rules/laws.rs",
+          "find": "over_whole_database(false, holds)",
+          "replace": "over_whole_database(holds, holds)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/login_rules/laws.rs",
+          "function": "an_unknown_actor_cannot_erase",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "auth_unknown_peer_inside": {
       "defect": "Allow a passwordless login from an unknown peer.",
       "mutate": [

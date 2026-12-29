@@ -17,6 +17,91 @@
     "proof::laws::a_missing_time_is_refused": "verification/verus/claim_cut/laws.rs"
   },
   "controls": {
+    "restore_refusal_uses_version": {
+      "defect": "Return the basis version as the restore refusal.",
+      "mutate": [
+        {
+          "file": "verification/verus/claim_cut/laws.rs",
+          "find": "claim_source(true, Some(refusal), version, head, applied, below_root)",
+          "replace": "claim_source(true, Some(version), version, head, applied, below_root)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/claim_cut/laws.rs",
+          "function": "an_undone_basis_is_refused",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "foreign_restore_is_local": {
+      "defect": "Let a foreign restore refuse a local claim.",
+      "mutate": [
+        {
+          "file": "verification/verus/claim_cut/laws.rs",
+          "find": "claim_source(same_database, undone, version, head, applied, below_root)",
+          "replace": "claim_source(true, undone, version, head, applied, below_root)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/claim_cut/laws.rs",
+          "function": "only_an_undone_basis_takes_the_refusal",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "requested_version_is_applied": {
+      "defect": "Use the requested version as the applied frontier.",
+      "mutate": [
+        {
+          "file": "verification/verus/claim_cut/laws.rs",
+          "find": "claim_source(same_database, None::<u64>, version, head, applied, below_root)",
+          "replace": "claim_source(same_database, None::<u64>, version, head, version, below_root)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/claim_cut/laws.rs",
+          "function": "an_unapplied_basis_is_unknown",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "fork_forgets_parent_root": {
+      "defect": "Clear the marker that forces an unwritten fork to consult history.",
+      "mutate": [
+        {
+          "file": "verification/verus/claim_cut/laws.rs",
+          "find": "claim_source(true, None::<u64>, version, head, applied, true)",
+          "replace": "claim_source(true, None::<u64>, version, head, applied, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/claim_cut/laws.rs",
+          "function": "an_unwritten_fork_opens_its_history",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "missing_batch_uses_origin": {
+      "defect": "Look up a missing batch time at position zero.",
+      "mutate": [
+        {
+          "file": "verification/verus/claim_cut/laws.rs",
+          "find": "recorded_time(None, position)",
+          "replace": "recorded_time(None, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/claim_cut/laws.rs",
+          "function": "a_missing_time_is_refused",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "an_undone_basis_takes_a_time": {
       "defect": "The refusal of the restore is dropped, so a claim on an undone version is judged as if it stood.",
       "mutate": [
