@@ -1,14 +1,14 @@
 use std::alloc::Layout;
 use std::any::Any;
 use std::cell::RefCell;
-use std::mem::needs_drop;
+use std::mem::{MaybeUninit, needs_drop};
 use std::ptr::NonNull;
 
 use allocator_api2::alloc::Allocator;
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::allocation::AllocationScope;
-use crate::credit::{BudgetAlloc, Credit, FundedVec, try_push};
+use crate::credit::{BudgetAlloc, Credit, FundedVec, map_reserve_error, try_push};
 use crate::memory::MemoryBudget;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -161,6 +161,21 @@ impl FundedArena {
         chunk
     }
 
+    #[allow(unsafe_code)]
+    fn initialize<'a, T: 'a, U: ?Sized>(
+        &'a self,
+        count: usize,
+        init: impl FnOnce(&'a mut [MaybeUninit<T>]) -> Result<&'a U>,
+    ) -> Result<&'a U> {
+        let layout = Layout::array::<T>(count).map_err(|_| arena_overflow())?;
+        let ptr = self.alloc_layout(layout)?.cast::<MaybeUninit<T>>();
+        // SAFETY: alloc_layout reserves this entire aligned range in one chunk,
+        // disjoint from all earlier and later bumps until exclusive reset.
+        // Empty layouts still supply a non-null aligned address. MaybeUninit
+        // accepts unwritten storage and has T's size and alignment.
+        init(unsafe { std::slice::from_raw_parts_mut(ptr.as_ptr(), count) })
+    }
+
     /// Allocates `value` in the arena and returns a reference valid for the arena's lifetime.
     /// Values whose type needs drop are tracked and dropped in reverse order when the arena drops or resets.
     /// Owned values cannot borrow data that may be dropped before the arena.
@@ -172,23 +187,20 @@ impl FundedArena {
     /// let local = String::from("shorter lived than the arena");
     /// arena.alloc(vec![local.as_str()]).unwrap();
     /// ```
-    #[allow(unsafe_code)]
+    #[forbid(unsafe_code)]
     pub fn alloc<T: 'static>(&self, value: T) -> Result<&T> {
-        let ptr = self.alloc_layout(Layout::new::<T>())?.cast::<T>();
-        if needs_drop::<T>() {
-            let entry: NonNull<dyn Any> = ptr;
-            let mut state = self.state.borrow_mut();
-            if let Err(error) = try_push(&mut state.drops, entry) {
-                drop(value);
-                return Err(error);
+        self.initialize::<T, T>(1, |slots| {
+            let slot = slots.first_mut().ok_or_else(arena_overflow)?;
+            if !needs_drop::<T>() {
+                return Ok(slot.write(value));
             }
-        }
-        // SAFETY: alloc_layout reserved fresh aligned space for T. We initialize it before
-        // borrowing it, and reset needs exclusive access to the arena before reclaiming it.
-        unsafe {
-            ptr.as_ptr().write(value);
-            Ok(&*ptr.as_ptr())
-        }
+            let mut state = self.state.borrow_mut();
+            state.drops.try_reserve(1).map_err(|error| map_reserve_error(error, self.credit.budget()))?;
+            let stored = slot.write(value);
+            let entry: NonNull<dyn Any> = NonNull::from(&mut *stored);
+            state.drops.push(entry);
+            Ok(stored)
+        })
     }
 
     /// Copies a string slice into the arena.
@@ -200,18 +212,9 @@ impl FundedArena {
     }
 
     /// Copies a `Copy` slice into the arena.
-    #[allow(unsafe_code)]
+    #[forbid(unsafe_code)]
     pub fn alloc_slice_copy<T: Copy>(&self, slice: &[T]) -> Result<&[T]> {
-        if slice.is_empty() {
-            return Ok(&[]);
-        }
-        let layout = Layout::array::<T>(slice.len()).map_err(|_| arena_overflow())?;
-        let ptr = self.alloc_layout(layout)?.cast::<T>();
-        // SAFETY: `ptr` has room and alignment for `slice.len()` elements of `T` and does not overlap `slice`.
-        unsafe {
-            std::ptr::copy_nonoverlapping(slice.as_ptr(), ptr.as_ptr(), slice.len());
-            Ok(std::slice::from_raw_parts(ptr.as_ptr(), slice.len()))
-        }
+        self.initialize::<T, [T]>(slice.len(), |slots| Ok(slots.write_copy_of_slice(slice)))
     }
 
     /// Drops all arena-allocated values in reverse order and releases all chunks back to [`Credit`].
@@ -219,8 +222,8 @@ impl FundedArena {
     pub fn reset(&mut self) {
         let state = self.state.get_mut();
         while let Some(entry) = state.drops.pop() {
-            // SAFETY: alloc unsized the aligned pointer to T and initialized it before
-            // returning. Exclusive access ends all loans, pop consumes this entry once,
+            // SAFETY: alloc recorded the pointer only after initializing T.
+            // Exclusive access ends all loans, pop consumes this entry once,
             // and the chunks stay live while the vtable dispatches T's drop glue.
             unsafe { std::ptr::drop_in_place(entry.as_ptr()) };
         }
@@ -347,6 +350,40 @@ mod tests {
         let err = arena.alloc_slice_copy(&[0u8; 256]).unwrap_err();
         assert_eq!(err.code.name, "rtdb/memory-budget-exceeded");
         assert_eq!(arena.allocated_bytes(), 0);
+    }
+
+    #[test]
+    fn zero_sized_values_and_copies_keep_alignment_and_length_without_storage() {
+        #[repr(align(4096))]
+        #[derive(Clone, Copy)]
+        struct Aligned;
+
+        let budget = MemoryBudget::new(0);
+        let arena = FundedArena::new(Credit::new(&budget));
+        let value = arena.alloc(Aligned).unwrap();
+        let copies = arena.alloc_slice_copy(&[Aligned; 7]).unwrap();
+        assert!(std::ptr::from_ref(value).is_aligned());
+        assert!(copies.as_ptr().is_aligned());
+        assert_eq!(copies.len(), 7);
+        assert!(arena.alloc_slice_copy::<u32>(&[]).unwrap().is_empty());
+        assert_eq!((arena.allocated_bytes(), arena.chunk_bytes(), budget.used_bytes()), (0, 0, 0));
+    }
+
+    #[test]
+    fn refusing_drop_storage_drops_the_input_once_and_leaves_no_entry() {
+        let budget = MemoryBudget::new(8192);
+        let mut arena = FundedArena::with_chunk_size(Credit::with_chunk(&budget, 0), 256);
+        arena.alloc(1_u8).unwrap();
+        let held = budget.reserve(budget.limit_bytes() - budget.used_bytes()).unwrap();
+        let drops = Arc::new(AtomicUsize::new(0));
+        assert!(arena.alloc(DropCounter(Arc::clone(&drops))).is_err());
+        assert_eq!(drops.load(Ordering::SeqCst), 1);
+        assert!(arena.state.borrow().drops.is_empty());
+        drop(held);
+        arena.alloc(DropCounter(Arc::clone(&drops))).unwrap();
+        assert_eq!(drops.load(Ordering::SeqCst), 1);
+        arena.reset();
+        assert_eq!(drops.load(Ordering::SeqCst), 2);
     }
 
     #[test]
