@@ -2261,6 +2261,23 @@ mod tests {
     }
 
     #[test]
+    fn the_first_writer_can_stage_a_root_but_an_empty_checkpoint_cannot_publish_it() {
+        let register = RootRegister::default();
+        assert_eq!(register.epoch, 0);
+        assert!(register.covered.is_empty());
+        assert!(register.pending.is_empty());
+        let history = crate::root_history::RootCheckpoint::default().resume(0).unwrap();
+        assert_eq!(history, RootHistory::default());
+        assert_eq!(history.newest_covered(None), None);
+
+        let root = (0, [1; 32]);
+        let (staged, answer) = register.for_writer(1, &history, Some(root), None, &BTreeSet::new());
+        assert_eq!(answer, None);
+        assert_eq!(staged.pending(), &[root]);
+        assert!(staged.publication(root).is_none());
+    }
+
+    #[test]
     fn a_delayed_stage_cannot_demote_the_covered_identity() {
         let root = (7, [1; 32]);
         let required = BTreeSet::from([7]);

@@ -127542,6 +127542,7 @@
         "rtdb_reclaim_ledger::collection::register::RootRegister::admits_park": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
         "rtdb_reclaim_ledger::collection::register::RootRegister::boundary": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
         "rtdb_reclaim_ledger::collection::register::RootRegister::carry_pending": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+        "rtdb_reclaim_ledger::collection::register::RootRegister::default": "rust/crates/reclaim-ledger/src/collection/register.rs",
         "rtdb_reclaim_ledger::collection::register::RootRegister::edited": "rust/crates/reclaim-ledger/src/collection/edit.rs",
         "rtdb_reclaim_ledger::collection::register::RootRegister::for_writer": "rust/crates/reclaim-ledger/src/collection/winners.rs",
         "rtdb_reclaim_ledger::collection::register::RootRegister::from_bytes": "rust/crates/reclaim-ledger/src/collection/codec.rs",
@@ -127594,8 +127595,10 @@
         "rtdb_reclaim_ledger::receipt_seals::address::at_position": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
         "rtdb_reclaim_ledger::receipt_seals::address::at_version": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
         "rtdb_reclaim_ledger::receipt_seals::address::publication_slot": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
+        "rtdb_reclaim_ledger::root_history::coverage::RootCheckpoint::default": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
         "rtdb_reclaim_ledger::root_history::coverage::RootCheckpoint::open": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
         "rtdb_reclaim_ledger::root_history::coverage::RootHistory::checkpoint": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
+        "rtdb_reclaim_ledger::root_history::coverage::RootHistory::default": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
         "rtdb_reclaim_ledger::root_history::coverage::RootHistory::imported_birth": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
         "rtdb_reclaim_ledger::root_history::coverage::RootHistory::overtaken": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
         "rtdb_reclaim_ledger::root_history::coverage::RootHistory::projection": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
@@ -127658,6 +127661,27 @@
         "rtdb_reclaim_ledger::root_history::coverage::names_root": "rust/crates/reclaim-ledger/src/root_history/coverage.rs"
       },
       "controls": {
+        "fresh_register_claims_an_epoch": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::default",
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "Self { epoch: 0, covered: Vec::new(), pending: Vec::new() }",
+          "replace": "Self { epoch: 1, covered: Vec::new(), pending: Vec::new() }",
+          "defect": "A fresh register claims the first writer epoch before any writer has installed it."
+        },
+        "empty_checkpoint_invents_publication": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::RootCheckpoint::default",
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "Self { covered: Vec::new(), publication: None }",
+          "replace": "Self { covered: Vec::new(), publication: Some((1, (0, [1u8; 32]))) }",
+          "defect": "A fresh checkpoint names a publication that was never recorded."
+        },
+        "fresh_history_imports_a_root": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::RootHistory::default",
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "Self { publications: Vec::new(), covered: Vec::new() }",
+          "replace": "Self::imported_birth([1u8; 32])",
+          "defect": "A fresh history covers a birth catalog without an import."
+        },
         "ledger_pack_member": {
           "function": "rtdb_reclaim_ledger::seal_archive::seal_archive_step::pack_member",
           "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",

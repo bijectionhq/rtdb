@@ -214,11 +214,12 @@ fn writer_probe(
     requires coverage::ordered(history.covered@),
     ensures accepted == register::accepts(coverage::lookup(history.covered@, root.0), root, image),
 {
-    let empty = register::RootRegister {
-        epoch: 0, covered: Vec::new(), pending: Vec::new(),
-    };
+    let empty = register::RootRegister::default();
     let required = std::collections::BTreeSet::new();
-    proof { projection::key_order(); }
+    proof {
+        empty.empty_register();
+        projection::key_order();
+    }
     let (book, _) = empty.for_writer(1, history, Some(root), None, &required);
     let entry = book.published_image(root, &image);
     proof {
@@ -1114,7 +1115,8 @@ fn two_bases(digest: [u8; 32]) -> (out: (coverage::RootCheckpoint, coverage::Roo
             == (if p == 4 { Some(common_basis()) } else { None }),
         coverage::lookup(out.1.covered@, 1) == Some(early_basis(digest)),
 {
-    let mut history = coverage::RootHistory { covered: Vec::new(), publications: Vec::new() };
+    let mut history = coverage::RootHistory::default();
+    proof { history.empty_history(); }
     let older = (1u64, digest);
     let newer = (4u64, ZERO_DIGEST);
     let published = publication::record(&mut history.publications, (2, older));
@@ -1238,7 +1240,8 @@ fn recovery_residual(
         same_opening(out.0, out.1) == same_recovery(*a, *b),
         same_recovery(*a, *b) ==> same_opening(out.2, out.3),
 {
-    let empty = coverage::RootCheckpoint { covered: Vec::new(), publication: None };
+    let empty = coverage::RootCheckpoint::default();
+    proof { empty.empty_checkpoint(); }
     let x = registered_recovery(a, &empty, 0);
     let y = registered_recovery(b, &empty, 0);
     let left = registered_recovery(a, checkpoint, through);

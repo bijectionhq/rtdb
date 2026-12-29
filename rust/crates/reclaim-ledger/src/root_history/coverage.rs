@@ -16,7 +16,7 @@ pub(crate) const NO_ROOT: [u8; 32] = [0; 32];
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*digest != NO_ROOT)))]
 pub(crate) fn names_root(digest: &[u8; 32]) -> bool { *digest != NO_ROOT }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RootHistory {
     pub(super) publications: Vec<super::publication::Publication>,
@@ -26,12 +26,49 @@ pub struct RootHistory {
 
 /// Certified inside the root object. Its own publication is strictly later.
 /// Only the newest basis and still-required segment bases cross a clean.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(deny_unknown_fields))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct RootCheckpoint {
     pub(super) covered: Vec<CoveredRoot>,
     pub(super) publication: Option<super::publication::Publication>,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+impl RootHistory {
+    pub closed spec fn is_empty(self) -> bool {
+        self.publications@.len() == 0 && self.covered@.len() == 0
+    }
+
+    pub(super) proof fn empty_history(&self)
+        requires self.is_empty(),
+        ensures self.publications@.len() == 0, self.covered@.len() == 0,
+    {}
+}
+
+impl RootCheckpoint {
+    pub closed spec fn is_empty(self) -> bool {
+        self.covered@.len() == 0 && self.publication is None
+    }
+
+    pub(super) proof fn empty_checkpoint(&self)
+        requires self.is_empty(),
+        ensures self.covered@.len() == 0, self.publication is None,
+    {}
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for RootHistory {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.is_empty()))]
+    fn default() -> Self { Self { publications: Vec::new(), covered: Vec::new() } }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for RootCheckpoint {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.is_empty()))]
+    fn default() -> Self { Self { covered: Vec::new(), publication: None } }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

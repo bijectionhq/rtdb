@@ -26,6 +26,12 @@
     ]
   },
   "required_functions": {
+    "proof::register::RootRegister::default": "rust/crates/reclaim-ledger/src/collection/register.rs",
+    "proof::register::RootRegister::empty_register": "rust/crates/reclaim-ledger/src/collection/register.rs",
+    "proof::coverage::RootCheckpoint::default": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+    "proof::coverage::RootCheckpoint::empty_checkpoint": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+    "proof::coverage::RootHistory::default": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+    "proof::coverage::RootHistory::empty_history": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
     "proof::register::same_root": "rust/crates/reclaim-ledger/src/collection/register.rs",
     "proof::register::RegisteredEntry::is_birth": "rust/crates/reclaim-ledger/src/collection/register.rs",
     "proof::register::PublishedRoot::own_object": "rust/crates/reclaim-ledger/src/collection/register.rs",
@@ -295,6 +301,57 @@
     "proof::boundary::kept_by_cuts": "rust/crates/reclaim-ledger/src/collection/boundary.rs"
   },
   "controls": {
+    "fresh_register_claims_an_epoch": {
+      "defect": "A fresh register claims the first writer epoch before any writer has installed it.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "Self { epoch: 0, covered: Vec::new(), pending: Vec::new() }",
+          "replace": "Self { epoch: 1, covered: Vec::new(), pending: Vec::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_checkpoint_invents_publication": {
+      "defect": "A fresh checkpoint names a publication that was never recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "Self { covered: Vec::new(), publication: None }",
+          "replace": "Self { covered: Vec::new(), publication: Some((1, (0, [1u8; 32]))) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fresh_history_imports_a_root": {
+      "defect": "A fresh history covers a birth catalog without an import.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "Self { publications: Vec::new(), covered: Vec::new() }",
+          "replace": "Self::imported_birth([1u8; 32])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_standing_predecessor_credits_the_replacement": {
       "defect": "A proposal still in flight is credited as if its exact bytes were read back.",
       "mutate": [

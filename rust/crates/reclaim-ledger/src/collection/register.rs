@@ -164,12 +164,18 @@ impl RegisteredEntry {
 
 /// A compact projection of the retained history. Staging
 /// holds protect bytes but cannot supply a publication to a reader.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RootRegister {
     pub epoch: u64,
     pub(super) covered: Vec<RegisteredEntry>,
     pub(super) pending: Vec<RegisteredRoot>,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for RootRegister {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.epoch == 0, out.is_empty()))]
+    fn default() -> Self { Self { epoch: 0, covered: Vec::new(), pending: Vec::new() } }
 }
 
 /// A publication and any additional whole-image constraint, borrowed
@@ -191,6 +197,15 @@ impl<'a> PublishedRoot<'a> {
 }
 
 impl RootRegister {
+    pub closed spec fn is_empty(self) -> bool {
+        self.covered@.len() == 0 && self.pending@.len() == 0
+    }
+
+    pub(super) proof fn empty_register(&self)
+        requires self.is_empty(),
+        ensures self.covered@.len() == 0, self.pending@.len() == 0,
+    {}
+
     pub closed spec fn first(self, root: RegisteredRoot, i: int) -> bool {
         &&& 0 <= i < self.covered@.len()
         &&& self.covered@[i].root == root
