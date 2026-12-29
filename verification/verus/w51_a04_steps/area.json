@@ -22,6 +22,38 @@
     "proof::laws::a_fragment_needs_one_whole_partition": "verification/verus/w51_a04_steps/laws.rs"
   },
   "controls": {
+    "w51-a04-restricted-claim": {
+      "defect": "Allow a restricted scan to claim an accelerated read.",
+      "mutate": [
+        {"file": "rust/crates/query/src/scan/open/open_w51_step.rs", "find": "nullness_empty && !(restricted || admission_only)", "replace": "nullness_empty && !admission_only"},
+        {"file": "rust/crates/query/src/scan/open/open_w51_step.rs", "find": "!admission_only && nullness_empty && !restricted", "replace": "!admission_only && nullness_empty"}
+      ],
+      "expect": [{"file": "verification/verus/w51_a04_steps/laws.rs", "function": "restrictions_close_both_paths", "category": "postcondition not satisfied"}]
+    },
+    "w51-a04-admission-only-claim": {
+      "defect": "Permit a claim during admission alone.",
+      "mutate": [
+        {"file": "rust/crates/query/src/scan/open/open_w51_step.rs", "find": "nullness_empty && !(restricted || admission_only)", "replace": "nullness_empty && !restricted"},
+        {"file": "rust/crates/query/src/scan/open/open_w51_step.rs", "find": "!admission_only && nullness_empty && !restricted", "replace": "nullness_empty && !restricted"}
+      ],
+      "expect": [{"file": "verification/verus/w51_a04_steps/laws.rs", "function": "accelerated_read_can_consider_a_claim", "category": "postcondition not satisfied"}]
+    },
+    "w51-a04-unresolved-points": {
+      "defect": "Allow named points to bypass rank resolution.",
+      "mutate": [
+        {"file": "rust/crates/query/src/scan/open/open_w51_step.rs", "find": "points || predicates || pushed || expires", "replace": "predicates || pushed || expires"},
+        {"file": "rust/crates/query/src/scan/open/open_w51_step.rs", "find": "expires || pushed || predicates || points", "replace": "expires || pushed || predicates"}
+      ],
+      "expect": [{"file": "verification/verus/w51_a04_steps/laws.rs", "function": "named_points_need_resolution_and_stay_local", "category": "postcondition not satisfied"}]
+    },
+    "w51-a04-multiple-partitions": {
+      "defect": "Distribute a scan spanning more than one partition.",
+      "mutate": [
+        {"file": "rust/crates/query/src/scan/open/open_w51_step.rs", "find": "partitions == 1 && !(points || text || overlays || transaction)", "replace": "partitions >= 1 && !(points || text || overlays || transaction)"},
+        {"file": "rust/crates/query/src/scan/open/open_w51_step.rs", "find": "!points && !text && partitions == 1 && !overlays && !transaction", "replace": "!points && !text && partitions >= 1 && !overlays && !transaction"}
+      ],
+      "expect": [{"file": "verification/verus/w51_a04_steps/laws.rs", "function": "a_fragment_needs_one_whole_partition", "category": "postcondition not satisfied"}]
+    },
     "w51-a04-accelerate": {
       "defect": "Allows shared reads to use point acceleration.",
       "mutate": [

@@ -16,6 +16,22 @@
     "proof::laws::completed_work_survives_the_next_position": "verification/verus/w51_a03_steps/laws.rs"
   },
   "controls": {
+    "w51-a03-count-waiting": {
+      "defect": "Count a reached but incomplete position as progress.",
+      "mutate": [
+        {"file": "rust/crates/erasure/src/passes/erasure/erasure_w51_step.rs", "find": "if complete && reached { true } else { earlier }", "replace": "if reached { true } else { earlier }"},
+        {"file": "rust/crates/erasure/src/passes/erasure/erasure_w51_step.rs", "find": "earlier || (complete && reached)", "replace": "earlier || reached"}
+      ],
+      "expect": [{"file": "verification/verus/w51_a03_steps/laws.rs", "function": "waiting_then_covered", "category": "postcondition not satisfied"}]
+    },
+    "w51-a03-forget-progress": {
+      "defect": "Let the next position erase previously completed work.",
+      "mutate": [
+        {"file": "rust/crates/erasure/src/passes/erasure/erasure_w51_step.rs", "find": "if complete && reached { true } else { earlier }", "replace": "if complete && reached { true } else { false }"},
+        {"file": "rust/crates/erasure/src/passes/erasure/erasure_w51_step.rs", "find": "earlier || (complete && reached)", "replace": "complete && reached"}
+      ],
+      "expect": [{"file": "verification/verus/w51_a03_steps/laws.rs", "function": "completed_work_survives_the_next_position", "category": "postcondition not satisfied"}]
+    },
     "w51-a03-made-progress": {
       "defect": "Lets an already covered position stop the pass before any new work settles.",
       "mutate": [

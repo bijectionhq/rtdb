@@ -21,6 +21,30 @@
     "proof::versions_w51_step::after_deletion": "rust/crates/blob/src/provider/versions/versions_w51_step.rs"
   },
   "controls": {
+    "w51-a02-unmarked-current": {
+      "defect": "Reserve the last deletion for a version without a latest marker.",
+      "mutate": [
+        {"file": "rust/crates/blob/src/provider/versions/versions_w51_step.rs", "find": "if latest != Some(true) { Placement::Older }", "replace": "if latest == Some(false) || (latest == None && has_current) { Placement::Older }"},
+        {"file": "rust/crates/blob/src/provider/versions/versions_w51_step.rs", "find": "Some(false) | None => Placement::Older,", "replace": "None if !has_current => Placement::Current,\n        Some(false) | None => Placement::Older,"}
+      ],
+      "expect": [{"file": "verification/verus/w51_a02_steps/laws.rs", "function": "last_deletion_requires_a_fresh_exact_version", "category": "postcondition not satisfied"}]
+    },
+    "w51-a02-demote-duplicate": {
+      "defect": "Treat a second current version as an older deletion target.",
+      "mutate": [
+        {"file": "rust/crates/blob/src/provider/versions/versions_w51_step.rs", "find": "else if has_current { Placement::DuplicateCurrent }", "replace": "else if has_current { Placement::Older }"},
+        {"file": "rust/crates/blob/src/provider/versions/versions_w51_step.rs", "find": "Some(true) if has_current => Placement::DuplicateCurrent,", "replace": "Some(true) if has_current => Placement::Older,"}
+      ],
+      "expect": [{"file": "verification/verus/w51_a02_steps/laws.rs", "function": "after_reserving_current", "category": "postcondition not satisfied"}]
+    },
+    "w51-a02-skip-repeated-neighbor": {
+      "defect": "Silently skip a repeated neighboring key instead of rejecting the traversal.",
+      "mutate": [
+        {"file": "rust/crates/blob/src/provider/versions/versions_w51_step.rs", "find": "if in_prefix && fresh { Ok(exact) }", "replace": "if in_prefix && (fresh || !exact) { Ok(exact) }"},
+        {"file": "rust/crates/blob/src/provider/versions/versions_w51_step.rs", "find": "if !in_prefix || !fresh { return Err(()); }", "replace": "if !in_prefix || (!fresh && exact) { return Err(()); }"}
+      ],
+      "expect": [{"file": "verification/verus/w51_a02_steps/laws.rs", "function": "repeated_neighbors_are_invalid", "category": "postcondition not satisfied"}]
+    },
     "w51-a02-placement": {
       "defect": "Accepts a second current version and displaces the first.",
       "mutate": [
