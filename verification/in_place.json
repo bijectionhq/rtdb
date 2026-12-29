@@ -56263,6 +56263,202 @@
         "rtdb_fold_persisted::unread_cell::unread_cell_step::on_page_number": "rust/crates/fold-persisted/src/unread_cell_step.rs"
       },
       "controls": {
+        "sketch_drops_misses_unreadable": {
+          "function": "rtdb_fold_persisted::catalog::pages::sketch_images::drop_list::sketch_drops",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images/drop_list.rs",
+          "find": "with_all(with_all(named, unnamed, erase), unreadable, 0)",
+          "replace": "with_all(named, unnamed, erase)",
+          "defect": "Leave tables with unreadable sketches off the drop list."
+        },
+        "sketch_batch_loses_erase_time": {
+          "function": "rtdb_fold_persisted::catalog::pages::sketch_images::drop_list::with_all",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images/drop_list.rs",
+          "find": "next = with_table(next, oid, through);",
+          "replace": "next = with_table(next, oid, 0);",
+          "defect": "Record only a zero cutoff for newly listed tables even when the erase is later."
+        },
+        "sketch_table_regresses_cutoff": {
+          "function": "rtdb_fold_persisted::catalog::pages::sketch_images::drop_list::with_table",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images/drop_list.rs",
+          "find": "if held.1 < through { next[i] = (oid, through); }",
+          "replace": "next[i] = (oid, through);",
+          "defect": "Let an earlier erase lower an existing table cutoff."
+        },
+        "catalog_children_repeat_schema": {
+          "function": "rtdb_fold_persisted::catalog::pages::walk::TopDependencies::children",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "find": "copy(&mut out, &self.series);",
+          "replace": "copy(&mut out, &self.schema);",
+          "defect": "Publish schema children twice and omit the series children."
+        },
+        "catalog_schedule_inverts_sketches": {
+          "function": "rtdb_fold_persisted::catalog::pages::walk::TopDependencies::schedule",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "find": "if sketches { leaves(&mut out, &self.sketches); }",
+          "replace": "if !sketches { leaves(&mut out, &self.sketches); }",
+          "defect": "Schedule sketch pages only when the caller excluded them."
+        },
+        "catalog_copy_repeats_first_page": {
+          "function": "rtdb_fold_persisted::catalog::pages::walk::copy",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "find": "out.push(pages[i]);",
+          "replace": "out.push(pages[0]);",
+          "defect": "Copy the first page into every child slot."
+        },
+        "catalog_descent_refuses_empty": {
+          "function": "rtdb_fold_persisted::catalog::pages::walk::descend",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "find": "if rows.is_empty() { return true; }",
+          "replace": "if rows.is_empty() { return false; }",
+          "defect": "Reject an empty branch even though it consumes no depth."
+        },
+        "catalog_leaves_expand_tables": {
+          "function": "rtdb_fold_persisted::catalog::pages::walk::leaves",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "find": "out.push((Task::Page, pages[i]));",
+          "replace": "out.push((Task::Table, pages[i]));",
+          "defect": "Queue leaf pages as tables requiring expansion."
+        },
+        "census_mask_keeps_current": {
+          "function": "rtdb_fold_persisted::census::restated::masked",
+          "file": "rust/crates/fold-persisted/src/census/restated.rs",
+          "find": "    (current_left, out)\n}",
+          "replace": "    (current, out)\n}",
+          "defect": "Expose the original current version even when the mask covers it."
+        },
+        "census_restatement_drops_changes": {
+          "function": "rtdb_fold_persisted::census::restated::restated",
+          "file": "rust/crates/fold-persisted/src/census/restated.rs",
+          "find": "    out\n}",
+          "replace": "    Vec::new()\n}",
+          "defect": "Return a constant timeline after computing distinct restated versions."
+        },
+        "object_frame_rejects_max_root": {
+          "function": "rtdb_fold_persisted::durable_roots::object_frame::join",
+          "file": "rust/crates/fold-persisted/src/durable_roots/object_frame.rs",
+          "find": "if root.len() > u32::MAX as usize { return None; }",
+          "replace": "if root.len() >= u32::MAX as usize { return None; }",
+          "defect": "Refuse the largest root length representable in the frame header."
+        },
+        "object_frame_exchanges_payloads": {
+          "function": "rtdb_fold_persisted::durable_roots::object_frame::split",
+          "file": "rust/crates/fold-persisted/src/durable_roots/object_frame.rs",
+          "find": "    Ok((root, basis))\n}",
+          "replace": "    Ok((basis, root))\n}",
+          "defect": "Return the basis as the root and the root as the basis."
+        },
+        "root_layout_zeroes_floor": {
+          "function": "rtdb_fold_persisted::durable_roots::root_layout::join",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
+          "find": "let floor = spelled(WITNESSED_FLOOR, time);",
+          "replace": "let floor = spelled(WITNESSED_FLOOR, 0);",
+          "defect": "Write zero in place of a nonzero witnessed floor."
+        },
+        "root_mark_repeats_penultimate_byte": {
+          "function": "rtdb_fold_persisted::durable_roots::root_layout::spelled",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
+          "find": "w[5], w[6], w[7]];",
+          "replace": "w[5], w[6], w[6]];",
+          "defect": "Overwrite the low byte of a mark with its preceding byte."
+        },
+        "root_layout_forgets_floor": {
+          "function": "rtdb_fold_persisted::durable_roots::root_layout::split",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
+          "find": "Some((Marks { witnessed_floor }, root))",
+          "replace": "Some((Marks { witnessed_floor: None }, root))",
+          "defect": "Strip a witnessed floor from the input without returning it in the marks."
+        },
+        "root_mark_leaves_word_unconsumed": {
+          "function": "rtdb_fold_persisted::durable_roots::root_layout::take",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
+          "find": "Some((Some(word), rest))",
+          "replace": "Some((Some(word), body))",
+          "defect": "Leave the decoded eight-byte word at the front of the remainder."
+        },
+        "open_erases_hides_entries": {
+          "function": "rtdb_fold_persisted::history::erasure::open::OpenErases::entries",
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "find": "self.entries.as_slice() }",
+          "replace": "&self.entries[0..0] }",
+          "defect": "Present an empty slice while erases remain open."
+        },
+        "restore_extend_rejects_adjacent_marker": {
+          "function": "rtdb_fold_persisted::history::restore::chain::extend",
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "find": "if next.cap.0 + 1 == next.marker.0 { return true; }",
+          "replace": "if next.cap.0 + 1 == next.marker.0 { return false; }",
+          "defect": "Reject a legal restore that undoes no intervening versions."
+        },
+        "restore_keep_hides_eviction": {
+          "function": "rtdb_fold_persisted::history::restore::chain::keep",
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "find": "    Some(whole)\n}",
+          "replace": "    None\n}",
+          "defect": "Report no eviction after moving the oldest restore to compact history."
+        },
+        "restore_valid_excludes_full_window": {
+          "function": "rtdb_fold_persisted::history::restore::chain::valid",
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "find": "if full.len() > MAX_RESTORES ||",
+          "replace": "if full.len() >= MAX_RESTORES ||",
+          "defect": "Refuse a legal history containing exactly 64 whole restores."
+        },
+        "restore_visit_accepts_broken_link": {
+          "function": "rtdb_fold_persisted::history::restore::chain::visit",
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "find": "if !ok { return false; }\n        *last = Some(pair.1);",
+          "replace": "if !ok { return true; }\n        *last = Some(pair.1);",
+          "defect": "Return success at the first link that cannot extend the restore chain."
+        },
+        "live_join_ignores_newer_end": {
+          "function": "rtdb_fold_persisted::live::state::cut_step::joined",
+          "file": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
+          "find": "fn joined<K>(older: Option<(K, K)>, newer: Option<(K, K)>) -> Option<(K, K)> {\n    match older {\n        Some((first, last)) => match newer {\n            Some((_, end)) => Some((first, end)),",
+          "replace": "fn joined<K>(older: Option<(K, K)>, newer: Option<(K, K)>) -> Option<(K, K)> {\n    match older {\n        Some((first, last)) => match newer {\n            Some(_) => Some((first, last)),",
+          "defect": "End a combined span at the older segment's last key."
+        },
+        "range_pass_reverses_progress": {
+          "function": "rtdb_fold_persisted::persisted::read_set::walk::RangeWalk::pass_over",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "Some(passed) => precedes(self.reverse, passed.as_slice(), key.as_slice()),",
+          "replace": "Some(passed) => precedes(self.reverse, key.as_slice(), passed.as_slice()),",
+          "defect": "Prefer an earlier settled key over the furthest key passed."
+        },
+        "range_page_forgets_prior_row": {
+          "function": "rtdb_fold_persisted::persisted::read_set::walk::RangeWalk::read_page",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "if row.is_some() { self.last_row = row; }",
+          "replace": "self.last_row = row;",
+          "defect": "Clear the last row when a page names no row."
+        },
+        "range_shed_counts_phantom_key": {
+          "function": "rtdb_fold_persisted::persisted::read_set::walk::RangeWalk::shed",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "if self.waiting.len() / 2 < keep { return Shed { keys: 0, bytes: 0 }; }",
+          "replace": "if self.waiting.len() / 2 < keep { return Shed { keys: 1, bytes: 0 }; }",
+          "defect": "Count one shed key when the waiting set is unchanged."
+        },
+        "range_take_returns_unsettled_key": {
+          "function": "rtdb_fold_persisted::persisted::read_set::walk::RangeWalk::take_passed",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "if !self.may_give(key.as_slice()) { return None; }",
+          "replace": "if !self.may_give(key.as_slice()) { return Some(key); }",
+          "defect": "End a page at a passed key that can still follow an unresolved row."
+        },
+        "range_turn_inverts_repeat": {
+          "function": "rtdb_fold_persisted::persisted::read_set::walk::RangeWalk::turn",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "return Ok(Turn::Page { trie: next.trie, page: next.page, again });",
+          "replace": "return Ok(Turn::Page { trie: next.trie, page: next.page, again: !again });",
+          "defect": "Invert whether the next page revisits the last row."
+        },
+        "undone_versions_starts_with_restore": {
+          "function": "rtdb_fold_persisted::timeseries_store::undone::UndoneVersions::new",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/undone.rs",
+          "find": "pub fn new() -> Self { Self { spans: Vec::new() } }",
+          "replace": "pub fn new() -> Self { let mut spans = Vec::new(); spans.push(UndoneSpan { cap: 0, marker: 2 }); Self { spans } }",
+          "defect": "Mark version one as undone before the first restore."
+        },
         "persisted-origin-on-history": {
           "function": "rtdb_fold_persisted::meta::fold_meta_step::origin_on_history",
           "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
