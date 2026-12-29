@@ -96232,6 +96232,202 @@
         "rtdb_keys::unit::unit_step::unit_range": "rust/crates/keys/src/unit/unit_step.rs"
       },
       "controls": {
+        "keys_swap_bucket_drift": {
+          "function": "rtdb_keys::bucket::media_step::drift",
+          "file": "rust/crates/keys/src/bucket/media_step.rs",
+          "find": "Drift { primary: keeps(primary), replica: keeps(replica), one_region }",
+          "replace": "Drift { primary: keeps(replica), replica: keeps(primary), one_region }",
+          "defect": "Attribute each bucket's retention settings to the opposite region."
+        },
+        "keys_ignores_object_lock": {
+          "function": "rtdb_keys::bucket::media_step::keeps",
+          "file": "rust/crates/keys/src/bucket/media_step.rs",
+          "find": "{ !bucket.never_versioned || bucket.replicated || bucket.locked }",
+          "replace": "{ !bucket.never_versioned || bucket.replicated }",
+          "defect": "Treat a locked bucket as able to forget a replaced object."
+        },
+        "keys_single_region_wrapper": {
+          "function": "rtdb_keys::bucket::media_step::wraps",
+          "file": "rust/crates/keys/src/bucket/media_step.rs",
+          "find": "{ key.multi_region && key.enabled && key.symmetric }",
+          "replace": "{ key.enabled && key.symmetric }",
+          "defect": "Accept a single-region wrapping key for both regions."
+        },
+        "keys_absent_already_live": {
+          "function": "rtdb_keys::key_state::create",
+          "file": "rust/crates/keys/src/key_state.rs",
+          "find": "pub fn create(state: KeyState) -> CreateKey {\n    match state {\n        KeyState::Absent => CreateKey::Provision,",
+          "replace": "pub fn create(state: KeyState) -> CreateKey {\n    match state {\n        KeyState::Absent => CreateKey::AlreadyLive,",
+          "defect": "Skip provisioning a key that has never existed."
+        },
+        "keys_repeat_tombstone": {
+          "function": "rtdb_keys::key_state::destroy",
+          "file": "rust/crates/keys/src/key_state.rs",
+          "find": "KeyState::Destroyed => DestroyKey::AlreadyDestroyed,\n    }\n}",
+          "replace": "KeyState::Destroyed => DestroyKey::WriteTombstone,\n    }\n}",
+          "defect": "Request another tombstone for a destroyed key."
+        },
+        "keys_lost_copy_held": {
+          "function": "rtdb_keys::key_state::mirror",
+          "file": "rust/crates/keys/src/key_state.rs",
+          "find": "KeyState::Absent => MirrorKey::Diverged,",
+          "replace": "KeyState::Absent => MirrorKey::Held,",
+          "defect": "Confirm a recovery copy that disappeared after a refused write."
+        },
+        "keys_absent_recovery_tombstone": {
+          "function": "rtdb_keys::key_state::regional",
+          "file": "rust/crates/keys/src/key_state.rs",
+          "find": "_ => RegionalKey::Destroying,",
+          "replace": "Some(KeyState::Absent) => RegionalKey::Destroyed,\n            _ => RegionalKey::Destroying,",
+          "defect": "Count an absent recovery slot as a second tombstone."
+        },
+        "keys_refuse_same_name": {
+          "function": "rtdb_keys::keyrings::edit_step::name_step",
+          "file": "rust/crates/keys/src/keyrings/edit_step.rs",
+          "find": "Some(true) => NameStep::Keep,",
+          "replace": "Some(true) => NameStep::Refuse,",
+          "defect": "Refuse an idempotent request for the name already held."
+        },
+        "keys_skip_first_ordinal": {
+          "function": "rtdb_keys::keyrings::edit_step::next_ordinal",
+          "file": "rust/crates/keys/src/keyrings/edit_step.rs",
+          "find": "(None, None) => 0,",
+          "replace": "(None, None) => 1,",
+          "defect": "Start an empty keyring at ordinal one."
+        },
+        "keys_advance_existing_name": {
+          "function": "rtdb_keys::keyrings::edit_step::ordinal_among",
+          "file": "rust/crates/keys/src/keyrings/edit_step.rs",
+          "find": "return next_ordinal(Some(*ordinal), None);",
+          "replace": "return next_ordinal(None, Some(*ordinal));",
+          "defect": "Allocate the successor of a matching name instead of returning its ordinal."
+        },
+        "keys_rewrite_landed_edit": {
+          "function": "rtdb_keys::keyrings::edit_step::successor_step",
+          "file": "rust/crates/keys/src/keyrings/edit_step.rs",
+          "find": "if landed {\n        SuccessorStep::Keep",
+          "replace": "if landed {\n        SuccessorStep::Write",
+          "defect": "Send a successor edit again after it landed."
+        },
+        "keys_send_after_exhaustion": {
+          "function": "rtdb_keys::keyrings::keyring::commit_step::base_step",
+          "file": "rust/crates/keys/src/keyrings/keyring/commit_step.rs",
+          "find": "if !closed && !spent {\n        BaseStep::Send",
+          "replace": "if !closed {\n        BaseStep::Send",
+          "defect": "Retry an open base after the attempt budget is spent."
+        },
+        "keys_require_swap_and_write": {
+          "function": "rtdb_keys::keyrings::keyring::commit_step::unanswered",
+          "file": "rust/crates/keys/src/keyrings/keyring/commit_step.rs",
+          "find": "if writes || swap { Unanswered::ReadBack }",
+          "replace": "if writes && swap { Unanswered::ReadBack }",
+          "defect": "Skip readback for an unanswered ordinary write."
+        },
+        "keys_invent_first_floor": {
+          "function": "rtdb_keys::keyrings::keyrings_step::closed_floor_or_zero",
+          "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+          "find": "None => 0,",
+          "replace": "None => 1,",
+          "defect": "Close generation one when no swap floor is recorded."
+        },
+        "keys_cache_fresh_read": {
+          "function": "rtdb_keys::keyrings::keyrings_step::keyring_read_mode",
+          "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+          "find": "KeyringReadStep::Fresh",
+          "replace": "KeyringReadStep::Leased",
+          "defect": "Route a fresh lookup through the leased cache."
+        },
+        "keys_publish_without_creation": {
+          "function": "rtdb_keys::keyrings::keyrings_step::publication_publish_active",
+          "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+          "find": "{\n    is_created && has_entries_or_created\n}",
+          "replace": "{\n    is_created || has_entries_or_created\n}",
+          "defect": "Register a keyring with entries even though the publication did not create it."
+        },
+        "keys_puncture_before_withdrawal": {
+          "function": "rtdb_keys::keyrings::keyrings_step::withdraw_unnamed_action",
+          "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+          "find": "UnnamedWithdrawAction::KeepUnnamed",
+          "replace": "UnnamedWithdrawAction::PunctureUnnamed",
+          "defect": "Puncture unnamed ordinals while the keyring is still active."
+        },
+        "keys_refuse_last_ordinal": {
+          "function": "rtdb_keys::keyrings::ordinal_step::allot",
+          "file": "rust/crates/keys/src/keyrings/ordinal_step.rs",
+          "find": "if next > u16::MAX as u32 { None }",
+          "replace": "if next >= u16::MAX as u32 { None }",
+          "defect": "Reject the last representable seal ordinal."
+        },
+        "keys_claim_beaten_upload": {
+          "function": "rtdb_keys::keyrings::ordinal_step::stored",
+          "file": "rust/crates/keys/src/keyrings/ordinal_step.rs",
+          "find": "Stored::Beaten",
+          "replace": "Stored::Own",
+          "defect": "Claim another publication's stored seal as the local upload."
+        },
+        "keys_keep_conflicting_name": {
+          "function": "rtdb_keys::keyrings::ring_step::bind",
+          "file": "rust/crates/keys/src/keyrings/ring_step.rs",
+          "find": "Some(false) => Bind::Taken,",
+          "replace": "Some(false) => Bind::Keep,",
+          "defect": "Accept a different name at an occupied ordinal."
+        },
+        "keys_missing_copy_behind": {
+          "function": "rtdb_keys::keyrings::ring_step::copies",
+          "file": "rust/crates/keys/src/keyrings/ring_step.rs",
+          "find": "HomeRefusal::Missing => Copies::Absent,",
+          "replace": "HomeRefusal::Missing => Copies::Behind,",
+          "defect": "Report replication lag when the home confirms absence."
+        },
+        "keys_destroyed_ring_missing": {
+          "function": "rtdb_keys::keyrings::ring_step::created",
+          "file": "rust/crates/keys/src/keyrings/ring_step.rs",
+          "find": "KeyState::Destroyed => Created::Punctured,",
+          "replace": "KeyState::Destroyed => Created::Missing,",
+          "defect": "Treat a tombstoned ring as an empty slot."
+        },
+        "keys_require_both_punctures": {
+          "function": "rtdb_keys::keyrings::ring_step::withdrawn",
+          "file": "rust/crates/keys/src/keyrings/ring_step.rs",
+          "find": "{ named || unnamed_go }",
+          "replace": "{ named && unnamed_go }",
+          "defect": "Leave named objects open when the withdrawal spares unnamed ordinals."
+        },
+        "keys_reset_saturated_users": {
+          "function": "rtdb_keys::keyrings::slot_users::entered",
+          "file": "rust/crates/keys/src/keyrings/slot_users.rs",
+          "find": "if users < usize::MAX { users + 1 } else { users }",
+          "replace": "if users < usize::MAX { users + 1 } else { 0 }",
+          "defect": "Reset a saturated slot count on entry."
+        },
+        "keys_phantom_slot": {
+          "function": "rtdb_keys::keyrings::slot_users::left",
+          "file": "rust/crates/keys/src/keyrings/slot_users.rs",
+          "find": "if users > 0 { users - 1 } else { 0 }",
+          "replace": "if users > 0 { users - 1 } else { 1 }",
+          "defect": "Create a phantom user when leaving an empty slot."
+        },
+        "keys_evict_leased_idle": {
+          "function": "rtdb_keys::keyrings::slot_users::is_kept",
+          "file": "rust/crates/keys/src/keyrings/slot_users.rs",
+          "find": "{ users > 0 || leased }",
+          "replace": "{ users > 0 && leased }",
+          "defect": "Evict an idle cache entry despite its outstanding lease."
+        },
+        "keys_retry_unanswered_closure": {
+          "function": "rtdb_keys::keyrings::swap_answer::leaves_closure_owed",
+          "file": "rust/crates/keys/src/keyrings/swap_answer.rs",
+          "find": "matches!(refusal, HomeRefusal::Busy)",
+          "replace": "matches!(refusal, HomeRefusal::Busy | HomeRefusal::Unanswered)",
+          "defect": "Defer an unanswered closure as if the home reported contention."
+        },
+        "keys_retired_floor_uncertain": {
+          "function": "rtdb_keys::keyrings::swap_answer::proves_no_floor",
+          "file": "rust/crates/keys/src/keyrings/swap_answer.rs",
+          "find": "matches!(refusal, HomeRefusal::Missing | HomeRefusal::Retired)",
+          "replace": "matches!(refusal, HomeRefusal::Missing)",
+          "defect": "Fail to discharge the floor check for a retired keyring."
+        },
         "keys_open_despite_refusal": {
           "function": "rtdb_keys::bucket::bucket_step::opening_evidence",
           "file": "rust/crates/keys/src/bucket/bucket_step.rs",
