@@ -22,13 +22,11 @@ pub(super) struct Reach {
 
 /// The newest position that a kind of write was recorded at. Zero before the first.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Default))]
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub(super) struct Newest(pub(super) u64);
 
 /// The newest writes of one table.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Default))]
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub(super) struct Marks {
     /// The newest write that reached any row or key of the table.
@@ -59,6 +57,18 @@ impl Reach {
     /// Whether the write may have changed which rows a range of the table holds, or one of them.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.reaches_keys()))]
     pub(super) fn keys(self) -> bool { self.whole || self.unordered || self.named }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for Newest {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.0 == 0))]
+    fn default() -> Self { Newest(0) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for Marks {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.any.0 == 0, out.whole.0 == 0))]
+    fn default() -> Self { Self { any: Newest::default(), whole: Newest::default() } }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -136,6 +146,21 @@ mod tests {
     use super::*;
 
     const NOTHING: Reach = Reach { whole: false, unordered: false, named: false };
+
+    #[test]
+    fn the_first_named_write_reaches_only_its_row_and_the_table_at_snapshot_zero() {
+        let mut marks = Marks::default();
+        let mut row = Newest::default();
+        assert!(!marks.any.after(0));
+        assert!(!marks.row_after(row, 0));
+
+        marks.record(Reach { named: true, ..NOTHING }, 1);
+        row.record(1);
+        assert!(marks.any.after(0));
+        assert!(marks.row_after(row, 0));
+        assert!(!marks.row_after(Newest::default(), 0));
+        assert!(!marks.row_after(row, 1));
+    }
 
     #[test]
     fn a_key_without_an_order_reaches_every_range_and_no_other_row() {

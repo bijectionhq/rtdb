@@ -8,6 +8,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::reach::Marks::default": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
+    "proof::reach::Newest::default": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
     "proof::reach::row_touched_after": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
     "proof::reach::touched_after": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
     "proof::reach::Reach::row": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
@@ -22,6 +24,40 @@
     "proof::laws::a_table_without_a_new_write_has_no_changed_range": "verification/verus/read_conflict/laws.rs"
   },
   "controls": {
+    "empty_table_reports_a_whole_write": {
+      "defect": "An empty table reports a write to every row above snapshot zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
+          "find": "fn default() -> Self { Self { any: Newest::default(), whole: Newest::default() } }",
+          "replace": "fn default() -> Self { Self { any: Newest::default(), whole: Newest(1) } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_record_reports_a_write": {
+      "defect": "An empty record reports a write above snapshot zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
+          "find": "fn default() -> Self { Newest(0) }",
+          "replace": "fn default() -> Self { Newest(1) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_table_counts_only_its_unordered_writes": {
       "defect": "a table is told as changed only by writes without a key order",
       "mutate": [

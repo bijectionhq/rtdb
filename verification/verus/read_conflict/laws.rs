@@ -25,15 +25,14 @@ pub(crate) open spec fn keys_changed(writes: Seq<Write>, snapshot: u64) -> bool 
 
 /// READ-CONFLICT-1: the index names a row or a table as changed above a snapshot exactly if one of the writes above the
 /// snapshot may have changed it, whatever the order that the writes were recorded in.
-fn no_write_above_a_snapshot_is_missed(writes: &Vec<Write>, nothing: Newest, snapshot: u64) -> (out: (bool, bool))
-    requires nothing.0 == 0,
+fn no_write_above_a_snapshot_is_missed(writes: &Vec<Write>, snapshot: u64) -> (out: (bool, bool))
     ensures
         out.0 == row_changed(writes@, snapshot),
         out.1 == keys_changed(writes@, snapshot),
 {
-    let mut everything = nothing;
-    let mut marks = Marks { any: nothing, whole: nothing };
-    let mut row = nothing;
+    let mut everything = Newest::default();
+    let mut marks = Marks::default();
+    let mut row = Newest::default();
     let mut i: usize = 0;
     while i < writes.len()
         invariant
