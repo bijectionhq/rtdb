@@ -33,7 +33,10 @@ pub proof fn low_is_below_its_place(limbs: Seq<u64>, n: nat)
     ensures 0 <= low(limbs, n) < place(n),
     decreases n,
 {
-    if n > 0 {
+    if n == 1 {
+        assert(low(limbs, 1) == limbs[0]) by { reveal_with_fuel(low, 2); }
+        assert(place(1) == base()) by { reveal_with_fuel(place, 2); }
+    } else if n > 1 {
         let before = (n - 1) as nat;
         low_is_below_its_place(limbs, before);
         assert(0 <= limbs[n - 1] * place(before) <= (base() - 1) * place(before)) by (nonlinear_arith)

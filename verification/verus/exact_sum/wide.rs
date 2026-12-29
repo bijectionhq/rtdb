@@ -22,6 +22,7 @@ proof fn below_next_digit(digits: Seq<u32>, count: nat)
     ensures 0 <= low_halves(digits, count) < pow2(32 * count),
     decreases count,
 {
+    reveal(low_halves);
     lemma_pow2_pos(32 * count);
     if count > 0 {
         let i = (count - 1) as nat;
@@ -54,7 +55,7 @@ pub fn bits(n: &Wide) -> (out: u64)
         at -= 1;
         let digit = n.held[at] as u64;
         if digit == 0 {
-            assert(low_halves(n.held@, at as nat + 1) == low_halves(n.held@, at as nat));
+            assert(low_halves(n.held@, at as nat + 1) == low_halves(n.held@, at as nat)) by { reveal(low_halves); }
             continue;
         }
         let ghost pos = 32 * at as nat;
@@ -62,7 +63,7 @@ pub fn bits(n: &Wide) -> (out: u64)
         let ghost rest = low_halves(n.held@, at as nat);
         proof {
             below_next_digit(n.held@, at as nat);
-            assert(number(*n) == rest + digit * unit);
+            assert(number(*n) == rest + digit * unit) by { reveal(low_halves); }
             assert(unit <= rest + digit * unit) by (nonlinear_arith)
                 requires 0 <= rest < unit, digit >= 1;
             if pos > 2240 { lemma_pow2_strictly_increases(2240, pos); }
@@ -93,7 +94,7 @@ pub fn bits(n: &Wide) -> (out: u64)
         }
         return at as u64 * 32 + width;
     }
-    assert(low_halves(n.held@, 0) == 0);
+    assert(low_halves(n.held@, 0) == 0) by { reveal(low_halves); }
     0
 }
 
@@ -109,6 +110,8 @@ fn append(held: &mut Vec<u32>, next: u32)
     proof {
         crate::ratio::low_halves_reads_its_digits(before, held@, before.len());
         assert(held@.len() - 1 == before.len());
+        assert(low_halves(held@, held@.len()) == low_halves(held@, before.len()) + held@.last() * pow2(32 * before.len()))
+            by { reveal(low_halves); }
     }
 }
 
@@ -118,7 +121,7 @@ fn doubled(n: &Wide) -> (out: Wide)
     let mut digits = Vec::new();
     let mut carry = 0u128;
     let mut at = 0usize;
-    assert(low_halves(n.held@, 0) == 0 && low_halves(digits@, 0) == 0);
+    assert(low_halves(n.held@, 0) == 0 && low_halves(digits@, 0) == 0) by { reveal(low_halves); }
     while at < n.held.len()
         invariant
             at <= n.held@.len(), digits@.len() == at, carry <= 1,
@@ -134,7 +137,7 @@ fn doubled(n: &Wide) -> (out: Wide)
             assert(pow2(32 * (at as nat + 1)) == unit * 0x1_0000_0000);
             assert(small * unit + high * (unit * 0x1_0000_0000) == 2 * (d * unit) + carry * unit)
                 by (nonlinear_arith) requires small + 0x1_0000_0000 * high == 2 * d + carry;
-            assert(low_halves(n.held@, at as nat + 1) == low_halves(n.held@, at as nat) + d * unit);
+            assert(low_halves(n.held@, at as nat + 1) == low_halves(n.held@, at as nat) + d * unit) by { reveal(low_halves); }
         }
         append(&mut digits, small);
         carry = high;
@@ -177,7 +180,11 @@ fn digit(digits: &[u32], at: usize) -> (out: u32)
         prefix(digits@, at as nat + 1) == prefix(digits@, at as nat) + out * pow2(32 * at as nat),
 {
     if at < digits.len() {
-        proof { below_next_digit(digits@, at as nat); }
+        proof {
+            below_next_digit(digits@, at as nat);
+            assert(prefix(digits@, at as nat + 1) == prefix(digits@, at as nat) + digits@[at as int] * pow2(32 * at as nat))
+                by { reveal(low_halves); }
+        }
         digits[at]
     } else {
         proof {
@@ -193,7 +200,7 @@ pub fn at_least(left: &Wide, right: &Wide) -> (out: bool)
 {
     let mut ge = true;
     let mut at = 0usize;
-    assert(low_halves(left.held@, 0) == 0 && low_halves(right.held@, 0) == 0);
+    assert(low_halves(left.held@, 0) == 0 && low_halves(right.held@, 0) == 0) by { reveal(low_halves); }
     while at < left.held.len() || at < right.held.len()
         invariant ge == (prefix(left.held@, at as nat) >= prefix(right.held@, at as nat)),
         decreases left.held@.len() + right.held@.len() - at,
@@ -223,7 +230,8 @@ fn difference(left: &Wide, right: &Wide) -> (out: Wide)
     let mut digits = Vec::new();
     let mut borrow = 0u64;
     let mut at = 0usize;
-    assert(low_halves(left.held@, 0) == 0 && low_halves(right.held@, 0) == 0 && low_halves(digits@, 0) == 0);
+    assert(low_halves(left.held@, 0) == 0 && low_halves(right.held@, 0) == 0 && low_halves(digits@, 0) == 0)
+        by { reveal(low_halves); }
     while at < left.held.len() || at < right.held.len()
         invariant
             digits@.len() == at, borrow <= 1,

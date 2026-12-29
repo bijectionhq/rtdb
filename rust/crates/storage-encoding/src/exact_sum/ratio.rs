@@ -138,6 +138,7 @@ proof fn kept_bits(n: int, d: int, kept: int, rest: Rest, place: nat, high: nat)
 }
 
 /// The value of the first `n` digits of 32 bits, the lowest first.
+#[verifier::opaque]
 pub open spec fn low_halves(halves: Seq<u32>, n: nat) -> int
     decreases n,
 {
@@ -149,6 +150,7 @@ pub(crate) proof fn low_halves_reads_its_digits(left: Seq<u32>, right: Seq<u32>,
     ensures low_halves(left, n) == low_halves(right, n),
     decreases n,
 {
+    reveal(low_halves);
     if n > 0 { low_halves_reads_its_digits(left, right, (n - 1) as nat); }
 }
 
@@ -166,10 +168,10 @@ proof fn one_more_limb_in_halves(halves: Seq<u32>, limbs: Seq<u64>, n: nat)
     lemma_pow2_adds(64 * n, 32);
     let one = 2 * n + 1;
     assert((one - 1) as nat == 2 * n && 32 * (one - 1) == 64 * n);
-    assert(low_halves(halves, one) == low_halves(halves, 2 * n) + lower * unit);
+    assert(low_halves(halves, one) == low_halves(halves, 2 * n) + lower * unit) by { reveal(low_halves); }
     let two = 2 * n + 2;
     assert((two - 1) as nat == one && 32 * (two - 1) == 64 * n + 32);
-    assert(low_halves(halves, two) == low_halves(halves, one) + upper * pow2(64 * n + 32));
+    assert(low_halves(halves, two) == low_halves(halves, one) + upper * pow2(64 * n + 32)) by { reveal(low_halves); }
     assert(lower * unit + upper * (unit * 0x1_0000_0000) == (lower + upper * 0x1_0000_0000) * unit) by (nonlinear_arith);
     assert((n + 1 - 1) as nat == n);
     assert(low(limbs, n + 1) == low(limbs, n) + limbs[n as int] * place(n));
@@ -185,6 +187,8 @@ proof fn one_more_limb_in_halves(halves: Seq<u32>, limbs: Seq<u64>, n: nat)
 pub(super) fn of_limbs<const N: usize>(limbs: &[u64; N]) -> Wide {
     let mut halves: Vec<u32> = Vec::with_capacity(2 * N);
     let mut at: usize = 0;
+    #[cfg(all(verus_keep_ghost, exact_sum_model))]
+    proof! { assert(low_halves(halves@, 0) == 0) by { reveal(low_halves); } }
     #[cfg_attr(all(verus_keep_ghost, exact_sum_model), verus_spec(
         invariant
             N <= 0x1000, at <= N, halves@.len() == 2 * at,
