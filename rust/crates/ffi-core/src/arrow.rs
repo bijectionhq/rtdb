@@ -622,18 +622,27 @@ mod foreign {
     use super::{arrow_error, borrowed_header, charge_schema, checked_rows, from_ffi_and_data_type, import_foreign_schema};
     use super::super::{add, invalid};
 
+    /// A valid layout alone does not ensure the end address fits at this base.
+    /// The producer still guarantees the allocation and its contents.
+    #[forbid(unsafe_code)]
+    fn check_extent<T>(base: *const T, count: usize, message: &'static str) -> Result<()> {
+        let layout = std::alloc::Layout::array::<T>(count).map_err(|_| invalid(message))?;
+        base.addr().checked_add(layout.size()).ok_or_else(|| invalid(message))?;
+        Ok(())
+    }
+
     /// Only a producer borrow or a descendant of that borrow can supply this view.
     ///
     /// # Invariant
     /// The producer keeps the C Data tree immutable for `'a`.
     /// Each non-null format or name is readable through its first NUL in one allocation within isize::MAX bytes.
-    /// Non-null metadata occupies one allocation.
-    /// That allocation covers the count and each counted key and value
-    /// (an i32 length followed by that many bytes), through the first
-    /// negative prefix if present.
-    /// For a representable child layout, a non-null aligned slot array must
+    /// For non-null metadata the producer lends each addressable prefix and
+    /// payload in one allocation, stopping at a negative count or length
+    /// or before the first impossible extent.
+    /// For an addressable child range, a non-null aligned slot array must
     /// contain that many readable pointers in one allocation.
-    /// Every aligned non-null child and dictionary must satisfy this contract recursively.
+    /// Every aligned non-null child and dictionary with an addressable header
+    /// must satisfy this contract recursively.
     #[derive(Clone, Copy)]
     pub(super) struct ForeignSchema<'a>(&'a FFI_ArrowSchema);
 
@@ -735,9 +744,10 @@ mod foreign {
             let mut offset = 0;
             let mut take = |length: usize| -> Result<&'a [u8]> {
                 let next = add(offset, length)?;
-                // SAFETY: the view guarantees one immutable allocation through the first
-                // invalid prefix. We take exactly one prefix or its nonnegative payload,
-                // in order, and stop on error. Byte slices require no word alignment.
+                check_extent(base, next, "Arrow metadata exceeds addressable memory")?;
+                // SAFETY: the producer lends this addressable prefix or payload
+                // in one immutable allocation. The cumulative extent fits isize
+                // and cannot wrap from base. Byte slices need no word alignment.
                 #[allow(unsafe_code)]
                 let bytes = unsafe { std::slice::from_raw_parts(base.wrapping_add(offset), length) };
                 offset = next;
@@ -758,9 +768,12 @@ mod foreign {
         }
 
         pub(super) fn dictionary(self) -> Result<Option<Self>> {
-            if !schema_header(self.0).dictionary.is_aligned() {
+            let dictionary = schema_header(self.0).dictionary;
+            if dictionary.is_null() { return Ok(None); }
+            if !dictionary.is_aligned() {
                 return Err(invalid("Arrow schema dictionary is not aligned"));
             }
+            check_extent(dictionary, 1, "Arrow schema dictionary exceeds addressable memory")?;
             Ok(self.0.dictionary().map(Self))
         }
 
@@ -768,14 +781,13 @@ mod foreign {
             let header = schema_header(self.0);
             let count = usize::try_from(header.n_children)
                 .map_err(|_| invalid("Arrow schema nesting or child count is invalid"))?;
-            std::alloc::Layout::array::<*mut FFI_ArrowSchema>(count)
-                .map_err(|_| invalid("Arrow schema child array exceeds addressable memory"))?;
+            check_extent(header.children, count, "Arrow schema child array exceeds addressable memory")?;
             let children: &'a [*mut FFI_ArrowSchema] = if count == 0 {
                 &[]
             } else {
                 if header.children.is_null() { return Err(invalid("Arrow schema children pointer is null")); }
                 if !header.children.is_aligned() { return Err(invalid("Arrow schema children pointer is not aligned")); }
-                // SAFETY: Layout bounded the byte extent by isize::MAX. The producer
+                // SAFETY: the nonwrapping byte extent fits isize. The producer
                 // lends one aligned array of raw pointer slots for the tree borrow.
                 #[allow(unsafe_code)]
                 unsafe { std::slice::from_raw_parts(header.children, count) }
@@ -783,6 +795,7 @@ mod foreign {
             Ok(children.iter().copied().enumerate().map(move |(index, child)| {
                 if child.is_null() { return Err(invalid("Arrow schema child is null")); }
                 if !child.is_aligned() { return Err(invalid("Arrow schema child is not aligned")); }
+                check_extent(child, 1, "Arrow schema child exceeds addressable memory")?;
                 Ok(Self(self.0.child(index)))
             }))
         }
@@ -1126,6 +1139,8 @@ pub(crate) fn arrow_error(error: arrow_schema::ArrowError) -> Anomaly { Anomaly:
 fn c_schema_rejects_impossible_extents_and_invalid_pointers_before_borrowing_descendants() {
     let mut missing = std::ptr::null_mut::<FFI_ArrowSchema>();
     let mut unaligned = std::ptr::without_provenance_mut::<FFI_ArrowSchema>(1);
+    let mut wrapping = std::ptr::without_provenance_mut::<FFI_ArrowSchema>(usize::MAX - (align_of::<FFI_ArrowSchema>() - 1));
+    let wrapping_slots = std::ptr::without_provenance_mut(usize::MAX - (align_of::<*mut FFI_ArrowSchema>() - 1));
     let null = std::ptr::null_mut();
     let too_many = (isize::MAX as usize / size_of::<*mut FFI_ArrowSchema>()) as i64 + 1;
     for (count, slots, dictionary) in [
@@ -1133,12 +1148,15 @@ fn c_schema_rejects_impossible_extents_and_invalid_pointers_before_borrowing_des
         (too_many, &raw mut missing, null),
         (1, std::ptr::null_mut(), null),
         (1, std::ptr::without_provenance_mut(1), null),
+        (1, wrapping_slots, null),
+        (1, &raw mut wrapping, null),
         (1, &raw mut missing, null),
         (1, &raw mut unaligned, null),
         (0, std::ptr::null_mut(), unaligned),
+        (0, std::ptr::null_mut(), wrapping),
     ] {
         let mut schema = FFI_ArrowSchema::empty();
-        // SAFETY: the empty C header has no release callback. Every representable,
+        // SAFETY: the empty C header has no release callback. Every addressable,
         // aligned, non-null slot array has one live slot and no live descendants.
         let root = unsafe {
             let header = &mut *std::ptr::from_mut(&mut schema).cast::<SchemaHeader>();
@@ -1182,6 +1200,20 @@ fn c_schema_depth_counts_both_the_child_and_its_dictionary() {
     assert!(foreign_schema_bound(root, 62).is_ok());
     assert!(foreign_schema_bound(root, 63).is_err());
     assert_eq!(import_foreign_schema(root).unwrap(), schema);
+}
+
+#[cfg(test)]
+#[test]
+#[allow(unsafe_code)]
+fn c_schema_rejects_wrapping_metadata_before_reading_the_count() {
+    let mut schema = FFI_ArrowSchema::empty();
+    // SAFETY: the empty header has no release callback and the first
+    // four-byte prefix already exceeds the address space.
+    let root = unsafe {
+        (*std::ptr::from_mut(&mut schema).cast::<SchemaHeader>()).metadata = std::ptr::without_provenance(usize::MAX - 2);
+        ForeignSchema::borrow(&schema)
+    };
+    assert!(foreign_schema_bound(root, 0).is_err());
 }
 
 #[cfg(test)]

@@ -21,6 +21,8 @@
 -- A query takes one row of arguments and refuses more.
 -- Before taking ownership of Arrow C bind inputs, RTDB refuses negative child counts and child pointer arrays larger than the addressable slice limit.
 -- A nonempty array of child pointers and every child must be non-null and aligned, and a present dictionary must be aligned.
+-- Before borrowing a child pointer array, child header or dictionary header, RTDB refuses an extent whose end address would wrap.
+-- Each metadata prefix and payload must fit within the addressable slice limit measured from the start of metadata and end without address wrap.
 -- Row and Arrow execution resolve statement settings from the bound plan and argument row before constructing the execution context.
 -- Splitting an ordered input into Arrow batches preserves the arrival order of tied Top-K survivors and the multiplicity and order of primitive join matches.
 -- ST_Distance and two-argument spatial_distance measure symmetric WGS84 distance in metres.
