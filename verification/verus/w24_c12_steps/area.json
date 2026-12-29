@@ -53,7 +53,10 @@
     "proof::laws::checking_both_buckets_cannot_make_one_name_sufficient": "verification/verus/w24_c12_steps/laws.rs",
     "proof::laws::eviction_is_exactly_the_excess": "verification/verus/w24_c12_steps/laws.rs",
     "proof::laws::a_pack_holds_every_position_of_a_covered_packet": "verification/verus/w24_c12_steps/laws.rs",
-    "proof::laws::a_point_scan_reports_its_cursor": "verification/verus/w24_c12_steps/laws.rs"
+    "proof::laws::a_point_scan_reports_its_cursor": "verification/verus/w24_c12_steps/laws.rs",
+    "proof::kept_packets_step::record_count": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+    "proof::kept_packets_step::frame_position": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+    "proof::kept_packets_step::needs_index": "rust/crates/writer/src/pipeline/kept_packets_step.rs"
   },
   "controls": {
     "w24_c12_pool_domain_media_family": {
@@ -630,6 +633,57 @@
         {
           "file": "rust/crates/resolve/src/resolver/transaction_reads_step.rs",
           "function": "scan_result",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "kept_packets_step_record_count": {
+      "defect": "Omits the final record from the pack charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "find": "{ last - first + 1 }",
+          "replace": "{ last - first + 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "function": "record_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "kept_packets_step_frame_position": {
+      "defect": "Counts pairs of frames instead of individual records.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "find": "{ first + index as u64 }",
+          "replace": "{ first + (index as u64) / 2 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "function": "frame_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "kept_packets_step_needs_index": {
+      "defect": "Indexes a packet ending on the retirement boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "find": "!indexed && retired < last",
+          "replace": "!indexed && retired <= last"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "function": "needs_index",
           "category": "postcondition not satisfied"
         }
       ]

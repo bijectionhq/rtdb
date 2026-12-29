@@ -205,8 +205,8 @@ impl ArchiveFeed {
         // An earlier attempt can have indexed a pack and lost the answer.
         let (retired, indexed) = archive.certified_ranges().await?;
         owed.retain(|commit| {
-            commit.last > retired
-                && !indexed.iter().any(|(start, end)| step::covered(commit.first.0, commit.last.0, start.0, end.0))
+            let covered = indexed.iter().any(|(start, end)| step::covered(commit.first.0, commit.last.0, start.0, end.0));
+            step::needs_index(commit.last.0, retired.0, covered)
         });
         if owed.is_empty() { self.kept.archived(end); return Ok(()); }
         self.archive_packs(&archive, &owed, short).await

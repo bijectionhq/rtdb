@@ -156,7 +156,7 @@ impl HomeArchive {
     async fn newest_packet(&self, at: Lsn) -> Result<Option<CommittedPacket>> {
         let log = self.log.as_ref();
         if let Some(packet) = self.source.holding(log, at).await? { return Ok(Some(packet)); }
-        let below = self.source.archive(log).packs_through(at).await?.last().map(|pack| pack.last.min(at));
+        let below = self.source.archive(log).packs_through(at).await?.last().map(|pack| Lsn(step::applied_top(at.0, pack.last.0)));
         match below {
             Some(below) => self.source.holding(log, below).await,
             None => Ok(None),
@@ -185,8 +185,11 @@ fn time_folded(header: &FrameHeader, home: &HeadState) -> bool {
 fn aligned_header(packet: &CommittedPacket, at: Lsn) -> Result<Option<(FrameHeader, Option<Timestamp>)>> {
     let frame = packet.frame(at).ok_or_else(super::invalid_evidence)?;
     let header = StoredFrame::decode(&frame.body)?.opening.header;
-    if header.requires_extension() { return Err(Invalid::FrameExtensionUnsupported.anomaly()); }
-    if header.is_genesis() { return Ok(None); }
+    match step::page_header(header.requires_extension(), header.is_genesis()) {
+        step::Header::Unsupported => return Err(Invalid::FrameExtensionUnsupported.anomaly()),
+        step::Header::Birth => return Ok(None),
+        step::Header::Record => {}
+    }
     let time = header.system_time()?;
     Ok(Some((header, time)))
 }

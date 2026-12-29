@@ -157689,7 +157689,9 @@
         "rtdb_writer::home_log::home_log_step::rolled": "rust/crates/writer/src/home_log_step.rs",
         "rtdb_writer::home_log::home_log_step::current_segment": "rust/crates/writer/src/home_log_step.rs",
         "rtdb_writer::home_log::home_log_step::ends_writer": "rust/crates/writer/src/home_log_step.rs",
-        "rtdb_writer::home_log::home_log_step::settlement_failure": "rust/crates/writer/src/home_log_step.rs"
+        "rtdb_writer::home_log::home_log_step::settlement_failure": "rust/crates/writer/src/home_log_step.rs",
+        "rtdb_writer::pipeline::kept_packets::kept_packets_step::needs_index": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+        "rtdb_writer::pipeline::cut_evidence::home_archive::home_archive_step::page_header": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs"
       },
       "controls": {
         "submit_step_departed_epoch": {
@@ -162273,6 +162275,20 @@
           "find": "MutationError::Refused(StorageRefusal::IntegrityFault) => Failure::Corrupted",
           "replace": "MutationError::Refused(StorageRefusal::IntegrityFault) => Failure::Pending",
           "defect": "Retries a corrupt settlement as a transient outage."
+        },
+        "kept_packets_step_needs_index": {
+          "function": "rtdb_writer::pipeline::kept_packets::kept_packets_step::needs_index",
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "find": "!indexed && retired < last",
+          "replace": "!indexed && retired <= last",
+          "defect": "Indexes a packet ending on the retirement boundary."
+        },
+        "home_archive_step_page_header": {
+          "function": "rtdb_writer::pipeline::cut_evidence::home_archive::home_archive_step::page_header",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+          "find": "if extension { Header::Unsupported }",
+          "replace": "if extension && !genesis { Header::Unsupported }",
+          "defect": "Skips an unsupported extension on a genesis frame."
         }
       }
     },

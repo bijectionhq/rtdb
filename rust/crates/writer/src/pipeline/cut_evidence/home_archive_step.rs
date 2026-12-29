@@ -52,3 +52,31 @@ pub(super) fn tells_time(timed: bool, idle: bool, at: u64, checkpoint: Option<u6
     ensures out == (match standing { None => 0u64, Some(floor) => floor }),
 ))]
 pub(super) fn collection_floor(standing: Option<u64>) -> u64 { match standing { Some(version) => version, None => 0 } }
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Header {
+    Unsupported,
+    Birth,
+    Record,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Unsupported <==> extension,
+    out is Birth <==> !extension && genesis,
+    out is Record <==> !extension && !genesis,
+))]
+pub(super) fn page_header(extension: bool, genesis: bool) -> Header {
+    if extension { Header::Unsupported } else if genesis { Header::Birth } else { Header::Record }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unknown_extension_cannot_be_skipped_as_a_birth() {
+        assert!(matches!(page_header(true, true), Header::Unsupported));
+        assert!(matches!(page_header(false, true), Header::Birth));
+        assert!(matches!(page_header(false, false), Header::Record));
+    }
+}

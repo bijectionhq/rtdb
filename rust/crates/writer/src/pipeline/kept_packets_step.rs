@@ -96,3 +96,25 @@ pub(super) fn record_count(first: u64, last: u64) -> u64 { last - first + 1 }
     ensures out as int == first as int + index as int,
 ))]
 pub(super) fn frame_position(first: u64, index: usize) -> u64 { first + index as u64 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> last > retired && !indexed,
+))]
+pub(super) fn needs_index(last: u64, retired: u64, indexed: bool) -> bool {
+    !indexed && retired < last
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_last_record_counts_and_retirement_is_inclusive() {
+        assert_eq!(record_count(1, u64::MAX), u64::MAX);
+        assert_eq!(record_count(8, 8), 1);
+        assert_eq!(frame_position(u64::MAX - 2, 2), u64::MAX);
+        assert!(!needs_index(8, 8, false));
+        assert!(!needs_index(9, 8, true));
+        assert!(needs_index(9, 8, false));
+    }
+}

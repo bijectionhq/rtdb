@@ -93,3 +93,15 @@ pub(super) fn frame_time_matches(recorded: Option<i64>, claimed: i64) -> bool { 
     ensures out == (current > requested),
 ))]
 pub(super) fn departed_epoch(requested: u64, current: u64) -> bool { requested < current }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_receipt_needs_the_exact_recorded_time() {
+        assert!(!frame_time_matches(None, 0));
+        assert!(!frame_time_matches(Some(10), 9));
+        assert!(frame_time_matches(Some(-1), -1));
+    }
+}

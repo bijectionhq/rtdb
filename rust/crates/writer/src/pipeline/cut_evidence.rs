@@ -358,7 +358,7 @@ impl ArchiveSource {
         let at = state.stream.own_lsn(cut.version())?;
         if !evidence_step::within_head(at.0, state.head.0) { return Err(not_applied()); }
         let packet = self.holding(log, at).await?;
-        if packet.as_ref().is_some_and(|packet| packet.frame(at).is_none_or(|frame| frame.cut != cut)) {
+        if packet.as_ref().is_some_and(|packet| packet.frame(at).is_none_or(|frame| !frame.cut.is_at(cut.database_id(), position))) {
             return Err(invalid_evidence());
         }
         Ok(packet)

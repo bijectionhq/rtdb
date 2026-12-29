@@ -55,7 +55,9 @@
     "proof::home_log_step::rolled": "rust/crates/writer/src/home_log_step.rs",
     "proof::home_log_step::current_segment": "rust/crates/writer/src/home_log_step.rs",
     "proof::home_log_step::ends_writer": "rust/crates/writer/src/home_log_step.rs",
-    "proof::home_log_step::settlement_failure": "rust/crates/writer/src/home_log_step.rs"
+    "proof::home_log_step::settlement_failure": "rust/crates/writer/src/home_log_step.rs",
+    "proof::home_log_step::after_refusal": "rust/crates/writer/src/home_log_step.rs",
+    "proof::home_log_step::sends_finished": "rust/crates/writer/src/home_log_step.rs"
   },
   "controls": {
     "log_refusal_fence_read_as_conflict": {
@@ -785,6 +787,40 @@
         {
           "file": "rust/crates/writer/src/home_log_step.rs",
           "function": "settlement_failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "home_log_step_after_refusal": {
+      "defect": "Leaves an open seat usable after fencing.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "find": "{ closed || fenced }",
+          "replace": "{ closed && fenced }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "function": "after_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "home_log_step_sends_finished": {
+      "defect": "Lets settlement start with outstanding sends.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "find": "{ sending == 0 }",
+          "replace": "{ sending != 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "function": "sends_finished",
           "category": "postcondition not satisfied"
         }
       ]

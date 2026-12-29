@@ -37021,13 +37021,13 @@ rust/crates/writer/src/pipeline/adapter_submit.rs	adapter_submit	shell	passes th
 rust/crates/writer/src/pipeline/adapter_submit.rs	adapter_submit_as	shell	builds the request and applies it in the serial order
 rust/crates/writer/src/pipeline/adapter_submit.rs	adapter_writer	shell	admits the binding and names the serving epoch
 rust/crates/writer/src/pipeline/adapter_submit.rs	checked_packet	shell	Translates check_packet into the packet or the corresponding evidence anomaly.
-rust/crates/writer/src/pipeline/adapter_submit.rs	committed_tip	shell	gathers the seal and the frame of the tip; submit_step::needs_frame and reached decide
+rust/crates/writer/src/pipeline/adapter_submit.rs	committed_tip	shell	Requests the packet at the applied prefix head.
 rust/crates/writer/src/pipeline/adapter_submit.rs	erased_decision	shell	reads the frame of an erased decision and leaves an unreadable one out
 rust/crates/writer/src/pipeline/adapter_submit.rs	fenced	shell	builds a refusal
 rust/crates/writer/src/pipeline/adapter_submit.rs	frame_unavailable	shell	builds a refusal
 rust/crates/writer/src/pipeline/adapter_submit.rs	hand_off_epoch	shell	Checks other_epoch and departed_epoch before parking, closing the seat and withdrawing the writer.
 rust/crates/writer/src/pipeline/adapter_submit.rs	opens_frame	shell	reads whether the receipt records a decision or an applied batch
-rust/crates/writer/src/pipeline/adapter_submit.rs	reopen_adapter_frame	shell	reads the durable row; submit_step::claims_other_admission and same_recorded_decision decide
+rust/crates/writer/src/pipeline/adapter_submit.rs	reopen_adapter_frame	shell	Looks up the durable receipt and checks same_recorded_decision before reopening its packet.
 rust/crates/writer/src/pipeline/adapter_submit.rs	require_adapter_epoch	shell	submit_step::bound_epoch decides
 rust/crates/writer/src/pipeline/adapter_submit.rs	require_fresh_premises	shell	refuses what submit_step::generation_ended and check_table_versions find
 rust/crates/writer/src/pipeline/adapter_submit.rs	serving_epoch	shell	maps the role to its epoch
@@ -37092,13 +37092,16 @@ rust/crates/writer/src/pipeline/cut_evidence.rs	births_from	shell	thin cut-evide
 rust/crates/writer/src/pipeline/cut_evidence.rs	born_above	shell	thin cut-evidence wrapper delegating birth-copy, pack-window, and frame-cache decisions to evidence_step
 rust/crates/writer/src/pipeline/cut_evidence.rs	cut_lsn	shell	thin cut-evidence wrapper delegating birth-copy, pack-window, and frame-cache decisions to evidence_step
 rust/crates/writer/src/pipeline/cut_evidence.rs	cut_opening	shell	Uses born_above to select local packet lookup or inherited birth evidence.
-rust/crates/writer/src/pipeline/cut_evidence.rs	cut_packet	shell	Checks within_head, reads the packet and validates its frame against the requested cut.
+rust/crates/writer/src/pipeline/cut_evidence.rs	cut_packet	shell	Checks within_head, reads the packet and validates its frame with Cut::is_at.
 rust/crates/writer/src/pipeline/cut_evidence.rs	drop_parked_history	shell	thin cut-evidence wrapper delegating birth-copy, pack-window, and frame-cache decisions to evidence_step
 rust/crates/writer/src/pipeline/cut_evidence.rs	first_unarchived	shell	Asks the archive for the first gap in archive_range.
 rust/crates/writer/src/pipeline/cut_evidence.rs	follower_cut_evidence	shell	thin cut-evidence wrapper delegating birth-copy, pack-window, and frame-cache decisions to evidence_step
 rust/crates/writer/src/pipeline/cut_evidence.rs	follower_read_cut_opening	shell	thin cut-evidence wrapper delegating birth-copy, pack-window, and frame-cache decisions to evidence_step
+rust/crates/writer/src/pipeline/cut_evidence.rs	forked	shell	Decodes the birth frame and projects its fork origin, reporting missing evidence as an integrity fault.
 rust/crates/writer/src/pipeline/cut_evidence.rs	holding	shell	Looks up a resident packet before reading the archive at the requested LSN.
 rust/crates/writer/src/pipeline/cut_evidence.rs	into_frame	shell	thin cut-evidence wrapper delegating birth-copy, pack-window, and frame-cache decisions to evidence_step
+rust/crates/writer/src/pipeline/cut_evidence.rs	invalid_evidence	shell	Renders the storage integrity refusal.
+rust/crates/writer/src/pipeline/cut_evidence.rs	not_applied	shell	Builds the fixed CUT_NOT_APPLIED anomaly.
 rust/crates/writer/src/pipeline/cut_evidence.rs	oldest_birth	shell	reads the birth of the oldest ancestor, and asks for a lost region where it is gone
 rust/crates/writer/src/pipeline/cut_evidence.rs	opens_inherited_cut	shell	thin cut-evidence wrapper delegating birth-copy, pack-window, and frame-cache decisions to evidence_step
 rust/crates/writer/src/pipeline/cut_evidence.rs	position_holder	shell	holder_step::{looks_behind, names} decide; one arm for each holder
@@ -37110,14 +37113,14 @@ rust/crates/writer/src/pipeline/cut_evidence.rs	trim_decision	shell	thin cut-evi
 rust/crates/writer/src/pipeline/cut_evidence.rs	trim_history	shell	refuses a basis of another database or an archive that does not reach the trim position, then arms the collection, requests the trim, arms it again and retires, in this order
 rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	admit_aligned_frame	shell	authenticates the opening and reads the continuing version and clock through AlignedFacts
 rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	aligned_frame	shell	Loads a certificate frame and delegates opening and clock checks to admit_aligned_frame.
-rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	aligned_header	shell	Decodes a stored header, rejects unsupported extensions and skips genesis before reading time.
+rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	aligned_header	shell	Decodes the frame and uses page_header before reading its clock.
 rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	candidate	shell	Projects the version, tells_time and undone status for picks.
 rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	certify	shell	selected_window and applied_top decide what is asked; asks for the frame and its witness and verifies the page
 rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	collected_before	shell	Reads the standing and passes its optional collection boundary to collection_floor.
 rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	home_certificate_frame	shell	Checks below_floor and looks up the aligned frame in memory or the archive.
 rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	idle_time_checkpoint	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	latest_home_certificate_frame	shell	walks the log from its end; home_step::picks decides over each record
-rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	newest_packet	shell	Tries the requested packet before reading the newest eligible archive pack.
+rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	newest_packet	shell	Tries the requested position and then the last indexed pack bounded by applied_top.
 rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	page_frame	shell	shows_time_alone decides whether a later time is sought; single_log_page_cut gives the cut otherwise
 rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	page_witness	shell	judges_itself decides whether the record of the page proves its time; asks for another record otherwise
 rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	single_log_page_cut	shell	Maps the page_cut decision back into a version.
@@ -37510,11 +37513,12 @@ rust/crates/writer/src/pipeline/kept_evidence.rs	measure_evidence	shell	Uses can
 rust/crates/writer/src/pipeline/kept_evidence.rs	set	shell	Stores the append authority’s erasure reserve count with a relaxed atomic store
 rust/crates/writer/src/pipeline/kept_packets.rs	archive	shell	Requests archive_owed through the supplied position including the final short pack.
 rust/crates/writer/src/pipeline/kept_packets.rs	archive_full	shell	Requests full packs across the outstanding archive range.
-rust/crates/writer/src/pipeline/kept_packets.rs	archive_owed	shell	Serializes archivers and filters the snapshot against retirement and covered ranges before handing the remainder to archive_packs.
+rust/crates/writer/src/pipeline/kept_packets.rs	archive_owed	shell	Serializes archivers, filters certified ranges with covered and needs_index, then sends outstanding packs to archive_packs.
 rust/crates/writer/src/pipeline/kept_packets.rs	archive_pack	shell	Collects packets and publishes the storage keys before publishing the archive index.
 rust/crates/writer/src/pipeline/kept_packets.rs	archive_packs	shell	Walks the pack boundaries, applies needs_full_pack and full to the tail and advances the frontier after each successful publication.
 rust/crates/writer/src/pipeline/kept_packets.rs	archived	shell	Updates the locked archive frontier with archive_frontier before forgetting eligible commits.
 rust/crates/writer/src/pipeline/kept_packets.rs	forget	shell	Retains deque entries according to retain_commit with the captured archive frontier.
+rust/crates/writer/src/pipeline/kept_packets.rs	held_bytes	shell	Sums the reservations still attached to resident frames.
 rust/crates/writer/src/pipeline/kept_packets.rs	holding	shell	Searches newest first with contains and clones the packet only if its frames remain resident.
 rust/crates/writer/src/pipeline/kept_packets.rs	home	shell	Locates a resident frame by version and uses frame_position to return its LSN and packet.
 rust/crates/writer/src/pipeline/kept_packets.rs	keep	shell	Uses remaining to request memory and enqueues the commit proof even when no frames fit.

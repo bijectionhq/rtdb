@@ -62,7 +62,9 @@
     "proof::roots_step::reopened_signer": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
     "proof::roots_step::fresh_signer": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
     "proof::roots_step::activation": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
-    "proof::laws::the_last_activation_has_no_successor": "verification/verus/w16_c01_steps/laws.rs"
+    "proof::laws::the_last_activation_has_no_successor": "verification/verus/w16_c01_steps/laws.rs",
+    "proof::submit_step::departed_epoch": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+    "proof::submit_step::frame_time_matches": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs"
   },
   "controls": {
     "w16_c01_pin_slot_class_slots": {
@@ -877,6 +879,40 @@
         {
           "file": "verification/verus/w16_c01_steps/laws.rs",
           "function": "the_last_activation_has_no_successor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "submit_step_departed_epoch": {
+      "defect": "Marks a future epoch as already handed off.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+          "find": "{ requested < current }",
+          "replace": "{ requested > current }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+          "function": "departed_epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "submit_step_frame_time_matches": {
+      "defect": "Returns evidence with the wrong receipt time.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+          "find": "{ match recorded { Some(time) => time == claimed, None => false } }",
+          "replace": "{ match recorded { Some(time) => time != claimed, None => false } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+          "function": "frame_time_matches",
           "category": "postcondition not satisfied"
         }
       ]

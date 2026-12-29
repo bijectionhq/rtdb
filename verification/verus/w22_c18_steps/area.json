@@ -84,7 +84,13 @@
     "proof::laws::separators_cannot_start_packed_numbers": "verification/verus/w22_c18_steps/laws.rs",
     "proof::laws::extending_a_scan_keeps_both_intervals": "verification/verus/w22_c18_steps/laws.rs",
     "proof::laws::an_unlistable_pool_requires_cell_wide_access": "verification/verus/w22_c18_steps/laws.rs",
-    "proof::laws::an_exclusive_pool_is_covered": "verification/verus/w22_c18_steps/laws.rs"
+    "proof::laws::an_exclusive_pool_is_covered": "verification/verus/w22_c18_steps/laws.rs",
+    "proof::home_archive_step::page_cut": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+    "proof::home_archive_step::accepts_owner": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+    "proof::home_archive_step::idle_lower": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+    "proof::home_archive_step::tells_time": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+    "proof::home_archive_step::collection_floor": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+    "proof::home_archive_step::page_header": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs"
   },
   "controls": {
     "w22_c18_steps_attests_destruction": {
@@ -1075,6 +1081,108 @@
         {
           "file": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
           "function": "reservation_expired",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "home_archive_step_page_cut": {
+      "defect": "Drops an unfinished commit at the limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+          "find": "{\n    if partial && after <= limit { Some(after) } else if after < limit { Some(limit) } else { None }\n}",
+          "replace": "{\n    if partial && after < limit { Some(after) } else if after < limit { Some(limit) } else { None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+          "function": "page_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "home_archive_step_accepts_owner": {
+      "defect": "Accepts a foreign owner hint.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+          "find": "{ overlaps && match hint { Some(id) => id == owner, None => true } }",
+          "replace": "{ overlaps && match hint { Some(id) => id != owner, None => true } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+          "function": "accepts_owner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "home_archive_step_idle_lower": {
+      "defect": "Allows a time witness before the restore marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+          "find": "{\n    let cursor = if after > limit { after } else { limit };\n    if marker > cursor { marker } else { cursor }\n}",
+          "replace": "{\n    let cursor = if after > limit { after } else { limit };\n    if marker < cursor { marker } else { cursor }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+          "function": "idle_lower",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "home_archive_step_tells_time": {
+      "defect": "Discards an idle witness at the checkpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+          "find": "{\n    timed || match checkpoint { Some(end) => idle && at <= end, None => false }\n}",
+          "replace": "{\n    timed || match checkpoint { Some(end) => idle && at < end, None => false }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+          "function": "tells_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "home_archive_step_collection_floor": {
+      "defect": "Treats version zero as collected without a standing.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+          "find": "{ match standing { Some(version) => version, None => 0 } }",
+          "replace": "{ match standing { Some(version) => version, None => 1 } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+          "function": "collection_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "home_archive_step_page_header": {
+      "defect": "Skips an unsupported extension on a genesis frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+          "find": "if extension { Header::Unsupported }",
+          "replace": "if extension && !genesis { Header::Unsupported }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+          "function": "page_header",
           "category": "postcondition not satisfied"
         }
       ]
