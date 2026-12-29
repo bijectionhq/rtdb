@@ -23,7 +23,7 @@ type Import = unsafe fn(&mut FFI_ArrowArray, &mut FFI_ArrowSchema, &Arc<MemoryBu
 /// Both imports, and whether each takes its input.
 const IMPORTS: [(Import, bool); 2] = [(borrowing_import as Import, false), (arrow::import_retained_arguments as Import, true)];
 unsafe fn borrowing_import(array: &mut FFI_ArrowArray, schema: &mut FFI_ArrowSchema, memory: &Arc<MemoryBudget>) -> Result<arrow::BoundArguments> {
-    unsafe { arrow::import_arguments(array, schema, memory) }
+    unsafe { arrow::import_rows(array, schema, memory) }.and_then(arrow::ImportedRows::copy_arguments)
 }
 type Bind = unsafe extern "C" fn(u64, *mut FFI_ArrowArray, *mut FFI_ArrowSchema, *mut u64) -> i32;
 /// Both binds of the table, and whether each takes its input.
@@ -226,6 +226,12 @@ fn typed_statement_schema_borrows_fields_by_position_and_exports_independent_met
     let parameters = FFI_ArrowSchema::try_from(&fields).unwrap();
     let missing = FFI_ArrowSchema::try_from(&Schema::empty()).unwrap();
     let mut out = FFI_ArrowSchema::empty();
+    let released = FFI_ArrowSchema::empty();
+    let status = unsafe { (abi().statement_schema_with_parameters)(statement, operation, &released, &mut out, &mut error) };
+    let anomaly = incorrect_anomaly(status, error, "rtdb.ffi/invalid-argument");
+    assert_eq!(anomaly.message.as_deref(), Some("Arrow parameter schema has already been released"));
+    assert!(out.release().is_none());
+
     let status = unsafe { (abi().statement_schema_with_parameters)(statement, operation, &missing, &mut out, &mut error) };
     incorrect(status, error, "rtdb.session/parameter-count-mismatch");
     assert!(missing.release().is_some());
@@ -653,7 +659,7 @@ fn adbc_unnamed_parameters_are_bound_by_ordinal_and_copied() {
     let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![Field::new("", DataType::Int64, false), Field::new("", DataType::Int64, false)])), vec![Arc::new(Int64Array::from(vec![3])), Arc::new(Int64Array::from(vec![7]))]).unwrap();
     let original = batch.column(0).to_data().buffers()[0].as_ptr();
     let (array, schema) = arrow::export_batch(FundedBatch::admit_raw(batch, &producer).unwrap(), &producer).unwrap();
-    let values = unsafe { arrow::import_arguments(&array, &schema, &memory) }.unwrap();
+    let values = unsafe { arrow::import_rows(&array, &schema, &memory) }.and_then(arrow::ImportedRows::copy_arguments).unwrap();
     assert_taken(&array, &schema, false);
     drop((array, schema));
     assert_eq!(producer.used_bytes(), 0);
@@ -922,7 +928,7 @@ fn adbc_unsigned_parameter_buffers_execute_as_signed_and_preserve_typed_nulls() 
         let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![Field::new("", DataType::UInt64, true)])), vec![Arc::new(arrow_array::UInt64Array::from(vec![value]))]).unwrap();
         let schema = FFI_ArrowSchema::try_from(batch.schema().as_ref()).unwrap();
         let array = FFI_ArrowArray::new(&StructArray::from(batch).to_data());
-        let imported = unsafe { arrow::import_arguments(&array, &schema, statement.session.region.memory()) }.unwrap();
+        let imported = unsafe { arrow::import_rows(&array, &schema, statement.session.region.memory()) }.and_then(arrow::ImportedRows::copy_arguments).unwrap();
         assert_eq!(imported.arguments.types(), &[rtdb_storage_encoding::logical::LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::U64).maybe()]);
         statement.bind(imported).unwrap();
         let cursor = statement.query(&token).unwrap();
@@ -944,7 +950,7 @@ fn adbc_unsigned_bulk_documents_admit_ids_before_submission() {
     let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![Field::new("_id", DataType::UInt64, false), Field::new("v", DataType::UInt64, false)])), vec![Arc::new(arrow_array::UInt64Array::from(vec![7])), Arc::new(arrow_array::UInt64Array::from(vec![7]))]).unwrap();
     let schema = FFI_ArrowSchema::try_from(batch.schema().as_ref()).unwrap();
     let array = FFI_ArrowArray::new(&StructArray::from(batch).to_data());
-    statement.bind(unsafe { arrow::import_arguments(&array, &schema, statement.session.region.memory()) }.unwrap()).unwrap();
+    statement.bind(unsafe { arrow::import_rows(&array, &schema, statement.session.region.memory()) }.and_then(arrow::ImportedRows::copy_arguments).unwrap()).unwrap();
     assert_eq!(statement.update(&token).unwrap(), 1);
     statement.replace_source("SELECT _id,v FROM unsigned_docs", false).unwrap();
     let cursor = statement.query(&token).unwrap();
@@ -953,7 +959,7 @@ fn adbc_unsigned_bulk_documents_admit_ids_before_submission() {
     let lost = RecordBatch::try_from_iter([("_id", Arc::new(arrow_array::UInt64Array::from(vec![u64::MAX])) as arrow_array::ArrayRef)]).unwrap();
     let schema = FFI_ArrowSchema::try_from(lost.schema().as_ref()).unwrap();
     let array = FFI_ArrowArray::new(&StructArray::from(lost).to_data());
-    let refused = unsafe { arrow::import_arguments(&array, &schema, statement.session.region.memory()) }.err().unwrap();
+    let refused = unsafe { arrow::import_rows(&array, &schema, statement.session.region.memory()) }.and_then(arrow::ImportedRows::copy_arguments).err().unwrap();
     assert_eq!(refused.code, rtdb_columnar::errors::UNSIGNED_RANGE);
 }
 
@@ -1112,7 +1118,7 @@ fn decimal_c_data_uses_signed_parameters_and_retains_detached_schema_children() 
             assert_eq!(schema.child(0).format(), expected);
             assert!(!schema.child(0).metadata().unwrap().contains_key(rtdb_storage_encoding::decimal_arrow::INTERNAL_DECIMAL_SCALE_KEY));
             assert!(!schema.child(0).metadata().unwrap().contains_key(rtdb_storage_encoding::decimal_arrow::INTERNAL_DECIMAL_PRECISION_KEY));
-            let imported = unsafe { arrow::import_arguments(&array, &schema, &memory) }.unwrap();
+            let imported = unsafe { arrow::import_rows(&array, &schema, &memory) }.and_then(arrow::ImportedRows::copy_arguments).unwrap();
             drop((array, schema));
             assert_eq!(imported.arguments.types(), &[ty.clone()]);
             assert_eq!(imported_row(&imported.arguments, 0), [value]);
@@ -1144,7 +1150,7 @@ fn foreign_decimal_annotations_on_nested_dictionary_values_are_rejected_by_both_
         let result = if retain {
             unsafe { arrow::import_retained_arguments(&mut array, &mut foreign, &memory) }
         } else {
-            unsafe { arrow::import_arguments(&array, &foreign, &memory) }
+            unsafe { arrow::import_rows(&array, &foreign, &memory) }.and_then(arrow::ImportedRows::copy_arguments)
         };
         let error = result.err().unwrap();
         assert!(error.to_string().contains("reserved decimal key"));
@@ -1161,7 +1167,7 @@ fn foreign_decimal_scale_annotations_are_rejected_and_borrowed_inputs_stay_with_
     let batch = RecordBatch::new_empty(Arc::new(Schema::new(vec![field])));
     let schema = FFI_ArrowSchema::try_from(batch.schema().as_ref()).unwrap();
     let array = FFI_ArrowArray::new(&StructArray::from(batch).to_data());
-    assert!(unsafe { arrow::import_arguments(&array, &schema, &memory) }.is_err());
+    assert!(unsafe { arrow::import_rows(&array, &schema, &memory) }.and_then(arrow::ImportedRows::copy_arguments).is_err());
     assert_taken(&array, &schema, false);
     assert_eq!(memory.used_bytes(), 0);
     }
@@ -1176,7 +1182,7 @@ fn nested_decimal_c_data_restores_each_union_child_scale() {
     let value = Value::list([i32::MIN, i32::MAX].into_iter().map(|scale| Value::Decimal(DecimalValue::new((-123i128).to_be_bytes().to_vec(), 3, scale, 128).unwrap())).collect());
     let page = RecordBatch::try_new(Arc::new(Schema::new(vec![rtdb_columnar::to_field("values", &ty).unwrap()])), vec![rtdb_columnar::build_array(&ty, &[Value::Null, value.clone()]).unwrap()]).unwrap();
     let (array, schema) = arrow::export_batch(FundedBatch::admit_raw(page, &memory).unwrap(), &memory).unwrap();
-    let imported = unsafe { arrow::import_arguments(&array, &schema, &memory) }.unwrap();
+    let imported = unsafe { arrow::import_rows(&array, &schema, &memory) }.and_then(arrow::ImportedRows::copy_arguments).unwrap();
     drop((array, schema));
     assert_eq!(imported.arguments.types(), &[ty]);
     assert_eq!(imported.arguments.row_count(), 2);
@@ -1706,7 +1712,7 @@ fn adbc_set_reaches_a_bound_arrow_list_with_null_components() {
     let batch = RecordBatch::try_from_iter([("", Arc::new(values) as arrow_array::ArrayRef)]).unwrap();
     let schema = FFI_ArrowSchema::try_from(batch.schema().as_ref()).unwrap();
     let array = FFI_ArrowArray::new(&StructArray::from(batch).to_data());
-    statement.bind(unsafe { arrow::import_arguments(&array, &schema, statement.session.region.memory()) }.unwrap()).unwrap();
+    statement.bind(unsafe { arrow::import_rows(&array, &schema, statement.session.region.memory()) }.and_then(arrow::ImportedRows::copy_arguments).unwrap()).unwrap();
     assert_eq!(statement.update(&token).unwrap(), -1);
     let show = native.statement("SHOW TIME ZONE");
     assert_eq!(native.query_value(show, operation), rtdb_storage_encoding::value::Value::Utf8("Europe/Paris".into()));

@@ -142,8 +142,10 @@ pub(crate) unsafe extern "C" fn statement_bind(
         call::<crate::RtdbAbi>(error, |handles| {
             let statement = handles.statement(statement)?;
             statement.session.region.reads(|| {
-                let rows = arrow::import_arguments(input(array)?, input(schema)?, statement.session.region.memory())?;
-                Ok(statement.bind(rows)?)
+                // SAFETY: the producer lends matching C Data inputs through the call.
+                // Only funded copies of their buffers reach the statement.
+                let rows = arrow::import_rows(input(array)?, input(schema)?, statement.session.region.memory())?;
+                Ok(statement.bind(rows.copy_arguments()?)?)
             })
         })
     }
@@ -202,7 +204,12 @@ pub(crate) unsafe extern "C" fn statement_schema_with_parameters(
             let running = statement.enter(operation)?;
             statement.session.region.reads(|| {
                 let memory = statement.session.region.memory();
-                let types = arrow::read_parameter_types(parameters, memory)?;
+                if parameters.release().is_none() {
+                    return Err(invalid("Arrow parameter schema has already been released").into());
+                }
+                // SAFETY: the producer lends the live, immutable schema tree through this call.
+                let schema = arrow::ForeignSchema::borrow(parameters);
+                let types = arrow::read_parameter_types(schema, memory)?;
                 let schema = statement.schema_with_types(false, Some(types), running.token())?;
                 out.write(arrow::export_schema(&schema.schema, memory)?);
                 Ok(())

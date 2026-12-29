@@ -449,7 +449,7 @@ mod foreign {
 
     /// Only a producer borrow or a descendant of that borrow can supply this view.
     #[derive(Clone, Copy)]
-    pub(super) struct ForeignSchema<'a>(&'a FFI_ArrowSchema);
+    pub(crate) struct ForeignSchema<'a>(&'a FFI_ArrowSchema);
 
     impl<'a> ForeignSchema<'a> {
         /// # Safety
@@ -462,7 +462,7 @@ mod foreign {
         /// contain that many readable pointers in one allocation. Every aligned
         /// non-null child and dictionary must satisfy this contract recursively.
         #[allow(unsafe_code)]
-        pub(super) unsafe fn borrow(schema: &'a FFI_ArrowSchema) -> Self {
+        pub(crate) unsafe fn borrow(schema: &'a FFI_ArrowSchema) -> Self {
             Self(schema)
         }
 
@@ -500,7 +500,7 @@ mod foreign {
     }
 }
 
-use foreign::ForeignSchema;
+pub(crate) use foreign::ForeignSchema;
 
 fn charge_schema(schema: ForeignSchema<'_>, memory: &Arc<MemoryBudget>) -> Result<Arc<MemoryReservation>> {
     memory.reserve(foreign_schema_bound(schema, 0)?)
@@ -595,14 +595,8 @@ pub(crate) struct ParameterTypes {
     _reservation: Arc<MemoryReservation>,
 }
 
-/// # Safety
-/// The producer must uphold [`ForeignSchema::borrow`] through the call.
 #[cfg(feature = "ephemeral")]
-#[allow(unsafe_code)]
-pub(crate) unsafe fn read_parameter_types(schema: &FFI_ArrowSchema, memory: &Arc<MemoryBudget>) -> Result<ParameterTypes> {
-    if schema.release().is_none() { return Err(super::invalid("Arrow parameter schema has already been released")); }
-    // SAFETY: the caller's contract, and the schema is not released.
-    let schema = unsafe { ForeignSchema::borrow(schema) };
+pub(crate) fn read_parameter_types(schema: ForeignSchema<'_>, memory: &Arc<MemoryBudget>) -> Result<ParameterTypes> {
     let _import = charge_schema(schema, memory)?;
     let schema = import_foreign_schema(schema)?;
     let reservation = memory.reserve(rtdb_columnar::ipc::schema_translation_bound(&schema)?)?;
@@ -610,32 +604,11 @@ pub(crate) unsafe fn read_parameter_types(schema: &FFI_ArrowSchema, memory: &Arc
     Ok(ParameterTypes { types, _reservation: reservation })
 }
 
-/// Copies the rows of a valid Arrow C Data array, which stays with its caller.
-/// Foreign buffers are copied into native Arrow allocations before returning, including on zero-row binds.
-/// Decimal precision and scale come from C format strings; reserved native field annotations are rejected.
-///
-/// # Safety
-/// Both structures are valid as the C Data Interface says, and the schema describes the array.
-#[cfg(feature = "ephemeral")]
-#[allow(unsafe_code)]
-pub(crate) unsafe fn import_arguments(array: &FFI_ArrowArray, schema: &FFI_ArrowSchema, memory: &Arc<MemoryBudget>) -> Result<BoundArguments> {
-    // SAFETY: the producer lends both inputs through this call. Only funded copies escape.
-    let ImportedRows { schema, rows, charge } = unsafe { import_rows(array, schema, memory) }?;
-    let arguments = ReadableSqlArgumentSchema::admit(Arc::clone(&schema), rows.columns(), memory)?;
-    let columns = rows.columns().iter().map(|column| {
-        let mut owners = Vec::new();
-        let data = copy_foreign_data_funded(column.to_data(), memory, &mut owners)?;
-        Ok(FundedColumn::from_funded_copies(make_array(data), owners))
-    }).collect::<Result<Vec<_>>>()?;
-    let batch = FundedBatch::from_columns(schema, columns, rows.len())?;
-    drop(rows);
-    Ok(BoundArguments { arguments: arguments.bind(batch)?, _reservation: charge })
-}
-
 /// Takes ownership of both structures by replacing them with released ones, and keeps the buffers of the producer.
 ///
 /// # Safety
-/// As for `import_arguments`. The producer also keeps the buffers readable until the array is released.
+/// Both structures must satisfy the C Data Interface and the schema must describe the array.
+/// The producer keeps the buffers readable until the array is released.
 #[cfg(feature = "ephemeral")]
 #[allow(unsafe_code)]
 pub(crate) unsafe fn import_retained_arguments(array: &mut FFI_ArrowArray, schema: &mut FFI_ArrowSchema, memory: &Arc<MemoryBudget>) -> Result<BoundArguments> {
@@ -662,7 +635,25 @@ pub(crate) unsafe fn import_retained_arguments(array: &mut FFI_ArrowArray, schem
 }
 
 /// Checked rows that still use the producer's buffers.
-pub(crate) struct ImportedRows { pub schema: Arc<Schema>, pub rows: StructArray, pub charge: Arc<MemoryReservation> }
+pub(crate) struct ImportedRows { pub schema: Arc<Schema>, pub rows: StructArray, charge: Arc<MemoryReservation> }
+
+#[cfg(feature = "ephemeral")]
+impl ImportedRows {
+    /// Copies every foreign buffer on the schema's budget, including for zero-row binds.
+    pub(crate) fn copy_arguments(self) -> Result<BoundArguments> {
+        let Self { schema, rows, charge } = self;
+        let memory = charge.budget();
+        let arguments = ReadableSqlArgumentSchema::admit(Arc::clone(&schema), rows.columns(), memory)?;
+        let columns = rows.columns().iter().map(|column| {
+            let mut owners = Vec::new();
+            let data = copy_foreign_data_funded(column.to_data(), memory, &mut owners)?;
+            Ok(FundedColumn::from_funded_copies(make_array(data), owners))
+        }).collect::<Result<Vec<_>>>()?;
+        let batch = FundedBatch::from_columns(schema, columns, rows.len())?;
+        drop(rows);
+        Ok(BoundArguments { arguments: arguments.bind(batch)?, _reservation: charge })
+    }
+}
 
 /// Reads both structures and leaves them with their caller.
 ///
@@ -1157,7 +1148,7 @@ fn c_data_import_funds_copied_and_retained_buffers_and_releases_on_drop() {
         let bound = if retain {
             unsafe { import_retained_arguments(&mut c_array, &mut c_schema, &import_memory) }.unwrap()
         } else {
-            unsafe { import_arguments(&c_array, &c_schema, &import_memory) }.unwrap()
+            unsafe { import_rows(&c_array, &c_schema, &import_memory) }.unwrap().copy_arguments().unwrap()
         };
         assert_eq!((c_array.release().is_none(), c_schema.release().is_none()), (retain, retain));
         drop((c_array, c_schema));
