@@ -334,9 +334,12 @@ fn check_temporal(filter: &rtdb_plan::TemporalFilter, emitter: &Emitter<'_>) -> 
 }
 
 fn aggregate_types(expression: &rtdb_plan::AggregateExpr, input: &Schema, global: bool, emitter: &Emitter<'_>) -> Result<crate::AggregateTypes> {
-    let input_type = expression.argument.as_ref().map(|argument| expression_type(argument, input, emitter)).transpose()?.unwrap_or(L::Nothing);
-    if let Some(filter) = &expression.filter { expression_type(filter, input, emitter)?; }
-    for order in &expression.order_by { expression_type(&order.expr, input, emitter)?; }
+    let argument = expression.argument.as_ref().map(|argument| expression_type(argument, input, emitter));
+    let input_type = schema_step::aggregate_input_step(argument, L::Nothing, || {
+        if let Some(filter) = &expression.filter { expression_type(filter, input, emitter)?; }
+        for order in &expression.order_by { expression_type(&order.expr, input, emitter)?; }
+        Ok(())
+    })?;
     crate::reduction::aggregate_types(expression, input_type, global, emitter.mode)
 }
 

@@ -229,6 +229,35 @@ pub(super) fn gather_cell<T>(candidate: Option<(T, bool)>) -> Option<T> {
     }
 }
 
+/// Only rectangular literal rows can be checked for a common type in each column.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires width matches Some(n) ==> call_requires(rows, (n,)) &&
+        (call_ensures(rows, (n,), true) ==> call_requires(columns, (n,))),
+    ensures match width {
+        None => out,
+        Some(n) => (!out && call_ensures(rows, (n,), false))
+            || (call_ensures(rows, (n,), true) && call_ensures(columns, (n,), out)),
+    },
+))]
+pub(super) fn literal_support_step<R: FnOnce(usize) -> bool, C: FnOnce(usize) -> bool>(
+    width: Option<usize>, rows: R, columns: C,
+) -> bool {
+    match width {
+        None => true,
+        Some(n) => rows(n) && columns(n),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn empty_rows_skip_probes_and_bad_rows_preempt_column_inference() {
+    assert!(literal_support_step(None, |_| panic!(), |_| panic!()));
+    assert!(!literal_support_step(Some(2), |_| false, |_| panic!()));
+    assert!(!literal_support_step(Some(2), |_| true, |_| false));
+    assert!(literal_support_step(Some(2), |width| width == 2, |width| width == 2));
+    assert!(literal_support_step(Some(0), |width| width == 0, |width| width == 0));
+}
+
 /// Reject ragged rows before probing any cell.
 /// A declined row has a first incompatible column, even when the remaining columns are unreadable.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

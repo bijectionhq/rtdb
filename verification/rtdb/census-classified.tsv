@@ -24676,7 +24676,7 @@ rust/crates/query-operators/src/literals.rs	plain_field	shell	Supplies physical 
 rust/crates/query-operators/src/literals.rs	prepared_rows	shell	Prepares parameters in row order and compares the program result with the declared parameter type
 rust/crates/query-operators/src/literals.rs	rows	shell	Projects the Arrow row count from page_at and applies page_extent for absent pages.
 rust/crates/query-operators/src/literals.rs	same_pages	shell	Supplies the concrete source and ordered Arrow batch comparison to same_pages_step.
-rust/crates/query-operators/src/literals.rs	supports_literal_rows	shell	Checks row_width and literal membership and delegates column compatibility to scalar_result_type
+rust/crates/query-operators/src/literals.rs	supports_literal_rows	shell	Supplies literal_support_step with gather_row membership checks and scalar_result_type for each column.
 rust/crates/query-operators/src/literals.rs	value	shell	Maps missing page_at or page_column results to the page source anomaly and delegates row decoding to read_value.
 rust/crates/query-operators/src/mark.rs	absorb_build_key	shell	thin mark operator wrapper delegating build-key metadata sizing, key-backing reuse, spill row limits, reservation sizing, side routing, key admission/ordering, and held-frame bounds to mark_step
 rust/crates/query-operators/src/mark.rs	append_candidate_batch	shell	thin mark operator wrapper delegating build-key metadata sizing, key-backing reuse, spill row limits, reservation sizing, side routing, key admission/ordering, and held-frame bounds to mark_step
@@ -24859,7 +24859,7 @@ rust/crates/query-operators/src/row_batch_policy.rs	local	shell	dispatches each 
 rust/crates/query-operators/src/row_batch_policy.rs	projection_policy	shell	collects expression and input properties for the projection rule
 rust/crates/query-operators/src/row_batch_policy.rs	sort_policy	shell	passes computed key presence and arity to the sort rule
 rust/crates/query-operators/src/runtime_schema.rs	aggregate_schema	shell	Collects group fields and aggregate_types together in their declared order
-rust/crates/query-operators/src/runtime_schema.rs	aggregate_types	shell	types the argument, the filter and the order; reduction::aggregate_types decides
+rust/crates/query-operators/src/runtime_schema.rs	aggregate_types	shell	Passes argument typing and modifier checks through aggregate_input_step before reduction selects the output type.
 rust/crates/query-operators/src/runtime_schema.rs	aggregates	shell	Borrows the types selected by aggregate_step and reports a runtime plan error for another node
 rust/crates/query-operators/src/runtime_schema.rs	appended_schema	shell	Validates arguments and appends the fields selected by schema_step, widening outer unnest elements with null_extend
 rust/crates/query-operators/src/runtime_schema.rs	binary_type	shell	binary_rule of the verified schema_step decides; one answer for each rule

@@ -329,6 +329,45 @@ pub(super) fn dependent_scopes<T>(mut scopes: Vec<T>, input: T) -> Vec<T> {
     scopes
 }
 
+/// An absent argument gets the empty type.
+/// An argument error takes precedence over errors in the filter or ordering.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires match argument {
+        Some(Err(_)) => true,
+        _ => call_requires(modifiers, ()),
+    },
+    ensures match argument {
+        Some(Err(error)) => out == Err::<T, E>(error),
+        _ => match out {
+            Ok(ty) => call_ensures(modifiers, (), Ok::<(), E>(())) && match argument {
+                None => ty == empty,
+                Some(result) => result == Ok::<T, E>(ty),
+            },
+            Err(error) => call_ensures(modifiers, (), Err::<(), E>(error)),
+        },
+    },
+))]
+pub(super) fn aggregate_input_step<T, E, F: FnOnce() -> Result<(), E>>(
+    argument: Option<Result<T, E>>, empty: T, modifiers: F,
+) -> Result<T, E> {
+    let ty = match argument {
+        Some(result) => result?,
+        None => empty,
+    };
+    modifiers()?;
+    Ok(ty)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn aggregate_arguments_preserve_type_and_first_refusal() {
+    assert_eq!(aggregate_input_step(None, 0, || Ok(())), Ok::<_, u8>(0));
+    assert_eq!(aggregate_input_step(Some(Ok(3)), 0, || Ok(())), Ok::<_, u8>(3));
+    assert_eq!(aggregate_input_step(Some(Err(5)), 0, || panic!()), Err(5));
+    assert_eq!(aggregate_input_step(None, 0, || Err(7)), Err(7));
+    assert_eq!(aggregate_input_step(Some(Ok(3)), 0, || Err(7)), Err(7));
+}
+
 /// Only binary equality calls require a comparable pair, even when the plan type still applies.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Some <==> (equality && types@.len() == 2),

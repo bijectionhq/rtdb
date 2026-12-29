@@ -21,11 +21,15 @@ use rtdb_budget::memory::MemoryReservation;
 use rtdb_columnar::FundedArrowCell;
 
 pub fn supports_literal_rows(rows: &[Vec<Expr>]) -> bool {
-    let Some(first) = rows.first() else { return true; };
-    rows.iter().all(|row| literals_step::row_width(row.len(), first.len()) && row.iter().all(|expression| literal_cell(expression).is_some()))
-        && (0..first.len()).all(|position| {
+    literals_step::literal_support_step(
+        rows.first().map(Vec::len),
+        |width| rows.iter().all(|row| literals_step::gather_row(row.len(), width, |position| {
+            row.get(position).and_then(literal_cell).is_some()
+        })),
+        |width| (0..width).all(|position| {
             scalar_result_type(rows.iter().filter_map(|row| row.get(position).and_then(literal_cell))).is_some()
-        })
+        }),
+    )
 }
 
 pub fn materialize_literal_rows(rows: &[Vec<Expr>], context: &dyn BatchWork) -> Result<Option<ColumnBatch>> {

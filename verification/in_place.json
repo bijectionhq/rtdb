@@ -101705,6 +101705,7 @@
         "rtdb_query_operators::literals::literals_step::table_inventory_step": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::inventory": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::literal_offset": "rust/crates/query-operators/src/literals/literals_step.rs",
+        "rtdb_query_operators::literals::literals_step::literal_support_step": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::measure_cell": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::nullable": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::offset_room": "rust/crates/query-operators/src/literals/literals_step.rs",
@@ -101877,6 +101878,7 @@
         "rtdb_query_operators::run_starts::reach": "rust/crates/query-operators/src/run_starts.rs",
         "rtdb_query_operators::run_starts::started": "rust/crates/query-operators/src/run_starts.rs",
         "rtdb_query_operators::runtime_schema::schema_step::binary_plan": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+        "rtdb_query_operators::runtime_schema::schema_step::aggregate_input_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::aggregate_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::binary_rule": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::call_result_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
@@ -103687,6 +103689,12 @@
           "find": "if left && right() { Some(expr) }",
           "replace": "if left { Some(expr) }"
         },
+        "runtime_aggregate_ignores_modifier_refusal": {
+          "function": "rtdb_query_operators::runtime_schema::schema_step::aggregate_input_step",
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "    modifiers()?;\n    Ok(ty)",
+          "replace": "    Ok(ty)"
+        },
         "runtime_aggregate_loses_types": {
           "function": "rtdb_query_operators::runtime_schema::schema_step::aggregate_step",
           "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
@@ -104212,6 +104220,12 @@
           "file": "rust/crates/query-operators/src/literals/literals_step.rs",
           "find": "Some(room) if added <= room",
           "replace": "Some(room) if added < room"
+        },
+        "literal_accepts_mixed_column_types": {
+          "function": "rtdb_query_operators::literals::literals_step::literal_support_step",
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "Some(n) => rows(n) && columns(n),",
+          "replace": "Some(n) => rows(n),"
         },
         "literal_skips_preparation": {
           "function": "rtdb_query_operators::literals::literals_step::gather_ready_step",
