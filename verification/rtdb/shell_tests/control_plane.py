@@ -4501,11 +4501,24 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements("terminal-successor", law, original, (mutant,))
 
+    def test_terminal_placement_preserves_the_observed_writer_and_departure(self):
+        placement = "only a parked standing yields a parked place and a missing writer remains unseated"
+        absent = "another node's writer is gone only by its exact advertisement, for the selected version and writer"
+        for law, original, mutant in (
+            (placement, "!observed.left(), observed.stage()", "true, observed.stage()"),
+            (placement, "writer.as_ref() == Some(me)", "true"),
+            (placement, "(Stand::Here, _) => Place::Here,", "(Stand::Here, _) => Place::Parked { version: observed.version() },"),
+            (placement, "(Stand::Other, Some(writer)) => Place::Writer(writer),", "(Stand::Other, Some(_)) => Place::Here,"),
+            (placement, "Place::Unseated { version: observed.version() }", "Place::Parked { version: observed.version() }"),
+            (absent, "Departure::Moved(route) => Some(route.pool),", "Departure::Moved(_) => None,"),
+            (absent, "Ok(Some((observed.version(), place)))", "Ok(Some((0, place)))"),
+            (absent, "HotWriter::bound(&self.own.scope.db(db.0), &record.value, &state)", "None"),
+            (absent, "if !absence.names(version, writer) { return Ok(None); }", ""),
+        ):
+            self.check_rejected_replacements("terminal-successor", law, original, (mutant,))
+
     def test_terminal_successor_and_expected_time_keep_their_full_coordinates(self):
         for law, original, changes in (
-            ("an open local head must park and only sealed heads classify as parked",
-             "Place::Ended { moved: Some(owner) }",
-             ("Place::Ended { moved: None }",)),
             ("the terminal successor must match the position and optional time floor",
              "(Some(as_of), Some(time)) => as_of >= time,",
              ("(Some(_), Some(_)) => true,",)),
@@ -4625,8 +4638,6 @@ class ControlPlaneShellTests(ShellCase):
              "end.saturating_add(u64::from(inquiry.over_restore))", ("end.saturating_add(1)", "u64::MAX")),
             ("a status over a ledger that lost an entry is refused, never answered as no erase",
              "None => lost_entry(store, &self.domain, self, issuer).await?.map_or(Ok(None), Err),", ("None => Ok(None),",)),
-            ("another node's writer is gone only by its exact advertisement, for the selected version and writer",
-             "if !absence.names(version, writer) { return Ok(None); }", ("",)),
             ("an undisputed Drop takes over the open log only where no writer can park",
              "end_route(observed.stage(), observed.standing.is_quarantined(), unparkable.is_some())",
              ("end_route(observed.stage(), observed.standing.is_quarantined(), true)",)),
@@ -5112,15 +5123,24 @@ class ControlPlaneShellTests(ShellCase):
              "Self::Unborn { version: absence.subject().version() }"),
             ("the wake compares the absence against the head version it located",
              "decide::wake(&place, version, permit)", "decide::wake(&place, version, Permit::Unborn { version })"),
-            ("a demand wake fences another node's writer only on its settled exact absence (PC-D37 slice 3)",
-             "NamedWriter::Live | NamedWriter::Unknown => WakeBasis::Ordinary,",
+        ):
+            self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
+
+    def test_wakes_query_the_writer_of_the_observed_log(self):
+        demand = "a demand wake fences another node's writer only on its settled exact absence (PC-D37 slice 3)"
+        timer = "the awake timer fences another node's writer only on its settled exact absence and retries an unresolved one (PC-D37 slice 3)"
+        for law, original, mutant in (
+            (demand, "budget.run(self.seats.observe(db)).await", "Some(self.seats.observe(db).await)"),
+            (demand, "if handed_off_to(observed.writer(), self.seats.me()).is_none() { return WakeBasis::Ordinary; }", ""),
+            (demand, "hot_writer(self.log(), &observed)", "None"),
+            (demand, "NamedWriter::Live | NamedWriter::Unknown => WakeBasis::Ordinary,",
              "NamedWriter::Live => WakeBasis::Ordinary,\n            NamedWriter::Unknown => WakeBasis::Reevaluate,"),
-            ("the awake timer fences another node's writer only on its settled exact absence and retries an unresolved one (PC-D37 slice 3)",
-             "Awake::Wake(absence) => AwakeAct::Wake(WakeBasis::Absent(absence)),",
+            (timer, "&State::Writing(*generation)", "&State::Closed { through: rtdb_storage_encoding::coord::Lsn(0) }"),
+            (timer, "let Some(subject) = hot_writer(&self.log, &observed) else { return Ok(None) };",
+             "let Some(subject) = hot_writer(&self.log, &observed) else { return Ok(Some(AwakeAct::Ask)) };"),
+            (timer, "Awake::Wake(absence) => AwakeAct::Wake(WakeBasis::Absent(absence)),",
              "Awake::Wake(absence) => AwakeAct::Wake(WakeBasis::Reevaluate),"),
-            ("the awake timer fences another node's writer only on its settled exact absence and retries an unresolved one (PC-D37 slice 3)",
-             "NamedWriter::Unknown => WriterEvidence::Unknown,",
-             "NamedWriter::Unknown => WriterEvidence::Live,"),
+            (timer, "NamedWriter::Unknown => WriterEvidence::Unknown,", "NamedWriter::Unknown => WriterEvidence::Live,"),
         ):
             self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
 

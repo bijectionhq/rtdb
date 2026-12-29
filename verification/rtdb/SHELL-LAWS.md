@@ -439,6 +439,14 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Writer placement and wake admission
+
+The `terminal-successor` shell follows the observed stage and writer key through placement.
+A writer without a seat remains unseated, and a database that left the pool gets its destination from the departure for its observed lifetime.
+The `tenure-fences` shell follows demand and timer wakes through the shared writer lookup, which binds the standing record to the writing generation of that database.
+The `suspension` shell checks that wake admission uses the standing and that a handoff carries its predecessor revision and writer into the seal.
+The seat derives the grant and epoch floor from the observed standing, opens the writer with that grant and installs it after confirming the tenure.
+
 ## Key readiness and writer handoff
 
 The `membership` shell follows the pool log's key readiness check on both nodes.

@@ -3892,14 +3892,29 @@ class WriterShellTests(ShellCase):
             ".and_then(|replayed| kept.serving(replayed))", (".and_then(|_| kept.reset())",),
         )
 
-    def test_suspension_checks_the_wake_read_and_both_write_guards(self):
-        wake = ("            Act::Seat { head: (version, place), standing, waits } => {\n"
-                "                seat_grant(&standing, kind, &self.pool, &self.cell)?;")
-        self.check_rejected_replacements(
-            "suspension", "wake reads admission after the head and before the seal", wake,
-            ("let standing = Standing::default();",
-             wake.replace("seat_grant(&standing, kind, &self.pool, &self.cell)?;", "")),
-        )
+    def test_suspension_checks_wake_and_handoff_before_installing_the_grant(self):
+        wake = "wake reads admission after the head and before the seal"
+        handoff = "handoff reads admission after the pinned head and before the seal"
+        writer = "the new writer uses its sampled admission"
+        for law, original, mutant in (
+            (wake, "wake_run::begin(handed.is_some(), WAKE_ATTEMPTS)", "wake_run::begin(false, WAKE_ATTEMPTS)"),
+            (wake, "Act::Admit => {\n                let (_, _, standing) = self.heads.read_standing(db).await?;",
+             "Act::Admit => {\n                let standing = Standing::default();"),
+            (wake, "Act::Seat { head: (version, place), standing } => {\n                seat_grant(&standing, kind, &self.pool, &self.cell)?;",
+             "Act::Seat { head: (version, place), standing } => {"),
+            (wake, "let seated = seat_kind(&standing);", "let seated = SeatKind::Serving;"),
+            (handoff, "SeatKind::Serving, Some(handed)).await", "SeatKind::Serving, None).await"),
+            (handoff, "Permit::Handed { version: handed.version, writer: handed.last_writer }", "Permit::Own"),
+            (handoff, "wake_w50_step::seat_version(version, handed.map(|handed| handed.version))", "version"),
+            (writer, "=> selected.successor_from,", "=> 0,"),
+            (writer, "SealedTenure::select(writer.generation().epoch().0, admitted.floor)",
+             "SealedTenure::select(writer.generation().epoch().0, 0)"),
+            (writer, "open_writer_with_grant(writer, admitted.grant)", "open_writer(writer)"),
+            (writer, "kind: fresh.admitted.kind,", "kind: SeatKind::Serving,"),
+        ):
+            self.check_rejected_replacements("suspension", law, original, (mutant,))
+
+    def test_suspension_checks_both_write_guards(self):
         for law, answer in (
             ("transaction admission requires erase only operations", "request: &GuardedWrite) -> Result<Admission> {\n"),
             ("a write admitted from a prepared decision requires erase only operations too", ") -> Result<(Admission, bool)> {\n"),
@@ -3955,11 +3970,6 @@ class WriterShellTests(ShellCase):
         self.check_rejected_replacements(
             "suspension", "a suspended scan supplies the transaction classifier and treats a gap as unread",
             'commits_beyond_erasure(record, sections, facts)?', ("false",),
-        )
-        self.check_rejected_replacements(
-            "suspension", "the new writer uses its sampled admission",
-            "database.open_writer_with_grant(won, grant).await?;",
-            ("database.open_writer(won).await?;",),
         )
         self.check_forbidden_replacements(
             "suspension", "seated writers expose no admit_writes mutator",
