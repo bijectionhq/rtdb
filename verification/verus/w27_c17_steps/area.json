@@ -41,6 +41,8 @@
     "proof::maintenance_step::defer_sections": "rust/crates/cell/src/seat/maintenance_step.rs",
     "proof::maintenance_step::section_plan": "rust/crates/cell/src/seat/maintenance_step.rs",
     "proof::maintenance_step::compacted": "rust/crates/cell/src/seat/maintenance_step.rs",
+    "proof::life_step::reuses": "rust/crates/outbound/src/refresh/life_step.rs",
+    "proof::life_step::stands_in": "rust/crates/outbound/src/refresh/life_step.rs",
     "proof::refresh_step::fits_margin": "rust/crates/outbound/src/refresh/refresh_step.rs",
     "proof::refresh_step::exact_margin": "rust/crates/outbound/src/refresh/refresh_step.rs",
     "proof::refresh_step::margin_micros": "rust/crates/outbound/src/refresh/refresh_step.rs",
@@ -78,6 +80,61 @@
     "proof::side_index_step::expiration_clock": "rust/crates/plan/src/side_index_step.rs"
   },
   "controls": {
+    "reuse_at_margin_boundary": {
+      "defect": "The cached credential still serves at the exact refresh threshold.",
+      "mutate": [{"file": "rust/crates/outbound/src/refresh/life_step.rs", "find": "now as i128 + (margin as i128) < end as i128", "replace": "now as i128 + (margin as i128) <= end as i128"}],
+      "expect": [{"file": "rust/crates/outbound/src/refresh/life_step.rs", "function": "reuses", "category": "postcondition not satisfied"}]
+    },
+    "fallback_at_expiry": {
+      "defect": "An outage lets a credential stand in at its exact expiry.",
+      "mutate": [{"file": "rust/crates/outbound/src/refresh/life_step.rs", "find": "=> out_of_reach && now < end,", "replace": "=> out_of_reach && now <= end,"}],
+      "expect": [{"file": "rust/crates/outbound/src/refresh/life_step.rs", "function": "stands_in", "category": "postcondition not satisfied"}]
+    },
+    "omit_versioned_carries": {
+      "defect": "Only folded carries reach the carry path.",
+      "mutate": [{"file": "verification/verus/w27_c17_steps/laws.rs", "find": "placed_step::format_of(name) != placed_step::Carry::Other", "replace": "placed_step::format_of(name) == placed_step::Carry::Folded"}],
+      "expect": [{"file": "verification/verus/w27_c17_steps/laws.rs", "function": "only_carry_formats_select_through_the_carry_path", "category": "postcondition not satisfied"}]
+    },
+    "self_bind_probe": {
+      "defect": "The stored column is compared to itself before accepting a text probe.",
+      "mutate": [{"file": "verification/verus/w27_c17_steps/laws.rs", "find": "text_scores_step::bound(column, asked, analyzer)", "replace": "text_scores_step::bound(column, column, analyzer)"}],
+      "expect": [{"file": "verification/verus/w27_c17_steps/laws.rs", "function": "a_probe_cannot_restore_an_unbound_column", "category": "postcondition not satisfied"}]
+    },
+    "defer_changed_root": {
+      "defect": "Compaction reports a changed root as unchanged and can suppress section publication.",
+      "mutate": [{"file": "verification/verus/w27_c17_steps/laws.rs", "find": "remaining(Some(root), false, applied)", "replace": "remaining(Some(root), true, applied)"}],
+      "expect": [{"file": "verification/verus/w27_c17_steps/laws.rs", "function": "sections_use_the_changed_root", "category": "postcondition not satisfied"}]
+    },
+    "invent_absent_root": {
+      "defect": "A missing root becomes a section job for root zero.",
+      "mutate": [{"file": "verification/verus/w27_c17_steps/laws.rs", "find": "remaining(None::<u64>, unchanged, applied)", "replace": "remaining(Some(0u64), unchanged, applied)"}],
+      "expect": [{"file": "verification/verus/w27_c17_steps/laws.rs", "function": "an_absent_root_stops_even_without_deferral", "category": "postcondition not satisfied"}]
+    },
+    "forget_expiry_on_hit": {
+      "defect": "The cache discards a stated expiry before checking freshness.",
+      "mutate": [{"file": "verification/verus/w27_c17_steps/laws.rs", "find": "requires now >= end,\n    ensures\n        !refresh_step::hit(CredentialLifetime::ExpiresAt(end), now, margin)", "replace": "requires now >= end,\n    ensures\n        !refresh_step::hit(CredentialLifetime::Unbounded, now, margin)"}],
+      "expect": [{"file": "verification/verus/w27_c17_steps/laws.rs", "function": "expiry_stops_both_cache_paths", "category": "postcondition not satisfied"}]
+    },
+    "cut_fallback_at_margin": {
+      "defect": "A refresh inside the margin evaluates fallback at expiry instead of the current time.",
+      "mutate": [{"file": "verification/verus/w27_c17_steps/laws.rs", "find": "backup(CredentialLifetime::ExpiresAt(end), true, now)", "replace": "backup(CredentialLifetime::ExpiresAt(end), true, end)"}],
+      "expect": [{"file": "verification/verus/w27_c17_steps/laws.rs", "function": "a_margin_does_not_shorten_the_fallback_window", "category": "postcondition not satisfied"}]
+    },
+    "share_hot_section_counters": {
+      "defect": "Cold section reporting reads from the hot counters.",
+      "mutate": [{"file": "verification/verus/w27_c17_steps/laws.rs", "find": "selected(Bucket::ColdSections, hot, cold)", "replace": "selected(Bucket::ColdSections, hot, hot)"}],
+      "expect": [{"file": "verification/verus/w27_c17_steps/laws.rs", "function": "the_two_section_counts_are_independent", "category": "postcondition not satisfied"}]
+    },
+    "reverse_population_bounds": {
+      "defect": "Scan population exchanges the lower and upper IID.",
+      "mutate": [{"file": "verification/verus/w27_c17_steps/laws.rs", "find": "population(Some((first, last)))", "replace": "population(Some((last, first)))"}],
+      "expect": [{"file": "verification/verus/w27_c17_steps/laws.rs", "function": "population_is_exactly_the_closed_interval", "category": "postcondition not satisfied"}]
+    },
+    "collapse_widened_range": {
+      "defect": "Widening collapses the candidate interval to its upper endpoint.",
+      "mutate": [{"file": "verification/verus/w27_c17_steps/laws.rs", "find": "covers(side_index_step::bounded(lo, hi), iid)", "replace": "covers(side_index_step::bounded(hi, hi), iid)"}],
+      "expect": [{"file": "verification/verus/w27_c17_steps/laws.rs", "function": "widening_preserves_candidates", "category": "postcondition not satisfied"}]
+    },
     "fold-placed-step-selects-placed": {
       "defect": "Ignores an authenticated purge frontier without a purge log.",
       "mutate": [

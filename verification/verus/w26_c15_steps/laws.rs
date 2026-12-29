@@ -5,6 +5,18 @@ use vstd::prelude::*;
 
 verus! {
 
+fn a_file_token_is_reused_only_until_reread(now: i64, ttl: u64, lookup: i64) {
+    let token = life_step::of_file(None, now, ttl);
+    assert(token is Some <==> ttl > 0 && now + ttl <= i64::MAX);
+    if let Some(life) = token {
+        assert(life == life_step::CredentialLifetime::ReadAgainAt((now + ttl) as i64));
+        let cached = life_step::reuses(life, lookup, 0);
+        let fallback = life_step::stands_in(life, true, lookup);
+        assert(cached <==> lookup < now + ttl);
+        assert(!fallback);
+    }
+}
+
 proof fn a_routed_value_needs_the_ingress(connection: Option<u32>, first: bool, duplicate: bool)
     requires origin_step::single(first, duplicate), origin_step::route(connection, first) is Some,
     ensures connection is Some, !duplicate,

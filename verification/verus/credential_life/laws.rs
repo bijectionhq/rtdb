@@ -28,7 +28,7 @@ fn a_refusal_ends_the_use(life: CredentialLifetime, now: i64) {
 /// CREDENTIAL-LIFE-3: a file gives a credential that is live now, and no end that the file states is left out.
 fn a_file_gives_a_live_credential(stated: Option<u64>, now: i64, ttl: u64) {
     if let Some(life) = of_file(stated, now, ttl) {
-        let over = end(life);
+        let ghost over = end_of(life);
         assert(over matches Some(end) && now < end);
         let cached = reuses(life, now, 0);
         assert(cached);

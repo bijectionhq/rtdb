@@ -4,6 +4,7 @@
     "rust/crates/deploy/src/providers/object_token.rs",
     "rust/crates/grpc/src/origin.rs",
     "rust/crates/keys/src/keyrings/keyring/rotation.rs",
+    "rust/crates/outbound/src/refresh.rs",
     "rust/crates/tx/src/transact/peer.rs"
   ],
   "flags": [
@@ -14,6 +15,10 @@
     "silent"
   ],
   "required_functions": {
+    "proof::life_step::of_file": "rust/crates/outbound/src/refresh/life_step.rs",
+    "proof::life_step::reuses": "rust/crates/outbound/src/refresh/life_step.rs",
+    "proof::life_step::stands_in": "rust/crates/outbound/src/refresh/life_step.rs",
+    "proof::laws::a_file_token_is_reused_only_until_reread": "verification/verus/w26_c15_steps/laws.rs",
     "proof::origin_step::delegation_mode": "rust/crates/grpc/src/origin_step.rs",
     "proof::origin_step::optional_header": "rust/crates/grpc/src/origin_step.rs",
     "proof::origin_step::pool_route": "rust/crates/grpc/src/origin_step.rs",
@@ -47,6 +52,21 @@
     "proof::laws::short_digest_frame": "verification/verus/w26_c15_steps/laws.rs"
   },
   "controls": {
+    "drop_token_reuse_interval": {
+      "defect": "The reader passes a zero interval even when the file token has a representable reread deadline ahead.",
+      "mutate": [{"file": "verification/verus/w26_c15_steps/laws.rs", "find": "life_step::of_file(None, now, ttl)", "replace": "life_step::of_file(None, now, 0)"}],
+      "expect": [{"file": "verification/verus/w26_c15_steps/laws.rs", "function": "a_file_token_is_reused_only_until_reread", "category": "assertion failed"}]
+    },
+    "freeze_token_lookup_time": {
+      "defect": "The cache measures freshness at the file read instead of the later lookup.",
+      "mutate": [{"file": "verification/verus/w26_c15_steps/laws.rs", "find": "life_step::reuses(life, lookup, 0)", "replace": "life_step::reuses(life, now, 0)"}],
+      "expect": [{"file": "verification/verus/w26_c15_steps/laws.rs", "function": "a_file_token_is_reused_only_until_reread", "category": "assertion failed"}]
+    },
+    "treat_reread_as_provider_expiry": {
+      "defect": "An unavailable file permits fallback by treating its local read deadline as a provider expiry.",
+      "mutate": [{"file": "verification/verus/w26_c15_steps/laws.rs", "find": "life_step::stands_in(life, true, lookup)", "replace": "life_step::stands_in(match life { life_step::CredentialLifetime::ReadAgainAt(at) => life_step::CredentialLifetime::ExpiresAt(at), other => other }, true, lookup)"}],
+      "expect": [{"file": "verification/verus/w26_c15_steps/laws.rs", "function": "a_file_token_is_reused_only_until_reread", "category": "assertion failed"}]
+    },
     "grpc_isolated_watch_as_forward": {
       "defect": "Routes an isolated watch as an ordinary forwarded call.",
       "mutate": [

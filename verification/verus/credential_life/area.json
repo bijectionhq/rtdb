@@ -20,6 +20,21 @@
     "proof::laws::a_file_gives_a_live_credential": "verification/verus/credential_life/laws.rs"
   },
   "controls": {
+    "ignore_expiry_on_cache_lookup": {
+      "defect": "The cache treats an ended credential as unbounded.",
+      "mutate": [{"file": "verification/verus/credential_life/laws.rs", "find": "reuses(life, now, margin)", "replace": "reuses(CredentialLifetime::Unbounded, now, margin)"}],
+      "expect": [{"file": "verification/verus/credential_life/laws.rs", "function": "an_ended_credential_is_not_used", "category": "assertion failed"}]
+    },
+    "mistake_refusal_for_outage": {
+      "defect": "A refusal is passed to the fallback decision as an outage.",
+      "mutate": [{"file": "verification/verus/credential_life/laws.rs", "find": "stands_in(life, false, now)", "replace": "stands_in(life, true, now)"}],
+      "expect": [{"file": "verification/verus/credential_life/laws.rs", "function": "a_refusal_ends_the_use", "category": "assertion failed"}]
+    },
+    "discard_file_expiry": {
+      "defect": "The file reader substitutes its local reread interval for a stated expiry.",
+      "mutate": [{"file": "verification/verus/credential_life/laws.rs", "find": "of_file(stated, now, ttl)", "replace": "of_file(None, now, ttl)"}],
+      "expect": [{"file": "verification/verus/credential_life/laws.rs", "function": "a_file_gives_a_live_credential", "category": "assertion failed"}]
+    },
     "a_credential_is_used_up_to_its_end": {
       "defect": "The margin before the end is left out.",
       "mutate": [
