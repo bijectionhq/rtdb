@@ -385,7 +385,14 @@ impl LiveTable {
         }
         let deletes = event.op == EventOp::Delete;
         let carries = table_step::mask_carries_payload(deletes, false, event.delete_units().is_some());
-        let changed = match masked_row(page_event_mask(erased, &self.table, &event, memory)?, deletes, carries) {
+        let mask = masked_row(page_event_mask(erased, &self.table, &event, memory)?, deletes, carries);
+        let changed = Self::apply_row_mask(&mut event, mask, tombstones);
+        Self::clear_masked_horizon(&mut event);
+        Ok((event, changed))
+    }
+
+    fn apply_row_mask(event: &mut PageEvent, mask: MaskedRow, tombstones: &mut BTreeSet<VersionId>) -> bool {
+        match mask {
             MaskedRow::Kept => false,
             MaskedRow::Erased => {
                 event.mask_as(EventOp::Erase);
@@ -401,9 +408,7 @@ impl LiveTable {
                 true
             }
             MaskedRow::Stripped { changed } => { event.mask_as(EventOp::Delete); changed }
-        };
-        Self::clear_masked_horizon(&mut event);
-        Ok((event, changed))
+        }
     }
 
     fn named_by_an_erase(erased: &LineageErasures, table: &TableRef, event: &PageEvent) -> bool {

@@ -62,8 +62,7 @@ impl Image {
         let floor = db.retained_floor().0;
         if let Some(hi) = head.live().latest_completed_tx() {
             // An erase below the floor is told to nobody any more, so its rows lose their keys too.
-            let mut settled = LineageErasures::default();
-            for (&at, erased) in db.erased.range(..=floor) { erased.mask(&mut settled, db.id().0, at); }
+            let settled = restore_masks(db.erased.range(..=floor), db.id().0);
             let frozen = head.live().seal_merged()?.freeze(hi)?
                 .masking_erased(&settled, memory)?.keeping_keys(head.snapshot().lineage_erasures(), memory)?;
             capture_frozen(&frozen, head.snapshot(), memory, &mut batches, &mut tables)?;
@@ -91,7 +90,7 @@ impl Image {
             let catalog = head.catalog().with_floor_raised(floor.time);
             head = head.with_catalog(Arc::new(catalog));
         }
-        head = head.with_lineage_erasures(restore_masks(&self.erased, db.id().0));
+        head = head.with_lineage_erasures(Arc::new(restore_masks(&self.erased, db.id().0)));
         if !fold_step::is_genesis(tip.version.0) {
             let mut census = rebuild_census(&head, db.buffers(), &memory, cut).await?;
             census.advance_moment_time(head.meta.census_fold().moment_time());
@@ -103,18 +102,23 @@ impl Image {
         db.commits = self.commits;
         db.erases = self.erases;
         db.checkpoint_floor = db.retained_floor();
-        for (at, bodies) in self.answers {
-            db.restore_answers(at, &bodies).await?;
-            db.held.insert(at, bodies);
-        }
+        restore_held_answers(db, self.answers).await?;
         db.build_sections().await
     }
 }
 
-fn restore_masks(erases: &imbl::OrdMap<u64, Erased>, issuer: [u8; 16]) -> Arc<LineageErasures> {
+async fn restore_held_answers(db: &mut Engine, answers: BTreeMap<u64, Vec<Vec<u8>>>) -> Result<()> {
+    for (at, bodies) in answers {
+        db.restore_answers(at, &bodies).await?;
+        db.held.insert(at, bodies);
+    }
+    Ok(())
+}
+
+fn restore_masks<'a>(erases: impl IntoIterator<Item = (&'a u64, &'a Erased)>, issuer: [u8; 16]) -> LineageErasures {
     let mut masks = LineageErasures::default();
     for (&at, erased) in erases { erased.mask(&mut masks, issuer, at); }
-    Arc::new(masks)
+    masks
 }
 
 impl Table {
