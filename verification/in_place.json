@@ -67988,6 +67988,195 @@
           "replace": "Some(position as usize)",
           "defect": "Indexes fetched bytes by absolute file position."
         },
+        "format_trie_node_child_of_lost_fallback": {
+          "function": "rtdb_format::trie::node::child_of",
+          "file": "rust/crates/format/src/trie/node.rs",
+          "find": "let child = match next { Some(_) => next, None => held };",
+          "replace": "let child = match next { Some(_) => held, None => next };",
+          "defect": "Discard replacements and lose the held child when no replacement exists."
+        },
+        "format_trie_node_logged_overwrite_data": {
+          "function": "rtdb_format::trie::node::logged",
+          "file": "rust/crates/format/src/trie/node.rs",
+          "find": "data: Arc::clone(&leaf.data), log, sorted: S::nothing()",
+          "replace": "data: Arc::new(same_rows(log.as_slice())), log, sorted: S::nothing()",
+          "defect": "Replace the stored data with the new log when updating a leaf."
+        },
+        "format_trie_node_opened_log_as_data": {
+          "function": "rtdb_format::trie::node::opened",
+          "file": "rust/crates/format/src/trie/node.rs",
+          "find": "Opened::Leaf { data: leaf.data.as_slice(), log: leaf.log.as_slice() }",
+          "replace": "Opened::Leaf { data: leaf.log.as_slice(), log: leaf.log.as_slice() }",
+          "defect": "Expose pending rows in place of the stored data."
+        },
+        "format_trie_node_path_held_root_leaf": {
+          "function": "rtdb_format::trie::node::path_held",
+          "file": "rust/crates/format/src/trie/node.rs",
+          "find": "TrieNode::Leaf(leaf) => leaf.path.as_slice(),",
+          "replace": "TrieNode::Leaf(_) => &[],",
+          "defect": "Report every leaf at the root path."
+        },
+        "format_trie_node_regrown_wrong_slot": {
+          "function": "rtdb_format::trie::node::regrown",
+          "file": "rust/crates/format/src/trie/node.rs",
+          "find": "child_of(&next[3], &held[3])",
+          "replace": "child_of(&next[3], &held[2])",
+          "defect": "Reuse the third child when the fourth slot has no replacement."
+        },
+        "format_trie_node_same_path_extra_digit": {
+          "function": "rtdb_format::trie::node::same_path",
+          "file": "rust/crates/format/src/trie/node.rs",
+          "find": "proof! { assert(copy@ =~= path@); }\n    copy",
+          "replace": "proof! { assert(copy@ =~= path@); }\n    copy.push(0);\n    copy",
+          "defect": "Append an extra zero digit to the copied path."
+        },
+        "format_trie_node_same_rows_extra_row": {
+          "function": "rtdb_format::trie::node::same_rows",
+          "file": "rust/crates/format/src/trie/node.rs",
+          "find": "proof! { assert(copy@ =~= rows@); }\n    copy",
+          "replace": "proof! { assert(copy@ =~= rows@); }\n    copy.push(0);\n    copy",
+          "defect": "Append a spurious row zero to the copied rows."
+        },
+        "format_trie_node_stored_lost_path": {
+          "function": "rtdb_format::trie::node::stored",
+          "file": "rust/crates/format/src/trie/node.rs",
+          "find": "SplitContents::Branch(children) => Arc::new(TrieNode::Branch { path, children })",
+          "replace": "SplitContents::Branch(children) => Arc::new(TrieNode::Branch { path: Vec::new(), children })",
+          "defect": "Discard the path when storing a branch."
+        },
+        "format_trie_page_cut_first_page_empty_row": {
+          "function": "rtdb_format::trie::page_cut::PageLimit::first_page",
+          "file": "rust/crates/format/src/trie/page_cut.rs",
+          "find": "if weights.is_empty() {\n            return 0;",
+          "replace": "if weights.is_empty() {\n            return 1;",
+          "defect": "Count a row on the first page of an empty input."
+        },
+        "format_trie_page_cut_fits_exact_bytes": {
+          "function": "rtdb_format::trie::page_cut::PageLimit::fits",
+          "file": "rust/crates/format/src/trie/page_cut.rs",
+          "find": "rows <= 1 || (rows <= self.rows && bytes <= self.bytes)",
+          "replace": "rows <= 1 || (rows <= self.rows && bytes < self.bytes)",
+          "defect": "Reject a multirow page that exactly fills its byte budget."
+        },
+        "format_trie_page_cut_bucket_end_cross_bucket": {
+          "function": "rtdb_format::trie::page_cut::bucket_end",
+          "file": "rust/crates/format/src/trie/page_cut.rs",
+          "find": "if digit != bucket {\n                    return end;",
+          "replace": "if digit != bucket {\n                    return to;",
+          "defect": "Include the rest of the range after the first foreign digit."
+        },
+        "format_trie_page_cut_cut_between_past_root": {
+          "function": "rtdb_format::trie::page_cut::cut_between",
+          "file": "rust/crates/format/src/trie/page_cut.rs",
+          "find": "return Some(cuts.len() - 1);",
+          "replace": "return Some(cuts.len());",
+          "defect": "Return the index past the newly appended page."
+        },
+        "format_trie_page_cut_cut_pages_skip_singleton": {
+          "function": "rtdb_format::trie::page_cut::cut_pages",
+          "file": "rust/crates/format/src/trie/page_cut.rs",
+          "find": "if !ids.is_empty() {",
+          "replace": "if ids.len() > 1 {",
+          "defect": "Return an empty cut list for a single row."
+        },
+        "format_trie_page_cut_fits_between_exact_rows": {
+          "function": "rtdb_format::trie::page_cut::fits_between",
+          "file": "rust/crates/format/src/trie/page_cut.rs",
+          "find": "if to - from > limit.rows {",
+          "replace": "if to - from >= limit.rows {",
+          "defect": "Reject a multirow range that exactly meets the row limit."
+        },
+        "format_trie_page_cut_same_id_ignore_difference": {
+          "function": "rtdb_format::trie::page_cut::same_id",
+          "file": "rust/crates/format/src/trie/page_cut.rs",
+          "find": "if left[at] != right[at] {\n            return false;",
+          "replace": "if left[at] != right[at] {\n            return true;",
+          "defect": "Treat a differing identifier byte as evidence of equality."
+        },
+        "format_trie_partition_step_base4_bucket_missing_last_digit": {
+          "function": "rtdb_format::trie::partition_step::base4_bucket",
+          "file": "rust/crates/format/src/trie/partition_step.rs",
+          "find": "if depth >= 64 {",
+          "replace": "if depth >= 63 {",
+          "defect": "Reject the final base-four digit of a 128-bit identifier."
+        },
+        "format_trie_partition_step_compare_base4_path_reverse_less": {
+          "function": "rtdb_format::trie::partition_step::compare_base4_path",
+          "file": "rust/crates/format/src/trie/partition_step.rs",
+          "find": "if bucket < expected {\n            return Ordering::Less;",
+          "replace": "if bucket < expected {\n            return Ordering::Greater;",
+          "defect": "Order a smaller identifier digit after the path digit."
+        },
+        "format_trie_partition_step_group_base4_rows_zero_row": {
+          "function": "rtdb_format::trie::partition_step::group_base4_rows",
+          "file": "rust/crates/format/src/trie/partition_step.rs",
+          "find": "buckets[usize::from(bucket)].push(row);",
+          "replace": "buckets[usize::from(bucket)].push(0);",
+          "defect": "Store row zero in each bucket in place of the input row."
+        },
+        "format_trie_reach_step_all_known_unknown_bounds": {
+          "function": "rtdb_format::trie::reach_step::all_known",
+          "file": "rust/crates/format/src/trie/reach_step.rs",
+          "find": "if !known(pages[i]) { return false; }",
+          "replace": "if !known(pages[i]) { return true; }",
+          "defect": "Certify complete bounds at the first page with unknown bounds."
+        },
+        "format_trie_reach_step_ends_one_miss_end": {
+          "function": "rtdb_format::trie::reach_step::ends_one",
+          "file": "rust/crates/format/src/trie/reach_step.rs",
+          "find": "if may_end(page, of) { return true; }",
+          "replace": "if may_end(page, of) { return false; }",
+          "defect": "Spare a matching page that the candidate may end."
+        },
+        "format_trie_reach_step_may_end_system_tie": {
+          "function": "rtdb_format::trie::reach_step::may_end",
+          "file": "rust/crates/format/src/trie/reach_step.rs",
+          "find": "fn may_end(page: Extent, of: Extent) -> bool {\n    of.system.0 <= page.system.1",
+          "replace": "fn may_end(page: Extent, of: Extent) -> bool {\n    of.system.0 < page.system.1",
+          "defect": "Exclude an overlapping page whose latest start equals the match's earliest start."
+        },
+        "format_trie_reach_step_may_limit_skip_tied_erase": {
+          "function": "rtdb_format::trie::reach_step::may_limit",
+          "file": "rust/crates/format/src/trie/reach_step.rs",
+          "find": "if page.system.1 < first.1 { return false; }",
+          "replace": "if page.system.1 <= first.1 { return false; }",
+          "defect": "Skip an applicable erase at the first matching system time."
+        },
+        "format_trie_reach_step_may_show_closed_upper": {
+          "function": "rtdb_format::trie::reach_step::may_show",
+          "file": "rust/crates/format/src/trie/reach_step.rs",
+          "find": "system_from < read_system.1",
+          "replace": "system_from <= read_system.1",
+          "defect": "Show a page starting at the exclusive end of the system interval."
+        },
+        "format_trie_reach_step_may_supersede_equal_age": {
+          "function": "rtdb_format::trie::reach_step::may_supersede",
+          "file": "rust/crates/format/src/trie/reach_step.rs",
+          "find": "pub fn may_supersede(newest: i64, oldest_match: i64, stale: bool) -> bool {\n    stale || oldest_match <= newest",
+          "replace": "pub fn may_supersede(newest: i64, oldest_match: i64, stale: bool) -> bool {\n    stale || oldest_match < newest",
+          "defect": "Skip a page as new as the oldest match on a fresh scan."
+        },
+        "format_trie_select_step_may_show_page_latest_start": {
+          "function": "rtdb_format::trie::select_step::may_show_page",
+          "file": "rust/crates/format/src/trie/select_step.rs",
+          "find": "may_show(extent.valid, extent.system.0, recency, read.valid, read.system)",
+          "replace": "may_show(extent.valid, extent.system.1, recency, read.valid, read.system)",
+          "defect": "Check visibility using the latest system start and hide earlier versions."
+        },
+        "format_trie_select_step_select_skip_only_match": {
+          "function": "rtdb_format::trie::select_step::select",
+          "file": "rust/crates/format/src/trie/select_step.rs",
+          "find": "let mut first_valid = i64::MAX;",
+          "replace": "if eligible.len() == 1 { return; }\n    let mut first_valid = i64::MAX;",
+          "defect": "Emit nothing when the only eligible page holds a visible match."
+        },
+        "format_trie_summary_step_join_summary_erase_intersection": {
+          "function": "rtdb_format::trie::summary_step::join_summary",
+          "file": "rust/crates/format/src/trie/summary_step.rs",
+          "find": "may_hold_erase: left.may_hold_erase || right.may_hold_erase",
+          "replace": "may_hold_erase: left.may_hold_erase && right.may_hold_erase",
+          "defect": "Lose the erase flag when only one input may hold an erase."
+        },
         "format_page_cut_of_rows": {
           "function": "rtdb_format::trie::page_cut::PageLimit::of_rows",
           "file": "rust/crates/format/src/trie/page_cut.rs",
