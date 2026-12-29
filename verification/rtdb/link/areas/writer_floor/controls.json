@@ -18,7 +18,7 @@
     "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
     "find": "match cut { Some(previous) => previous != raised, None => false }",
     "replace": "match cut { Some(previous) => previous != raised, None => true }",
-    "theorem": "link_roll_past_cut_spec"
+    "theorem": "link_cuts_again_spec"
   },
   {
     "name": "head_itself_is_refused",

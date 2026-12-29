@@ -37548,7 +37548,7 @@ rust/crates/writer/src/pipeline/lineage_masks.rs	text_corrections	shell	encodes 
 rust/crates/writer/src/pipeline/lineage_masks.rs	unapplied_lineage_masks	shell	lists the foreign ledgers by issuer_rank and keeps those with an unreflected erase
 rust/crates/writer/src/pipeline/log_pressure.rs	bytes_below	shell	answers the count that relief_step::cached_below still finds good, else counts again and keeps the count
 rust/crates/writer/src/pipeline/log_pressure.rs	due	shell	uses the stored tick selected by repeated, otherwise the caller's current tick
-rust/crates/writer/src/pipeline/log_pressure.rs	facts	shell	copies seven facts of the load; relief_step::reaches_roll and has_share make each byte comparison
+rust/crates/writer/src/pipeline/log_pressure.rs	facts	shell	Copies five load facts and computes three byte comparisons with reaches_due and has_share.
 rust/crates/writer/src/pipeline/log_pressure.rs	log_load	shell	gathers the facts of the load from the seat and the prefix; the relief_step rules compare the bytes and end the pressure
 rust/crates/writer/src/pipeline/log_pressure.rs	log_relief	shell	gathers the load of a settled prefix and marks the step that log_pressure_w33_step::asked_step chooses
 rust/crates/writer/src/pipeline/log_pressure.rs	next_relief	shell	reads the quiet deadline and relief mark, applies quiet_probe_goes and schedules the selected step

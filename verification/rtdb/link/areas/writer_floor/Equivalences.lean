@@ -45,9 +45,9 @@ theorem link_pin_report_spec (held requested clamp : Nat) :
   · have outside : requested ≤ held := by omega
     simp [pin_report_spec, FloorRaise.pinReport, reportOf, h, outside]
 
-theorem link_roll_past_cut_spec (cut : Option (Option Nat)) (raised : Option Nat) :
-    roll_past_cut_spec cut raised ↔ FloorRaise.rollover cut raised := by
-  cases cut <;> simp [roll_past_cut_spec, FloorRaise.rollover]
+theorem link_cuts_again_spec (cut : Option (Option Nat)) (raised : Option Nat) :
+    cuts_again_spec cut raised ↔ FloorRaise.recut cut raised := by
+  cases cut <;> simp [cuts_again_spec, FloorRaise.recut]
 
 theorem link_raise_end_spec (requested : Nat) (clamp : Option Nat) :
     raise_end_spec requested clamp = FloorRaise.target requested clamp := by
@@ -74,9 +74,9 @@ theorem link_collection_owed_spec (collected goal effective : Nat) :
 #print axioms link_within_head_spec
 #print axioms link_limits_raise_spec
 #print axioms link_pin_report_spec
-#print axioms link_roll_past_cut_spec
+#print axioms link_cuts_again_spec
 #print axioms FloorRaise.witness_is_the_clamped_cut
-#print axioms FloorRaise.a_missing_cut_cannot_roll
+#print axioms FloorRaise.a_missing_cut_cannot_recut
 #print axioms link_raise_end_spec
 #print axioms link_needs_record_spec
 #print axioms link_unfinished_spec

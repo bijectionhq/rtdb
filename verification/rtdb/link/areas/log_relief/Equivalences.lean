@@ -13,12 +13,12 @@ theorem link_cached_below (savedFloor savedBase bytes floor base : Nat) :
       LogRelief.cachedBelow savedFloor savedBase bytes floor base := by
   simp [cached_below, LogRelief.cachedBelow]
 
-theorem link_watches_segment (noted : Bool) (segment : Nat) (threshold : Option Nat) :
-    watches_segment noted segment threshold ↔ LogRelief.watchesSegment noted segment threshold = true := by
-  cases threshold <;> simp [watches_segment, LogRelief.watchesSegment, LogRelief.reachesRoll]
+theorem link_watches_uncovered (noted : Bool) (segment : Nat) (threshold : Option Nat) :
+    watches_uncovered noted segment threshold ↔ LogRelief.watchesUncovered noted segment threshold = true := by
+  cases threshold <;> simp [watches_uncovered, LogRelief.watchesUncovered, LogRelief.reachesDue]
 
 #print axioms link_cached_below
-#print axioms link_watches_segment
+#print axioms link_watches_uncovered
 
 theorem link_retry_run {Run : Type} [Nonempty Run] (run : Run) (sameStep : Bool)
     (previous current : Nat × Nat × Option Nat) :
@@ -31,9 +31,9 @@ theorem link_has_share (segment : Nat) (quota : Option Nat) :
     has_share segment quota ↔ LogRelief.hasShare segment quota = true := by
   cases quota <;> simp [has_share, LogRelief.hasShare, Nat.max_le] <;> omega
 
-theorem link_reaches_roll (bytes : Nat) (threshold : Option Nat) :
-    reaches_roll bytes threshold ↔ LogRelief.reachesRoll bytes threshold = true := by
-  cases threshold <;> simp [reaches_roll, LogRelief.reachesRoll]
+theorem link_reaches_due (bytes : Nat) (threshold : Option Nat) :
+    reaches_due bytes threshold ↔ LogRelief.reachesDue bytes threshold = true := by
+  cases threshold <;> simp [reaches_due, LogRelief.reachesDue]
 
 theorem link_pressure_flushed (noted published : Option Nat) :
     pressure_flushed noted published ↔ LogRelief.pressureFlushed noted published = true := by
@@ -41,7 +41,7 @@ theorem link_pressure_flushed (noted published : Option Nat) :
 
 #print axioms link_pressure_flushed
 #print axioms link_has_share
-#print axioms link_reaches_roll
+#print axioms link_reaches_due
 
 def stepOf : LogRelief.Step → Relief
   | .publish => .Publish

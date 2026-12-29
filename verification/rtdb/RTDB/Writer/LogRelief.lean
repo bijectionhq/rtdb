@@ -36,8 +36,8 @@ def hasShare (segment : Nat) (quota : Option Nat) : Bool :=
   | none => true
   | some bytes => decide (max 1 (bytes / 16) ≤ segment)
 
-/-- No threshold means that byte pressure alone cannot force a roll. -/
-def reachesRoll (bytes : Nat) (threshold : Option Nat) : Bool :=
+/-- With no threshold, byte pressure alone cannot make a root due. -/
+def reachesDue (bytes : Nat) (threshold : Option Nat) : Bool :=
   match threshold with
   | none => false
   | some limit => decide (limit ≤ bytes)
@@ -46,8 +46,8 @@ def reachesRoll (bytes : Nat) (threshold : Option Nat) : Bool :=
 def cachedBelow (savedFloor savedBase bytes floor base : Nat) : Option Nat :=
   if savedFloor = floor ∧ savedBase = base then some bytes else none
 
-def watchesSegment (noted : Bool) (segment : Nat) (threshold : Option Nat) : Bool :=
-  noted || reachesRoll segment threshold
+def watchesUncovered (noted : Bool) (segment : Nat) (threshold : Option Nat) : Bool :=
+  noted || reachesDue segment threshold
 
 /-- The pause and the deadline are retained together for a retry of the same step at the same place. -/
 def retryRun {Run : Type} (run : Run) (sameStep : Bool)
@@ -67,8 +67,8 @@ theorem retry_delay (deadline now : Nat) (sameStep : Bool)
 theorem watched_after_cache_hit (count : Nat → Nat → Nat) (savedFloor savedBase floor base below retained : Nat)
     (noted : Bool) (threshold : Option Nat)
     (hit : cachedBelow savedFloor savedBase (count savedFloor savedBase) floor base = some below) :
-    watchesSegment noted (retained - below) threshold =
-      watchesSegment noted (retained - count floor base) threshold := by
+    watchesUncovered noted (retained - below) threshold =
+      watchesUncovered noted (retained - count floor base) threshold := by
   unfold cachedBelow at hit
   split at hit
   · rename_i same
@@ -219,23 +219,23 @@ theorem held_rolls_only_full (l : Load) (held : l.below = true) (rolls : relief 
     cases full <;> cases share <;> cases heavy <;> decide
 
 theorem held_roll_reaches_threshold (l : Load) (segment : Nat) (threshold : Option Nat)
-    (measured : l.full = reachesRoll segment threshold)
+    (measured : l.full = reachesDue segment threshold)
     (held : l.below = true) (rolls : relief l = some .roll) :
     ∃ limit, threshold = some limit ∧ limit ≤ segment := by
   have due := held_rolls_only_full l held rolls
   cases threshold with
-  | none => simp [Load.due, measured, reachesRoll] at due
+  | none => simp [Load.due, measured, reachesDue] at due
   | some limit =>
-    simp [Load.due, measured, reachesRoll] at due
+    simp [Load.due, measured, reachesDue] at due
     exact ⟨limit, rfl, due.2⟩
 
 /-- A roll with a retained sealed segment always inspects the active segment for work. -/
 theorem held_roll_is_watched (l : Load) (segment : Nat) (threshold : Option Nat)
-    (measured : l.full = reachesRoll segment threshold)
+    (measured : l.full = reachesDue segment threshold)
     (held : l.below = true) (rolls : relief l = some .roll) :
-    watchesSegment l.noted segment threshold = true := by
+    watchesUncovered l.noted segment threshold = true := by
   obtain ⟨limit, rfl, enough⟩ := held_roll_reaches_threshold l segment threshold measured held rolls
-  simp [watchesSegment, reachesRoll, enough]
+  simp [watchesUncovered, reachesDue, enough]
 
 /-- No roll follows a roll before new work arrives. -/
 theorem no_roll_without_work (l : Load) (idle : l.work = false) : relief l ≠ some .roll := by

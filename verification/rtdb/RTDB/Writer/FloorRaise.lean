@@ -54,11 +54,11 @@ theorem witness_is_the_clamped_cut (held requested clamp : Nat) :
     · simp [pinReport, binding, target, h, Nat.min_eq_right (Nat.le_of_lt h), same]
   · simp [pinReport, binding, h]
 
-def rollover (cut : Option (Option Nat)) (raised : Option Nat) : Prop :=
+def recut (cut : Option (Option Nat)) (raised : Option Nat) : Prop :=
   ∃ previous, cut = some previous ∧ previous ≠ raised
 
-theorem a_missing_cut_cannot_roll (raised : Option Nat) : ¬ rollover none raised := by
-  simp [rollover]
+theorem a_missing_cut_cannot_recut (raised : Option Nat) : ¬ recut none raised := by
+  simp [recut]
 
 def record (goal effective : Nat) (folded : Option Nat) : Prop :=
   max effective (folded.getD 0) < goal
