@@ -235,7 +235,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`merge-readmission`](shells/merge-readmission.json) | 7 | 0 | - | `catalog`, `fold-core`, `fold-persisted` |
 | [`multi-replay`](shells/multi-replay.json) | 57 | 1 | - | `cell`, `fold-persisted`, `frame-evidence`, `session`, `tx-contract`, `tx`, `value`, `writer` |
 | [`multiplexed-replay`](shells/multiplexed-replay.json) | 1 | 0 | - | `tx` |
-| [`n1-idle-floor`](shells/n1-idle-floor.json) | 37 | 3 | - | `adapter-services`, `cell`, `fold-persisted`, `frame-evidence`, `host`, `identity`, `rust/proto`, `wire`, `writer` |
+| [`n1-idle-floor`](shells/n1-idle-floor.json) | 38 | 3 | - | `adapter-services`, `cell`, `fold-persisted`, `frame-evidence`, `host`, `identity`, `rust/proto`, `wire`, `writer` |
 | [`named-floor`](shells/named-floor.json) | 1 | 0 | - | `erasure` |
 | [`native-decisions`](shells/native-decisions.json) | 40 | 2 | - | `fold-core`, `fold-persisted`, `tx`, `writer` |
 | [`no-place-owner`](shells/no-place-owner.json) | 0 | 1 | - | `cell-ingress`, `cell-membership`, `cell-registers`, `cell`, `database`, `host`, `tx` |

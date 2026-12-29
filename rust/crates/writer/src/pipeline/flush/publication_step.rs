@@ -33,7 +33,6 @@ pub open spec fn job_head_matches_spec(head: u64, through: u64, same_meta: bool)
     same_meta && head == through
 }
 
-// lean-link: writer_burst = RTDB.Writer.Burst.boundaryMatches
 } // verus!
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

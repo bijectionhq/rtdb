@@ -1152,7 +1152,7 @@ The table says what is registered. A run record says what passed.
 | [`id_bounds`](../verus/id_bounds/area.json) | 10 | 11 | `rust/crates/query/src/sections/query_witness/early_page.rs`, `rust/crates/read/src/read/point_ids.rs` |
 | [`id_claim`](../verus/id_claim/area.json) | 20 | 7 | `rust/crates/cell-registers/src/records/claim_run.rs`, `rust/crates/cell/src/lifecycle/region_recovery/import_run.rs` |
 | [`id_slices`](../verus/id_slices/area.json) | 6 | 7 | `rust/crates/session/src/analytical/slice_step.rs` |
-| [`idle_bound`](../verus/idle_bound/area.json) | 34 | 28 | `rust/crates/frame-evidence/src/frame_header/idle_bound.rs` |
+| [`idle_bound`](../verus/idle_bound/area.json) | 35 | 28 | `rust/crates/frame-evidence/src/frame_header/idle_bound.rs` |
 | [`idle_codec`](../verus/idle_codec/area.json) | 21 | 17 | `rust/crates/frame-evidence/src/frame_header/idle/stored.rs` |
 | [`idle_root`](../verus/idle_root/area.json) | 9 | 6 | `rust/crates/writer/src/pipeline/flush/idle_root.rs` |
 | [`iid_block`](../verus/iid_block/area.json) | 30 | 22 | `rust/crates/format/src/iid_block.rs`, `rust/crates/format/src/iid_native.rs`, `rust/crates/scalar/src/lex.rs` |
@@ -1448,7 +1448,7 @@ The table says what is registered. A run record says what passed.
 | [`reader_reach`](../verus/reader_reach/area.json) | 3 | 4 | `rust/crates/query/src/sections/read/read_w42_step.rs` |
 | [`rebuildable`](../verus/rebuildable/area.json) | 2 | 4 | `rust/crates/cell-registers/src/records/rebuildable.rs` |
 | [`receipt_dependency`](../verus/receipt_dependency/area.json) | 9 | 12 | `rust/crates/fold-core/src/erasure/dependency_step.rs` |
-| [`receipt_evidence`](../verus/receipt_evidence/area.json) | 16 | 16 | `rust/crates/value/src/database/identity.rs`, `rust/crates/writer/src/pipeline/fresh/confirm_step.rs`, `rust/crates/writer/src/pipeline/receipt_evidence.rs`, `rust/crates/writer/src/pipeline/seat/mode.rs`, `rust/crates/writer/src/pipeline/writer/recovery/cursor.rs` |
+| [`receipt_evidence`](../verus/receipt_evidence/area.json) | 19 | 20 | `rust/crates/value/src/database/identity.rs`, `rust/crates/writer/src/log_end.rs`, `rust/crates/writer/src/pipeline/fresh/confirm_step.rs`, `rust/crates/writer/src/pipeline/receipt_evidence.rs`, `rust/crates/writer/src/pipeline/seat/mode.rs`, `rust/crates/writer/src/pipeline/writer/recovery/cursor.rs` |
 | [`receipt_expiry`](../verus/receipt_expiry/area.json) | 11 | 10 | `rust/crates/cell-registers/src/receipt_expiry_step.rs` |
 | [`receipt_published`](../verus/receipt_published/area.json) | 10 | 14 | `rust/crates/erase-ledger/src/purge_archive/log_census.rs`, `rust/crates/erase-ledger/src/purge_archive/receipt_step.rs` |
 | [`receipt_span`](../verus/receipt_span/area.json) | 4 | 5 | `rust/crates/writer/src/pipeline/writer/submission/receipt_span.rs` |
@@ -1591,7 +1591,7 @@ The table says what is registered. A run record says what passed.
 | [`seat_ownership`](../verus/seat_ownership/area.json) | 67 | 73 | `rust/crates/cell-membership/src/membership/absence_step.rs`, `rust/crates/cell/src/lifecycle/succession.rs`, `rust/crates/cell/src/tenure.rs` |
 | [`seat_recovery`](../verus/seat_recovery/area.json) | 16 | 17 | `rust/crates/writer/src/pipeline/writer/attempt_error.rs`, `rust/crates/writer/src/pipeline/writer/recovery/answers.rs`, `rust/crates/writer/src/pipeline/writer/recovery/failure.rs`, `rust/crates/writer/src/pipeline/writer/recovery/machine.rs` |
 | [`seat_run`](../verus/seat_run/area.json) | 10 | 16 | `rust/crates/cell/src/lifecycle/seats/seat_run.rs` |
-| [`seat_serving`](../verus/seat_serving/area.json) | 8 | 7 | `rust/crates/writer/src/pipeline/seat/serving.rs` |
+| [`seat_serving`](../verus/seat_serving/area.json) | 8 | 9 | `rust/crates/writer/src/pipeline/seat/phase.rs`, `rust/crates/writer/src/pipeline/seat/serving.rs` |
 | [`seat_tenure`](../verus/seat_tenure/area.json) | 14 | 9 | `rust/crates/writer/src/pipeline/seat/occupancy.rs`, `rust/crates/writer/src/pipeline/seat/tenure_step.rs` |
 | [`seat_view`](../verus/seat_view/area.json) | 17 | 17 | `rust/crates/writer/src/pipeline/seat/view.rs` |
 | [`section_activation`](../verus/section_activation/area.json) | 16 | 9 | `rust/crates/index/src/activation_step.rs`, `rust/crates/index/src/lifecycle.rs` |
