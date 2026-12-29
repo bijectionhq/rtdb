@@ -4,15 +4,9 @@ extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_catalog;
 extern crate self as rtdb_value;
 
-/// The operations `mask_step.rs` matches. Its exhaustive match compiles against this declaration and the crate's.
-pub mod time {
-    use vstd::prelude::*;
-
-    verus! {
-    #[derive(Clone, Copy)]
-    pub enum EventOp { Put, Delete, Erase, Redacted }
-    }
-}
+#[path = "../../../rust/crates/storage-encoding/src/time/event_op.rs"]
+pub mod event_op;
+pub mod time { pub use crate::event_op::EventOp; }
 
 #[path = "../../../rust/crates/value/src/record_field.rs"]
 pub mod record_field;

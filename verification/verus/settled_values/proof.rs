@@ -19,14 +19,17 @@ pub mod cell {
     pub enum Cell { Home, At(u64) }
 }
 
+#[path = "../../../rust/crates/storage-encoding/src/time/event_op.rs"]
+pub mod event_op;
+
 /// The parts of a stored event that these files ask for.
 pub mod time {
+    pub use crate::event_op::EventOp;
+
     #[derive(Clone, Copy)]
     pub struct TxId(pub i64);
     #[derive(Clone, Copy)]
     pub struct EventPosition { pub transaction: TxId, pub ordinal: u64 }
-    #[derive(Clone, Copy)]
-    pub enum EventOp { Put, Delete, Erase, Redacted }
     #[derive(Clone, Copy)]
     pub struct EventHeader {
         pub position: Option<EventPosition>,
