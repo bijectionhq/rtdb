@@ -677,8 +677,8 @@
       "mutate": [
         {
           "file": "rust/crates/served/src/served/ledger/rows.rs",
-          "find": "match self.tails.get(&(db.0, epoch.0)) {",
-          "replace": "match self.tails.get(&(db.0, 0)) {"
+          "find": "match self.tails.get(&(db, epoch.0)) {",
+          "replace": "match self.tails.get(&(db, 0)) {"
         }
       ],
       "expect": [
