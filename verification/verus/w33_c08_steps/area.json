@@ -17,6 +17,21 @@
     "proof::laws::a_later_start_never_reads_earlier": "verification/verus/w33_c08_steps/laws.rs"
   },
   "controls": {
+    "double_first_interval": {
+      "defect": "Count the first interval twice in the combined reading.",
+      "mutate": [{"file": "verification/verus/w33_c08_steps/laws.rs", "find": "counted(from as int, one + other)", "replace": "counted(from as int, one + one)"}],
+      "expect": [{"file": "verification/verus/w33_c08_steps/laws.rs", "function": "counting_on_twice_is_counting_on_once", "category": "postcondition not satisfied"}]
+    },
+    "elapsed_always_advances": {
+      "defect": "Require a strict advance even at saturation.",
+      "mutate": [{"file": "verification/verus/w33_c08_steps/laws.rs", "find": "from <= counted(from as int, one as int)", "replace": "from < counted(from as int, one as int)"}],
+      "expect": [{"file": "verification/verus/w33_c08_steps/laws.rs", "function": "a_stopwatch_never_goes_back", "category": "postcondition not satisfied"}]
+    },
+    "later_start_resets_elapsed": {
+      "defect": "Forget the elapsed interval on the later stopwatch.",
+      "mutate": [{"file": "verification/verus/w33_c08_steps/laws.rs", "find": "counted(later as int, micros as int)", "replace": "counted(later as int, 0)"}],
+      "expect": [{"file": "verification/verus/w33_c08_steps/laws.rs", "function": "a_later_start_never_reads_earlier", "category": "postcondition not satisfied"}]
+    },
     "w33_c08_client_counted_on": {
       "defect": "Starts the time again where it leaves its range.",
       "mutate": [

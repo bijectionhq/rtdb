@@ -17,6 +17,16 @@
     "proof::laws::a_duty_is_never_put_off": "verification/verus/w33_c04_steps/laws.rs"
   },
   "controls": {
+    "discard_first_deadline": {
+      "defect": "Forget the first deadline when processing the second observation.",
+      "mutate": [{"file": "verification/verus/w33_c04_steps/laws.rs", "find": "due_w33_step::first_of(Some(due_w33_step::first_of(held, one)), other)", "replace": "due_w33_step::first_of(held, other)"}],
+      "expect": [{"file": "verification/verus/w33_c04_steps/laws.rs", "function": "a_duty_ignores_the_order_of_its_times", "category": "postcondition not satisfied"}]
+    },
+    "keep_later_deadline": {
+      "defect": "Require the selected time to be at least the existing deadline.",
+      "mutate": [{"file": "verification/verus/w33_c04_steps/laws.rs", "find": "first_of(Some(held), due) <= held", "replace": "first_of(Some(held), due) >= held"}],
+      "expect": [{"file": "verification/verus/w33_c04_steps/laws.rs", "function": "a_duty_is_never_put_off", "category": "postcondition not satisfied"}]
+    },
     "w33_c04_due_owed": {
       "defect": "Reports a duty that the state does not owe.",
       "mutate": [

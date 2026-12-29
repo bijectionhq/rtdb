@@ -28,6 +28,21 @@
     "proof::append_w33_step::encoding": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs"
   },
   "controls": {
+    "read_undecoded_trust": {
+      "defect": "Use a trust-only flag from an undecoded entry.",
+      "mutate": [{"file": "verification/verus/w33_c03_steps/laws.rs", "find": "let told = batch && !(decided || undecoded) && trust_only;", "replace": "let told = batch && !decided && trust_only;"}],
+      "expect": [{"file": "verification/verus/w33_c03_steps/laws.rs", "function": "an_entry_that_is_not_read_would_change_nothing", "category": "postcondition not satisfied"}]
+    },
+    "renewal_replaces_feed_deadline": {
+      "defect": "Substitute the renewal expiry for the requested feed deadline.",
+      "mutate": [{"file": "verification/verus/w33_c03_steps/laws.rs", "find": "asked(Some((cursor, until)), other)", "replace": "asked(Some((cursor, other)), other)"}],
+      "expect": [{"file": "verification/verus/w33_c03_steps/laws.rs", "function": "a_feed_is_judged_by_its_own_bound", "category": "postcondition not satisfied"}]
+    },
+    "zero_cursor_means_no_feed": {
+      "defect": "Treat a feed at cursor zero as a pin without a cursor.",
+      "mutate": [{"file": "verification/verus/w33_c03_steps/laws.rs", "find": "backup_w33_step::asked(feed, expires).0 is None <==> feed is None", "replace": "(backup_w33_step::asked(feed, expires).0 is None || backup_w33_step::asked(feed, expires).0 == Some(0u64)) <==> feed is None"}],
+      "expect": [{"file": "verification/verus/w33_c03_steps/laws.rs", "function": "a_pin_at_a_time_has_no_cursor", "category": "postcondition not satisfied"}]
+    },
     "w33_c03_append_carries_batch": {
       "defect": "Overlooks the transaction of an entry without a decision.",
       "mutate": [

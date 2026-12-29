@@ -38,6 +38,41 @@
     "proof::laws::later_decisions_refuse_nothing_by_themselves": "verification/verus/w33_c06_steps/laws.rs"
   },
   "controls": {
+    "read_sequence_as_version": {
+      "defect": "Decode the sequence field as the image version.",
+      "mutate": [{"file": "verification/verus/w33_c06_steps/laws.rs", "find": "version == version2, ordinal == ordinal2", "replace": "version == sequence2, ordinal == ordinal2"}],
+      "expect": [{"file": "verification/verus/w33_c06_steps/laws.rs", "function": "a_root_has_one_reading", "category": "postcondition not satisfied"}]
+    },
+    "read_mark_from_sequence": {
+      "defect": "Look for the log mark in the sequence and version fields.",
+      "mutate": [{"file": "verification/verus/w33_c06_steps/laws.rs", "find": "digest).subrange(0, 16)),", "replace": "digest).subrange(16, 32)),"}],
+      "expect": [{"file": "verification/verus/w33_c06_steps/laws.rs", "function": "a_written_root_is_read", "category": "postcondition not satisfied"}]
+    },
+    "retire_images_first": {
+      "defect": "Put images ahead of roots in the retirement prefix.",
+      "mutate": [{"file": "verification/verus/w33_c06_steps/laws.rs", "find": "ensures (roots + images).take(removed)", "replace": "ensures (images + roots).take(removed)"}],
+      "expect": [{"file": "verification/verus/w33_c06_steps/laws.rs", "function": "no_image_goes_before_a_root", "category": "postcondition not satisfied"}]
+    },
+    "full_digest_is_birth": {
+      "defect": "Classify a full hexadecimal digest as a birth name.",
+      "mutate": [{"file": "verification/verus/w33_c06_steps/laws.rs", "find": "checkpoint_name(birth, name), name.len() < 64", "replace": "checkpoint_name(birth, name), name.len() <= 64"}],
+      "expect": [{"file": "verification/verus/w33_c06_steps/laws.rs", "function": "a_short_name_is_the_birth", "category": "postcondition not satisfied"}]
+    },
+    "end_always_costs_more": {
+      "defect": "Require an extra charge even for a zero-byte end.",
+      "mutate": [{"file": "verification/verus/w33_c06_steps/laws.rs", "find": "version_cost(false, version, end) <=", "replace": "version_cost(false, version, end) <"}],
+      "expect": [{"file": "verification/verus/w33_c06_steps/laws.rs", "function": "an_end_never_lowers_a_cost", "category": "postcondition not satisfied"}]
+    },
+    "omit_seeded_slices": {
+      "defect": "Ignore the slice charge until seeding ends.",
+      "mutate": [{"file": "verification/verus/w33_c06_steps/laws.rs", "find": "charged_by_slice(valid_time, false, true)", "replace": "charged_by_slice(valid_time, false, false)"}],
+      "expect": [{"file": "verification/verus/w33_c06_steps/laws.rs", "function": "a_seeded_bound_counts_as_a_standing_one", "category": "postcondition not satisfied"}]
+    },
+    "drop_predecessor_read": {
+      "defect": "Forget the predecessor read when checking the later history.",
+      "mutate": [{"file": "verification/verus/w33_c06_steps/laws.rs", "find": "history_carries(more, reads_predecessor, false)", "replace": "history_carries(more, false, false)"}],
+      "expect": [{"file": "verification/verus/w33_c06_steps/laws.rs", "function": "later_decisions_refuse_nothing_by_themselves", "category": "postcondition not satisfied"}]
+    },
     "w33_c06_images_names_log": {
       "defect": "Takes a marked incarnation for an empty one.",
       "mutate": [
