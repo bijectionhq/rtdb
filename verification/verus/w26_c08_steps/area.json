@@ -412,8 +412,8 @@
       "mutate": [
         {
           "file": "rust/crates/maintenance/src/driver_step.rs",
-          "find": "    1\n}",
-          "replace": "    2\n}"
+          "find": "fn signal_capacity() -> usize {\n    1\n}",
+          "replace": "fn signal_capacity() -> usize {\n    2\n}"
         }
       ],
       "expect": [
@@ -718,8 +718,8 @@
       "mutate": [
         {
           "file": "rust/crates/submit/src/submit/decision/leaf_step.rs",
-          "find": "    id\n}",
-          "replace": "    &[0u8; 16]\n}"
+          "find": "fn event_bytes(id: &[u8; 16]) -> &[u8; 16] {\n    id\n}",
+          "replace": "fn event_bytes(id: &[u8; 16]) -> &[u8; 16] {\n    &[0u8; 16]\n}"
         }
       ],
       "expect": [

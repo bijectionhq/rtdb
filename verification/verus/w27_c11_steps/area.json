@@ -285,8 +285,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/control/store_admission_step.rs",
-          "find": "    4\n}",
-          "replace": "    5\n}"
+          "find": "fn pool_limit() -> usize {\n    4\n}",
+          "replace": "fn pool_limit() -> usize {\n    5\n}"
         }
       ],
       "expect": [
@@ -302,8 +302,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/control/store_admission_step.rs",
-          "find": "    2\n}",
-          "replace": "    1\n}"
+          "find": "fn budget_seconds() -> u64 {\n    2\n}",
+          "replace": "fn budget_seconds() -> u64 {\n    1\n}"
         }
       ],
       "expect": [

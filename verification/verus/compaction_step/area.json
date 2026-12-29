@@ -199,8 +199,8 @@
       "mutate": [
         {
           "file": "rust/crates/catalog/src/rebuild_account.rs",
-          "find": "kept: 0 }",
-          "replace": "kept: 1 }"
+          "find": "fn over(sources: usize) -> Self { RebuildAccount { sources, settled: 0, kept: 0 } }",
+          "replace": "fn over(sources: usize) -> Self { RebuildAccount { sources, settled: 0, kept: 1 } }"
         }
       ],
       "expect": [
@@ -233,8 +233,8 @@
       "mutate": [
         {
           "file": "rust/crates/catalog/src/account.rs",
-          "find": "kept: 0 }",
-          "replace": "kept: 1 }"
+          "find": "fn none(database: DatabaseId) -> Self { Accounted { database, sources: Vec::new(), tallies: Vec::new(), kept: 0 } }",
+          "replace": "fn none(database: DatabaseId) -> Self { Accounted { database, sources: Vec::new(), tallies: Vec::new(), kept: 1 } }"
         }
       ],
       "expect": [

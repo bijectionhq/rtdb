@@ -285,8 +285,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/timeline_segments/segments_step.rs",
-          "find": "None => 0",
-          "replace": "None => -1"
+          "find": "fn stored_end(to: Option<i64>) -> i64 {\n    match to { Some(end) => end, None => 0 }\n}",
+          "replace": "fn stored_end(to: Option<i64>) -> i64 {\n    match to { Some(end) => end, None => -1 }\n}"
         }
       ],
       "expect": [

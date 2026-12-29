@@ -93,8 +93,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/evidence/floors/floors_step.rs",
-          "find": "    4\n}",
-          "replace": "    3\n}"
+          "find": "fn statement_items() -> u64 {\n    4\n}",
+          "replace": "fn statement_items() -> u64 {\n    3\n}"
         }
       ],
       "expect": [

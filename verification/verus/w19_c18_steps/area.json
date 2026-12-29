@@ -860,8 +860,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell-custody/src/second_key_bucket_step.rs",
-          "find": "    10\n}",
-          "replace": "    15\n}"
+          "find": "fn probe_limit_seconds() -> u64 {\n    10\n}",
+          "replace": "fn probe_limit_seconds() -> u64 {\n    15\n}"
         }
       ],
       "expect": [
@@ -877,8 +877,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell-custody/src/second_key_bucket_step.rs",
-          "find": "    15\n}",
-          "replace": "    10\n}"
+          "find": "fn probe_interval_seconds() -> u64 {\n    15\n}",
+          "replace": "fn probe_interval_seconds() -> u64 {\n    10\n}"
         }
       ],
       "expect": [

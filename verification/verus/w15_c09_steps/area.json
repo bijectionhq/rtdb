@@ -163,8 +163,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
-          "find": "None => 0",
-          "replace": "None => 1"
+          "find": "fn restore_marker(restored: Option<u64>) -> u64 {\n    match restored {\n        None => 0,\n        Some(marker) => marker,\n    }\n}",
+          "replace": "fn restore_marker(restored: Option<u64>) -> u64 {\n    match restored {\n        None => 1,\n        Some(marker) => marker,\n    }\n}"
         }
       ],
       "expect": [

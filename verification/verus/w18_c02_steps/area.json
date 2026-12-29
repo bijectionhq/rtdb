@@ -349,8 +349,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/history/definitions/definition_step.rs",
-          "find": "None => 0",
-          "replace": "None => u64::MAX"
+          "find": "fn shown_since(first: Option<u64>) -> u64 {\n    match first {\n        Some(version) => version,\n        None => 0,\n    }\n}",
+          "replace": "fn shown_since(first: Option<u64>) -> u64 {\n    match first {\n        Some(version) => version,\n        None => u64::MAX,\n    }\n}"
         }
       ],
       "expect": [
@@ -502,8 +502,8 @@
       "mutate": [
         {
           "file": "rust/crates/recovery-proof/src/cose/cose_step.rs",
-          "find": "_ => None",
-          "replace": "_ => Some(Rows::Free)"
+          "find": "fn rows_of(word: u64) -> Option<Rows> {\n    match word {\n        0 => Some(Rows::NotKnown),\n        1 => Some(Rows::Free),\n        2 => Some(Rows::Held),\n        _ => None,\n    }\n}",
+          "replace": "fn rows_of(word: u64) -> Option<Rows> {\n    match word {\n        0 => Some(Rows::NotKnown),\n        1 => Some(Rows::Free),\n        2 => Some(Rows::Held),\n        _ => Some(Rows::Free),\n    }\n}"
         }
       ],
       "expect": [
@@ -876,8 +876,8 @@
       "mutate": [
         {
           "file": "rust/crates/auth/src/password/password_step.rs",
-          "find": "None => 1",
-          "replace": "None => 0"
+          "find": "fn turns_of(cores: Option<usize>) -> usize {\n    match cores {\n        Some(count) => count,\n        None => 1,\n    }\n}",
+          "replace": "fn turns_of(cores: Option<usize>) -> usize {\n    match cores {\n        Some(count) => count,\n        None => 0,\n    }\n}"
         }
       ],
       "expect": [

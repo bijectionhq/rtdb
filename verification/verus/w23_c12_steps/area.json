@@ -595,8 +595,8 @@
       "mutate": [
         {
           "file": "rust/crates/maintenance/src/jobs/domain/index_planning_step.rs",
-          "find": "    4\n}",
-          "replace": "    5\n}"
+          "find": "fn cold_budget() -> usize {\n    4\n}",
+          "replace": "fn cold_budget() -> usize {\n    5\n}"
         }
       ],
       "expect": [
@@ -731,8 +731,8 @@
       "mutate": [
         {
           "file": "rust/crates/query-scan/src/scan_tasks_step.rs",
-          "find": "    193\n}",
-          "replace": "    192\n}"
+          "find": "fn stack_capacity() -> usize {\n    193\n}",
+          "replace": "fn stack_capacity() -> usize {\n    192\n}"
         }
       ],
       "expect": [

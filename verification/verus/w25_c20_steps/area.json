@@ -540,8 +540,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/leave_step.rs",
-          "find": "    0\n}",
-          "replace": "    1\n}"
+          "find": "fn initial() -> usize {\n    0\n}",
+          "replace": "fn initial() -> usize {\n    1\n}"
         }
       ],
       "expect": [

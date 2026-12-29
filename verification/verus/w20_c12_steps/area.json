@@ -671,8 +671,8 @@
       "mutate": [
         {
           "file": "rust/crates/maintenance/src/jobs/renewal_step.rs",
-          "find": "    30\n}\n",
-          "replace": "    300\n}\n"
+          "find": "fn retry_seconds() -> u64 {\n    30\n}\n",
+          "replace": "fn retry_seconds() -> u64 {\n    300\n}\n"
         }
       ],
       "expect": [
