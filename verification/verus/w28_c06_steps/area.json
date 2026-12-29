@@ -29,6 +29,21 @@
     "proof::contract_step::AbortSeen::publication": "rust/crates/blob/src/contract_step.rs"
   },
   "controls": {
+    "w28_c06_ignore_argument_order": {
+      "defect": "Always restore arguments in evaluation order.",
+      "mutate": [{"file": "verification/verus/w28_c06_steps/laws.rs", "find": "in_order(left_first, first, second)", "replace": "in_order(true, first, second)"}],
+      "expect": [{"file": "verification/verus/w28_c06_steps/laws.rs", "function": "evaluated_arguments_return_to_their_places", "category": "postcondition not satisfied"}]
+    },
+    "w28_c06_accept_first_twice": {
+      "defect": "Apply the initial abort rule to a repeated answer.",
+      "mutate": [{"file": "verification/verus/w28_c06_steps/laws.rs", "find": "may_come_first(seen), contract_step::may_come_again(seen)", "replace": "may_come_first(seen), contract_step::may_come_first(seen)"}],
+      "expect": [{"file": "verification/verus/w28_c06_steps/laws.rs", "function": "a_repeated_abort_answer_is_unconfirmed", "category": "postcondition not satisfied"}]
+    },
+    "w28_c06_allow_published_retry": {
+      "defect": "Admit a published outcome as a retry of an incomplete upload.",
+      "mutate": [{"file": "verification/verus/w28_c06_steps/laws.rs", "find": "|| contract_step::may_come_again(seen)", "replace": "|| seen is EndedPublished"}],
+      "expect": [{"file": "verification/verus/w28_c06_steps/laws.rs", "function": "an_abort_never_tells_of_a_publication", "category": "postcondition not satisfied"}]
+    },
     "w28_c06_blob_contract_first_abort_holds": {
       "defect": "Accepts a first abort that finds the upload over.",
       "mutate": [

@@ -18,6 +18,16 @@
     "proof::laws::only_a_bitemporal_fork_cuts_the_valid_time": "verification/verus/w28_c03_steps/laws.rs"
   },
   "controls": {
+    "w28_c03_merge_refusals": {
+      "defect": "Report an above-signed refusal as overflow on the second lookup.",
+      "mutate": [{"file": "verification/verus/w28_c03_steps/laws.rs", "find": "told(other, overflow, above, outside)", "replace": "told(other, overflow, overflow, outside)"}],
+      "expect": [{"file": "verification/verus/w28_c03_steps/laws.rs", "function": "two_refusals_have_two_answers", "category": "postcondition not satisfied"}]
+    },
+    "w28_c03_discard_valid_time": {
+      "defect": "Discard the valid-time bound even for a bitemporal fork.",
+      "mutate": [{"file": "verification/verus/w28_c03_steps/laws.rs", "find": "history_step::valid_bound(from)", "replace": "history_step::valid_bound(history_step::ForkFrom::Head)"}],
+      "expect": [{"file": "verification/verus/w28_c03_steps/laws.rs", "function": "only_a_bitemporal_fork_cuts_the_valid_time", "category": "postcondition not satisfied"}]
+    },
     "w28_c03_errors_by_refusal": {
       "defect": "Tells an unsigned number that is too large as an overflow.",
       "mutate": [

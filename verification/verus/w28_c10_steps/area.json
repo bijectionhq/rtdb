@@ -23,6 +23,26 @@
     "proof::laws::items_are_charged_by_their_rows": "verification/verus/w28_c10_steps/laws.rs"
   },
   "controls": {
+    "w28_c10_skip_first_row": {
+      "defect": "Advance the first item offset by one row even for an empty span.",
+      "mutate": [{"file": "verification/verus/w28_c10_steps/laws.rs", "find": "items(start, end, width).0 <=", "replace": "items(start + 1, end, width).0 <="}],
+      "expect": [{"file": "verification/verus/w28_c10_steps/laws.rs", "function": "rows_in_order_reach_items_in_order", "category": "postcondition not satisfied"}]
+    },
+    "w28_c10_extra_row": {
+      "defect": "Advance the exclusive end by two rows for a single row.",
+      "mutate": [{"file": "verification/verus/w28_c10_steps/laws.rs", "find": "items(row, row + 1, width).1", "replace": "items(row, row + 2, width).1"}],
+      "expect": [{"file": "verification/verus/w28_c10_steps/laws.rs", "function": "one_row_has_its_width_of_items", "category": "postcondition not satisfied"}]
+    },
+    "w28_c10_omit_held_bytes": {
+      "defect": "Drop the second span’s retained bytes from the combined charge.",
+      "mutate": [{"file": "verification/verus/w28_c10_steps/laws.rs", "find": "charged(one + other, width, held + more)", "replace": "charged(one + other, width, held)"}],
+      "expect": [{"file": "verification/verus/w28_c10_steps/laws.rs", "function": "a_charge_splits_between_rows", "category": "postcondition not satisfied"}]
+    },
+    "w28_c10_omit_width": {
+      "defect": "Charge each row as a single item regardless of its width.",
+      "mutate": [{"file": "verification/verus/w28_c10_steps/laws.rs", "find": "charged(end - start, width * bytes, 0)", "replace": "charged(end - start, bytes, 0)"}],
+      "expect": [{"file": "verification/verus/w28_c10_steps/laws.rs", "function": "items_are_charged_by_their_rows", "category": "postcondition not satisfied"}]
+    },
     "w28_c10_declared_width": {
       "defect": "A fixed-size cell weighs nothing.",
       "mutate": [

@@ -34,6 +34,31 @@
     "proof::laws::one_write_names_one_tip": "verification/verus/w28_c04_steps/laws.rs"
   },
   "controls": {
+    "w28_c04_count_deletes_twice": {
+      "defect": "Count deletions twice and omit retained candidates.",
+      "mutate": [{"file": "verification/verus/w28_c04_steps/laws.rs", "find": "recorded(lists, decision).1.len()", "replace": "recorded(lists, decision).0.len()"}],
+      "expect": [{"file": "verification/verus/w28_c04_steps/laws.rs", "function": "every_decision_is_kept_once", "category": "postcondition not satisfied"}]
+    },
+    "w28_c04_omit_expansion": {
+      "defect": "Charge the longer text at its raw length without escaping.",
+      "mutate": [{"file": "verification/verus/w28_c04_steps/laws.rs", "find": "ticket_step::escaped(longer)", "replace": "longer"}],
+      "expect": [{"file": "verification/verus/w28_c04_steps/laws.rs", "function": "a_longer_text_is_charged_no_less", "category": "postcondition not satisfied"}]
+    },
+    "w28_c04_omit_final_part": {
+      "defect": "Exclude the final ticket part from the charge.",
+      "mutate": [{"file": "verification/verus/w28_c04_steps/laws.rs", "find": "sum_of(parts, parts.len() as int)", "replace": "sum_of(parts, parts.len() as int - 1)"}],
+      "expect": [{"file": "verification/verus/w28_c04_steps/laws.rs", "function": "every_part_counts", "category": "postcondition not satisfied"}]
+    },
+    "w28_c04_root_at_zero": {
+      "defect": "Compare the staged tip against position zero instead of the current root.",
+      "mutate": [{"file": "verification/verus/w28_c04_steps/laws.rs", "find": "extends(last, tip, tip.0)", "replace": "extends(last, tip, 0)"}],
+      "expect": [{"file": "verification/verus/w28_c04_steps/laws.rs", "function": "no_tip_extends_itself", "category": "postcondition not satisfied"}]
+    },
+    "w28_c04_reuse_tip_time": {
+      "defect": "Check the second position against the first tip’s timestamp.",
+      "mutate": [{"file": "verification/verus/w28_c04_steps/laws.rs", "find": "is_tip(last, other)", "replace": "is_tip(last, (other.0, one.1))"}],
+      "expect": [{"file": "verification/verus/w28_c04_steps/laws.rs", "function": "one_write_names_one_tip", "category": "postcondition not satisfied"}]
+    },
     "w28_c04_reclaim_record": {
       "defect": "Drops a kept object from the answer of a pass.",
       "mutate": [

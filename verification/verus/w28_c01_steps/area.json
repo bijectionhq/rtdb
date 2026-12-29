@@ -17,6 +17,11 @@
     "proof::laws::a_negative_zero_is_below_the_other": "verification/verus/w28_c01_steps/laws.rs"
   },
   "controls": {
+    "w28_c01_lose_zero_sign": {
+      "defect": "Compare two positive zeros by dropping the sign of the first operand.",
+      "mutate": [{"file": "verification/verus/w28_c01_steps/laws.rs", "find": "listed_from(Zeros::Scalar(true), 0)", "replace": "listed_from(Zeros::Scalar(false), 0)"}],
+      "expect": [{"file": "verification/verus/w28_c01_steps/laws.rs", "function": "a_negative_zero_is_below_the_other", "category": "postcondition not satisfied"}]
+    },
     "w28_c01_zeros_list": {
       "defect": "Lists a negative zero as one without a sign.",
       "mutate": [

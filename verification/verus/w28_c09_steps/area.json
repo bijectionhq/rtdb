@@ -54,6 +54,46 @@
     "proof::laws::a_mark_that_is_not_needed_refuses_nothing": "verification/verus/w28_c09_steps/laws.rs"
   },
   "controls": {
+    "w28_c09_omit_middle_charge": {
+      "defect": "Skip the second charge when accumulating the first group.",
+      "mutate": [{"file": "verification/verus/w28_c09_steps/laws.rs", "find": "capped(one + two) + three", "replace": "capped(one) + three"}],
+      "expect": [{"file": "verification/verus/w28_c09_steps/laws.rs", "function": "charges_do_not_depend_on_their_grouping", "category": "postcondition not satisfied"}]
+    },
+    "w28_c09_invent_tail": {
+      "defect": "Allow the opening commit again without a held tail.",
+      "mutate": [{"file": "verification/verus/w28_c09_steps/laws.rs", "find": "stands_at(covered, None), high, false", "replace": "stands_at(covered, None), high, true"}],
+      "expect": [{"file": "verification/verus/w28_c09_steps/laws.rs", "function": "a_reader_without_a_tail_gets_only_new_commits", "category": "postcondition not satisfied"}]
+    },
+    "w28_c09_invent_progress": {
+      "defect": "Report cursor motion on a page with a stationary cursor.",
+      "mutate": [{"file": "verification/verus/w28_c09_steps/laws.rs", "find": "follows(after, opening, high, false)", "replace": "follows(after, opening, high, true)"}],
+      "expect": [{"file": "verification/verus/w28_c09_steps/laws.rs", "function": "a_page_that_moves_no_cursor_moves_the_prefix", "category": "postcondition not satisfied"}]
+    },
+    "w28_c09_reserve_two": {
+      "defect": "Reserve only two numbers for a three-number file.",
+      "mutate": [{"file": "verification/verus/w28_c09_steps/laws.rs", "find": "left_after(start, 3)", "replace": "left_after(start, 2)"}],
+      "expect": [{"file": "verification/verus/w28_c09_steps/laws.rs", "function": "a_file_shares_no_number_with_the_next_allocation", "category": "postcondition not satisfied"}]
+    },
+    "w28_c09_restart_range": {
+      "defect": "Retry the larger allocation from zero instead of the current frontier.",
+      "mutate": [{"file": "verification/verus/w28_c09_steps/laws.rs", "find": "left_after(next, more)", "replace": "left_after(0, more)"}],
+      "expect": [{"file": "verification/verus/w28_c09_steps/laws.rs", "function": "what_does_not_fit_does_not_fit_with_more", "category": "postcondition not satisfied"}]
+    },
+    "w28_c09_drop_deadline": {
+      "defect": "Schedule a timed purpose as if it had no deadline.",
+      "mutate": [{"file": "verification/verus/w28_c09_steps/laws.rs", "find": "paced(due_commit_step::deadline_of(owed))", "replace": "paced(None)"}],
+      "expect": [{"file": "verification/verus/w28_c09_steps/laws.rs", "function": "no_timer_fires_before_its_deadline", "category": "postcondition not satisfied"}]
+    },
+    "w28_c09_misroute_timer": {
+      "defect": "Look up the timer for work handled elsewhere regardless of the actual purpose.",
+      "mutate": [{"file": "verification/verus/w28_c09_steps/laws.rs", "find": "timer_kind(owed)", "replace": "timer_kind(Owed::Elsewhere)"}],
+      "expect": [{"file": "verification/verus/w28_c09_steps/laws.rs", "function": "a_purpose_without_a_timer_has_no_deadline", "category": "postcondition not satisfied"}]
+    },
+    "w28_c09_keep_unused_mark": {
+      "defect": "Retain the unread mark even when the document is unnecessary.",
+      "mutate": [{"file": "verification/verus/w28_c09_steps/laws.rs", "find": "kept_mark(mark, false)", "replace": "kept_mark(mark, true)"}],
+      "expect": [{"file": "verification/verus/w28_c09_steps/laws.rs", "function": "a_mark_that_is_not_needed_refuses_nothing", "category": "postcondition not satisfied"}]
+    },
     "w28_c09_assembly_default_item": {
       "defect": "Assembly charges an item before the first page.",
       "mutate": [

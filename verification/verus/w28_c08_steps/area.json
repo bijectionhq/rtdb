@@ -28,6 +28,36 @@
     "proof::laws::no_use_opens_for_nothing": "verification/verus/w28_c08_steps/laws.rs"
   },
   "controls": {
+    "w28_c08_rising_gauge": {
+      "defect": "Classify a gauge as a rising metric.",
+      "mutate": [{"file": "verification/verus/w28_c08_steps/laws.rs", "find": "requires kind_step::rises(kind)", "replace": "requires kind_step::rises(kind) || kind is Gauge"}],
+      "expect": [{"file": "verification/verus/w28_c08_steps/laws.rs", "function": "a_rising_metric_starts_with_the_process", "category": "postcondition not satisfied"}]
+    },
+    "w28_c08_fixed_gauge": {
+      "defect": "Require gauges to ignore their row units.",
+      "mutate": [{"file": "verification/verus/w28_c08_steps/laws.rs", "find": "requires kind is Counter || kind is Timer", "replace": "requires kind is Counter || kind is Gauge"}],
+      "expect": [{"file": "verification/verus/w28_c08_steps/laws.rs", "function": "a_fixed_unit_does_not_depend_on_the_row", "category": "postcondition not satisfied"}]
+    },
+    "w28_c08_open_timer": {
+      "defect": "Treat a timer’s fixed unit as a row-supplied unit.",
+      "mutate": [{"file": "verification/verus/w28_c08_steps/laws.rs", "find": "!(kind is Counter), !(kind is Timer),", "replace": "!(kind is Counter),"}],
+      "expect": [{"file": "verification/verus/w28_c08_steps/laws.rs", "function": "an_open_unit_is_the_stated_one", "category": "postcondition not satisfied"}]
+    },
+    "w28_c08_create_on_read": {
+      "defect": "Include read-only opens among uses requiring write access.",
+      "mutate": [{"file": "verification/verus/w28_c08_steps/laws.rs", "find": "alone(wanted) || staging_step::made(wanted)", "replace": "read(wanted) || staging_step::made(wanted)"}],
+      "expect": [{"file": "verification/verus/w28_c08_steps/laws.rs", "function": "a_file_is_made_or_emptied_only_to_be_written", "category": "postcondition not satisfied"}]
+    },
+    "w28_c08_replace_as_new": {
+      "defect": "Use replacement mode for a file that must be new.",
+      "mutate": [{"file": "verification/verus/w28_c08_steps/laws.rs", "find": "requires staging_step::alone(wanted)", "replace": "requires staging_step::made(wanted)"}],
+      "expect": [{"file": "verification/verus/w28_c08_steps/laws.rs", "function": "a_new_file_empties_none", "category": "postcondition not satisfied"}]
+    },
+    "w28_c08_require_both_modes": {
+      "defect": "Require every open to grant both read and write access.",
+      "mutate": [{"file": "verification/verus/w28_c08_steps/laws.rs", "find": "read(wanted) || staging_step::written(wanted)", "replace": "read(wanted) && staging_step::written(wanted)"}],
+      "expect": [{"file": "verification/verus/w28_c08_steps/laws.rs", "function": "no_use_opens_for_nothing", "category": "postcondition not satisfied"}]
+    },
     "w28_c08_kind_declared": {
       "defect": "Sends a counter with the unit of a timer.",
       "mutate": [

@@ -21,6 +21,31 @@
     "proof::laws::a_table_without_a_line_was_never_dropped": "verification/verus/w28_c07_steps/laws.rs"
   },
   "controls": {
+    "w28_c07_late_eviction": {
+      "defect": "Allow an extra row before enforcing the bound.",
+      "mutate": [{"file": "verification/verus/w28_c07_steps/laws.rs", "find": "held_after(held, known, bound) <= bound", "replace": "held_after(held, known, bound + 1) <= bound"}],
+      "expect": [{"file": "verification/verus/w28_c07_steps/laws.rs", "function": "an_added_row_keeps_the_bound", "category": "postcondition not satisfied"}]
+    },
+    "w28_c07_duplicate_known": {
+      "defect": "Treat a replacement as a previously unseen row.",
+      "mutate": [{"file": "verification/verus/w28_c07_steps/laws.rs", "find": "held_after(held, true, bound)", "replace": "held_after(held, false, bound)"}],
+      "expect": [{"file": "verification/verus/w28_c07_steps/laws.rs", "function": "a_known_row_takes_its_own_place", "category": "postcondition not satisfied"}]
+    },
+    "w28_c07_skip_new_row": {
+      "defect": "Treat every insertion as a replacement even in an empty set.",
+      "mutate": [{"file": "verification/verus/w28_c07_steps/laws.rs", "find": "held_after(held, known, bound) >= 1", "replace": "held_after(held, true, bound) >= 1"}],
+      "expect": [{"file": "verification/verus/w28_c07_steps/laws.rs", "function": "an_added_row_is_held", "category": "postcondition not satisfied"}]
+    },
+    "w28_c07_mask_drop": {
+      "defect": "Hide the second definition’s drop flag when comparing generations.",
+      "mutate": [{"file": "verification/verus/w28_c07_steps/laws.rs", "find": "shown(Some(other))", "replace": "shown(Some((false, other.1)))"}],
+      "expect": [{"file": "verification/verus/w28_c07_steps/laws.rs", "function": "one_generation_is_of_one_drop", "category": "postcondition not satisfied"}]
+    },
+    "w28_c07_missing_generation_one": {
+      "defect": "Assign generation one to a table with no definition history.",
+      "mutate": [{"file": "verification/verus/w28_c07_steps/laws.rs", "find": "shown(Some((false, 0)))", "replace": "shown(Some((false, 1)))"}],
+      "expect": [{"file": "verification/verus/w28_c07_steps/laws.rs", "function": "a_table_without_a_line_was_never_dropped", "category": "postcondition not satisfied"}]
+    },
     "w28_c07_known_row_forgets_all": {
       "defect": "Forgets every row for one that takes its own place.",
       "mutate": [

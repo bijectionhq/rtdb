@@ -47,6 +47,31 @@
     "proof::laws::an_envelope_costs_no_less_than_a_reply": "verification/verus/w28_c05_steps/laws.rs"
   },
   "controls": {
+    "w28_c05_fresh_with_image": {
+      "defect": "Accept a shown image as evidence of a fresh put.",
+      "mutate": [{"file": "verification/verus/w28_c05_steps/laws.rs", "find": "Claim::Fresh, true, before", "replace": "Claim::Shown, true, before"}],
+      "expect": [{"file": "verification/verus/w28_c05_steps/laws.rs", "function": "a_fresh_put_counts_no_image", "category": "postcondition not satisfied"}]
+    },
+    "w28_c05_shown_without_image": {
+      "defect": "Accept a fresh put as evidence of a replaced image.",
+      "mutate": [{"file": "verification/verus/w28_c05_steps/laws.rs", "find": "Claim::Shown, true, before", "replace": "Claim::Fresh, true, before"}],
+      "expect": [{"file": "verification/verus/w28_c05_steps/laws.rs", "function": "a_shown_put_counts_one_image", "category": "postcondition not satisfied"}]
+    },
+    "w28_c05_delete_as_put": {
+      "defect": "Validate a delete with the put rules.",
+      "mutate": [{"file": "verification/verus/w28_c05_steps/laws.rs", "find": "agreed(claim, false, before)", "replace": "agreed(claim, true, before)"}],
+      "expect": [{"file": "verification/verus/w28_c05_steps/laws.rs", "function": "a_delete_states_nothing", "category": "postcondition not satisfied"}]
+    },
+    "w28_c05_drop_remedy": {
+      "defect": "Read an absent entry after accepting a remedy.",
+      "mutate": [{"file": "verification/verus/w28_c05_steps/laws.rs", "find": "read::<V, E>(Some(Ok(remedy)))", "replace": "read::<V, E>(None)"}],
+      "expect": [{"file": "verification/verus/w28_c05_steps/laws.rs", "function": "a_written_remedy_is_read_again", "category": "postcondition not satisfied"}]
+    },
+    "w28_c05_omit_payload": {
+      "defect": "Omit the payload from the envelope cost comparison.",
+      "mutate": [{"file": "verification/verus/w28_c05_steps/laws.rs", "find": "charge(encoded * 3 + type_url + 1024)->0", "replace": "charge(type_url + 1024)->0"}],
+      "expect": [{"file": "verification/verus/w28_c05_steps/laws.rs", "function": "an_envelope_costs_no_less_than_a_reply", "category": "postcondition not satisfied"}]
+    },
     "w28_c05_evidence_erase_names_row": {
       "defect": "Refuses an erase that names its row.",
       "mutate": [
