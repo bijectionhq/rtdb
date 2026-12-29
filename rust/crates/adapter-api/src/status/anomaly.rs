@@ -29,10 +29,14 @@ impl proto::refusal::InvalidPredicateDetail {
     }
 
     pub fn from_status(status: rtdb_wire::status::Status) -> Self {
-        if let Ok(Some(proto::Refusal { evidence: Some(proto::refusal::Evidence::InvalidPredicate(cause)), .. })) = super::decode_refusal(&status) {
-            return cause;
-        }
-        Self { code: rtdb_schema::errors::INVALID_PREDICATE.name.to_owned(), detail: status.message().to_owned() }
+        let decoded = super::decode_refusal(&status).map(|refusal| match refusal.and_then(|r| r.evidence) {
+            Some(proto::refusal::Evidence::InvalidPredicate(cause)) => Some((cause.code, cause.detail)),
+            _ => None,
+        });
+        let (code, detail) = anomaly_step::predicate_status_step(
+            decoded, rtdb_schema::errors::INVALID_PREDICATE.name, status.message(),
+        );
+        Self { code, detail }
     }
 }
 
@@ -535,6 +539,20 @@ mod tests {
         let cause = proto::refusal::InvalidPredicateDetail::from_status(status);
         assert_eq!(cause.code, error.code.name);
         assert_eq!(cause.detail, "bounded read rejected");
+    }
+
+    #[test]
+    fn missing_malformed_or_unrelated_evidence_uses_the_outer_predicate_message() {
+        use prost::Message;
+        let other = proto::Refusal::new(Reason::Forbidden(Empty {}), proto::RefusalEffect::NotApplied);
+        for bytes in [Vec::new(), vec![0xff], other.encode_to_vec()] {
+            let status = rtdb_wire::status::Status::with_details(
+                rtdb_wire::status::Code::InvalidArgument, "outer message", bytes.into(),
+            );
+            let cause = proto::refusal::InvalidPredicateDetail::from_status(status);
+            assert_eq!(cause.code, rtdb_schema::errors::INVALID_PREDICATE.name);
+            assert_eq!(cause.detail, "outer message");
+        }
     }
 
     #[test]

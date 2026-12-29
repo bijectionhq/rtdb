@@ -350,7 +350,7 @@ rust/crates/adapter-api/src/status/anomaly.rs	cut_undone	shell	restore_told deci
 rust/crates/adapter-api/src/status/anomaly.rs	early_refusal	shell	Renders the early_step verdict with its original pool and route generation.
 rust/crates/adapter-api/src/status/anomaly.rs	forbidden_refusal	shell	Renders forbidden_leaf and includes grant roots only for Unauthorized.
 rust/crates/adapter-api/src/status/anomaly.rs	from_anomaly	shell	Copies the diagnostic code and uses specific_step for the optional message.
-rust/crates/adapter-api/src/status/anomaly.rs	from_status	shell	opens a predicate refusal, or names the general one
+rust/crates/adapter-api/src/status/anomaly.rs	from_status	shell	Projects predicate evidence and gives the decode result and outer message to predicate_status_step.
 rust/crates/adapter-api/src/status/anomaly.rs	full_pins	shell	class_number decides the class; builds the refusal
 rust/crates/adapter-api/src/status/anomaly.rs	gone	shell	Copies the scope and uses gone_cause_step for the exact route cause tag.
 rust/crates/adapter-api/src/status/anomaly.rs	head_moved	shell	cut_told decides the cut; builds the refusal

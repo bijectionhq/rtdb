@@ -83,6 +83,7 @@
     "proof::handle_step::statement": "rust/crates/host/src/handle/handle_step.rs",
     "proof::anomaly_step::pin_fields_step": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
     "proof::anomaly_step::table_name_step": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+    "proof::anomaly_step::predicate_status_step": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
     "proof::anomaly_step::early_step": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
     "proof::anomaly_step::may_repeat": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
     "proof::anomaly_step::same_text": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
@@ -146,6 +147,40 @@
         {
           "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
           "function": "pin_fields_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "predicate_exchanges_fields": {
+      "defect": "Exchange the admitted predicate code and its detail.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "find": "Ok(Some((code, detail))) => (code, detail),",
+          "replace": "Ok(Some((code, detail))) => (detail, code),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "function": "predicate_status_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "predicate_loses_outer_message": {
+      "defect": "Use the generic code as the message when predicate evidence is unavailable.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "find": "Ok(None) | Err(_) => (general.to_string(), message.to_string()),",
+          "replace": "Ok(None) | Err(_) => (general.to_string(), general.to_string()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "function": "predicate_status_step",
           "category": "postcondition not satisfied"
         }
       ]

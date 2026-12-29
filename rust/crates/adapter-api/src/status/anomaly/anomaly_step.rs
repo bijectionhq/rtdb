@@ -145,6 +145,22 @@ pub(super) fn class_number(class: Option<i32>) -> i32 {
     }
 }
 
+/// Only decoded predicate evidence can replace the generic code and the outer status message.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match decoded {
+        Ok(Some(pair)) => out == pair,
+        Ok(None) | Err(_) => out.0@ == general@ && out.1@ == message@,
+    },
+))]
+pub(super) fn predicate_status_step<E>(
+    decoded: Result<Option<(String, String)>, E>, general: &str, message: &str,
+) -> (String, String) {
+    match decoded {
+        Ok(Some((code, detail))) => (code, detail),
+        Ok(None) | Err(_) => (general.to_string(), message.to_string()),
+    }
+}
+
 /// A malformed diagnostic cannot supply the name of the missing table.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     match parsed {

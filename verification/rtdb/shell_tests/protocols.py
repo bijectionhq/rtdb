@@ -2817,6 +2817,11 @@ class ProtocolsShellTests(ShellCase):
     def test_typed_busy_mutants(self):
         connection_overload = "Reason::Overloaded(Overloaded { dimension: OverloadDimension::Connections.into() })"
         for law, original, mutants in (
+            ("only admitted predicate evidence can replace the generic status diagnostic",
+             "Some((cause.code, cause.detail))", ("None", "Some((cause.detail, cause.code))")),
+            ("only admitted predicate evidence can replace the generic status diagnostic",
+             "decoded, rtdb_schema::errors::INVALID_PREDICATE.name, status.message(),",
+             ('decoded, rtdb_schema::errors::INVALID_PREDICATE.name, "",',)),
             ("hosted Busy names its producer and only a dimensioned overload uses Overloaded",
              "code: code.to_owned(),", ('code: "busy".into(),',)),
             ("hosted Busy names its producer and only a dimensioned overload uses Overloaded",

@@ -224,6 +224,7 @@
         "rtdb_adapter_api::status::admission::step::whole_status": "rust/crates/adapter-api/src/status/admission/step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::pin_fields_step": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::table_name_step": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+        "rtdb_adapter_api::status::anomaly::anomaly_step::predicate_status_step": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::class_number": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::cut_told": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::early_step": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
@@ -2908,6 +2909,20 @@
           "file": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
           "find": "    if scale >= 0 {",
           "replace": "    if scale > 0 {"
+        },
+        "predicate_exchanges_fields": {
+          "function": "rtdb_adapter_api::status::anomaly::anomaly_step::predicate_status_step",
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "find": "Ok(Some((code, detail))) => (code, detail),",
+          "replace": "Ok(Some((code, detail))) => (detail, code),",
+          "defect": "Exchange the admitted predicate code and its detail."
+        },
+        "predicate_loses_outer_message": {
+          "function": "rtdb_adapter_api::status::anomaly::anomaly_step::predicate_status_step",
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "find": "Ok(None) | Err(_) => (general.to_string(), message.to_string()),",
+          "replace": "Ok(None) | Err(_) => (general.to_string(), general.to_string()),",
+          "defect": "Use the generic code as the message when predicate evidence is unavailable."
         },
         "anomaly_forgets_table": {
           "function": "rtdb_adapter_api::status::anomaly::anomaly_step::table_name_step",
