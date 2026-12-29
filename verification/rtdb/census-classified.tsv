@@ -26500,10 +26500,10 @@ rust/crates/reclaim-ledger/src/collection/log_retirement.rs	whole	shell	Passes t
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	awaits_cut_of	shell	reads the record; lost_cut_step::awaits_cut decides
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	awaits_lost_cut	shell	closes the claims once awaits_cut_of says that the cut is recorded
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	close_claims	shell	closes the claims unless awaits_cut_of waits
-rust/crates/reclaim-ledger/src/collection/lost_cut.rs	decode	shell	versioned decoding with a bound on the list
+rust/crates/reclaim-ledger/src/collection/lost_cut.rs	decode	shell	Deserializes the cut and passes its format and pin count to lost_cut_header_step.
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	encode	shell	versioned encoding
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	has_lost_cut	shell	reads the record and refuses another loss through is_of
-rust/crates/reclaim-ledger/src/collection/lost_cut.rs	is_of	shell	lost_cut_step::{same_loss_name,corroborates} decide
+rust/crates/reclaim-ledger/src/collection/lost_cut.rs	is_of	shell	Projects durable identities and the separate version evidence for loss_match_step.
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	lost_cut	shell	reads one record
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	name_and_release_pins	shell	Uses pin_write_step and attempts a hold release only for an unchanged list or a replacement under the observed tag.
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	new	shell	Checks distinct_successor before pairing the lost cursor with its successor.

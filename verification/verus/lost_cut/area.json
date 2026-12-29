@@ -10,9 +10,11 @@
   "required_functions": {
     "proof::lost_cut_step::same_loss_name": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
     "proof::lost_cut_step::corroborates": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
+    "proof::lost_cut_step::loss_match_step": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
     "proof::lost_cut_step::awaits_cut": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
     "proof::lost_cut_step::pin_write_step": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
     "proof::lost_cut_step::names_every_pin": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
+    "proof::lost_cut_step::lost_cut_header_step": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
     "proof::laws::an_opening_checks_the_version_beside_the_position": "verification/verus/lost_cut/laws.rs",
     "proof::laws::only_a_loss_waits_and_only_for_its_cut": "verification/verus/lost_cut/laws.rs",
     "proof::laws::an_incomplete_list_stays_incomplete": "verification/verus/lost_cut/laws.rs",
@@ -20,6 +22,74 @@
     "proof::lost_cut_step::distinct_successor": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs"
   },
   "controls": {
+    "lost_cut_unbounded_pins": {
+      "defect": "An oversized stored list of lost pins is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
+          "find": "format == expected && count <= limit",
+          "replace": "format == expected"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
+          "function": "lost_cut_header_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lost_cut_unknown_format": {
+      "defect": "An unknown stored cut format is accepted when the pin count fits.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
+          "find": "format == expected && count <= limit",
+          "replace": "count <= limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
+          "function": "lost_cut_header_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "loss_match_substitutes_version": {
+      "defect": "A matching end version masks a mismatch in the durable cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
+          "find": "same_loss_name(expected, recorded) && corroborates(version, requested)",
+          "replace": "same_loss_name(expected, recorded) || corroborates(version, requested)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
+          "function": "loss_match_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "loss_match_discards_version": {
+      "defect": "A retry accepts a different end version on the same physical cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
+          "find": "same_loss_name(expected, recorded) && corroborates(version, requested)",
+          "replace": "same_loss_name(expected, recorded) && corroborates(version, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
+          "function": "loss_match_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_opening_uses_the_stored_version_as_the_request": {
       "defect": "A retry checks the stored version against itself.",
       "mutate": [

@@ -101,11 +101,11 @@ struct StoredLostCut {
 impl LostCut {
     /// Whether this is the cut of `lost`. `end_version` is the version at the end, where the caller read it.
     fn is_of(&self, lost: ContinuedLoss, end_version: Option<Version>) -> bool {
-        let same = step::same_loss_name(
+        step::loss_match_step(
             (lost.database.as_u128(), lost.successor.as_u128(), lost.end.0),
             (self.database.as_u128(), self.successor.as_u128(), self.end_at),
-        );
-        same && step::corroborates(self.end_version.0, end_version.map(|version| version.0))
+            self.end_version.0, end_version.map(|version| version.0),
+        )
     }
 
     fn encode(&self) -> Result<Bytes> {
@@ -118,7 +118,9 @@ impl LostCut {
     fn decode(database: Uuid, bytes: &[u8]) -> Result<Self> {
         let StoredLostCut { format, successor, end_at, end_version, pins_lost } =
             serde_json::from_slice(bytes).map_err(|_| malformed_retirement())?;
-        if format != COLLECTION_FORMAT || pins_lost.pin_ids.len() > MAX_LOST_PINS { return Err(malformed_retirement()); }
+        if !step::lost_cut_header_step(format, COLLECTION_FORMAT, pins_lost.pin_ids.len(), MAX_LOST_PINS) {
+            return Err(malformed_retirement());
+        }
         Ok(Self { database, successor, end_at, end_version, pins_lost })
     }
 }
@@ -238,6 +240,7 @@ mod tests {
             ContinuedLoss { successor: Uuid::from_u128(3), ..loss },
         ] {
             assert!(!cut.is_of(other, None));
+            assert!(!cut.is_of(other, Some(cut.end_version)));
         }
     }
 
@@ -256,9 +259,24 @@ mod tests {
         assert_eq!(unread, pins([1], false));
         assert_eq!(unread.with(BTreeSet::from([[2; 32]]), true), pins([1, 2], false));
 
-        let many = (0..=MAX_LOST_PINS).map(|id| { let mut pin = [0; 32]; pin[..8].copy_from_slice(&id.to_be_bytes()); pin }).collect();
+        let many = (0..=MAX_LOST_PINS).map(pin_id).collect();
         let cropped = pins([], true).with(many, true);
         assert_eq!((cropped.pin_ids.len(), cropped.complete), (MAX_LOST_PINS, false));
+    }
+
+    fn pin_id(id: usize) -> [u8; 32] {
+        let mut pin = [0; 32];
+        pin[..8].copy_from_slice(&(id as u64).to_be_bytes());
+        pin
+    }
+
+    #[test]
+    fn a_stored_incomplete_list_may_fill_but_never_exceed_the_bound() {
+        let mut record = cut(pins([], false));
+        record.pins_lost.pin_ids.extend((0..MAX_LOST_PINS).map(pin_id));
+        assert_eq!(LostCut::decode(LOST, &record.encode().unwrap()).unwrap(), record);
+        record.pins_lost.pin_ids.insert(pin_id(MAX_LOST_PINS));
+        assert!(LostCut::decode(LOST, &record.encode().unwrap()).is_err());
     }
 
     #[test]

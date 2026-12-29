@@ -43,6 +43,24 @@ pub(super) fn corroborates(recorded: u64, requested: Option<u64>) -> bool {
     }
 }
 
+/// A version can corroborate an exact durable cut, but cannot substitute for its position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (expected == recorded && (requested is None || requested == Some(version))),
+))]
+pub(super) fn loss_match_step(
+    expected: (u128, u128, u64), recorded: (u128, u128, u64), version: u64, requested: Option<u64>,
+) -> bool {
+    same_loss_name(expected, recorded) && corroborates(version, requested)
+}
+
+/// Even an incomplete pin list must fit the stored record's bound.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> (format != expected || count > limit),
+))]
+pub(super) fn lost_cut_header_step(format: u8, expected: u8, count: usize, limit: usize) -> bool {
+    format == expected && count <= limit
+}
+
 /// Whether nothing of a database may go yet: it was lost, and what was lost with it is not on record.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (lost && !recorded)))]
 pub(super) fn awaits_cut(lost: bool, recorded: bool) -> bool { lost && !recorded }

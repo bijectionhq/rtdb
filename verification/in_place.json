@@ -121143,8 +121143,10 @@
         "rtdb_reclaim_ledger::collection::log_retirement_step::observation_step": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
         "rtdb_reclaim_ledger::collection::lost_cut_step::awaits_cut": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
         "rtdb_reclaim_ledger::collection::lost_cut_step::corroborates": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
+        "rtdb_reclaim_ledger::collection::lost_cut_step::loss_match_step": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
         "rtdb_reclaim_ledger::collection::lost_cut_step::pin_write_step": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
         "rtdb_reclaim_ledger::collection::lost_cut_step::names_every_pin": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
+        "rtdb_reclaim_ledger::collection::lost_cut_step::lost_cut_header_step": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
         "rtdb_reclaim_ledger::collection::lost_cut_step::same_loss_name": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
         "rtdb_reclaim_ledger::collection::object_names::all_may_go": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
         "rtdb_reclaim_ledger::collection::object_names::join": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
@@ -121939,11 +121941,39 @@
           "find": "-> bool { lost && !recorded }",
           "replace": "-> bool { lost }"
         },
+        "loss_match_substitutes_version": {
+          "function": "rtdb_reclaim_ledger::collection::lost_cut_step::loss_match_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
+          "find": "same_loss_name(expected, recorded) && corroborates(version, requested)",
+          "replace": "same_loss_name(expected, recorded) || corroborates(version, requested)",
+          "defect": "A matching end version masks a mismatch in the durable cut."
+        },
+        "loss_match_discards_version": {
+          "function": "rtdb_reclaim_ledger::collection::lost_cut_step::loss_match_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
+          "find": "same_loss_name(expected, recorded) && corroborates(version, requested)",
+          "replace": "same_loss_name(expected, recorded) && corroborates(version, None)",
+          "defect": "A retry accepts a different end version on the same physical cut."
+        },
         "lost_cut_step_wrong_corroborates": {
           "function": "rtdb_reclaim_ledger::collection::lost_cut_step::corroborates",
           "file": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
           "find": "Some(version) => recorded == version,",
           "replace": "Some(version) => recorded >= version,"
+        },
+        "lost_cut_unbounded_pins": {
+          "function": "rtdb_reclaim_ledger::collection::lost_cut_step::lost_cut_header_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
+          "find": "format == expected && count <= limit",
+          "replace": "format == expected",
+          "defect": "An oversized stored list of lost pins is admitted."
+        },
+        "lost_cut_unknown_format": {
+          "function": "rtdb_reclaim_ledger::collection::lost_cut_step::lost_cut_header_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
+          "find": "format == expected && count <= limit",
+          "replace": "count <= limit",
+          "defect": "An unknown stored cut format is accepted when the pin count fits."
         },
         "lost_cut_step_wrong_names_every_pin": {
           "function": "rtdb_reclaim_ledger::collection::lost_cut_step::names_every_pin",
