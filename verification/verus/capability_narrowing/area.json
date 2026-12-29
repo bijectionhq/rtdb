@@ -45,6 +45,11 @@
     "proof::coverage::pool_allowed": "rust/crates/trust/src/acl/coverage.rs"
   },
   "controls": {
+    "key_range_wire_drops_start": {
+      "defect": "Widens the serialized grant to begin at the empty key.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/key_range.rs", "find": "Self { start: range.start, end: range.end }", "replace": "Self { start: Vec::new(), end: range.end }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/key_range.rs", "function": "from", "category": "postcondition not satisfied"}]
+    },
     "key_range_wire_drops_end": {
       "defect": "Turns a bounded grant into an unbounded grant on the wire.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/key_range.rs", "find": "Self { start: range.start, end: range.end }", "replace": "Self { start: range.start, end: None }"}],
