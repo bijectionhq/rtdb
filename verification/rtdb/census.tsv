@@ -4518,7 +4518,7 @@ rust/crates/read/src/query/answer_admission.rs	rust/crates/read	kernel	20	8	9	0	
 rust/crates/read/src/query/binding.rs	rust/crates/read	kernel+test	12	6	1	0	0	0	0	0	3	2	7	0	cursor_binding
 rust/crates/read/src/query/carry.rs	rust/crates/read	kernel+test	7	0	0	0	0	0	0	5	2	0	0	0	-
 rust/crates/read/src/query/fuse.rs	rust/crates/read	kernel+test	41	0	0	0	0	0	0	17	23	1	0	0	-
-rust/crates/read/src/query/fuse_step.rs	rust/crates/read	kernel	11	10	1	0	0	0	0	0	0	0	11	0	w20_c10_steps
+rust/crates/read/src/query/fuse_step.rs	rust/crates/read	kernel	11	10	1	0	0	0	0	0	0	0	11	0	w20_c10_steps;w34_c07_steps
 rust/crates/read/src/query/group_limits.rs	rust/crates/read	kernel+test	16	7	2	0	0	0	0	0	3	4	9	0	whole_answer
 rust/crates/read/src/query/group_page.rs	rust/crates/read	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-
 rust/crates/read/src/query/group_total.rs	rust/crates/read	kernel+test	11	0	0	1	0	0	0	6	3	1	0	0	-

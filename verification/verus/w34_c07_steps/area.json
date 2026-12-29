@@ -15,6 +15,10 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::component_rank": "verification/verus/w34_c07_steps/laws.rs",
+    "proof::fuse_step::weight_state": "rust/crates/read/src/query/fuse_step.rs",
+    "proof::fuse_step::include_weight": "rust/crates/read/src/query/fuse_step.rs",
+    "proof::fuse_step::rank_of": "rust/crates/read/src/query/fuse_step.rs",
     "proof::laws::a_file_that_moves_leaves_no_name_behind": "verification/verus/w34_c07_steps/laws.rs",
     "proof::laws::a_leaf_that_names_a_file_stays": "verification/verus/w34_c07_steps/laws.rs",
     "proof::laws::the_order_of_reports_is_no_matter": "verification/verus/w34_c07_steps/laws.rs",
@@ -30,6 +34,31 @@
     "proof::fuse_w34_step::charged": "rust/crates/query/src/sections/query/fuse/fuse_w34_step.rs"
   },
   "controls": {
+    "infinite_weight_gets_a_rank": {
+      "defect": "Skipping admission lets positive infinity rank a row.",
+      "mutate": [{"file":"verification/verus/w34_c07_steps/laws.rs","find":"admission.is_some() && fuse_w34_step::ranks_rows(bits)","replace":"fuse_w34_step::ranks_rows(bits)"}],
+      "expect": [{"file":"verification/verus/w34_c07_steps/laws.rs","function":"component_rank","category":"postcondition not satisfied"}]
+    },
+    "previous_weight_ranks_a_zero": {
+      "defect": "A previous positive weight gives a zero-weight component a rank.",
+      "mutate": [{"file":"verification/verus/w34_c07_steps/laws.rs","find":"fuse_w34_step::ranks_rows(bits)","replace":"(seen || fuse_w34_step::ranks_rows(bits))"}],
+      "expect": [{"file":"verification/verus/w34_c07_steps/laws.rs","function":"component_rank","category":"postcondition not satisfied"}]
+    },
+    "negative_zero_rejected": {
+      "defect": "The sign bit alone disqualifies negative zero.",
+      "mutate": [{"file":"rust/crates/read/src/query/fuse_step.rs","find":"weight_state(seen, finite, sign && magnitude != 0, !sign && magnitude != 0)","replace":"weight_state(seen, finite, sign, !sign && magnitude != 0)"}],
+      "expect": [{"file":"rust/crates/read/src/query/fuse_step.rs","function":"include_weight","category":"postcondition not satisfied"}]
+    },
+    "zero_clears_earlier_weight": {
+      "defect": "A trailing zero clears evidence of a positive component.",
+      "mutate": [{"file":"rust/crates/read/src/query/fuse_step.rs","find":"if !finite || negative { None } else { Some(positive || above_zero) }","replace":"if !finite || negative { None } else { Some(above_zero) }"}],
+      "expect": [{"file":"rust/crates/read/src/query/fuse_step.rs","function":"weight_state","category":"postcondition not satisfied"}]
+    },
+    "rank_starts_at_zero": {
+      "defect": "A component records the window offset instead of the one-based rank.",
+      "mutate": [{"file":"rust/crates/read/src/query/fuse_step.rs","find":"Some(position as u32 + 1)","replace":"Some(position as u32)"}],
+      "expect": [{"file":"rust/crates/read/src/query/fuse_step.rs","function":"rank_of","category":"postcondition not satisfied"}]
+    },
     "move_keeps_old_name": {
       "defect": "The old partition still names the file after the move.",
       "mutate": [{"file":"verification/verus/w34_c07_steps/laws.rs","find":"edited(false, empty)","replace":"edited(true, empty)"}],

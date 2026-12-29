@@ -4,6 +4,7 @@
     "rust/crates/ipc/src/record_spans.rs",
     "rust/crates/unit-store/src/passthrough.rs",
     "rust/crates/format/src/parquet/decimals.rs",
+    "rust/crates/query/src/sections/query/fuse.rs",
     "rust/crates/read/src/query/fuse.rs",
     "rust/crates/geometry/src/measure.rs",
     "rust/crates/plan/src/control.rs",

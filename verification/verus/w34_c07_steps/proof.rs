@@ -8,6 +8,8 @@ mod publish_w34_step;
 mod journal_w34_step;
 #[path = "../../../rust/crates/query/src/sections/query/fuse/fuse_w34_step.rs"]
 mod fuse_w34_step;
+#[path = "../../../rust/crates/read/src/query/fuse_step.rs"]
+mod fuse_step;
 
 mod laws;
 
