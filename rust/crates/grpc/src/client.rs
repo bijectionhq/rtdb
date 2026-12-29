@@ -31,7 +31,7 @@ mod tests {
     use tonic_prost::ProstCodec;
 
     use super::*;
-    use crate::{router::GrpcPathRouter, server::ServerDriver};
+    use crate::{router::ListenerRouter, server::ServerDriver};
 
     /// The node's gRPC listener and the one gRPC client over the one deterministic pipe, every read and write cut to a
     /// single byte through a 64-byte connection: HTTP/2 framing, the router and the status trailer cross intact.
@@ -46,7 +46,7 @@ mod tests {
         let (client_end, server_end) = sim_wire_pair(64, std::sync::Arc::new(parking_lot::Mutex::new(OneByte)));
         let monotonic = rtdb_effects::system::monotonic();
         let (handle, driver) = ServerDriver::new(CancellationToken::new());
-        let serving = tokio::spawn(driver.run(GrpcPathRouter::new(monotonic.clone())));
+        let serving = tokio::spawn(driver.run(ListenerRouter::new(monotonic.clone())));
         let peer = NetAddress::memory("client");
         handle.serve_connection(NetStream::plain(server_end, peer.clone(), monotonic.clone()), None, ConnectionProof::Anonymous)
             .unwrap();

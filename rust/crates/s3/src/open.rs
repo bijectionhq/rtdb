@@ -15,7 +15,8 @@ use aws_sdk_s3::{
 use bijection_object_store::{Bucket, Versioning, s3::{CompleteS3Read, S3Objects}};
 use rtdb_blob::{ObjectKey, StorageRoot, provider::{Provider, Storage, versions::{History, Source}}};
 use rtdb_blob::{Error, IoRegion, NamespaceId, ReadContext, Result, StageExpiry, Tag};
-use rtdb_outbound::AwsScope;
+use aws_credential_types::provider::SharedCredentialsProvider;
+use aws_smithy_runtime_api::client::http::SharedHttpClient;
 use rtdb_storage_encoding::position::ObjectNamespace;
 use url::Url;
 
@@ -33,17 +34,23 @@ fn parse_endpoint(raw: &str) -> Result<Url> {
     Ok(url)
 }
 
+/// The deployment grants a single HTTP transport and signing identity for this bucket.
+pub struct S3Transport {
+    pub http: SharedHttpClient,
+    pub credentials: SharedCredentialsProvider,
+}
+
 fn build_sdk_client(
     config: &S3Config,
-    scope: &AwsScope,
+    transport: S3Transport,
     region: &str,
     endpoint: Option<&Url>,
 ) -> Client {
     let mut builder = aws_sdk_s3::config::Builder::new()
         .behavior_version(BehaviorVersion::latest())
-        .http_client(scope.http().clone())
+        .http_client(transport.http)
         .region(Region::new(region.to_owned()))
-        .credentials_provider(scope.credentials().clone())
+        .credentials_provider(transport.credentials)
         .force_path_style(step::path_style(config.path_style_access_enabled, endpoint.is_some()));
     if let Some(url) = endpoint {
         builder = builder.endpoint_url(url.as_str());
@@ -150,10 +157,9 @@ async fn probe_bucket(client: Client, objects: Arc<S3Objects>, mount: Option<Str
 }
 
 pub async fn probe(
-    config: &S3Config, scope: &AwsScope, io: Arc<IoRegion>,
+    config: &S3Config, transport: S3Transport, region: &str, io: Arc<IoRegion>,
     entropy: Arc<dyn bijection_effects::Entropy>,
 ) -> Result<Arc<Provider>> {
-    let region = scope.region();
     step::check_location(config.bucket.is_empty(), region.is_empty()).map_err(|missing| match missing {
         step::Missing::Bucket => Error::probe_refused("s3", "Empty bucket"),
         step::Missing::Region => Error::probe_refused("s3", "Explicit region required"),
@@ -162,7 +168,7 @@ pub async fn probe(
     let prefix = StorageRoot::root().object_prefix(config.prefix.as_deref())?;
     let mount = ObjectKey::provider_directory_prefix(prefix.as_ref(), None)?;
     let namespace = NamespaceId::from_probe(format!("s3:{}:{region}:{}", endpoint.as_ref().map_or("aws", Url::as_str), config.bucket));
-    let client = build_sdk_client(config, scope, region, endpoint.as_ref());
+    let client = build_sdk_client(config, transport, region, endpoint.as_ref());
     let objects = S3Objects::new(client.clone(), config.bucket.clone(), Arc::clone(io.monotonic()));
     let objects = Arc::new(if config.requester_pays { objects.with_requester_pays() } else { objects });
     let (versioning, holds, expiry) = io.run_async(&ReadContext::foreground(), probe_bucket(client, objects.clone(), mount)).await?;

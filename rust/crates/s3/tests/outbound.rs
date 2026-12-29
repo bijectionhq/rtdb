@@ -3,7 +3,8 @@ use std::time::Duration;
 use bytes::Bytes;
 use rtdb_blob::{CreateOutcome, DeleteOutcome, Error, Holds, IoRegion, ObjectKey, ReadContext, ReplaceOutcome, StorageRoot, Versioning};
 use rtdb_s3::{S3Config, open::probe};
-use rtdb_outbound::AwsScope;
+use aws_smithy_runtime_api::client::http::SharedHttpClient;
+use rtdb_s3::open::S3Transport;
 use aws_credential_types::{Credentials, provider::SharedCredentialsProvider};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -98,18 +99,21 @@ async fn probe_and_exercise_registers(reply: Lifecycle) {
         let mut config = S3Config::new("test-bucket");
         config.endpoint = Some(origin);
         config.requester_pays = true;
-        let scope = |region: &str| AwsScope::new(http.clone(), region.into(), SharedCredentialsProvider::new(
-            Credentials::new("fixture", "test-secret", Some("session".into()), None, "test"),
-        ));
-        let open = |scope: AwsScope| {
+        let open = |region: &'static str| {
+            let transport = S3Transport {
+                http: SharedHttpClient::new(http.clone()),
+                credentials: SharedCredentialsProvider::new(
+                    Credentials::new("fixture", "test-secret", Some("session".into()), None, "test"),
+                ),
+            };
             let config = config.clone();
             async move {
-                probe(&config, &scope, IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy())
+                probe(&config, transport, region, IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy())
                     .await?.open(&StorageRoot::root())
             }
         };
-        assert!(matches!(open(scope("")).await, Err(Error::ProbeRefused { .. })));
-        let opened = open(scope("us-east-1")).await;
+        assert!(matches!(open("").await, Err(Error::ProbeRefused { .. })));
+        let opened = open("us-east-1").await;
         if !matches!(reply, Lifecycle::Complete) {
             assert!(matches!(opened, Err(Error::ProbeRefused { .. })));
             return;

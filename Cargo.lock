@@ -3789,7 +3789,7 @@ dependencies = [
  "futures",
  "http",
  "prost",
- "rtdb-grpc",
+ "rtdb-grpc-transport",
  "rtdb-wire",
  "tonic",
  "tonic-prost",
@@ -3930,18 +3930,11 @@ name = "rtdb-aws-dr"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "aws-credential-types",
  "aws-sdk-dynamodb",
  "aws-sdk-kms",
  "rtdb-domain",
- "rtdb-dr-recovery",
- "rtdb-effects",
  "rtdb-keys",
- "rtdb-outbound",
  "rtdb-value",
- "serde_json",
- "tokio",
- "uuid",
 ]
 
 [[package]]
@@ -4185,7 +4178,6 @@ dependencies = [
  "rtdb-crypto",
  "rtdb-domain",
  "rtdb-effects",
- "rtdb-identity",
  "rtdb-net",
  "rtdb-value",
  "rustls",
@@ -4589,6 +4581,7 @@ dependencies = [
 name = "rtdb-domain"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "parking_lot",
  "rtdb-scalar",
  "rtdb-storage-encoding",
@@ -5267,6 +5260,7 @@ dependencies = [
  "rtdb-crypto",
  "rtdb-domain",
  "rtdb-effects",
+ "rtdb-grpc-transport",
  "rtdb-net",
  "rtdb-value",
  "rtdb-wire",
@@ -5295,6 +5289,21 @@ dependencies = [
  "rtdb-ipc",
  "rtdb-storage-encoding",
  "rtdb-tx-contract",
+ "rtdb-value",
+ "rtdb-wire",
+ "tokio",
+ "tonic",
+]
+
+[[package]]
+name = "rtdb-grpc-transport"
+version = "0.1.0"
+dependencies = [
+ "bijection-effects",
+ "http",
+ "http-body",
+ "rtdb-budget",
+ "rtdb-effects",
  "rtdb-value",
  "rtdb-wire",
  "tokio",
@@ -6001,7 +6010,6 @@ dependencies = [
  "rtdb-index",
  "rtdb-keys",
  "rtdb-lang",
- "rtdb-read",
  "rtdb-scalar",
  "rtdb-schema-vocab",
  "rtdb-storage-encoding",

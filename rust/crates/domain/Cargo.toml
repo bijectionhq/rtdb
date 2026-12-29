@@ -16,6 +16,7 @@ owned = ["rtdb-storage-encoding/owned"]
 verus = ["rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus"]
 
 [dependencies]
+async-trait.workspace = true
 rtdb-scalar.workspace = true
 parking_lot.workspace = true
 rtdb-storage-encoding.workspace = true

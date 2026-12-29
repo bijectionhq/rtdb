@@ -19042,7 +19042,7 @@ rust/crates/grpc/src/admission.rs	memory_refused	shell	names the refusal of the 
 rust/crates/grpc/src/admission.rs	nameless	shell	tries the public semaphore and reports its connection overload
 rust/crates/grpc/src/admission.rs	nameless_place	shell	takes a place of the public calls where is_stranger says so
 rust/crates/grpc/src/admission.rs	new	shell	builds the places, shares and memory scopes of one listener; nameless_places sizes the public ones
-rust/crates/grpc/src/admission.rs	of	shell	Reads admission extensions and clones the decoder selected by decoder_for or creates an independent budget when absent.
+rust/crates/grpc-transport/src/request_body.rs	of	shell	Clones the admission decoder or creates an independent budget when absent.
 rust/crates/grpc/src/admission.rs	origin_for	shell	Renders the refusals from accepted_origin, cross_pool_refused, stray_member and relay_refused before cloning the accepted origin.
 rust/crates/grpc/src/admission.rs	pending	shell	checks capacity, acquires a public place and holds it with the header_space reservation until identification or drop
 rust/crates/grpc/src/admission.rs	place	shell	tries the listener semaphore and maps acquisition failure to full
@@ -19059,7 +19059,7 @@ rust/crates/grpc/src/deadline.rs	has_come	shell	Compares the monotonic clock wit
 rust/crates/grpc/src/deadline.rs	is_end_stream	shell	Passes the optional inner body hint to deadline_step::stream_ended.
 rust/crates/grpc/src/deadline.rs	of_request	shell	Applies first_limit to the bounded durations and adds the selected delay to the marked arrival or the current tick.
 rust/crates/grpc/src/deadline.rs	parsed	shell	Splits off the unit and builds a duration from deadline_step::amount and deadline_step::span.
-rust/crates/grpc/src/deadline.rs	pause	shell	Boxes a monotonic sleep at the saturating sum of the current tick and the requested duration.
+rust/crates/grpc-transport/src/request_body.rs	pause	shell	Boxes a monotonic sleep at the saturating sum of the current tick and the requested duration.
 rust/crates/grpc/src/deadline.rs	poll_frame	shell	Projects body readiness and frame kind into frame_action, polls the timer on WatchTimer and replaces expired data with status trailers.
 rust/crates/grpc/src/deadline.rs	size_hint	shell	names no size, since the deadline may cut the stream
 rust/crates/grpc/src/deadline.rs	timeout	shell	Reads up to two timeout headers and maps deadline_step::stated and parsed to a duration or metadata error.
@@ -19092,19 +19092,19 @@ rust/crates/grpc/src/origin.rs	parse_delegation_with	shell	Reads HTTP values, pa
 rust/crates/grpc/src/origin.rs	routed_origin_refused	shell	Converts the forbidden origin anomaly to a gRPC status
 rust/crates/grpc/src/origin.rs	set_routed_client	shell	Encodes the certified key and address into binary ingress metadata
 rust/crates/grpc/src/origin.rs	take_routed_client	shell	Consumes the unique routed header and restores the remaining metadata on success
-rust/crates/grpc/src/request_body.rs	alone	shell	builds the standalone decoder budget
-rust/crates/grpc/src/request_body.rs	arrived	shell	charges the frame and applies the request_body_step progress decision
-rust/crates/grpc/src/request_body.rs	charge	shell	swaps the held reservation under the decoder lock
-rust/crates/grpc/src/request_body.rs	decoding	shell	shares the memory scopes with a fresh decode charge
-rust/crates/grpc/src/request_body.rs	hold	shell	Offers the exclusive reservation to charge_for and releases, settles or reserves the selected charge.
-rust/crates/grpc/src/request_body.rs	is_end_stream	shell	forwards the end-of-stream query to the inner body
-rust/crates/grpc/src/request_body.rs	meter	shell	wraps the incoming HTTP body with its framing and charge state
-rust/crates/grpc/src/request_body.rs	new	shell	builds a decoder for admitted request memory
-rust/crates/grpc/src/request_body.rs	of_size	shell	selects the budget for the request_body_step size class
-rust/crates/grpc/src/request_body.rs	poll_frame	shell	Settles the partial charge, polls the inner body, calls stalled on pending and passes returned data to arrived before delivery.
-rust/crates/grpc/src/request_body.rs	release	shell	drops the held decode reservation under the lock
-rust/crates/grpc/src/request_body.rs	size_hint	shell	forwards the size hint of the inner body
-rust/crates/grpc/src/request_body.rs	stalled	shell	Installs or reuses the stall timer only when needs_timer requests it and returns its poll readiness.
+rust/crates/grpc-transport/src/request_body.rs	alone	shell	builds the standalone decoder budget
+rust/crates/grpc-transport/src/request_body.rs	arrived	shell	charges the frame and applies the request_body_step progress decision
+rust/crates/grpc-transport/src/request_body.rs	charge	shell	swaps the held reservation under the decoder lock
+rust/crates/grpc-transport/src/request_body.rs	decoding	shell	shares the memory scopes with a fresh decode charge
+rust/crates/grpc-transport/src/request_body.rs	hold	shell	Offers the exclusive reservation to charge_for and releases, settles or reserves the selected charge.
+rust/crates/grpc-transport/src/request_body.rs	is_end_stream	shell	forwards the end-of-stream query to the inner body
+rust/crates/grpc-transport/src/request_body.rs	meter	shell	wraps the incoming HTTP body with its framing and charge state
+rust/crates/grpc-transport/src/request_body.rs	new	shell	builds a decoder for admitted request memory
+rust/crates/grpc-transport/src/request_body.rs	of_size	shell	selects the budget for the request_body_step size class
+rust/crates/grpc-transport/src/request_body.rs	poll_frame	shell	Settles the partial charge, polls the inner body, calls stalled on pending and passes returned data to arrived before delivery.
+rust/crates/grpc-transport/src/request_body.rs	release	shell	drops the held decode reservation under the lock
+rust/crates/grpc-transport/src/request_body.rs	size_hint	shell	forwards the size hint of the inner body
+rust/crates/grpc-transport/src/request_body.rs	stalled	shell	Installs or reuses the stall timer only when needs_timer requests it and returns its poll readiness.
 rust/crates/grpc/src/router.rs	admit	shell	Checks missing_ingress before reading headers, then applies cross_pool_path_refused to the certified origin and path feature before dispatch.
 rust/crates/grpc/src/router.rs	call	shell	merges the connection extensions; RelayedCall::takes decides on a relayed session; then admit
 rust/crates/grpc/src/router.rs	dispatch	shell	looks up the service at router_step::service_end and wraps its response in watch_response or returns the missing-service refusal
@@ -23780,10 +23780,10 @@ rust/crates/plan/src/rules/presence.rs	presence_columns	shell	Feeds group and ag
 rust/crates/plan/src/rules/presence.rs	projection_sources	shell	Collects presence_source identities except those that presence_serves excludes
 rust/crates/plan/src/rules/presence.rs	scan_nullness	shell	Returns the unchanged input for an empty request and guards recursion into scan_nullness_at
 rust/crates/plan/src/rules/presence.rs	scan_nullness_at	shell	Walks filters and direct copies via presence_serves and presence_source, then retypes the plain scan fields selected by scan_field.
-rust/crates/plan/src/sections.rs	check_order	shell	Renders the refusal of order_refusal over the cursor rule admits_ordered_operator
-rust/crates/plan/src/sections.rs	lower	shell	Hands the page to page_access and refuses the shape that has no operator
-rust/crates/plan/src/sections.rs	page_shape	shell	Copies each query shape to the PageShape tag that page_access reads, without a default arm
-rust/crates/plan/src/sections.rs	selected_tables	shell	Collects the tables that the predicates of every query name
+rust/crates/query/src/sections/page_operator.rs	check_order	shell	Renders the refusal of order_refusal over the cursor rule admits_ordered_operator
+rust/crates/query/src/sections/page_operator.rs	lower	shell	Hands the page to page_access and refuses the shape that has no operator
+rust/crates/query/src/sections/page_operator.rs	page_shape	shell	Copies each query shape to the PageShape tag that page_access reads, without a default arm
+rust/crates/query/src/sections/page_operator.rs	selected_tables	shell	Collects the tables that the predicates of every query name
 rust/crates/plan/src/sections/access.rs	plan_rank	shell	Hands the inputs to rank_choice and its answer to told
 rust/crates/plan/src/sections/access.rs	plan_scan	shell	Hands the inputs to scan_choice and its answer to told
 rust/crates/plan/src/sections/access.rs	sanitize_for_scope	shell	Keeps the reasons and the basis that is_shown and shown allow for the answer of is_public_clear

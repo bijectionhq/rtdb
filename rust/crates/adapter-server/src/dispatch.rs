@@ -26,7 +26,7 @@ pub fn grpc<C: Codec>(codec: C, decode: Option<usize>, encode: Option<usize>) ->
 
 /// Where the requests of a call are charged, by the shape of the call.
 pub mod memory {
-    use rtdb_grpc::request_body::DecodeMemory;
+    use rtdb_grpc_transport::request_body::DecodeMemory;
 
     /// The handler has the one request for as long as it runs.
     pub fn unary(call: &http::Extensions) -> DecodeMemory { DecodeMemory::of(call) }

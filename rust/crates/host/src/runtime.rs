@@ -165,7 +165,7 @@ pub struct ServerHandle {
     #[cfg(feature = "servers")]
     grpc: Option<rtdb_grpc::server::ServerHandle>,
     #[cfg(feature = "servers")]
-    pub(crate) grpc_router: Option<Arc<rtdb_grpc::router::GrpcPathRouter>>,
+    pub(crate) grpc_router: Option<Arc<rtdb_grpc::router::ListenerRouter>>,
     #[cfg(feature = "flight-sql")]
     flight: Option<rtdb_flight_sql::ServerHandle>,
     #[cfg(feature = "flight-sql")]
@@ -213,7 +213,7 @@ pub struct ServerDriver {
     #[cfg(feature = "pgwire")]
     pgwire: Option<(rtdb_pgwire::ServerHandle, rtdb_pgwire::ServerDriver)>,
     #[cfg(feature = "servers")]
-    grpc: Option<(rtdb_grpc::server::ServerHandle, rtdb_grpc::server::ServerDriver, rtdb_grpc::router::GrpcPathRouter)>,
+    grpc: Option<(rtdb_grpc::server::ServerHandle, rtdb_grpc::server::ServerDriver, rtdb_grpc::router::ListenerRouter)>,
     #[cfg(feature = "flight-sql")]
     flight: Option<(rtdb_flight_sql::ServerHandle, rtdb_flight_sql::ServerDriver)>,
     registrations: Vec<rtdb_observe::registry::MetricRegistration>,
@@ -413,7 +413,7 @@ struct Listeners {
     #[cfg(feature = "pgwire")]
     pgwire: Option<(rtdb_pgwire::ServerHandle, rtdb_pgwire::ServerDriver)>,
     #[cfg(feature = "servers")]
-    grpc: Option<(rtdb_grpc::server::ServerHandle, rtdb_grpc::server::ServerDriver, rtdb_grpc::router::GrpcPathRouter)>,
+    grpc: Option<(rtdb_grpc::server::ServerHandle, rtdb_grpc::server::ServerDriver, rtdb_grpc::router::ListenerRouter)>,
     #[cfg(feature = "flight-sql")]
     flight: Option<(rtdb_flight_sql::ServerHandle, rtdb_flight_sql::ServerDriver)>,
     #[cfg(feature = "flight-sql")]
@@ -490,7 +490,7 @@ impl ListenerSetup<'_> {
         #[cfg(any(feature = "native-api", feature = "flight-sql"))] sessions: &rtdb_session::host::SessionHost,
     ) -> Result<()> {
         let (handle, driver) = rtdb_grpc::server::ServerDriver::new(self.cancellation.child_token());
-        let mut router = rtdb_grpc::router::GrpcPathRouter::new(Arc::clone(self.effects.monotonic()));
+        let mut router = rtdb_grpc::router::ListenerRouter::new(Arc::clone(self.effects.monotonic()));
         self.register_services(settings, placed, &mut router, #[cfg(feature = "native-api")] sessions);
         #[cfg(feature = "flight-sql")]
         if let Some(flight_settings) = &settings.flight_sql {
@@ -509,7 +509,7 @@ impl ListenerSetup<'_> {
 
     // All but Flight SQL, which admits inside its session protocol, pass the shared gRPC admission.
     fn register_services(
-        &self, settings: &crate::config::GrpcSettings, placed: &mut HostedOptions, router: &mut rtdb_grpc::router::GrpcPathRouter,
+        &self, settings: &crate::config::GrpcSettings, placed: &mut HostedOptions, router: &mut rtdb_grpc::router::ListenerRouter,
         #[cfg(feature = "native-api")] sessions: &rtdb_session::host::SessionHost,
     ) {
         let (config, effects, node, auth, cancellation) = (self.config, self.effects, self.node, self.auth, self.cancellation);
@@ -547,13 +547,13 @@ impl ListenerSetup<'_> {
             rtdb: admission.admit(data),
             directory: admission.admit(rtdb_adapter_services::verbs::peer_directory(&cell)),
             admin: admission.admit(admin),
-        }.register(router);
+        }.register(router.routes());
     }
 
     #[cfg(feature = "flight-sql")]
     fn open_flight(
         &self, settings: &crate::config::GrpcSettings, flight_settings: &crate::config::FlightSettings, placed: &mut HostedOptions,
-        sessions: &rtdb_session::host::SessionHost, router: &mut rtdb_grpc::router::GrpcPathRouter, listeners: &mut Listeners,
+        sessions: &rtdb_session::host::SessionHost, router: &mut rtdb_grpc::router::ListenerRouter, listeners: &mut Listeners,
     ) -> Result<()> {
         let config = self.config;
         let dynamic_endpoints = resolved_analytical_endpoints(

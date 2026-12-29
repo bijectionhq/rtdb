@@ -128,7 +128,7 @@ async fn controls(
     let mut cfg = rtdb_s3::S3Config::new(location.bucket.clone());
     cfg.endpoint = endpoint.map(str::to_owned);
     let io = rtdb_blob::IoRegion::new(Arc::clone(effects.monotonic()));
-    let opened = rtdb_s3::open::probe(&cfg, scope, io, Arc::clone(effects.entropy())).await?.open(&StorageRoot::root())?;
+    let opened = rtdb_s3::open::probe(&cfg, super::s3_transport(scope), scope.region(), io, Arc::clone(effects.entropy())).await?.open(&StorageRoot::root())?;
     Ok(opened.registers)
 }
 

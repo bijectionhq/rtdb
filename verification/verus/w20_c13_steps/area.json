@@ -2,7 +2,7 @@
   "summary": "Node memory settings, Flight admission and gRPC framing.",
   "caller_sources": [
     "rust/crates/host/src/config/node.rs",
-    "rust/crates/grpc/src/request_body.rs"
+    "rust/crates/grpc-transport/src/request_body.rs"
   ],
   "flags": [
     "--edition",
@@ -12,13 +12,13 @@
     "silent"
   ],
   "required_functions": {
-    "proof::request_body_step::Framing::empty": "rust/crates/grpc/src/request_body_step.rs",
-    "proof::request_body_step::payload_length": "rust/crates/grpc/src/request_body_step.rs",
-    "proof::request_body_step::fill_prefix": "rust/crates/grpc/src/request_body_step.rs",
-    "proof::request_body_step::Framing::advance": "rust/crates/grpc/src/request_body_step.rs",
-    "proof::request_body_step::charge_for": "rust/crates/grpc/src/request_body_step.rs",
-    "proof::request_body_step::fragment": "rust/crates/grpc/src/request_body_step.rs",
-    "proof::request_body_step::after_fragment": "rust/crates/grpc/src/request_body_step.rs",
+    "proof::request_body_step::Framing::empty": "rust/crates/grpc-transport/src/request_body_step.rs",
+    "proof::request_body_step::payload_length": "rust/crates/grpc-transport/src/request_body_step.rs",
+    "proof::request_body_step::fill_prefix": "rust/crates/grpc-transport/src/request_body_step.rs",
+    "proof::request_body_step::Framing::advance": "rust/crates/grpc-transport/src/request_body_step.rs",
+    "proof::request_body_step::charge_for": "rust/crates/grpc-transport/src/request_body_step.rs",
+    "proof::request_body_step::fragment": "rust/crates/grpc-transport/src/request_body_step.rs",
+    "proof::request_body_step::after_fragment": "rust/crates/grpc-transport/src/request_body_step.rs",
     "proof::node_step::cache_limit": "rust/crates/host/src/config/node_step.rs",
     "proof::node_step::spill_limit": "rust/crates/host/src/config/node_step.rs",
     "proof::node_step::flight_available": "rust/crates/host/src/config/node_step.rs",
@@ -27,17 +27,17 @@
     "proof::node_step::valid_budget": "rust/crates/host/src/config/node_step.rs",
     "proof::node_step::slice_count": "rust/crates/host/src/config/node_step.rs",
     "proof::node_step::admits_page": "rust/crates/host/src/config/node_step.rs",
-    "proof::request_body_step::small_budget": "rust/crates/grpc/src/request_body_step.rs",
-    "proof::request_body_step::large_budget": "rust/crates/grpc/src/request_body_step.rs",
-    "proof::request_body_step::large_message": "rust/crates/grpc/src/request_body_step.rs",
-    "proof::request_body_step::frame_take": "rust/crates/grpc/src/request_body_step.rs",
-    "proof::request_body_step::prefix_ready": "rust/crates/grpc/src/request_body_step.rs",
-    "proof::request_body_step::body_left": "rust/crates/grpc/src/request_body_step.rs",
-    "proof::request_body_step::with_frame": "rust/crates/grpc/src/request_body_step.rs",
-    "proof::request_body_step::message_complete": "rust/crates/grpc/src/request_body_step.rs",
-    "proof::request_body_step::needs_timer": "rust/crates/grpc/src/request_body_step.rs",
-    "proof::request_body_step::first_bytes": "rust/crates/grpc/src/request_body_step.rs",
-    "proof::request_body_step::reset_timer": "rust/crates/grpc/src/request_body_step.rs",
+    "proof::request_body_step::small_budget": "rust/crates/grpc-transport/src/request_body_step.rs",
+    "proof::request_body_step::large_budget": "rust/crates/grpc-transport/src/request_body_step.rs",
+    "proof::request_body_step::large_message": "rust/crates/grpc-transport/src/request_body_step.rs",
+    "proof::request_body_step::frame_take": "rust/crates/grpc-transport/src/request_body_step.rs",
+    "proof::request_body_step::prefix_ready": "rust/crates/grpc-transport/src/request_body_step.rs",
+    "proof::request_body_step::body_left": "rust/crates/grpc-transport/src/request_body_step.rs",
+    "proof::request_body_step::with_frame": "rust/crates/grpc-transport/src/request_body_step.rs",
+    "proof::request_body_step::message_complete": "rust/crates/grpc-transport/src/request_body_step.rs",
+    "proof::request_body_step::needs_timer": "rust/crates/grpc-transport/src/request_body_step.rs",
+    "proof::request_body_step::first_bytes": "rust/crates/grpc-transport/src/request_body_step.rs",
+    "proof::request_body_step::reset_timer": "rust/crates/grpc-transport/src/request_body_step.rs",
     "proof::laws::saturation_cannot_fake_a_whole_quantum": "verification/verus/w20_c13_steps/laws.rs",
     "proof::laws::inherited_memory_still_fits_a_page": "verification/verus/w20_c13_steps/laws.rs",
     "proof::laws::a_stateless_reader_needs_flight": "verification/verus/w20_c13_steps/laws.rs",
@@ -49,14 +49,14 @@
       "defect": "A fresh call skips its compression byte.",
       "mutate": [
         {
-          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
           "find": "Self { prefix: [0; PREFIX], partial: 0, remaining: 0 }",
           "replace": "Self { prefix: [0; PREFIX], partial: 1, remaining: 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
           "function": "empty",
           "category": "postcondition not satisfied"
         }
@@ -66,14 +66,14 @@
       "defect": "The compression byte replaces the highest payload length byte.",
       "mutate": [
         {
-          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
           "find": "prefix[1] as usize * 256 + prefix[2] as usize",
           "replace": "prefix[0] as usize * 256 + prefix[2] as usize"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
           "function": "payload_length",
           "category": "postcondition not satisfied"
         }
@@ -83,14 +83,14 @@
       "defect": "A split prefix discards the bytes supplied by the current frame.",
       "mutate": [
         {
-          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
           "find": "    next\n}",
           "replace": "    prefix\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
           "function": "fill_prefix",
           "category": "postcondition not satisfied"
         }
@@ -100,14 +100,14 @@
       "defect": "A frame finishing one message and starting another loses the completion.",
       "mutate": [
         {
-          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
           "find": "        completed\n    }",
           "replace": "        completed && self.partial == 0\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
           "function": "advance",
           "category": "postcondition not satisfied"
         }
@@ -117,14 +117,14 @@
       "defect": "Settles a reservation against the other size class.",
       "mutate": [
         {
-          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
           "find": "if was_large == large => Charge::Settle(held)",
           "replace": "if was_large != large => Charge::Settle(held)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
           "function": "charge_for",
           "category": "postcondition not satisfied"
         }
@@ -134,14 +134,14 @@
       "defect": "Keeps already consumed body bytes outstanding.",
       "mutate": [
         {
-          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
           "find": "Fragment::Body { left: body_left(remaining, count) }",
           "replace": "Fragment::Body { left: remaining }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
           "function": "fragment",
           "category": "postcondition not satisfied"
         }
@@ -151,14 +151,14 @@
       "defect": "Forgets a completed message when the frame ends inside the next message.",
       "mutate": [
         {
-          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
           "find": "else { (size, completed) }",
           "replace": "else { (size, false) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
           "function": "after_fragment",
           "category": "postcondition not satisfied"
         }
@@ -406,14 +406,14 @@
       "defect": "Doubles the small-message share.",
       "mutate": [
         {
-          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
           "find": "    let share = limit / 16;",
           "replace": "    let share = limit / 8;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
           "function": "small_budget",
           "category": "postcondition not satisfied"
         }
@@ -423,14 +423,14 @@
       "defect": "Halves the large-message share.",
       "mutate": [
         {
-          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
           "find": "    let share = limit / 4;",
           "replace": "    let share = limit / 8;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
           "function": "large_budget",
           "category": "postcondition not satisfied"
         }
@@ -440,14 +440,14 @@
       "defect": "Charges a threshold-sized message to the large budget.",
       "mutate": [
         {
-          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
           "find": "    bytes > small",
           "replace": "    bytes >= small"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
           "function": "large_message",
           "category": "postcondition not satisfied"
         }
@@ -457,14 +457,14 @@
       "defect": "Stops reading when a whole segment is available.",
       "mutate": [
         {
-          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
           "find": "    if available < wanted { available } else { wanted }",
           "replace": "    if available < wanted { available } else { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
           "function": "frame_take",
           "category": "postcondition not satisfied"
         }
@@ -474,14 +474,14 @@
       "defect": "Decodes an incomplete length prefix.",
       "mutate": [
         {
-          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
           "find": "    partial + taken == prefix",
           "replace": "    partial + taken < prefix"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
           "function": "prefix_ready",
           "category": "postcondition not satisfied"
         }
@@ -491,14 +491,14 @@
       "defect": "Fails to consume delivered body bytes.",
       "mutate": [
         {
-          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
           "find": "    remaining - taken",
           "replace": "    remaining"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
           "function": "body_left",
           "category": "postcondition not satisfied"
         }
@@ -508,14 +508,14 @@
       "defect": "Loses the charge on overflow.",
       "mutate": [
         {
-          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
           "find": "    if received > usize::MAX - partial { usize::MAX } else { partial + received }",
           "replace": "    if received > usize::MAX - partial { partial } else { partial + received }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
           "function": "with_frame",
           "category": "postcondition not satisfied"
         }
@@ -525,14 +525,14 @@
       "defect": "Misses a zero-length message.",
       "mutate": [
         {
-          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
           "find": "fn message_complete(partial: usize, prefix: usize, remaining: usize) -> bool {\n    partial >= prefix && remaining == 0\n}",
           "replace": "fn message_complete(partial: usize, prefix: usize, remaining: usize) -> bool {\n    partial > prefix && remaining == 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
           "function": "message_complete",
           "category": "postcondition not satisfied"
         }
@@ -542,14 +542,14 @@
       "defect": "Leaves the first silent message unbounded.",
       "mutate": [
         {
-          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
           "find": "    size != 0 || !begun",
           "replace": "    size != 0 && !begun"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
           "function": "needs_timer",
           "category": "postcondition not satisfied"
         }
@@ -559,14 +559,14 @@
       "defect": "Counts an empty data frame as progress on a call that has not started.",
       "mutate": [
         {
-          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
           "find": "let first = !*begun && received != 0;",
           "replace": "let first = !*begun;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
           "function": "first_bytes",
           "category": "postcondition not satisfied"
         }
@@ -576,14 +576,14 @@
       "defect": "Keeps the previous timer across a completed message.",
       "mutate": [
         {
-          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
           "find": "    first || completed || grew",
           "replace": "    first || grew"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
           "function": "reset_timer",
           "category": "postcondition not satisfied"
         }

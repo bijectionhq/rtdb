@@ -89,8 +89,8 @@
  },
  "L-transport": {
   "arrow-flight": ["flight-sql", "grpc-flight", "native-api"],
-  "http": ["adapter-server", "adapter-services", "flight-sql", "grpc", "identity-aws"],
-  "http-body": ["grpc", "wire"],
+  "http": ["adapter-server", "adapter-services", "flight-sql", "grpc", "grpc-transport", "identity-aws"],
+  "http-body": ["grpc", "grpc-transport", "wire"],
   "http-body-util": [],
   "hyper": ["adapter-services"],
   "hyper-util": ["adapter-services", "grpc"],
@@ -98,7 +98,7 @@
   "rustls-pki-types": ["cell-registers"],
   "socket2": [],
   "tokio-rustls": [],
-  "tonic": ["adapter-api", "adapter-server", "adapter-services", "client", "flight-sql", "grpc", "grpc-flight", "native-api", "wire"],
+  "tonic": ["adapter-api", "adapter-server", "adapter-services", "client", "flight-sql", "grpc", "grpc-flight", "grpc-transport", "native-api", "wire"],
   "tower": ["adapter-services", "grpc"]
  },
  "L-client": {

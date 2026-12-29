@@ -1,7 +1,7 @@
 //! Reads of every place for each page operator, for the tests of a store.
 //!
 //! An operator that opens the places it is given needs them found first, and one that does not has to reach each row in
-//! another way ([`PageOperator::opens_found_places`]). No type says that it does. So each operator has a read here, and a
+//! another way ([`super::opens_found_places`]). No type says that it does. So each operator has a read here, and a
 //! store compares its answer with the answer of the same read at named places. The list and a match over all operators are
 //! one text, so a new operator does not compile without a read.
 
@@ -16,7 +16,7 @@ use rtdb_read::{
 };
 use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value};
 use operator_cases_step::{self as step, Field, Index};
-use super::{OrderedQuery, PageOperator};
+use super::{LowerPage, OrderedQuery, PageOperator};
 use rtdb_domain::scope::RowAccess;
 use std::collections::BTreeSet;
 

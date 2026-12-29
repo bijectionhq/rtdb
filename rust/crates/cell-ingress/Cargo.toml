@@ -16,7 +16,6 @@ verus = [
     "rtdb-cell-records/verus",
     "rtdb-crypto/verus",
     "rtdb-domain/verus",
-    "rtdb-identity/verus",
     "rtdb-net/verus",
     "rtdb-value/verus",
 ]
@@ -28,7 +27,6 @@ parking_lot.workspace = true
 rtdb-cell-records.workspace = true
 rtdb-crypto.workspace = true
 rtdb-domain.workspace = true
-rtdb-identity = { workspace = true, features = ["issuance"] }
 rtdb-net.workspace = true
 rtdb-value.workspace = true
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }

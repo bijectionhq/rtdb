@@ -10,13 +10,12 @@ publish.workspace = true
 verify = true
 
 [features]
-provider = ["dep:rtdb-outbound", "dep:rtdb-storage-encoding", "dep:url"]
+provider = ["dep:aws-credential-types", "dep:aws-smithy-runtime-api", "dep:rtdb-storage-encoding", "dep:url"]
 verus = [
     "bijection-object-store/verus",
     "bijection-effects/verus",
     "rtdb-blob/verus",
     "rtdb-identity-records/verus",
-    "rtdb-outbound?/verus",
     "rtdb-storage-encoding?/verus",
     "rtdb-value/verus",
 ]
@@ -26,7 +25,8 @@ rtdb-identity-records.workspace = true
 bijection-object-store = { workspace = true, features = ["s3"] }
 bijection-effects.workspace = true
 rtdb-blob = { workspace = true, features = ["s3"] }
-rtdb-outbound = { workspace = true, features = ["aws"], optional = true }
+aws-credential-types = { version = "=1.4.0", optional = true }
+aws-smithy-runtime-api = { version = "1", features = ["client"], optional = true }
 rtdb-storage-encoding = { workspace = true, optional = true }
 rtdb-value.workspace = true
 serde.workspace = true
@@ -35,11 +35,9 @@ async-trait.workspace = true
 aws-sdk-s3.workspace = true
 
 [dev-dependencies]
-aws-credential-types = "=1.4.0"
 rtdb-s3 = { path = ".", features = ["provider"] }
 bytes.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "rt", "time"] }
-aws-smithy-runtime-api = { version = "1", features = ["client"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-outbound = { workspace = true, features = ["test-support"] }
 

@@ -1,5 +1,5 @@
 = RTDB recovery on AWS
 
-`rtdb-aws-dr` implements the keystore port of `rtdb-keys` over a multi-Region KMS key, and the witness registers of `rtdb-dr-recovery` over a DynamoDB global table.
+`rtdb-aws-dr` implements the keystore port of `rtdb-keys` over a multi-Region KMS key, and the witness registers of `rtdb-domain` over a DynamoDB global table.
 The process supplies both SDK clients, bound to its region, its credentials and the granted origins.
 A witness write is sent once under a version condition, and an unknown outcome is settled by a read.

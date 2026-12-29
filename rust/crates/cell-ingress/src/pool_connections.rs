@@ -5,9 +5,8 @@ use std::{collections::BTreeMap, sync::Arc};
 use futures::future::BoxFuture;
 use bijection_effects::{Monotonic, Tick};
 use parking_lot::Mutex;
-use rtdb_cell_records::routing::{Candidate, CellRouter, IngressDialer};
+use rtdb_cell_records::routing::{Candidate, CellRouter, IngressDialer, PeerSession};
 use rtdb_domain::names::PoolName;
-use rtdb_identity::network_caps::{CellChannel, RelaySession};
 use rtdb_net::NetStream;
 use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::OnceCell;
@@ -25,13 +24,13 @@ pub type OpenChannel<C> = fn(NetStream) -> BoxFuture<'static, Result<C>>;
 
 /// The connections of one ingress worker to the members of its cell's pools, one for each member and use.
 /// A connection spawns its transport tasks on the worker that first dials it.
-pub struct PoolConnections<C> {
+pub struct PoolConnections<C, P> {
     router: Arc<dyn CellRouter>,
-    dialer: Arc<dyn IngressDialer<Channel = CellChannel>>,
+    dialer: Arc<dyn IngressDialer<Stream = NetStream, Peer = P>>,
     clock: Arc<dyn Monotonic>,
     candidates: usize,
     open: OpenChannel<C>,
-    connections: Mutex<BTreeMap<Upstream, CachedConnection<C>>>,
+    connections: Mutex<BTreeMap<Upstream, CachedConnection<C, P>>>,
 }
 
 #[derive(Clone, Eq, Ord, PartialEq, PartialOrd)]
@@ -46,22 +45,22 @@ struct Upstream {
 
 /// One physical connection and the proof from its handshake. Reconnection requires a new pair.
 #[derive(Clone)]
-pub struct PoolConnection<C> {
+pub struct PoolConnection<C, P> {
     pub channel: C,
-    pub peer: RelaySession,
+    pub peer: P,
     closed: CancellationToken,
 }
 
-struct CachedConnection<C> {
-    connection: Arc<OnceCell<PoolConnection<C>>>,
+struct CachedConnection<C, P> {
+    connection: Arc<OnceCell<PoolConnection<C, P>>>,
     touched: Tick,
 }
 
-impl<C: Clone + Send + Sync + 'static> PoolConnections<C> {
+impl<C: Clone + Send + Sync + 'static, P: Clone + Send + Sync + 'static> PoolConnections<C, P> {
     /// Connects over `router`'s pool members, dialled through `dialer`. Each call tries at most `candidates` members of its
     /// pool.
     pub fn new(
-        router: Arc<dyn CellRouter>, dialer: Arc<dyn IngressDialer<Channel = CellChannel>>, clock: Arc<dyn Monotonic>, candidates: usize, open: OpenChannel<C>,
+        router: Arc<dyn CellRouter>, dialer: Arc<dyn IngressDialer<Stream = NetStream, Peer = P>>, clock: Arc<dyn Monotonic>, candidates: usize, open: OpenChannel<C>,
     ) -> Self {
         Self { router, dialer, clock, candidates, open, connections: Mutex::default() }
     }
@@ -74,7 +73,7 @@ impl<C: Clone + Send + Sync + 'static> PoolConnections<C> {
     pub fn router(&self) -> &dyn CellRouter { self.router.as_ref() }
 
     /// A connection to the best member of `pool` that answers. A `watch` never shares one with another call.
-    pub async fn connect(&self, pool: PoolName, hint: Arc<str>, watch: bool) -> Result<PoolConnection<C>> {
+    pub async fn connect(&self, pool: PoolName, hint: Arc<str>, watch: bool) -> Result<PoolConnection<C, P>> {
         for member in self.router.candidates(pool.as_str(), &hint, self.candidates) {
             let Some(key) = member.writer_key else { continue };
             let upstream = Upstream {
@@ -94,7 +93,7 @@ impl<C: Clone + Send + Sync + 'static> PoolConnections<C> {
         Err(Anomaly::from_code(super::errors::NO_NODE, "No serving node is reachable"))
     }
 
-    fn slot(&self, upstream: &Upstream) -> Arc<OnceCell<PoolConnection<C>>> {
+    fn slot(&self, upstream: &Upstream) -> Arc<OnceCell<PoolConnection<C, P>>> {
         let mut connections = self.connections.lock();
         let touched = self.clock.now();
         let used = connections.len();
@@ -119,11 +118,10 @@ impl<C: Clone + Send + Sync + 'static> PoolConnections<C> {
         connection
     }
 
-    async fn dial(dialer: Arc<dyn IngressDialer<Channel = CellChannel>>, open: OpenChannel<C>, pool: PoolName, member: Candidate) -> Result<PoolConnection<C>> {
-        let connection = dialer.open_ingress_http2(&pool, &member).await?;
-        let peer = connection.relay_member(pool.as_str())?;
+    async fn dial(dialer: Arc<dyn IngressDialer<Stream = NetStream, Peer = P>>, open: OpenChannel<C>, pool: PoolName, member: Candidate) -> Result<PoolConnection<C, P>> {
+        let PeerSession { stream, peer } = dialer.open_ingress_http2(&pool, &member).await?;
         let closed = CancellationToken::new();
-        let stream = connection.into_stream().with_guard(closed.clone().drop_guard());
+        let stream = stream.with_guard(closed.clone().drop_guard());
         let channel = open(stream).await?;
         Ok(PoolConnection { channel, peer, closed })
     }

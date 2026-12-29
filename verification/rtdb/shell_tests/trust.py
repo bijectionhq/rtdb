@@ -1301,7 +1301,7 @@ class TrustShellTests(ShellCase):
             ("the cached pool channel cannot reconnect under an earlier handshake proof",
              "slot_action(existing, used, MAX_CONNECTIONS)", "slot_action(existing, 0, MAX_CONNECTIONS)"),
             ("the cached pool channel cannot reconnect under an earlier handshake proof",
-             "connection.relay_member(pool.as_str())?", "other.relay_member(pool.as_str())?"),
+             "PeerSession { stream, peer }", "PeerSession { stream, peer: other }"),
             ("a gRPC channel takes its one authenticated stream once and never redials",
              "stream.lock().unwrap_or_else(PoisonError::into_inner).take()", "redial()"),
             ("ingress spends each Changes frame through the pool channel that answered",

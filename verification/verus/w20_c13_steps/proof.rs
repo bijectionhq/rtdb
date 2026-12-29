@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/host/src/config/node_step.rs"]
 mod node_step;
-#[path = "../../../rust/crates/grpc/src/request_body_step.rs"]
+#[path = "../../../rust/crates/grpc-transport/src/request_body_step.rs"]
 mod request_body_step;
 
 mod laws;

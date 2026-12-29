@@ -23,7 +23,7 @@
 //! a point read of a key written many times costs its visible valid-time timeline, one version for a table without
 //! valid time, not its retained history.
 
-use rtdb_plan::sections::PageOperator;
+use super::page_operator::{self, LowerPage, PageOperator};
 use rtdb_schema::model::ColumnRules;
 use rtdb_read::{
     filter::{
@@ -838,7 +838,7 @@ impl<'q> TypedPages<'q> {
 
     /// The data and registry tables needed to capture the batch.
     pub fn selected_tables(&self) -> BTreeSet<TableName> {
-        rtdb_plan::sections::selected_tables(self.queries)
+        page_operator::selected_tables(self.queries)
     }
 
     /// Validate the batch before selecting a physical executor, including direct Arrow reads.

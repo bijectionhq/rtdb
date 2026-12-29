@@ -30,7 +30,7 @@ BANDS = {
     'Write resolution': 'resolve',
     'Control plane': 'cell-records cell-registers seal-history cell-bridge cell-membership cell head-look cell-ingress cell-custody pool-feed',
     'Data plane': 'session',
-    'Protocols': 'adapter-api adapter-server adapter-services client flight-sql grpc grpc-flight native-api pgwire',
+    'Protocols': 'adapter-api adapter-server adapter-services client flight-sql grpc grpc-flight grpc-transport native-api pgwire',
     'Provider leaves': 'aws-dr identity-aws keys-fs s3 store-fs telemetry',
     'Assembly': 'deploy deploy-config engine engine-memory ffi-core host iam',
     'Artifacts': 'acceptance cli conformance ffi ffi-ephemeral ffi-sql identity-issuer sim testkit',
@@ -123,8 +123,8 @@ USES = {
     'lineage': '',
     'served': 'log',
     'reclaim-ledger': 'blob keys log reclaim store unit-store',
-    's3': 'blob identity-records outbound',
-    'aws-dr': 'dr-recovery keys',  # The keystore over KMS and the recovery witness over DynamoDB.
+    's3': 'blob identity-records',
+    'aws-dr': 'keys',  # The keystore over KMS and the recovery witness over DynamoDB.
     'keys-fs': 'blob keys',
     'store-fs': 'blob',
     'erasure': 'file-rewrite gc',  # It carries out what collection decides.
@@ -146,12 +146,12 @@ USES = {
     'cell': 'pool-feed adapter-feeds cell-bridge cell-records cell-registers cell-membership database head-look seal-history',
     'auth': 'outbound trust',
     'session': 'adapter-feeds database trust',
-    'adapter-server': 'grpc wire',
+    'adapter-server': 'grpc-transport wire',
     'adapter-services': 'query pool-feed cell-ingress adapter-feeds adapter-server cell-records cell-registers grpc identity identity-records log net seal-history trust',  # Peer relays carry NetStream; the cell ingress admits client certificates.
     'client': 'adapter-api client-api identity net outbound trust',  # Identity certifies the writers of a cell. Trust names the header that carries a capability chain. The channels of gRPC run over the network port.
     'flight-sql': 'grpc grpc-flight lang',
     'pgwire': 'net scratch',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades. COPY input spools sealed.
-    'grpc': 'net',  # Stream transport.
+    'grpc': 'grpc-transport net',  # Stream transport.
     'native-api': 'adapter-feeds grpc grpc-flight trust',
     'deploy': 'deploy-config host iam',  # A test holds the registers that a provider writes against the policy.
     'engine-memory': 'engine',
@@ -187,6 +187,10 @@ PROTOCOL_SERVERS = set(BANDS['Protocols'].split()) - PROTOCOL_CONTRACTS - PROTOC
 # The layer rules alone would admit some of them (a dev edge, a named port, an external crate), so each is a rule of its
 # own, listed under "Forbidden edges" in the target, and no allowlist entry exempts one.
 FORBIDDEN = {
+    ('rtdb-adapter-server', 'rtdb-grpc'): 'Adapter dispatch consumes routed services and body budgets without listener admission.',
+    ('rtdb-cell-ingress', 'rtdb-identity'): 'The cell dialer authenticates a pool member and supplies its relay proof with its stream.',
+    ('rtdb-aws-dr', 'rtdb-dr-recovery'): 'The AWS provider implements conditional registers below the recovery protocol.',
+    ('rtdb-plan', 'rtdb-read'): 'Only the query engine lowers typed read requests to section page operators.',
     ('rtdb-client-api', 'rtdb-budget'): 'The database owns planning, execution and operator memory.',
     ('rtdb-client-api', 'rtdb-plan'): 'The database owns planning, execution and operator memory.',
     ('rtdb-client-api', 'rtdb-query-operators'): 'The database owns planning, execution and operator memory.',
@@ -442,6 +446,8 @@ def permits(src_crate, dst_crate, kind):
     src, dst = src_crate.removeprefix('rtdb-'), dst_crate.removeprefix('rtdb-')
     if src == 'client-api':
         return kind == 'normal' and dst in USES[src]
+    if src == 's3' and dst == 'outbound':
+        return kind == 'dev'  # Only the in-memory HTTPS origin for provider tests.
     if src == 'adapter-server':
         return dst in USES[src]  # Charged dispatch takes only bindings and transport.
     if src == 'deploy-config':
@@ -502,7 +508,7 @@ def permits(src_crate, dst_crate, kind):
         return target in PASSIVE
     if src == 'session':
         return target in PASSIVE or target == 'Query engine' and dst not in PLUGINS
-    if src == 'grpc-flight':
+    if src in {'grpc-flight', 'grpc-transport'}:
         return target in PASSIVE
     if src in PROTOCOL_SERVERS:
         return dst in PROTOCOL_CONTRACTS | {'auth', 'cell', 'database', 'session'} or target in PASSIVE

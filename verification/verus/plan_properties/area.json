@@ -1,7 +1,7 @@
 {
   "summary": "Section planning preserves admitted properties, withholds data-dependent reasons from restricted readers and lists fitting alternatives at most once, and a section scan, ranking or page runs on the one access that its inputs allow.",
   "caller_sources": [
-    "rust/crates/plan/src/sections.rs",
+    "rust/crates/query/src/sections/page_operator.rs",
     "rust/crates/plan/src/sections/access.rs",
     "rust/crates/typed-plan/src/planning.rs"
   ],

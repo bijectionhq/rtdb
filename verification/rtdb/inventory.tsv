@@ -4954,12 +4954,14 @@ rust/crates/grpc/src/origin.rs	w26_c15_steps	verus	keep	r-w1-core	W26-C15: Copy 
 rust/crates/grpc/src/origin_step.rs	w26_c15_steps	verus	keep	r-w1-core	W26-C15: Copy publication, credential lifetimes, routed origins, successor replacement, peer framing and ranked join prefixes. (w26_c15_steps)	design	active
 rust/crates/grpc/src/refusal_step.rs	refusal_reading	verus	keep	r-w11-adapter	A login fault is private and a caller deadline never counts as statement expiry.	design	active
 rust/crates/grpc/src/relayed_call.rs	relayed_call	verus	keep	r-w2-fold	What a node that was let in to relay may still do (no Lean rule)	inferred	active
-rust/crates/grpc/src/request_body.rs	w20_c13_steps	verus	keep	r-w1-core	W20-C13: Node memory settings, Flight admission and gRPC framing. (w20_c13_steps)	inferred	active
-rust/crates/grpc/src/request_body_step.rs	w20_c13_steps	verus	keep	r-w1-core	W20-C13: Node memory settings, Flight admission and gRPC framing. (w20_c13_steps)	design	active
+rust/crates/grpc-transport/src/request_body.rs	w20_c13_steps	verus	keep	r-w1-core	W20-C13: Node memory settings, Flight admission and gRPC framing. (w20_c13_steps)	inferred	active
+rust/crates/grpc-transport/src/request_body_step.rs	w20_c13_steps	verus	keep	r-w1-core	W20-C13: Node memory settings, Flight admission and gRPC framing. (w20_c13_steps)	design	active
 rust/crates/grpc/src/router.rs	refusal_reading	verus	keep	r-w11-adapter	A Flight timeout after dispatch preserves the possibility that its handler wrote.	inferred	active
 rust/crates/grpc/src/router.rs	relayed_call	verus	keep	r-w2-fold	What a node that was let in to relay may still do (no Lean rule)	inferred	active
 rust/crates/grpc/src/router.rs	w22_c07_steps	verus	keep	r-w1-core	W22-C07: Call timeouts and ends, the services and methods of call paths, duty rows, forwarded requests and router maintenance passes. (w22_c07_steps)	inferred	active
+rust/crates/grpc-transport/src/router.rs	w22_c07_steps	verus	keep	r-w1-core	W22-C07: Call timeouts and ends, the services and methods of call paths, duty rows, forwarded requests and router maintenance passes. (w22_c07_steps)	inferred	active
 rust/crates/grpc/src/router_step.rs	w22_c07_steps	verus	keep	r-w1-core	W22-C07: Call timeouts and ends, the services and methods of call paths, duty rows, forwarded requests and router maintenance passes. (w22_c07_steps)	design	active
+rust/crates/grpc-transport/src/router/path_step.rs	w22_c07_steps	verus	keep	r-w1-core	W22-C07: Call timeouts and ends, the services and methods of call paths, duty rows, forwarded requests and router maintenance passes. (w22_c07_steps)	design	active
 rust/crates/grpc/src/server.rs	relayed_call	verus	keep	r-w2-fold	What a node that was let in to relay may still do (no Lean rule)	inferred	active
 rust/crates/grpc/src/server.rs	w20_c14_steps	verus	keep	r-w1-core	W20-C14: Pure decisions for FSST columns, sealed reads, YAML fields, contributor rows, gRPC prefaces and lineage custody. (w20_c14_steps)	inferred	active
 rust/crates/grpc/src/server.rs	whole_stream	verus	keep	r-w11-adapter	Caller of whole_stream: When the end of a gRPC stream is the end of a whole one [spec/transaction.allium; rtdb-adapter-api]	inferred	active
@@ -6386,7 +6388,7 @@ rust/crates/plan/src/rules_step.rs	node_walk	verus	keep	r-w4-query	Mapped childr
 rust/crates/plan/src/rules_step.rs	w10_plsx_steps	verus	keep	r-w1-core	W10-PLSX-1..8: pure verified decision steps and state machines for plan (rules, expr, relation), lang (cast, functions/comparison), sql (bind/query), xtql (bind), and flight-sql (service) (w10_plsx_steps)	design	active
 rust/crates/plan/src/rules_step.rs	w24_c03_steps	verus	keep	r-w4-query	A rewritten parent preserves both mapped children in order and the largest column ID is independent of traversal order (w24_c03_steps).	design	active
 rust/crates/plan/src/section_access.rs	plan_properties	verus	keep	r-w4-query	The planner of sections chooses one access and tells why the others were not taken (plan_properties)	design	active
-rust/crates/plan/src/sections.rs	plan_properties	verus	keep	r-w4-query	The planner of sections chooses one access and tells why the others were not taken (plan_properties)	inferred	active
+rust/crates/query/src/sections/page_operator.rs	plan_properties	verus	keep	r-w4-query	The planner of sections chooses one access and tells why the others were not taken (plan_properties)	inferred	active
 rust/crates/plan/src/selection_step.rs	rule_shapes	verus	keep	r-w4-query	A rule builds the plan of its Lean rule, and only where the conditions of that rule hold (rule_shapes).	design	active
 rust/crates/plan/src/selection_step.rs	selection_step	verus	keep	r-w4-query	A selection beneath an operator gives the rows, number and order that it gave above it, and fails for no query that had an answer (selection_step).	design	active
 rust/crates/plan/src/side_index.rs	bound_reach	verus	keep	r-w4-query	RTDB.Query.Plan.Rule.sliceBelowProject and BOUND-REACH-1 preserve a page through projection. A nearer sort resets its bound and a filter passes only the ordering.	design	active

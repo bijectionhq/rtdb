@@ -4,7 +4,7 @@
 //! production wire servers:
 //! - PostgreSQL wire server (`rtdb-pgwire::ServerDriver::without_listener`)
 //! - Production gRPC/HTTP2 adapter & Flight SQL server (`rtdb-adapter-server::RtdbService` +
-//!   `rtdb-flight-sql::ServerDriver` behind `rtdb-grpc::AdmissionLayer` + `GrpcPathRouter` over Hyper)
+//!   `rtdb-flight-sql::ServerDriver` behind `rtdb-grpc::AdmissionLayer` + `ListenerRouter` over Hyper)
 //!
 //! Runs 100% single-threaded on `DeterministicEffects` (`start_paused(true)`) over in-memory
 //! `tokio::io::duplex` pairs wrapped in the one deterministic pipe (`bijection_sim_wire::SimWire`), each end's
@@ -1311,13 +1311,13 @@ fn wire_framing_and_backpressure_seeded_dst_sweep() {
 
 // =================================================================================================
 // Production gRPC/HTTP2 wire DST: `rtdb-adapter-server` (`RtdbService`) + `rtdb-flight-sql`
-// over `rtdb-grpc::{AdmissionLayer, GrpcPathRouter}` and `bijection_sim_wire::SimWire`.
+// over `rtdb-grpc::{AdmissionLayer, ListenerRouter}` and `bijection_sim_wire::SimWire`.
 // =================================================================================================
 
 struct SimGrpcServer {
     node: Node,
     node_task: JoinHandle<Result<()>>,
-    router: rtdb_grpc::router::GrpcPathRouter,
+    router: rtdb_grpc::router::ListenerRouter,
     connections: tokio::task::JoinSet<()>,
     flight_handle: rtdb_flight_sql::ServerHandle,
     flight_task: JoinHandle<Result<()>>,
@@ -1399,8 +1399,8 @@ impl SimGrpcServer {
             admission.bearers().cloned(),
             Duration::from_secs(300),
         );
-        let mut router = rtdb_grpc::router::GrpcPathRouter::new(Arc::clone(&monotonic));
-        router.register_admitted(admission.admit(data));
+        let mut router = rtdb_grpc::router::ListenerRouter::new(Arc::clone(&monotonic));
+        router.routes().register(admission.admit(data));
 
         let (flight_handle, flight_driver) = rtdb_flight_sql::ServerDriver::new(
             rtdb_flight_sql::FlightTransport::default(),
@@ -1852,7 +1852,7 @@ fn run_adapter_wire_seed_masked(seed: u64, mask: shrink::Mask) -> AdapterWireSee
             }
         }
 
-        // 3. Flight SQL framing over fragmented `SimWire` sharing the same `GrpcPathRouter`!
+        // 3. Flight SQL framing over fragmented `SimWire` sharing the same `ListenerRouter`!
         let flight_answer = if flight_query {
             use arrow_flight::sql::ProstMessageExt as _;
             use futures::TryStreamExt as _;

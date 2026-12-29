@@ -1,5 +1,5 @@
 //! The node's one HTTP/2 gRPC listener: streams accepted from its own socket, a pool member's relay or the cell
-//! ingress, served through the assembled [`GrpcPathRouter`], which fences each call's answer egress.
+//! ingress, served through the assembled [`ListenerRouter`], which fences each call's answer egress.
 
 #[path = "server_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -24,7 +24,7 @@ use tokio_util::sync::CancellationToken;
 use tonic::{body::Body, service::Routes, transport::server::Connected};
 use tower::util::MapRequestLayer;
 
-use crate::{deadline::arrived, egress::AnswerConnection, origin::{CellIngressConnection, RequestOrigin}, relayed_call::Opening, router::GrpcPathRouter};
+use crate::{deadline::arrived, egress::AnswerConnection, origin::{CellIngressConnection, RequestOrigin}, relayed_call::Opening, router::ListenerRouter};
 
 #[derive(Clone)]
 pub(crate) struct ConnectionExtensions(pub http::Extensions);
@@ -119,7 +119,7 @@ impl ServerDriver {
     }
 
     /// Serves every accepted connection through `router` until the listener stops.
-    pub async fn run(self, router: GrpcPathRouter) -> Result<()> {
+    pub async fn run(self, router: ListenerRouter) -> Result<()> {
         self.incoming.serve(router).await
     }
 }
@@ -145,7 +145,7 @@ impl<S> ConnectionIngress<S> {
             stream,
             ended: Box::pin(ended.cancelled_owned()),
             extensions: ConnectionExtensions(extensions),
-            opening: Some((crate::deadline::pause(clock, OPENING), PREFACE)),
+            opening: Some((crate::request_body::pause(clock, OPENING), PREFACE)),
         }).map_err(|_| network("The gRPC listener cannot accept this connection"))
     }
 }
@@ -168,7 +168,7 @@ where
         )
     }
 
-    async fn serve(self, router: GrpcPathRouter) -> Result<()> {
+    async fn serve(self, router: ListenerRouter) -> Result<()> {
         let clock = Arc::clone(router.clock());
         let mark = move |request: http::Request<Body>| arrived(whole_request(request), clock.as_ref());
         let mut http = tonic::transport::Server::builder().http2_max_header_list_size(rtdb_auth::MAX_REQUEST_HEADER_LIST_BYTES)

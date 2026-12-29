@@ -163,15 +163,6 @@ impl PublicCall {
     }
 }
 
-impl DecodeMemory {
-    /// Where the messages of the call with these `extensions` are charged: the memory that admitted it, until its handler ends.
-    pub fn of(extensions: &http::Extensions) -> Self {
-        let caller = extensions.get::<Admitted>().map(|call| &call.decoded);
-        let public = extensions.get::<PublicCall>().map(|call| &call.decoded);
-        admission_step::decoder_for(caller, public).cloned().unwrap_or_else(Self::alone)
-    }
-}
-
 pub use rtdb_auth::admission::{ActorShare, ActorShares, actor_shares};
 
 /// What admission inserts for one call: a logged-in caller, or a public call with none.
@@ -409,7 +400,7 @@ impl AdmissionLayer {
 
     /// `request` as its handler gets it: with what admission found, and with its messages charged to the memory that admitted it.
     fn carrying(&self, mut request: http::Request<Body>, entered: Entered, route: Route, end: Option<deadline::CallEnd>) -> http::Request<Body> {
-        match entered {
+        let mut request = match entered {
             Entered::Caller(mut admitted) => {
                 admitted.end = end;
                 let memory = RequestMemory::admitted(admitted.memory());
@@ -420,7 +411,13 @@ impl AdmissionLayer {
                 request.extensions_mut().insert(call);
                 self.0.unadmitted.meter(request, false, Arc::clone(&self.0.clock))
             }
+        };
+        let caller = request.extensions().get::<Admitted>().map(|call| &call.decoded);
+        let public = request.extensions().get::<PublicCall>().map(|call| &call.decoded);
+        if let Some(decoded) = admission_step::decoder_for(caller, public).cloned() {
+            request.extensions_mut().insert(decoded);
         }
+        request
     }
 }
 
@@ -497,7 +494,16 @@ where
 pub struct AdmittedService(BoxCloneSyncService<http::Request<Body>, http::Response<Body>, Infallible>, &'static str);
 
 impl AdmittedService {
-    pub(crate) fn name(&self) -> &'static str {
+    /// Flight admits inside its session protocol after the listener meters its first message.
+    pub(crate) fn flight(
+        service: BoxCloneSyncService<http::Request<Body>, http::Response<Body>, Infallible>, name: &'static str,
+    ) -> Self {
+        Self(service, name)
+    }
+}
+
+impl rtdb_grpc_transport::router::RoutedService for AdmittedService {
+    fn name(&self) -> &'static str {
         self.1
     }
 }
@@ -567,6 +573,7 @@ mod tests {
         fn call(&mut self, request: http::Request<Body>) -> Self::Future {
             let admitted = request.extensions().get::<Admitted>().is_some();
             let public = request.extensions().get::<PublicCall>().is_some();
+            assert_eq!(request.extensions().get::<DecodeMemory>().is_some(), admitted || public);
             let hangs = request.headers().contains_key("x-hang");
             Box::pin(async move {
                 if hangs { std::future::pending::<()>().await; }

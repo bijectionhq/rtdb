@@ -22,7 +22,7 @@ proof fn only_minutes_and_hours_are_too_long(unit: u8, amount: u64)
 
 /// The service that a path names ends before its method starts, so no byte is read as both.
 proof fn a_service_ends_before_its_method(path: Seq<u8>, end: int, start: int)
-    requires router_step::ends_service(path, end), router_step::starts_method(path, start),
+    requires crate::path_step::ends_service(path, end), router_step::starts_method(path, start),
     ensures end < start,
 {
     if start <= end {

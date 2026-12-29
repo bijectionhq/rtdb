@@ -37,12 +37,12 @@ const MAX_STREAMS_PER_CLIENT: u32 = 128;
 
 /// A passive RPC router. Backend channels are shared by all clients of this ingress.
 pub struct RoutedIngress {
-    pools: PoolConnections<Channel>,
+    pools: PoolConnections<Channel, RelaySession>,
     clients: Arc<ClientPoolTrust>,
     effects: Effects,
 }
 
-type PoolChannel = PoolConnection<Channel>;
+type PoolChannel = PoolConnection<Channel, RelaySession>;
 
 /// A call whose client may use its pool, with what the ingress decided of its route.
 struct RoutedCall {
@@ -62,7 +62,7 @@ impl RoutedIngress {
     /// Routes over `router`'s pool members, dialled through `dialer`, for the clients `clients` admits; each call tries
     /// at most `candidates` members of its pool.
     pub fn new(
-        router: Arc<dyn CellRouter>, dialer: impl IngressDialer<Channel = rtdb_identity::network_caps::CellChannel> + 'static, clients: ClientPoolTrust, effects: Effects, candidates: usize,
+        router: Arc<dyn CellRouter>, dialer: impl IngressDialer<Stream = NetStream, Peer = RelaySession> + 'static, clients: ClientPoolTrust, effects: Effects, candidates: usize,
     ) -> Arc<Self> {
         let pools = PoolConnections::new(router, Arc::new(dialer), Arc::clone(effects.monotonic()), candidates, |stream| Box::pin(open_channel(stream)));
         Arc::new(Self { pools, clients: Arc::new(clients), effects })

@@ -19,7 +19,7 @@ The typed document writer handles layouts that require cell conversion.
 
 == Composition and ownership
 
-Flight SQL is a protocol service and owns no listener: `rtdb-grpc::server` owns the node's one HTTP/2 gRPC listener, and the host mounts Flight SQL on its `GrpcPathRouter` beside `rtdb.v1` and `rtdb.admin.v1`.
+Flight SQL is a protocol service and owns no listener: `rtdb-grpc::server` owns the node's one HTTP/2 gRPC listener, and the host mounts Flight SQL on its `ListenerRouter` beside `rtdb.v1` and `rtdb.admin.v1`.
 `ServerDriver::new(FlightTransport, FlightPorts, SessionHost, Arc<Authenticator>)` returns the service's `ServerHandle` and unstarted driver, and `ServerDriver::register_flight` adds the `FlightService` and its answer-egress requirement to the router.
 `ServerDriver::with_clock` injects the lease clock; the ordinary constructor uses the session host wall clock.
 The handle exposes the current status, status subscription, and shutdown request.

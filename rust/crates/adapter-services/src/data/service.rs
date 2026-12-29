@@ -2527,7 +2527,7 @@ mod tests {
         use rtdb_cell::maintenance::due_store::DueStore;
         use rtdb_history::attachment::{placement::AttachmentGeneration, access::AttachmentAccess};
         use rtdb_database::{attached::{LocalAttachment, LocalCatalog}, serving::{HostedDatabase, ServingAttachment}};
-        use rtdb_grpc::{admission::AdmissionLayer, origin::RequestOrigin, router::GrpcPathRouter};
+        use rtdb_grpc::{admission::AdmissionLayer, origin::RequestOrigin, router::ListenerRouter};
         use rtdb_schema::model::{TableDef, TableName};
         use rtdb_submit::submit::{Mutation, PutRow, Submit};
         use rtdb_storage_encoding::coord::LogId;
@@ -2555,7 +2555,7 @@ mod tests {
 
         #[derive(Clone)]
         struct LocalGrpcChannel {
-            router: GrpcPathRouter,
+            router: ListenerRouter,
         }
         impl Service<http::Request<Body>> for LocalGrpcChannel {
             type Response = http::Response<Body>;
@@ -2563,7 +2563,7 @@ mod tests {
             type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
 
             fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-                <GrpcPathRouter as Service<http::Request<Body>>>::poll_ready(&mut self.router, cx)
+                <ListenerRouter as Service<http::Request<Body>>>::poll_ready(&mut self.router, cx)
             }
 
             fn call(&mut self, mut req: http::Request<Body>) -> Self::Future {
@@ -2631,8 +2631,8 @@ mod tests {
             CancellationToken::new(),
             16,
         );
-        let mut router = GrpcPathRouter::new(rtdb_effects::system::monotonic());
-        router.register_admitted(admission.admit(service));
+        let mut router = ListenerRouter::new(rtdb_effects::system::monotonic());
+        router.routes().register(admission.admit(service));
         let mut client = RtdbClient::new(LocalGrpcChannel { router });
 
         const KEY_PREFIX: &[u8] = b"p";
@@ -2843,7 +2843,7 @@ mod tests {
         use rtdb_cell::maintenance::due_store::DueStore;
         use rtdb_history::attachment::{placement::AttachmentGeneration, access::AttachmentAccess};
         use rtdb_database::{attached::{LocalAttachment, LocalCatalog}, serving::{CommittedReadOutcome, HostedDatabase, ServingAttachment}};
-        use rtdb_grpc::{admission::AdmissionLayer, origin::RequestOrigin, router::GrpcPathRouter};
+        use rtdb_grpc::{admission::AdmissionLayer, origin::RequestOrigin, router::ListenerRouter};
         use rtdb_read::{filter::Predicate, query::{Projection, Query, Shape}};
         use rtdb_submit::submit::{Mutation, PutRow, Submit};
         use rtdb_schema::model::{TableDef, TableName};
@@ -2872,7 +2872,7 @@ mod tests {
 
         #[derive(Clone)]
         struct LocalGrpcChannel {
-            router: GrpcPathRouter,
+            router: ListenerRouter,
         }
         impl Service<http::Request<Body>> for LocalGrpcChannel {
             type Response = http::Response<Body>;
@@ -2880,7 +2880,7 @@ mod tests {
             type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
 
             fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-                <GrpcPathRouter as Service<http::Request<Body>>>::poll_ready(&mut self.router, cx)
+                <ListenerRouter as Service<http::Request<Body>>>::poll_ready(&mut self.router, cx)
             }
 
             fn call(&mut self, mut req: http::Request<Body>) -> Self::Future {
@@ -2950,8 +2950,8 @@ mod tests {
             CancellationToken::new(),
             16,
         );
-        let mut router = GrpcPathRouter::new(rtdb_effects::system::monotonic());
-        router.register_admitted(admission.admit(service));
+        let mut router = ListenerRouter::new(rtdb_effects::system::monotonic());
+        router.routes().register(admission.admit(service));
         let mut client = RtdbClient::new(LocalGrpcChannel { router });
 
         const KEY_PREFIX: &[u8] = b"p";
@@ -3111,7 +3111,7 @@ mod tests {
         use rtdb_cell::maintenance::due_store::DueStore;
         use rtdb_history::attachment::{placement::AttachmentGeneration, access::AttachmentAccess};
         use rtdb_database::{attached::{LocalAttachment, LocalCatalog}, serving::{HostedDatabase, ServingAttachment}};
-        use rtdb_grpc::{admission::AdmissionLayer, origin::RequestOrigin, router::GrpcPathRouter};
+        use rtdb_grpc::{admission::AdmissionLayer, origin::RequestOrigin, router::ListenerRouter};
         use rtdb_read::{
             filter::{Column, Compare, Filter, Predicate, ValidSelect},
             query::{Projection, Query, Shape},
@@ -3143,7 +3143,7 @@ mod tests {
 
         #[derive(Clone)]
         struct LocalGrpcChannel {
-            router: GrpcPathRouter,
+            router: ListenerRouter,
         }
         impl Service<http::Request<Body>> for LocalGrpcChannel {
             type Response = http::Response<Body>;
@@ -3151,7 +3151,7 @@ mod tests {
             type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
 
             fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-                <GrpcPathRouter as Service<http::Request<Body>>>::poll_ready(&mut self.router, cx)
+                <ListenerRouter as Service<http::Request<Body>>>::poll_ready(&mut self.router, cx)
             }
 
             fn call(&mut self, mut req: http::Request<Body>) -> Self::Future {
@@ -3223,8 +3223,8 @@ mod tests {
             CancellationToken::new(),
             16,
         );
-        let mut router = GrpcPathRouter::new(rtdb_effects::system::monotonic());
-        router.register_admitted(admission.admit(service));
+        let mut router = ListenerRouter::new(rtdb_effects::system::monotonic());
+        router.routes().register(admission.admit(service));
         let mut client = RtdbClient::new(LocalGrpcChannel { router });
 
         const KEY_PREFIX: &[u8] = b"p";

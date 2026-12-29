@@ -22,7 +22,7 @@ pub mod origin;
 mod refusal_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod relayed_call;
-pub mod request_body;
+pub use rtdb_grpc_transport::request_body;
 pub mod router;
 pub mod server;
 pub mod status;

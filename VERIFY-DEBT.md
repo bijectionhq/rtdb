@@ -13827,3 +13827,9 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - [ ] Pass 28A WAL batch buffers (unverified, 2026-12-29)
   - [ ] Run `cargo test --locked -p rtdb-format encoded_buffer_keeps_the_charge` and `cargo test --locked -p rtdb-tx wal_batch_codec_tests`.
   - [ ] Run the two compact WAL recovery tests in `rtdb-writer` and check the production and Verus builds of `rtdb-tx` without a direct IPC dependency.
+
+- [ ] Pass 28B, planner, witness, ingress, S3 and gRPC dependency cuts (unverified)
+  - [ ] Compile the changed crates and their consumers with the locked graph, including provider, test-support and listener features.
+  - [ ] Exercise query page lowering, deployment witness lost replies, S3 signed probes, cell peer authentication and cached channel replacement.
+  - [ ] Run the gRPC transport framing and route tests, admission and Flight deadline tests, and host wire tests.
+  - [ ] Replay plan_properties, w20_c13_steps and w22_c07_steps, the affected shell mutation controls and in-place verification.

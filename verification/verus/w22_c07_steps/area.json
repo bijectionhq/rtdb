@@ -1,6 +1,7 @@
 {
   "summary": "Call timeouts and ends, the services and methods of call paths, forwarded requests and router maintenance passes.",
   "caller_sources": [
+    "rust/crates/grpc-transport/src/router.rs",
     "rust/crates/database/src/transaction.rs",
     "rust/crates/database/src/writes.rs",
     "rust/crates/grpc/src/deadline.rs",
@@ -29,7 +30,7 @@
     "proof::deadline_step::frame_action": "rust/crates/grpc/src/deadline_step.rs",
     "proof::deadline_step::frame_passes": "rust/crates/grpc/src/deadline_step.rs",
     "proof::deadline_step::stream_ended": "rust/crates/grpc/src/deadline_step.rs",
-    "proof::router_step::service_end": "rust/crates/grpc/src/router_step.rs",
+    "proof::path_step::service_end": "rust/crates/grpc-transport/src/router/path_step.rs",
     "proof::router_step::method_start": "rust/crates/grpc/src/router_step.rs",
     "proof::router_step::same_name": "rust/crates/grpc/src/router_step.rs",
     "proof::router_step::position": "rust/crates/grpc/src/router_step.rs",
@@ -322,14 +323,14 @@
       "defect": "Ends the name of a service at its first slash.",
       "mutate": [
         {
-          "file": "rust/crates/grpc/src/router_step.rs",
+          "file": "rust/crates/grpc-transport/src/router/path_step.rs",
           "find": "        if path[at] == 47 {\n            return Some(at);",
           "replace": "        if path[at] == 47 {\n            return Some(0);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/grpc/src/router_step.rs",
+          "file": "rust/crates/grpc-transport/src/router/path_step.rs",
           "function": "service_end",
           "category": "postcondition not satisfied"
         }

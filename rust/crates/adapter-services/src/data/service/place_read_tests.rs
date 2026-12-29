@@ -16,7 +16,7 @@ use rtdb_database::{
     serving::{HostedDatabase, ServingAttachment},
 };
 use rtdb_history::attachment::{access::AttachmentAccess, placement::AttachmentGeneration};
-use rtdb_grpc::{admission::AdmissionLayer, origin::RequestOrigin, router::GrpcPathRouter};
+use rtdb_grpc::{admission::AdmissionLayer, origin::RequestOrigin, router::ListenerRouter};
 use rtdb_read::{filter::{Predicate, ValidSelect}, query::{Answer, Projection, Query, Shape}};
 use rtdb_submit::submit::{Mutation, PutRow, Submit, Term};
 use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, Value};
@@ -54,7 +54,7 @@ impl ServingAttachment for OneAttachment {
 
 #[derive(Clone)]
 struct Channel {
-    router: GrpcPathRouter,
+    router: ListenerRouter,
     credentials: &'static str,
 }
 
@@ -64,7 +64,7 @@ impl Service<http::Request<Body>> for Channel {
     type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
 
     fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        <GrpcPathRouter as Service<http::Request<Body>>>::poll_ready(&mut self.router, cx)
+        <ListenerRouter as Service<http::Request<Body>>>::poll_ready(&mut self.router, cx)
     }
 
     fn call(&mut self, mut request: http::Request<Body>) -> Self::Future {
@@ -166,8 +166,8 @@ async fn a_database_reader_selects_places_with_the_query_predicate() {
         authenticator, None, &cell.memory, rtdb_effects::system::monotonic(), rtdb_effects::system::wall(),
         CancellationToken::new(), 16,
     );
-    let mut router = GrpcPathRouter::new(rtdb_effects::system::monotonic());
-    router.register_admitted(admission.admit(service));
+    let mut router = ListenerRouter::new(rtdb_effects::system::monotonic());
+    router.routes().register(admission.admit(service));
     let mut owner = RtdbClient::new(Channel { router: router.clone(), credentials: OWNER });
     let mut reader = RtdbClient::new(Channel { router, credentials: HOME_READER });
 

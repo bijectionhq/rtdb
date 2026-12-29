@@ -55,11 +55,6 @@ pub(crate) fn of_request(
     Ok(arrival.checked_add(Duration::from_nanos(limit.after_ns)).map(|at| CallEnd { at, stop: limit.stop }))
 }
 
-pub(crate) fn pause(clock: Arc<dyn Monotonic>, duration: Duration) -> Pause<'static> {
-    let deadline = clock.now().saturating_add(duration);
-    Box::pin(async move { clock.sleep_until(deadline).await })
-}
-
 fn timeout(headers: &http::HeaderMap) -> Result<Option<Duration>, Status> {
     let mut values = headers.get_all(TIMEOUT_HEADER).iter();
     let first = values.next();

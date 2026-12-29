@@ -3103,8 +3103,8 @@ rust/crates/grpc/src/origin.rs	rust/crates/grpc	kernel+test	10	0	0	0	0	0	0	6	4	0
 rust/crates/grpc/src/origin_step.rs	rust/crates/grpc	kernel+test	14	11	0	0	0	0	0	0	1	2	11	0	w26_c15_steps
 rust/crates/grpc/src/refusal_step.rs	rust/crates/grpc	kernel+test	5	3	0	0	0	0	0	0	1	1	3	0	refusal_reading
 rust/crates/grpc/src/relayed_call.rs	rust/crates/grpc	kernel	2	1	0	0	0	0	0	0	0	1	1	0	relayed_call
-rust/crates/grpc/src/request_body.rs	rust/crates/grpc	kernel+test	28	0	0	3	0	0	2	11	12	0	0	0	-
-rust/crates/grpc/src/request_body_step.rs	rust/crates/grpc	kernel+test	22	18	0	0	0	0	0	0	2	2	18	0	w20_c13_steps
+rust/crates/grpc-transport/src/request_body.rs	rust/crates/grpc-transport	kernel+test	28	0	0	3	0	0	2	11	12	0	0	0	-
+rust/crates/grpc-transport/src/request_body_step.rs	rust/crates/grpc-transport	kernel+test	22	18	0	0	0	0	0	0	2	2	18	0	w20_c13_steps
 rust/crates/grpc/src/router.rs	rust/crates/grpc	kernel+test	24	0	0	2	0	0	1	7	14	0	0	0	-
 rust/crates/grpc/src/router_step.rs	rust/crates/grpc	kernel	12	11	0	0	0	0	0	0	0	1	11	0	w22_c07_steps
 rust/crates/grpc/src/server.rs	rust/crates/grpc	kernel	21	0	0	3	0	0	5	13	0	0	0	0	-
@@ -4008,7 +4008,7 @@ rust/crates/plan/src/rules/membership.rs	rust/crates/plan	kernel	10	0	0	0	0	0	0	
 rust/crates/plan/src/rules/presence.rs	rust/crates/plan	kernel	9	0	0	0	0	0	0	9	0	0	0	0	-
 rust/crates/plan/src/rules_step.rs	rust/crates/plan	kernel	19	18	0	0	0	0	0	0	0	1	18	0	node_walk;w10_plsx_steps;w24_c03_steps
 rust/crates/plan/src/section_access.rs	rust/crates/plan	kernel	16	8	0	0	0	0	0	0	0	8	8	0	plan_properties
-rust/crates/plan/src/sections.rs	rust/crates/plan	kernel+test	5	0	0	0	0	0	0	4	1	0	0	0	-
+rust/crates/query/src/sections/page_operator.rs	rust/crates/query	kernel+test	5	0	0	0	0	0	0	4	1	0	0	0	-
 rust/crates/plan/src/sections/access.rs	rust/crates/plan	kernel+test	7	0	0	0	0	0	0	4	3	0	0	0	-
 rust/crates/plan/src/selection_step.rs	rust/crates/plan	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	rule_shapes;selection_step
 rust/crates/plan/src/side_index.rs	rust/crates/plan	kernel+test	46	0	0	0	0	0	0	29	16	1	0	0	-

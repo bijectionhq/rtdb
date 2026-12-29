@@ -28,10 +28,17 @@ pub trait CellRouter: Send + Sync {
     fn candidates(&self, pool: &str, hint: &str, limit: usize) -> Vec<Candidate>;
 }
 
+/// A single transport and the peer evidence obtained from its handshake.
+pub struct PeerSession<Stream, Peer> {
+    pub stream: Stream,
+    pub peer: Peer,
+}
+
 /// Authenticates a routed member before the ingress hands it a client request.
 #[async_trait::async_trait]
 pub trait IngressDialer: Send + Sync {
-    type Channel;
+    type Stream;
+    type Peer;
 
-    async fn open_ingress_http2(&self, pool: &PoolName, member: &Candidate) -> Result<Self::Channel>;
+    async fn open_ingress_http2(&self, pool: &PoolName, member: &Candidate) -> Result<PeerSession<Self::Stream, Self::Peer>>;
 }

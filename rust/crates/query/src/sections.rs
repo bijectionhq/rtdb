@@ -12,6 +12,7 @@ mod total_rule;
 pub mod filter;
 pub mod ordered_merge;
 mod page_note;
+mod page_operator;
 pub mod query;
 pub mod seek;
 pub mod text;

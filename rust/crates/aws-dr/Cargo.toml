@@ -10,24 +10,15 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["rtdb-domain/verus", "rtdb-dr-recovery/verus", "rtdb-keys/verus", "rtdb-value/verus"]
+verus = ["rtdb-domain/verus", "rtdb-keys/verus", "rtdb-value/verus"]
 
 [dependencies]
 rtdb-domain.workspace = true
-rtdb-dr-recovery.workspace = true
 rtdb-keys.workspace = true
 rtdb-value.workspace = true
 async-trait.workspace = true
 aws-sdk-dynamodb.workspace = true
 aws-sdk-kms.workspace = true
-
-[dev-dependencies]
-aws-credential-types = "=1.4.0"
-rtdb-effects = { workspace = true, features = ["deterministic"] }
-rtdb-outbound = { workspace = true, features = ["test-support"] }
-serde_json.workspace = true
-tokio = { workspace = true, features = ["io-util", "macros", "rt", "time"] }
-uuid.workspace = true
 
 [lints]
 workspace = true

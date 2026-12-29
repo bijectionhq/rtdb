@@ -17,6 +17,7 @@ verus = [
     "rtdb-crypto/verus",
     "rtdb-domain/verus",
     "rtdb-effects/verus",
+    "rtdb-grpc-transport/verus",
     "rtdb-net/verus",
     "rtdb-value/verus",
     "rtdb-wire/verus",
@@ -37,6 +38,7 @@ prost.workspace = true
 rtdb-auth.workspace = true
 rtdb-budget.workspace = true
 rtdb-crypto.workspace = true
+rtdb-grpc-transport.workspace = true
 rtdb-net = { workspace = true, features = ["tls"] }
 rtdb-effects = { workspace = true, features = ["host"] }
 tokio = { workspace = true, features = ["sync"] }

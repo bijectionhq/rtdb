@@ -2861,6 +2861,8 @@ class ProtocolsShellTests(ShellCase):
              'Self::dial(dialer, open, expected, member)',
              ('Self::dial(dialer, open, PoolName::try_from(member.node.to_string()).unwrap_or(expected), member)',)),
             ("the ingress dials an authenticated member of the exact pool in its own cell",
+             "channel.relay_member(pool.as_str())?", ("other.relay_member(pool.as_str())?",)),
+            ("the ingress dials an authenticated member of the exact pool in its own cell",
              "if peer.scope.pool() != pool.as_str() || !peer.scope.is_data() || peer.role != PoolRole::Member",
              ("if peer.scope.pool() != pool.as_str() || peer.role != PoolRole::Member",)),
             ('a peer directory call that names an unknown feature is refused before its path is read',

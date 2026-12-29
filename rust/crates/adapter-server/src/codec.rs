@@ -1,7 +1,7 @@
 //! Charge validated requests to the call's decode budget before handing them to the service.
 
 use prost::Message;
-use rtdb_grpc::request_body::DecodeMemory;
+use rtdb_grpc_transport::request_body::DecodeMemory;
 use tonic::{Status, codec::{Codec, DecodeBuf, Decoder}};
 use tonic_prost::{ProstCodec, ProstEncoder};
 

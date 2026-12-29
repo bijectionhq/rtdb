@@ -364,10 +364,10 @@
     },
     {
       "paths": [
-        "rust/crates/plan/src/sections.rs"
+        "rust/crates/query/src/sections/page_operator.rs"
       ],
       "require": {
-        "complete groups require a covering ordered operator": "(?s)pub fn check_order\\(.*?let ordered = matches!\\(self, Self::Ordered\\(_\\)\\);\\s*let complete_groups = matches!\\(query\\.shape, Shape::CompleteGroups \\{ \\.\\. \\}\\);.*?match section_access::order_refusal\\(ordered, complete_groups, cursor_admitted\\) \\{\\s*None => Ok\\(\\(\\)\\),\\s*Some\\(OrderRefusal::UncoveredGroups\\) => \\{\\s*Err\\(invalid_predicate\\(\"No admitted ordered index covers the complete groups\"\\)\\)"
+        "complete groups require a covering ordered operator": "(?s)fn check_order\\(.*?let ordered = matches!\\(self, Self::Ordered\\(_\\)\\);\\s*let complete_groups = matches!\\(query\\.shape, Shape::CompleteGroups \\{ \\.\\. \\}\\);.*?match section_access::order_refusal\\(ordered, complete_groups, cursor_admitted\\) \\{\\s*None => Ok\\(\\(\\)\\),\\s*Some\\(OrderRefusal::UncoveredGroups\\) => \\{\\s*Err\\(invalid_predicate\\(\"No admitted ordered index covers the complete groups\"\\)\\)"
       }
     },
     {

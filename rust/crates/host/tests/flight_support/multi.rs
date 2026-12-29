@@ -246,7 +246,7 @@ impl Running {
         server.fixture_tls = fixture_tls;
         // `rtdb.v1.Rtdb`, `rtdb.v1.Rtdb`, `rtdb.admin.v1.Admin` and `rtdb.admin.v1.Admin` share the gRPC listener
         // with Flight SQL, routed by path, behind the shared gRPC admission.
-        let mut router = rtdb_grpc::router::GrpcPathRouter::new(node.monotonic());
+        let mut router = rtdb_grpc::router::ListenerRouter::new(node.monotonic());
         if let Some(grpc) = setup.grpc.clone() {
             let admission = AdmissionLayer::new(
                 auth, grpc.trust_roots, node.memory(), node.monotonic(), Arc::clone(node.clock()),
@@ -273,7 +273,7 @@ impl Running {
             });
             let data = data.map(|data| admission.admit(data));
             for service in [data, directory, admin].into_iter().flatten() {
-                router.register_admitted(service);
+                router.routes().register(service);
             }
         }
         let server_task = tokio::spawn(run_flight(server.clone(), driver, listener, router));
@@ -534,7 +534,7 @@ async fn bind_flight_on(
 }
 
 /// Serves `router`, with Flight SQL mounted on it, until the server shuts down, then waits for Flight SQL to drain.
-pub async fn run_flight(server: FlightServer, driver: FlightDriver, listener: rtdb_net::listen::Listening, mut router: rtdb_grpc::router::GrpcPathRouter) -> Result<()> {
+pub async fn run_flight(server: FlightServer, driver: FlightDriver, listener: rtdb_net::listen::Listening, mut router: rtdb_grpc::router::ListenerRouter) -> Result<()> {
     let FlightDriver { grpc, flight } = driver;
     flight.register_flight(&mut router);
     let serving = async {

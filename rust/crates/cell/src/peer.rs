@@ -21,7 +21,8 @@ use std::time::Duration;
 #[cfg(test)]
 use rtdb_cell_registers::pool_name::data_pool;
 use rtdb_budget::shares::Shares;
-use rtdb_identity::network_caps::{CellAdmission, CellChannel, GOSSIP_ALPN, GossipListener, MemberRoute};
+use rtdb_cell_records::routing::PeerSession;
+use rtdb_identity::network_caps::{CellAdmission, CellChannel, RelaySession, GOSSIP_ALPN, GossipListener, MemberRoute};
 use bijection_effects::WallClock;
 #[cfg(test)]
 use rtdb_identity_records::{CONTROL_POOL, INGRESS_POOL};
@@ -394,10 +395,11 @@ pub struct Dialer {
 
 #[async_trait::async_trait]
 impl rtdb_cell_records::routing::IngressDialer for Dialer {
-    type Channel = CellChannel;
+    type Stream = rtdb_net::NetStream;
+    type Peer = RelaySession;
 
     /// Dials one registered data member as the cell ingress, before a client request can leave the ingress.
-    async fn open_ingress_http2(&self, pool: &rtdb_domain::names::PoolName, member: &rtdb_cell_records::routing::Candidate) -> Result<CellChannel> {
+    async fn open_ingress_http2(&self, pool: &rtdb_domain::names::PoolName, member: &rtdb_cell_records::routing::Candidate) -> Result<PeerSession<Self::Stream, Self::Peer>> {
         if !self.identity().scope().is_ingress() {
             return Err(unauthenticated());
         }
@@ -408,7 +410,8 @@ impl rtdb_cell_records::routing::IngressDialer for Dialer {
         {
             return Err(Anomaly::from_code(rtdb_cell_registers::errors::PEER_IDENTITY, "The peer does not hold the routed member's identity"));
         }
-        Ok(channel)
+        let peer = channel.relay_member(pool.as_str())?;
+        Ok(PeerSession { stream: channel.into_stream(), peer })
     }
 }
 

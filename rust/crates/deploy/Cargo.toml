@@ -71,6 +71,7 @@ aws-credential-types = "=1.4.0"
 aws-sdk-dynamodb.workspace = true
 aws-sdk-kms.workspace = true
 aws-sdk-s3.workspace = true
+aws-smithy-runtime-api = { version = "1", features = ["client"] }
 aws-sdk-sts = { version = "=1.134.0", default-features = false, features = ["rt-tokio"] }
 base64.workspace = true
 bytes.workspace = true
@@ -115,7 +116,6 @@ rtdb-cell-records.workspace = true
 rtdb-outbound = { workspace = true, features = ["test-support"] }
 rtdb-keys = { workspace = true, features = ["test-support"] }
 rtdb-store = { workspace = true, features = ["test-support"] }
-aws-smithy-runtime-api = { version = "1", features = ["client"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-iam.workspace = true
 tempfile.workspace = true

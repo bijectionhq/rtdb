@@ -35,7 +35,7 @@ pub struct RequestMemory {
 
 impl RequestMemory {
     /// For callers already admitted, whose messages charge the call's own memory.
-    pub(crate) fn admitted(memory: &Arc<MemoryBudget>) -> Self {
+    pub fn admitted(memory: &Arc<MemoryBudget>) -> Self {
         Self { small: Arc::clone(memory), large: Arc::clone(memory) }
     }
 
@@ -75,7 +75,12 @@ pub struct DecodeMemory {
 const ALONE_BYTES: usize = 256 * 1024 * 1024;
 
 impl DecodeMemory {
-    pub(crate) fn new(memory: &Arc<MemoryBudget>) -> Self {
+    /// Admission shares the same charge with the decoder and the handler.
+    pub fn of(extensions: &http::Extensions) -> Self {
+        extensions.get::<Self>().cloned().unwrap_or_else(Self::alone)
+    }
+
+    pub fn new(memory: &Arc<MemoryBudget>) -> Self {
         RequestMemory::admitted(memory).decoding()
     }
 
@@ -100,6 +105,12 @@ impl DecodeMemory {
     pub fn release(&self) {
         if let Some(held) = &self.held { *held.lock().unwrap_or_else(PoisonError::into_inner) = None; }
     }
+}
+
+/// Start the timeout now, even when the caller first polls it later.
+pub fn pause(clock: Arc<dyn Monotonic>, duration: Duration) -> Pause<'static> {
+    let deadline = clock.now().saturating_add(duration);
+    Box::pin(async move { clock.sleep_until(deadline).await })
 }
 
 struct MeteredBody {
@@ -132,7 +143,7 @@ impl MeteredBody {
     fn stalled(&mut self, cx: &mut Context<'_>) -> bool {
         let size = self.framing.partial;
         if !request_body_step::needs_timer(size, self.begun) { return false; }
-        let (deadline, _) = self.stall.get_or_insert_with(|| (crate::deadline::pause(Arc::clone(&self.clock), STALL), size));
+        let (deadline, _) = self.stall.get_or_insert_with(|| (pause(Arc::clone(&self.clock), STALL), size));
         deadline.as_mut().poll(cx).is_ready()
     }
 

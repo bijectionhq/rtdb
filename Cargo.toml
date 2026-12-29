@@ -60,6 +60,7 @@ default-members = [
     "rust/crates/gc",
     "rust/crates/geometry",
     "rust/crates/grpc",
+    "rust/crates/grpc-transport",
     "rust/crates/grpc-flight",
     "rust/crates/head-look",
     "rust/crates/guidance",
@@ -257,6 +258,7 @@ rtdb-engine-memory = { path = "rust/crates/engine-memory" }
 rtdb-host = { path = "rust/crates/host" }
 rtdb-iam = { path = "rust/crates/iam" }
 rtdb-grpc = { path = "rust/crates/grpc" }
+rtdb-grpc-transport = { path = "rust/crates/grpc-transport" }
 rtdb-grpc-flight = { path = "rust/crates/grpc-flight" }
 rtdb-native-api = { path = "rust/crates/native-api" }
 rtdb-flight-sql = { path = "rust/crates/flight-sql" }

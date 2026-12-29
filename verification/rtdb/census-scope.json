@@ -920,13 +920,13 @@
       "model": "NetAndGrpcConcurrency",
       "test": "rust/crates/grpc/src/egress.rs::a_client_that_stops_reading_loses_the_answer_and_then_its_connection"
     },
-    "rust/crates/grpc/src/request_body.rs::poll_frame": {
+    "rust/crates/grpc-transport/src/request_body.rs::poll_frame": {
       "model": "NetAndGrpcConcurrency",
-      "test": "rust/crates/grpc/src/request_body.rs::a_message_is_charged_as_it_arrives_released_when_taken_and_refused_when_it_stalls"
+      "test": "rust/crates/grpc-transport/src/request_body.rs::a_message_is_charged_as_it_arrives_released_when_taken_and_refused_when_it_stalls"
     },
-    "rust/crates/grpc/src/request_body.rs::stalled": {
+    "rust/crates/grpc-transport/src/request_body.rs::stalled": {
       "model": "NetAndGrpcConcurrency",
-      "test": "rust/crates/grpc/src/request_body.rs::a_call_whose_first_message_never_starts_is_refused"
+      "test": "rust/crates/grpc-transport/src/request_body.rs::a_call_whose_first_message_never_starts_is_refused"
     },
     "rust/crates/grpc/src/router.rs::poll_ready": {
       "model": "NetAndGrpcConcurrency",

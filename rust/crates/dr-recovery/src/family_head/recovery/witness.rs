@@ -75,34 +75,7 @@ const RECORD: &[u8] = b"rtdb.recovery-witness-record/v3\0";
 const PARTS: &[u8] = b"rtdb.recovery-witness-parts/v1\0";
 const CHANGE: &[u8] = b"rtdb.recovery-witness-change/v1\0";
 
-/// One item as a strongly consistent read returned it.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Stored {
-    pub version: NonZeroU64,
-    pub value: Vec<u8>,
-}
-
-/// The definitive answer to a conditional put.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Put {
-    Applied,
-    /// The condition failed: the item is absent, present, or at another version than expected.
-    Refused,
-}
-
-/// The witness backend: one table of single-item registers in three regions.
-#[async_trait]
-pub trait WitnessRegisters: Send + Sync {
-    /// A strongly consistent read, linearized after every put acknowledged before the call began.
-    /// A replica that cannot reach another region answers unavailable, never an older item.
-    async fn get(&self, key: &WitnessKey) -> Result<Option<Stored>>;
-
-    /// One conditional single-item put: `None` creates an absent item, `Some(version)` replaces exactly that
-    /// version, and the stored item carries the next version (one on create).
-    /// A concurrent cross-region write, a timeout or a lost reply is an error with prior use unknown,
-    /// which the caller settles by reading the item again.
-    async fn put(&self, key: &WitnessKey, expected: Option<NonZeroU64>, value: &[u8]) -> Result<Put>;
-}
+pub use rtdb_domain::witness::{Put, Stored, WitnessRegisters};
 
 /// Witness time: the wall clock after a strongly consistent read, raised by the clock-error bound.
 pub struct WitnessTime {

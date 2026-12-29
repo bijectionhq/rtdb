@@ -47,6 +47,8 @@ pub use registers::{attest_destroyed_store, bind_pool_domain, move_domain_media,
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod witness_tests;
 
 /// A process's uses of its deployment, bound once at the process root: a cloud deployment binds its AWS composition
 /// (pc-d29 slice 1) from the environment snapshot its configuration decoded, before any AWS service client exists.
@@ -495,6 +497,13 @@ async fn local_objects(
     Ok(OpenedObjects { opened, retirement })
 }
 
+fn s3_transport(scope: &rtdb_outbound::AwsScope) -> rtdb_s3::open::S3Transport {
+    rtdb_s3::open::S3Transport {
+        http: aws_smithy_runtime_api::client::http::SharedHttpClient::new(scope.http().clone()),
+        credentials: scope.credentials().clone(),
+    }
+}
+
 /// A cloud domain's objects at their provider, under the domain's root, together with its retirement handle when
 /// `with_retirement` is true (nodes only; workers never delete). S3 objects use the process's bound AWS composition.
 async fn cloud_objects(
@@ -506,7 +515,7 @@ async fn cloud_objects(
             let scope = aws.scope(AwsService::S3 { bucket: &location.bucket }, aws.region()?)?;
             let mut config = rtdb_s3::S3Config::new(location.bucket.clone());
             config.prefix = location.prefix.clone();
-            rtdb_s3::open::probe(&config, &scope, io, effects.entropy().clone()).await?
+            rtdb_s3::open::probe(&config, s3_transport(&scope), scope.region(), io, effects.entropy().clone()).await?
         }
         CloudObjects::Azure { storage_account, container, prefix, token_file, ca_certificate } => {
             let origin = format!("https://{storage_account}.blob.core.windows.net");

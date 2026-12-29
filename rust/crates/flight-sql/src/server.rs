@@ -8,7 +8,7 @@ use self::server_step::{Event, Shutdown, Turn};
 
 use rtdb_auth::Authenticator;
 use bijection_effects::WallClock;
-use rtdb_grpc::{request_body::RequestMemory, router::GrpcPathRouter};
+use rtdb_grpc::{request_body::RequestMemory, router::ListenerRouter};
 use rtdb_session::host::SessionHost;
 use rtdb_value::error::Result;
 use tokio::sync::watch;
@@ -50,7 +50,7 @@ impl ServerDriver {
     }
 
     /// Adds the Flight SQL service and its egress requirement to the listener's table.
-    pub fn register_flight(&self, router: &mut GrpcPathRouter) {
+    pub fn register_flight(&self, router: &mut ListenerRouter) {
         let unadmitted = RequestMemory::unadmitted(self.service.memory(), self.service.request_bytes());
         router.register_flight(ChargedFlight::new(&self.service, unadmitted.clone()), unadmitted);
     }

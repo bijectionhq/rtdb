@@ -1,4 +1,4 @@
-//! Which service and which Flight method the path of a call names, and what the method may do.
+//! Which Flight method the path of a call names, and what the method may do.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -23,14 +23,6 @@ pub(crate) enum Method {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-
-/// The name between the first two slashes of a path ends at `end`.
-pub(crate) open spec fn ends_service(path: Seq<u8>, end: int) -> bool {
-    &&& 1 <= end < path.len()
-    &&& path[0] == 47
-    &&& path[end] == 47
-    &&& forall|i: int| 1 <= i < end ==> #[trigger] path[i] != 47
-}
 
 /// The name behind the last slash of a path starts at `start`.
 pub(crate) open spec fn starts_method(path: Seq<u8>, start: int) -> bool {
@@ -72,32 +64,6 @@ pub(super) fn missing_ingress<T>(directory: bool, ingress: &Option<T>) -> bool {
 ))]
 pub(super) fn cross_pool_path_refused<P, F>(authorized_pool: &Option<P>, feature: Option<F>) -> bool {
     authorized_pool.is_some() && feature.is_none()
-}
-
-/// Where the service of a path ends, which starts behind its first slash.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out matches Some(end) ==> ends_service(path@, end as int),
-    out is None ==> forall|end: int| !ends_service(path@, end),
-))]
-pub(crate) fn service_end(path: &[u8]) -> Option<usize> {
-    if path.len() == 0 || path[0] != 47 {
-        return None;
-    }
-    let mut at = 1usize;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            1 <= at <= path@.len(),
-            path@[0] == 47,
-            forall|i: int| 1 <= i < at ==> #[trigger] path@[i] != 47,
-        decreases path@.len() - at,
-    ))]
-    while at < path.len() {
-        if path[at] == 47 {
-            return Some(at);
-        }
-        at += 1;
-    }
-    None
 }
 
 /// Where the method of a path starts. None for a path without a slash.

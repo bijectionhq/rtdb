@@ -5,11 +5,12 @@
 mod router_step;
 
 use std::{
-    collections::BTreeMap, convert::Infallible, future::Future, pin::Pin, sync::Arc,
+    convert::Infallible, future::Future, pin::Pin, sync::Arc,
     task::{Context, Poll},
 };
 
 use bijection_effects::Monotonic;
+use rtdb_grpc_transport::router::GrpcPathRouter;
 
 use rtdb_value::{ending::WriteState, error::Anomaly};
 use rtdb_wire::pool_relay::{authorized_pool_feature, ingress_only_path};
@@ -19,7 +20,6 @@ use tower::{Service, service_fn, util::BoxCloneSyncService};
 
 use crate::{admission::AdmittedService, deadline, egress::AnswerConnection, origin::{CellIngressConnection, routed_origin_refused, take_routed_client}, request_body::RequestMemory, server::{ConnectionExtensions, RelayedCall}, status::{map_status, stopped}};
 
-type HttpService = BoxCloneSyncService<http::Request<Body>, http::Response<Body>, Infallible>;
 type Response = Result<http::Response<Body>, Infallible>;
 type Answer = Pin<Box<dyn Future<Output = Response> + Send>>;
 
@@ -27,21 +27,21 @@ type Answer = Pin<Box<dyn Future<Output = Response> + Send>>;
 const STATEMENT_METHODS: [&[u8]; 5] = [b"GetFlightInfo", b"GetSchema", b"DoGet", b"DoPut", b"DoAction"];
 
 #[derive(Clone)]
-pub struct GrpcPathRouter {
-    services: BTreeMap<&'static str, HttpService>,
+pub struct ListenerRouter {
+    services: GrpcPathRouter<AdmittedService>,
     /// Dates the arrival of each call, its end, and what its client leaves unread.
     clock: Arc<dyn Monotonic>,
 }
 
-impl GrpcPathRouter {
+impl ListenerRouter {
     pub fn new(clock: Arc<dyn Monotonic>) -> Self {
-        Self { services: BTreeMap::new(), clock }
+        Self { services: GrpcPathRouter::default(), clock }
     }
 
     pub(crate) fn clock(&self) -> &Arc<dyn Monotonic> { &self.clock }
 
-    pub fn register_admitted(&mut self, service: AdmittedService) {
-        self.insert(service.name(), BoxCloneSyncService::new(service));
+    pub fn routes(&mut self) -> &mut GrpcPathRouter<AdmittedService> {
+        &mut self.services
     }
 
     /// Register the Flight service, which performs admission and per-session `statement_timeout` enforcement
@@ -58,11 +58,7 @@ impl GrpcPathRouter {
         let timed = service_fn(move |request: http::Request<Body>| {
             flight_answer(service.clone(), unadmitted.clone(), Arc::clone(&clock), request)
         });
-        self.insert(S::NAME, BoxCloneSyncService::new(timed));
-    }
-
-    fn insert(&mut self, name: &'static str, service: HttpService) {
-        assert!(self.services.insert(name, service).is_none(), "duplicate gRPC service {name}");
+        self.services.register(AdmittedService::flight(BoxCloneSyncService::new(timed), S::NAME));
     }
 
     /// Takes a call only from where its path may be asked, and marks it with the client that another node names for it.
@@ -92,9 +88,7 @@ impl GrpcPathRouter {
         B: tonic::codegen::Body<Data = tonic::codegen::Bytes> + Send + 'static,
         B::Error: Into<tonic::codegen::StdError>,
     {
-        let path = request.uri().path();
-        let service = router_step::service_end(path.as_bytes()).and_then(|end| path.get(1..end)).and_then(|name| self.services.get(name));
-        match service.cloned() {
+        match self.services.route(request.uri().path()).cloned() {
             Some(mut service) => {
                 let connection = request.extensions_mut().remove::<AnswerConnection>().unwrap_or_default();
                 let clock = Arc::clone(&self.clock);
@@ -137,7 +131,7 @@ where
     }
 }
 
-impl<B> Service<http::Request<B>> for GrpcPathRouter
+impl<B> Service<http::Request<B>> for ListenerRouter
 where
     B: tonic::codegen::Body<Data = tonic::codegen::Bytes> + Send + 'static,
     B::Error: Into<tonic::codegen::StdError>,
@@ -216,7 +210,7 @@ mod tests {
 
     #[tokio::test]
     async fn direct_connections_cannot_dispatch_peer_directory_calls_even_with_routing_headers() {
-        let mut router = GrpcPathRouter::new(rtdb_effects::system::monotonic());
+        let mut router = ListenerRouter::new(rtdb_effects::system::monotonic());
         let pool = rtdb_domain::names::PoolName::try_from("pool-a".to_owned()).unwrap();
         for path in rtdb_wire::peer_paths::DIRECTORY {
             let mut request = http::Request::post(path).body(Body::empty()).unwrap();
@@ -237,7 +231,7 @@ mod tests {
 
     #[tokio::test]
     async fn unassembled_service_in_router_returns_unimplemented_with_rtdb_error_bin() {
-        let mut router = GrpcPathRouter::new(rtdb_effects::system::monotonic());
+        let mut router = ListenerRouter::new(rtdb_effects::system::monotonic());
         router.register_flight(FlightProbe::default(), unadmitted());
         for path in ["/rtdb.admin.v1.Admin/DatabaseStatus", "/arrow.flight.protocol.FlightServiceOther/Handshake"] {
             let request = http::Request::builder().uri(path).body(Body::empty()).unwrap();
@@ -255,7 +249,7 @@ mod tests {
     /// (Unrun.)
     #[tokio::test]
     async fn a_relayed_session_carries_one_call_and_every_other_connection_any_number() {
-        let mut router = GrpcPathRouter::new(rtdb_effects::system::monotonic());
+        let mut router = ListenerRouter::new(rtdb_effects::system::monotonic());
         router.register_flight(FlightProbe::default(), unadmitted());
         let mut refused = async |session: &http::Extensions| {
             let request = http::Request::builder().uri("/arrow.flight.protocol.FlightService/Handshake")
@@ -277,7 +271,7 @@ mod tests {
     #[tokio::test]
     async fn every_flight_method_reaches_the_registered_service() {
         let probe = FlightProbe::default();
-        let mut router = GrpcPathRouter::new(rtdb_effects::system::monotonic());
+        let mut router = ListenerRouter::new(rtdb_effects::system::monotonic());
         router.register_flight(probe.clone(), unadmitted());
         let mut cx = Context::from_waker(std::task::Waker::noop());
         assert_eq!(Service::<http::Request<Body>>::poll_ready(&mut router, &mut cx), Poll::Ready(Ok(())));
@@ -321,7 +315,7 @@ mod tests {
     async fn a_flight_call_ends_at_its_deadline_and_an_upload_or_action_may_have_applied() {
         use rtdb_value::error::{InterruptedKind, Kind, OutcomeEffect::{MayHaveApplied, NotApplied}};
 
-        let mut router = GrpcPathRouter::new(rtdb_effects::system::monotonic());
+        let mut router = ListenerRouter::new(rtdb_effects::system::monotonic());
         router.register_flight(Hanging, unadmitted());
         for (method, timeout, effect) in [
             ("DoPut", "4S", MayHaveApplied), ("DoAction", "4S", MayHaveApplied), ("DoGet", "4S", NotApplied),
@@ -351,7 +345,7 @@ mod tests {
     async fn flight_router_enforces_only_wire_grpc_timeout_so_session_statement_timeout_controls_execution() {
         use std::time::Duration;
 
-        let mut router = GrpcPathRouter::new(rtdb_effects::system::monotonic());
+        let mut router = ListenerRouter::new(rtdb_effects::system::monotonic());
         router.register_flight(Hanging, unadmitted());
         let request = |method: &str| http::Request::builder().uri(format!("/{}/{method}", Hanging::NAME)).body(Body::empty()).unwrap();
         for method in ["DoGet", "GetFlightInfo", "DoPut", "Handshake"] {
@@ -362,7 +356,7 @@ mod tests {
 
     #[tokio::test]
     async fn only_the_owner_feed_accepts_a_distinct_authorizing_pool() {
-        let mut router = GrpcPathRouter::new(rtdb_effects::system::monotonic());
+        let mut router = ListenerRouter::new(rtdb_effects::system::monotonic());
         let target = rtdb_domain::names::PoolName::try_from("owner".to_owned()).unwrap();
         let home = rtdb_domain::names::PoolName::try_from("home".to_owned()).unwrap();
         let feed = rtdb_wire::rtdb_paths::CHANGES;
@@ -382,7 +376,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_cross_pool_origin_cannot_reach_flight_session_admission() {
-        let mut router = GrpcPathRouter::new(rtdb_effects::system::monotonic());
+        let mut router = ListenerRouter::new(rtdb_effects::system::monotonic());
         router.register_flight(FlightProbe::default(), unadmitted());
         let mut request = http::Request::builder()
             .uri("/arrow.flight.protocol.FlightService/Handshake")

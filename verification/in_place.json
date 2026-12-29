@@ -87897,10 +87897,6 @@
       "required": {
         "rtdb_grpc::refusal_step::flight_write": "rust/crates/grpc/src/refusal_step.rs",
         "rtdb_grpc::router::router_step::flight_method": "rust/crates/grpc/src/router_step.rs",
-        "rtdb_grpc::request_body::request_body_step::Framing::empty": "rust/crates/grpc/src/request_body_step.rs",
-        "rtdb_grpc::request_body::request_body_step::payload_length": "rust/crates/grpc/src/request_body_step.rs",
-        "rtdb_grpc::request_body::request_body_step::fill_prefix": "rust/crates/grpc/src/request_body_step.rs",
-        "rtdb_grpc::request_body::request_body_step::Framing::advance": "rust/crates/grpc/src/request_body_step.rs",
         "rtdb_grpc::admission::admission_step::accepted_origin": "rust/crates/grpc/src/admission_step.rs",
         "rtdb_grpc::admission::admission_step::cross_pool_refused": "rust/crates/grpc/src/admission_step.rs",
         "rtdb_grpc::admission::admission_step::decoder_for": "rust/crates/grpc/src/admission_step.rs",
@@ -87949,20 +87945,6 @@
         "rtdb_grpc::refusal_step::by_statement_time": "rust/crates/grpc/src/refusal_step.rs",
         "rtdb_grpc::refusal_step::login_failure": "rust/crates/grpc/src/refusal_step.rs",
         "rtdb_grpc::relayed_call::Opening::takes": "rust/crates/grpc/src/relayed_call.rs",
-        "rtdb_grpc::request_body::request_body_step::after_fragment": "rust/crates/grpc/src/request_body_step.rs",
-        "rtdb_grpc::request_body::request_body_step::body_left": "rust/crates/grpc/src/request_body_step.rs",
-        "rtdb_grpc::request_body::request_body_step::charge_for": "rust/crates/grpc/src/request_body_step.rs",
-        "rtdb_grpc::request_body::request_body_step::first_bytes": "rust/crates/grpc/src/request_body_step.rs",
-        "rtdb_grpc::request_body::request_body_step::fragment": "rust/crates/grpc/src/request_body_step.rs",
-        "rtdb_grpc::request_body::request_body_step::frame_take": "rust/crates/grpc/src/request_body_step.rs",
-        "rtdb_grpc::request_body::request_body_step::large_budget": "rust/crates/grpc/src/request_body_step.rs",
-        "rtdb_grpc::request_body::request_body_step::large_message": "rust/crates/grpc/src/request_body_step.rs",
-        "rtdb_grpc::request_body::request_body_step::message_complete": "rust/crates/grpc/src/request_body_step.rs",
-        "rtdb_grpc::request_body::request_body_step::needs_timer": "rust/crates/grpc/src/request_body_step.rs",
-        "rtdb_grpc::request_body::request_body_step::prefix_ready": "rust/crates/grpc/src/request_body_step.rs",
-        "rtdb_grpc::request_body::request_body_step::reset_timer": "rust/crates/grpc/src/request_body_step.rs",
-        "rtdb_grpc::request_body::request_body_step::small_budget": "rust/crates/grpc/src/request_body_step.rs",
-        "rtdb_grpc::request_body::request_body_step::with_frame": "rust/crates/grpc/src/request_body_step.rs",
         "rtdb_grpc::router::router_step::cross_pool_path_refused": "rust/crates/grpc/src/router_step.rs",
         "rtdb_grpc::router::router_step::is_statement": "rust/crates/grpc/src/router_step.rs",
         "rtdb_grpc::router::router_step::may_write": "rust/crates/grpc/src/router_step.rs",
@@ -87971,7 +87953,6 @@
         "rtdb_grpc::router::router_step::missing_ingress": "rust/crates/grpc/src/router_step.rs",
         "rtdb_grpc::router::router_step::position": "rust/crates/grpc/src/router_step.rs",
         "rtdb_grpc::router::router_step::same_name": "rust/crates/grpc/src/router_step.rs",
-        "rtdb_grpc::router::router_step::service_end": "rust/crates/grpc/src/router_step.rs",
         "rtdb_grpc::router::router_step::statement_limit": "rust/crates/grpc/src/router_step.rs",
         "rtdb_grpc::server::server_step::advance": "rust/crates/grpc/src/server_step.rs",
         "rtdb_grpc::server::server_step::can_transfer": "rust/crates/grpc/src/server_step.rs",
@@ -88001,34 +87982,6 @@
           "replace": "let Some(start) = method_start(path) else { return Method::DoPut };",
           "defect": "A path without a slash is mistaken for an upload."
         },
-        "grpc_framing_starts_mid_prefix": {
-          "function": "rtdb_grpc::request_body::request_body_step::Framing::empty",
-          "file": "rust/crates/grpc/src/request_body_step.rs",
-          "find": "Self { prefix: [0; PREFIX], partial: 0, remaining: 0 }",
-          "replace": "Self { prefix: [0; PREFIX], partial: 1, remaining: 0 }",
-          "defect": "A fresh call skips its compression byte."
-        },
-        "grpc_payload_includes_compression": {
-          "function": "rtdb_grpc::request_body::request_body_step::payload_length",
-          "file": "rust/crates/grpc/src/request_body_step.rs",
-          "find": "prefix[1] as usize * 256 + prefix[2] as usize",
-          "replace": "prefix[0] as usize * 256 + prefix[2] as usize",
-          "defect": "The compression byte replaces the highest payload length byte."
-        },
-        "grpc_prefix_loses_new_bytes": {
-          "function": "rtdb_grpc::request_body::request_body_step::fill_prefix",
-          "file": "rust/crates/grpc/src/request_body_step.rs",
-          "find": "    next\n}",
-          "replace": "    prefix\n}",
-          "defect": "A split prefix discards the bytes supplied by the current frame."
-        },
-        "grpc_frame_forgets_completion": {
-          "function": "rtdb_grpc::request_body::request_body_step::Framing::advance",
-          "file": "rust/crates/grpc/src/request_body_step.rs",
-          "find": "        completed\n    }",
-          "replace": "        completed && self.partial == 0\n    }",
-          "defect": "A frame finishing one message and starting another loses the completion."
-        },
         "a_session_carries_any_number_of_calls": {
           "function": "rtdb_grpc::relayed_call::Opening::takes",
           "file": "rust/crates/grpc/src/relayed_call.rs",
@@ -88047,12 +88000,6 @@
           "find": "ensures 0 <= decimal(digits.take(count)) <= decimal(digits),",
           "replace": "ensures 0 <= decimal(digits.take(count)) < decimal(digits),"
         },
-        "grpc_after_fragment": {
-          "function": "rtdb_grpc::request_body::request_body_step::after_fragment",
-          "file": "rust/crates/grpc/src/request_body_step.rs",
-          "find": "else { (size, completed) }",
-          "replace": "else { (size, false) }"
-        },
         "grpc_bearer_route": {
           "function": "rtdb_grpc::login::login_step::bearer_route",
           "file": "rust/crates/grpc/src/login_step.rs",
@@ -88065,12 +88012,6 @@
           "find": "matches!(stop, Some(Stop::StatementTime))",
           "replace": "matches!(stop, Some(Stop::CallDeadline))",
           "defect": "Attributes the caller deadline to the node statement limit."
-        },
-        "grpc_charge_for": {
-          "function": "rtdb_grpc::request_body::request_body_step::charge_for",
-          "file": "rust/crates/grpc/src/request_body_step.rs",
-          "find": "if was_large == large => Charge::Settle(held)",
-          "replace": "if was_large != large => Charge::Settle(held)"
         },
         "grpc_credential_scheme": {
           "function": "rtdb_grpc::login::login_step::credential_scheme",
@@ -88096,12 +88037,6 @@
           "find": "AnomalyCategory::Fault => LoginFailure::Redact,",
           "replace": "AnomalyCategory::Fault => LoginFailure::Rejected,",
           "defect": "Exposes an internal login fault as a credential rejection."
-        },
-        "grpc_fragment": {
-          "function": "rtdb_grpc::request_body::request_body_step::fragment",
-          "file": "rust/crates/grpc/src/request_body_step.rs",
-          "find": "Fragment::Body { left: body_left(remaining, count) }",
-          "replace": "Fragment::Body { left: remaining }"
         },
         "grpc_idle_after_end": {
           "function": "rtdb_grpc::egress::egress_step::waits_for_client",
@@ -88182,72 +88117,6 @@
           "file": "rust/crates/grpc/src/status_step.rs",
           "find": "    if not_applied { None } else { Some(!native) }\n",
           "replace": "    if not_applied { None } else { Some(native) }\n"
-        },
-        "w20_c13_request_body_body_left": {
-          "function": "rtdb_grpc::request_body::request_body_step::body_left",
-          "file": "rust/crates/grpc/src/request_body_step.rs",
-          "find": "    remaining - taken",
-          "replace": "    remaining"
-        },
-        "w20_c13_request_body_empty_starts_call": {
-          "function": "rtdb_grpc::request_body::request_body_step::first_bytes",
-          "file": "rust/crates/grpc/src/request_body_step.rs",
-          "find": "let first = !*begun && received != 0;",
-          "replace": "let first = !*begun;"
-        },
-        "w20_c13_request_body_frame_take": {
-          "function": "rtdb_grpc::request_body::request_body_step::frame_take",
-          "file": "rust/crates/grpc/src/request_body_step.rs",
-          "find": "    if available < wanted { available } else { wanted }",
-          "replace": "    if available < wanted { available } else { 0 }"
-        },
-        "w20_c13_request_body_large_budget": {
-          "function": "rtdb_grpc::request_body::request_body_step::large_budget",
-          "file": "rust/crates/grpc/src/request_body_step.rs",
-          "find": "    let share = limit / 4;",
-          "replace": "    let share = limit / 8;"
-        },
-        "w20_c13_request_body_large_message": {
-          "function": "rtdb_grpc::request_body::request_body_step::large_message",
-          "file": "rust/crates/grpc/src/request_body_step.rs",
-          "find": "    bytes > small",
-          "replace": "    bytes >= small"
-        },
-        "w20_c13_request_body_message_complete": {
-          "function": "rtdb_grpc::request_body::request_body_step::message_complete",
-          "file": "rust/crates/grpc/src/request_body_step.rs",
-          "find": "fn message_complete(partial: usize, prefix: usize, remaining: usize) -> bool {\n    partial >= prefix && remaining == 0\n}",
-          "replace": "fn message_complete(partial: usize, prefix: usize, remaining: usize) -> bool {\n    partial > prefix && remaining == 0\n}"
-        },
-        "w20_c13_request_body_needs_timer": {
-          "function": "rtdb_grpc::request_body::request_body_step::needs_timer",
-          "file": "rust/crates/grpc/src/request_body_step.rs",
-          "find": "    size != 0 || !begun",
-          "replace": "    size != 0 && !begun"
-        },
-        "w20_c13_request_body_prefix_ready": {
-          "function": "rtdb_grpc::request_body::request_body_step::prefix_ready",
-          "file": "rust/crates/grpc/src/request_body_step.rs",
-          "find": "    partial + taken == prefix",
-          "replace": "    partial + taken < prefix"
-        },
-        "w20_c13_request_body_reset_timer": {
-          "function": "rtdb_grpc::request_body::request_body_step::reset_timer",
-          "file": "rust/crates/grpc/src/request_body_step.rs",
-          "find": "    first || completed || grew",
-          "replace": "    first || grew"
-        },
-        "w20_c13_request_body_small_budget": {
-          "function": "rtdb_grpc::request_body::request_body_step::small_budget",
-          "file": "rust/crates/grpc/src/request_body_step.rs",
-          "find": "    let share = limit / 16;",
-          "replace": "    let share = limit / 8;"
-        },
-        "w20_c13_request_body_with_frame": {
-          "function": "rtdb_grpc::request_body::request_body_step::with_frame",
-          "file": "rust/crates/grpc/src/request_body_step.rs",
-          "find": "    if received > usize::MAX - partial { usize::MAX } else { partial + received }",
-          "replace": "    if received > usize::MAX - partial { partial } else { partial + received }"
         },
         "w20_c14_server_advance": {
           "function": "rtdb_grpc::server::server_step::advance",
@@ -88470,12 +88339,6 @@
           "file": "rust/crates/grpc/src/router_step.rs",
           "find": "    if one.len() != other.len() {\n        return false;",
           "replace": "    if one.len() != other.len() {\n        return true;"
-        },
-        "w22_c07_router_service_end": {
-          "function": "rtdb_grpc::router::router_step::service_end",
-          "file": "rust/crates/grpc/src/router_step.rs",
-          "find": "        if path[at] == 47 {\n            return Some(at);",
-          "replace": "        if path[at] == 47 {\n            return Some(0);"
         },
         "w22_c07_router_statement_limit": {
           "function": "rtdb_grpc::router::router_step::statement_limit",
@@ -88710,6 +88573,149 @@
           "file": "rust/crates/grpc-flight/src/flight_step.rs",
           "find": "    width != 0 && bytes % width == 0\n",
           "replace": "    width != 0\n"
+        }
+      }
+    },
+    "rust/crates/grpc-transport": {
+      "required": {
+        "rtdb_grpc_transport::router::path_step::service_end": "rust/crates/grpc-transport/src/router/path_step.rs",
+        "rtdb_grpc_transport::request_body::request_body_step::Framing::empty": "rust/crates/grpc-transport/src/request_body_step.rs",
+        "rtdb_grpc_transport::request_body::request_body_step::payload_length": "rust/crates/grpc-transport/src/request_body_step.rs",
+        "rtdb_grpc_transport::request_body::request_body_step::fill_prefix": "rust/crates/grpc-transport/src/request_body_step.rs",
+        "rtdb_grpc_transport::request_body::request_body_step::Framing::advance": "rust/crates/grpc-transport/src/request_body_step.rs",
+        "rtdb_grpc_transport::request_body::request_body_step::after_fragment": "rust/crates/grpc-transport/src/request_body_step.rs",
+        "rtdb_grpc_transport::request_body::request_body_step::body_left": "rust/crates/grpc-transport/src/request_body_step.rs",
+        "rtdb_grpc_transport::request_body::request_body_step::charge_for": "rust/crates/grpc-transport/src/request_body_step.rs",
+        "rtdb_grpc_transport::request_body::request_body_step::first_bytes": "rust/crates/grpc-transport/src/request_body_step.rs",
+        "rtdb_grpc_transport::request_body::request_body_step::fragment": "rust/crates/grpc-transport/src/request_body_step.rs",
+        "rtdb_grpc_transport::request_body::request_body_step::frame_take": "rust/crates/grpc-transport/src/request_body_step.rs",
+        "rtdb_grpc_transport::request_body::request_body_step::large_budget": "rust/crates/grpc-transport/src/request_body_step.rs",
+        "rtdb_grpc_transport::request_body::request_body_step::large_message": "rust/crates/grpc-transport/src/request_body_step.rs",
+        "rtdb_grpc_transport::request_body::request_body_step::message_complete": "rust/crates/grpc-transport/src/request_body_step.rs",
+        "rtdb_grpc_transport::request_body::request_body_step::needs_timer": "rust/crates/grpc-transport/src/request_body_step.rs",
+        "rtdb_grpc_transport::request_body::request_body_step::prefix_ready": "rust/crates/grpc-transport/src/request_body_step.rs",
+        "rtdb_grpc_transport::request_body::request_body_step::reset_timer": "rust/crates/grpc-transport/src/request_body_step.rs",
+        "rtdb_grpc_transport::request_body::request_body_step::small_budget": "rust/crates/grpc-transport/src/request_body_step.rs",
+        "rtdb_grpc_transport::request_body::request_body_step::with_frame": "rust/crates/grpc-transport/src/request_body_step.rs"
+      },
+      "controls": {
+        "w22_c07_router_service_end": {
+          "function": "rtdb_grpc_transport::router::path_step::service_end",
+          "file": "rust/crates/grpc-transport/src/router/path_step.rs",
+          "find": "        if path[at] == 47 {\n            return Some(at);",
+          "replace": "        if path[at] == 47 {\n            return Some(0);"
+        },
+        "grpc_framing_starts_mid_prefix": {
+          "function": "rtdb_grpc_transport::request_body::request_body_step::Framing::empty",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "find": "Self { prefix: [0; PREFIX], partial: 0, remaining: 0 }",
+          "replace": "Self { prefix: [0; PREFIX], partial: 1, remaining: 0 }",
+          "defect": "A fresh call skips its compression byte."
+        },
+        "grpc_payload_includes_compression": {
+          "function": "rtdb_grpc_transport::request_body::request_body_step::payload_length",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "find": "prefix[1] as usize * 256 + prefix[2] as usize",
+          "replace": "prefix[0] as usize * 256 + prefix[2] as usize",
+          "defect": "The compression byte replaces the highest payload length byte."
+        },
+        "grpc_prefix_loses_new_bytes": {
+          "function": "rtdb_grpc_transport::request_body::request_body_step::fill_prefix",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "find": "    next\n}",
+          "replace": "    prefix\n}",
+          "defect": "A split prefix discards the bytes supplied by the current frame."
+        },
+        "grpc_frame_forgets_completion": {
+          "function": "rtdb_grpc_transport::request_body::request_body_step::Framing::advance",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "find": "        completed\n    }",
+          "replace": "        completed && self.partial == 0\n    }",
+          "defect": "A frame finishing one message and starting another loses the completion."
+        },
+        "grpc_after_fragment": {
+          "function": "rtdb_grpc_transport::request_body::request_body_step::after_fragment",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "find": "else { (size, completed) }",
+          "replace": "else { (size, false) }"
+        },
+        "grpc_charge_for": {
+          "function": "rtdb_grpc_transport::request_body::request_body_step::charge_for",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "find": "if was_large == large => Charge::Settle(held)",
+          "replace": "if was_large != large => Charge::Settle(held)"
+        },
+        "grpc_fragment": {
+          "function": "rtdb_grpc_transport::request_body::request_body_step::fragment",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "find": "Fragment::Body { left: body_left(remaining, count) }",
+          "replace": "Fragment::Body { left: remaining }"
+        },
+        "w20_c13_request_body_body_left": {
+          "function": "rtdb_grpc_transport::request_body::request_body_step::body_left",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "find": "    remaining - taken",
+          "replace": "    remaining"
+        },
+        "w20_c13_request_body_empty_starts_call": {
+          "function": "rtdb_grpc_transport::request_body::request_body_step::first_bytes",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "find": "let first = !*begun && received != 0;",
+          "replace": "let first = !*begun;"
+        },
+        "w20_c13_request_body_frame_take": {
+          "function": "rtdb_grpc_transport::request_body::request_body_step::frame_take",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "find": "    if available < wanted { available } else { wanted }",
+          "replace": "    if available < wanted { available } else { 0 }"
+        },
+        "w20_c13_request_body_large_budget": {
+          "function": "rtdb_grpc_transport::request_body::request_body_step::large_budget",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "find": "    let share = limit / 4;",
+          "replace": "    let share = limit / 8;"
+        },
+        "w20_c13_request_body_large_message": {
+          "function": "rtdb_grpc_transport::request_body::request_body_step::large_message",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "find": "    bytes > small",
+          "replace": "    bytes >= small"
+        },
+        "w20_c13_request_body_message_complete": {
+          "function": "rtdb_grpc_transport::request_body::request_body_step::message_complete",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "find": "fn message_complete(partial: usize, prefix: usize, remaining: usize) -> bool {\n    partial >= prefix && remaining == 0\n}",
+          "replace": "fn message_complete(partial: usize, prefix: usize, remaining: usize) -> bool {\n    partial > prefix && remaining == 0\n}"
+        },
+        "w20_c13_request_body_needs_timer": {
+          "function": "rtdb_grpc_transport::request_body::request_body_step::needs_timer",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "find": "    size != 0 || !begun",
+          "replace": "    size != 0 && !begun"
+        },
+        "w20_c13_request_body_prefix_ready": {
+          "function": "rtdb_grpc_transport::request_body::request_body_step::prefix_ready",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "find": "    partial + taken == prefix",
+          "replace": "    partial + taken < prefix"
+        },
+        "w20_c13_request_body_reset_timer": {
+          "function": "rtdb_grpc_transport::request_body::request_body_step::reset_timer",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "find": "    first || completed || grew",
+          "replace": "    first || grew"
+        },
+        "w20_c13_request_body_small_budget": {
+          "function": "rtdb_grpc_transport::request_body::request_body_step::small_budget",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "find": "    let share = limit / 16;",
+          "replace": "    let share = limit / 8;"
+        },
+        "w20_c13_request_body_with_frame": {
+          "function": "rtdb_grpc_transport::request_body::request_body_step::with_frame",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "find": "    if received > usize::MAX - partial { usize::MAX } else { partial + received }",
+          "replace": "    if received > usize::MAX - partial { partial } else { partial + received }"
         }
       }
     },

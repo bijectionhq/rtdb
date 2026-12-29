@@ -53,4 +53,5 @@ pub mod time;
 pub mod write_fence;
 pub mod traffic_lane;
 pub mod typed_tables;
+pub mod witness;
 pub mod witness_key;

@@ -11,7 +11,7 @@ publish.workspace = true
 futures.workspace = true
 http.workspace = true
 prost.workspace = true
-rtdb-grpc.workspace = true
+rtdb-grpc-transport.workspace = true
 rtdb-wire = { workspace = true, features = ["grpc"] }
 tonic = "=0.14.5"
 tonic-prost = "=0.14.5"
