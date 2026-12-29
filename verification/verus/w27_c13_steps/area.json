@@ -353,8 +353,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/fresh_step.rs",
-          "find": "    0\n",
-          "replace": "    1\n"
+          "find": "fn initial_capacity() -> usize {\n    0\n",
+          "replace": "fn initial_capacity() -> usize {\n    1\n"
         }
       ],
       "expect": [
@@ -540,8 +540,8 @@
       "mutate": [
         {
           "file": "rust/crates/eval/src/walk_step.rs",
-          "find": "    256\n",
-          "replace": "    128\n"
+          "find": "fn red_zone_kib() -> usize {\n    256\n",
+          "replace": "fn red_zone_kib() -> usize {\n    128\n"
         }
       ],
       "expect": [
@@ -557,8 +557,8 @@
       "mutate": [
         {
           "file": "rust/crates/eval/src/walk_step.rs",
-          "find": "    2\n",
-          "replace": "    1\n"
+          "find": "fn segment_mib() -> usize {\n    2\n",
+          "replace": "fn segment_mib() -> usize {\n    1\n"
         }
       ],
       "expect": [
@@ -761,8 +761,8 @@
       "mutate": [
         {
           "file": "rust/crates/session/src/node_runtime/metrics_step.rs",
-          "find": "    512\n",
-          "replace": "    256\n"
+          "find": "fn node_bytes() -> usize {\n    512\n",
+          "replace": "fn node_bytes() -> usize {\n    256\n"
         }
       ],
       "expect": [
@@ -778,8 +778,8 @@
       "mutate": [
         {
           "file": "rust/crates/session/src/node_runtime/metrics_step.rs",
-          "find": "    8192\n",
-          "replace": "    4096\n"
+          "find": "fn base_reservation() -> usize {\n    8192\n",
+          "replace": "fn base_reservation() -> usize {\n    4096\n"
         }
       ],
       "expect": [

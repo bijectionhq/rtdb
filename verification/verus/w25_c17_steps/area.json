@@ -613,8 +613,8 @@
       "mutate": [
         {
           "file": "rust/crates/maintenance/src/derived_lane_step.rs",
-          "find": "    1\n",
-          "replace": "    0\n"
+          "find": "fn read_pattern() -> u32 {\n    1\n",
+          "replace": "fn read_pattern() -> u32 {\n    0\n"
         }
       ],
       "expect": [

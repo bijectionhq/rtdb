@@ -326,8 +326,8 @@
       "mutate": [
         {
           "file": "rust/crates/grpc-flight/src/arrow_step.rs",
-          "find": "    8192\n",
-          "replace": "    4096\n"
+          "find": "fn schema_base() -> usize {\n    8192\n",
+          "replace": "fn schema_base() -> usize {\n    4096\n"
         }
       ],
       "expect": [

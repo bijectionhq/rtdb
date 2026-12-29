@@ -483,8 +483,8 @@
       "mutate": [
         {
           "file": "rust/crates/host/src/meters/key_home_step.rs",
-          "find": "    1024\n",
-          "replace": "    512\n"
+          "find": "fn silence_charge() -> usize {\n    1024\n",
+          "replace": "fn silence_charge() -> usize {\n    512\n"
         }
       ],
       "expect": [

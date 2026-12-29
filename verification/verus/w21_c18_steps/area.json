@@ -330,8 +330,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/evidence/seal_step.rs",
-          "find": "    4\n",
-          "replace": "    3\n"
+          "find": "fn seal_items() -> u64 {\n    4\n",
+          "replace": "fn seal_items() -> u64 {\n    3\n"
         }
       ],
       "expect": [

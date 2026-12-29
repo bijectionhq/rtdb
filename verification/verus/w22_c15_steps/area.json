@@ -635,8 +635,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/maintenance/asked_dues_step.rs",
-          "find": "    0\n",
-          "replace": "    1\n"
+          "find": "fn immediate() -> i64 {\n    0\n",
+          "replace": "fn immediate() -> i64 {\n    1\n"
         }
       ],
       "expect": [

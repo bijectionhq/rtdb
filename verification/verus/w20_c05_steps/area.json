@@ -421,8 +421,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/admin/root_admin/operator_step.rs",
-          "find": "    32\n",
-          "replace": "    0\n"
+          "find": "fn queued_connections() -> usize {\n    32\n",
+          "replace": "fn queued_connections() -> usize {\n    0\n"
         }
       ],
       "expect": [
@@ -438,8 +438,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/admin/root_admin/operator_step.rs",
-          "find": "    16\n",
-          "replace": "    1\n"
+          "find": "fn connection_streams() -> u32 {\n    16\n",
+          "replace": "fn connection_streams() -> u32 {\n    1\n"
         }
       ],
       "expect": [

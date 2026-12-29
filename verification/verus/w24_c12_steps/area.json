@@ -96,8 +96,8 @@
       "mutate": [
         {
           "file": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
-          "find": "    2\n",
-          "replace": "    3\n"
+          "find": "fn media_format() -> u32 {\n    2\n",
+          "replace": "fn media_format() -> u32 {\n    3\n"
         }
       ],
       "expect": [
@@ -147,8 +147,8 @@
       "mutate": [
         {
           "file": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
-          "find": "    3\n",
-          "replace": "    1\n"
+          "find": "fn pool_format() -> u32 {\n    3\n",
+          "replace": "fn pool_format() -> u32 {\n    1\n"
         }
       ],
       "expect": [

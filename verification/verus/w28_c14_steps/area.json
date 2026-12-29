@@ -368,8 +368,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/change_positions/positions_step.rs",
-          "find": "    9\n",
-          "replace": "    8\n"
+          "find": "fn levels() -> u32 {\n    9\n",
+          "replace": "fn levels() -> u32 {\n    8\n"
         }
       ],
       "expect": [

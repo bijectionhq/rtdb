@@ -163,8 +163,8 @@
       "mutate": [
         {
           "file": "verification/verus/w21_c19_steps/member_read_step.rs",
-          "find": "    4\n",
-          "replace": "    3\n"
+          "find": "fn statement_items() -> u64 {\n    4\n",
+          "replace": "fn statement_items() -> u64 {\n    3\n"
         }
       ],
       "expect": [

@@ -243,8 +243,8 @@
       "mutate": [
         {
           "file": "rust/crates/effects/src/cancel_step.rs",
-          "find": "    0\n",
-          "replace": "    1\n"
+          "find": "fn first_cut() -> usize {\n    0\n",
+          "replace": "fn first_cut() -> usize {\n    1\n"
         }
       ],
       "expect": [
@@ -532,8 +532,8 @@
       "mutate": [
         {
           "file": "rust/crates/query/src/sections/read/operator_cases_step.rs",
-          "find": "    10\n",
-          "replace": "    0\n"
+          "find": "fn page_limit() -> u32 {\n    10\n",
+          "replace": "fn page_limit() -> u32 {\n    0\n"
         }
       ],
       "expect": [

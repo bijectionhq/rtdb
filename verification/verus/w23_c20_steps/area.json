@@ -422,7 +422,7 @@
     },
     "w23_c20_work_check_stride": {
       "defect": "Delays each cancellation check by doubling the stride.",
-      "mutate": [{"file": "rust/crates/columnar/src/batch_work_step.rs", "find": "    1024\n", "replace": "    2048\n"}],
+      "mutate": [{"file": "rust/crates/columnar/src/batch_work_step.rs", "find": "fn check_stride() -> usize {\n    1024\n", "replace": "fn check_stride() -> usize {\n    2048\n"}],
       "expect": [{"file": "rust/crates/columnar/src/batch_work_step.rs", "function": "check_stride", "category": "postcondition not satisfied"}]
     },
     "w23_c20_work_row_in_stride": {

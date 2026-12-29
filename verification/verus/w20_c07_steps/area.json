@@ -122,7 +122,7 @@
     },
     "w20_end_written_size": {
       "defect": "The statement omits a field from its array length.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "find": "    16\n", "replace": "    15\n"}],
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "find": "fn statement_items() -> u64 {\n    16\n", "replace": "fn statement_items() -> u64 {\n    15\n"}],
       "expect": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "function": "statement_items", "category": "postcondition not satisfied"}]
     },
     "w20_end_extended": {
@@ -132,7 +132,7 @@
     },
     "w20_end_cut_size": {
       "defect": "The shared cut omits its timestamp slot.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "find": "    2\n", "replace": "    1\n"}],
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "find": "fn shared_cut_items() -> u64 {\n    2\n", "replace": "fn shared_cut_items() -> u64 {\n    1\n"}],
       "expect": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "function": "shared_cut_items", "category": "postcondition not satisfied"}]
     },
     "w20_end_short_cut": {

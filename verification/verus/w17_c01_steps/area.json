@@ -198,8 +198,8 @@
       "mutate": [
         {
           "file": "rust/crates/keys-fs/src/file_step.rs",
-          "find": "    33\n",
-          "replace": "    32\n"
+          "find": "fn read_bound() -> u64 {\n    33\n",
+          "replace": "fn read_bound() -> u64 {\n    32\n"
         }
       ],
       "expect": [

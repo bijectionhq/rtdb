@@ -660,8 +660,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/admission_step.rs",
-          "find": "    0\n",
-          "replace": "    1\n"
+          "find": "fn initial_retirement() -> u64 {\n    0\n",
+          "replace": "fn initial_retirement() -> u64 {\n    1\n"
         }
       ],
       "expect": [

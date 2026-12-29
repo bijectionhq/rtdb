@@ -155,8 +155,8 @@
       "mutate": [
         {
           "file": "rust/crates/host/src/meters/pending_retirements_step.rs",
-          "find": "    1024\n",
-          "replace": "    0\n"
+          "find": "fn scrape_bytes() -> usize {\n    1024\n",
+          "replace": "fn scrape_bytes() -> usize {\n    0\n"
         }
       ],
       "expect": [
