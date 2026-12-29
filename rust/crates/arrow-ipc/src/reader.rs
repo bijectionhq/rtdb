@@ -24,6 +24,7 @@
 //!
 //! [`Seek`]: std::io::Seek
 
+#![forbid(unsafe_code)]
 #![allow(clippy::disallowed_types, reason = "dictionaries are looked up by id and metadata by key; neither is walked")]
 
 mod counts;
@@ -42,7 +43,7 @@ use arrow_array::*;
 use arrow_buffer::{
     ArrowNativeType, BooleanBuffer, Buffer, MutableBuffer, NullBuffer, ScalarBuffer,
 };
-use arrow_data::{ArrayData, ArrayDataBuilder, UnsafeFlag};
+use arrow_data::{ArrayData, ArrayDataBuilder};
 use arrow_schema::*;
 
 use crate::compression::{CompressionCodec, DecompressionContext};
@@ -110,7 +111,6 @@ impl RecordBatchDecoder<'_> {
     ///     - check if the bit width of non-64-bit numbers is 64, and
     ///     - read the buffer as 64-bit (signed integer or float), and
     ///     - cast the 64-bit array to the appropriate data type
-    #[allow(unsafe_code)]
     fn create_array(
         &mut self,
         field: &Field,
@@ -275,14 +275,7 @@ impl RecordBatchDecoder<'_> {
                     exact_child_lengths(&children, len, "sparse union")?;
                 }
 
-                let array = if self.skip_validation.get() {
-                    // SAFETY: the trusted batch supplies valid child IDs and dense offsets for these fields.
-                    unsafe {
-                        UnionArray::new_unchecked(fields.clone(), type_ids, value_offsets, children)
-                    }
-                } else {
-                    UnionArray::try_new(fields.clone(), type_ids, value_offsets, children)?
-                };
+                let array = UnionArray::try_new(fields.clone(), type_ids, value_offsets, children)?;
                 Ok(Arc::new(array))
             }
             Null => {
@@ -383,21 +376,9 @@ impl RecordBatchDecoder<'_> {
     }
 
     /// Update the ArrayDataBuilder based on settings in this decoder
-    #[allow(unsafe_code)]
     fn create_array_from_builder(&self, builder: ArrayDataBuilder) -> Result<ArrayRef, ArrowError> {
         let align_in_builder = !self.require_alignment && self.buffer_allocator.is_none();
-        let mut builder = builder.align_buffers(align_in_builder);
-        if self.skip_validation.get() {
-            // SAFETY: the caller opting out guarantees valid values and offsets for this field.
-            unsafe { builder = builder.skip_validation(true) }
-            let data = builder.build()?;
-            // RTDB: buffer sizes and null counts, checked before `make_array` asserts on the former or a slice
-            // recomputes the latter; values stay unvalidated.
-            data.validate()?;
-            data.validate_nulls()?;
-            return Ok(make_array(data));
-        };
-        Ok(make_array(builder.build()?))
+        Ok(make_array(builder.align_buffers(align_in_builder).build()?))
     }
 
     /// Reads the correct number of buffers based on list type and null_count, and creates a
@@ -459,7 +440,6 @@ impl RecordBatchDecoder<'_> {
         )
     }
 
-    #[allow(unsafe_code)]
     fn create_struct_array(
         &self,
         struct_node: &FieldNode,
@@ -469,26 +449,18 @@ impl RecordBatchDecoder<'_> {
     ) -> Result<ArrayRef, ArrowError> {
         let null_count = struct_node.null_count() as usize;
         let len = struct_node.length() as usize;
-        let skip_validation = self.skip_validation.get();
 
         let nulls = if let Some(bitmap) = validity(struct_node, &null_buffer)? {
             let validity_buffer = BooleanBuffer::new(bitmap, 0, len);
-            let null_buffer = if skip_validation {
-                // SAFETY: the trusted batch guarantees the stated null count matches the sized bitmap.
-                unsafe { NullBuffer::new_unchecked(validity_buffer, null_count) }
-            } else {
-                let null_buffer = NullBuffer::new(validity_buffer);
+            let null_buffer = NullBuffer::new(validity_buffer);
 
-                if null_buffer.null_count() != null_count {
-                    return Err(ArrowError::InvalidArgumentError(format!(
-                        "null_count value ({}) doesn't match actual number of nulls in array ({})",
-                        null_count,
-                        null_buffer.null_count()
-                    )));
-                }
-
-                null_buffer
-            };
+            if null_buffer.null_count() != null_count {
+                return Err(ArrowError::InvalidArgumentError(format!(
+                    "null_count value ({}) doesn't match actual number of nulls in array ({})",
+                    null_count,
+                    null_buffer.null_count()
+                )));
+            }
 
             Some(null_buffer)
         } else {
@@ -502,12 +474,7 @@ impl RecordBatchDecoder<'_> {
 
         exact_child_lengths(&struct_arrays, len, "struct")?;
 
-        let struct_array = if skip_validation {
-            // SAFETY: children match the fields in order and length, and the trusted batch satisfies field nullability.
-            unsafe { StructArray::new_unchecked(struct_fields.clone(), struct_arrays, nulls) }
-        } else {
-            StructArray::try_new(struct_fields.clone(), struct_arrays, nulls)?
-        };
+        let struct_array = StructArray::try_new(struct_fields.clone(), struct_arrays, nulls)?;
 
         Ok(Arc::new(struct_array))
     }
@@ -567,10 +534,6 @@ pub struct RecordBatchDecoder<'a> {
     /// Are buffers required to already be aligned? See
     /// [`RecordBatchDecoder::with_require_alignment`] for details
     require_alignment: bool,
-    /// Should validation be skipped when reading data? Defaults to false.
-    ///
-    /// See [`FileDecoder::with_skip_validation`] for details.
-    skip_validation: UnsafeFlag,
     /// RTDB: Optional funded buffer allocator for decompression and alignment copies.
     buffer_allocator: Option<&'a mut (dyn BufferAllocator + 'a)>,
 }
@@ -608,7 +571,6 @@ impl<'a> RecordBatchDecoder<'a> {
             buffers: buffers.iter(),
             projection: None,
             require_alignment: false,
-            skip_validation: UnsafeFlag::new(),
             buffer_allocator: None,
         })
     }
@@ -629,22 +591,6 @@ impl<'a> RecordBatchDecoder<'a> {
     /// if necessary.
     pub fn with_require_alignment(mut self, require_alignment: bool) -> Self {
         self.require_alignment = require_alignment;
-        self
-    }
-
-    /// Specifies if validation should be skipped when reading data (defaults to `false`)
-    ///
-    /// Note this API is somewhat "funky" as it allows the caller to skip validation
-    /// without having to use `unsafe` code. If this is ever made public
-    /// it should be made clearer that this is a potentially unsafe by
-    /// using an `unsafe` function that takes a boolean flag.
-    ///
-    /// # Safety
-    ///
-    /// Relies on the caller only passing a flag with `true` value if they are
-    /// certain that the data is valid
-    pub(crate) fn with_skip_validation(mut self, skip_validation: UnsafeFlag) -> Self {
-        self.skip_validation = skip_validation;
         self
     }
 
@@ -878,13 +824,13 @@ fn sized_buffer(buffer: Buffer, bytes: usize, what: &str) -> Result<Buffer, Arro
 }
 
 /// RTDB: the validity bitmap of a column that has nulls. One too short for the rows is an error, where the
-/// `BooleanBuffer` that `ArrayDataBuilder::build` makes would assert. Arrow checks that only when it validates.
+/// `BooleanBuffer` that `ArrayDataBuilder::build` makes would assert.
 fn validity(node: &FieldNode, buffer: &Buffer) -> Result<Option<Buffer>, ArrowError> {
     let bytes = (node.length() as usize).div_ceil(8);
     (node.null_count() > 0).then(|| sized_buffer(buffer.clone(), bytes, "validity")).transpose()
 }
 
-/// RTDB: children that do not have exactly their parent's length, which the unchecked constructors would truncate.
+/// RTDB: reject children whose lengths differ from their parent before constructing the array.
 fn exact_child_lengths(children: &[ArrayRef], len: usize, what: &str) -> Result<(), ArrowError> {
     match children.iter().find(|child| child.len() != len) {
         Some(child) => Err(ArrowError::IpcError(format!("Arrow {what} child holds {} rows, needing {len}", child.len()))),
@@ -913,31 +859,6 @@ pub fn read_record_batch(
     RecordBatchDecoder::try_new(buf, batch, schema, dictionaries_by_id, metadata)?
         .with_projection(projection)
         .with_require_alignment(false)
-        .read_record_batch()
-}
-
-/// [`read_record_batch`] without validating the decoded arrays, as [`FileDecoder::with_skip_validation`] does for a
-/// whole block: the header and body can come from separate buffers.
-///
-/// # Safety
-/// The batch, body and dictionaries must encode valid Arrow arrays for `schema`,
-/// including all offsets, type IDs, null counts and value representations.
-#[allow(unsafe_code)]
-pub unsafe fn read_record_batch_unchecked(
-    buf: &Buffer,
-    batch: crate::RecordBatch,
-    schema: SchemaRef,
-    dictionaries_by_id: &HashMap<i64, ArrayRef>,
-    projection: Option<&[usize]>,
-    metadata: &MetadataVersion,
-) -> Result<RecordBatch, ArrowError> {
-    let mut skip_validation = UnsafeFlag::new();
-    // SAFETY: the caller upholds this function's contract.
-    unsafe { skip_validation.set(true) };
-    RecordBatchDecoder::try_new(buf, batch, schema, dictionaries_by_id, metadata)?
-        .with_projection(projection)
-        .with_require_alignment(false)
-        .with_skip_validation(skip_validation)
         .read_record_batch()
 }
 
@@ -1066,7 +987,6 @@ pub fn read_dictionary(
         dictionaries_by_id,
         metadata,
         false,
-        UnsafeFlag::new(),
     )
 }
 
@@ -1077,7 +997,6 @@ fn read_dictionary_impl(
     dictionaries_by_id: &mut HashMap<i64, ArrayRef>,
     metadata: &MetadataVersion,
     require_alignment: bool,
-    skip_validation: UnsafeFlag,
 ) -> Result<(), ArrowError> {
     let id = batch.id();
 
@@ -1088,7 +1007,6 @@ fn read_dictionary_impl(
         dictionaries_by_id,
         metadata,
         require_alignment,
-        skip_validation,
         None,
     )?;
 
@@ -1137,7 +1055,6 @@ fn update_dictionaries(
 /// Given a dictionary batch IPC message/body along with the full state of a
 /// stream including schema, dictionary cache, metadata, and other flags, this
 /// function will parse the buffer into an array of dictionary values.
-#[allow(clippy::too_many_arguments)]
 fn get_dictionary_values<'alloc>(
     buf: &Buffer,
     batch: crate::DictionaryBatch,
@@ -1145,7 +1062,6 @@ fn get_dictionary_values<'alloc>(
     dictionaries_by_id: &mut HashMap<i64, ArrayRef>,
     metadata: &MetadataVersion,
     require_alignment: bool,
-    skip_validation: UnsafeFlag,
     allocator: Option<&mut (dyn BufferAllocator + 'alloc)>,
 ) -> Result<ArrayRef, ArrowError> {
     let id = batch.id();
@@ -1173,8 +1089,7 @@ fn get_dictionary_values<'alloc>(
                 dictionaries_by_id,
                 metadata,
             )?
-            .with_require_alignment(require_alignment)
-            .with_skip_validation(skip_validation);
+            .with_require_alignment(require_alignment);
             if let Some(allocator) = allocator {
                 decoder = decoder.with_buffer_allocator(allocator);
             }
@@ -1312,7 +1227,6 @@ pub struct FileDecoder {
     version: MetadataVersion,
     projection: Option<Vec<usize>>,
     require_alignment: bool,
-    skip_validation: UnsafeFlag,
 }
 
 impl FileDecoder {
@@ -1324,7 +1238,6 @@ impl FileDecoder {
             dictionaries: Default::default(),
             projection: None,
             require_alignment: false,
-            skip_validation: UnsafeFlag::new(),
         }
     }
 
@@ -1348,23 +1261,6 @@ impl FileDecoder {
     /// [`arrow_data::ArrayData`].
     pub fn with_require_alignment(mut self, require_alignment: bool) -> Self {
         self.require_alignment = require_alignment;
-        self
-    }
-
-    /// Specifies if validation should be skipped when reading data (defaults to `false`)
-    ///
-    /// # Safety
-    ///
-    /// This flag must only be set to `true` when you trust the input data and are sure the data you are
-    /// reading is a valid Arrow IPC file, otherwise undefined behavior may
-    /// result.
-    ///
-    /// For example, some programs may wish to trust reading IPC files written
-    /// by the same process that created the files.
-    #[allow(unsafe_code)]
-    pub unsafe fn with_skip_validation(mut self, skip_validation: bool) -> Self {
-        // SAFETY: enabling this flag requires the same valid input guarantee from our caller.
-        unsafe { self.skip_validation.set(skip_validation) };
         self
     }
 
@@ -1393,7 +1289,6 @@ impl FileDecoder {
                     &mut self.dictionaries,
                     &message.version(),
                     self.require_alignment,
-                    self.skip_validation.clone(),
                 )
             }
             t => Err(ArrowError::ParseError(format!(
@@ -1427,7 +1322,6 @@ impl FileDecoder {
                 )?
                 .with_projection(self.projection.as_deref())
                 .with_require_alignment(self.require_alignment)
-                .with_skip_validation(self.skip_validation.clone())
                 .read_record_batch()
                 .map(Some)
             }
@@ -1733,18 +1627,6 @@ impl<R: Read + Seek> FileReader<R> {
     pub fn get_mut(&mut self) -> &mut R {
         &mut self.reader
     }
-
-    /// Specifies if validation should be skipped when reading data (defaults to `false`)
-    ///
-    /// # Safety
-    ///
-    /// See [`FileDecoder::with_skip_validation`]
-    #[allow(unsafe_code)]
-    pub unsafe fn with_skip_validation(mut self, skip_validation: bool) -> Self {
-        // SAFETY: enabling this flag requires the same valid input guarantee from our caller.
-        self.decoder = unsafe { self.decoder.with_skip_validation(skip_validation) };
-        self
-    }
 }
 
 impl<R: Read + Seek> Iterator for FileReader<R> {
@@ -1818,11 +1700,6 @@ pub struct StreamReader<R> {
 
     /// Optional projection
     projection: Option<(Vec<usize>, Schema)>,
-
-    /// Should validation be skipped when reading data? Defaults to false.
-    ///
-    /// See [`FileDecoder::with_skip_validation`] for details.
-    skip_validation: UnsafeFlag,
 
     /// RTDB: see [`StreamReader::with_own_buffers`].
     own_buffers: bool,
@@ -1902,7 +1779,6 @@ impl<R: Read> StreamReader<R> {
             finished: false,
             dictionaries_by_id,
             projection,
-            skip_validation: UnsafeFlag::new(),
             own_buffers: false,
         })
     }
@@ -2020,8 +1896,7 @@ impl<R: Read> StreamReader<R> {
                     &version,
                 )?
                 .with_projection(self.projection.as_ref().map(|x| x.0.as_ref()))
-                .with_require_alignment(false)
-                .with_skip_validation(self.skip_validation.clone());
+                .with_require_alignment(false);
                 if let Some(allocator) = allocator {
                     decoder = decoder.with_buffer_allocator(allocator);
                 }
@@ -2044,7 +1919,6 @@ impl<R: Read> StreamReader<R> {
                     &mut self.dictionaries_by_id,
                     &version,
                     false,
-                    self.skip_validation.clone(),
                     allocator,
                 )?;
 
@@ -2083,18 +1957,6 @@ impl<R: Read> StreamReader<R> {
     /// It is inadvisable to directly read from the underlying reader.
     pub fn get_mut(&mut self) -> &mut R {
         self.reader.inner_mut()
-    }
-
-    /// Specifies if validation should be skipped when reading data (defaults to `false`)
-    ///
-    /// # Safety
-    ///
-    /// See [`FileDecoder::with_skip_validation`]
-    #[allow(unsafe_code)]
-    pub unsafe fn with_skip_validation(mut self, skip_validation: bool) -> Self {
-        // SAFETY: enabling this flag requires the same valid input guarantee from our caller.
-        unsafe { self.skip_validation.set(skip_validation) };
-        self
     }
 }
 
@@ -2234,7 +2096,6 @@ impl<R: Read> MessageReader<R> {
 }
 
 #[cfg(test)]
-#[allow(unsafe_code)]
 mod tests {
     use std::io::Cursor;
 
@@ -2248,7 +2109,7 @@ mod tests {
     use crate::{root_as_footer, root_as_message, size_prefixed_root_as_message};
     use arrow_array::builder::{PrimitiveRunBuilder, UnionBuilder};
     use arrow_array::types::*;
-    use arrow_buffer::{NullBuffer, OffsetBuffer};
+    use arrow_buffer::NullBuffer;
     use arrow_data::ArrayDataBuilder;
 
     fn create_test_projection_schema() -> Schema {
@@ -2561,7 +2422,6 @@ mod tests {
         assert!(read_zeroed_batch(integers(0), -1, &[], &[], None, None).is_err());
         assert!(read_zeroed_batch(integers(1), 2, &[FieldNode::new(2, -1)], &[bits, cells], None, None).is_err());
         assert!(read_zeroed_batch(integers(1), 2, &[FieldNode::new(2, 3)], &[bits, cells], None, None).is_err());
-        // A bitmap too short for the rows is refused here, and not by the validation that an unchecked read leaves out.
         let error = read_zeroed_batch(integers(1), 2, &[FieldNode::new(2, 1)], &[bits, cells], None, None).unwrap_err();
         assert!(matches!(&error, ArrowError::IpcError(text) if text.contains("validity")), "{error}");
         for further in [-1, -2, i64::MIN, i64::MAX] {
@@ -2701,9 +2561,7 @@ mod tests {
     fn duplicate_projection_cannot_bypass_batch_shape_checks() {
         let batch = create_test_projection_batch_data(&create_test_projection_schema());
         let bytes = write_ipc(&batch);
-        let reader = FileReader::try_new(std::io::Cursor::new(bytes), Some(vec![0, 0])).unwrap();
-        // SAFETY: the input is a valid batch serialized by the IPC writer above.
-        let mut reader = unsafe { reader.with_skip_validation(true) };
+        let mut reader = FileReader::try_new(std::io::Cursor::new(bytes), Some(vec![0, 0])).unwrap();
         assert!(matches!(reader.next(), Some(Err(ArrowError::InvalidArgumentError(_)))));
     }
 
@@ -2823,15 +2681,6 @@ mod tests {
         reader.next().unwrap()
     }
 
-    /// Return the first record batch read from the IPC File buffer, disabling
-    /// validation
-    fn read_ipc_skip_validation(buf: &[u8]) -> Result<RecordBatch, ArrowError> {
-        let mut reader = unsafe {
-            FileReader::try_new(std::io::Cursor::new(buf), None)?.with_skip_validation(true)
-        };
-        reader.next().unwrap()
-    }
-
     fn roundtrip_ipc(rb: &RecordBatch) -> RecordBatch {
         let buf = write_ipc(rb);
         read_ipc(&buf).unwrap()
@@ -2840,19 +2689,6 @@ mod tests {
     /// Return the first record batch read from the IPC File buffer
     /// using the FileDecoder API
     fn read_ipc_with_decoder(buf: Vec<u8>) -> Result<RecordBatch, ArrowError> {
-        read_ipc_with_decoder_inner(buf, false)
-    }
-
-    /// Return the first record batch read from the IPC File buffer
-    /// using the FileDecoder API, disabling validation
-    fn read_ipc_with_decoder_skip_validation(buf: Vec<u8>) -> Result<RecordBatch, ArrowError> {
-        read_ipc_with_decoder_inner(buf, true)
-    }
-
-    fn read_ipc_with_decoder_inner(
-        buf: Vec<u8>,
-        skip_validation: bool,
-    ) -> Result<RecordBatch, ArrowError> {
         let buffer = Buffer::from_vec(buf);
         let trailer_start = buffer.len() - 10;
         let footer_len = read_footer_length(buffer[trailer_start..].try_into().unwrap())?;
@@ -2861,10 +2697,7 @@ mod tests {
 
         let schema = fb_to_schema(footer.schema().unwrap());
 
-        let mut decoder = unsafe {
-            FileDecoder::new(Arc::new(schema), footer.version())
-                .with_skip_validation(skip_validation)
-        };
+        let mut decoder = FileDecoder::new(Arc::new(schema), footer.version());
         // Read dictionaries
         for block in footer.dictionaries().iter().flatten() {
             let block_len = block.bodyLength() as usize + block.metaDataLength() as usize;
@@ -2894,15 +2727,6 @@ mod tests {
     /// Return the first record batch read from the IPC Stream buffer
     fn read_stream(buf: &[u8]) -> Result<RecordBatch, ArrowError> {
         let mut reader = StreamReader::try_new(std::io::Cursor::new(buf), None)?;
-        reader.next().unwrap()
-    }
-
-    /// Return the first record batch read from the IPC Stream buffer,
-    /// disabling validation
-    fn read_stream_skip_validation(buf: &[u8]) -> Result<RecordBatch, ArrowError> {
-        let mut reader = unsafe {
-            StreamReader::try_new(std::io::Cursor::new(buf), None)?.with_skip_validation(true)
-        };
         reader.next().unwrap()
     }
 
@@ -3543,83 +3367,49 @@ mod tests {
 
     #[test]
     fn test_invalid_struct_array_ipc_read_errors() {
-        let a_field = Field::new("a", DataType::Int32, false);
-        let b_field = Field::new("b", DataType::Int32, false);
-        let struct_fields = Fields::from(vec![a_field.clone(), b_field.clone()]);
-
-        let a_array_data = ArrayData::builder(a_field.data_type().clone())
-            .len(4)
-            .add_buffer(Buffer::from_slice_ref([1, 2, 3, 4]))
-            .build()
-            .unwrap();
-        let b_array_data = ArrayData::builder(b_field.data_type().clone())
-            .len(3)
-            .add_buffer(Buffer::from_slice_ref([5, 6, 7]))
-            .build()
-            .unwrap();
-
-        let invalid_struct_arr = unsafe {
-            StructArray::new_unchecked(
-                struct_fields,
-                vec![make_array(a_array_data), make_array(b_array_data)],
-                None,
-            )
-        };
-
+        let values = Arc::new(Int32Array::from(vec![1, 2, 3, 4])) as ArrayRef;
+        let array = StructArray::from(vec![
+            (Arc::new(Field::new("a", DataType::Int32, false)), values.clone()),
+            (Arc::new(Field::new("b", DataType::Int32, false)), values),
+        ]);
         expect_ipc_validation_error(
-            Arc::new(invalid_struct_arr),
-            "Invalid argument error: Incorrect array length for StructArray field \"b\", expected 4 got 3",
+            Arc::new(array),
+            |header, _| {
+                let batch = root_as_message(header).unwrap().header_as_record_batch().unwrap();
+                let child = batch.nodes().unwrap().get(2);
+                let start = child.0.as_ptr() as usize - header.as_ptr() as usize;
+                header[start..start + 8].copy_from_slice(&3i64.to_le_bytes());
+            },
+            ArrowError::IpcError("Arrow struct child holds 3 rows, needing 4".into()),
+        );
+    }
+
+    #[test]
+    fn struct_null_count_must_match_the_bitmap() {
+        let fields = Fields::from(vec![Field::new("a", DataType::Int32, false)]);
+        let values = Arc::new(Int32Array::from(vec![1, 2, 3, 4])) as ArrayRef;
+        let nulls = NullBuffer::from(vec![true, false, true, true]);
+        let array = StructArray::try_new(fields, vec![values], Some(nulls)).unwrap();
+        expect_ipc_validation_error(
+            Arc::new(array),
+            |header, body| record_buffer(header, body, 0)[0] |= 0b10,
+            ArrowError::InvalidArgumentError(
+                "null_count value (1) doesn't match actual number of nulls in array (0)".into(),
+            ),
         );
     }
 
     #[test]
     fn test_invalid_nested_array_ipc_read_errors() {
-        // one of the nested arrays has invalid data
-        let a_field = Field::new("a", DataType::Int32, false);
-        let b_field = Field::new("b", DataType::Utf8, false);
-
-        let schema = Arc::new(Schema::new(vec![Field::new_struct(
-            "s",
-            vec![a_field.clone(), b_field.clone()],
-            false,
-        )]));
-
-        let a_array_data = ArrayData::builder(a_field.data_type().clone())
-            .len(4)
-            .add_buffer(Buffer::from_slice_ref([1, 2, 3, 4]))
-            .build()
-            .unwrap();
-        // invalid nested child array -- length is correct, but has invalid utf8 data
-        let b_array_data = {
-            let valid: &[u8] = b"   ";
-            let mut invalid = vec![];
-            invalid.extend_from_slice(b"ValidString");
-            invalid.extend_from_slice(INVALID_UTF8_FIRST_CHAR);
-            let binary_array =
-                BinaryArray::from_iter(vec![None, Some(valid), None, Some(&invalid)]);
-            let array = unsafe {
-                StringArray::new_unchecked(
-                    binary_array.offsets().clone(),
-                    binary_array.values().clone(),
-                    binary_array.nulls().cloned(),
-                )
-            };
-            array.into_data()
-        };
-        let struct_data_type = schema.field(0).data_type();
-
-        let invalid_struct_arr = unsafe {
-            make_array(
-                ArrayData::builder(struct_data_type.clone())
-                    .len(4)
-                    .add_child_data(a_array_data)
-                    .add_child_data(b_array_data)
-                    .build_unchecked(),
-            )
-        };
+        let values = StringArray::from(vec![None, Some("   "), None, Some("ValidStringXXXX")]);
+        let array = StructArray::from(vec![
+            (Arc::new(Field::new("a", DataType::Int32, false)), Arc::new(Int32Array::from(vec![1, 2, 3, 4])) as ArrayRef),
+            (Arc::new(Field::new("b", DataType::Utf8, true)), Arc::new(values) as ArrayRef),
+        ]);
         expect_ipc_validation_error(
-            invalid_struct_arr,
-            "Invalid argument error: Invalid UTF8 sequence at string index 3 (3..18): invalid utf-8 sequence of 1 bytes from index 11",
+            Arc::new(array),
+            corrupt_utf8,
+            ArrowError::InvalidArgumentError("Invalid UTF8 sequence at string index 3 (3..18): invalid utf-8 sequence of 1 bytes from index 11".into()),
         );
     }
 
@@ -3681,134 +3471,119 @@ mod tests {
 
     #[test]
     fn test_validation_of_invalid_list_array() {
-        // ListArray with invalid offsets
-        let array = unsafe {
-            let values = Int32Array::from(vec![1, 2, 3]);
-            let bad_offsets = ScalarBuffer::<i32>::from(vec![0, 2, 4, 2]); // offsets can't go backwards
-            let offsets = OffsetBuffer::new_unchecked(bad_offsets); // INVALID array created
-            let field = Field::new_list_field(DataType::Int32, true);
-            let nulls = None;
-            ListArray::new(Arc::new(field), offsets, Arc::new(values), nulls)
-        };
-
+        let array = ListArray::from_iter_primitive::<Int32Type, _, _>([
+            Some(vec![Some(1), Some(2)]), Some(vec![]), Some(vec![]),
+        ]);
         expect_ipc_validation_error(
             Arc::new(array),
-            "Invalid argument error: Offset invariant failure: offset at position 2 out of bounds: 4 > 2",
+            |header, body| record_buffer(header, body, 1)[8..12].copy_from_slice(&4i32.to_le_bytes()),
+            ArrowError::InvalidArgumentError("Offset invariant failure: offset at position 2 out of bounds: 4 > 2".into()),
         );
+    }
+
+    const STRINGS: [Option<&str>; 4] = [None, Some("   "), None, Some("ThisStringIsCertainlyLongerThan12BytesXXXX")];
+
+    fn corrupt_utf8(_: &mut [u8], body: &mut [u8]) {
+        let start = body.windows(4).position(|bytes| bytes == b"XXXX").unwrap();
+        body[start] = 0xa0;
     }
 
     #[test]
     fn test_validation_of_invalid_string_array() {
-        let valid: &[u8] = b"   ";
-        let mut invalid = vec![];
-        invalid.extend_from_slice(b"ThisStringIsCertainlyLongerThan12Bytes");
-        invalid.extend_from_slice(INVALID_UTF8_FIRST_CHAR);
-        let binary_array = BinaryArray::from_iter(vec![None, Some(valid), None, Some(&invalid)]);
-        // data is not valid utf8 we can not construct a correct StringArray
-        // safely, so purposely create an invalid StringArray
-        let array = unsafe {
-            StringArray::new_unchecked(
-                binary_array.offsets().clone(),
-                binary_array.values().clone(),
-                binary_array.nulls().cloned(),
-            )
-        };
         expect_ipc_validation_error(
-            Arc::new(array),
-            "Invalid argument error: Invalid UTF8 sequence at string index 3 (3..45): invalid utf-8 sequence of 1 bytes from index 38",
+            Arc::new(StringArray::from_iter(STRINGS)),
+            corrupt_utf8,
+            ArrowError::InvalidArgumentError("Invalid UTF8 sequence at string index 3 (3..45): invalid utf-8 sequence of 1 bytes from index 38".into()),
         );
     }
 
     #[test]
     fn test_validation_of_invalid_string_view_array() {
-        let valid: &[u8] = b"   ";
-        let mut invalid = vec![];
-        invalid.extend_from_slice(b"ThisStringIsCertainlyLongerThan12Bytes");
-        invalid.extend_from_slice(INVALID_UTF8_FIRST_CHAR);
-        let binary_view_array =
-            BinaryViewArray::from_iter(vec![None, Some(valid), None, Some(&invalid)]);
-        // data is not valid utf8 we can not construct a correct StringArray
-        // safely, so purposely create an invalid StringArray
-        let array = unsafe {
-            StringViewArray::new_unchecked(
-                binary_view_array.views().clone(),
-                Arc::clone(binary_view_array.data_buffers()),
-                binary_view_array.nulls().cloned(),
-            )
-        };
         expect_ipc_validation_error(
-            Arc::new(array),
-            "Invalid argument error: Encountered non-UTF-8 data at index 3: invalid utf-8 sequence of 1 bytes from index 38",
+            Arc::new(StringViewArray::from_iter(STRINGS)),
+            corrupt_utf8,
+            ArrowError::InvalidArgumentError("Encountered non-UTF-8 data at index 3: invalid utf-8 sequence of 1 bytes from index 38".into()),
         );
     }
 
-    /// return an invalid dictionary array (key is larger than values)
-    /// ListArray with invalid offsets
     #[test]
     fn test_validation_of_invalid_dictionary_array() {
-        let array = unsafe {
-            let values = StringArray::from_iter_values(["a", "b", "c"]);
-            let keys = Int32Array::from(vec![1, 200]); // keys are not valid for values
-            DictionaryArray::new_unchecked(keys, Arc::new(values))
-        };
-
+        let values = StringArray::from_iter_values(["a", "b", "c"]);
+        let keys = Int32Array::from(vec![1, 2]);
+        let array = DictionaryArray::<Int32Type>::try_new(keys, Arc::new(values)).unwrap();
         expect_ipc_validation_error(
             Arc::new(array),
-            "Invalid argument error: Value at position 1 out of bounds: 200 (should be in [0, 2])",
+            |header, body| record_buffer(header, body, 1)[4..8].copy_from_slice(&200i32.to_le_bytes()),
+            ArrowError::InvalidArgumentError("Value at position 1 out of bounds: 200 (should be in [0, 2])".into()),
         );
     }
 
     #[test]
     fn test_validation_of_invalid_union_array() {
-        let array = unsafe {
-            let fields = UnionFields::try_new(
-                vec![1, 3], // typeids : type id 2 is not valid
-                vec![
-                    Field::new("a", DataType::Int32, false),
-                    Field::new("b", DataType::Utf8, false),
-                ],
-            )
-            .unwrap();
-            let type_ids = ScalarBuffer::from(vec![1i8, 2, 3]); // 2 is invalid
-            let offsets = None;
-            let children: Vec<ArrayRef> = vec![
-                Arc::new(Int32Array::from(vec![10, 20, 30])),
-                Arc::new(StringArray::from(vec![Some("a"), Some("b"), Some("c")])),
-            ];
-
-            UnionArray::new_unchecked(fields, type_ids, offsets, children)
-        };
-
+        let fields = UnionFields::try_new(
+            vec![1, 3],
+            vec![
+                Field::new("a", DataType::Int32, false),
+                Field::new("b", DataType::Utf8, false),
+            ],
+        ).unwrap();
+        let children: Vec<ArrayRef> = vec![
+            Arc::new(Int32Array::from(vec![10, 20, 30])),
+            Arc::new(StringArray::from(vec![Some("a"), Some("b"), Some("c")])),
+        ];
+        let array = UnionArray::try_new(fields, ScalarBuffer::from(vec![1i8, 1, 3]), None, children).unwrap();
         expect_ipc_validation_error(
             Arc::new(array),
-            "Invalid argument error: Type Ids values must match one of the field type ids",
+            |header, body| record_buffer(header, body, 0)[1] = 2,
+            ArrowError::InvalidArgumentError("Type Ids values must match one of the field type ids".into()),
         );
     }
 
-    /// Invalid Utf-8 sequence in the first character
-    /// <https://stackoverflow.com/questions/1301402/example-invalid-utf8-string>
-    const INVALID_UTF8_FIRST_CHAR: &[u8] = &[0xa0, 0xa1, 0x20, 0x20];
+    fn record_buffer<'a>(header: &[u8], body: &'a mut [u8], index: usize) -> &'a mut [u8] {
+        let batch = root_as_message(header).unwrap().header_as_record_batch().unwrap();
+        let buffer = batch.buffers().unwrap().get(index);
+        let start = buffer.offset() as usize;
+        &mut body[start..start + buffer.length() as usize]
+    }
 
-    /// Expect an error when reading the record batch using IPC or IPC Streams
-    fn expect_ipc_validation_error(array: ArrayRef, expected_err: &str) {
+    // Corrupt only serialized bytes. The writer always receives a valid Arrow array.
+    fn corrupt_record(mut bytes: &mut [u8], corrupt: fn(&mut [u8], &mut [u8])) {
+        loop {
+            let mut reader = MessageReader::new(&*bytes);
+            let len = reader.read_meta_len().unwrap().unwrap();
+            let prefix = bytes.len() - reader.inner().len();
+            let (_, frame) = bytes.split_at_mut(prefix);
+            let (header, rest) = frame.split_at_mut(len);
+            let message = root_as_message(header).unwrap();
+            let (body, next) = rest.split_at_mut(message.bodyLength() as usize);
+            if message.header_as_record_batch().is_some() {
+                corrupt(header, body);
+                return;
+            }
+            bytes = next;
+        }
+    }
+
+    fn expect_ipc_validation_error(
+        array: ArrayRef,
+        corrupt: fn(&mut [u8], &mut [u8]),
+        expected: ArrowError,
+    ) {
         let rb = RecordBatch::try_from_iter([("a", array)]).unwrap();
+        let mut stream = write_stream(&rb);
+        corrupt_record(&mut stream, corrupt);
+        assert_eq!(read_stream(&stream).unwrap_err().to_string(), expected.to_string());
+        let err = StreamDecoder::new().decode(&mut Buffer::from_vec(stream)).unwrap_err();
+        assert_eq!(err.to_string(), expected.to_string());
 
-        // IPC Stream format
-        let buf = write_stream(&rb); // write is ok
-        read_stream_skip_validation(&buf).unwrap();
-        let err = read_stream(&buf).unwrap_err();
-        assert_eq!(err.to_string(), expected_err);
-
-        // IPC File format
-        let buf = write_ipc(&rb); // write is ok
-        read_ipc_skip_validation(&buf).unwrap();
-        let err = read_ipc(&buf).unwrap_err();
-        assert_eq!(err.to_string(), expected_err);
-
-        // IPC Format with FileDecoder
-        read_ipc_with_decoder_skip_validation(buf.clone()).unwrap();
-        let err = read_ipc_with_decoder(buf).unwrap_err();
-        assert_eq!(err.to_string(), expected_err);
+        let mut file = write_ipc(&rb);
+        let trailer = file.len() - 10;
+        let len = read_footer_length(file[trailer..].try_into().unwrap()).unwrap();
+        let footer = root_as_footer(&file[trailer - len..trailer]).unwrap();
+        let start = footer.recordBatches().unwrap().get(0).offset() as usize;
+        corrupt_record(&mut file[start..], corrupt);
+        assert_eq!(read_ipc(&file).unwrap_err().to_string(), expected.to_string());
+        assert_eq!(read_ipc_with_decoder(file).unwrap_err().to_string(), expected.to_string());
     }
 
     #[test]

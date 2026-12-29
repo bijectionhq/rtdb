@@ -8,12 +8,11 @@ The manifest is RTDB's, and the benchmarks of upstream are left out.
 The Apache License 2.0 still covers the crate: `LICENSE.txt` and `NOTICE.txt` are upstream's.
 
 The base is the crates.io release of arrow-ipc 58.4.1, with archive SHA-256 `165051f1f996f19b50c4d2cdb7ed02ddd400d8d984b422bf6848507eee099c3d`.
-`reader::read_record_batch_unchecked` is `read_record_batch` with validation skipped, which arrow-ipc otherwise offers only for a whole block through `FileDecoder`.
-RTDB decodes a Java-layout page's body in place against a separately normalized header, and its undefined union cells fail validation until `undefined::reinstate` restores them.
-Decoding without validation still checks what arrow-array's constructors would otherwise assert on or silently recompute: every array's buffer sizes (`ArrayData::validate`) and null counts (`ArrayData::validate_nulls`), union type-id and offset buffers, and struct validity, so a corrupt page is an error rather than a panic.
+File, stream and record batch decoders use checked array constructors for every decoded column and dictionary value.
+The reader module forbids unsafe code, including in its tests.
+Malformed input tests corrupt serialized messages after the writer has encoded valid arrays.
 The reader checks the length of every required validity bitmap before constructing an array, including structs (`validity`).
-`arrow-data` 60.3.0 checks this length only when validation is enabled.
-It also rejects overflow in fixed-size list child counts and builds zero-length unions without legs for omitted dictionaries.
+`arrow-data` 60.3.0 rejects overflow in fixed-size list child counts and builds zero-length unions without legs for omitted dictionaries.
 Its `MutableArrayData` extends both values and nulls at the native alignment of DayTime (4 bytes) and MonthDayNano (8 bytes), including inside `arrow-select` and Parquet list readers (Arrow #10171 and #11906).
 The IPC writer uses Arrow 60's ordered schema metadata for deterministic key order.
 The writer uses Arrow's sliced run ends and values and validates the rebuilt array, including empty slices.
@@ -25,14 +24,13 @@ A batch with a negative length, a column whose nulls are negative or more than i
 A decompressed buffer takes memory for what its content gives and not for what its prefix states, and a dictionary batch without data, a block without a length and a message without a whole prefix are errors.
 `StreamReader::next_charged` allocates decompressed and realigned buffers, dictionaries included, through the caller's allocator.
 `StreamReader::with_own_buffers` refuses compressed buffers, and buffers that share bytes of a body, for a reader that has charged only the bytes of its stream.
-Arrow 59.1.0 makes `RecordBatchDecoder::try_new`, `with_skip_validation` and `read_record_batch` public, which is the same read, but does not add these checks.
 Arrow 60 also caps the room that a stated decompressed length makes (https://github.com/apache/arrow-rs/pull/12077[Arrow #12077]), and has no allocator of the caller's.
-Replace this crate with `arrow-ipc` when the pinned Arrow release offers the read, the checks and an allocator, and build the decoder directly where `read_record_batch_unchecked` is called.
-`reader::BufferAllocator` and `read_record_batch_funded` / `read_record_batch_unchecked_funded` / `read_dictionary_values_funded` direct IPC buffer decompression (`lz4_flex` / `zstd`), alignment copies, and synthetic empty dictionary buffers through a caller-supplied funded allocator instead of the global heap.
+Replace this crate with `arrow-ipc` when the pinned Arrow release offers the checks and an allocator.
+`reader::BufferAllocator`, `read_record_batch_funded` and `read_dictionary_values_funded` direct IPC buffer decompression (`lz4_flex` / `zstd`), alignment copies, and synthetic empty dictionary buffers through a caller-supplied funded allocator instead of the global heap.
 The module `compression` is public. `CompressionCodec::compress`, `CompressionCodec::decompress_into_room` and `Lz4Blocks` give one compressed buffer to a caller that reads a message without building its arrays, so no other crate decodes an Arrow buffer with a codec of its own.
 Generated FlatBuffers wrappers keep their tables private so safe code cannot substitute a table verified for a different type.
 Message, Schema and Decimal expose shared table references for locating fields.
 An unrecognized union tag still requires a structurally valid table because raw union accessors can follow its offset.
 Fixed structs and enum scalars use safe little-endian byte conversions and bounded slice copies.
-The reader checks column counts, types and row counts against the projected schema even when the caller skips value validation.
-The crate denies unsafe code outside the registered FlatBuffers modules and explicitly marked IPC routines and reader tests.
+The reader checks column counts, types and row counts against the projected schema.
+The crate denies unsafe code outside the registered FlatBuffers modules and the verified message accessor in `convert`.

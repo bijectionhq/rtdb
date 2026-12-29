@@ -23,7 +23,6 @@ use std::sync::Arc;
 
 use arrow_array::{ArrayRef, RecordBatch};
 use arrow_buffer::{Buffer, MutableBuffer};
-use arrow_data::UnsafeFlag;
 use arrow_schema::{ArrowError, SchemaRef};
 
 use crate::convert::MessageBuffer;
@@ -45,11 +44,6 @@ pub struct StreamDecoder {
     buf: MutableBuffer,
     /// Whether or not array data in input buffers are required to be aligned
     require_alignment: bool,
-    /// Should validation be skipped when reading data? Defaults to false.
-    ///
-    /// See [`StreamDecoder::with_skip_validation`] for details.
-    ///
-    skip_validation: UnsafeFlag,
 }
 
 #[derive(Debug)]
@@ -113,22 +107,6 @@ impl StreamDecoder {
     /// Return the schema if decoded, else None.
     pub fn schema(&self) -> Option<SchemaRef> {
         self.schema.as_ref().map(|schema| schema.clone())
-    }
-
-    /// Specifies if validation should be skipped when reading data (defaults to `false`)
-    ///
-    /// # Safety
-    ///
-    /// This flag must only be set to `true` when you trust the input data and are
-    /// sure the data you are reading is valid Arrow IPC stream data, otherwise
-    /// undefined behavior may result.
-    ///
-    /// For example, DataFusion uses this when reading spill files it wrote itself.
-    #[allow(unsafe_code)]
-    pub unsafe fn with_skip_validation(mut self, skip_validation: bool) -> Self {
-        // SAFETY: enabling this flag requires the same valid input guarantee from our caller.
-        unsafe { self.skip_validation.set(skip_validation) };
-        self
     }
 
     /// Try to read the next [`RecordBatch`] from the provided [`Buffer`]
@@ -269,7 +247,6 @@ impl StreamDecoder {
                                 &mut self.dictionaries,
                                 &version,
                                 self.require_alignment,
-                                self.skip_validation.clone(),
                             )?;
                             self.state = DecoderState::default();
                         }
@@ -308,7 +285,6 @@ impl StreamDecoder {
 }
 
 #[cfg(test)]
-#[allow(unsafe_code)]
 mod tests {
     use super::*;
     use crate::writer::{IpcWriteOptions, StreamWriter};

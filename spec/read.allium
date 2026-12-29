@@ -2770,7 +2770,7 @@ entity CertifiedOwnerPage {
 - Audit evidence that names a quorum is refused unless that quorum closed the segment of the cut at or after the cut.
 -- Sparse fused and staged metadata distinguish an absent slot from a present encoded null.
 -- A typed IPC payload ends at its first stream terminator and refuses any suffix.
--- A required validity bitmap must cover every row even when the decoder skips value validation.
+-- A required validity bitmap must cover every row and agree with the declared null count.
 -- A fixed-size list whose child count overflows is refused.
 -- An omitted dictionary for all-null indices can have an empty union with no legs as its values.
 -- Nested interval copies preserve values and nulls at Arrow's native alignment of four bytes for DayTime and eight for MonthDayNano.

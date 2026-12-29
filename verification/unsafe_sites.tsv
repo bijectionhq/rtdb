@@ -5,8 +5,6 @@ rust/crates/arrow-ipc/src/gen/Message.rs	block=28 fn=19	unsafe-memory	Message Fl
 rust/crates/arrow-ipc/src/gen/Schema.rs	block=95 fn=85	unsafe-memory	Schema FlatBuffers accessors follow schema-verified bytes or require equivalent validity from unchecked callers.
 rust/crates/arrow-ipc/src/gen/SparseTensor.rs	block=56 fn=14	unsafe-memory	SparseTensor FlatBuffers accessors follow schema-verified bytes or require equivalent validity from unchecked callers.
 rust/crates/arrow-ipc/src/gen/Tensor.rs	block=37 fn=6	unsafe-memory	Tensor FlatBuffers accessors follow schema-verified bytes or require equivalent validity from unchecked callers.
-rust/crates/arrow-ipc/src/reader/stream.rs	block=1 fn=1	unsafe-caller	The stream decoder forwards the caller’s guarantee of valid IPC data.
-rust/crates/arrow-ipc/src/reader.rs	block=8 fn=4	unsafe-caller	Unchecked array constructors rely on the caller guaranteeing valid Arrow values, offsets and null counts.
 rust/crates/budget/src/arena.rs	block=6 fn=1	unsafe-memory	Aligned bumps reserve disjoint storage. Exclusive reset runs each recorded destructor once before freeing chunks with their original allocator and layout.
 rust/crates/budget/src/credit.rs	block=5 fn=4 impl=1	unsafe-memory	The allocator that charges a budget, and the frozen vector that keeps its allocation.
 rust/crates/columnar/src/funded.rs	block=4	unsafe-memory	Exclusive byte views cover initialized padding-free blocks. Frozen vectors retain their allocations. Rewrapping selects only charge owners and preserves each validated slice.
