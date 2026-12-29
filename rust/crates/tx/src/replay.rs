@@ -1943,7 +1943,7 @@ impl Committed {
     }
 
     pub async fn apply(&mut self, lsn: Lsn, entry: Entry<Record>, charge: u64) -> Result<Option<Receipt>> {
-        self.apply_with_version(lsn, entry, charge, Self::read_stream).await
+        self.apply_with_version(lsn, entry, charge, ReplayPreparation::LoadResidency, Self::read_stream).await
     }
 
     /// Applies a record of `log`. It checks a trust-only batch against the cell of the codec, and the cut that a restore names
@@ -2041,15 +2041,16 @@ impl Committed {
     pub async fn apply_at(
         &mut self, lsn: Lsn, version: Version, entry: Entry<Record>, charge: u64,
     ) -> Result<Option<Receipt>> {
-        self.apply_with_version(lsn, entry, charge, |_, _, _| Ok(version)).await
+        self.apply_with_version(lsn, entry, charge, ReplayPreparation::AlreadyPrepared, |_, _, _| Ok(version)).await
     }
 
     async fn apply_with_version(
         &mut self, lsn: Lsn, entry: Entry<Record>, charge: u64,
+        preparation: ReplayPreparation,
         resolve_version: impl FnOnce(&mut Self, Lsn, &Entry<Record>) -> Result<Version> + Send,
     ) -> Result<Option<Receipt>> {
         let checked = self.check_entry(lsn, &entry, Some(self.transactions.head().meta.admitted_schemas()), None)?;
-        self.apply_checked(lsn, entry, charge, checked, ReplayPreparation::AlreadyPrepared, resolve_version).await
+        self.apply_checked(lsn, entry, charge, checked, preparation, resolve_version).await
     }
 
     fn check_entry(

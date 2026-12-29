@@ -387,16 +387,16 @@ async fn a_closed_erase_that_lost_its_mark_and_its_entry_is_never_passed_over() 
     assert_eq!(writer.state().transactions.head().meta.own_erases(u64::MAX), [second, third], "the third erase closed the others");
 
     let entry = rtdb_blob::key::ObjectKey::new(format!("data/test/erase-ledger/{}/{second:016x}", DATABASE.simple())).unwrap();
-    let (kept, _) = cell.store.get_tagged(&entry).await.unwrap().expect("the entry of the second erase");
+    let kept = cell.raw(&entry).await.unwrap();
     let mark = MaskingMarkRegisters::masking_mark_key("test", Db(DATABASE)).unwrap();
-    cell.store.delete(&entry).await.unwrap();
+    cell.lose(&entry).await;
     lose_mark(&rtdb_store::register::RegisterStore::new(cell.marks_space()), mark.as_str()).await;
 
     assert_eq!(writer.erasure_work().finish_owed_erasure().await.unwrap_err().code, MASKING_MARK_MISSING);
     assert_eq!(LostMark::of(cell.store.as_ref(), DATABASE).await.unwrap().unwrap().outcome, Outcome::Undecided);
     assert_eq!(erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap(), [first], "the third erase took no number");
 
-    cell.store.create(&entry, kept).await.unwrap();
+    cell.plant(&entry, kept).await;
     writer.erasure_work().finish_owed_erasure().await.unwrap();
     let marks = writer.options.masking_marks.clone().expect("the cell keeps masking marks");
     assert_eq!(marks.read(DATABASE).await.unwrap().erase, Some(third));
@@ -421,9 +421,9 @@ async fn an_erase_that_only_the_head_names(cell: &Cell) -> (u64, rtdb_blob::key:
     drop(writer);
 
     let entry = rtdb_blob::key::ObjectKey::new(format!("data/test/erase-ledger/{}/{only:016x}", DATABASE.simple())).unwrap();
-    let (kept, _) = cell.store.get_tagged(&entry).await.unwrap().expect("the entry of the erase");
+    let kept = cell.raw(&entry).await.unwrap();
     let mark = MaskingMarkRegisters::masking_mark_key("test", rtdb_store::register::Db(DATABASE)).unwrap();
-    cell.store.delete(&entry).await.unwrap();
+    cell.lose(&entry).await;
     lose_mark(&rtdb_store::register::RegisterStore::new(cell.marks_space()), mark.as_str()).await;
     (only, entry, kept)
 }
@@ -450,7 +450,7 @@ async fn a_ledger_that_lost_its_mark_and_every_entry_is_an_incident_until_its_en
     assert_eq!(cell.incidents.count(crate::incidents::ERASE_LEDGER_SILENT_TOTAL), 2, "each writer tells it once");
     drop(writer);
 
-    cell.store.create(&entry, kept).await.unwrap();
+    cell.plant(&entry, kept).await;
     let writer = cell.writer(DATABASE, 3).await;
     let marks = writer.options.masking_marks.clone().expect("the cell keeps masking marks");
     assert_eq!(marks.read(DATABASE).await.unwrap().erase, Some(only));
@@ -475,7 +475,7 @@ async fn a_database_whose_old_erase_never_had_an_entry_opens_reads_and_erases() 
 /// Takes every entry and the mark of the ledger of `database` away.
 pub(super) async fn lose_ledger(cell: &Cell, database: Uuid) {
     let entries = rtdb_blob::key::ObjectKey::new(format!("data/test/erase-ledger/{}", database.simple())).unwrap();
-    for entry in cell.store.list(Some(&entries)).await.unwrap() { cell.store.delete(&entry.key).await.unwrap(); }
+    for entry in cell.store.list(Some(&entries)).await.unwrap() { cell.lose(&entry.key).await; }
     let mark = rtdb_erase_ledger::masking_mark::MaskingMarkRegisters::masking_mark_key("test", rtdb_store::register::Db(database)).unwrap();
     lose_mark(&rtdb_store::register::RegisterStore::new(cell.marks_space()), mark.as_str()).await;
 }
@@ -583,12 +583,12 @@ async fn an_overdue_erase_stays_in_the_due_report_after_its_entry_closed() {
     assert_eq!(due(Disposition::Serving).await, Some(DuePurpose::Erase { due_at_micros: Some(first.0) }));
     let entries = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap();
     let entry = rtdb_blob::key::ObjectKey::new(format!("data/test/erase-ledger/{}/{:016x}", DATABASE.simple(), entries[0])).unwrap();
-    cell.store.delete(&entry).await.unwrap();
+    cell.lose(&entry).await;
     let Some(DuePurpose::Erase { due_at_micros: Some(at) }) = due(Disposition::Parked).await else { panic!("a damaged ledger hides no due") };
     assert!(at <= head.cut().system_time.0, "it is due at once");
 
     let entry = rtdb_blob::key::ObjectKey::new(format!("data/test/erase-ledger/{}/{:016x}", DATABASE.simple(), entries[1])).unwrap();
-    cell.store.delete(&entry).await.unwrap();
+    cell.lose(&entry).await;
     let mark = rtdb_erase_ledger::masking_mark::MaskingMarkRegisters::masking_mark_key("test", rtdb_store::register::Db(DATABASE)).unwrap();
     lose_mark(&rtdb_store::register::RegisterStore::new(cell.marks_space()), mark.as_str()).await;
     let Some(DuePurpose::Erase { due_at_micros: Some(at) }) = due(Disposition::Parked).await else { panic!("a lost ledger hides no due") };
@@ -614,9 +614,9 @@ async fn a_loss_that_no_writer_can_decide_is_counted_once_and_ends_when_the_entr
     let entries = erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap();
     let [first, second] = entries[..] else { panic!("each erase has its entry: {entries:?}") };
     let entry = rtdb_blob::key::ObjectKey::new(format!("data/test/erase-ledger/{}/{first:016x}", DATABASE.simple())).unwrap();
-    let (kept, _) = cell.store.get_tagged(&entry).await.unwrap().expect("the entry of the first erase");
+    let kept = cell.raw(&entry).await.unwrap();
     let mark = MaskingMarkRegisters::masking_mark_key("test", Db(DATABASE)).unwrap();
-    cell.store.delete(&entry).await.unwrap();
+    cell.lose(&entry).await;
     lose_mark(&rtdb_store::register::RegisterStore::new(cell.marks_space()), mark.as_str()).await;
 
     let metric = crate::incidents::MASKING_MARK_LOST_TOTAL;
@@ -626,7 +626,7 @@ async fn a_loss_that_no_writer_can_decide_is_counted_once_and_ends_when_the_entr
         assert_eq!(cell.incidents.count(metric), 1, "the second attempt of this writer finds the same loss");
     }
 
-    cell.store.create(&entry, kept).await.unwrap();
+    cell.plant(&entry, kept).await;
     writer.erasure_work().finish_owed_erasure().await.unwrap();
     let marks = writer.options.masking_marks.clone().expect("the cell keeps masking marks");
     assert_eq!(marks.read(DATABASE).await.unwrap().erase, Some(second));

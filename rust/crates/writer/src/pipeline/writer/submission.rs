@@ -54,9 +54,9 @@ struct InFlight {
 }
 
 /// What one writer has in flight at most. A batch is sent only while both bounds have room, and one batch may pass the bytes.
-pub(super) struct AppendWindow {
-    pub(super) batches: usize,
-    pub(super) bytes: u64,
+pub(in crate::pipeline) struct AppendWindow {
+    pub(in crate::pipeline) batches: usize,
+    pub(in crate::pipeline) bytes: u64,
 }
 
 pub(in crate::pipeline) const APPEND_WINDOW: AppendWindow = AppendWindow { batches: 8, bytes: 4 * rtdb_log::MAX_APPEND_BYTES as u64 };
@@ -2796,18 +2796,22 @@ mod tests {
                 + flight.iter().map(|f| f.waiters.len()).sum::<usize>();
             assert_eq!(live_count + settled_ok.len() + settled_err.len(), total_admitted);
 
-            // Flight + unclaimed LSNs must be contiguous starting immediately after committed_lsn.
-            let mut expected_lsn = committed_lsn + 1;
-            for f in flight {
-                for &lsn in &f.batch.lsns {
-                    assert_eq!(lsn, expected_lsn, "in-flight LSN order mismatch");
-                    expected_lsn += 1;
+            // Flight + unclaimed LSNs must be contiguous starting immediately after committed_lsn,
+            // except after a head-of-line send refusal that moved the failed batch into `Stopped`
+            // (which the loop immediately drains together with `unclaimed`).
+            if !matches!(stage, BurstStage::Stopped { .. }) {
+                let mut expected_lsn = committed_lsn + 1;
+                for f in flight {
+                    for &lsn in &f.batch.lsns {
+                        assert_eq!(lsn, expected_lsn, "in-flight LSN order mismatch");
+                        expected_lsn += 1;
+                    }
                 }
-            }
-            for (_, b) in unclaimed {
-                for &lsn in &b.lsns {
-                    assert_eq!(lsn, expected_lsn, "unclaimed LSN order mismatch");
-                    expected_lsn += 1;
+                for (_, b) in unclaimed {
+                    for &lsn in &b.lsns {
+                        assert_eq!(lsn, expected_lsn, "unclaimed LSN order mismatch");
+                        expected_lsn += 1;
+                    }
                 }
             }
         }

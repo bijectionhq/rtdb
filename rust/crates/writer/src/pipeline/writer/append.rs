@@ -543,7 +543,7 @@ impl Authority {
     pub(in crate::pipeline) async fn send(&self, mut batch: Prepared) -> Sending {
         let generation = self.seat.generation();
         if batch.generation != generation {
-            batch = match self.seal_again(batch, generation).await {
+            batch = match Box::pin(self.seal_again(batch, generation)).await {
                 Ok(batch) => batch,
                 Err(error) => return Sending::Refused(error, None),
             };
