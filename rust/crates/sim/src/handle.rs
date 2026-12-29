@@ -133,7 +133,21 @@ impl AnalyticalReader for SimHandle {
 }
 
 #[test]
-fn a_call_that_waits_has_no_immediate_answer() {
+fn an_immediate_call_drops_a_self_waking_future_after_one_poll() {
+    use std::{cell::Cell, future::poll_fn, rc::Rc};
+
     assert_eq!(now(std::future::ready(7)), Some(7));
-    assert_eq!(now(std::future::pending::<u8>()), None);
+    let polls = Rc::new(Cell::new(0));
+    let count = polls.clone();
+    let call = poll_fn(move |cx| {
+        count.set(count.get() + 1);
+        if count.get() == 1 {
+            cx.waker().wake_by_ref();
+            Poll::Pending
+        } else {
+            Poll::Ready(7)
+        }
+    });
+    assert_eq!(now(call), None);
+    assert_eq!(Rc::try_unwrap(polls).unwrap().get(), 1);
 }

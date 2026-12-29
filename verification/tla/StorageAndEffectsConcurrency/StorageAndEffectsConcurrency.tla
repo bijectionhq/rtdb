@@ -2,11 +2,12 @@
 \* Persisted root-fetch/prefetch lookahead, disk/peer read-tier cache lifecycle,
 \* blob IO-region cancellation & drain, blocking scratch offload/drop, lineage
 \* fork-fence gate renewal & unanswered-end recovery, fork-upload staging drain,
-\* erase/reclaim ledger collection, and deterministic act/cancellation/span
+\* erase/reclaim ledger collection, caller-bounded polling, and deterministic act/cancellation/span
 \* recording protocol for:
 \* rust/crates/fold-persisted (catalog/pages/read.rs, durable_roots/fetch.rs,
-\*   persisted/page_reader.rs, persisted/timeseries_store.rs,
+\*   persisted/page_reader.rs,
 \*   persisted/visible.rs, read.rs),
+\* rust/crates/{read (read/series.rs), sim (handle.rs), embedded (inline.rs)},
 \* rust/crates/read-tiers (disk_cache.rs, peer_cache.rs),
 \* rust/crates/lineage (lineage/fork_fence/gate.rs),
 \* rust/crates/blob (io_region.rs, spaces.rs),
@@ -34,6 +35,31 @@ vars == <<regionState, ioActive, prefetchInFlight, cacheState, stagedWrites, gat
 RegionStates == {"open", "draining", "drained"}
 CacheStates == {"running", "stopping", "stopped"}
 GateStates == {"open", "renewing", "ending", "ended"}
+
+\* series::resident (including select_samples), SimHandle's now and run_inline
+\* own the future on the caller's task and poll with a no-op waker.
+\* A self-wake cannot add a poll to the budget.
+PollLimit(caller) == IF caller = "inline" THEN 4096 ELSE 1
+
+PollStep(left, ready) ==
+  LET rest == left - 1 IN
+  IF ready THEN [action |-> "return", remaining |-> 0]
+  ELSE IF rest = 0 THEN [action |-> "refuse", remaining |-> 0]
+  ELSE [action |-> "repoll", remaining |-> rest]
+
+\* After any prefix of pending polls the caller has exactly limit - used left.
+\* Only a retry retains the future, and its budget strictly decreases.
+BoundedPolling ==
+  \A caller \in {"resident", "now", "inline"} :
+    LET limit == PollLimit(caller) IN
+    \A used \in 0..(limit - 1), ready \in BOOLEAN :
+      LET step == PollStep(limit - used, ready) IN
+      /\ (step.action = "return") <=> ready
+      /\ (step.action = "refuse") <=> (~ready /\ used + 1 = limit)
+      /\ (step.action = "repoll") <=> (~ready /\ used + 1 < limit)
+      /\ IF step.action = "repoll"
+         THEN step.remaining > 0 /\ used + 1 + step.remaining = limit
+         ELSE step.remaining = 0
 
 TypeOK ==
   /\ regionState \in RegionStates
