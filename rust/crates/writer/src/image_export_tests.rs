@@ -107,12 +107,13 @@ async fn an_export_at_a_cut_is_what_a_reader_at_that_cut_sees() {
     assert_eq!(exported.through(), (at.position.0, at.recorded_time));
     let last = records.last().unwrap();
     assert_eq!(Cut::new(DATABASE.into_bytes(), last.version), tail.basis);
+    use rtdb_tx::replay::source::ReplaySource as _;
     let log = cell.observer_log();
     let mut scan = log.read(DATABASE.into(), Lsn(records[0].position), at.position).unwrap();
     for record in &records {
         let (lsn, frame) = scan.next().await.unwrap().unwrap();
-        let stored = rtdb_frame_evidence::stored_frame::StoredFrame::decode(&frame.body).unwrap();
-        assert_eq!((lsn.0, stored.payload.as_ref()), (record.position, record.batch.as_slice()));
+        let opened = cell.storage.open_record(lsn, &frame).await.unwrap();
+        assert_eq!((lsn.0, opened.image.as_slice()), (record.position, record.batch.as_slice()));
     }
 }
 
