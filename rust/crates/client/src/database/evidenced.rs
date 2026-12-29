@@ -3,7 +3,7 @@
 use bytes::Bytes;
 use rtdb_adapter_api::v1::tables as proto;
 use rtdb_client_api::{evidence::{ErasureCertificate, ErasureProof, ErasureStatus, EvidenceSettlement}, schema::SchemaHost};
-use rtdb_storage_encoding::coord::Version;
+use rtdb_storage_encoding::coord::{DatabaseId, Version};
 use rtdb_value::error::{Anomaly, Kind, UnsupportedKind};
 use prost::Message as _;
 
@@ -14,7 +14,43 @@ use crate::{
     evidence::{TrustBundle, EvidenceVerifier},
 };
 
+/// Read-only custody evidence for one database under the originating handle's authority.
+/// Clones retain its credentials and trust anchors.
+/// Each lookup still requires admission by the cell.
+/// The view exposes neither row reads nor submissions.
+///
+/// ```compile_fail
+/// use rtdb_client::{Database, DatabaseEvidence, api::Submit};
+///
+/// async fn submit(evidence: &DatabaseEvidence, request: &Submit) {
+///     evidence.submit(request).await;
+/// }
+/// ```
+#[derive(Clone)]
+pub struct DatabaseEvidence(DatabaseAccess);
+
+impl DatabaseEvidence {
+    /// The only database this view can ask about.
+    pub fn database_id(&self) -> DatabaseId { self.0.config.id }
+
+    /// Verify a fresh pool-signed observation and the certified birth.
+    /// Requires trust anchors, whole reads and footprint access.
+    pub async fn attest_lineage(&self) -> Result<VerifiedLineage, Anomaly> {
+        self.0.attest_lineage().await
+    }
+
+    /// Requires trust anchors and a capability.
+    /// Only verified destruction settles the named erase.
+    pub async fn erasure_settlement(&self, erasure: [u8; 16]) -> Result<EvidenceSettlement<ErasureCertificate>, Anomaly> {
+        self.0.erasure_settlement(erasure).await
+    }
+}
+
 impl HostedDatabase {
+    /// Delegate lineage and erasure verification without sharing the writable handle.
+    /// The view can outlive this handle and grants no additional authority.
+    pub fn evidence(&self) -> DatabaseEvidence { DatabaseEvidence(self.access.clone()) }
+
     /// How far the erase is that a submission named `erasure` in its answer. The call needs a capability, because the pool seals
     /// nothing for a caller without one.
     pub async fn erase_progress(&self, erasure: [u8; 16]) -> Result<ErasureProof, Anomaly> {

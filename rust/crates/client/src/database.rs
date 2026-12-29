@@ -32,6 +32,7 @@ mod database_w40_step;
 mod database_w45_step;
 mod evidenced;
 mod pins;
+pub use evidenced::DatabaseEvidence;
 
 /// Feeds between two calls of their followers.
 const IDLE_FEEDS: usize = 16;
@@ -597,15 +598,13 @@ mod tests {
     use crate::{FixedCredentials, connections::{Effects, Origin}, test_clock::TestClock};
     use rtdb_net::MemoryNetwork;
 
-    #[tokio::test]
-    async fn unary_requests_carry_grpc_timeout_while_feed_requests_stay_unbounded() {
+    fn unverified_database(patience: Duration) -> HostedDatabase {
         let effects = Effects { clock: Arc::new(TestClock), entropy: rtdb_effects::system::entropy() };
         let network = Arc::new(MemoryNetwork::new(effects.clock.clone()));
         let address: std::net::SocketAddr = "127.0.0.1:7001".parse().unwrap();
         let origin = Origin::loopback(network, address).unwrap();
         let connections = Arc::new(Connections::new(&origin, effects).unwrap());
-        let patience = Duration::from_secs(5);
-        let db = HostedDatabase::new(
+        HostedDatabase::new(
             connections,
             HostedConfig {
                 id: DatabaseId([9; 16]),
@@ -615,7 +614,27 @@ mod tests {
                 requires: Capabilities::default(),
                 evidence: None,
             },
-        );
+        )
+    }
+
+    #[tokio::test]
+    async fn evidence_outlives_the_database_and_still_requires_trust_anchors() {
+        let db = unverified_database(Duration::from_secs(5));
+        let view: crate::DatabaseEvidence = db.evidence();
+        let copy = view.clone();
+        assert_eq!(view.database_id(), db.id());
+        drop(view);
+        drop(db);
+        assert_eq!(copy.database_id(), DatabaseId([9; 16]));
+        let missing = Kind::Unsupported(UnsupportedKind::Unsupported);
+        assert_eq!(copy.attest_lineage().await.unwrap_err().kind, missing);
+        assert_eq!(copy.erasure_settlement([3; 16]).await.unwrap_err().kind, missing);
+    }
+
+    #[tokio::test]
+    async fn unary_requests_carry_grpc_timeout_while_feed_requests_stay_unbounded() {
+        let patience = Duration::from_secs(5);
+        let db = unverified_database(patience);
 
         let unary = db.access.admitted(()).await.unwrap();
         assert_eq!(

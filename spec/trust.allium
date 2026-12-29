@@ -352,6 +352,9 @@ rule AccessAdmitsItsVerbs {
     -- Suspend, Resume, Restore, Drop, RaiseFloor and the split of a range are acts on one database. Each needs an access bit of its own in a role that covers exactly that database, compared by its id and birth key and never by a name.
     -- So a role for a Resume admits no Drop, and neither Read, Write, Shape, Recover nor coverage of the whole cell admits any act.
     -- No subject is admitted to the terminal seal that names a single successor. It carries no decision about legal holds, and a Drop ends the database with one.
+    -- Administrative status can report an existing terminal seal without granting history reads.
+    -- A database evidence view retains the issuing handle's database and authority and offers only its identity, verified lineage and erasure settlement.
+    -- Each lookup requires the same admission and verification as on the issuing handle.
     -- The bits of the acts replace every static lifecycle principal a pool member held for disposal: a retired branch or Child, a Copy's abandoned copy and a managed placement's database.
     -- Hosted database lifecycle verbs need a current assignment role. One covering the cell admits Create and Fork and no act.
     -- One covering a single database admits each act on it with the bit of that act, and Fork, DiscardFork and Attach of its children with Recover. Recover also admits its own Create, where the role names the id and the birth key that the database will have. The subject chooses neither.

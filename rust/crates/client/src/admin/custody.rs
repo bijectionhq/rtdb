@@ -152,7 +152,11 @@ impl AdminClient {
         frozen(order, epoch, reply, trust).map_err(Anomaly::with_prior_use_unknown)
     }
 
-    /// Inspect settlement of a single-successor terminal seal. This read never ends a live database.
+    /// Inspect an existing single-successor seal through administrative database status.
+    /// This checks the ended head and the shape of the record.
+    /// It neither issues a seal nor verifies a writer signature.
+    /// Administrative authority alone grants no history reads.
+    /// Use [`crate::DatabaseEvidence`] for lineage and erasure checks under separate database authority.
     pub async fn seal_terminal(&self, database: DatabaseId) -> Result<EvidenceSettlement<TerminalEvidence>, Anomaly> {
         terminal(database, self.database_status_reply(database).await?)
     }
