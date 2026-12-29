@@ -55829,6 +55829,216 @@
         "rtdb_fold_persisted::unread_cell::unread_cell_step::on_page_number": "rust/crates/fold-persisted/src/unread_cell_step.rs"
       },
       "controls": {
+        "fold_attachment_error_opens": {
+          "function": "rtdb_fold_persisted::erasure::read_op::attachment_closed",
+          "file": "rust/crates/fold-persisted/src/erasure/read_op.rs",
+          "find": "Ok(closed) => closed, Err(_) => true",
+          "replace": "Ok(closed) => closed, Err(_) => false",
+          "defect": "Treat a failed attachment decode as an open attachment."
+        },
+        "fold_masked_put_reads_columns": {
+          "function": "rtdb_fold_persisted::erasure::read_op::attachments",
+          "file": "rust/crates/fold-persisted/src/erasure/read_op.rs",
+          "find": "if !masked && columns { Attachments::Columns }",
+          "replace": "if masked && columns { Attachments::Columns }",
+          "defect": "Read columns from a masked put and skip them on an unmasked put."
+        },
+        "fold_disclosure_reverses_scope": {
+          "function": "rtdb_fold_persisted::erasure::read_op::disclose",
+          "file": "rust/crates/fold-persisted/src/erasure/read_op.rs",
+          "find": "(op, told(op, every_row))",
+          "replace": "(op, told(op, !every_row))",
+          "defect": "Replace a redaction with a delete only for readers of every row."
+        },
+        "fold_redaction_becomes_delete": {
+          "function": "rtdb_fold_persisted::erasure::read_op::operation",
+          "file": "rust/crates/fold-persisted/src/erasure/read_op.rs",
+          "find": "EventMask::Redact => Some(EventOp::Redacted),",
+          "replace": "EventMask::Redact => Some(EventOp::Delete),",
+          "defect": "Resolve a redaction as a delete."
+        },
+        "fold_erase_keeps_tombstone": {
+          "function": "rtdb_fold_persisted::erasure::read_op::slot",
+          "file": "rust/crates/fold-persisted/src/erasure/read_op.rs",
+          "find": "EventMask::Erase => Some(Slot::Erased),",
+          "replace": "EventMask::Erase => Some(Slot::Tombstone),",
+          "defect": "Leave a tombstone in an erased slot."
+        },
+        "fold_singleton_loss_ignored": {
+          "function": "rtdb_fold_persisted::history::named_line::named_step::Line::lost",
+          "file": "rust/crates/fold-persisted/src/history/named_line/named_step.rs",
+          "find": "if through < first { return None; }",
+          "replace": "if through <= first { return None; }",
+          "defect": "Miss an unnamed version when the requested interval contains only that version."
+        },
+        "fold_first_version_unwritten": {
+          "function": "rtdb_fold_persisted::history::table_versions::table_versions_step::was_written",
+          "file": "rust/crates/fold-persisted/src/history/table_versions/table_versions_step.rs",
+          "find": "    version > 0",
+          "replace": "    version > 1",
+          "defect": "Treat version one as unwritten."
+        },
+        "fold_gap_starts_late": {
+          "function": "rtdb_fold_persisted::index::section_status::leaves_gap",
+          "file": "rust/crates/fold-persisted/src/index/section_status.rs",
+          "find": "    complete && wrote_rows && !indexed && generation <= position",
+          "replace": "    complete && wrote_rows && !indexed && generation < position",
+          "defect": "Miss a gap from an unindexed write exactly at the generation."
+        },
+        "fold_mark_survives_first_gap": {
+          "function": "rtdb_fold_persisted::index::section_status::marked",
+          "file": "rust/crates/fold-persisted/src/index/section_status.rs",
+          "find": "else { complete && position < generation }",
+          "replace": "else { complete && position <= generation }",
+          "defect": "Keep the section complete after an unindexed write at the generation."
+        },
+        "fold_advertised_section_missing": {
+          "function": "rtdb_fold_persisted::index::section_status::section_status",
+          "file": "rust/crates/fold-persisted/src/index/section_status.rs",
+          "find": "fn section_status(advertised: bool, last_written: Option<u64>, generation: u64) -> SectionStatus {\n    if advertised {\n        SectionStatus::Advertised",
+          "replace": "fn section_status(advertised: bool, last_written: Option<u64>, generation: u64) -> SectionStatus {\n    if advertised {\n        SectionStatus::Missing",
+          "defect": "Report an advertised section as missing."
+        },
+        "fold_segment_predates_at_generation": {
+          "function": "rtdb_fold_persisted::index::section_status::segment_covers",
+          "file": "rust/crates/fold-persisted/src/index/section_status.rs",
+          "find": "Some(last) => complete || last < generation,",
+          "replace": "Some(last) => complete || last <= generation,",
+          "defect": "Accept an incomplete segment whose last write is at the generation."
+        },
+        "fold_covered_cut_reset": {
+          "function": "rtdb_fold_persisted::live::coverage::Covered::through",
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "fn through(self) -> u64 { self.through }",
+          "replace": "fn through(self) -> u64 { 0 }",
+          "defect": "Report zero for every covered cut."
+        },
+        "fold_retention_splits_first_row": {
+          "function": "rtdb_fold_persisted::live::coverage::beyond",
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "if first <= cut && cut < last {",
+          "replace": "if first < cut && cut < last {",
+          "defect": "Allow a cut at the first row to split a segment with later rows."
+        },
+        "fold_loss_reverses_lookup": {
+          "function": "rtdb_fold_persisted::live::coverage::oldest_lost",
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "last = lacking(last, said.0, cut, said.1);",
+          "replace": "last = lacking(last, said.0, cut, !said.1);",
+          "defect": "Record found rows as lost and overlook missing rows."
+        },
+        "fold_rebuilt_ignores_times": {
+          "function": "rtdb_fold_persisted::live::coverage::rebuilt",
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "if owed.times { return None; }",
+          "replace": "if owed.times && !owed.tables.is_empty() { return None; }",
+          "defect": "Certify a rebuilt cut when only the batch times still need a file."
+        },
+        "fold_mark_uses_zero_generation": {
+          "function": "rtdb_fold_persisted::live::section_mark::over",
+          "file": "rust/crates/fold-persisted/src/live/section_mark.rs",
+          "find": "out = after(out, seen, generation);",
+          "replace": "out = after(out, seen, 0);",
+          "defect": "Apply every write as though the section began at position zero."
+        },
+        "fold_live_erase_kept": {
+          "function": "rtdb_fold_persisted::live::state::masked_row::masked_row",
+          "file": "rust/crates/fold-persisted/src/live/state/masked_row.rs",
+          "find": "EventMask::Erase => MaskedRow::Erased,",
+          "replace": "EventMask::Erase => MaskedRow::Kept,",
+          "defect": "Retain a live row under an erase mask."
+        },
+        "fold_predecessors_overlap": {
+          "function": "rtdb_fold_persisted::live::state::time_step::predecessors",
+          "file": "rust/crates/fold-persisted/src/live/state/time_step.rs",
+          "find": "through = if at == 0 { 0 } else { at - 1 };",
+          "replace": "through = at;",
+          "defect": "Extend the older batch through the start of the newer batch."
+        },
+        "fold_placement_rejects_same": {
+          "function": "rtdb_fold_persisted::live::transaction::placing_step::placing",
+          "file": "rust/crates/fold-persisted/src/live/transaction/placing_step.rs",
+          "find": "if same { Placing::Keep }",
+          "replace": "if same { Placing::Immutable }",
+          "defect": "Reject a declaration that repeats the held placement class."
+        },
+        "fold_emptied_version_repeated": {
+          "function": "rtdb_fold_persisted::persisted::read_set::carried_step::takes",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/carried_step.rs",
+          "find": "Listed::Nothing => emptied && !named,",
+          "replace": "Listed::Nothing => emptied && named,",
+          "defect": "Take an emptied version only when an entry already names it."
+        },
+        "fold_numbered_skips_first": {
+          "function": "rtdb_fold_persisted::persisted::read_set::numbered::numbered",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/numbered.rs",
+          "find": "if at < entries.len() { Ok(&entries[at]) }",
+          "replace": "if at > 0 && at < entries.len() { Ok(&entries[at]) }",
+          "defect": "Report a miss for the first entry of a nonempty slice."
+        },
+        "fold_counts_disjoint_batches": {
+          "function": "rtdb_fold_persisted::persisted::read_set::seek::counted::CountedBatches::add",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/seek/counted.rs",
+          "find": "if meets && self.meeting < u64::MAX",
+          "replace": "if !meets && self.meeting < u64::MAX",
+          "defect": "Count disjoint batches as meeting the query."
+        },
+        "fold_distinct_drops_new_runs": {
+          "function": "rtdb_fold_persisted::persisted::read_set::seek::distinct::distinct",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/seek/distinct.rs",
+          "find": "if !repeats { out.push(item); }",
+          "replace": "if repeats { out.push(item); }",
+          "defect": "Skip the first item of every distinct run."
+        },
+        "fold_undone_discards_longer_span": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::undone::UndoneVersions::enter",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
+          "find": "if at > 0 && span.marker <= self.spans[at - 1].marker {",
+          "replace": "if at > 0 && span.marker >= self.spans[at - 1].marker {",
+          "defect": "Discard a new span when its marker extends beyond the preceding span."
+        },
+        "fold_redacted_receipt_absent": {
+          "function": "rtdb_fold_persisted::persisted::visible::receipt::selected_receipt",
+          "file": "rust/crates/fold-persisted/src/persisted/visible/receipt.rs",
+          "find": "Operation::Redacted => Some(ReceiptVersion::Redacted { position, system_time }),",
+          "replace": "Operation::Redacted => None,",
+          "defect": "Omit the receipt for a selected redaction."
+        },
+        "fold_selection_includes_upper": {
+          "function": "rtdb_fold_persisted::persisted::visible::selection::select",
+          "file": "rust/crates/fold-persisted/src/persisted/visible/selection.rs",
+          "find": "if row.lower <= valid && valid < row.upper {",
+          "replace": "if row.lower <= valid && valid <= row.upper {",
+          "defect": "Select a row at its exclusive upper bound."
+        },
+        "fold_chunk_absolute_offset": {
+          "function": "rtdb_fold_persisted::row_address::last_started_chunk",
+          "file": "rust/crates/fold-persisted/src/row_address.rs",
+          "find": "Some((index, row - chunks[index].0))",
+          "replace": "Some((index, row))",
+          "defect": "Return the absolute row number as the offset within its chunk."
+        },
+        "fold_ledger_wrong_tag": {
+          "function": "rtdb_fold_persisted::sections::addresses::addresses_step::is_ledger",
+          "file": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
+          "find": "    tag == 0\n}",
+          "replace": "    tag == 1\n}",
+          "defect": "Recognize tag one as the ledger instead of tag zero."
+        },
+        "fold_encoder_reports_own": {
+          "function": "rtdb_fold_persisted::sections::catalog::encoder::admit",
+          "file": "rust/crates/fold-persisted/src/sections/catalog/encoder.rs",
+          "find": "if own == named { Ok(body) } else { Err(named) }",
+          "replace": "if own == named { Ok(body) } else { Err(own) }",
+          "defect": "Report the local encoder when refusing a foreign base."
+        },
+        "fold_base_accepts_any_encoder": {
+          "function": "rtdb_fold_persisted::sections::catalog::encoder::base",
+          "file": "rust/crates/fold-persisted/src/sections/catalog/encoder.rs",
+          "find": "admit(FOLD_ENCODER, named, body)",
+          "replace": "admit(named, named, body)",
+          "defect": "Accept every base by comparing its encoder with itself."
+        },
         "custody_wrong_separator": {
           "function": "rtdb_fold_persisted::history::staging::custody::unit_custody_key",
           "file": "rust/crates/fold-persisted/src/history/staging/custody.rs",
