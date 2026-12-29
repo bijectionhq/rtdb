@@ -439,6 +439,16 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Archive and trim positions after `3a59ad7b00`
+
+`registered-retained-roots` and `restorable-floor` require the writer to archive through the later of the cut and the root publication.
+The gap check, packet lookup and verified trim cursor still refer to the cut.
+The controls challenge a shorter archive, an ignored archive error and a cursor taken from the publication instead of the cut.
+
+`registered-retained-roots`, `retained-trust-predecessor` and `suspension` follow the retirement attempt under the installed parked root after the drop limit and outstanding obligation checks.
+Wake can proceed with the records retained when the trim basis is refused or the archive lacks coverage.
+The controls require the attempt, restrict the exception to `PARK_TAIL_RETAINED` and require every other error to reach the caller.
+
 ## Keeper windows for individual and grouped writes
 
 `witnessed-assignment` and `window-pending` bind the log's time window to the acknowledged position observed before the read.

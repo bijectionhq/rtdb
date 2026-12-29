@@ -289,6 +289,13 @@ class TransactionShellTests(ShellCase):
              "owes_retirement(row.is_owed(), Some(through), row.through().0)", "owes_retirement(false, Some(through), row.through().0)"),
             ("a writer resumes retirement owed below the installed parked root",
              "drop_scope::parked_end(root.cursor().through().0)", "Some(root.cursor().through().0)"),
+            ("a writer resumes retirement owed below the installed parked root",
+             "Err(error) if error.code == crate::errors::PARK_TAIL_RETAINED => Ok(()),", ""),
+            ("a writer resumes retirement owed below the installed parked root",
+             "error.code == crate::errors::PARK_TAIL_RETAINED", "true"),
+            ("a writer resumes retirement owed below the installed parked root",
+             "PARK_TAIL_RETAINED => Ok(()),\n            Err(error) => Err(error),",
+             "PARK_TAIL_RETAINED => Ok(()),\n            Err(_) => Ok(()),"),
             ("publication pairs the catalog registration with the cut from the same image",
              "publication_query(self.cut.through.0, self.catalog, &self.cut.digest)",
              "publication_query(self.cut.through.0, self.cut.digest, &self.cut.digest)"),
@@ -5179,6 +5186,7 @@ class TransactionShellTests(ShellCase):
     def test_suspension_limits_both_active_and_parked_trims(self):
         law = "both active and parked trims honour suspension retention"
         for original in (
+            " if error.code == crate::errors::PARK_TAIL_RETAINED",
             "self.database.seat_lifecycle().release_read_records(cursor.through()).await?;",
             "if !drop_scope::within_limit(cursor.through().0, self.database.drop_limit()?.0) { return Ok(()); }",
             "if !drop_scope::within_limit(through, self.database.drop_limit()?.0) { return Ok(()); }",
