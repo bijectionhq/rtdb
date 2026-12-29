@@ -145506,6 +145506,202 @@
           "replace": "ensures !covers(on, a, a),",
           "defect": "Says that a mark does not cover itself."
         },
+        "byte_reader_short_be16": {
+          "function": "rtdb_storage_encoding::byte_reader::begins16_be",
+          "file": "rust/crates/storage-encoding/src/byte_reader.rs",
+          "find": "bytes16_be(n).len() == 2,",
+          "replace": "bytes16_be(n).len() == 1,",
+          "defect": "Count only one byte in a big-endian 16-bit prefix."
+        },
+        "byte_reader_short_le32": {
+          "function": "rtdb_storage_encoding::byte_reader::begins32",
+          "file": "rust/crates/storage-encoding/src/byte_reader.rs",
+          "find": "ensures number32(bytes32(n) + tail) == n, bytes32(n).len() == 4,",
+          "replace": "ensures number32(bytes32(n) + tail) == n, bytes32(n).len() == 3,",
+          "defect": "Omit the last byte from the little-endian 32-bit prefix length."
+        },
+        "byte_reader_wide_be32": {
+          "function": "rtdb_storage_encoding::byte_reader::begins32_be",
+          "file": "rust/crates/storage-encoding/src/byte_reader.rs",
+          "find": "big_endian::bytes32(n).len() == 4,",
+          "replace": "big_endian::bytes32(n).len() == 8,",
+          "defect": "Charge a big-endian 32-bit prefix the width of a 64-bit prefix."
+        },
+        "byte_reader_reversed_be16": {
+          "function": "rtdb_storage_encoding::byte_reader::one_form16_be",
+          "file": "rust/crates/storage-encoding/src/byte_reader.rs",
+          "find": "ensures bytes16_be(number16_be(field)) == field,",
+          "replace": "ensures bytes16_be(number16_be(field)) == field.reverse(),",
+          "defect": "Reverse the bytes when reconstructing a big-endian field."
+        },
+        "field_wrong_word_width": {
+          "function": "rtdb_storage_encoding::field::numbers_have_one_form",
+          "file": "rust/crates/storage-encoding/src/field.rs",
+          "find": "len() == 2 && number16(bytes16(n)) == n,",
+          "replace": "len() == 4 && number16(bytes16(n)) == n,",
+          "defect": "Require four bytes to encode a 16-bit word."
+        },
+        "field_extra_field": {
+          "function": "rtdb_storage_encoding::field::joined_length",
+          "file": "rust/crates/storage-encoding/src/field.rs",
+          "find": "ensures joined(entries).len() == width * entries.len(),",
+          "replace": "ensures joined(entries).len() == width * (entries.len() + 1),",
+          "defect": "Count an extra field in the concatenated length."
+        },
+        "field_different_entries": {
+          "function": "rtdb_storage_encoding::field::same_entries",
+          "file": "rust/crates/storage-encoding/src/field.rs",
+          "find": "ensures a == b,",
+          "replace": "ensures a != b,",
+          "defect": "Claim distinct fixed-width entries for identical concatenations."
+        },
+        "tally_unordered_numbers": {
+          "function": "rtdb_storage_encoding::tally::numbers_are_orderly",
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "find": "ensures orderly::<u64>(),",
+          "replace": "ensures !orderly::<u64>(),",
+          "defect": "Deny the ordering required for unsigned tally keys."
+        },
+        "tally_unchanged_count": {
+          "function": "rtdb_storage_encoding::tally::one_leaves_the_listing",
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "find": "keys.remove(at).len() == keys.len() - 1,",
+          "replace": "keys.remove(at).len() == keys.len(),",
+          "defect": "Keep the original key count after removing an entry."
+        },
+        "tally_missing_amount": {
+          "function": "rtdb_storage_encoding::tally::one_leaves_the_sum",
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "find": "ensures sum(amounts(map, keys)) == map[keys[at]] + sum(amounts(map, keys.remove(at))),",
+          "replace": "ensures sum(amounts(map, keys)) == sum(amounts(map, keys.remove(at))),",
+          "defect": "Omit the amount of the removed key when reconstructing the sum."
+        },
+        "tally_order_changes_sum": {
+          "function": "rtdb_storage_encoding::tally::listings_agree",
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "find": "ensures sum(amounts(map, left)) == sum(amounts(map, right)),",
+          "replace": "ensures sum(amounts(map, left)) != sum(amounts(map, right)),",
+          "defect": "Assign different sums to two listings of the same keys."
+        },
+        "tally_double_count_listing": {
+          "function": "rtdb_storage_encoding::tally::any_listing_totals",
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "find": "ensures total(map) == sum(amounts(map, keys)),",
+          "replace": "ensures total(map) == 2 * sum(amounts(map, keys)),",
+          "defect": "Count every key in a complete listing twice."
+        },
+        "tally_empty_starts_at_one": {
+          "function": "rtdb_storage_encoding::tally::nothing_totals_nothing",
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "find": "ensures total(Map::<K, u64>::empty()) == 0,",
+          "replace": "ensures total(Map::<K, u64>::empty()) == 1,",
+          "defect": "Start an empty tally at one."
+        },
+        "tally_removal_adds": {
+          "function": "rtdb_storage_encoding::tally::a_key_leaves",
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "find": "total(map.remove(key)) == total(map) - held(map, key),",
+          "replace": "total(map.remove(key)) == total(map) + held(map, key),",
+          "defect": "Add the removed amount to the total."
+        },
+        "tally_replacement_accumulates": {
+          "function": "rtdb_storage_encoding::tally::a_key_is_set",
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "find": "ensures total(map.insert(key, amount)) == total(map) - held(map, key) + amount,",
+          "replace": "ensures total(map.insert(key, amount)) == total(map) + amount,",
+          "defect": "Keep the previous amount when replacing a key."
+        },
+        "tag_marks_unlawful_union": {
+          "function": "rtdb_storage_encoding::tag_marks::unions_are_lawful",
+          "file": "rust/crates/storage-encoding/src/tag_marks.rs",
+          "find": "ensures lawful(unions()),",
+          "replace": "ensures !lawful(unions()),",
+          "defect": "Deny that bitwise union satisfies the join laws."
+        },
+        "tag_marks_empty_mark": {
+          "function": "rtdb_storage_encoding::tag_marks::a_mark_is_set",
+          "file": "rust/crates/storage-encoding/src/tag_marks.rs",
+          "find": "ensures mark(first) != 0,",
+          "replace": "ensures mark(first) == 0,",
+          "defect": "Give a tag a mark with no set bit."
+        },
+        "near_list_reversed_chain": {
+          "function": "rtdb_storage_encoding::near_list::through",
+          "file": "rust/crates/storage-encoding/src/near_list.rs",
+          "find": "ensures leads(ahead, a, c),",
+          "replace": "ensures leads(ahead, c, a),",
+          "defect": "Place the last item ahead of the first in a strict chain."
+        },
+        "near_list_twin_falls_behind": {
+          "function": "rtdb_storage_encoding::near_list::a_tie_leads_as_its_twin",
+          "file": "rust/crates/storage-encoding/src/near_list.rs",
+          "find": "leads(ahead, twin, c) ==> leads(ahead, a, c),",
+          "replace": "leads(ahead, twin, c) ==> leads(ahead, c, a),",
+          "defect": "Place an item behind a competitor that its tied twin leads."
+        },
+        "near_list_ties_separate": {
+          "function": "rtdb_storage_encoding::near_list::ties_chain",
+          "file": "rust/crates/storage-encoding/src/near_list.rs",
+          "find": "ensures tie(ahead, a, c),",
+          "replace": "ensures !tie(ahead, a, c),",
+          "defect": "Break the tie between items tied to a common item."
+        },
+        "near_list_invalid_tiebreak": {
+          "function": "rtdb_storage_encoding::near_list::one_order_then_another",
+          "file": "rust/crates/storage-encoding/src/near_list.rs",
+          "find": "ensures orders(one_then(first, then)),",
+          "replace": "ensures !orders(one_then(first, then)),",
+          "defect": "Claim that breaking ties with a second order invalidates the ordering."
+        },
+        "near_list_missing_member": {
+          "function": "rtdb_storage_encoding::near_list::an_item_is_held",
+          "file": "rust/crates/storage-encoding/src/near_list.rs",
+          "find": "ensures held(items, ahead, items[i]),",
+          "replace": "ensures !held(items, ahead, items[i]),",
+          "defect": "Exclude the item at an occupied index from the list."
+        },
+        "near_list_requires_both_witnesses": {
+          "function": "rtdb_storage_encoding::near_list::held_but_the_last",
+          "file": "rust/crates/storage-encoding/src/near_list.rs",
+          "find": "ensures held(items.drop_last(), ahead, item) || tie(ahead, items.last(), item),",
+          "replace": "ensures held(items.drop_last(), ahead, item) && tie(ahead, items.last(), item),",
+          "defect": "Require a matching item both in the prefix and at the last position."
+        },
+        "near_list_append_loses_member": {
+          "function": "rtdb_storage_encoding::near_list::held_with_one_more",
+          "file": "rust/crates/storage-encoding/src/near_list.rs",
+          "find": "ensures held(items, ahead, item) || tie(ahead, more, item) ==> held(items.push(more), ahead, item),",
+          "replace": "ensures held(items, ahead, item) || tie(ahead, more, item) ==> held(items, ahead, item),",
+          "defect": "Ignore the newly appended item when checking membership."
+        },
+        "gather_equal_members_differ": {
+          "function": "rtdb_storage_encoding::gather::equal_members_gather_the_same",
+          "file": "rust/crates/storage-encoding/src/gather.rs",
+          "find": "ensures forall|i: int| at <= i < a.len() ==> gathered(by, #[trigger] a[i]) == gathered(by, b[i]),",
+          "replace": "ensures forall|i: int| at <= i < a.len() ==> gathered(by, #[trigger] a[i]) != gathered(by, b[i]),",
+          "defect": "Require different hashes for equal members at matching positions."
+        },
+        "gather_unequal_runs": {
+          "function": "rtdb_storage_encoding::gather::runs_agree",
+          "file": "rust/crates/storage-encoding/src/gather.rs",
+          "find": "ensures run(by, step, a, upto) == run(by, step, b, upto),",
+          "replace": "ensures run(by, step, a, upto) != run(by, step, b, upto),",
+          "defect": "Give identical sequences of member hashes different running hashes."
+        },
+        "gather_nonzero_seed": {
+          "function": "rtdb_storage_encoding::gather::run_folds",
+          "file": "rust/crates/storage-encoding/src/gather.rs",
+          "find": "ensures run(by, step, members, upto) == hashes(by, members).take(upto).fold_left(0u32, step),",
+          "replace": "ensures run(by, step, members, upto) == hashes(by, members).take(upto).fold_left(1u32, step),",
+          "defect": "Seed the hash fold with one instead of zero."
+        },
+        "flat_truth_missing_equality": {
+          "function": "rtdb_storage_encoding::flat_truth::one_of_three_holds",
+          "file": "rust/crates/storage-encoding/src/flat_truth.rs",
+          "find": "is_true(Relation::Lt, left, right) || is_true(Relation::Eq, left, right) || is_true(Relation::Gt, left, right),",
+          "replace": "is_true(Relation::Lt, left, right) || is_true(Relation::Gt, left, right),",
+          "defect": "Require a strict comparison even for equal cells."
+        },
         "byte_reader_sixteen_bits_take_three_bytes": {
           "function": "rtdb_storage_encoding::byte_reader::begins16",
           "file": "rust/crates/storage-encoding/src/byte_reader.rs",
