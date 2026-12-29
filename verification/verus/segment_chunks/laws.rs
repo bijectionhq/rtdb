@@ -160,6 +160,7 @@ proof fn a_read_adds_its_count(input: Seq<u8>, count: nat, held: Seq<Chunk>)
         chunks.len() == held.len() + count && chunks.take(held.len() as int) == held,
     decreases count,
 {
+    reveal(chunks_in);
     if count == 0 {
         assert(held.take(held.len() as int) =~= held);
     } else if let Some((chunk, rest)) = chunk_in(input, crate::chunks::end_of(held)) {
@@ -178,6 +179,7 @@ proof fn chunks_have_one_form(a: Seq<u8>, b: Seq<u8>, count: nat, held: Seq<Chun
     ensures a == b, canonical(chunks_in(a, count, held)->Some_0.0),
     decreases count,
 {
+    reveal(chunks_in);
     if count > 0 {
         let end = crate::chunks::end_of(held);
         let (chunk_a, rest_a) = chunk_in(a, end)->0;

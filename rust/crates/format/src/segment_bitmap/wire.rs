@@ -87,6 +87,7 @@ pub open spec fn chunk_in(input: Seq<u8>, end: int) -> Option<(Chunk, Seq<u8>)> 
 }
 
 /// `held` with the next `count` chunks of `input`, each where the form allows it, and the bytes after them.
+#[verifier::opaque]
 pub open spec fn chunks_in(input: Seq<u8>, count: nat, held: Seq<Chunk>) -> Option<(Seq<Chunk>, Seq<u8>)>
     decreases count,
 {
@@ -189,12 +190,18 @@ pub fn read_set<'a>(input: &mut &'a [u8]) -> Result<Chunks, Malformed> {
         decreases left,
     ))]
     while left > 0 {
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal(chunks_in); }
         let chunk = match read_chunk(&mut rest, chunks.end()) {
             Ok(chunk) => chunk,
             Err(why) => return Err(why),
         };
         if !chunks.accept(chunk) { return Err(Malformed::Form); }
         left -= 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(chunks_in(rest@, 0, chunks.seq()) == Some((chunks.seq(), rest@))) by { reveal(chunks_in); }
     }
     *input = rest;
     Ok(chunks)
