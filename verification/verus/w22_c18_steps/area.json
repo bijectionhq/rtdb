@@ -94,6 +94,51 @@
     "proof::home_archive_step::page_header": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs"
   },
   "controls": {
+    "reject_initial_table_generation": {
+      "defect": "Reject a kept total for the initial generation of a real database.",
+      "mutate": [{"file": "rust/crates/erase-ledger/src/purge_step.rs", "find": "    !database_zero\n", "replace": "    !database_zero && _generation > 0\n"}],
+      "expect": [{"file": "rust/crates/erase-ledger/src/purge_step.rs", "function": "kept_total_valid", "category": "postcondition not satisfied"}]
+    },
+    "skip_retirement_review": {
+      "defect": "Treat an outstanding retirement as complete.",
+      "mutate": [{"file": "verification/verus/w22_c18_steps/laws.rs", "find": "purge::closed(complete, judged, retired)", "replace": "purge::closed(complete, judged, true)"}],
+      "expect": [{"file": "verification/verus/w22_c18_steps/laws.rs", "function": "replica_requires_all_reviews", "category": "postcondition not satisfied"}]
+    },
+    "issuer_inherits_member_end": {
+      "defect": "Replace the absent issuer position with the covering member end.",
+      "mutate": [{"file": "verification/verus/w22_c18_steps/laws.rs", "find": "purge::source(None, erased)", "replace": "purge::source(None, member_end)"}],
+      "expect": [{"file": "verification/verus/w22_c18_steps/laws.rs", "function": "coverage_never_changes_the_issuer_position", "category": "postcondition not satisfied"}]
+    },
+    "search_left_from_zero": {
+      "defect": "Reopen positions before a singleton interval.",
+      "mutate": [{"file": "verification/verus/w22_c18_steps/laws.rs", "find": "archive::search_left(at, pivot)", "replace": "archive::search_left(0, pivot)"}],
+      "expect": [{"file": "verification/verus/w22_c18_steps/laws.rs", "function": "a_single_position_exhausts_both_searches", "category": "assertion failed"}]
+    },
+    "advance_from_lower_bound": {
+      "defect": "Start the right search one past the lower bound instead of the pivot.",
+      "mutate": [{"file": "verification/verus/w22_c18_steps/laws.rs", "find": "let right = archive::search_right(pivot);\n    assert(low <= pivot <= high);", "replace": "let right = archive::search_right(low);\n    assert(low <= pivot <= high);"}],
+      "expect": [{"file": "verification/verus/w22_c18_steps/laws.rs", "function": "neither_search_revisits_the_pivot", "category": "assertion failed"}]
+    },
+    "use_separator_as_number_start": {
+      "defect": "Use the separator predicate as the numeric prefix test.",
+      "mutate": [{"file": "verification/verus/w22_c18_steps/laws.rs", "find": "json::floating(json::begins_number(byte), marked, digits)", "replace": "json::floating(json::skipped(byte), marked, digits)"}],
+      "expect": [{"file": "verification/verus/w22_c18_steps/laws.rs", "function": "separators_cannot_start_packed_numbers", "category": "postcondition not satisfied"}]
+    },
+    "scan_ignores_new_upper_bound": {
+      "defect": "Keep the old upper bound when extending a scan to the new interval.",
+      "mutate": [{"file": "verification/verus/w22_c18_steps/laws.rs", "find": "documents::crosses(Some(documents::envelope(lower, upper, start, end).1), start)", "replace": "documents::crosses(Some(upper), start)"}],
+      "expect": [{"file": "verification/verus/w22_c18_steps/laws.rs", "function": "extending_a_scan_keeps_both_intervals", "category": "postcondition not satisfied"}]
+    },
+    "assume_unlisted_pool_admitted": {
+      "defect": "Treat missing pool information as an explicit grant.",
+      "mutate": [{"file": "verification/verus/w22_c18_steps/laws.rs", "find": "ceiling::allowed(None, cell_wide)", "replace": "ceiling::allowed(Some(true), cell_wide)"}],
+      "expect": [{"file": "verification/verus/w22_c18_steps/laws.rs", "function": "an_unlistable_pool_requires_cell_wide_access", "category": "postcondition not satisfied"}]
+    },
+    "discard_exclusive_listing": {
+      "defect": "Discard the exclusive pool listing when checking coverage.",
+      "mutate": [{"file": "verification/verus/w22_c18_steps/laws.rs", "find": "ceiling::allowed(only, cell_wide)", "replace": "ceiling::allowed(None, cell_wide)"}],
+      "expect": [{"file": "verification/verus/w22_c18_steps/laws.rs", "function": "an_exclusive_pool_is_covered", "category": "postcondition not satisfied"}]
+    },
     "w22_c18_steps_attests_destruction": {
       "defect": "A pending report certifies destruction with only a custody attestation.",
       "mutate": [
