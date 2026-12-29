@@ -1,4 +1,4 @@
-//! Session-backed `rtdb.v1` query execution and streaming delivery.
+//! Stateless `rtdb.v1` query execution and streaming delivery.
 
 use rtdb_grpc_flight::arrow as wire;
 use rtdb_grpc::{attempt::AttemptError, status};
@@ -16,7 +16,7 @@ use rtdb_history::attachment::read_selector::ReadSelector;
 use rtdb_domain::claim::{evidence::{ClaimEvidence}, footprint::ClaimFootprint};
 use rtdb_adapter_feeds::read_capture::ReadCut;
 use rtdb_session::{
-    Admitted, AdmittedQuery, HeldJudgement, ResultCursor, SharedPlans, StatementAdmission,
+    Admitted, AdmittedQuery, HeldJudgement, ResultCursor, SharedPlans, StatementAdmission, StatementTime,
     node_runtime::Database,
     restart::{LostFile, Snapshot, loss_judged_by, on_newest_root},
 };
@@ -256,18 +256,41 @@ async fn check_issuer(issuer: Option<&ReadTokenIssuer>) -> Result<(), Status> {
     Ok(())
 }
 
+fn retold_status(error: Status) -> Status {
+    match rtdb_wire::grpc::decode_status_anomaly(&error) {
+        Some(typed) => rtdb_wire::grpc::anomaly(StatementTime::retold(typed)),
+        None if error.code() == tonic::Code::Cancelled => rtdb_wire::grpc::anomaly(StatementTime::retold(
+            Anomaly::from_code(rtdb_session::errors::CONNECTION_CANCELLED, error.message()),
+        )),
+        None => error,
+    }
+}
+
+/// A slow reader can resume after the deadline, even when the next frame is already buffered.
+fn timed_frames<T: Send + 'static>(time: StatementTime, mut frames: Output<T>) -> Output<T> {
+    Box::pin(async_stream::try_stream! {
+        while let Some(frame) = time.run_retold_with(retold_status, frames.try_next()).await? {
+            time.check().map_err(rtdb_wire::grpc::anomaly)?;
+            yield frame;
+        }
+    })
+}
+
 impl NativeService {
     pub async fn v1_query(
         &self,
-        call: NativeCall,
+        mut call: NativeCall,
         request: rtdb_adapter_api::v1::QueryRequest,
     ) -> Result<Response<Output<rtdb_adapter_api::v1::QueryFrame>>, Status> {
+        let time = call.begin_statement(self.node());
         let continues = request.page.as_ref().is_some_and(|page| query_step::resumes(page.after.len()));
-        let (mut opened, first) = self.open_first_batch(&call, request).await.map_err(|error| status::page_status(continues, error, rtdb_database::read_progress::page_refusal))?;
+        let (mut opened, first) = time.run_retold_with(retold_status, self.open_first_batch(&call, request)).await
+            .map_err(|error| status::page_status(continues, error, rtdb_database::read_progress::page_refusal))?;
         let (memory, witnessed) = opened.target.resources(&call);
         let schema = wire::OwnedSchema::of_fields(opened.cursor.schema().fields().iter().map(|field| (field.name.as_str(), &field.data_type)), &memory).map_err(status::map_status)?;
-        opened.cursor.check_context().await.map_err(rtdb_wire::grpc::anomaly)?;
-        let headers = call.delivery_headers(witnessed).await.map_err(status::map_status)?;
+        time.run_retold(opened.cursor.check_context()).await.map_err(rtdb_wire::grpc::anomaly)?;
+        let headers = time.run_retold_with(retold_status, call.delivery_headers(witnessed)).await.map_err(status::map_status)?;
+        time.check().map_err(rtdb_wire::grpc::anomaly)?;
         let service = self.clone();
         let stream: Output<rtdb_adapter_api::v1::QueryFrame> = Box::pin(async_stream::try_stream! {
             let encoder = wire::Encoder::new(&schema, &memory).map_err(status::map_status)?;
@@ -293,7 +316,7 @@ impl NativeService {
             service.check_target_delivery(&call, &opened.target, &opened.inflight).await?;
             yield rtdb_adapter_api::v1::QueryFrame { database_id: opened.frame_database(), outcome: Some(rtdb_adapter_api::v1::query_frame::Outcome::Trailer(opened.trailer)) };
         });
-        let stream: Output<rtdb_adapter_api::v1::QueryFrame> = Box::pin(stream.map_err(move |error| status::page_status(continues, error, rtdb_database::read_progress::page_refusal)));
+        let stream: Output<rtdb_adapter_api::v1::QueryFrame> = Box::pin(timed_frames(time, stream).map_err(move |error| status::page_status(continues, error, rtdb_database::read_progress::page_refusal)));
         let mut response = Response::new(stream);
         *response.metadata_mut() = headers;
         Ok(response)
@@ -758,6 +781,28 @@ fn applied_at(
 mod tests {
     use super::*;
     use arrow_array::{Array, ArrayRef, Int64Array, RecordBatch};
+
+    #[test]
+    fn expired_query_withholds_buffered_rows_without_cancelling_the_transport() {
+        use futures::FutureExt as _;
+
+        let clock = rtdb_effects::system::monotonic();
+        let transport = CancellationToken::new();
+        let time = StatementTime::start(Some(std::time::Duration::ZERO), clock.now(), clock, transport.child_token());
+        let mut frames = timed_frames(time, Box::pin(futures::stream::iter([Ok(7)])));
+        let error = frames.try_next().now_or_never().unwrap().unwrap_err();
+        assert_eq!(rtdb_wire::grpc::decode_status_anomaly(&error).unwrap().code, rtdb_session::errors::STATEMENT_TIMEOUT);
+        assert!(!transport.is_cancelled());
+    }
+
+    #[test]
+    fn late_native_cancellation_is_retold_but_unrelated_status_survives() {
+        for error in [status::cancelled(), Status::cancelled("cancelled")] {
+            let typed = rtdb_wire::grpc::decode_status_anomaly(&retold_status(error)).unwrap();
+            assert_eq!(typed.code, rtdb_session::errors::STATEMENT_TIMEOUT);
+        }
+        assert_eq!(retold_status(Status::unavailable("lost")).code(), tonic::Code::Unavailable);
+    }
 
     #[test]
     fn only_a_full_database_id_can_name_a_statement_position() {

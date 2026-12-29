@@ -194,7 +194,7 @@ fn act(session: &Arc<statement::SessionHandle>, token: CancellationToken, action
                 .ok_or_else(|| cancelled_at(write))?
         };
         match time {
-            Some(time) => statement::timed(&time, work).await,
+            Some(time) => time.run_retold(work).await,
             None => work.await,
         }
     })
@@ -218,7 +218,7 @@ pub(super) fn commit(handles: &'static Handles, session: u64, operation: u64, as
         let result = session.region.run(move || async move {
             let mut state = session_handle.session().await?;
             let time = state.state_mut().begin_statement();
-            statement::timed(&time, async {
+            time.run_retold(async {
                 token
                     .run_until_cancelled(state.state_mut().commit_tx(Some(mode)))
                     .await

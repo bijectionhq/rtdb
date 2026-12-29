@@ -55,6 +55,21 @@ impl StatementTime {
         (step.await, true)
     }
 
+    /// Waits for settlement and reports a timeout only for work cancelled by the deadline.
+    pub async fn run_retold<T>(&self, step: impl Future<Output = Result<T>>) -> Result<T> {
+        self.run_retold_with(Self::retold, step).await
+    }
+
+    /// Lets a protocol preserve its own error envelope when the deadline expires.
+    pub async fn run_retold_with<T, E>(
+        &self, retell: impl FnOnce(E) -> E, step: impl Future<Output = std::result::Result<T, E>>,
+    ) -> std::result::Result<T, E> {
+        match self.run(step).await {
+            (result, true) => result.map_err(retell),
+            (result, false) => result,
+        }
+    }
+
     /// What the client reads for `error`, with which a step ended after the time had run out. An error that leaves a
     /// write unsettled, or that has another reason than the cancelled work, is told as it is.
     pub fn retold(error: Anomaly) -> Anomaly {
@@ -102,6 +117,22 @@ mod tests {
             assert!(ended >= start.saturating_add(LIMIT) && ended < start.saturating_add(LIMIT + Duration::from_secs(1)));
             assert_eq!(limited.check().unwrap_err().code, crate::errors::STATEMENT_TIMEOUT);
             assert_eq!(limited.run(async { work.is_cancelled() }).await, (true, true), "a later step of the statement starts cancelled");
+        });
+    }
+
+    #[test]
+    fn retelling_distinguishes_external_cancellation_timeout_and_settlement() {
+        on_virtual_time(|clock| async move {
+            let work = CancellationToken::new();
+            let time = StatementTime::start(Some(LIMIT), clock.now(), clock, work.clone());
+            let cancelled = Anomaly::from_code(crate::errors::CONNECTION_CANCELLED, "cancelled");
+            let early = time.run_retold::<()>(async { Err(cancelled.clone()) }).await.unwrap_err();
+            assert_eq!(early.code, crate::errors::CONNECTION_CANCELLED);
+            let late = time.run_retold::<()>(async { work.cancelled().await; Err(cancelled.clone()) }).await.unwrap_err();
+            assert_eq!(late.code, crate::errors::STATEMENT_TIMEOUT);
+            let unknown = time.run_retold::<()>(async { Err(cancelled.with_prior_use_unknown()) }).await.unwrap_err();
+            assert!(unknown.prior_use_unknown());
+            assert_eq!(time.run_retold(async { Ok(7) }).await.unwrap(), 7);
         });
     }
 

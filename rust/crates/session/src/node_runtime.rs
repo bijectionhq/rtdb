@@ -249,6 +249,11 @@ impl Node {
     pub fn default_statement_timeout(&self) -> Option<std::time::Duration> {
         self.factory.options.statement_timeout.filter(|timeout| node_step::limits(timeout.as_secs(), timeout.subsec_nanos()))
     }
+    /// Stateless SQL has no session settings. Each query owns its work token across every retry and page.
+    pub fn begin_stateless_statement(&self, work: CancellationToken) -> crate::StatementTime {
+        let clock = self.monotonic();
+        crate::StatementTime::start(self.default_statement_timeout(), clock.now(), clock, work)
+    }
     /// Where this node draws identifiers and secrets from.
     pub fn entropy(&self) -> &Arc<dyn bijection_effects::Entropy> { &self.factory.entropy }
 

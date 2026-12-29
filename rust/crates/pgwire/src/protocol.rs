@@ -472,7 +472,7 @@ impl ProtocolSession {
         } else {
             let time = self.time_of(frame.tag);
             let result = match time {
-                Some(time) => timed(&time, Box::pin(self.message(&frame, writer))).await,
+                Some(time) => time.run_retold_with(retold_failure, Box::pin(self.message(&frame, writer))).await,
                 None => Box::pin(self.message(&frame, writer)).await,
             };
             if matches!(frame.tag, b'Q' | b'E' | b'S') && !self.copy.is_streaming() || matches!(frame.tag, b'c' | b'f') { self.time = None; }
@@ -1249,7 +1249,7 @@ impl ProtocolSession {
             let single_autocommit = self.session.state().status() == TransactionStatus::Idle;
             self.begin_implicit(Lone::Unknown)?;
             let time = self.begin_statement();
-            let result = timed(&time, Box::pin(self.run_cached_simple_read(&cached, single_autocommit, writer))).await;
+            let result = time.run_retold_with(retold_failure, Box::pin(self.run_cached_simple_read(&cached, single_autocommit, writer))).await;
             self.simple_statement_result(result, writer).await?;
             self.retired.clear();
             return self.settle_simple_transaction().await.map_err(Into::into);
@@ -1263,7 +1263,7 @@ impl ProtocolSession {
             };
             if start_transaction { self.begin_implicit(Lone::Unknown)?; }
             let time = self.begin_statement();
-            let result = timed(&time, Box::pin(self.run_simple_statement(statement, single_autocommit, writer))).await;
+            let result = time.run_retold_with(retold_failure, Box::pin(self.run_simple_statement(statement, single_autocommit, writer))).await;
             self.simple_statement_result(result, writer).await?;
             self.retired.clear();
         }
@@ -1441,11 +1441,10 @@ async fn write_result_rows<W: AsyncWrite + Unpin>(
     Ok(())
 }
 
-/// Runs one step of a statement within its time.
-async fn timed(time: &StatementTime, step: impl Future<Output = Step<()>>) -> Step<()> {
-    match time.run(step).await {
-        (Err(Failure::Refused(error)), true) => Err(StatementTime::retold(error).into()),
-        (result, _) => result,
+fn retold_failure(failure: Failure) -> Failure {
+    match failure {
+        Failure::Refused(error) => StatementTime::retold(error).into(),
+        other => other,
     }
 }
 

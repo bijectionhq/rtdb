@@ -193,8 +193,8 @@ impl Service {
         let time = native.state_mut().begin_statement();
         let schema = schema.unwrap_or_else(|| rtdb_session::written_schema(native.state().settings().search_path()).to_owned());
         grant.settle_to(allocation(names_charge(schema.capacity(), table.capacity()))?).map_err(status)?;
-        let rows = crate::execute::timed_status(
-            &time,
+        let rows = time.run_retold_with(
+            crate::execute::retold_status,
             self.ingest_batches(&mut native, &mut upload, &TableRef::new(schema, table), committed, &time),
         ).await?;
         Ok(update_ack(acknowledged(rows)))

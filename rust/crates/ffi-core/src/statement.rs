@@ -66,13 +66,6 @@ impl SessionHandle {
 }
 impl Drop for SessionHandle { fn drop(&mut self) { self.cancellation.cancel(); if let Some(session) = self.state.try_lock().ok().and_then(|mut state| state.take()) { session.close(); } } }
 
-pub(crate) async fn timed<T>(time: &StatementTime, step: impl Future<Output = Result<T>>) -> Result<T> {
-    match time.run(step).await {
-        (Err(error), true) => Err(StatementTime::retold(error)),
-        (result, _) => result,
-    }
-}
-
 async fn under_operation<T>(
     operation: &CancellationToken,
     work: &CancellationToken,
@@ -174,7 +167,7 @@ impl StatementHandle {
             let mut session = statement.session.session().await?;
             let time = session.state_mut().begin_statement();
             let step_token = time.child_token();
-            timed(&time, under_operation(&token, &step_token, WriteState::NotSent, async {
+            time.run_retold(under_operation(&token, &step_token, WriteState::NotSent, async {
                 match &mut state.source {
                     Source::Sql { text, prepared, .. } => {
                         if text.is_empty() { return Err(Anomaly::from_code(crate::errors::NO_SQL, "SQL query not set")); }
@@ -203,7 +196,7 @@ impl StatementHandle {
             let mut session = statement.session.session().await?;
             let time = session.state_mut().begin_statement();
             let step_token = time.child_token();
-            timed(&time, under_operation(&token, &step_token, WriteState::NotSent, async {
+            time.run_retold(under_operation(&token, &step_token, WriteState::NotSent, async {
                 match &state.source {
                     Source::Sql { prepared, .. } => {
                         let prepared = prepared.as_ref().ok_or_else(not_prepared)?;
@@ -249,7 +242,7 @@ impl StatementHandle {
             // Ended also when the read of the open transaction must go while the query runs.
             let work = session.state().work().clone();
             let source = &mut state.source;
-            let cursor = timed(&time, under_operation(&token, &cursor_token, WriteState::NotSent, async {
+            let cursor = time.run_retold(under_operation(&token, &cursor_token, WriteState::NotSent, async {
                 work.run_until_cancelled(async { match source {
                     Source::Sql { text, prepared, .. } => {
                         if text.is_empty() { return Err(Anomaly::from_code(crate::errors::NO_SQL, "SQL query not set")); }
@@ -297,7 +290,7 @@ impl StatementHandle {
             let mut session = statement.session.session().await?;
             let time = session.state_mut().begin_statement();
             let step_token = time.child_token();
-            timed(&time, async {
+            time.run_retold(async {
                 session.state().revalidate().await?;
                 match &mut state.source {
                     Source::Sql { text, prepared, .. } => {
@@ -442,7 +435,7 @@ impl CursorHandle {
         let Some(mut cursor) = positioned else { return Err(self.ended()); };
         let cursor_handle = Arc::clone(self);
         let (batch, positioned) = self.region.run(move || async move {
-            let pulled = timed(&cursor_handle.time, async {
+            let pulled = cursor_handle.time.run_retold(async {
                 cursor_handle.token.run_until_cancelled(async {
                     match cursor.next_batch().await {
                         Err(lost) => Err(judged_loss(lost, &cursor.statement_read()).await),
@@ -485,7 +478,7 @@ impl CursorHandle {
         let session = Arc::clone(&self.session);
         let cursor = Arc::clone(self);
         self.region.run(move || async move {
-            timed(&cursor.time, async {
+            cursor.time.run_retold(async {
                 token.run_until_cancelled(async {
                     session.session().await?.check_retained_delivery(&read, &token).await
                 }).await.ok_or_else(|| cursor.ended())?

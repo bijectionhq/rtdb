@@ -100,10 +100,8 @@ impl NativeCall {
         let reservation = admitted.memory()
             .reserve(session_service_step::request_charge(request_bytes))
             .map_err(rtdb_wire::grpc::anomaly)?;
-        let owner = rtdb_effects::entropy::uuid_from(node.entropy().as_ref())
-            .map_err(|_| rtdb_wire::grpc::anomaly(rtdb_value::errors::entropy_failed()))?;
         let caller = Arc::new(Caller {
-            owner: CallerOwner::Authenticated(Uuid::from_bytes(owner)),
+            owner: CallerOwner::from_entropy(node.entropy().as_ref()).map_err(rtdb_wire::grpc::anomaly)?,
             principal: Arc::clone(admitted.principal()),
             mac: None,
         });
@@ -115,6 +113,12 @@ impl NativeCall {
             admitted,
             reservation,
         })
+    }
+
+    /// Only this query's work expires. The admitted transport stays live to deliver its refusal.
+    pub(super) fn begin_statement(&mut self, node: &Node) -> rtdb_session::StatementTime {
+        self.cancellation = self.admitted.cancellation().child_token();
+        node.begin_stateless_statement(self.cancellation.clone())
     }
 
     pub fn memory(&self) -> &Arc<MemoryBudget> {

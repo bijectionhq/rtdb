@@ -75,7 +75,7 @@ impl Service {
         match end {
             EndTxAction::Commit => {
                 let time = native.state_mut().begin_statement();
-                crate::execute::timed_status(&time, async {
+                time.run_retold_with(crate::execute::retold_status, async {
                     native.state_mut().commit().await.map(drop).map_err(status)
                 }).await?;
                 let now = native.state().told();

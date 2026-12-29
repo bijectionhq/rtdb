@@ -13898,3 +13898,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
 
 - [ ] Pass 29B, in-memory bootstrap (unverified)
   - [ ] Check domain, cell-membership, fold-core, host, testkit and engine-memory, including host YAML defaults, memory bootstrap and the pool limits used by host fixtures.
+
+- [ ] Pass 29B, session deadlines and caller ownership (unverified)
+  - [ ] Check session, ffi-core, pgwire, Flight SQL and native-api, and run caller binding, cancellation, unsettled-write, per-session timeout and native streamed-query regressions.
+  - [ ] Exercise the native node timeout against the independent admission and wire deadlines, including retries, delayed consumers, exact replicas and disabled statement time.
+  - [ ] Replay session values, Flight execution and native query proofs and the admission and view-cache shell controls.

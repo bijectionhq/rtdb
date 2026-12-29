@@ -1244,8 +1244,10 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- The statement timeout ends a pgwire statement as PostgreSQL's does: each statement of a simple Query has its own time, an extended statement's time runs from its first Parse, Bind, Describe or Execute to the end of its Execute, and a COPY's includes the wait for its rows.
 -- When the time runs out the statement's work is cancelled and the statement is waited for, so it answers 57014 where nothing was handed to a writer, and 40003 where a write may have applied.
 -- The commit at Sync, or at the end of a simple Query of several statements, runs under the commit's own limit of the same length, which bounds how long an undecided commit is sent again.
--- The statement time ends no wait for a client that does not read its rows, which has its own limit; an embedded session and a call of the C ABI have no statement time.
--- A Flight SQL session opens with the statement time of the node, and its own `statement_timeout` bounds each of its statements and commits; a stateless read runs under that of the node.
+-- A wait for a client to read its rows has its own transport limit.
+-- Embedded SQL sessions through the C ABI and Flight SQL sessions apply their own `statement_timeout` to statements and commits.
+-- Stateless Flight SQL reads and native v1 SQL queries use the node's statement timeout across retries and delivery through the last row.
+-- An earlier transport deadline still ends the call.
 -- A session opens with the node's configured statement timeout; a zero timeout disables it, and RESET returns a setting to the value the session opened with.
 -- A keyless commit whose session entropy refuses the draw ends before submission.
 -- A caller-supplied key requires no draw.

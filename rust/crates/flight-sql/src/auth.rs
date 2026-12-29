@@ -36,6 +36,10 @@ impl Authentication {
         Ok(Self { authenticator, keyring, entropy })
     }
 
+    pub(crate) fn draw_owner(&self) -> Result<CallerOwner, Status> {
+        CallerOwner::from_entropy(self.entropy.as_ref()).map_err(rtdb_wire::grpc::anomaly)
+    }
+
     /// An identifier that nobody can guess.
     pub(crate) fn unguessable(&self) -> Result<Uuid, Status> {
         rtdb_effects::entropy::uuid_from(self.entropy.as_ref()).map(Uuid::from_bytes)
@@ -48,8 +52,8 @@ impl Authentication {
         let principal = login::configured(&self.authenticator, listener, proof, credentials, peer, "Flight SQL").await?;
         let anonymous = matches!(credentials, Credentials::None) && !proof.is_keyed();
         let owner = match auth_step::owner_of(anonymous) {
-            Owner::Nobody => CallerOwner::Anonymous,
-            Owner::Drawn => CallerOwner::Authenticated(self.unguessable()?),
+            Owner::Nobody => CallerOwner::anonymous(),
+            Owner::Drawn => self.draw_owner()?,
         };
         Ok(Arc::new(Caller { owner, principal, mac: credentials.raw().map(|raw| self.keyring.credential_mac(raw)) }))
     }

@@ -53,7 +53,7 @@ struct Redemption {
 
 /// The status of a step that ended after its statement's time had run out: a cancellation is told as the timeout, and an
 /// unsettled write as it is.
-fn retold_status(error: Status) -> Status {
+pub(crate) fn retold_status(error: Status) -> Status {
     let cancelled = error.code() == tonic::Code::Cancelled;
     match step::retelling(rtdb_wire::grpc::decode_status_anomaly(&error), cancelled) {
         Retelling::Typed(anomaly) => status(StatementTime::retold(anomaly)),
@@ -65,24 +65,10 @@ fn retold_status(error: Status) -> Status {
     }
 }
 
-async fn timed_attempt<T>(
-    time: &StatementTime,
-    step: impl Future<Output = Result<T, AttemptError>>,
-) -> Result<T, AttemptError> {
-    match time.run(step).await {
-        (Err(AttemptError::Anomaly(error)), true) => Err(AttemptError::Anomaly(StatementTime::retold(error))),
-        (Err(AttemptError::Status(error)), true) => Err(AttemptError::Status(retold_status(error))),
-        (result, _) => result,
-    }
-}
-
-pub(crate) async fn timed_status<T>(
-    time: &StatementTime,
-    step: impl Future<Output = Result<T, Status>>,
-) -> Result<T, Status> {
-    match time.run(step).await {
-        (Err(error), true) => Err(retold_status(error)),
-        (result, _) => result,
+fn retold_attempt(error: AttemptError) -> AttemptError {
+    match error {
+        AttemptError::Anomaly(error) => AttemptError::Anomaly(StatementTime::retold(error)),
+        AttemptError::Status(error) => AttemptError::Status(retold_status(error)),
     }
 }
 
@@ -221,23 +207,13 @@ type CapturedRead = (PreparedSql, rtdb_session::query_basis::QueryBasis<rtdb_ses
 type Endpoints = (wire::OwnedSchema, Vec<flight::FlightEndpoint>);
 
 impl Service {
-    fn begin_stateless_statement(&self, call: &Call) -> StatementTime {
-        let monotonic = self.0.node.monotonic();
-        StatementTime::start(
-            self.0.node.default_statement_timeout(),
-            monotonic.now(),
-            monotonic,
-            call.cancellation.child_token(),
-        )
-    }
-
     pub async fn prepare_shape(&self, connection: Arc<ConnectionResource>, source: &str, hints: &FlightReadHints) -> Result<Shape, Status> {
         let time = connection.begin_statement().await?;
         let connection = &connection;
         let time = &time;
         before_an_answer(Some(connection.watch()), || Box::pin(async move {
             time.check()?;
-            timed_attempt(time, self.prepare_shape_once(connection, source, hints, time)).await
+            time.run_retold_with(retold_attempt, self.prepare_shape_once(connection, source, hints, time)).await
         })).await
     }
 
@@ -297,11 +273,11 @@ impl Service {
     }
 
     pub async fn prepare_stateless_shape(&self, call: &Call, source: &str, hints: &FlightReadHints) -> Result<Shape, Status> {
-        let time = self.begin_stateless_statement(call);
+        let time = self.0.node.begin_stateless_statement(call.cancellation.child_token());
         let time = &time;
         before_an_answer(None, || Box::pin(async move {
             time.check()?;
-            timed_attempt(time, self.prepare_stateless_shape_once(call, source, hints, time)).await
+            time.run_retold_with(retold_attempt, self.prepare_stateless_shape_once(call, source, hints, time)).await
         })).await
     }
 
@@ -417,7 +393,7 @@ impl Service {
         self.require_writable()?;
         let mut native = connection.borrow().await?;
         let time = native.state_mut().begin_statement();
-        timed_status(&time, self.execute_update_in(&mut native, source, arguments, &time)).await
+        time.run_retold_with(retold_status, self.execute_update_in(&mut native, source, arguments, &time)).await
     }
 
     pub(crate) async fn execute_prepared_upload(
@@ -431,7 +407,7 @@ impl Service {
         let time = native.state_mut().begin_statement();
         let token = time.child_token();
         let _cancel = token.clone().drop_guard();
-        timed_status(&time, async {
+        time.run_retold_with(retold_status, async {
             native.prepare_statement_read(None, &token).await.map_err(status)?.binding().check_cancelled().map_err(status)?;
             execute_prepared_update(&mut native, plan, arguments, true).await
         }).await
@@ -535,12 +511,12 @@ impl Service {
         params: Option<Arc<wire::BoundParameters>>,
         hints: &FlightReadHints,
     ) -> Result<(wire::OwnedSchema, Vec<flight::FlightEndpoint>), Status> {
-        let time = self.begin_stateless_statement(call);
+        let time = self.0.node.begin_stateless_statement(call.cancellation.child_token());
         let params = &params;
         let time = &time;
         before_an_answer(None, || Box::pin(async move {
             time.check()?;
-            timed_attempt(time, self.stateless_query_endpoints_once(call, source, previous, params.clone(), hints, time)).await
+            time.run_retold_with(retold_attempt, self.stateless_query_endpoints_once(call, source, previous, params.clone(), hints, time)).await
         })).await
     }
 
@@ -713,7 +689,7 @@ impl Service {
         let mut native = connection.borrow().await?;
         let time = native.state_mut().begin_statement();
         let token = time.child_token(); let _cancel = token.clone().drop_guard();
-        timed_status(&time, async {
+        time.run_retold_with(retold_status, async {
             let options = options(&native);
             let database = native.state().database().to_owned();
             if let Some(control) = options.parse_control(source, self.memory()).map_err(status)? {
@@ -1019,7 +995,7 @@ impl Service {
         let time = &time;
         before_an_answer(transaction.as_ref().map(|connection| connection.watch()), || Box::pin(async move {
             time.check()?;
-            timed_attempt(time, self.first_batch(call, ticket, time)).await
+            time.run_retold_with(retold_attempt, self.first_batch(call, ticket, time)).await
         })).await
     }
 
@@ -1031,7 +1007,7 @@ impl Service {
         let stateless = matches!(ticket, Ticket::Run(run) | Ticket::PartitionRun(run) if self.route_stateless(call, run));
         match flight_step::ticket_statement(ticket.kind(), stateless) {
             TicketStatement::Nothing => Ok(None),
-            TicketStatement::Reader => Ok(Some((None, self.begin_stateless_statement(call)))),
+            TicketStatement::Reader => Ok(Some((None, self.0.node.begin_stateless_statement(call.cancellation.child_token())))),
             TicketStatement::Session => {
                 let (_, _, connection) = self.ticket_connection(call, ticket).await?;
                 Ok(Some((None, connection.begin_statement().await?)))
@@ -1194,7 +1170,7 @@ async fn next_data(
             cursor.check_delivery().await.map_err(|error| read.told(error))?;
             encoded
         }
-        None => call.cancellation.run_until_cancelled(timed_status(&read.time, async {
+        None => call.cancellation.run_until_cancelled(read.time.run_retold_with(retold_status, async {
             match cursor.encode_next_batch(encode).await {
                 Ok(encoded) => Ok(encoded),
                 Err(lost) => Err(read.told(judged_loss(lost, &cursor.statement_read()).await)),
@@ -1410,7 +1386,7 @@ mod tests {
         let work = CancellationToken::new();
         let started = clock.now();
         let time = StatementTime::start(lower.statement_timeout(), started, Arc::clone(&clock), work.clone());
-        let err = timed_status(&time, async {
+        let err = time.run_retold_with(retold_status, async {
             work.cancelled().await;
             Err::<(), Status>(status(Anomaly::from_code(rtdb_session::errors::CONNECTION_CANCELLED, "cancelled")))
         }).await.unwrap_err();
@@ -1422,7 +1398,7 @@ mod tests {
         let higher = default.clone().set("statement_timeout", Some("5s"), &default).unwrap();
         let work = CancellationToken::new();
         let time = StatementTime::start(higher.statement_timeout(), clock.now(), Arc::clone(&clock), work.clone());
-        let ok = timed_status(&time, async {
+        let ok = time.run_retold_with(retold_status, async {
             clock.sleep_until(clock.now().saturating_add(Duration::from_secs(3))).await;
             Ok::<_, Status>(42)
         }).await.unwrap();
@@ -1433,7 +1409,7 @@ mod tests {
         assert_eq!(disabled.statement_timeout(), None);
         let work = CancellationToken::new();
         let time = StatementTime::start(disabled.statement_timeout(), clock.now(), Arc::clone(&clock), work.clone());
-        let ok = timed_status(&time, async {
+        let ok = time.run_retold_with(retold_status, async {
             clock.sleep_until(clock.now().saturating_add(Duration::from_secs(10))).await;
             Ok::<_, Status>(99)
         }).await.unwrap();

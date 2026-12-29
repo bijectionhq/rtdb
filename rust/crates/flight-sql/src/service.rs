@@ -28,7 +28,7 @@ use rtdb_auth::bearer::BearerAdmission;
 use rtdb_grpc::admission::{ActorShare, ActorShares, actor_shares};
 use rtdb_grpc::login;
 use rtdb_session::admission::ServiceAdmission;
-use rtdb_session::caller::{Caller, CallerOwner};
+use rtdb_session::caller::Caller;
 use crate::drain_gate::{DrainGate, GateEntry};
 use crate::service_step::{self, ActionStreamStep, ResponseCookieAction, SessionErrorKind};
 use crate::{AnalyticalEndpointRouter, FORWARDED_PEER_HEADER, FlightPeerVerifier, FlightPorts, FlightTransport, StaticAnalyticalRouter, auth::{self, Authentication}, sessions::{FlightClientSession, SessionPlacement}, state::{ConnectionResource, Prepared, PreparedScope, Transaction}, ticket::FlightReadHints};
@@ -491,7 +491,7 @@ impl Service {
                 listener.require_secret_transport().map_err(login::auth_error)?;
                 let verifier = self.0.bearers.as_ref().ok_or_else(|| login::unauthenticated("No database issuer configured"))?;
                 let principal = verifier.admit(token.as_bytes(), self.0.node.clock().now()).await.map_err(login::auth_error)?;
-                Ok(Arc::new(Caller { owner: CallerOwner::Authenticated(self.0.auth.unguessable()?), principal, mac: None }))
+                Ok(Arc::new(Caller { owner: self.0.auth.draw_owner()?, principal, mac: None }))
             }
             _ => self.0.auth.authenticate(listener, proof, credentials, peer).await,
         }

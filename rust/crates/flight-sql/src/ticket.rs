@@ -260,10 +260,7 @@ pub(crate) struct Binding<'a> {
 
 impl Binding<'_> {
     fn session_binding(&self, purpose: &'static str) -> PortableBinding {
-        let owner_tag = match self.owner {
-            CallerOwner::Anonymous => format!("anon:{}", self.session),
-            CallerOwner::Authenticated(id) => format!("auth:{id}:{}", self.session),
-        };
+        let owner_tag = format!("{}{}", self.owner.binding_prefix(), self.session);
         PortableBinding::new(purpose).for_principal(owner_tag)
     }
 
