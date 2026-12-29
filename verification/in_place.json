@@ -16622,6 +16622,8 @@
         "rust/crates/cell/src/tenure.rs"
       ],
       "required": {
+        "rtdb_cell::lifecycle::seats::parking::parking_step::vacate_result": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+        "rtdb_cell::lifecycle::seats::wake::seating_step::ledger_evidence": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
         "rtdb_cell::observed::observation_step::position_source": "rust/crates/cell/src/observed/observation_step.rs",
         "rtdb_cell::disposable::disposable_step::eligible": "rust/crates/cell/src/disposable/disposable_step.rs",
         "rtdb_cell::handoff::handoff_step::contains_prefix": "rust/crates/cell/src/handoff_step.rs",
@@ -17790,6 +17792,20 @@
         "rtdb_cell::maintenance::executor::collection_step::awake_action": "rust/crates/cell/src/maintenance/executor/collection_step.rs"
       },
       "controls": {
+        "cell_vacate_result": {
+          "function": "rtdb_cell::lifecycle::seats::parking::parking_step::vacate_result",
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+          "find": "        Some(outcome) => outcome,",
+          "replace": "        Some(_) => conflict,",
+          "defect": "Reports a conflict after successfully vacating the writer."
+        },
+        "cell_ledger_evidence": {
+          "function": "rtdb_cell::lifecycle::seats::wake::seating_step::ledger_evidence",
+          "file": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
+          "find": "Ok(Some(reason)) => Some(reason),",
+          "replace": "Ok(Some(_)) => None,",
+          "defect": "Forgets a settled ledger refusal while preparing the seat."
+        },
         "cell_position_source": {
           "function": "rtdb_cell::observed::observation_step::position_source",
           "file": "rust/crates/cell/src/observed/observation_step.rs",

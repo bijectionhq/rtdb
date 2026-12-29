@@ -92,3 +92,14 @@ mod tests {
         assert_eq!(after_write(false, false, 3), After::Moved);
     }
 }
+
+/// Only a settled ledger read can supply a refusal. Opening checks the ledgers again.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match read { Ok(refusal) => refusal, Err(_) => None },
+))]
+pub(super) fn ledger_evidence<T, E>(read: Result<Option<T>, E>) -> Option<T> {
+    match read {
+        Ok(Some(reason)) => Some(reason),
+        Ok(None) | Err(_) => None,
+    }
+}

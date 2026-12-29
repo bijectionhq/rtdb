@@ -389,10 +389,13 @@ impl Seats {
     async fn send_end(&self, prior: &Tagged<StandingRecord>, ending: &Ending) -> Result<CasOutcome> {
         match &ending.next {
             Some(next) => self.records.vacate_standing(&self.cell, prior, ending.epoch, ending.end, next).await,
-            None => match self.records.vacate_writer(&self.cell, prior, ending.epoch, ending.end).await? {
-                Recorded::Written(outcome) => Ok(outcome),
-                Recorded::Stands => Ok(CasOutcome::Conflict),
-            },
+            None => {
+                let written = match self.records.vacate_writer(&self.cell, prior, ending.epoch, ending.end).await? {
+                    Recorded::Written(outcome) => Some(outcome),
+                    Recorded::Stands => None,
+                };
+                Ok(parking_step::vacate_result(written, CasOutcome::Conflict))
+            }
         }
     }
 

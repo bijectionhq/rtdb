@@ -69,7 +69,8 @@
     "proof::parking_step::suspension_selected": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
     "proof::parking_step::end_recorded": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
     "proof::parking_step::retry_end": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
-    "proof::parking_step::retired_before": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs"
+    "proof::parking_step::retired_before": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+    "proof::parking_step::vacate_result": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs"
   },
   "controls": {
     "section_discards_authenticated_cursor": {
@@ -952,6 +953,23 @@
         {
           "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
           "function": "retired_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_vacate_result": {
+      "defect": "Reports a conflict after successfully vacating the writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+          "find": "        Some(outcome) => outcome,",
+          "replace": "        Some(_) => conflict,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+          "function": "vacate_result",
           "category": "postcondition not satisfied"
         }
       ]

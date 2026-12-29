@@ -207,7 +207,7 @@ impl Seats {
             ended,
             // An entry that cannot be read stops the seat too, for now or for good: the open would refuse then over a log that is
             // open. Nothing else is decided by this read. The open judges every other state, and puts a lost mark back.
-            lost: refusal.unwrap_or(None),
+            lost: seating_step::ledger_evidence(refusal),
             over: self.seal_over(&observed, permit),
         };
         Ok(seat_run::Told::Read(observed, found))

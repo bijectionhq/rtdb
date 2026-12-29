@@ -117,3 +117,14 @@ pub(super) fn retry_end(same_writer: bool, idle: bool, same_order: bool) -> bool
 pub(super) fn retired_before(epoch: u64) -> u64 {
     epoch.saturating_sub(1)
 }
+
+/// An edit which already stood supplies no new write acknowledgement.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match written { Some(outcome) => outcome, None => conflict },
+))]
+pub(super) fn vacate_result<C>(written: Option<C>, conflict: C) -> C {
+    match written {
+        None => conflict,
+        Some(outcome) => outcome,
+    }
+}

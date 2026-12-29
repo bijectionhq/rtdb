@@ -5639,6 +5639,7 @@ rust/crates/cell/src/lifecycle/acts/movement.rs	adopt	shell	check the guard and 
 rust/crates/cell/src/lifecycle/acts/movement.rs	mark_moved	shell	check placement before marking the name and retiring dues
 rust/crates/cell/src/lifecycle/acts/movement.rs	move_out	shell	hold the turn through restore settlement and prepare, ending an unplaceable fork on refusal
 rust/crates/cell/src/lifecycle/acts/movement.rs	refuse_move	shell	report the guarded refusal seal or quarantine
+rust/crates/cell/src/lifecycle/acts/movement.rs	seal_adoption	shell	Runs apply_seal under the tenancy turn, records equivocation or derives and reports the sealed position.
 rust/crates/cell/src/lifecycle/acts/on_writer.rs	after_act	shell	Preserves the original act error. Marks both parking errors and quarantine as prior use unknown after a successful act.
 rust/crates/cell/src/lifecycle/acts/on_writer.rs	edit_history_window	shell	passes the window to append_history_window on the writer; open callees: append_history_window (cell/src/lifecycle/seats.rs)
 rust/crates/cell/src/lifecycle/acts/on_writer.rs	not_writing_here	shell	Renders the typed refusal code chosen by reason and carries the destination pool only for a redirect to another pool.
@@ -5790,6 +5791,7 @@ rust/crates/cell/src/lifecycle/acts/wake.rs	release	shell	takes the turn of the 
 rust/crates/cell/src/lifecycle/acts/wake.rs	release_locked	shell	releases the writer and settles its incident
 rust/crates/cell/src/lifecycle/acts/wake.rs	release_seat	shell	releases under the turn where turn_step::still_holds says so
 rust/crates/cell/src/lifecycle/acts/wake.rs	release_stale	shell	runs the hygiene between two settlements
+rust/crates/cell/src/lifecycle/acts/wake.rs	release_withdrawn	shell	Holds the turn while still_holds checks seat identity and settles the incident after a successful release.
 rust/crates/cell/src/lifecycle/acts/wake.rs	report_seat	shell	reports, and releases the writer whose report failed
 rust/crates/cell/src/lifecycle/acts/wake.rs	retain_writer	shell	Carries out Keep or Resume and samples the writer again after hygiene.
 rust/crates/cell/src/lifecycle/acts/wake.rs	tell_seat	shell	reports the dues of the seat
@@ -5831,6 +5833,7 @@ rust/crates/cell/src/lifecycle/desk.rs	plan_receipt	shell	plan decides which id 
 rust/crates/cell/src/lifecycle/desk.rs	pool	shell	gives the pool that the caller or the order names
 rust/crates/cell/src/lifecycle/desk.rs	principal	shell	gives the principal of the caller
 rust/crates/cell/src/lifecycle/desk.rs	receipt_home	shell	receipt_at_birth decides
+rust/crates/cell/src/lifecycle/desk.rs	receipt_of	shell	Passes the packet's big-endian first position and proof bytes to KeptSeal::decode.
 rust/crates/cell/src/lifecycle/desk.rs	restore_digest	shell	hashes the fields of a restore; refuses any other order
 rust/crates/cell/src/lifecycle/desk.rs	retried	shell	copies a create with another claim
 rust/crates/cell/src/lifecycle/desk.rs	set_cell_account	shell	refuses the home account; then the records set the state
@@ -6018,6 +6021,7 @@ rust/crates/cell/src/lifecycle/region_recovery/partner.rs	require_enrolled	shell
 rust/crates/cell/src/lifecycle/region_recovery/source.rs	serving	shell	Reads the writing generation and passes its epoch comparison, database identity and live standing to serving_cut.
 rust/crates/cell/src/lifecycle/seats.rs	decision_now	shell	Passes the observed epoch and standing to standing_decision.
 rust/crates/cell/src/lifecycle/seats.rs	incident_of	shell	Projects the writer failure for wake::fault_of.
+rust/crates/cell/src/lifecycle/seats.rs	install_park_recovery	shell	Installs the certification port in the once cell and drops a duplicate handle.
 rust/crates/cell/src/lifecycle/seats/asked_dues.rs	holds	shell	Reads standing and, only without a home, the route. Passes the named pool comparison and terminal status to pool_holds.
 rust/crates/cell/src/lifecycle/seats/evidence.rs	frame_at	shell	Reads a record selected by has_record from the archive or the log.
 rust/crates/cell/src/lifecycle/seats/evidence.rs	keep_receipt	shell	Keeps the matching last append or the parked receipt under the current writer epoch.
@@ -6038,6 +6042,7 @@ rust/crates/cell/src/lifecycle/seats/movement.rs	park_to_leave	shell	Seats if ne
 rust/crates/cell/src/lifecycle/seats/movement.rs	record_leaving	shell	Sends the move and translates the answer using applied_revision for an applied write.
 rust/crates/cell/src/lifecycle/seats/parking.rs	after_restore	shell	Supplies the epoch from retired_before to the restore transition.
 rust/crates/cell/src/lifecycle/seats/parking.rs	applied_end	shell	Tracks the suspension write through own_write and returns whether the register acknowledged application.
+rust/crates/cell/src/lifecycle/seats/parking.rs	certify_end	shell	Reads the route, parked log, checked root and final packet in order before submitting a complete ParkImage.
 rust/crates/cell/src/lifecycle/seats/parking.rs	certify_parked	shell	Calls the installed park certifier and logs a failed certification.
 rust/crates/cell/src/lifecycle/seats/parking.rs	commit_park	shell	Sends the park at successive register tags and checks stands and require_park_retry after uncertain writes.
 rust/crates/cell/src/lifecycle/seats/parking.rs	end_frame	shell	Reads the parked frame and attaches its digest to the recorded version and timestamp.
@@ -6048,6 +6053,7 @@ rust/crates/cell/src/lifecycle/seats/parking.rs	park_suspended	shell	Checks susp
 rust/crates/cell/src/lifecycle/seats/parking.rs	parked_record	shell	Reads the end frame digest and fills missing end metadata from the frame or line and cut time.
 rust/crates/cell/src/lifecycle/seats/parking.rs	record_end	shell	Keeps the receipt and assembles the evidence for commit_park and the obligations from arms_pass.
 rust/crates/cell/src/lifecycle/seats/parking.rs	require_park_retry	shell	Passes the writer epoch match, purpose and standing comparison to retry_end.
+rust/crates/cell/src/lifecycle/seats/parking.rs	send_end	shell	Writes the requested standing or vacates the writer and supplies the recorded outcome to vacate_result.
 rust/crates/cell/src/lifecycle/seats/parking.rs	stands	shell	Checks end_recorded before decoding any required successor standing.
 rust/crates/cell/src/lifecycle/seats/restore.rs	commit_restore	shell	Reads the applied frontier for recheck, fills a missing cut time and submits the restore through own_write.
 rust/crates/cell/src/lifecycle/seats/restore.rs	observe_for_restore	shell	Reads a stationary head and renders the local observation or the refusal selected by decide::place.
@@ -6056,6 +6062,8 @@ rust/crates/cell/src/lifecycle/seats/wake.rs	attempt_seat	shell	Converts registe
 rust/crates/cell/src/lifecycle/seats/wake.rs	close_fresh	shell	Closes the fresh seat at its opened epoch.
 rust/crates/cell/src/lifecycle/seats/wake.rs	fault_of	shell	Builds incident evidence for the log codes accepted by quarantine_fault.
 rust/crates/cell/src/lifecycle/seats/wake.rs	install	shell	Records the seat and confirms tenure against occupancy before installing the holding.
+rust/crates/cell/src/lifecycle/seats/wake.rs	open_taken	shell	Opens the granted writer and records a fault_of incident on failure. On success at_birth selects the key and has_tail reports the roll.
+rust/crates/cell/src/lifecycle/seats/wake.rs	read_seat	shell	Reads the stationary standing, checks pool membership for a live head and forwards ledger_evidence and seal authority to seat_run.
 rust/crates/cell/src/lifecycle/seats/wake.rs	record_seat	shell	Rereads after inconclusive writes and follows after_write and remaining_retries.
 rust/crates/cell/src/lifecycle/seats/wake.rs	release_withdrawn	shell	Releases the seat and arms its successor only when occupancy releases the held epoch.
 rust/crates/cell/src/lifecycle/seats/wake.rs	require_in_pool	shell	Returns the recorded departure refusal when Observed::left holds.
