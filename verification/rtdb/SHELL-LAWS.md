@@ -439,6 +439,13 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Home owner archives
+
+`owner-archive-passive` follows the admitted database through the scoped log observation, the sealed or observed cut view and the archive source.
+The archive verifies the frame against that database before copying its identity and the certified version into the owner certificate.
+Only Home can disclose that identity, and a counter must match the full database identifier as well as the Home ordinal.
+The live owner refuses a departure and reports an installed revision only for a writing log, using the standing revision from the same observation.
+
 ## History boundaries and restore predecessors
 
 `restorable-floor`, `floor-evidence`, `hold-undone-everywhere` and `restore-scales` require `history-boundaries`.
