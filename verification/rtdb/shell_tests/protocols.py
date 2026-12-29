@@ -2452,7 +2452,7 @@ class ProtocolsShellTests(ShellCase):
     def test_an_operators_drop_names_the_quarantine_that_stands(self):
         for law, original, replacements in (
             ("an operator's drop is judged against the quarantine that stands",
-             "DropScope::ordered(db, &view, quarantine_digest)?,", ("DropScope::Ordinary,",)),
+             "DropScope::ordered(db, &view, quarantine_digest),", ("Ok(DropScope::Ordinary),",)),
             ("only the digest of the quarantine that stands opens a quarantined head to a drop",
              "(true, quarantine_digest == Some(evidence_digest))", ("(true, quarantine_digest.is_some())",)),
         ):

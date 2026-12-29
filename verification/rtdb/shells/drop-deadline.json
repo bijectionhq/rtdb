@@ -156,7 +156,7 @@
         "rust/crates/cell/src/control.rs"
       ],
       "require": {
-        "the control replica judges the requester its peer certificate names against its view of the pool's membership": "async fn dispose_registers\\(&self, peer: Certified, key: String\\) -> Result<\\(\\)> \\{\\s*let \\(pool, node\\) = \\(Pool::new\\(peer\\.scope\\.pool\\(\\)\\), NodeId::new\\(peer\\.node\\.to_string\\(\\)\\)\\);\\s*let requester = crate::disposal::DisposalRequester \\{ pool: &pool, node: &node \\};[\\s\\S]*?let registers = self\\.plane\\.registers\\(\\);\\s*let heads = crate::disposal::HeadRegisters::new\\(self\\.plane\\.control\\.cell\\.clone\\(\\), Arc::clone\\(&self\\.plane\\.heads\\), registers\\.control_records\\(\\)\\);\\s*let membership = self\\.plane\\.membership\\(\\);\\s*crate::disposal::RegisterDisposer\\(registers\\)\\s*\\.fire_register_disposal\\(&self\\.plane\\.control\\.cell, &requester, membership\\.as_ref\\(\\), &heads, now, &key\\)\\s*\\.await\\s*\\}[\\s\\S]*?peer::Request::DisposeRegisters \\{ key \\} => match boxed_send\\(self\\.dispose_registers\\(peer, key\\)\\)\\.await"
+        "the control replica judges the requester its peer certificate names against its view of the pool's membership": "async fn dispose_registers\\(&self, peer: Certified, key: String\\) -> Result<\\(\\)> \\{\\s*let \\(pool, node\\) = \\(Pool::new\\(peer\\.scope\\.pool\\(\\)\\), NodeId::new\\(peer\\.node\\.to_string\\(\\)\\)\\);\\s*let requester = crate::disposal::DisposalRequester \\{ pool: &pool, node: &node \\};\\s*let\\s+now\\s+=\\s+rtdb_cell_registers::timing::wall_millis\\(self\\.plane\\.wall\\.as_ref\\(\\)\\);\\s*let registers = self\\.plane\\.registers\\(\\);\\s*let membership = self\\.plane\\.membership\\(\\);\\s*crate::disposal::RegisterDisposer\\(registers\\)\\s*\\.fire_register_disposal\\(&self\\.plane\\.control\\.cell, &requester, membership\\.as_ref\\(\\), now, &key\\)\\s*\\.await\\s*\\}[\\s\\S]*?peer::Request::DisposeRegisters \\{ key \\} => match boxed_send\\(self\\.dispose_registers\\(peer, key\\)\\)\\.await"
       }
     },
     {
@@ -343,7 +343,7 @@
         "rust/crates/cell/src/control.rs"
       ],
       "require": {
-        "an operator's drop is judged against the quarantine that stands": "Ok\\(LifecycleReadAnswer::Head\\(Some\\(view\\)\\)\\) => DropScope::ordered\\(db, &view, quarantine_digest\\)\\?,"
+        "an operator's drop is judged against the quarantine that stands": "match\\s+self\\.desk\\.read_until\\(caller,\\s+LifecycleReadRequest\\s+\\{\\s*pool:\\s+pool\\.clone\\(\\),\\s+read:\\s+LifecycleRead::Head\\s+\\{\\s+db\\s+\\},\\s*\\},\\s+budget\\)\\.await\\?\\s+\\{\\s*LifecycleReadAnswer::Head\\(Some\\(view\\)\\)\\s+=>\\s+DropScope::ordered\\(db,\\s+\\&view,\\s+quarantine_digest\\),[\\s\\S]*?let\\s+scope\\s+=\\s+self\\.admin_drop_scope\\(caller,\\s+\\&pool,\\s+db,\\s+quarantine_digest,\\s+budget\\)\\.await\\?;[\\s\\S]*?LifecycleRequest::Drop\\s+\\{\\s+name:\\s+db_name,\\s+pool,\\s+db,\\s+record,\\s+scope\\s+\\}"
       }
     },
     {

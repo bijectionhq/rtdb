@@ -2867,11 +2867,12 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "the control replica judges the requester its peer certificate names against its view of the pool's membership",
-            "membership.as_ref(), &heads, now, &key)", ("&EveryOwner, &heads, now, &key)",),
+            "membership.as_ref(), now, &key)", ("&EveryOwner, now, &key)",),
         )
         self.check_rejected_replacements(
             shell, "the control replica judges the requester its peer certificate names against its view of the pool's membership",
-            "&heads, now, &key)", ("&crate::disposal::Dropped, now, &key)",),
+            "let now = rtdb_cell_registers::timing::wall_millis(self.plane.wall.as_ref());\n        let registers = self.plane.registers();",
+            ("let now = 0;\n        let registers = self.plane.registers();",),
         )
         proof = "control disposes only a database whose head proves its drop, and only the registers of the claim's pool and of pools the database left"
         for original, replacement in (
