@@ -7,6 +7,11 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::due_step::report_rank": "rust/crates/history/src/attachment/due/due_step.rs",
+    "proof::due_step::seal_position": "rust/crates/history/src/attachment/due/due_step.rs",
+    "proof::laws::a_new_writer_supersedes_the_old_epoch": "verification/verus/due_report/laws.rs",
+    "proof::laws::a_seal_displaces_its_cover": "verification/verus/due_report/laws.rs",
+    "proof::laws::seals_advance_in_log_order": "verification/verus/due_report/laws.rs",
     "proof::report_step::is_below": "rust/crates/history/src/attachment/due/report_step.rs",
     "proof::report_step::report_step": "rust/crates/history/src/attachment/due/report_step.rs",
     "proof::laws::a_cover_never_replaces_a_report": "verification/verus/due_report/laws.rs",
@@ -31,6 +36,100 @@
     "proof::report_step::superseded_key": "rust/crates/history/src/attachment/due/report_step.rs"
   },
   "controls": {
+    "rank_discards_writer_epoch": {
+      "defect": "A report ranks by standing revision alone.",
+      "mutate": [{
+        "file": "rust/crates/history/src/attachment/due/due_step.rs",
+        "find": "let rank = ((writer_epoch as u128) << 64) | head_version as u128;",
+        "replace": "let rank = head_version as u128;"
+      }],
+      "expect": [{
+        "file": "rust/crates/history/src/attachment/due/due_step.rs",
+        "function": "report_rank",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "cover_invents_a_seal": {
+      "defect": "A cover carries a log position before its seal lands.",
+      "mutate": [{
+        "file": "rust/crates/history/src/attachment/due/due_step.rs",
+        "find": "    if sealed { Some(lsn) } else { None }",
+        "replace": "    Some(lsn)"
+      }],
+      "expect": [{
+        "file": "rust/crates/history/src/attachment/due/due_step.rs",
+        "function": "seal_position",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "zero_seal_becomes_a_cover": {
+      "defect": "The seal encoder and its contract both treat log position zero as a cover.",
+      "mutate": [{
+        "file": "rust/crates/history/src/attachment/due/due_step.rs",
+        "find": "    if sealed { Some(lsn) } else { None }",
+        "replace": "    if sealed && lsn != 0 { Some(lsn) } else { None }"
+      }, {
+        "file": "rust/crates/history/src/attachment/due/due_step.rs",
+        "find": "out == if sealed { Some(lsn) } else { None },",
+        "replace": "out == if sealed && lsn != 0 { Some(lsn) } else { None },"
+      }],
+      "expect": [{
+        "file": "verification/verus/due_report/laws.rs",
+        "function": "a_seal_displaces_its_cover",
+        "category": "assertion failed"
+      }]
+    },
+    "obsolete_writer_joins_current_seal": {
+      "defect": "The decision and its contract merge a stale seal even when the new writer has already sealed.",
+      "mutate": [{
+        "file": "rust/crates/history/src/attachment/due/report_step.rs",
+        "find": "if held_sealed.is_none() && sealed.is_some()",
+        "replace": "if rank < held_rank && sealed.is_some()"
+      }, {
+        "file": "rust/crates/history/src/attachment/due/report_step.rs",
+        "find": "if held_sealed is None && sealed is Some",
+        "replace": "if rank < held_rank && sealed is Some"
+      }],
+      "expect": [{
+        "file": "verification/verus/due_report/laws.rs",
+        "function": "a_new_writer_supersedes_the_old_epoch",
+        "category": "assertion failed"
+      }]
+    },
+    "seals_run_backwards": {
+      "defect": "Both comparisons prefer the smaller log position within a revision.",
+      "mutate": [{
+        "file": "rust/crates/history/src/attachment/due/report_step.rs",
+        "find": "(Some(lsn), Some(other)) => lsn < other,",
+        "replace": "(Some(lsn), Some(other)) => lsn > other,"
+      }, {
+        "file": "rust/crates/history/src/attachment/due/report_step.rs",
+        "find": "Some(lsn) => lsn < other,",
+        "replace": "Some(lsn) => lsn > other,"
+      }],
+      "expect": [{
+        "file": "verification/verus/due_report/laws.rs",
+        "function": "seals_advance_in_log_order",
+        "category": "assertion failed"
+      }]
+    },
+    "repeated_seal_replaces": {
+      "defect": "The decision and its contract replace the stored set on replay of the same seal.",
+      "mutate": [{
+        "file": "rust/crates/history/src/attachment/due/report_step.rs",
+        "find": "} else if is_below(held_rank, held_sealed, rank, sealed) {\n        ReportStep::Replace\n    } else {\n        ReportStep::Keep",
+        "replace": "} else {\n        ReportStep::Replace"
+      }, {
+        "file": "rust/crates/history/src/attachment/due/report_step.rs",
+        "find": "} else if below(held_rank, held_sealed, rank, sealed) {\n        ReportStep::Replace\n    } else {\n        ReportStep::Keep",
+        "replace": "} else {\n        ReportStep::Replace"
+      }],
+      "expect": [{
+        "file": "verification/verus/due_report/laws.rs",
+        "function": "a_repeated_seal_changes_nothing",
+        "category": "assertion failed"
+      }]
+    },
     "a_cover_outranks_its_seal": {
       "defect": "A cover ranks above the sealed report of its version.",
       "mutate": [

@@ -1,4 +1,5 @@
 // The report record of one database (Lean `RTDB.Due.Report`).
+use crate::due_step::{report_rank, seal_position};
 use crate::first_step::{first, fires_no_later, no_later, toward_firing, toward_firing_is_lawful};
 use crate::report_step::{report_step, ReportStep};
 use rtdb_storage_encoding::algebra::join::{level, order_is_irrelevant, raised_by, raises_cover};
@@ -39,6 +40,40 @@ pub fn a_later_seal_replaces(held_rank: u128, held_sealed: Option<u64>, rank: u1
 {
     let out = report_step(held_rank, held_sealed, rank, Some(lsn));
     assert(out == ReportStep::Replace);
+}
+
+/// A new writer starts at revision zero and outranks every revision of the previous writer.
+pub fn a_new_writer_supersedes_the_old_epoch(
+    old_epoch: u64, new_epoch: u64, revision: u64, old_lsn: u64, new_lsn: u64,
+)
+    requires old_epoch < new_epoch,
+{
+    let previous = report_rank(old_epoch, revision);
+    let serving = report_rank(new_epoch, 0);
+    assert(previous < serving) by (bit_vector)
+        requires previous >> 64 == old_epoch as u128, serving >> 64 == new_epoch as u128, old_epoch < new_epoch;
+    let advance = report_step(previous, Some(old_lsn), serving, Some(new_lsn));
+    let replay = report_step(serving, Some(new_lsn), previous, Some(old_lsn));
+    assert(advance == ReportStep::Replace);
+    assert(replay == ReportStep::Keep);
+}
+
+/// Even the seal at log position zero displaces its cover.
+pub fn a_seal_displaces_its_cover(rank: u128, lsn: u64) {
+    let cover = seal_position(false, 0);
+    let seal = seal_position(true, lsn);
+    let out = report_step(rank, cover, rank, seal);
+    assert(out == ReportStep::Replace);
+}
+
+/// Within one revision only the greater log position replaces the other.
+pub fn seals_advance_in_log_order(rank: u128, earlier: u64, later: u64)
+    requires earlier < later,
+{
+    let advance = report_step(rank, Some(earlier), rank, Some(later));
+    let replay = report_step(rank, Some(later), rank, Some(earlier));
+    assert(advance == ReportStep::Replace);
+    assert(replay == ReportStep::Keep);
 }
 
 /// A sealed report that arrives twice changes nothing.
