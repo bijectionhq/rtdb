@@ -9529,3 +9529,127 @@ pub(super) fn ranked_instant(
 ) -> bool {
     instant_at_rank(excluded, included, at, first) && time_clipped_rank(excluded, included, clipped, first.is_some())
 }
+
+// After skipping the suffix from the back, the next row closes the prefix.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (prefix <= size && (if prefix == 0 { !hit && rest == 0 }
+        else { hit && rest + 1 == prefix })),
+))]
+fn reverse_prefix(size: usize, prefix: usize, hit: bool, rest: usize) -> bool {
+    prefix <= size && rank_residue(size, suffix_length(size, prefix), hit, rest)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (through <= size && (match floor {
+        Some((k, _)) => rest + 1 == through && (if hit is Some { k == key && floor == hit } else { k < key }),
+        None => hit is None && through == 0 && rest == 0,
+    })),
+))]
+pub(super) fn floor_cursor(key: u32, size: usize, through: usize, hit: SlotHit, floor: SlotHit, rest: usize) -> bool {
+    singleton_floor(key, hit, floor) && reverse_prefix(size, through, floor.is_some(), rest)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (below <= total && (match prior {
+        Some(k) => k < target && rest + 1 == below,
+        None => below == 0 && rest == 0,
+    })),
+))]
+pub(super) fn threshold_cursor(total: usize, below: usize, target: i32, prior: Option<i32>, rest: usize) -> bool {
+    reverse_prefix(total, below, prior.is_some(), rest) && match prior { Some(k) => k < target, None => true }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match last {
+        Some((k, _)) => rest + 1 == count && count <= 3 && (after is Some ==> after->Some_0 < k)
+            && last == (if count == 1 { page.0 } else if count == 2 { page.1 } else { page.2 }),
+        None => count == 0 && rest == 0 && page == (None, None, None),
+    }),
+))]
+pub(super) fn page_cursor(page: SlotHits, last: SlotHit, count: usize, after: Option<u32>, rest: usize) -> bool {
+    eligible_tail(page, last, count, after) && rank_residue(count, 0, last.is_some(), rest)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match row {
+        Some((k, v)) => v % 2 == 1 && member == Some(k) && rank + 1 + rest == size,
+        None => rank >= size && member is None && rest == 0,
+    })),
+))]
+pub(super) fn odd_cursor(size: usize, rank: usize, row: SlotHit, member: Option<u32>, rest: usize) -> bool {
+    rank_residue(size, rank, member.is_some(), rest) && row_key(row) == member
+        && match row { Some((_, v)) => index_member(v), None => true }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (saved == last && (match last {
+        Some((k, _)) => k > cut && member == Some(k) && rest + 1 == size,
+        None => member is None && size == 0 && rest == 0,
+    })),
+))]
+pub(super) fn drain_cursor(
+    cut: u32, size: usize, saved: SlotHit, last: SlotHit, member: Option<u32>, rest: usize,
+) -> bool {
+    saved == last && drained_residue(cut, size, row_key(last), member, rest)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (through <= size && (match row {
+        Some((k, _)) => k <= key && member == Some(k) && rest + 1 == through,
+        None => member is None && through == 0 && rest == 0,
+    })),
+))]
+pub(super) fn transfer_cursor(key: u32, size: usize, through: usize, row: SlotHit, member: Option<u32>, rest: usize) -> bool {
+    row_key(row) == member && reverse_prefix(size, through, member.is_some(), rest)
+        && match member { Some(k) => k <= key, None => true }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (row == Some((key, 0u32)) && rest == below && above + below + 1 == size),
+))]
+pub(super) fn fork_cursor(key: u32, size: usize, above: usize, below: usize, row: SlotHit, rest: usize) -> bool {
+    write_cursor(key, 0, size, above, below, row, rest)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (through <= size && (match member {
+        Some(k) => rest + 1 == through && (if removing { k < key } else { k == key }),
+        None => removing && through == 0 && rest == 0,
+    })),
+))]
+pub(super) fn edit_cursor(key: u32, removing: bool, size: usize, through: usize, member: Option<u32>, rest: usize) -> bool {
+    reverse_prefix(size, through, member.is_some(), rest) && match member {
+        Some(k) => if removing { k < key } else { k == key },
+        None => removing,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (row == Some((key, value)) && rest == below && above + below + 1 == size),
+))]
+pub(super) fn write_cursor(key: u32, value: u32, size: usize, above: usize, below: usize, row: SlotHit, rest: usize) -> bool {
+    row == Some((key, value)) && rank_residue(size, above, true, rest) && below == rest
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (rank <= size && prior == row && (match row {
+        Some((k, _)) => k < key && rest + 1 == rank,
+        None => rank == 0 && rest == 0,
+    })),
+))]
+pub(super) fn detached_cursor(key: u32, size: usize, rank: usize, prior: SlotHit, row: SlotHit, rest: usize) -> bool {
+    prior == row && reverse_prefix(size, rank, row.is_some(), rest)
+        && match row { Some((k, _)) => k < key, None => true }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (last == observed && (match observed {
+        Some(t) => (after is Some ==> after->Some_0 < t) && t <= through && rest + 1 == hits,
+        None => hits == 0 && rest == 0,
+    })),
+))]
+pub(super) fn instant_cursor(
+    after: Option<i64>, through: i64, hits: usize, last: Option<i64>, observed: Option<i64>, rest: usize,
+) -> bool {
+    last == observed && valid_time(observed, after, through) && rank_residue(hits, 0, observed.is_some(), rest)
+}

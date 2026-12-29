@@ -155039,6 +155039,18 @@
         "rtdb_storage_encoding::keyed::keyed_step::was_present": "rust/crates/storage-encoding/src/keyed_step.rs",
         "rtdb_storage_encoding::keyed::map_probe": "rust/crates/storage-encoding/src/keyed.rs",
         "rtdb_storage_encoding::keyed::map_replace": "rust/crates/storage-encoding/src/keyed.rs",
+        "rtdb_storage_encoding::keyed::oracle::reverse_prefix": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::floor_cursor": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::threshold_cursor": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::page_cursor": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::odd_cursor": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::drain_cursor": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::transfer_cursor": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::fork_cursor": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::edit_cursor": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::write_cursor": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::detached_cursor": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::instant_cursor": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::ranked_singleton": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::clip_extent": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::split_first": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -162829,6 +162841,90 @@
           "find": "pub(super) fn repeated_take(taken: Option<u32>, size: usize, other: Option<u32>) -> bool {\n    other == Some(3) && taken.is_none() && size == 1\n}",
           "replace": "pub(super) fn repeated_take(taken: Option<u32>, size: usize, other: Option<u32>) -> bool {\n    other == Some(3) && taken.is_some() && size == 1\n}",
           "defect": "Allows a borrowed key to be removed twice."
+        },
+        "keyed_oracle_reverse_prefix": {
+          "function": "rtdb_storage_encoding::keyed::oracle::reverse_prefix",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "fn reverse_prefix(size: usize, prefix: usize, hit: bool, rest: usize) -> bool {\n    prefix <= size && rank_residue(size, suffix_length(size, prefix), hit, rest)\n}",
+          "replace": "fn reverse_prefix(size: usize, prefix: usize, hit: bool, rest: usize) -> bool {\n    prefix < size && rank_residue(size, suffix_length(size, prefix), hit, rest)\n}",
+          "defect": "Rejects a prefix covering the entire collection."
+        },
+        "keyed_oracle_floor_cursor": {
+          "function": "rtdb_storage_encoding::keyed::oracle::floor_cursor",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn floor_cursor(key: u32, size: usize, through: usize, hit: SlotHit, floor: SlotHit, rest: usize) -> bool {\n    singleton_floor(key, hit, floor) && reverse_prefix(size, through, floor.is_some(), rest)\n}",
+          "replace": "pub(super) fn floor_cursor(key: u32, size: usize, through: usize, hit: SlotHit, floor: SlotHit, rest: usize) -> bool {\n    singleton_floor(key, hit, hit) && reverse_prefix(size, through, floor.is_some(), rest)\n}",
+          "defect": "Ignores the payload at the reverse floor."
+        },
+        "keyed_oracle_threshold_cursor": {
+          "function": "rtdb_storage_encoding::keyed::oracle::threshold_cursor",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn threshold_cursor(total: usize, below: usize, target: i32, prior: Option<i32>, rest: usize) -> bool {\n    reverse_prefix(total, below, prior.is_some(), rest) && match prior { Some(k) => k < target, None => true }\n}",
+          "replace": "pub(super) fn threshold_cursor(total: usize, below: usize, target: i32, prior: Option<i32>, rest: usize) -> bool {\n    reverse_prefix(total, below, prior.is_some(), rest) && match prior { Some(k) => k <= target, None => true }\n}",
+          "defect": "Counts the threshold itself as a predecessor."
+        },
+        "keyed_oracle_page_cursor": {
+          "function": "rtdb_storage_encoding::keyed::oracle::page_cursor",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn page_cursor(page: SlotHits, last: SlotHit, count: usize, after: Option<u32>, rest: usize) -> bool {\n    eligible_tail(page, last, count, after) && rank_residue(count, 0, last.is_some(), rest)\n}",
+          "replace": "pub(super) fn page_cursor(page: SlotHits, last: SlotHit, count: usize, after: Option<u32>, rest: usize) -> bool {\n    eligible_tail(page, last, count, after) && rank_residue(count, 1, last.is_some(), rest)\n}",
+          "defect": "Consumes two eligible rows on a single reverse step."
+        },
+        "keyed_oracle_odd_cursor": {
+          "function": "rtdb_storage_encoding::keyed::oracle::odd_cursor",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn odd_cursor(size: usize, rank: usize, row: SlotHit, member: Option<u32>, rest: usize) -> bool {\n    rank_residue(size, rank, member.is_some(), rest) && row_key(row) == member\n        && match row { Some((_, v)) => index_member(v), None => true }\n}",
+          "replace": "pub(super) fn odd_cursor(size: usize, rank: usize, row: SlotHit, member: Option<u32>, rest: usize) -> bool {\n    rank_residue(size, rank, member.is_some(), rest) && row_key(row) == member\n        && match row { Some((_, v)) => !index_member(v), None => true }\n}",
+          "defect": "Selects even payloads in the odd index."
+        },
+        "keyed_oracle_drain_cursor": {
+          "function": "rtdb_storage_encoding::keyed::oracle::drain_cursor",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn drain_cursor(\n    cut: u32, size: usize, saved: SlotHit, last: SlotHit, member: Option<u32>, rest: usize,\n) -> bool {\n    saved == last && drained_residue(cut, size, row_key(last), member, rest)\n}",
+          "replace": "pub(super) fn drain_cursor(\n    cut: u32, size: usize, saved: SlotHit, last: SlotHit, member: Option<u32>, rest: usize,\n) -> bool {\n    saved != last && drained_residue(cut, size, row_key(last), member, rest)\n}",
+          "defect": "Rejects the unchanged suffix of the saved map."
+        },
+        "keyed_oracle_transfer_cursor": {
+          "function": "rtdb_storage_encoding::keyed::oracle::transfer_cursor",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn transfer_cursor(key: u32, size: usize, through: usize, row: SlotHit, member: Option<u32>, rest: usize) -> bool {\n    row_key(row) == member && reverse_prefix(size, through, member.is_some(), rest)\n        && match member { Some(k) => k <= key, None => true }\n}",
+          "replace": "pub(super) fn transfer_cursor(key: u32, size: usize, through: usize, row: SlotHit, member: Option<u32>, rest: usize) -> bool {\n    row_key(row) == member && reverse_prefix(size, through, member.is_some(), rest)\n        && match member { Some(k) => k < key, None => true }\n}",
+          "defect": "Excludes a transferred row at the inclusive cut."
+        },
+        "keyed_oracle_fork_cursor": {
+          "function": "rtdb_storage_encoding::keyed::oracle::fork_cursor",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn fork_cursor(key: u32, size: usize, above: usize, below: usize, row: SlotHit, rest: usize) -> bool {\n    write_cursor(key, 0, size, above, below, row, rest)\n}",
+          "replace": "pub(super) fn fork_cursor(key: u32, size: usize, above: usize, below: usize, row: SlotHit, rest: usize) -> bool {\n    write_cursor(key, 1, size, above, below, row, rest)\n}",
+          "defect": "Expects a nonzero payload in the written fork."
+        },
+        "keyed_oracle_edit_cursor": {
+          "function": "rtdb_storage_encoding::keyed::oracle::edit_cursor",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn edit_cursor(key: u32, removing: bool, size: usize, through: usize, member: Option<u32>, rest: usize) -> bool {\n    reverse_prefix(size, through, member.is_some(), rest) && match member {\n        Some(k) => if removing { k < key } else { k == key },\n        None => removing,\n    }\n}",
+          "replace": "pub(super) fn edit_cursor(key: u32, removing: bool, size: usize, through: usize, member: Option<u32>, rest: usize) -> bool {\n    reverse_prefix(size, through, member.is_some(), rest) && match member {\n        Some(k) => if removing { k <= key } else { k == key },\n        None => removing,\n    }\n}",
+          "defect": "Lets a removed member survive at the cut."
+        },
+        "keyed_oracle_write_cursor": {
+          "function": "rtdb_storage_encoding::keyed::oracle::write_cursor",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn write_cursor(key: u32, value: u32, size: usize, above: usize, below: usize, row: SlotHit, rest: usize) -> bool {\n    row == Some((key, value)) && rank_residue(size, above, true, rest) && below == rest\n}",
+          "replace": "pub(super) fn write_cursor(key: u32, value: u32, size: usize, above: usize, below: usize, row: SlotHit, rest: usize) -> bool {\n    row == Some((key, value)) && rank_residue(size, above, true, rest) && above == rest\n}",
+          "defect": "Compares the remaining prefix with the skipped suffix."
+        },
+        "keyed_oracle_detached_cursor": {
+          "function": "rtdb_storage_encoding::keyed::oracle::detached_cursor",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn detached_cursor(key: u32, size: usize, rank: usize, prior: SlotHit, row: SlotHit, rest: usize) -> bool {\n    prior == row && reverse_prefix(size, rank, row.is_some(), rest)\n        && match row { Some((k, _)) => k < key, None => true }\n}",
+          "replace": "pub(super) fn detached_cursor(key: u32, size: usize, rank: usize, prior: SlotHit, row: SlotHit, rest: usize) -> bool {\n    prior != row && reverse_prefix(size, rank, row.is_some(), rest)\n        && match row { Some((k, _)) => k < key, None => true }\n}",
+          "defect": "Requires the predecessor to change after detaching a key."
+        },
+        "keyed_oracle_instant_cursor": {
+          "function": "rtdb_storage_encoding::keyed::oracle::instant_cursor",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn instant_cursor(\n    after: Option<i64>, through: i64, hits: usize, last: Option<i64>, observed: Option<i64>, rest: usize,\n) -> bool {\n    last == observed && valid_time(observed, after, through) && rank_residue(hits, 0, observed.is_some(), rest)\n}",
+          "replace": "pub(super) fn instant_cursor(\n    after: Option<i64>, through: i64, hits: usize, last: Option<i64>, observed: Option<i64>, rest: usize,\n) -> bool {\n    last == observed && valid_time(observed, after, through) && rank_residue(hits, 1, observed.is_some(), rest)\n}",
+          "defect": "Skips the final instant before measuring the remaining window."
         },
         "keyed_oracle_ranked_singleton": {
           "function": "rtdb_storage_encoding::keyed::oracle::ranked_singleton",
