@@ -9325,7 +9325,7 @@
       }
     },
     "rust/crates/identity": {
-      "source": "41922ebb64a5da9447e9b8470dd362b2fb170ed6116d732464fd912909ea2367",
+      "source": "d3dd16a48764cb7905fb49a594f8ca08ea4b826eaf9f47f28273f02635874ad1",
       "functions": {
         "rust/crates/identity/src/cell_authority/cell_authority_step.rs": {
           "26": "rtdb_identity::cell_authority::cell_authority_step::forgets",
@@ -9461,7 +9461,8 @@
           "28": "rtdb_identity::urn::urn_step::named_once",
           "37": "rtdb_identity::urn::urn_step::outside_namespace",
           "51": "rtdb_identity::urn::urn_step::peer_names",
-          "74": "rtdb_identity::urn::urn_step::certified_placement"
+          "74": "rtdb_identity::urn::urn_step::certified_placement",
+          "93": "rtdb_identity::urn::urn_step::put_once"
         }
       }
     },
