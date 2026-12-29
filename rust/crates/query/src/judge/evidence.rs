@@ -31,6 +31,7 @@ pub(super) open spec fn tells_of_an_erase_spec(since: u64, redacted: Option<u64>
 }
 
 /// How the first `n` changed keys move the number of holders. Each states whether it held the tuple before and holds it after.
+#[verifier::opaque]
 pub(super) open spec fn moved(keys: Seq<(bool, bool)>, n: int) -> int
     decreases n,
 {
@@ -71,6 +72,11 @@ pub(super) fn tells_of_an_erase(since: u64, redacted: Option<u64>) -> bool {
 pub(super) fn holds_once(count: u64, keys: &[(bool, bool)]) -> Option<bool> {
     let mut holders = count;
     let mut next = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        reveal(moved);
+        assert(moved(keys@, 0) == 0);
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             next <= keys@.len(),
@@ -81,7 +87,10 @@ pub(super) fn holds_once(count: u64, keys: &[(bool, bool)]) -> Option<bool> {
     while next < keys.len() {
         let (before, after) = keys[next];
         #[cfg(verus_keep_ghost)]
-        proof! { assert(moved(keys@, next + 1) == moved(keys@, next as int) - one(before) + one(after)); }
+        proof! {
+            reveal(moved);
+            assert(moved(keys@, next + 1) == moved(keys@, next as int) - one(before) + one(after));
+        }
         match counted(holders, before, after) {
             Some(more) => {
                 #[cfg(verus_keep_ghost)]

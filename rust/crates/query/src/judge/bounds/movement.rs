@@ -52,6 +52,7 @@ pub(super) enum Lent {
 #[cfg(verus_keep_ghost)]
 verus! {
 /// How far the first `n` changes move the quantity.
+#[verifier::opaque]
 pub(super) open spec fn level<T>(changes: Seq<(T, i128)>, n: int) -> int
     decreases n,
 {
@@ -64,6 +65,7 @@ pub(super) open spec fn range<T>(changes: Seq<(T, i128)>, i: int) -> (T, Option<
 }
 
 /// The ranges of the first `n` changes on which the quantity is higher than before, in order.
+#[verifier::opaque]
 pub(super) open spec fn raised<T>(changes: Seq<(T, i128)>, n: int) -> Seq<(T, Option<T>, i128)>
     decreases n,
 {
@@ -86,6 +88,13 @@ pub(super) fn rises<T: Copy>(changes: &[(T, i128)]) -> Option<Vec<(T, Option<T>,
     let mut found: Vec<(T, Option<T>, i128)> = Vec::new();
     let mut height: i128 = 0;
     let mut next = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        reveal(level);
+        reveal(raised);
+        assert(level(changes@, 0) == 0);
+        assert(found@ =~= raised(changes@, 0));
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             next <= changes@.len(),
@@ -96,7 +105,11 @@ pub(super) fn rises<T: Copy>(changes: &[(T, i128)]) -> Option<Vec<(T, Option<T>,
     while next < changes.len() {
         let (from, change) = changes[next];
         #[cfg(verus_keep_ghost)]
-        proof! { assert(level(changes@, next + 1) == level(changes@, next as int) + change); }
+        proof! {
+            reveal(level);
+            reveal(raised);
+            assert(level(changes@, next + 1) == level(changes@, next as int) + change);
+        }
         height = match height.checked_add(change) { Some(sum) => sum, None => return None };
         next += 1;
         if height > 0 {

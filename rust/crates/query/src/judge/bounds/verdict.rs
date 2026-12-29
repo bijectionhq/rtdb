@@ -10,6 +10,7 @@ verus! {
     pub(crate) type Asked<T, K, R> = Seq<Result<Option<T>, Unread<K, R>>>;
 
     /// What the answers hold, in the order asked.
+    #[verifier::opaque]
     pub(crate) open spec fn answers<T, K, R>(asked: Asked<T, K, R>) -> Seq<T>
         decreases asked.len()
     {
@@ -21,6 +22,7 @@ verus! {
         }
     }
 
+    #[verifier::opaque]
     pub(crate) open spec fn unread<T, K, R>(asked: Asked<T, K, R>) -> Seq<K>
         decreases asked.len()
     {
@@ -46,6 +48,7 @@ verus! {
                 exists|i: int| 0 <= i < asked.len() && #[trigger] asked[i] == Ok::<Option<T>, Unread<K, R>>(Some(#[trigger] answers(asked)[j])),
         decreases asked.len(),
     {
+        reveal(answers);
         if asked.len() > 0 {
             let before = asked.drop_last();
             let last = asked.len() - 1;
@@ -112,6 +115,13 @@ pub(crate) fn gathered<T, K, R>(asked: Vec<Result<Option<T>, Unread<K, R>>>) -> 
     let mut found = Vec::new();
     let mut open: Vec<K> = Vec::new();
     let mut whole = true;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        reveal(answers);
+        reveal(unread);
+        assert(found@ =~= answers(all.take(0)));
+        assert(open@ =~= unread(all.take(0)));
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(iter =>
         invariant
             iter.seq() == all, all == asked@,
@@ -123,6 +133,8 @@ pub(crate) fn gathered<T, K, R>(asked: Vec<Result<Option<T>, Unread<K, R>>>) -> 
     for item in asked {
         #[cfg(verus_keep_ghost)]
         proof! {
+            reveal(answers);
+            reveal(unread);
             let i = iter.index@;
             let (now, next) = (all.take(i), all.take(i + 1));
             assert(next.drop_last() == now);

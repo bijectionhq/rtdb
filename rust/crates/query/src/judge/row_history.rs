@@ -128,6 +128,7 @@ pub open spec fn past_of(lo: i64, hi: i64, kind: Kind, masks: Masks, clock: i64)
 }
 
 /// The versions that a reader of either end takes, oldest first.
+#[verifier::opaque]
 pub open spec fn kept<W>(stored: Seq<Stored<W>>) -> Seq<Stored<W>>
     decreases stored.len(),
 {
@@ -141,6 +142,7 @@ pub open spec fn kept<W>(stored: Seq<Stored<W>>) -> Seq<Stored<W>>
 }
 
 /// The kept versions as the comparison reads them.
+#[verifier::opaque]
 // lean-link: unchanged_guard = RTDB.System.Compose.StoredHistory.pasts
 pub open spec fn pasts<W>(stored: Seq<Stored<W>>, clock: i64) -> Seq<Past>
     decreases stored.len(),
@@ -155,6 +157,7 @@ pub open spec fn pasts<W>(stored: Seq<Stored<W>>, clock: i64) -> Seq<Past>
 }
 
 /// How many of the kept versions the basis holds.
+#[verifier::opaque]
 // lean-link: unchanged_guard = RTDB.System.Compose.StoredHistory.settled
 pub open spec fn settled<W>(stored: Seq<Stored<W>>) -> nat
     decreases stored.len(),
@@ -185,6 +188,9 @@ proof fn one_more<W>(before: Seq<Stored<W>>, next: Stored<W>, clock: i64)
         kept(before).len() == pasts(before, clock).len(),
     decreases before.len(),
 {
+    reveal(kept);
+    reveal(pasts);
+    reveal(settled);
     let all = before.push(next);
     assert(all.len() > 0);
     if before.len() == 0 {
@@ -284,7 +290,12 @@ pub fn changed_slices<'a, W>(stored: &'a [Stored<W>], clock: i64, since: u64, su
     let mut index: usize = 0;
     #[cfg(all(verus_keep_ghost, typed_area))]
     proof! {
+        reveal(kept);
+        reveal(pasts);
+        reveal(settled);
         assert(stored@.take(0) =~= Seq::<Stored<W>>::empty());
+        assert(kept(stored@.take(0)).len() == 0);
+        assert(settled(stored@.take(0)) == 0);
         assert(history@ =~= pasts(stored@.take(0), clock));
     }
     #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(

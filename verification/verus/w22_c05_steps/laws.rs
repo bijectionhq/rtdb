@@ -106,6 +106,7 @@ proof fn a_row_that_ends_takes_back_what_it_moved(changes: Seq<(i64, i128)>)
     requires changes.len() == 2, changes[1].1 == -changes[0].1,
     ensures movement::level(changes, 2) == 0,
 {
+    reveal(movement::level);
     assert(movement::level(changes, 0) == 0);
     assert(movement::level(changes, 1) == changes[0].1);
 }
