@@ -732,12 +732,38 @@ mod tests {
             && path.segments.iter().map(|part| &part.ident).eq(["rtdb_value", "codec", name])
     }
 
-    fn image_methods(input: syn::parse::ParseStream<'_>) -> syn::Result<(Ident, Vec<Ident>, Vec<Ident>)> {
+    #[derive(Debug, PartialEq, Eq)]
+    enum GhostMethod {
+        Spec(String),
+        Proof(String),
+    }
+
+    fn inherent_methods(variants: usize) -> Vec<GhostMethod> {
+        use GhostMethod::{Proof, Spec};
+
+        if variants == 0 {
+            return vec![Spec("__codec_pack".into()), Spec("__codec_owned".into()), Proof("__codec_alike".into())];
+        }
+        let mut methods = vec![
+            Spec("__codec_tag".into()), Spec("__codec_same".into()), Spec("__codec_fits".into()),
+            Spec("__codec_ahead".into()), Proof("__codec_first".into()),
+        ];
+        for index in 0..variants {
+            methods.extend([
+                Spec(format!("__codec_pack_{index}")),
+                Spec(format!("__codec_owned_{index}")),
+                Proof(format!("__codec_alike_{index}")),
+            ]);
+        }
+        methods
+    }
+
+    fn image_methods(input: syn::parse::ParseStream<'_>) -> syn::Result<(Ident, Vec<GhostMethod>, Vec<GhostMethod>)> {
         use syn::ext::IdentExt;
         use syn::{Token, braced};
 
-        fn ghost_methods(input: syn::parse::ParseStream<'_>) -> syn::Result<Vec<Ident>> {
-            let mut names = Vec::new();
+        fn ghost_methods(input: syn::parse::ParseStream<'_>) -> syn::Result<Vec<GhostMethod>> {
+            let mut found = Vec::new();
             let methods;
             braced!(methods in input);
             while !methods.is_empty() {
@@ -761,7 +787,13 @@ mod tests {
                     return Err(methods.error("expected fn after the ghost mode"));
                 }
                 let signature = methods.parse::<syn::Signature>()?;
-                names.push(signature.ident);
+                let mut check = BuildChoices::default();
+                check.visit_signature(&signature);
+                if check.conditional {
+                    return Err(syn::Error::new_spanned(signature, "unexpected build choice in Image signature"));
+                }
+                let name = signature.ident.to_string();
+                found.push(if mode == "proof" { GhostMethod::Proof(name) } else { GhostMethod::Spec(name) });
                 // Only proof methods have Verus contract clauses after their Rust signature.
                 while !methods.peek(syn::token::Brace) {
                     if mode != "proof" || methods.peek(Token![;]) || methods.peek(Token![fn]) {
@@ -773,7 +805,7 @@ mod tests {
                 braced!(body in methods);
                 body.parse::<Tokens>()?;
             }
-            Ok(names)
+            Ok(found)
         }
 
         input.parse::<Token![impl]>()?;
@@ -804,6 +836,8 @@ mod tests {
 
     #[test]
     fn only_image_specs_and_proofs_depend_on_the_ghost_build() {
+        use GhostMethod::{Proof, Spec};
+
         let full = (0..256).map(|at| format!("V{at},")).collect::<String>();
         let all_tags = format!("enum Act {{ {full} }}");
         for (source, variants) in [
@@ -828,8 +862,8 @@ mod tests {
             assert_eq!(proof.attrs[0].parse_args::<Ident>().unwrap(), "verus_keep_ghost");
             let (record, inherent, image) = proof.mac.parse_body_with(image_methods).unwrap();
             assert_eq!(record, declaration.ident);
-            assert_eq!(inherent.len(), if variants == 0 { 3 } else { 5 + 3 * variants });
-            assert_eq!(image.as_slice(), ["same", "fits", "ahead", "exact"]);
+            assert_eq!(inherent, inherent_methods(variants), "{source}");
+            assert_eq!(image, [Spec("same".into()), Spec("fits".into()), Spec("ahead".into()), Proof("exact".into())], "{source}");
             let mut expected = Vec::new();
             if variants > 0 {
                 let mut helpers = Vec::new();
@@ -929,6 +963,33 @@ mod tests {
         ] {
             let error = image_methods.parse_str(body).unwrap_err();
             assert!(error.to_string().contains("expected a ghost method body"), "{body}");
+        }
+    }
+
+    #[test]
+    fn replacing_one_helper_or_changing_its_mode_does_not_preserve_the_codec_proofs() {
+        use syn::parse::Parser;
+
+        for replacement in ["proof fn unrelated() {}", "spec fn __codec_alike() {}"] {
+            let body = format!(
+                "impl Row {{ spec fn __codec_pack() {{}} spec fn __codec_owned() {{}} {replacement} }}
+                 impl ::rtdb_value::codec::Image for Row {{}}"
+            );
+            let (_, inherent, _) = image_methods.parse_str(&body).unwrap();
+            assert_ne!(inherent, inherent_methods(0), "{body}");
+        }
+    }
+
+    #[test]
+    fn ghost_signatures_reject_nested_build_choices() {
+        use syn::parse::Parser;
+
+        for body in [
+            "impl Row { spec fn pack(#[cfg(test)] v: u64) {} } impl ::rtdb_value::codec::Image for Row {}",
+            "impl Row {} impl ::rtdb_value::codec::Image for Row { proof fn exact(v: select_type!()) {} }",
+        ] {
+            let error = image_methods.parse_str(body).unwrap_err();
+            assert!(error.to_string().contains("unexpected build choice in Image signature"), "{body}");
         }
     }
 

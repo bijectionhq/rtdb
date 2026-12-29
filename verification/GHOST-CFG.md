@@ -46,8 +46,8 @@ The derive test `only_image_specs_and_proofs_depend_on_the_ghost_build` parses g
 It requires the conditional impls to come from `::vstd::prelude::verus!`.
 The inherent proofs, `Image` implementation, writers and readers must all target the record being derived.
 It checks each trait's full path and keeps the variant helpers, `Committed::commit` and `CanonicalCodec::restore` in their respective impls.
-It checks that only spec and proof methods appear in the conditional impls and that every expected executable method is unconditional.
-It accepts only `#[verifier::opaque]` on ghost methods and parses each signature before looking for its body.
+It checks each conditional method by name and mode, including the pack, owned value and proof for each variant, and requires every expected executable method to be unconditional.
+It accepts only `#[verifier::opaque]` on ghost methods and rejects attributes and macros inside their signatures before looking for their bodies.
 A declaration ending in `;` must fail there so the parser cannot take the next executable method's body for the ghost one.
 Each executable impl must carry exactly one `verus_verify` attribute under `cfg_attr(verus_keep_ghost, …)`.
 Each method must carry exactly one `verus_spec` under the same condition.
