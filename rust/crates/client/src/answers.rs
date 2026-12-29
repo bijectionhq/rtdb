@@ -451,6 +451,7 @@ mod tests {
 
     #[test]
     fn a_status_without_details_is_told_by_its_code() {
+        use rtdb_value::error::{FaultKind, IncorrectKind};
         use tonic::Code;
         for (code, kind) in [
             (Code::Unauthenticated, Kind::Forbidden(ForbiddenKind::AuthenticationFailed)),

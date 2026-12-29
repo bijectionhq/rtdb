@@ -183,7 +183,7 @@ impl ReadAnswer {
         if let Answer::Rows { rows, resume: Some(resume) } = answer {
             return Ok(Self::Page { rows: rows.into_iter().map(|(row, _)| row).collect(), resume });
         }
-        checks::whole_answer(answer).map(Self::from_whole).map_err(|other| format!("unexpected typed answer {other:?}"))
+        checks::whole_answer(answer).map(Self::from_whole).map_err(|other| format!("unexpected typed answer {other:?}").into())
     }
 
     fn from_whole(whole: checks::WholeAnswer<rtdb_client_api::AdapterRow>) -> Self {
