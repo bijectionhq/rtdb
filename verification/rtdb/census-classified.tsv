@@ -2536,7 +2536,6 @@ rust/crates/adapter-services/src/protocol/pages.rs	project_typed_changes	shell	R
 rust/crates/adapter-services/src/protocol/pages.rs	query_work	shell	copies the counters of the work to the wire
 rust/crates/adapter-services/src/protocol/pages.rs	read_cut	shell	passes the call on with its own arguments; open callees: timed_cut_to_wire (this file)
 rust/crates/adapter-services/src/protocol/pages.rs	requires_certificate	shell	Looks up the version frame and forwards its header extension requirement or the cut refusal.
-rust/crates/adapter-services/src/protocol/pages.rs	restore_marker	shell	Copies the cap, restore position and optional timestamp into RestoredForm for carried::restored_message.
 rust/crates/adapter-services/src/protocol/pages.rs	row_item_bytes_refusal	shell	builds the refusal of one row that is too large
 rust/crates/adapter-services/src/protocol/pages.rs	same_delivery	shell	compares the positions of two deliveries
 rust/crates/adapter-services/src/protocol/pages.rs	seal_unavailable	shell	Attaches the requested cut to the seal refusal.
@@ -11685,7 +11684,6 @@ rust/crates/erasure/src/passes/erasure/images.rs	holder	shell	Reads ledgers, roo
 rust/crates/erasure/src/passes/erasure/images.rs	holds_rows	shell	Reads ledgers, roots and records for the image review; images_step, frame_bound, retained, joins and upload_claim judge them
 rust/crates/erasure/src/passes/erasure/images.rs	image_awaits_writer	shell	Reads the resolution before the turn at its exact version and sends missing evidence to retained::needs_writer
 rust/crates/erasure/src/passes/erasure/images.rs	image_inventory	shell	Reads ledgers, roots and records for the image review; images_step, frame_bound, retained, joins and upload_claim judge them
-rust/crates/erasure/src/passes/erasure/images.rs	image_version	shell	Projects the catalog cut and optional folded decision into images_step::version_through
 rust/crates/erasure/src/passes/erasure/images.rs	images_through	shell	runs the readings in order and returns the first that holds the erase
 rust/crates/erasure/src/passes/erasure/images.rs	inherited_entries	shell	Reads ledgers, roots and records for the image review; images_step, frame_bound, retained, joins and upload_claim judge them
 rust/crates/erasure/src/passes/erasure/images.rs	issued_rows	shell	Reads ledgers, roots and records for the image review; images_step, frame_bound, retained, joins and upload_claim judge them
