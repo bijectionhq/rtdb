@@ -1,5 +1,5 @@
 {
-  "summary": "The units of a delete have one stored form: the writer takes exactly the sets that the reader admits, and the reader gets the same units back (encode, admits, units_read_back, one_encoding).",
+  "summary": "For a nonempty list of delete units, the writer and reader require strictly ascending, nonempty units with four-byte lengths. The reader recovers the same units, and each set has only one encoding. The empty list encodes to empty bytes, which the reader refuses.",
   "caller_sources": [
     "rust/crates/format/src/event.rs"
   ],
@@ -9,6 +9,11 @@
   "required_functions": {
     "proof::unit_set::encode": "rust/crates/format/src/event/unit_set.rs",
     "proof::unit_set::admits": "rust/crates/format/src/event/unit_set.rs",
+    "proof::field::take": "rust/crates/storage-encoding/src/field.rs",
+    "proof::field::array": "rust/crates/storage-encoding/src/field.rs",
+    "proof::field::prefixed": "rust/crates/storage-encoding/src/field.rs",
+    "proof::lex_native::compare": "rust/crates/scalar/src/lex_native.rs",
+    "proof::byte_order_keys::two_byte_strings": "rust/crates/scalar/src/byte_order_keys.rs",
     "proof::big_endian::value_bytes32": "rust/crates/scalar/src/big_endian.rs",
     "proof::big_endian::bytes_value32": "rust/crates/scalar/src/big_endian.rs",
     "proof::unit_set::a_unit_reads_back": "rust/crates/format/src/event/unit_set.rs",
@@ -20,6 +25,139 @@
     "proof::laws::admitted_units_have_one_form": "verification/verus/unit_set/laws.rs"
   },
   "controls": {
+    "empty_encoding_is_admitted": {
+      "defect": "Admit an empty byte string as a stored set of delete units.",
+      "mutate": [
+        {"file": "rust/crates/format/src/event/unit_set.rs", "find": "if bytes.is_empty() { return false; }", "replace": "if bytes.is_empty() { return true; }"}
+      ],
+      "expect": [{"file": "rust/crates/format/src/event/unit_set.rs", "function": "admits", "category": "postcondition not satisfied"}]
+    },
+    "writer_rejects_the_longest_unit": {
+      "defect": "Refuse a unit whose length exactly fills the four-byte length field.",
+      "mutate": [
+        {"file": "rust/crates/format/src/event/unit_set.rs", "find": "unit.len() > u32::MAX as usize", "replace": "unit.len() >= u32::MAX as usize"}
+      ],
+      "expect": [{"file": "rust/crates/format/src/event/unit_set.rs", "function": "encode", "category": "postcondition not satisfied"}]
+    },
+    "writer_drops_low_length_byte": {
+      "defect": "Write zero in the low byte of every unit length.",
+      "mutate": [
+        {"file": "rust/crates/format/src/event/unit_set.rs", "find": "bytes.push(length as u8);", "replace": "bytes.push(0);"}
+      ],
+      "expect": [{"file": "rust/crates/format/src/event/unit_set.rs", "function": "encode", "category": "assertion failed"}]
+    },
+    "reader_accepts_duplicates": {
+      "defect": "Allow consecutive equal units in the stored set.",
+      "mutate": [
+        {"file": "rust/crates/format/src/event/unit_set.rs", "find": "compare(last, unit), Ordering::Less)", "replace": "compare(last, unit), Ordering::Less | Ordering::Equal)"}
+      ],
+      "expect": [{"file": "rust/crates/format/src/event/unit_set.rs", "function": "admits", "category": "invariant not satisfied at end of loop body"}]
+    },
+    "reader_accepts_truncation": {
+      "defect": "Treat a short length or payload as the end of a valid set.",
+      "mutate": [
+        {"file": "rust/crates/format/src/event/unit_set.rs", "find": "None => return false,", "replace": "None => return true,"}
+      ],
+      "expect": [{"file": "rust/crates/format/src/event/unit_set.rs", "function": "admits", "category": "postcondition not satisfied"}]
+    },
+    "take_repeats_the_prefix": {
+      "defect": "Keep the consumed prefix in the cursor for the next field.",
+      "mutate": [
+        {"file": "rust/crates/storage-encoding/src/field.rs", "find": "*input = rest;", "replace": "*input = whole;"}
+      ],
+      "expect": [{"file": "rust/crates/storage-encoding/src/field.rs", "function": "take", "category": "postcondition not satisfied"}]
+    },
+    "length_array_is_zeroed": {
+      "defect": "Return zero bytes instead of the copied length.",
+      "mutate": [
+        {"file": "rust/crates/storage-encoding/src/field.rs", "find": "field.copy_from_slice(head);", "replace": ""}
+      ],
+      "expect": [{"file": "rust/crates/storage-encoding/src/field.rs", "function": "array", "category": "postcondition not satisfied"}]
+    },
+    "prefix_loses_high_byte": {
+      "defect": "Read only the low three bytes of a unit length.",
+      "mutate": [
+        {"file": "rust/crates/storage-encoding/src/field.rs", "find": "Some(b) => ((b[0] as u32) << 24u32) | ((b[1] as u32) << 16u32)", "replace": "Some(b) => ((b[1] as u32) << 16u32)"}
+      ],
+      "expect": [{"file": "rust/crates/storage-encoding/src/field.rs", "function": "prefixed", "category": "postcondition not satisfied"}]
+    },
+    "reverse_unit_comparison": {
+      "defect": "Compare the next unit to its predecessor in reverse order.",
+      "mutate": [
+        {"file": "rust/crates/scalar/src/lex_native.rs", "find": "left.cmp(right)", "replace": "right.cmp(left)"}
+      ],
+      "expect": [{"file": "rust/crates/scalar/src/lex_native.rs", "function": "compare", "category": "postcondition not satisfied"}]
+    },
+    "comparison_preserves_direction_when_swapped": {
+      "defect": "Claim that exchanging the two operands preserves strict byte order.",
+      "mutate": [
+        {"file": "rust/crates/scalar/src/byte_order_keys.rs", "find": "byte_order(a, b) == Ordering::Less <==> byte_order(b, a) == Ordering::Greater,", "replace": "byte_order(a, b) == Ordering::Less <==> byte_order(b, a) == Ordering::Less,"}
+      ],
+      "expect": [{"file": "rust/crates/scalar/src/byte_order_keys.rs", "function": "two_byte_strings", "category": "postcondition not satisfied"}]
+    },
+    "length_decodes_to_zero": {
+      "defect": "Claim every encoded unit length reads back as zero.",
+      "mutate": [
+        {"file": "rust/crates/scalar/src/big_endian.rs", "find": "ensures value32(bytes32(n)) == n,", "replace": "ensures value32(bytes32(n)) == 0,"}
+      ],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "value_bytes32", "category": "postcondition not satisfied"}]
+    },
+    "length_includes_payload": {
+      "defect": "Claim that re-encoding a length also recovers the following bytes.",
+      "mutate": [
+        {"file": "rust/crates/scalar/src/big_endian.rs", "find": "ensures bytes32(value32(data)) == data.take(4),", "replace": "ensures bytes32(value32(data)) == data,"}
+      ],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "bytes_value32", "category": "postcondition not satisfied"}]
+    },
+    "unit_absorbs_tail": {
+      "defect": "Read the following units as part of the current payload.",
+      "mutate": [
+        {"file": "rust/crates/format/src/event/unit_set.rs", "find": "prefixed_field(framed(unit) + tail) == Some((unit, tail)),", "replace": "prefixed_field(framed(unit) + tail) == Some((unit + tail, Seq::empty())),"}
+      ],
+      "expect": [{"file": "rust/crates/format/src/event/unit_set.rs", "function": "a_unit_reads_back", "category": "postcondition not satisfied"}]
+    },
+    "round_trip_drops_first_unit": {
+      "defect": "Lose the first unit when reconstructing a nonempty list.",
+      "mutate": [
+        {"file": "rust/crates/format/src/event/unit_set.rs", "find": "assert(seq![units[0]] + rest =~= units);", "replace": "assert(rest =~= units);"}
+      ],
+      "expect": [{"file": "rust/crates/format/src/event/unit_set.rs", "function": "units_read_back", "category": "assertion failed"}]
+    },
+    "reconstruction_omits_length": {
+      "defect": "Reassemble a stored list without the first length prefix.",
+      "mutate": [
+        {"file": "rust/crates/format/src/event/unit_set.rs", "find": "assert(framed(unit) + rest =~= bytes);", "replace": "assert(unit + rest =~= bytes);"}
+      ],
+      "expect": [{"file": "rust/crates/format/src/event/unit_set.rs", "function": "one_encoding", "category": "assertion failed"}]
+    },
+    "proper_suffix_reverses_neighbors": {
+      "defect": "Require adjacent units in a proper suffix to descend.",
+      "mutate": [
+        {"file": "rust/crates/format/src/event/unit_set.rs", "find": "assert(before(units[i - 1], units[j - 1]));", "replace": "assert(before(units[j - 1], units[i - 1]));"}
+      ],
+      "expect": [{"file": "rust/crates/format/src/event/unit_set.rs", "function": "ascending_units_are_proper", "category": "assertion failed"}]
+    },
+    "append_prepends_unit": {
+      "defect": "Place the new unit ahead of the previously encoded units.",
+      "mutate": [
+        {"file": "rust/crates/format/src/event/unit_set.rs", "find": "ensures encoded(units.push(unit)) == encoded(units) + framed(unit),", "replace": "ensures encoded(units.push(unit)) == framed(unit) + encoded(units),"}
+      ],
+      "expect": [{"file": "rust/crates/format/src/event/unit_set.rs", "function": "one_more_unit", "category": "postcondition not satisfied"}]
+    },
+    "writer_output_is_refused": {
+      "defect": "Require rejection of a successfully encoded nonempty set.",
+      "mutate": [
+        {"file": "verification/verus/unit_set/laws.rs", "find": "assert(taken);", "replace": "assert(!taken);"}
+      ],
+      "expect": [{"file": "verification/verus/unit_set/laws.rs", "function": "written_units_are_admitted", "category": "assertion failed"}]
+    },
+    "same_units_have_distinct_encodings": {
+      "defect": "Require two encodings of the same units to differ.",
+      "mutate": [
+        {"file": "verification/verus/unit_set/laws.rs", "find": "ensures left == right,", "replace": "ensures left != right,"}
+      ],
+      "expect": [{"file": "verification/verus/unit_set/laws.rs", "function": "admitted_units_have_one_form", "category": "postcondition not satisfied"}]
+    },
     "an_empty_unit_is_written": {
       "defect": "The writer takes an empty unit, which the reader refuses.",
       "mutate": [

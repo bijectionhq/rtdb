@@ -1759,7 +1759,7 @@ The table says what is registered. A run record says what passed.
 | [`unit_locator`](../verus/unit_locator/area.json) | 4 | 4 | `rust/crates/keys/src/unit/locator.rs` |
 | [`unit_publication`](../verus/unit_publication/area.json) | 10 | 11 | `rust/crates/blob/src/digest_step.rs`, `rust/crates/unit-store/src/answer_step.rs`, `rust/crates/unit-store/src/writer_kind.rs` |
 | [`unit_retirement`](../verus/unit_retirement/area.json) | 23 | 30 | `rust/crates/unit-store/src/retirement/close_run.rs`, `rust/crates/unit-store/src/retirement/gate.rs`, `rust/crates/unit-store/src/retirement/pay_run.rs`, `rust/crates/unit-store/src/retirement/send_run.rs` |
-| [`unit_set`](../verus/unit_set/area.json) | 11 | 2 | `rust/crates/format/src/event/unit_set.rs`, `rust/crates/scalar/src/big_endian.rs` |
+| [`unit_set`](../verus/unit_set/area.json) | 16 | 21 | `rust/crates/format/src/event/unit_set.rs`, `rust/crates/scalar/src/big_endian.rs`, `rust/crates/scalar/src/byte_order_keys.rs`, `rust/crates/scalar/src/lex_native.rs`, `rust/crates/storage-encoding/src/field.rs` |
 | [`unmet_condition`](../verus/unmet_condition/area.json) | 5 | 4 | `rust/crates/read/src/filter/unmet.rs` |
 | [`unnamed_row`](../verus/unnamed_row/area.json) | 31 | 21 | `rust/crates/erasure/src/passes/erasure/audit/unnamed_step.rs`, `rust/crates/erasure/src/searched_step.rs` |
 | [`unnest_runs`](../verus/unnest_runs/area.json) | 16 | 21 | `rust/crates/columnar/src/unnest_runs.rs` |
