@@ -52,7 +52,7 @@ fn text_projections(declaration: &IndexDeclaration) -> Result<Vec<Kind>> {
 fn vector_projection(declaration: &IndexDeclaration) -> Result<Kind> {
     VectorSpec::validate_partition_columns(&declaration.partition_columns)?;
     let spec = VectorSpec::decode(&declaration.spec)?;
-    let [column] = declaration.columns.as_slice() else { return Err(invalid_record()); };
+    let column = sql_step::single_column(&declaration.columns).ok_or_else(invalid_record)?;
     let dimensions = sql_step::vector_width(spec.dimensions).ok_or_else(invalid_record)?;
     Ok(Kind::Vector {
         column: column.clone(), dimensions, encoding: VectorEncoding::SqlCosine, router: RouterScheme::LearnedPerPartition,
@@ -62,7 +62,7 @@ fn vector_projection(declaration: &IndexDeclaration) -> Result<Kind> {
 pub(super) fn spatial_projection(declaration: &IndexDeclaration) -> Result<Kind> {
     SpatialSpec::validate_partition_columns(&declaration.partition_columns)?;
     SpatialSpec::decode(&declaration.spec)?;
-    let [column] = declaration.columns.as_slice() else { return Err(invalid_record()); };
+    let column = sql_step::single_column(&declaration.columns).ok_or_else(invalid_record)?;
     Ok(Kind::Spatial { column: column.clone(), encoding: SpatialEncoding::SqlCover { spec: declaration.spec.clone() } })
 }
 
@@ -88,19 +88,27 @@ pub fn maintained_targets(
 pub fn begun_text_sections(
     previous: Option<&crate::meta::BranchTable>, next: &crate::meta::BranchTable, time: i64,
 ) -> BTreeSet<SectionKey> {
-    let mut begun = text_sections(next, time);
+    let begun = text_sections(next, time);
     if begun.is_empty() { return BTreeSet::new(); }
     let kept = previous.map(|definition| text_sections(definition, time)).unwrap_or_default();
-    for key in kept.keys() { begun.remove(key); }
-    let others: Vec<_> = begun.iter().flat_map(|(key, projection)| projection.other_identities().into_iter()
-        .map(|identity| SectionKey { identity, ..key.clone() })).filter(|other| !kept.contains_key(other)).collect();
-    begun.into_keys().chain(others).collect()
+    let mut names = BTreeSet::new();
+    for (key, projection) in begun {
+        let shared = kept.contains_key(&key);
+        let Some(key) = sql_step::unshared(key, shared) else { continue };
+        names.extend(projection.other_identities().into_iter().filter_map(|identity| {
+            let other = SectionKey { identity, ..key.clone() };
+            let shared = kept.contains_key(&other);
+            sql_step::unshared(other, shared)
+        }));
+        names.insert(key);
+    }
+    names
 }
 
 fn text_sections(definition: &crate::meta::BranchTable, time: i64) -> BTreeMap<SectionKey, Projection> {
     definition.maintained_sql_indexes(time)
         .filter(|declaration| sql_step::holds_text(definition.dropped, declaration.kind == SEARCH_KIND))
-        .flat_map(|declaration| targets(declaration, definition.generation).unwrap_or_default())
+        .flat_map(|declaration| sql_step::text_targets(targets(declaration, definition.generation)))
         .map(|target| (target.key, target.projection)).collect()
 }
 
@@ -112,14 +120,16 @@ pub fn ended_text_sections(
 ) -> BTreeSet<SectionKey> {
     let names = |definition: &crate::meta::BranchTable| definition.maintained_sql_indexes(i64::MIN)
         .filter(|declaration| sql_step::holds_text(definition.dropped, declaration.kind == SEARCH_KIND))
-        .flat_map(|declaration| targets(declaration, definition.generation).unwrap_or_default())
+        .flat_map(|declaration| sql_step::text_targets(targets(declaration, definition.generation)))
         .flat_map(|target| target.projection.other_identities().into_iter().chain([target.key.identity])
             .map(|identity| SectionKey { identity, ..target.key.clone() }).collect::<Vec<_>>())
         .collect::<BTreeSet<_>>();
     let Some(previous) = previous else { return BTreeSet::new() };
-    let mut ended = names(previous);
-    if !ended.is_empty() {
-        for key in names(next) { ended.remove(&key); }
-    }
-    ended
+    let before = names(previous);
+    if before.is_empty() { return before; }
+    let after = names(next);
+    before.into_iter().filter_map(|key| {
+        let shared = after.contains(&key);
+        sql_step::unshared(key, shared)
+    }).collect()
 }

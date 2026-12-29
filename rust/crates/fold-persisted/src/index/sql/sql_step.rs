@@ -173,3 +173,33 @@ pub(crate) fn asked_from(erases: bool, lower: i64) -> i64 {
 pub(crate) fn place_charge(entry: usize, place: usize) -> u64 {
     entry.saturating_mul(2).saturating_add(place) as u64
 }
+
+/// A vector or spatial declaration names exactly one source column.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> columns@.len() == 1,
+        out matches Some(column) ==> *column == columns@[0],
+))]
+pub(crate) fn single_column<T>(columns: &[T]) -> Option<&T> {
+    if columns.len() == 1 { Some(&columns[0]) } else { None }
+}
+
+/// Invalid declarations contribute no names to a statistics transition.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        decoded matches Ok(targets) ==> out@ == targets@,
+        decoded is Err ==> out@.len() == 0,
+))]
+pub(crate) fn text_targets<T, E>(decoded: Result<Vec<T>, E>) -> Vec<T> {
+    match decoded { Ok(targets) => targets, Err(_) => Vec::new() }
+}
+
+/// Keep the section or build name only on the side of the transition that owns it alone.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> shared,
+        !shared ==> out == Some(name),
+))]
+pub(crate) fn unshared<T>(name: T, shared: bool) -> Option<T> {
+    if shared { None } else { Some(name) }
+}

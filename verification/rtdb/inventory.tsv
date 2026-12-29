@@ -3629,6 +3629,7 @@ rust/crates/fold-persisted/src/index/sql.rs	keyed_index	verus	keep	r-w2-fold	KEY
 rust/crates/fold-persisted/src/index/sql.rs	ordered_selection	verus	keep	r-w4-query	caller of the ordered_selection contracts (RTDB.Repr.Heap; RTDB.Query.Relational index_scan_exact)	design	active
 rust/crates/fold-persisted/src/index/sql.rs	w14_c02_steps	verus	keep	r-w1-core	W14-C02: database reads and handles, erase audit, SQL section, lifecycle desk and restore record decisions (w14_c02_steps)	inferred	active
 rust/crates/fold-persisted/src/index/sql/sql_step.rs	w14_c02_steps	verus	keep	r-w1-core	W14-C02: database reads and handles, erase audit, SQL section, lifecycle desk and restore record decisions (w14_c02_steps)	design	active
+rust/crates/fold-persisted/src/index/sql_targets.rs	w14_c02_steps	verus	keep	r-w1-core	W14-C02: database reads and handles, erase audit, SQL section, lifecycle desk and restore record decisions (w14_c02_steps)	inferred	active
 rust/crates/fold-persisted/src/index_w50_step.rs	w50_a13_steps	verus	keep	r-w1-core	W50-A13: Staging signed runs, consuming retained pieces and reusing prefetched row histories. (w50_a13_steps)	design	active
 rust/crates/fold-persisted/src/live/boundary.rs	own_cut	verus	keep	r-w2-fold	Logical boundary replay used by cut classification	design	active
 rust/crates/fold-persisted/src/live/boundary.rs	segment_boundary	verus	keep	r-w2-fold	Checked staged order, exact batch position assignment, total boundary selection and replay [rtdb-fold-persisted]	design	active

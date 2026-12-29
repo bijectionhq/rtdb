@@ -13921,10 +13921,14 @@ rust/crates/fold-persisted/src/erasure.rs	stored_event_mask	shell	Supplies delet
 rust/crates/fold-persisted/src/erasure.rs	stored_event_slot	shell	maps the decoded event mask through read_op::slot
 rust/crates/fold-persisted/src/erasure.rs	unit_mask_columns	shell	projects the table columns selected by needs_columns
 rust/crates/fold-persisted/src/expiry_entries.rs	binary_key	shell	takes the binary key of an entity; typed_key refuses any other
+rust/crates/fold-persisted/src/expiry_entries.rs	entries_in_window	shell	Builds deadlines for the named rows and applies the caller’s window predicate.
 rust/crates/fold-persisted/src/expiry_entries.rs	event_end	shell	reads the cell of the end; states_end and stated_end decide what it says
 rust/crates/fold-persisted/src/expiry_entries.rs	expiry_keys	shell	seeks one page of page_bound keys and folds the versions of each by visible_with
+rust/crates/fold-persisted/src/expiry_entries.rs	expiry_page_at	shell	Pages each resident expiry table using the supplied cursor, window and nomination functions, then merges nominated rows with retain_earliest.
 rust/crates/fold-persisted/src/expiry_entries.rs	is_put	shell	names the one operation that shows a version
 rust/crates/fold-persisted/src/expiry_entries.rs	key_range	shell	opens the range; is_bounded decides whether it has an upper end
+rust/crates/fold-persisted/src/expiry_entries.rs	named_rows	shell	Decodes only live_key results with split_expires_key and forwards malformed live keys as CORRUPT_PAGE.
+rust/crates/fold-persisted/src/expiry_entries.rs	retain_earliest	shell	Inserts into the ordered set and pops its largest member when evict_latest requests it.
 rust/crates/fold-persisted/src/expiry_entries.rs	shown_end	shell	gives each case of end_seen its ShownEnd
 rust/crates/fold-persisted/src/expiry_entries.rs	shown_ends	shell	seeks each row by row_bound and collects the end that shown_end gives each version
 rust/crates/fold-persisted/src/head.rs	absorbed	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
@@ -14772,6 +14776,16 @@ rust/crates/fold-persisted/src/index/sql.rs	router_target	shell	looks up the tar
 rust/crates/fold-persisted/src/index/sql.rs	spatial	shell	names the spatial image of each value variant
 rust/crates/fold-persisted/src/index/sql.rs	sql_vector	shell	names the vector of each value variant
 rust/crates/fold-persisted/src/index/sql.rs	write_entries	shell	passes the events of a write to derive_events
+rust/crates/fold-persisted/src/index/sql_targets.rs	begun_text_sections	shell	Applies unshared to each primary and then to its build aliases against the prior maintained names.
+rust/crates/fold-persisted/src/index/sql_targets.rs	ended_text_sections	shell	Enumerates declared names including build aliases at the unbounded lease cut and applies unshared against the next definition.
+rust/crates/fold-persisted/src/index/sql_targets.rs	maintained_kind	shell	Forwards the declaration classification to sql_step::is_kept.
+rust/crates/fold-persisted/src/index/sql_targets.rs	maintained_targets	shell	Collects targets of installed indexes and declarations yielded by maintained_sql_indexes for this time.
+rust/crates/fold-persisted/src/index/sql_targets.rs	projection_of	shell	Projects the four registered kind ids into the inputs to sql_step::maintained.
+rust/crates/fold-persisted/src/index/sql_targets.rs	spatial_projection	shell	Uses the spatial codec and partition validator and applies single_column before copying the cover specification.
+rust/crates/fold-persisted/src/index/sql_targets.rs	targets	shell	Builds the projections selected by Maintained, validates each, and binds it to the table generation.
+rust/crates/fold-persisted/src/index/sql_targets.rs	text_projections	shell	Decodes the analyzer once and pairs it with each declared column.
+rust/crates/fold-persisted/src/index/sql_targets.rs	text_sections	shell	Collects holds_text declarations through text_targets into the section map.
+rust/crates/fold-persisted/src/index/sql_targets.rs	vector_projection	shell	Uses the vector codec and partition validator, single_column and vector_width before constructing the cosine projection.
 rust/crates/fold-persisted/src/live/rows.rs	append	shell	passes the owned batch store through the relation append operation
 rust/crates/fold-persisted/src/live/rows.rs	batch_store	shell	binds persistent batch storage to the relation packing callbacks
 rust/crates/fold-persisted/src/live/rows.rs	build_events	shell	builds an owned event batch using the selected put schema

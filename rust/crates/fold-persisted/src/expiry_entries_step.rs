@@ -87,6 +87,32 @@ pub(super) fn typed_key<K>(binary: Option<K>) -> Result<K, ()> {
     }
 }
 
+/// Retired entries need no key decoding, even if the old key is malformed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        live ==> out == Some(key),
+        !live ==> out is None,
+))]
+pub(super) fn live_key<K>(key: K, live: bool) -> Option<K> {
+    if live { Some(key) } else { None }
+}
+
+/// After inserting into the ordered set, only an excess distinct deadline displaces the latest one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> distinct <= capacity,
+))]
+pub(super) fn evict_latest(distinct: usize, capacity: usize) -> bool {
+    distinct > capacity
+}
+
+/// Missing row evidence cannot nominate an expiry.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> nomination == Some(true),
+))]
+pub(super) fn nominated(nomination: Option<bool>) -> bool {
+    match nomination { Some(eligible) => eligible, None => false }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;

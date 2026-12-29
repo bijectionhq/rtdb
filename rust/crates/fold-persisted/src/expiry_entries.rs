@@ -100,7 +100,7 @@ fn corrupt(message: &'static str) -> Anomaly { Anomaly::from_code(crate::errors:
 
 /// The key and the end of each live row that a page of folded expiry keys names.
 pub fn named_rows(keys: &[(Vec<u8>, bool)]) -> Result<Vec<(Vec<u8>, i64)>> {
-    keys.iter().filter(|(_, live)| *live).map(|(key, _)| {
+    keys.iter().filter_map(|(key, live)| expiry_entries_step::live_key(key, *live)).map(|key| {
         let (place, at_micros, id) = index::split_expires_key(key)
             .ok_or_else(|| corrupt("Malformed folded automatic expiry key"))?;
         Ok((rtdb_storage_encoding::row_key::row_key(&place, id), at_micros))
@@ -123,7 +123,7 @@ pub fn retain_earliest(
 ) {
     for entry in entries {
         earliest.insert(entry);
-        if earliest.len() > page_size {
+        if expiry_entries_step::evict_latest(earliest.len(), page_size) {
             earliest.pop_last();
         }
     }
@@ -155,8 +155,10 @@ pub async fn expiry_page_at(
             if named.is_empty() { continue; }
             let nominated = named.iter().map(|entry| entry.row.row_key.clone()).collect();
             let shown = shown_ends(&resident, buffers, memory, &rows, cut, nominated).await?;
-            let entries = named.into_iter()
-                .filter(|entry| shown.get(&entry.row.row_key).is_some_and(|ends| nominates(ends, entry.at_micros)));
+            let entries = named.into_iter().filter(|entry| {
+                let nomination = shown.get(&entry.row.row_key).map(|ends| nominates(ends, entry.at_micros));
+                expiry_entries_step::nominated(nomination)
+            });
             retain_earliest(&mut earliest, entries, page_size);
         }
     }

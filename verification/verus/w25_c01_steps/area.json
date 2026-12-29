@@ -14,6 +14,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::expiry_entries_step::nominated": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
+    "proof::expiry_entries_step::evict_latest": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
+    "proof::expiry_entries_step::live_key": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
     "proof::sample_step::started": "rust/crates/telemetry/src/metrics/sample_step.rs",
     "proof::sample_step::credited": "rust/crates/telemetry/src/metrics/sample_step.rs",
     "proof::sample_step::turned_to": "rust/crates/telemetry/src/metrics/sample_step.rs",
@@ -50,6 +53,57 @@
     "proof::laws::a_close_shows_the_open_step_for_good": "verification/verus/w25_c01_steps/laws.rs"
   },
   "controls": {
+    "fold_nominated": {
+      "defect": "An absent row nominates expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
+          "find": "Some(eligible) => eligible, None => false",
+          "replace": "Some(eligible) => eligible, None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
+          "function": "nominated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_evict_latest": {
+      "defect": "A full expiry page drops its last valid deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
+          "find": "distinct > capacity",
+          "replace": "distinct >= capacity"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
+          "function": "evict_latest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_live_key": {
+      "defect": "Retired expiry keys are decoded as live.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
+          "find": "if live { Some(key) } else { None }",
+          "replace": "Some(key)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
+          "function": "live_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w25_c01_sample_started": {
       "defect": "Starts every meter in step 0.",
       "mutate": [

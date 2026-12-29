@@ -1,6 +1,7 @@
 {
   "summary": "Pure database read and handle, erase audit, SQL section, lifecycle desk and restore record decisions.",
   "caller_sources": [
+    "rust/crates/fold-persisted/src/index/sql_targets.rs",
     "rust/crates/adapter-feeds/src/read_files.rs",
     "rust/crates/database/src/confirmed_head.rs",
     "rust/crates/database/src/lib.rs",
@@ -18,6 +19,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::sql_step::unshared": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+    "proof::sql_step::text_targets": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+    "proof::sql_step::single_column": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
     "proof::content_step::own_patch": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
     "proof::content_step::prior_data": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
     "proof::laws::data_replacement_names_the_exact_prior": "verification/verus/w14_c02_steps/laws.rs",
@@ -92,6 +96,57 @@
     "proof::laws::a_cap_is_recorded_only_past_the_beginning": "verification/verus/w14_c02_steps/laws.rs"
   },
   "controls": {
+    "fold_unshared": {
+      "defect": "A shared name restarts its text statistics.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "find": "if shared { None } else { Some(name) }",
+          "replace": "Some(name)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "function": "unshared",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_text_targets": {
+      "defect": "A valid search declaration loses all its targets.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "find": "Ok(targets) => targets, Err(_) => Vec::new()",
+          "replace": "Ok(_) => Vec::new(), Err(_) => Vec::new()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "function": "text_targets",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_single_column": {
+      "defect": "A projection accepts the first of several columns.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "find": "if columns.len() == 1",
+          "replace": "if columns.len() >= 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "function": "single_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "sql_routes_empty_place": {
       "defect": "Noncanonical keys are sent to the lineage lookup.",
       "mutate": [
