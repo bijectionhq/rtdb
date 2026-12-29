@@ -147561,6 +147561,18 @@
         "rtdb_storage_encoding::keyed::oracle::standard_predecessor": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::alias_reinserted": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::pair_reinserted": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::cross_hints": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::map_prefix": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::set_prefix": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::even_singleton": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::duplicate_floor": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::scan_resume": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::fork_take": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::time_last": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::standard_ceiling": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::alias_fork": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::pair_retag": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::group_refilled": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::group_detached": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::group_isolation": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::group_reentered": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -153803,6 +153815,90 @@
           "find": "pub(super) fn pair_reinserted(\n    added: bool, size: usize, original: bool, alias: bool, other_tag: bool, other_name: bool,\n) -> bool {\n    added && size == 1 && original && alias && !other_tag && !other_name\n}",
           "replace": "pub(super) fn pair_reinserted(\n    added: bool, size: usize, original: bool, alias: bool, other_tag: bool, other_name: bool,\n) -> bool {\n    added && size == 1 && original && alias && other_tag && !other_name\n}",
           "defect": "Restores a different tag on reinsertion."
+        },
+        "keyed_oracle_cross_hints": {
+          "function": "rtdb_storage_encoding::keyed::oracle::cross_hints",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn cross_hints(\n    len: usize, skip: usize, left: (usize, Option<usize>), right: (usize, Option<usize>),\n) -> bool {\n    let middle = len - skip_used(len, skip);\n    walk_hints(middle, skip_used(middle, skip), left, right)\n}",
+          "replace": "pub(super) fn cross_hints(\n    len: usize, skip: usize, left: (usize, Option<usize>), right: (usize, Option<usize>),\n) -> bool {\n    let middle = len - skip_used(len, skip);\n    walk_hints(middle, 0, left, right)\n}",
+          "defect": "Counts only the forward skip when checking iterator bounds."
+        },
+        "keyed_oracle_map_prefix": {
+          "function": "rtdb_storage_encoding::keyed::oracle::map_prefix",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn map_prefix(\n    rows: &[(u32, u32)], count: usize, low: Option<(u32, u32)>, high: Option<(u32, u32)>,\n) -> bool {\n    if count == 0 { return walk_exhausted(low, high); }\n    map_skip(rows, count - 1, low, high)\n}",
+          "replace": "pub(super) fn map_prefix(\n    rows: &[(u32, u32)], count: usize, low: Option<(u32, u32)>, high: Option<(u32, u32)>,\n) -> bool {\n    if count == 0 { return walk_exhausted(low, high); }\n    map_skip(rows, count - 1, high, low)\n}",
+          "defect": "Swaps the endpoints of the two map prefixes."
+        },
+        "keyed_oracle_set_prefix": {
+          "function": "rtdb_storage_encoding::keyed::oracle::set_prefix",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn set_prefix(\n    rows: &[u32], count: usize, low: Option<u32>, high: Option<u32>,\n) -> bool {\n    if count == 0 { return walk_exhausted(low, high); }\n    set_skip(rows, count - 1, low, high)\n}",
+          "replace": "pub(super) fn set_prefix(\n    rows: &[u32], count: usize, low: Option<u32>, high: Option<u32>,\n) -> bool {\n    if count == 0 { return walk_exhausted(low, high); }\n    set_skip(rows, count - 1, high, low)\n}",
+          "defect": "Swaps the endpoints of the two set prefixes."
+        },
+        "keyed_oracle_even_singleton": {
+          "function": "rtdb_storage_encoding::keyed::oracle::even_singleton",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn even_singleton(hit: Option<(u32, u32)>, even: Option<(u32, u32)>) -> bool {\n    match hit {\n        Some((_, value)) if value % 2 == 0 => even == hit,\n        _ => even.is_none(),\n    }\n}",
+          "replace": "pub(super) fn even_singleton(hit: Option<(u32, u32)>, even: Option<(u32, u32)>) -> bool {\n    match hit {\n        Some((_, value)) if value % 2 == 1 => even == hit,\n        _ => even.is_none(),\n    }\n}",
+          "defect": "Accepts odd values in the even singleton scan."
+        },
+        "keyed_oracle_duplicate_floor": {
+          "function": "rtdb_storage_encoding::keyed::oracle::duplicate_floor",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn duplicate_floor(all: Option<(u32, u32)>, odd: Option<(u32, u32)>) -> bool {\n    all == Some((1, 3)) && odd == Some((1, 3))\n}",
+          "replace": "pub(super) fn duplicate_floor(all: Option<(u32, u32)>, odd: Option<(u32, u32)>) -> bool {\n    all == Some((1, 3)) && odd == Some((7, 5))\n}",
+          "defect": "Skips the lowest odd key in the unbounded duplicate fixture."
+        },
+        "keyed_oracle_scan_resume": {
+          "function": "rtdb_storage_encoding::keyed::oracle::scan_resume",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn scan_resume(cut: i32, hi: i32, found: bool, next: Option<(&i32, &i32)>) -> bool {\n    match next {\n        Some((key, value)) => found && cut < hi && *key == cut + 1 && *value as i64 == 10 * (*key as i64),\n        None => cut >= hi,\n    }\n}",
+          "replace": "pub(super) fn scan_resume(cut: i32, hi: i32, found: bool, next: Option<(&i32, &i32)>) -> bool {\n    match next {\n        Some((key, value)) => !found && cut < hi && *key == cut + 1 && *value as i64 == 10 * (*key as i64),\n        None => cut >= hi,\n    }\n}",
+          "defect": "Allows a successor only after a failed target search."
+        },
+        "keyed_oracle_fork_take": {
+          "function": "rtdb_storage_encoding::keyed::oracle::fork_take",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn fork_take(taken: Option<u32>, saved: Option<u32>, live: Option<u32>, sibling: Option<u32>) -> bool {\n    taken == Some(20) && saved.is_none() && live.is_none() && sibling == Some(10)\n}",
+          "replace": "pub(super) fn fork_take(taken: Option<u32>, saved: Option<u32>, live: Option<u32>, sibling: Option<u32>) -> bool {\n    taken == Some(20) && saved.is_none() && live.is_none() && sibling.is_none()\n}",
+          "defect": "Loses the untouched sibling when deleting from a fork."
+        },
+        "keyed_oracle_time_last": {
+          "function": "rtdb_storage_encoding::keyed::oracle::time_last",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn time_last(first: Option<i64>, second: Option<i64>, third: Option<i64>, last: Option<i64>) -> bool {\n    match third {\n        Some(_) => last == third,\n        None => last == if second.is_some() { second } else { first },\n    }\n}",
+          "replace": "pub(super) fn time_last(first: Option<i64>, second: Option<i64>, third: Option<i64>, last: Option<i64>) -> bool {\n    match third {\n        Some(_) => last == second,\n        None => last == if second.is_some() { second } else { first },\n    }\n}",
+          "defect": "Uses the penultimate timestamp for a full window."
+        },
+        "keyed_oracle_standard_ceiling": {
+          "function": "rtdb_storage_encoding::keyed::oracle::standard_ceiling",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn standard_ceiling(key: u32, held: Option<u32>, hit: Option<(u32, u32)>) -> bool {\n    match held { Some(value) => hit == Some((key, value)), None => false }\n}",
+          "replace": "pub(super) fn standard_ceiling(key: u32, held: Option<u32>, hit: Option<(u32, u32)>) -> bool {\n    match held { Some(value) => hit == Some((value, key)), None => false }\n}",
+          "defect": "Transposes the key and payload at the inclusive lower bound."
+        },
+        "keyed_oracle_alias_fork": {
+          "function": "rtdb_storage_encoding::keyed::oracle::alias_fork",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn alias_fork(taken: Option<u32>, saved_size: usize, live: Option<u32>, alias: Option<u32>) -> bool {\n    taken == Some(1) && saved_size == 0 && live == Some(4) && alias == Some(4)\n}",
+          "replace": "pub(super) fn alias_fork(taken: Option<u32>, saved_size: usize, live: Option<u32>, alias: Option<u32>) -> bool {\n    taken == Some(4) && saved_size == 0 && live == Some(4) && alias == Some(4)\n}",
+          "defect": "Reads the reinserted value from the older snapshot."
+        },
+        "keyed_oracle_pair_retag": {
+          "function": "rtdb_storage_encoding::keyed::oracle::pair_retag",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn pair_retag(added: bool, removed: bool, size: usize, first: bool, second: bool) -> bool {\n    added && removed && size == 1 && first && !second\n}",
+          "replace": "pub(super) fn pair_retag(added: bool, removed: bool, size: usize, first: bool, second: bool) -> bool {\n    added && removed && size == 1 && !first && second\n}",
+          "defect": "Preserves the old tag instead of the newly inserted one."
+        },
+        "keyed_oracle_group_refilled": {
+          "function": "rtdb_storage_encoding::keyed::oracle::group_refilled",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn group_refilled(added: bool, empty: bool, saved: bool, live: bool, leaked: bool) -> bool {\n    added && !empty && saved && live && !leaked\n}",
+          "replace": "pub(super) fn group_refilled(added: bool, empty: bool, saved: bool, live: bool, leaked: bool) -> bool {\n    added && !empty && saved && live && leaked\n}",
+          "defect": "Lets the new member leak from the refilled fork."
         },
         "keyed_oracle_group_detached": {
           "function": "rtdb_storage_encoding::keyed::oracle::group_detached",

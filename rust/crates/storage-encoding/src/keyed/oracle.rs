@@ -4239,3 +4239,122 @@ pub(super) fn pair_reinserted(
 pub(super) fn group_detached(removed: bool, saved_size: usize, live_size: usize, saved: bool, live: bool) -> bool {
     removed && saved_size == 0 && live_size == 1 && !saved && live
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ({
+        let rest = if len > 2 * (skip + 1) { len - 2 * (skip + 1) } else { 0int };
+        left.0 <= rest && right.0 <= rest
+            && (left.1 is Some ==> rest <= left.1->Some_0)
+            && (right.1 is Some ==> rest <= right.1->Some_0)
+    }),
+))]
+pub(super) fn cross_hints(
+    len: usize, skip: usize, left: (usize, Option<usize>), right: (usize, Option<usize>),
+) -> bool {
+    let middle = len - skip_used(len, skip);
+    walk_hints(middle, skip_used(middle, skip), left, right)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires count <= rows@.len(),
+    ensures out == (if count == 0 { low is None && high is None } else {
+        low == Some(rows@[count - 1]) && high == Some(rows@[rows@.len() - count])
+    }),
+))]
+pub(super) fn map_prefix(
+    rows: &[(u32, u32)], count: usize, low: Option<(u32, u32)>, high: Option<(u32, u32)>,
+) -> bool {
+    if count == 0 { return walk_exhausted(low, high); }
+    map_skip(rows, count - 1, low, high)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires count <= rows@.len(),
+    ensures out == (if count == 0 { low is None && high is None } else {
+        low == Some(rows@[count - 1]) && high == Some(rows@[rows@.len() - count])
+    }),
+))]
+pub(super) fn set_prefix(
+    rows: &[u32], count: usize, low: Option<u32>, high: Option<u32>,
+) -> bool {
+    if count == 0 { return walk_exhausted(low, high); }
+    set_skip(rows, count - 1, low, high)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (even == (match hit {
+        Some(pair) => if pair.1 % 2 == 0 { hit } else { None },
+        None => None,
+    })),
+))]
+pub(super) fn even_singleton(hit: Option<(u32, u32)>, even: Option<(u32, u32)>) -> bool {
+    match hit {
+        Some((_, value)) if value % 2 == 0 => even == hit,
+        _ => even.is_none(),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (all == Some((1u32, 3u32)) && odd == all),
+))]
+pub(super) fn duplicate_floor(all: Option<(u32, u32)>, odd: Option<(u32, u32)>) -> bool {
+    all == Some((1, 3)) && odd == Some((1, 3))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match next {
+        None => hi <= cut,
+        Some((k, v)) => found && cut < *k <= hi && *k == cut + 1 && *v == 10 * *k,
+    }),
+))]
+pub(super) fn scan_resume(cut: i32, hi: i32, found: bool, next: Option<(&i32, &i32)>) -> bool {
+    match next {
+        Some((key, value)) => found && cut < hi && *key == cut + 1 && *value as i64 == 10 * (*key as i64),
+        None => cut >= hi,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (taken == Some(20u32) && saved is None && live is None && sibling == Some(10u32)),
+))]
+pub(super) fn fork_take(taken: Option<u32>, saved: Option<u32>, live: Option<u32>, sibling: Option<u32>) -> bool {
+    taken == Some(20) && saved.is_none() && live.is_none() && sibling == Some(10)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (last == (if third is Some { third } else if second is Some { second } else { first })),
+))]
+pub(super) fn time_last(first: Option<i64>, second: Option<i64>, third: Option<i64>, last: Option<i64>) -> bool {
+    match third {
+        Some(_) => last == third,
+        None => last == if second.is_some() { second } else { first },
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (hit is Some && hit->Some_0.0 == key && held == Some(hit->Some_0.1)),
+))]
+pub(super) fn standard_ceiling(key: u32, held: Option<u32>, hit: Option<(u32, u32)>) -> bool {
+    match held { Some(value) => hit == Some((key, value)), None => false }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (taken == Some(1u32) && saved_size == 0 && live == Some(4u32) && alias == live),
+))]
+pub(super) fn alias_fork(taken: Option<u32>, saved_size: usize, live: Option<u32>, alias: Option<u32>) -> bool {
+    taken == Some(1) && saved_size == 0 && live == Some(4) && alias == Some(4)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (added && removed && size == 1 && first && !second),
+))]
+pub(super) fn pair_retag(added: bool, removed: bool, size: usize, first: bool, second: bool) -> bool {
+    added && removed && size == 1 && first && !second
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (added && !empty && saved && live && !leaked),
+))]
+pub(super) fn group_refilled(added: bool, empty: bool, saved: bool, live: bool, leaked: bool) -> bool {
+    added && !empty && saved && live && !leaked
+}
