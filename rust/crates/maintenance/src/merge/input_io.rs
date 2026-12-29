@@ -248,13 +248,11 @@ impl RangedInput {
         Ok(PrimaryReader { reader: EventFile::Arrow(self.open(layout)?), _opening: opening, published: false })
     }
 
-    #[allow(unsafe_code)]
     fn open(self, layout: rtdb_ipc::FileLayout) -> Result<ArrowFile> {
         if !input_step::lends_windows(layout.uncompressed, self.retention.limit_bytes()) {
             return ArrowFile::from_inspected_reader(self, None, layout);
         }
-        // SAFETY: the view and the reader use the same immutable window returned by the object's scan read.
-        unsafe { ArrowFile::from_inspected_reader_with_retained_ranges(self, None, layout, Self::lend) }
+        ArrowFile::from_inspected_reader_with_retained_ranges(self, None, layout, Self::lend)
     }
 
     fn window_at(&mut self, start: u64) -> Result<&mut InputWindow> {

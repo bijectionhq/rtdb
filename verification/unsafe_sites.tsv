@@ -18,11 +18,9 @@ rust/crates/ffi/src/lib.rs	export=1	unsafe-host-abi	The sole definition of rtdb_
 rust/crates/ffi-sql/src/lib.rs	export=1	unsafe-host-abi	The sole definition of rtdb_sql_v1 returns the static SQL table with the C signature in rtdb_sql.h.
 rust/crates/ffi-ephemeral/src/lib.rs	export=1	unsafe-host-abi	The sole definition of rtdb_abi_v8 returns the static ephemeral table with the C signature in rtdb.h.
 rust/crates/ffi-core/src/sql.rs	block=15 fn=15	unsafe-caller	SQL callers lend readable inputs and exclusive outputs for the call and keep transferred Arrow data valid until release.
-rust/crates/format/src/ipc/file.rs	fn=1	unsafe-caller	The caller ensures the inspected layout, reader and retained ranges describe the same immutable file bytes.
 rust/crates/budget/src/prefetch.rs	block=2	unsafe-cpu	Prefetch a live address supplied by a reference.
 rust/crates/telemetry/src/metrics/processor.rs	block=3	unsafe-os	Reads the CPU time and the load of the host.
 rust/crates/host/src/reactors.rs	block=1	unsafe-os	Pins a reactor thread to a processor.
-rust/crates/maintenance/src/merge/input_io.rs	block=1	unsafe-memory	Lends the merge the window that its reader reads.
 rust/crates/store-fs/src/durability.rs	block=1	unsafe-os	Syncs writes with the calls of macOS.
 rust/crates/store-fs/src/member_directory.rs	block=8 impl=1	unsafe-os	The movable cursor exclusively owns its directory stream, copies the variable-length name before advancing and reads only initialized fields on successful calls.
 rust/crates/store-fs/src/object_metadata.rs	block=2	unsafe-os	Reads and writes an extended attribute of an open file.

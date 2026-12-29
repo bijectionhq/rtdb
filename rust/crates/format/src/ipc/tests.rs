@@ -1,5 +1,3 @@
-#![allow(unsafe_code)]
-
 use std::io::Cursor;
 use std::ops::Range;
 use std::sync::Arc;
@@ -263,13 +261,7 @@ fn legacy_file_range_keeps_funded_backing_after_null_count_normalization() {
             _charge: charge,
         }).slice(shift..);
         let body = bytes[range.start as usize + body_start..range.end as usize].as_ptr_range();
-        let input = bytes.clone();
-        // SAFETY: the cursor and retained slices read the same immutable bytes.
-        let mut reader = unsafe {
-            ArrowFile::from_reader_with_retained_ranges(Cursor::new(bytes), None, move |range| {
-                Some(input.slice(range.start as usize..range.end as usize))
-            })
-        }.unwrap();
+        let mut reader = retained_file(bytes);
         let decoded = reader.read_page(0).unwrap();
         let values = decoded.column(0).as_any().downcast_ref::<Int64Array>().unwrap().values();
         assert_eq!(body.contains(&values.as_ptr().cast()), shift == 0);
@@ -342,6 +334,32 @@ fn pages_declaring_short_buffers_or_mismatched_children_fail_to_decode() {
     }
 }
 
+fn retained_file(bytes: Bytes) -> ArrowFile {
+    let mut cursor = Cursor::new(bytes);
+    let layout = inspect_file(&mut cursor).unwrap();
+    ArrowFile::from_inspected_reader_with_retained_ranges(cursor, None, layout, |reader, range| {
+        Ok(Some(reader.get_ref().slice(range.start as usize..range.end as usize)))
+    }).unwrap()
+}
+
+#[test]
+fn malformed_retained_block_is_checked_after_file_inspection() {
+    use arrow_array::Int64Array;
+    use rtdb_ipc::file::FILE_BLOCK_ALIGNMENT;
+
+    let batch = RecordBatch::try_from_iter([("n", Arc::new(Int64Array::from(vec![1, 2])) as ArrayRef)]).unwrap();
+    let (file, _, range) = single_page_file(&batch, false);
+    let mut cursor = Cursor::new(file);
+    let layout = inspect_file(&mut cursor).unwrap();
+    let mut reader = ArrowFile::from_inspected_reader_with_retained_ranges(cursor, None, layout, move |_, requested| {
+        assert_eq!(requested, range.start as u64..range.end as u64);
+        let bytes = Bytes::from(vec![0; range.len() + FILE_BLOCK_ALIGNMENT - 1]);
+        let offset = bytes.as_ptr().align_offset(FILE_BLOCK_ALIGNMENT);
+        Ok(Some(bytes.slice(offset..offset + range.len())))
+    }).unwrap();
+    assert!(reader.read_page(0).is_err());
+}
+
 #[test]
 fn ipc_file_pages_lend_retained_blocks_at_every_eight_byte_alignment() {
     use arrow_array::Int64Array;
@@ -368,13 +386,7 @@ fn ipc_file_pages_lend_retained_blocks_at_every_eight_byte_alignment() {
         envelope.extend_from_slice(&file);
         let bytes = Bytes::from_owner(Aligned(Buffer::from_slice_ref(&envelope))).slice(shift..);
         let block = bytes[range.start as usize..range.end as usize].as_ptr_range();
-        let input = bytes.clone();
-        // SAFETY: the cursor and retained slices read the same immutable bytes.
-        let mut reader = unsafe {
-            ArrowFile::from_reader_with_retained_ranges(Cursor::new(bytes), None, move |range| {
-                Some(input.slice(range.start as usize..range.end as usize))
-            })
-        }.unwrap();
+        let mut reader = retained_file(bytes);
         let decoded = reader.read_page(0).unwrap();
         let values = decoded.column(0).as_any().downcast_ref::<Int64Array>().unwrap().values();
         let lent = block.start.align_offset(8) == 0;

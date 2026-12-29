@@ -169,27 +169,12 @@ impl ArrowFile {
         Self::from_inspected_reader(reader, projection, layout)
     }
 
-    /// Offers retained bytes for record blocks. Returned bytes own their allocation charge.
+    /// Opens an inspected file with optional retained record blocks.
+    /// For the inspected allocation bounds to apply, the layout, reader and retained ranges must describe the same immutable file.
+    /// Returned bytes must hold their allocation charge.
     ///
-    /// # Safety
-    /// The reader and every supplied view must expose the same immutable file bytes.
-    #[cfg(test)]
-    #[allow(unsafe_code)]
-    pub unsafe fn from_reader_with_retained_ranges<R: Read + Seek + Send + 'static>(
-        mut reader: R, projection: Option<Vec<usize>>,
-        mut retain: impl FnMut(Range<u64>) -> Option<Bytes> + Send + 'static,
-    ) -> Result<Self> {
-        let layout = inspect_file(&mut reader)?;
-        // SAFETY: the callback has the same immutable-byte requirement as this method.
-        unsafe { Self::from_inspected_reader_with_retained_ranges(reader, projection, layout, move |_, range| Ok(retain(range))) }
-    }
-
-    /// Opens an inspected file with optional retained record blocks. Returned bytes own their allocation charge.
-    ///
-    /// # Safety
-    /// The layout, reader, and every supplied view must describe the same immutable file bytes.
-    #[allow(unsafe_code)]
-    pub unsafe fn from_inspected_reader_with_retained_ranges<R: Read + Seek + Send + 'static>(
+    /// The range reader checks length and alignment before lending owned bytes to the same decoder used for copied blocks.
+    pub fn from_inspected_reader_with_retained_ranges<R: Read + Seek + Send + 'static>(
         reader: R, projection: Option<Vec<usize>>, layout: FileLayout,
         retain: impl FnMut(&mut R, Range<u64>) -> Result<Option<Bytes>> + Send + 'static,
     ) -> Result<Self> {
