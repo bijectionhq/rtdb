@@ -27157,11 +27157,10 @@ rust/crates/seal/src/record.rs	seal	shell	builds record header and seals via Aes
 rust/crates/seal/src/record.rs	siv	shell	derives 64-byte AES-256-SIV key via HKDF-SHA256
 rust/crates/served/src/served.rs	open	shell	Holds the journal turn and installs recovered progress only after a successful opening.
 rust/crates/served/src/served.rs	open_databases	shell	copies the open databases of the ledger
+rust/crates/served/src/served.rs	revoked	shell	Constructs the typed HISTORY_LOST anomaly after needs or above_loss has decided revocation.
 rust/crates/served/src/served.rs	serve	shell	Verifies the packet, checks the database and cursor with served_step::accepts_receipt and forwards the claim to keep.
-rust/crates/served/src/served/ledger.rs	judge	shell	passes the state of the tail to TailEnd::judged_for
-rust/crates/served/src/served/ledger.rs	open	shell	reads the rows of rows_step::span and keeps those that Row::open gives
-rust/crates/served/src/served/ledger.rs	open_databases	shell	reads the database of each open row and leaves the rest to rows_step::each_once
-rust/crates/served/src/served/ledger.rs	settlement	shell	puts what TailSettled::recorded gives into a record
+rust/crates/served/src/served/ledger.rs	open	shell	Scans the ordered map from the first to the last epoch of the requested database and projects tails with Row::open.
+rust/crates/served/src/served/ledger.rs	open_databases	shell	Projects database IDs from rows selected by Row::open and deduplicates adjacent IDs in map order.
 rust/crates/session/src/admission.rs	admit_database	shell	authorize_principal decides; then check_still_attached
 rust/crates/session/src/admission.rs	admit_exact_replica	shell	authorizes the named replica and checks that it is attached
 rust/crates/session/src/admission.rs	admitted_write	shell	Checks the attachment and asks authorize_write to admit the unchanged native request.

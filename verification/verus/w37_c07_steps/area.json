@@ -53,7 +53,8 @@
     "proof::rows::State::owes_claim": "rust/crates/served/src/served/ledger/rows.rs",
     "proof::rows::State::phase": "rust/crates/served/src/served/ledger/rows.rs",
     "proof::rows::State::position": "rust/crates/served/src/served/ledger/rows.rs",
-    "proof::rows::State::step": "rust/crates/served/src/served/ledger/rows.rs"
+    "proof::rows::State::step": "rust/crates/served/src/served/ledger/rows.rs",
+    "proof::rows::ServedLedger::settlement": "rust/crates/served/src/served/ledger/rows.rs"
   },
   "controls": {
     "w37_c07_answers_fits": {
@@ -341,6 +342,40 @@
         {
           "file": "rust/crates/served/src/served/ledger/rows.rs",
           "function": "judge_loss",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c07_served_keep_excludes_end": {
+      "defect": "Leave a claim at the surviving end open.",
+      "mutate": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "Some(at) if rows_step::keeps(at.0, end.0) =>",
+          "replace": "Some(at) if at.0 < end.0 =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "function": "settlement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c07_served_loss_becomes_keep": {
+      "defect": "Record a loss as a keep so a later claim can escape the loss frontier.",
+      "mutate": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "TailEnd::Lost { frontier } => Some(ServedRecord::Revoked { db, epoch, frontier: *frontier }),",
+          "replace": "TailEnd::Lost { frontier } => Some(ServedRecord::Kept { db, epoch, through: *frontier }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "function": "settlement",
           "category": "postcondition not satisfied"
         }
       ]

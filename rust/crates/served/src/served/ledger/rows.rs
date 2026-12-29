@@ -278,6 +278,14 @@ impl State {
     }
 }
 
+/// The history end observed while settling a database's open tails.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum TailEnd {
+    Through { end: Lsn },
+    Lost { frontier: Lsn },
+    Unrelated,
+}
+
 /// A reader's claim on one epoch. Only the first claim supplies its base.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
@@ -625,6 +633,32 @@ impl ServedLedger {
         match self.tails.get(&(db.0, epoch.0)) {
             Some(row) => row.state(),
             None => State::Empty,
+        }
+    }
+
+    /// Record a loss even when the standing claim survives it.
+    /// A later claim must still be judged against the same frontier.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == match end {
+            TailEnd::Through { end: through } => match tail.snapshot().2.standing() {
+                Some(p) if p.0 <= through.0 =>
+                    Some(ServedRecord::Kept { db, epoch: tail.snapshot().0, through: *through }),
+                _ => None,
+            },
+            TailEnd::Lost { frontier } =>
+                Some(ServedRecord::Revoked { db, epoch: tail.snapshot().0, frontier: *frontier }),
+            TailEnd::Unrelated => None,
+        }
+    ))]
+    pub fn settlement(db: DatabaseId, tail: &ServedTail, end: &TailEnd) -> Option<ServedRecord> {
+        let epoch = tail.epoch();
+        match end {
+            TailEnd::Through { end } => match tail.standing() {
+                Some(at) if rows_step::keeps(at.0, end.0) => Some(ServedRecord::Kept { db, epoch, through: *end }),
+                _ => None,
+            },
+            TailEnd::Lost { frontier } => Some(ServedRecord::Revoked { db, epoch, frontier: *frontier }),
+            TailEnd::Unrelated => None,
         }
     }
 

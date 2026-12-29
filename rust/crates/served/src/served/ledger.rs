@@ -1,5 +1,5 @@
 //! Claims and revocation incidents ordered by the node's durable decision stream.
-use rtdb_storage_encoding::coord::{DatabaseId, Lsn, WriterEpoch};
+use rtdb_storage_encoding::coord::DatabaseId;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod codec;
@@ -7,30 +7,7 @@ mod codec;
 mod rows;
 
 pub use rows::{RevocationIncident, ServedClaim};
-pub(super) use rows::{ServedLedger, ServedRecord, ServedTail};
-
-pub(super) enum TailEnd {
-    Through { end: Lsn },
-    Lost { frontier: Lsn },
-    Unrelated,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-enum TailSettled {
-    Open,
-    Kept(Lsn),
-    Revoked(Lsn),
-}
-
-impl ServedTail {
-    fn judge(&self, end: &TailEnd) -> TailSettled {
-        match end {
-            TailEnd::Through { end } if self.standing().is_some_and(|at| at <= *end) => TailSettled::Kept(*end),
-            TailEnd::Lost { frontier } => TailSettled::Revoked(*frontier),
-            TailEnd::Through { .. } | TailEnd::Unrelated => TailSettled::Open,
-        }
-    }
-}
+pub(super) use rows::{ServedLedger, ServedRecord, ServedTail, TailEnd};
 
 impl Default for ServedLedger {
     fn default() -> Self { Self::empty() }
@@ -46,20 +23,12 @@ impl ServedLedger {
         databases.dedup();
         databases
     }
-
-    pub fn settlement(db: DatabaseId, tail: &ServedTail, end: &TailEnd) -> Option<ServedRecord> {
-        let epoch = tail.epoch();
-        match tail.judge(end) {
-            TailSettled::Kept(through) => Some(ServedRecord::Kept { db, epoch, through }),
-            TailSettled::Revoked(frontier) => Some(ServedRecord::Revoked { db, epoch, frontier }),
-            TailSettled::Open => None,
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_storage_encoding::coord::{Lsn, WriterEpoch};
     use super::codec::SERVED_FORMAT;
 
     const DB: DatabaseId = DatabaseId([3; 16]);
@@ -157,8 +126,12 @@ mod tests {
     fn an_end_that_keeps_the_claim_is_final() {
         let mut ledger = ServedLedger::replay(&[claim(7, 9)]);
         let tail = *ledger.open(DB).next().unwrap();
-        assert_eq!(tail.judge(&TailEnd::Through { end: Lsn(8) }), TailSettled::Open, "an end below the claim leaves it");
-        assert_eq!(tail.judge(&TailEnd::Unrelated), TailSettled::Open);
+        assert_eq!(ServedLedger::settlement(DB, &tail, &TailEnd::Through { end: Lsn(8) }), None);
+        assert_eq!(ServedLedger::settlement(DB, &tail, &TailEnd::Unrelated), None);
+        assert_eq!(
+            ServedLedger::settlement(DB, &tail, &TailEnd::Through { end: Lsn(10) }),
+            Some(ServedRecord::Kept { db: DB, epoch: WriterEpoch(7), through: Lsn(10) }),
+        );
         let kept = ServedLedger::settlement(DB, &tail, &TailEnd::Through { end: Lsn(9) }).unwrap();
         assert_eq!(kept, ServedRecord::Kept { db: DB, epoch: WriterEpoch(7), through: Lsn(9) });
         assert_eq!(ledger.apply(&kept), None);

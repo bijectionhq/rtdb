@@ -125996,6 +125996,7 @@
         "rtdb_served::served::ledger::rows::ServedLedger::incidents": "rust/crates/served/src/served/ledger/rows.rs",
         "rtdb_served::served::ledger::rows::ServedLedger::lookup": "rust/crates/served/src/served/ledger/rows.rs",
         "rtdb_served::served::ledger::rows::ServedLedger::replay": "rust/crates/served/src/served/ledger/rows.rs",
+        "rtdb_served::served::ledger::rows::ServedLedger::settlement": "rust/crates/served/src/served/ledger/rows.rs",
         "rtdb_served::served::ledger::rows::ServedRecord::db": "rust/crates/served/src/served/ledger/rows.rs",
         "rtdb_served::served::ledger::rows::ServedRecord::decode": "rust/crates/served/src/served/ledger/codec.rs",
         "rtdb_served::served::ledger::rows::ServedRecord::encode": "rust/crates/served/src/served/ledger/codec.rs",
@@ -126259,6 +126260,20 @@
           "find": "        ledger\n    }",
           "replace": "        Self::empty()\n    }",
           "defect": "A replay gives an empty ledger."
+        },
+        "served_keep_excludes_end": {
+          "function": "rtdb_served::served::ledger::rows::ServedLedger::settlement",
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "Some(at) if rows_step::keeps(at.0, end.0) =>",
+          "replace": "Some(at) if at.0 < end.0 =>",
+          "defect": "Leave a claim at the surviving end open."
+        },
+        "served_loss_becomes_keep": {
+          "function": "rtdb_served::served::ledger::rows::ServedLedger::settlement",
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "TailEnd::Lost { frontier } => Some(ServedRecord::Revoked { db, epoch, frontier: *frontier }),",
+          "replace": "TailEnd::Lost { frontier } => Some(ServedRecord::Kept { db, epoch, through: *frontier }),",
+          "defect": "Record a loss as a keep so a later claim can escape the loss frontier."
         },
         "w37_c06_ledger_standing": {
           "function": "rtdb_served::served::ledger::rows::ServedTail::standing",
