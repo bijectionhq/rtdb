@@ -4,13 +4,84 @@
   "required_functions": {
     "proof::partition_step::base4_bucket": "rust/crates/format/src/trie/partition_step.rs",
     "proof::partition_step::compare_base4_path": "rust/crates/format/src/trie/partition_step.rs",
+    "proof::partition_step::bucket_rows_advance": "rust/crates/format/src/trie/partition_step.rs",
     "proof::partition_step::group_base4_rows": "rust/crates/format/src/trie/partition_step.rs",
+    "proof::leaf_split_step::counts_add": "rust/crates/format/src/trie/leaf_split_step.rs",
+    "proof::leaf_split_step::bucket_output_preserves_the_run": "rust/crates/format/src/trie/leaf_split_step.rs",
+    "proof::leaf_split_step::leaves_extend_root": "rust/crates/format/src/trie/leaf_split_step.rs",
+    "proof::leaf_split_step::append_valid_leaves": "rust/crates/format/src/trie/leaf_split_step.rs",
+    "proof::leaf_split_step::sum_bucket_counts": "rust/crates/format/src/trie/leaf_split_step.rs",
+    "proof::leaf_split_step::filtered_position_origin": "rust/crates/format/src/trie/leaf_split_step.rs",
+    "proof::leaf_split_step::filter_keeps_relative_positions": "rust/crates/format/src/trie/leaf_split_step.rs",
+    "proof::leaf_split_step::filtering_preserves_rank_order": "rust/crates/format/src/trie/leaf_split_step.rs",
+    "proof::leaf_split_step::filtering_keeps_every_selected_occurrence": "rust/crates/format/src/trie/leaf_split_step.rs",
     "proof::leaf_split_step::split_subtree": "rust/crates/format/src/trie/leaf_split_step.rs",
+    "proof::leaf_split_step::split_child": "rust/crates/format/src/trie/leaf_split_step.rs",
     "proof::laws::every_iid_digit_can_be_selected": "verification/verus/iid_partition/laws.rs",
     "proof::laws::a_high_leading_byte_cannot_belong_to_bucket_zero": "verification/verus/iid_partition/laws.rs",
     "proof::laws::child_membership_extends_parent_membership": "verification/verus/iid_partition/laws.rs"
   },
   "controls": {
+    "accept_larger_iid_digit": {
+      "defect": "A larger digit at the first mismatch counts as a path match.",
+      "mutate": [{"file": "rust/crates/format/src/trie/partition_step.rs", "find": "return Ordering::Greater;", "replace": "return Ordering::Equal;"}],
+      "expect": [{"file": "rust/crates/format/src/trie/partition_step.rs", "function": "compare_base4_path", "category": "postcondition not satisfied"}]
+    },
+    "advance_the_wrong_bucket": {
+      "defect": "Every bucket grows when the input advances by one row.",
+      "mutate": [{"file": "rust/crates/format/src/trie/partition_step.rs", "find": "bucket_rows(input, depth, count + 1, bucket) == if digit == bucket {", "replace": "bucket_rows(input, depth, count + 1, bucket).len() == bucket_rows(input, depth, count, bucket).len() + 1,\n            bucket_rows(input, depth, count + 1, bucket) == if digit == bucket {"}],
+      "expect": [{"file": "rust/crates/format/src/trie/partition_step.rs", "function": "bucket_rows_advance", "category": "postcondition not satisfied"}]
+    },
+    "ignore_right_run_counts": {
+      "defect": "Appending runs leaves the multiplicity of every row unchanged.",
+      "mutate": [{"file": "rust/crates/format/src/trie/leaf_split_step.rs", "find": "ensures count_rows(left + right, wanted) ==", "replace": "ensures count_rows(left + right, wanted) == count_rows(left, wanted),\n        count_rows(left + right, wanted) =="}],
+      "expect": [{"file": "rust/crates/format/src/trie/leaf_split_step.rs", "function": "counts_add", "category": "postcondition not satisfied"}]
+    },
+    "assign_every_run_to_zero": {
+      "defect": "Rows from any bucket must follow the path of child zero.",
+      "mutate": [{"file": "rust/crates/format/src/trie/leaf_split_step.rs", "find": "valid_run(rows, path.push(bucket), model),", "replace": "valid_run(rows, path.push(bucket), model),\n        valid_run(rows, path.push(0u8), model),"}],
+      "expect": [{"file": "rust/crates/format/src/trie/leaf_split_step.rs", "function": "bucket_output_preserves_the_run", "category": "postcondition not satisfied"}]
+    },
+    "restrict_wider_root_to_first_child": {
+      "defect": "Moving to an ancestor puts every leaf below its first child.",
+      "mutate": [{"file": "rust/crates/format/src/trie/leaf_split_step.rs", "find": "ensures valid_leaves(runs, wider, model),", "replace": "ensures valid_leaves(runs, wider, model), valid_leaves(runs, wider.push(0u8), model),"}],
+      "expect": [{"file": "rust/crates/format/src/trie/leaf_split_step.rs", "function": "leaves_extend_root", "category": "postcondition not satisfied"}]
+    },
+    "impose_recursive_limit_on_one_level_split": {
+      "defect": "Concatenated leaves must fit the page limit even when only one split was requested.",
+      "mutate": [{"file": "rust/crates/format/src/trie/leaf_split_step.rs", "find": "fits_split_mode(left + right, root.len(), page_limit, recursive),", "replace": "fits_split_mode(left + right, root.len(), page_limit, recursive),\n        fits_split_mode(left + right, root.len(), page_limit, true),"}],
+      "expect": [{"file": "rust/crates/format/src/trie/leaf_split_step.rs", "function": "append_valid_leaves", "category": "postcondition not satisfied"}]
+    },
+    "omit_fourth_bucket": {
+      "defect": "The first three buckets account for every occurrence in the input.",
+      "mutate": [{"file": "rust/crates/format/src/trie/leaf_split_step.rs", "find": "ensures forall |row: u32| #![trigger input.rows.to_multiset().count(row)]", "replace": "ensures forall |row: u32| #![trigger input.rows.to_multiset().count(row)]\n        first.to_multiset().count(row) + second.to_multiset().count(row) + third.to_multiset().count(row) == input.rows.to_multiset().count(row),\n        forall |row: u32| #![trigger input.rows.to_multiset().count(row)]"}],
+      "expect": [{"file": "rust/crates/format/src/trie/leaf_split_step.rs", "function": "sum_bucket_counts", "category": "postcondition not satisfied"}]
+    },
+    "skip_input_position_zero": {
+      "defect": "A filtered row must have an origin after the first input position.",
+      "mutate": [{"file": "rust/crates/format/src/trie/leaf_split_step.rs", "find": "ensures exists |origin: int| 0 <= origin < rows.len()", "replace": "ensures exists |origin: int| 0 < origin < rows.len()"}],
+      "expect": [{"file": "rust/crates/format/src/trie/leaf_split_step.rs", "function": "filtered_position_origin", "category": "postcondition not satisfied"}]
+    },
+    "exclude_adjacent_origins": {
+      "defect": "Two retained rows must have a gap between their original positions.",
+      "mutate": [{"file": "rust/crates/format/src/trie/leaf_split_step.rs", "find": "ensures exists |first: int, second: int| 0 <= first < second < rows.len()", "replace": "ensures exists |first: int, second: int| 0 <= first && first + 1 < second < rows.len()"}],
+      "expect": [{"file": "rust/crates/format/src/trie/leaf_split_step.rs", "function": "filter_keeps_relative_positions", "category": "postcondition not satisfied"}]
+    },
+    "forbid_equal_filtered_ranks": {
+      "defect": "Filtering a sorted run must eliminate ties.",
+      "mutate": [{"file": "rust/crates/format/src/trie/leaf_split_step.rs", "find": "rank(#[trigger] rows.filter(keep)[i]) <= rank(#[trigger] rows.filter(keep)[j]),", "replace": "rank(#[trigger] rows.filter(keep)[i]) < rank(#[trigger] rows.filter(keep)[j]),"}],
+      "expect": [{"file": "rust/crates/format/src/trie/leaf_split_step.rs", "function": "filtering_preserves_rank_order", "category": "postcondition not satisfied"}]
+    },
+    "collapse_selected_duplicates": {
+      "defect": "A selected row occurring several times survives only once.",
+      "mutate": [{"file": "rust/crates/format/src/trie/leaf_split_step.rs", "find": "ensures rows.filter(keep).to_multiset().count(row) ==", "replace": "ensures rows.filter(keep).to_multiset().count(row) <= 1,\n        rows.filter(keep).to_multiset().count(row) =="}],
+      "expect": [{"file": "rust/crates/format/src/trie/leaf_split_step.rs", "function": "filtering_keeps_every_selected_occurrence", "category": "postcondition not satisfied"}]
+    },
+    "discard_singleton_child": {
+      "defect": "A bucket holding exactly one row receives no child.",
+      "mutate": [{"file": "rust/crates/format/src/trie/leaf_split_step.rs", "find": "if rows.is_empty() { return Ok(None); }", "replace": "if rows.len() <= 1 { return Ok(None); }"}],
+      "expect": [{"file": "rust/crates/format/src/trie/leaf_split_step.rs", "function": "split_child", "category": "postcondition not satisfied"}]
+    },
     "drop_last_digit": {
       "defect": "The final base-four digit cannot be selected.",
       "mutate": [{
