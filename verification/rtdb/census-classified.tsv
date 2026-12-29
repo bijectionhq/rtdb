@@ -13,20 +13,14 @@ rust/crates/adapter-api/src/causes.rs	unwitnessed_reason	shell	Projects the clas
 rust/crates/adapter-api/src/causes.rs	witnessed	shell	Copies the evidence payload into the identically named reason.
 rust/crates/adapter-api/src/client.rs	capabilities	shell	Waits for transport readiness and returns the checked unary capabilities response.
 rust/crates/adapter-api/src/client.rs	changes	shell	one call of the method after ready
-rust/crates/adapter-api/src/client.rs	fmt	shell	formats only the wrapped tonic client
 rust/crates/adapter-api/src/client.rs	founder_bound	shell	Delegates the bound reply to the original order’s decoder.
 rust/crates/adapter-api/src/client.rs	founder_call	shell	Delegates admission to FounderRequest::validate and copies the validated read or raise fields into the corresponding operator request.
 rust/crates/adapter-api/src/client.rs	history_pin	shell	Wraps the order in a transaction and projects its history pin receipt, preserving response metadata and extensions or reporting a mismatched reply.
 rust/crates/adapter-api/src/client.rs	into_admin	shell	hands the same transport to the administrative client
 rust/crates/adapter-api/src/client.rs	lookup	shell	wraps the typed keys in the Read lookup that carries them
-rust/crates/adapter-api/src/client.rs	max_decoding_message_size	shell	forwards the supplied reply size limit to tonic
-rust/crates/adapter-api/src/client.rs	max_encoding_message_size	shell	forwards the supplied request size limit to tonic
-rust/crates/adapter-api/src/client.rs	new	shell	wraps the transport in WholeAnswers before constructing the tonic client
 rust/crates/adapter-api/src/client.rs	read	shell	Forwards the query to read_within with an unrestricted reply budget.
 rust/crates/adapter-api/src/client.rs	read_lookup	shell	reads one typed answer and its end, and refuses a missing, foreign or second one
 rust/crates/adapter-api/src/client.rs	read_within	shell	Waits for transport readiness and streams the request with the bounded reply codec.
-rust/crates/adapter-api/src/client.rs	ready	shell	awaits tonic readiness and reports transport failure as unavailable
-rust/crates/adapter-api/src/client.rs	reply_codec	shell	invokes the codec constructor supplied by the client declaration
 rust/crates/adapter-api/src/client.rs	rows	shell	takes the row type of this lookup and refuses every other
 rust/crates/adapter-api/src/client.rs	table	shell	names the system table of each key type from the one list that declares both
 rust/crates/adapter-api/src/client.rs	transact	shell	Waits for transport readiness and returns the checked unary transaction receipt.
@@ -2534,7 +2528,6 @@ rust/crates/adapter-services/src/protocol/pages.rs	project_typed_changes	shell	p
 rust/crates/adapter-services/src/protocol/pages.rs	query_work	shell	copies the counters of the work to the wire
 rust/crates/adapter-services/src/protocol/pages.rs	read_cut	shell	passes the call on with its own arguments; open callees: timed_cut_to_wire (this file)
 rust/crates/adapter-services/src/protocol/pages.rs	requires_certificate	shell	Looks up the version frame and forwards its header extension requirement or the cut refusal.
-rust/crates/adapter-services/src/protocol/pages.rs	restore_marker	shell	Forwards the cap, restore position and optional timestamp to carried::restored_message.
 rust/crates/adapter-services/src/protocol/pages.rs	row_item_bytes_refusal	shell	builds the refusal of one row that is too large
 rust/crates/adapter-services/src/protocol/pages.rs	same_delivery	shell	compares the positions of two deliveries
 rust/crates/adapter-services/src/protocol/pages.rs	seal_unavailable	shell	Attaches the requested cut to the seal refusal.
