@@ -35627,9 +35627,11 @@ rust/crates/log/src/lib.rs	verify_commit_proof	shell	asks proof::verify for an a
 rust/crates/log/src/lib.rs	verify_loss	shell	asks proof::verify for a loss proof and pairs the cursor with it
 rust/crates/log/src/lib.rs	verify_payloads	shell	passes the batch to proof::verify_payloads
 rust/crates/log/src/packet.rs	acknowledged	shell	constructs the packet with the append proof and checks its cursor with packet_cursor
+rust/crates/log/src/packet.rs	certificate_frame	shell	reads the seal and passes the optional frame decode to certificate_result for refusal classification
 rust/crates/log/src/packet.rs	decode	shell	reads the tagged fields using frame_held, batch_position and payload_fits before decoding each frame and rebuilding the packet
 rust/crates/log/src/packet.rs	encode	shell	writes the batch and proof in wire order with packet_size for the count and lengths
 rust/crates/log/src/packet.rs	frame	shell	looks up the index returned by packet_offset in the frame vector
+rust/crates/log/src/packet.rs	frame_opening	shell	packet_offset and opening_payload select the payload and slot, then the batch supplies the tags in order
 rust/crates/log/src/packet.rs	new	shell	reads the first database and passes frame agreement and count to packet_last
 rust/crates/log/src/packet.rs	verify	shell	asks the log to verify the complete batch and checks its answer with packet_cursor
 rust/crates/log/src/proof.rs	database	shell	projects the database of the cursor

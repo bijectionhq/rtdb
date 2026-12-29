@@ -1,6 +1,7 @@
 {
   "summary": "What a refusal of the log backend means for a log of RTDB, and the code, kind and detail that each raises. Damaged bytes read as an integrity fault. An empty register, a missing writer, an exhausted log and a rewound one each have a code of their own. A write without a confirmed outcome reads as no refusal. Cell standing reads and retention edits preserve the refusal, revision and floor coordinates. The writer distinguishes terminal refusals, corruption and pending settlement, and checks its tenure across a roll.",
   "caller_sources": [
+    "rust/crates/log/src/packet.rs",
     "rust/crates/log/src/refusal.rs",
     "rust/crates/cell/src/standings.rs",
     "rust/crates/writer/src/home_log.rs"
@@ -13,6 +14,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::refusal_step::certificate_result": "rust/crates/log/src/refusal_step.rs",
     "proof::laws::doubt_is_no_refusal": "verification/verus/log_refusal/laws.rs",
     "proof::laws::only_a_fence_reads_as_one": "verification/verus/log_refusal/laws.rs",
     "proof::laws::spellings": "verification/verus/log_refusal/laws.rs",
@@ -63,6 +65,23 @@
     "proof::home_log_step::refuses_key": "rust/crates/writer/src/home_log_step.rs"
   },
   "controls": {
+    "log_corrupt_certificate_as_invalid": {
+      "defect": "Reports an unreadable sealed payload as an invalid request.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/refusal_step.rs",
+          "find": "Some(Err(_)) => Err(StorageRefusal::IntegrityFault),",
+          "replace": "Some(Err(_)) => Err(StorageRefusal::Invalid),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/refusal_step.rs",
+          "function": "certificate_result",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "log_refusal_fence_read_as_conflict": {
       "defect": "A writer that lost its log hears of a conflict and tries again.",
       "mutate": [

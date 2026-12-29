@@ -92838,6 +92838,8 @@
         "rust/crates/log/src/writer.rs"
       ],
       "required": {
+        "rtdb_log::refusal_step::certificate_result": "rust/crates/log/src/refusal_step.rs",
+        "rtdb_log::adapter_step::opening_payload": "rust/crates/log/src/adapter_step.rs",
         "rtdb_log::log_address::log_address_w40_step::name_of": "rust/crates/log/src/log_address/log_address_w40_step.rs",
         "rtdb_log::adapter_step::serves_scope": "rust/crates/log/src/adapter_step.rs",
         "rtdb_log::adapter_step::readable": "rust/crates/log/src/adapter_step.rs",
@@ -92872,6 +92874,20 @@
         "rtdb_log::writer::Generation::bytes": "rust/crates/log/src/writer.rs"
       },
       "controls": {
+        "log_corrupt_certificate_as_invalid": {
+          "function": "rtdb_log::refusal_step::certificate_result",
+          "file": "rust/crates/log/src/refusal_step.rs",
+          "find": "Some(Err(_)) => Err(StorageRefusal::IntegrityFault),",
+          "replace": "Some(Err(_)) => Err(StorageRefusal::Invalid),",
+          "defect": "Reports an unreadable sealed payload as an invalid request."
+        },
+        "log_opening_wrong_slot": {
+          "function": "rtdb_log::adapter_step::opening_payload",
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "Some((&payloads[offset as usize], offset))",
+          "replace": "Some((&payloads[offset as usize], 0))",
+          "defect": "Labels every opened payload as the first frame of the batch."
+        },
         "w40-c05-log_address-name-of": {
           "function": "rtdb_log::log_address::log_address_w40_step::name_of",
           "file": "rust/crates/log/src/log_address/log_address_w40_step.rs",

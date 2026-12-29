@@ -115,6 +115,16 @@ pub(crate) fn packet_offset(first: u64, last: u64, at: u64) -> Option<u64> {
     if at < first || at > last { None } else { Some(at - first) }
 }
 
+/// The opening names the same slot as the payload, even on targets with narrower indices.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> offset < payloads@.len(),
+    out matches Some((payload, index)) ==> (index == offset && *payload == payloads@[offset as int]),
+))]
+pub(crate) fn opening_payload<T>(payloads: &[T], offset: u64) -> Option<(&T, u64)> {
+    if offset as u128 >= payloads.len() as u128 { return None; }
+    Some((&payloads[offset as usize], offset))
+}
+
 /// Counts and payload lengths occupy exactly four bytes on the wire.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == if size <= u32::MAX { Some(size as u32) } else { None },

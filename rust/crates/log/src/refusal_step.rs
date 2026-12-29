@@ -45,6 +45,20 @@ pub enum MutationError {
     Unknown,
 }
 
+/// An absent opening is an invalid request, while an unreadable sealed payload is damaged evidence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    opened is None ==> out == Err(StorageRefusal::Invalid),
+    opened matches Some(Err(_)) ==> out == Err(StorageRefusal::IntegrityFault),
+    opened matches Some(Ok(frame)) ==> out == Ok(frame),
+))]
+pub(crate) fn certificate_result<T, E>(opened: Option<Result<T, E>>) -> Result<T, StorageRefusal> {
+    match opened {
+        None => Err(StorageRefusal::Invalid),
+        Some(Err(_)) => Err(StorageRefusal::IntegrityFault),
+        Some(Ok(frame)) => Ok(frame),
+    }
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 

@@ -15,6 +15,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::adapter_step::opening_payload": "rust/crates/log/src/adapter_step.rs",
     "proof::laws::a_batch_writes_only_readable_positions": "verification/verus/log_adapter_steps/laws.rs",
     "proof::laws::a_foreign_batch_never_rolls": "verification/verus/log_adapter_steps/laws.rs",
     "proof::adapter_step::serves_scope": "rust/crates/log/src/adapter_step.rs",
@@ -35,6 +36,23 @@
     "proof::adapter_step::segment_bytes": "rust/crates/log/src/adapter_step.rs"
   },
   "controls": {
+    "log_opening_wrong_slot": {
+      "defect": "Labels every opened payload as the first frame of the batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "Some((&payloads[offset as usize], offset))",
+          "replace": "Some((&payloads[offset as usize], 0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "function": "opening_payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "log_foreign_owner_served": {
       "defect": "A client of one storage domain serves the logs of another.",
       "mutate": [

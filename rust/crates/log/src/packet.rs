@@ -53,19 +53,18 @@ impl CommittedPacket {
     /// The canonical appended payload at `at` and its opening against the packet's batch seal.
     pub fn frame_opening(&self, at: Lsn) -> Option<(Bytes, rtdb_frame_evidence::writer_evidence::BatchOpening)> {
         let offset = adapter_step::packet_offset(self.first.0, self.last.0, at.0)?;
-        let index = usize::try_from(offset).ok()?;
         let batch = AppendBatch::new(self.first, &self.frames).ok()?;
-        let payload = batch.payloads.get(index)?.clone();
+        let (payload, index) = adapter_step::opening_payload(&batch.payloads, offset)?;
         let tags = batch.payloads.iter().map(|bytes| rtdb_frame_evidence::stored_frame::opaque_tag(bytes)).collect();
-        Some((payload, rtdb_frame_evidence::writer_evidence::BatchOpening { index: offset, tags }))
+        Some((payload.clone(), rtdb_frame_evidence::writer_evidence::BatchOpening { index, tags }))
     }
 
     /// The sealed frame at `at` under the batch seal carried by this packet's commit proof.
     pub fn certificate_frame(&self, at: Lsn) -> Result<rtdb_frame_evidence::certificate::SealedFrame, StorageRefusal> {
         let (genesis, seal) = self.proof.sealed_batch().ok_or(StorageRefusal::IntegrityFault)?;
-        let (payload, path) = self.frame_opening(at).ok_or(StorageRefusal::Invalid)?;
-        rtdb_frame_evidence::certificate::SealedFrame::from_payload(genesis, seal, payload, path)
-            .map_err(|_| StorageRefusal::IntegrityFault)
+        crate::refusal_step::certificate_result(self.frame_opening(at).map(|(payload, path)| {
+            rtdb_frame_evidence::certificate::SealedFrame::from_payload(genesis, seal, payload, path)
+        }))
     }
 
     /// Asks the log whether exactly these frames were committed at these positions.
@@ -140,6 +139,29 @@ mod tests {
         assert_eq!(packet.frame(Lsn(8)), Some(&frame(5)));
         assert_eq!((packet.frame(Lsn(6)), packet.frame(Lsn(9))), (None, None));
         assert_eq!(CommittedPacket::decode(packet.encode().unwrap()), Ok(packet));
+    }
+
+    #[test]
+    fn opening_pairs_the_requested_payload_with_its_slot_and_all_tags() {
+        let packet = packet();
+        let batch = AppendBatch::new(packet.first(), packet.frames()).unwrap();
+        let (payload, path) = packet.frame_opening(Lsn(8)).unwrap();
+        assert_eq!(payload, batch.payloads[1]);
+        assert_eq!(path.index, 1);
+        let tags: Vec<_> = batch.payloads.iter().map(|bytes| rtdb_frame_evidence::stored_frame::opaque_tag(bytes)).collect();
+        assert_eq!(path.tags, tags);
+        assert!(adapter_step::opening_payload(&batch.payloads, u64::MAX).is_none());
+        assert!(packet.frame_opening(Lsn(6)).is_none());
+        assert!(packet.frame_opening(Lsn(9)).is_none());
+    }
+
+    #[test]
+    fn certificate_distinguishes_missing_openings_from_damaged_evidence() {
+        use crate::refusal_step::certificate_result;
+        assert_eq!(certificate_result::<u8, ()>(None), Err(StorageRefusal::Invalid));
+        assert_eq!(certificate_result::<u8, ()>(Some(Err(()))), Err(StorageRefusal::IntegrityFault));
+        assert_eq!(certificate_result::<u8, ()>(Some(Ok(7))), Ok(7));
+        assert!(matches!(packet().certificate_frame(Lsn(9)), Err(StorageRefusal::IntegrityFault)));
     }
 
     #[test]
