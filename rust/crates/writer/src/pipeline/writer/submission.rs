@@ -2097,6 +2097,7 @@ mod tests {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut writer = cell.writer(DATABASE, 1).await;
+        writer.flush_cut.policy.max_age = std::time::Duration::from_secs(60);
         cell.at(10_000);
         let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
         let id = writer.database_id();
@@ -2425,7 +2426,9 @@ mod tests {
     async fn lost_interior_reply_replays_from_the_successors_checkpoint() {
         let cell = Cell::new();
         cell.create(DATABASE).await;
-        let database = cell.writer(DATABASE, 1).await;
+        let mut database = cell.writer(DATABASE, 1).await;
+        database.options.flush_max_age = std::time::Duration::from_secs(60);
+        database.flush_cut.policy.max_age = std::time::Duration::from_secs(60);
         let stream = database.state().stream;
         let seat = database.db_log.seat().unwrap().clone();
         let writer = WriterHandle::new(database);
@@ -3067,6 +3070,7 @@ mod tests {
         let gate = Gate::new();
         let mut sent_rx = gate.sent.subscribe();
         let mut database = cell.logs.gated_writer(DATABASE, 1, &gate).await.unwrap();
+        database.flush_cut.policy.max_age = Duration::from_secs(60);
         gate.arm();
 
         let epoch = database.writes().adapter_writer().await.unwrap().epoch;

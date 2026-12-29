@@ -26,7 +26,7 @@ impl rtdb_fold_persisted::obligations::DueReporter for TestDueReporter {
     fn report<'a>(
         &'a self,
         _: Uuid,
-        _: rtdb_fold_persisted::obligations::ReportPosition,
+        _: rtdb_history::attachment::due::ReportPosition,
         _: &'a rtdb_history::attachment::due::DueSet,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + 'a>> {
         Box::pin(async { Ok(()) })

@@ -334,7 +334,11 @@ impl ErasureWork<'_> {
         self.mask_own_erase().await?;
         let own = *self.database.options.database.as_bytes();
         let reading = self.database.erasure_reader.reading();
-        let all_own = reading.as_ref().is_some_and(|read| read.mark().0.iter().all(|(database, _)| *database == own));
+        let single_member = self.database.seat.phase.prefix().is_some_and(|state| {
+            let meta = &state.transactions.head().meta;
+            meta.ancestors().is_empty() && meta.succeeds_loss().is_none()
+        });
+        let all_own = single_member && reading.as_ref().is_some_and(|read| read.mark().0.iter().all(|(database, _)| *database == own));
         let has_unresolved = reading.as_ref().is_some_and(|read| read.erasures().has_unresolved());
         if erasure_step::fast_closure_ready(reading.is_some(), all_own, has_unresolved) {
             return Ok(());

@@ -320,12 +320,20 @@ impl CellLogs {
         Ok(database)
     }
 
-    /// The frame that `db` committed at `at`. `None` past the end of its log.
+    /// The frame that `db` committed at `at`. `None` past the end of its log or once retired.
     pub async fn frame(&self, db: Uuid, at: Lsn) -> Result<Option<Frame>> {
         use futures::StreamExt;
         if at > self.committed(db).await? { return Ok(None); }
-        let mut frames = self.observer.read(DatabaseId::from_uuid(db), at, at).map_err(StorageRefusal::anomaly)?;
-        Ok(frames.next().await.transpose().map_err(StorageRefusal::anomaly)?.map(|(_, frame)| frame))
+        let mut frames = match self.observer.read(DatabaseId::from_uuid(db), at, at) {
+            Ok(frames) => frames,
+            Err(StorageRefusal::Gone | StorageRefusal::NotFound) => return Ok(None),
+            Err(error) => return Err(error.anomaly()),
+        };
+        match frames.next().await.transpose() {
+            Ok(frame) => Ok(frame.map(|(_, frame)| frame)),
+            Err(StorageRefusal::Gone | StorageRefusal::NotFound) => Ok(None),
+            Err(error) => Err(error.anomaly()),
+        }
     }
 
     /// A reader of `db` that never appends: its root, and every committed record above it.

@@ -5113,10 +5113,13 @@ async fn a_released_loss_is_collected_when_its_last_child_leaves_the_lineage() {
     lost.apply_transaction(&put(2, 2, "undone")).await.unwrap();
 
     let retry = [7; 32];
-    let epoch = lost.authority().unwrap().epoch.0;
+    let predecessor_epoch = lost.authority().unwrap().epoch.0;
+    lost.flush_writer().park().await.unwrap();
+    drop(lost);
+    let mut lost = cell.writer(DATABASE, 2).await;
     let scope = RestoreScopeChange {
         database: DATABASE.into_bytes(), retry_digest: retry,
-        predecessor_epoch: epoch, successor_epoch: epoch,
+        predecessor_epoch, successor_epoch: lost.authority().unwrap().epoch.0,
         pool: lost.options.place.pool.name.as_str().into(), cell: lost.options.place.cell.as_str().into(),
         cut_time_micros: None, proof: None,
     };
