@@ -462,6 +462,40 @@
         }
       ]
     },
+    "w39_c01_no_register_chunk_follows_a_value": {
+      "defect": "Rules out a register chunk even before the first value.",
+      "mutate": [
+        {
+          "file": "verification/verus/w39_c01_steps/laws.rs",
+          "find": "requires values > 0,",
+          "replace": "requires values == 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w39_c01_steps/laws.rs",
+          "function": "no_register_chunk_follows_a_value",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c01_a_commitment_stays_one": {
+      "defect": "Carries a commitment back to a checkpoint that can precede its origin.",
+      "mutate": [
+        {
+          "file": "verification/verus/w39_c01_steps/laws.rs",
+          "find": "earlier <= later",
+          "replace": "later <= earlier"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w39_c01_steps/laws.rs",
+          "function": "a_commitment_stays_one",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w39_c01_charges_add_up_in_any_order": {
       "defect": "Forgets the first charge when reversing the order.",
       "mutate": [
@@ -492,6 +526,40 @@
         {
           "file": "verification/verus/w39_c01_steps/laws.rs",
           "function": "descending_reverses_ascending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c01_a_full_view_stays_full": {
+      "defect": "Claims that a view stays full after losing rows.",
+      "mutate": [
+        {
+          "file": "verification/verus/w39_c01_steps/laws.rs",
+          "find": "rows <= later",
+          "replace": "later <= rows"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w39_c01_steps/laws.rs",
+          "function": "a_full_view_stays_full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c01_a_malformed_refusal_says_no_size": {
+      "defect": "Trusts the second size report despite a malformed refusal.",
+      "mutate": [
+        {
+          "file": "verification/verus/w39_c01_steps/laws.rs",
+          "find": "arrow_w39_step::told_as(true, other)",
+          "replace": "arrow_w39_step::told_as(false, other)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w39_c01_steps/laws.rs",
+          "function": "a_malformed_refusal_says_no_size",
           "category": "postcondition not satisfied"
         }
       ]
