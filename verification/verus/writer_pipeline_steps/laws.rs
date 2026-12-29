@@ -7,13 +7,13 @@ use vstd::prelude::*;
 
 verus! {
 
-/// A waiting derived publication or an upcoming log roll forces a finishing cut to drain,
+/// A waiting derived publication forces a finishing cut to drain,
 /// and a failed cut step never keeps a next task or skips failure recovery.
 fn a_waiting_publication_forces_cut_drain(
     requested: writer_plan::CutSchedule, is_handoff: bool, is_advance: bool, has_next_task: bool,
 ) {
-    let rolled = writer_plan::next_cut_schedule(true);
-    assert(rolled is Drain);
+    let free = writer_plan::step_cut_schedule(true, requested);
+    assert(free == requested);
     let queued = writer_plan::step_cut_schedule(false, requested);
     assert(queued is Drain);
     let failed = writer_plan::cut_effects(is_handoff, is_advance, has_next_task, false);

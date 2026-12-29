@@ -1,5 +1,5 @@
 {
-  "summary": "When a writer may cut a root, whether erase jobs are still owed to the files the next root names, and what certifies a root. A root is cut only by the writer that serves and only once all it decided is applied, and a boundary root rests on the fence of the segment that ends there. A park publishes the newest root as it is only if no job is owed and the root is not withheld.",
+  "summary": "Whether a settled writer may cut the root, its seat holds the prefix, and erasure jobs or a withheld root keep it from parking as it is.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/flush.rs"
   ],
@@ -10,7 +10,6 @@
     "proof::root_step::holds_prefix": "rust/crates/writer/src/pipeline/flush/root_step.rs",
     "proof::root_step::may_cut": "rust/crates/writer/src/pipeline/flush/root_step.rs",
     "proof::root_step::owes_jobs": "rust/crates/writer/src/pipeline/flush/root_step.rs",
-    "proof::root_step::certificate": "rust/crates/writer/src/pipeline/flush/root_step.rs",
     "proof::root_step::parks_as_it_is": "rust/crates/writer/src/pipeline/flush/root_step.rs"
   },
   "controls": {
@@ -82,19 +81,19 @@
         }
       ]
     },
-    "a_boundary_root_is_certified_elsewhere": {
-      "defect": "A boundary root is certified by a fence at another position.",
+    "a_foreign_seat_is_owned": {
+      "defect": "Accept a prefix while another writer holds the seat.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/flush/root_step.rs",
-          "find": "if end == through { Certificate::Sealed }",
-          "replace": "if end >= through { Certificate::Sealed }"
+          "find": "{ seat == writer && prefix <= writer }",
+          "replace": "{ prefix <= writer }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/flush/root_step.rs",
-          "function": "certificate",
+          "function": "holds_prefix",
           "category": "postcondition not satisfied"
         }
       ]

@@ -11,7 +11,7 @@
   ],
   "required_functions": {
     "proof::writer_plan::admit_maintenance_step": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
-    "proof::writer_plan::next_cut_schedule": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+    "proof::writer_plan::continues_loss_step": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
     "proof::writer_plan::step_cut_schedule": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
     "proof::writer_plan::cut_effects": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
     "proof::writer_plan::allows_idle_cut": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
@@ -22,10 +22,8 @@
     "proof::writer_plan::needs_writer_fold_reload": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
     "proof::writer_plan::post_burst_mask_allowed": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
     "proof::writer_plan::router_overtaken_refused": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
-    "proof::writer_plan::key_in_doubt": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
     "proof::writer_plan::flush_window_exhausted": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
     "proof::writer_plan::settled_bytes_due": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
-    "proof::writer_plan::reports_ship_stall": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
     "proof::flush_plan::has_live_work": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
     "proof::flush_plan::flush_due_now": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
     "proof::flush_plan::pending_tip_matches": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
@@ -63,8 +61,7 @@
     "proof::flush_plan::same_table_cut": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
     "proof::writer_plan::reuse_receipt_read": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
     "proof::writer_plan::retry_ledger_matches": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
-    "proof::writer_plan::horizon_visible": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
-    "proof::flush_plan::sweep_evidence_matches": "rust/crates/writer/src/pipeline/flush/plan_step.rs"
+    "proof::writer_plan::horizon_visible": "rust/crates/writer/src/pipeline/writer/plan_step.rs"
   },
   "controls": {
     "writer_ignores_installed_answer_holds": {
@@ -118,19 +115,19 @@
         }
       ]
     },
-    "next_cut_ignores_log_roll": {
-      "defect": "A pending log roll does not force a finishing cut to drain.",
+    "an_empty_queue_always_drains": {
+      "defect": "Drain an unqueued cut even when the caller requested a conditional step.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
-          "find": "    if log_rolls_next {\n        CutSchedule::Drain\n    } else {\n        CutSchedule::IfDue\n    }",
-          "replace": "    let _ = log_rolls_next;\n    CutSchedule::IfDue"
+          "find": "if waiting_empty {\n        requested",
+          "replace": "if waiting_empty {\n        CutSchedule::Drain"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
-          "function": "next_cut_schedule",
+          "function": "step_cut_schedule",
           "category": "postcondition not satisfied"
         }
       ]
@@ -305,19 +302,19 @@
         }
       ]
     },
-    "key_in_doubt_ignores_reseal": {
-      "defect": "A pending reseal no longer flags the writer's segment key as in doubt.",
+    "loss_receipt_skips_predecessor": {
+      "defect": "Let an unrelated predecessor confirm a receipt.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
-          "find": "    needs_reseal || key_refused\n}",
-          "replace": "    key_refused\n}"
+          "find": "linked && successor == database && lost == prior",
+          "replace": "linked && successor == database"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
-          "function": "key_in_doubt",
+          "function": "continues_loss_step",
           "category": "postcondition not satisfied"
         }
       ]
@@ -356,19 +353,19 @@
         }
       ]
     },
-    "reports_ship_stall_on_success": {
-      "defect": "A succeeded shipment reports a stall incident.",
+    "loss_receipt_skips_successor": {
+      "defect": "Accept a loss step ending in another database.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
-          "find": "    failed && stalled\n}",
-          "replace": "    stalled\n}"
+          "find": "linked && successor == database && lost == prior",
+          "replace": "linked && lost == prior"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
-          "function": "reports_ship_stall",
+          "function": "continues_loss_step",
           "category": "postcondition not satisfied"
         }
       ]
@@ -987,19 +984,19 @@
         }
       ]
     },
-    "writer_sweep_evidence_matches": {
-      "defect": "Reuse prepared retirement evidence after either the segment or the published root changes.",
+    "root_ignores_erasure_mark": {
+      "defect": "Treat a stale erasure mark as current when no sketch drop waits.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
-          "find": "    same_segment && same_root\n}",
-          "replace": "    same_segment || same_root\n}"
+          "find": "    mark_matches && sketch_drops_empty\n",
+          "replace": "    sketch_drops_empty\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
-          "function": "sweep_evidence_matches",
+          "function": "root_erasure_is_current",
           "category": "postcondition not satisfied"
         }
       ]
