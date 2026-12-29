@@ -53,7 +53,11 @@
     "proof::unconfirmed_holds_step::waits": "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
     "proof::unconfirmed_holds_step::fits": "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
     "proof::unconfirmed_holds_step::is_foreign": "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
-    "proof::unconfirmed_holds_step::grew": "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs"
+    "proof::unconfirmed_holds_step::grew": "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
+    "proof::flush_step::commit_ahead": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
+    "proof::flush_step::upload_expiry": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
+    "proof::flush_step::publication_epoch": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
+    "proof::flush_step::needs_commit_margin": "rust/crates/writer/src/pipeline/flush/flush_step.rs"
   },
   "controls": {
     "the_mask_disappears_for_an_absent_list": {
@@ -623,6 +627,74 @@
         {
           "file": "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
           "function": "grew",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_commit_ahead": {
+      "defect": "Reports a commit exactly ten minutes ahead as beyond tolerance.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
+          "find": "upper as i128) > 600_000_000",
+          "replace": "upper as i128) >= 600_000_000"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
+          "function": "commit_ahead",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_upload_expiry": {
+      "defect": "Turns a zero deadline into an unlimited claim.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
+          "find": "if deadline > 0 { Some(deadline as u64) }",
+          "replace": "if deadline >= 0 { Some(deadline as u64) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
+          "function": "upload_expiry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_publication_epoch": {
+      "defect": "Lets a new tenure publish objects prepared under an earlier epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
+          "find": "    prepared == current\n",
+          "replace": "    prepared <= current\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
+          "function": "publication_epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_needs_commit_margin": {
+      "defect": "Skips the fresh keeper check for the first positive deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
+          "find": "    expires != 0\n",
+          "replace": "    expires > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
+          "function": "needs_commit_margin",
           "category": "postcondition not satisfied"
         }
       ]

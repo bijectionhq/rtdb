@@ -13,7 +13,9 @@
     "proof::beacon_step::reaches_horizon": "rust/crates/writer/src/pipeline/writer/beacon_step.rs",
     "proof::laws::a_beacon_reaches_its_horizon": "verification/verus/beacon_step/laws.rs",
     "proof::laws::a_horizon_that_may_have_passed_is_not_dropped": "verification/verus/beacon_step/laws.rs",
-    "proof::laws::the_recorded_bound_reaches_the_horizon": "verification/verus/beacon_step/laws.rs"
+    "proof::laws::the_recorded_bound_reaches_the_horizon": "verification/verus/beacon_step/laws.rs",
+    "proof::beacon_step::head_floor": "rust/crates/writer/src/pipeline/writer/beacon_step.rs",
+    "proof::beacon_step::idle_mark": "rust/crates/writer/src/pipeline/writer/beacon_step.rs"
   },
   "controls": {
     "a_beacon_repeats_the_bound": {
@@ -80,6 +82,40 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/beacon_step.rs",
           "function": "asks_owner_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_head_floor": {
+      "defect": "Picks the earlier of the committed clock and witnessed lower bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/beacon_step.rs",
+          "find": "Some(lo) if lo > system => lo",
+          "replace": "Some(lo) if lo < system => lo"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/beacon_step.rs",
+          "function": "head_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_idle_mark": {
+      "defect": "Reports an idle advance at an unchanged committed bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/beacon_step.rs",
+          "find": "Some(lo) if floor < lo => Some(lo)",
+          "replace": "Some(lo) if floor <= lo => Some(lo)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/beacon_step.rs",
+          "function": "idle_mark",
           "category": "postcondition not satisfied"
         }
       ]

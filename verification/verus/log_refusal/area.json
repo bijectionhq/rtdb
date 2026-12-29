@@ -59,7 +59,8 @@
     "proof::home_log_step::after_refusal": "rust/crates/writer/src/home_log_step.rs",
     "proof::home_log_step::sends_finished": "rust/crates/writer/src/home_log_step.rs",
     "proof::home_log_step::leased": "rust/crates/writer/src/home_log_step.rs",
-    "proof::home_log_step::received": "rust/crates/writer/src/home_log_step.rs"
+    "proof::home_log_step::received": "rust/crates/writer/src/home_log_step.rs",
+    "proof::home_log_step::refuses_key": "rust/crates/writer/src/home_log_step.rs"
   },
   "controls": {
     "log_refusal_fence_read_as_conflict": {
@@ -857,6 +858,23 @@
         {
           "file": "rust/crates/writer/src/home_log_step.rs",
           "function": "received",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_refuses_key": {
+      "defect": "Marks a fence as a key refusal and misses unauthorized writes.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "find": "matches!(refusal, StorageRefusal::Unauthorized)",
+          "replace": "matches!(refusal, StorageRefusal::Fenced)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "function": "refuses_key",
           "category": "postcondition not satisfied"
         }
       ]

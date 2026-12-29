@@ -21,7 +21,8 @@
     "proof::laws::a_batch_the_log_may_hold_is_never_told_as_refused": "verification/verus/seat_recovery/laws.rs",
     "proof::laws::pressure_preserves_the_write_effect": "verification/verus/seat_recovery/laws.rs",
     "proof::laws::local_reset_requires_the_acknowledged_prefix": "verification/verus/seat_recovery/laws.rs",
-    "proof::laws::recovery_failure_takes_priority": "verification/verus/seat_recovery/laws.rs"
+    "proof::laws::recovery_failure_takes_priority": "verification/verus/seat_recovery/laws.rs",
+    "proof::recovery_step::next_judgement": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs"
   },
   "controls": {
     "stale_epoch": {
@@ -156,6 +157,23 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/attempt_error.rs",
           "function": "unresolved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_next_judgement": {
+      "defect": "Waits for the later of two outstanding recovery deadlines.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
+          "find": "Some(if r < s { r } else { s })",
+          "replace": "Some(if r > s { r } else { s })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
+          "function": "next_judgement",
           "category": "postcondition not satisfied"
         }
       ]

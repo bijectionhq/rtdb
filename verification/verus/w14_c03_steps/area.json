@@ -89,7 +89,9 @@
     "proof::recovery_step::advised": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
     "proof::recovery_step::serves_at_prefix": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
     "proof::fork_step::retained_frontier": "rust/crates/writer/src/pipeline/fork/fork_step.rs",
-    "proof::fork_step::birth_floor": "rust/crates/writer/src/pipeline/fork/fork_step.rs"
+    "proof::fork_step::birth_floor": "rust/crates/writer/src/pipeline/fork/fork_step.rs",
+    "proof::fork_step::needs_exact_cut": "rust/crates/writer/src/pipeline/fork/fork_step.rs",
+    "proof::fork_step::published_here": "rust/crates/writer/src/pipeline/fork/fork_step.rs"
   },
   "controls": {
     "stored_copy_drops_the_field_charge": {
@@ -1300,6 +1302,40 @@
         {
           "file": "rust/crates/writer/src/pipeline/fork/fork_step.rs",
           "function": "birth_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_needs_exact_cut": {
+      "defect": "Loses an explicit exact request at the publication frontier.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/fork_step.rs",
+          "find": "!head || version != frontier",
+          "replace": "version != frontier"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/fork_step.rs",
+          "function": "needs_exact_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_published_here": {
+      "defect": "Uses a later publication instead of the root just appended.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/fork_step.rs",
+          "find": "    record == appended\n",
+          "replace": "    record >= appended\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/fork_step.rs",
+          "function": "published_here",
           "category": "postcondition not satisfied"
         }
       ]

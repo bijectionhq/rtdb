@@ -13,7 +13,8 @@
   "required_functions": {
     "proof::append_w29_step::seal_tasks": "rust/crates/writer/src/pipeline/writer/append/append_w29_step.rs",
     "proof::laws::an_offloaded_task_has_four_frames": "verification/verus/w29_c14_steps/laws.rs",
-    "proof::laws::tasks_grow_with_the_group": "verification/verus/w29_c14_steps/laws.rs"
+    "proof::laws::tasks_grow_with_the_group": "verification/verus/w29_c14_steps/laws.rs",
+    "proof::append_w29_step::seal_capacity": "rust/crates/writer/src/pipeline/writer/append/append_w29_step.rs"
   },
   "controls": {
     "w29_c14_append_seal_tasks": {
@@ -29,6 +30,23 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/append/append_w29_step.rs",
           "function": "seal_tasks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_seal_capacity": {
+      "defect": "Allows sealing to consume more than eight workers.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_w29_step.rs",
+          "find": "Some(n) => if n > 8 { 8 }",
+          "replace": "Some(n) => if n > 8 { n }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_w29_step.rs",
+          "function": "seal_capacity",
           "category": "postcondition not satisfied"
         }
       ]

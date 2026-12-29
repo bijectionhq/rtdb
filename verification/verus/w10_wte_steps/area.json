@@ -102,7 +102,14 @@
     "proof::entry_step::erasure_release": "rust/crates/tx/src/transact/entry/entry_step.rs",
     "proof::entry_step::batch_route": "rust/crates/tx/src/transact/entry/entry_step.rs",
     "proof::entry_step::carried_error": "rust/crates/tx/src/transact/entry/entry_step.rs",
-    "proof::entry_step::canonical_trust": "rust/crates/tx/src/transact/entry/entry_step.rs"
+    "proof::entry_step::canonical_trust": "rust/crates/tx/src/transact/entry/entry_step.rs",
+    "proof::pipeline_step::census_bound": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+    "proof::pipeline_step::grant_floor": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+    "proof::pipeline_step::follower_behind": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+    "proof::seat_step::missing_closing_root": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+    "proof::seat_step::terminal_complete": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+    "proof::seat_step::at_opening_root": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+    "proof::seat_step::birth_position": "rust/crates/writer/src/pipeline/seat/seat_step.rs"
   },
   "controls": {
     "tx_home_counter": {
@@ -1495,6 +1502,125 @@
         {
           "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
           "function": "canonical_trust",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_census_bound": {
+      "defect": "Lets the grant fall below a witnessed time bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "find": "moment < floor { floor }",
+          "replace": "moment < floor { moment }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "function": "census_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_grant_floor": {
+      "defect": "Ignores the upper time witness when granting a batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "find": "census_bound(census_bound(census, upper), lower)",
+          "replace": "census_bound(census, lower)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "function": "grant_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_follower_behind": {
+      "defect": "Requests a suffix even at the requested end.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "find": "    applied < target\n",
+          "replace": "    applied <= target\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "function": "follower_behind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_missing_closing_root": {
+      "defect": "Rejects the retained root at the exact closing position.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+          "find": "root < end && retained_only",
+          "replace": "root <= end && retained_only"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+          "function": "missing_closing_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_terminal_complete": {
+      "defect": "Accepts a terminal prefix past the declared end.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+          "find": "    applied == end\n",
+          "replace": "    applied >= end\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+          "function": "terminal_complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_at_opening_root": {
+      "defect": "Treats a log with later erases as fully covered by the opening root.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+          "find": "    through == root\n",
+          "replace": "    through >= root\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+          "function": "at_opening_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_birth_position": {
+      "defect": "Skips the first packet of the birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+          "find": "through.saturating_add(1)",
+          "replace": "through.saturating_add(2)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+          "function": "birth_position",
           "category": "postcondition not satisfied"
         }
       ]

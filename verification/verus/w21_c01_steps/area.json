@@ -60,7 +60,9 @@
     "proof::laws::a_parked_root_covers_its_masking_record": "verification/verus/w21_c01_steps/laws.rs",
     "proof::laws::only_a_refusal_preserving_authority_keeps_the_writer": "verification/verus/w21_c01_steps/laws.rs",
     "proof::laws::a_tenure_includes_its_first_epoch_and_every_roll": "verification/verus/w21_c01_steps/laws.rs",
-    "proof::laws::two_accepted_headers_for_one_payload_agree_on_its_digest": "verification/verus/w21_c01_steps/laws.rs"
+    "proof::laws::two_accepted_headers_for_one_payload_agree_on_its_digest": "verification/verus/w21_c01_steps/laws.rs",
+    "proof::park_step::holds_tenure": "rust/crates/writer/src/pipeline/park_step.rs",
+    "proof::park_step::packet_at_end": "rust/crates/writer/src/pipeline/park_step.rs"
   },
   "controls": {
     "writer_opening_fault_releases": {
@@ -507,6 +509,40 @@
         {
           "file": "rust/crates/writer/src/record_protection_step.rs",
           "function": "may_puncture",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_holds_tenure": {
+      "defect": "Accepts a closed seat for parking.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/park_step.rs",
+          "find": "!closed && held == requested",
+          "replace": "held == requested"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/park_step.rs",
+          "function": "holds_tenure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_packet_at_end": {
+      "defect": "Accepts a matching end committed by a previous tenure.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/park_step.rs",
+          "find": "last == through && own",
+          "replace": "last == through || own"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/park_step.rs",
+          "function": "packet_at_end",
           "category": "postcondition not satisfied"
         }
       ]
