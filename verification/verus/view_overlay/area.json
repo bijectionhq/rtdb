@@ -32,6 +32,61 @@
     "proof::laws::an_overlay_has_one_key": "verification/verus/view_overlay/laws.rs"
   },
   "controls": {
+    "an_entry_consumes_the_bytes_behind_it": {
+      "defect": "Consume the bytes behind an entry when it is read back.",
+      "mutate": [{"file": "verification/verus/view_overlay/laws.rs", "find": "&& input.rest() == rest@);", "replace": "&& input.rest() == Seq::<u8>::empty());"}],
+      "expect": [{"file": "verification/verus/view_overlay/laws.rs", "function": "a_written_entry_reads_back", "category": "assertion failed"}]
+    },
+    "a_stored_overlay_gains_a_byte": {
+      "defect": "Append a byte to an accepted overlay when it is written again.",
+      "mutate": [{"file": "verification/verus/view_overlay/laws.rs", "find": "assert(again->Ok_0@ == bytes@);", "replace": "assert(again->Ok_0@ == bytes@.push(0u8));"}],
+      "expect": [{"file": "verification/verus/view_overlay/laws.rs", "function": "an_overlay_has_one_stored_form", "category": "assertion failed"}]
+    },
+    "every_prefix_names_fewer_patches": {
+      "defect": "Claim that even the whole of an overlay names fewer patches than itself.",
+      "mutate": [{"file": "verification/verus/view_overlay/laws.rs", "find": "ensures 0 <= used(entries.take(n)) <= used(entries),", "replace": "ensures 0 <= used(entries.take(n)) < used(entries),"}],
+      "expect": [{"file": "verification/verus/view_overlay/laws.rs", "function": "used_grows", "category": "postcondition not satisfied"}]
+    },
+    "shown_pages_fix_the_patch_number": {
+      "defect": "Conclude from equal shown pages alone that the patches have one number.",
+      "mutate": [{"file": "verification/verus/view_overlay/laws.rs", "find": "        a.1[i].patch_page == b.1[i].patch_page,", "replace": "        a.1[i].patch_page == b.1[i].patch_page, a.1[i].patch == b.1[i].patch,"}],
+      "expect": [{"file": "verification/verus/view_overlay/laws.rs", "function": "same_shown", "category": "postcondition not satisfied"}]
+    },
+    "shown_pages_count_the_keys": {
+      "defect": "Conclude from equal shown pages that both overlays hold as many keys, also unused ones.",
+      "mutate": [{"file": "verification/verus/view_overlay/laws.rs", "find": "ensures a.1.len() == b.1.len(),", "replace": "ensures a.1.len() == b.1.len(), a.0.len() == b.0.len(),"}],
+      "expect": [{"file": "verification/verus/view_overlay/laws.rs", "function": "as_many_shown", "category": "postcondition not satisfied"}]
+    },
+    "no_entry_names_a_patch": {
+      "defect": "Claim that the whole overlay names no patch because its empty prefix names none.",
+      "mutate": [{"file": "verification/verus/view_overlay/laws.rs", "find": "ensures used(entries.take(0)) == 0,", "replace": "ensures used(entries.take(0)) == 0, used(entries) == 0,"}],
+      "expect": [{"file": "verification/verus/view_overlay/laws.rs", "function": "nothing_used", "category": "postcondition not satisfied"}]
+    },
+    "an_entry_never_names_a_new_patch": {
+      "defect": "Refuse an entry that names the next patch for the first time.",
+      "mutate": [{"file": "verification/verus/view_overlay/laws.rs", "find": "        entries[n].patch <= used(entries.take(n)),", "replace": "        entries[n].patch < used(entries.take(n)),"}],
+      "expect": [{"file": "verification/verus/view_overlay/laws.rs", "function": "in_turn", "category": "postcondition not satisfied"}]
+    },
+    "a_shared_key_was_named_before": {
+      "defect": "Claim that a key which both overlays share was always named by an earlier entry.",
+      "mutate": [{"file": "verification/verus/view_overlay/laws.rs", "find": "    ensures x == y,", "replace": "    ensures x == y, x < named,"}],
+      "expect": [{"file": "verification/verus/view_overlay/laws.rs", "function": "one_number", "category": "postcondition not satisfied"}]
+    },
+    "every_step_names_a_new_patch": {
+      "defect": "Count a new patch for an entry that names an earlier one again.",
+      "mutate": [{"file": "verification/verus/view_overlay/laws.rs", "find": "        used(a.1.take(n + 1)) == used(b.1.take(n + 1)),", "replace": "        used(a.1.take(n + 1)) == used(b.1.take(n + 1)), used(a.1.take(n + 1)) == used(a.1.take(n)) + 1,"}],
+      "expect": [{"file": "verification/verus/view_overlay/laws.rs", "function": "same_step", "category": "postcondition not satisfied"}]
+    },
+    "a_compared_prefix_is_never_whole": {
+      "defect": "Claim that a compared prefix always leaves an entry of the overlay out.",
+      "mutate": [{"file": "verification/verus/view_overlay/laws.rs", "find": "        forall|i: int| 0 <= i < n ==> #[trigger] a.1[i] == b.1[i],", "replace": "        forall|i: int| 0 <= i < n ==> #[trigger] a.1[i] == b.1[i], n < a.1.len(),"}],
+      "expect": [{"file": "verification/verus/view_overlay/laws.rs", "function": "same_so_far", "category": "postcondition not satisfied"}]
+    },
+    "one_overlay_has_two_keys": {
+      "defect": "Give two different byte strings to overlays that show the same.",
+      "mutate": [{"file": "verification/verus/view_overlay/laws.rs", "find": "assert(first@ == second@);", "replace": "assert(first@ != second@);"}],
+      "expect": [{"file": "verification/verus/view_overlay/laws.rs", "function": "an_overlay_has_one_key", "category": "assertion failed"}]
+    },
     "the_patches_that_were_read_are_dropped": {
       "defect": "The patches of a page view are read and left out.",
       "mutate": [
