@@ -136622,6 +136622,18 @@
         "rtdb_storage_encoding::keyed::oracle::remove_existing": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::remove_once": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::add_once": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::range_edge": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::range_case": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::trace_case": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::instant": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::previous_cut": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::time_case": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::record_replace": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::record_remove": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::record_increment": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::record_even": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::seed_sentinel": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::check_absent_removal": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::remove_both": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::check_group": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::group_cycle": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -139266,6 +139278,90 @@
           "find": "added && !again",
           "replace": "added && again",
           "defect": "Requires the duplicate to be newly added."
+        },
+        "keyed_oracle_range_edge": {
+          "function": "rtdb_storage_encoding::keyed::oracle::range_edge",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "5 => Some(23), _ => Some(40)",
+          "replace": "5 => Some(24), _ => Some(40)",
+          "defect": "Skips the last populated key as a cut."
+        },
+        "keyed_oracle_range_case": {
+          "function": "rtdb_storage_encoding::keyed::oracle::range_case",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "case % 2 != 0)",
+          "replace": "case % 2 == 0)",
+          "defect": "Reverses the odd filter schedule."
+        },
+        "keyed_oracle_trace_case": {
+          "function": "rtdb_storage_encoding::keyed::oracle::trace_case",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "((case / 5) as i32, (case % 5) as i32)",
+          "replace": "((case % 5) as i32, (case / 5) as i32)",
+          "defect": "Transposes the scan bounds."
+        },
+        "keyed_oracle_instant": {
+          "function": "rtdb_storage_encoding::keyed::oracle::instant",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "3 => 1, _ => i64::MAX",
+          "replace": "3 => 1, _ => 1",
+          "defect": "Drops the last representable instant."
+        },
+        "keyed_oracle_previous_cut": {
+          "function": "rtdb_storage_encoding::keyed::oracle::previous_cut",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "Some(instant(i - 1))",
+          "replace": "Some(instant(0))",
+          "defect": "Pins every bounded lower cut to the earliest instant."
+        },
+        "keyed_oracle_time_case": {
+          "function": "rtdb_storage_encoding::keyed::oracle::time_case",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "previous_cut(case / 5), instant(case % 5)",
+          "replace": "previous_cut(case / 5), instant(case / 6)",
+          "defect": "Repeats upper cuts instead of cycling through the five instants."
+        },
+        "keyed_oracle_record_replace": {
+          "function": "rtdb_storage_encoding::keyed::oracle::record_replace",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "*entries = put(entries, key, Some(written));",
+          "replace": "*entries = put(entries, key, Some(key));",
+          "defect": "Writes the key in place of its value."
+        },
+        "keyed_oracle_record_remove": {
+          "function": "rtdb_storage_encoding::keyed::oracle::record_remove",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "*entries = put(entries, key, None);",
+          "replace": "*entries = put(entries, key, Some(0));",
+          "defect": "Retains a zero value after removal."
+        },
+        "keyed_oracle_record_increment": {
+          "function": "rtdb_storage_encoding::keyed::oracle::record_increment",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "record_replace(entries, key, increment(held).unwrap());",
+          "replace": "record_replace(entries, key, increment(None).unwrap());",
+          "defect": "Restarts every counter at one."
+        },
+        "keyed_oracle_record_even": {
+          "function": "rtdb_storage_encoding::keyed::oracle::record_even",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "*entries = put(entries, key, keep_even(held));",
+          "replace": "*entries = put(entries, key, held);",
+          "defect": "Keeps odd values in the list."
+        },
+        "keyed_oracle_seed_sentinel": {
+          "function": "rtdb_storage_encoding::keyed::oracle::seed_sentinel",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "model.push(11);",
+          "replace": "model.push(10);",
+          "defect": "Seeds the list with a workload item instead of the sentinel."
+        },
+        "keyed_oracle_check_absent_removal": {
+          "function": "rtdb_storage_encoding::keyed::oracle::check_absent_removal",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "!set.leave(missing)",
+          "replace": "set.leave(missing)",
+          "defect": "Accepts a successful removal for an absent item."
         },
         "keyed_oracle_remove_both": {
           "function": "rtdb_storage_encoding::keyed::oracle::remove_both",

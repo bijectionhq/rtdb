@@ -1289,3 +1289,128 @@ pub(super) fn remove_both<T, S: Members<T>>(set: &mut S, first: &T, second: &T) 
     let (left, right) = leave_pair(set, first, second);
     left && right
 }
+
+// Enumerate the Cartesian products in the same order as the nested searches.
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn edge_at(i: int) -> Option<u32> {
+        if i == 0 { None } else if i == 1 { Some(0u32) } else if i == 2 { Some(1u32) }
+        else if i == 3 { Some(7u32) } else if i == 4 { Some(12u32) }
+        else if i == 5 { Some(23u32) } else { Some(40u32) }
+    }
+
+    pub(super) open spec fn instant_at(i: int) -> i64 {
+        if i == 0 { i64::MIN } else if i == 1 { -1i64 } else if i == 2 { 0i64 }
+        else if i == 3 { 1i64 } else { i64::MAX }
+    }
+
+    pub(super) open spec fn previous_at(i: int) -> Option<i64> {
+        if i == 0 { None } else { Some(instant_at(i - 1)) }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires i < 7,
+    ensures out == edge_at(i as int),
+))]
+fn range_edge(i: u32) -> Option<u32> {
+    match i {
+        0 => None, 1 => Some(0), 2 => Some(1), 3 => Some(7),
+        4 => Some(12), 5 => Some(23), _ => Some(40),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires case < 98,
+    ensures out == (edge_at(case / 14), edge_at((case / 2) % 7), case % 2 == 1),
+))]
+pub(super) fn range_case(case: u32) -> (Option<u32>, Option<u32>, bool) {
+    (range_edge(case / 14), range_edge((case / 2) % 7), case % 2 != 0)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires case < 25,
+    ensures 0 <= out.0 <= 4, 0 <= out.1 <= 4,
+        out.0 == case / 5, out.1 == case % 5,
+))]
+pub(super) fn trace_case(case: u32) -> (i32, i32) {
+    ((case / 5) as i32, (case % 5) as i32)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires i < 5,
+    ensures out == instant_at(i as int),
+))]
+fn instant(i: u32) -> i64 {
+    match i { 0 => i64::MIN, 1 => -1, 2 => 0, 3 => 1, _ => i64::MAX }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires i < 6,
+    ensures out == previous_at(i as int),
+))]
+fn previous_cut(i: u32) -> Option<i64> {
+    if i == 0 { None } else { Some(instant(i - 1)) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires case < 30,
+    ensures out == (previous_at(case / 5), instant_at(case % 5)),
+))]
+pub(super) fn time_case(case: u32) -> (Option<i64>, i64) {
+    (previous_cut(case / 5), instant(case % 5))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    ensures final(entries)@ == other_entries(old(entries)@, old(entries)@.len(), key).push((key, written)),
+))]
+pub(super) fn record_replace(entries: &mut Vec<(u32, u32)>, key: u32, written: u32) {
+    *entries = put(entries, key, Some(written));
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    ensures final(entries)@ == other_entries(old(entries)@, old(entries)@.len(), key),
+))]
+pub(super) fn record_remove(entries: &mut Vec<(u32, u32)>, key: u32) {
+    *entries = put(entries, key, None);
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    requires held is Some ==> held->Some_0 < u32::MAX,
+    ensures final(entries)@ == other_entries(old(entries)@, old(entries)@.len(), key).push(
+        (key, match held { Some(v) => (v + 1) as u32, None => 1u32 })),
+))]
+pub(super) fn record_increment(entries: &mut Vec<(u32, u32)>, key: u32, held: Option<u32>) {
+    record_replace(entries, key, increment(held).unwrap());
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    ensures ({
+        let kept = other_entries(old(entries)@, old(entries)@.len(), key);
+        final(entries)@ == (if held is Some && held->Some_0 % 2 == 0 {
+            kept.push((key, held->Some_0))
+        } else { kept })
+    }),
+))]
+pub(super) fn record_even(entries: &mut Vec<(u32, u32)>, key: u32, held: Option<u32>) {
+    *entries = put(entries, key, keep_even(held));
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == !old(set).has(11u32),
+        final(model)@ == old(model)@.push(11u32),
+        forall|other: u32| #[trigger] final(set).has(other) == (old(set).has(other) || other == 11),
+))]
+pub(super) fn seed_sentinel<S: Members<u32>>(set: &mut S, model: &mut Vec<u32>) -> bool {
+    let fresh = set.enter(11);
+    model.push(11);
+    fresh
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == !old(set).has(*missing),
+        forall|other: T| #[trigger] final(set).has(other) == (old(set).has(other) && other != *missing),
+))]
+pub(super) fn check_absent_removal<T, S: Members<T>>(set: &mut S, missing: &T) -> bool {
+    !set.leave(missing)
+}

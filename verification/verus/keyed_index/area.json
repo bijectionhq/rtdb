@@ -173,6 +173,18 @@
     "proof::keyed::oracle::remove_existing": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::remove_once": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::add_once": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::range_edge": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::range_case": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::trace_case": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::instant": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::previous_cut": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::time_case": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::record_replace": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::record_remove": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::record_increment": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::record_even": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::seed_sentinel": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::check_absent_removal": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::remove_both": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::check_group": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::overwrite_twice": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -3137,6 +3149,210 @@
         {
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
           "function": "add_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_range_edge": {
+      "defect": "Skips the last populated key as a cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "5 => Some(23), _ => Some(40)",
+          "replace": "5 => Some(24), _ => Some(40)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "range_edge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_range_case": {
+      "defect": "Reverses the odd filter schedule.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "case % 2 != 0)",
+          "replace": "case % 2 == 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "range_case",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_trace_case": {
+      "defect": "Transposes the scan bounds.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "((case / 5) as i32, (case % 5) as i32)",
+          "replace": "((case % 5) as i32, (case / 5) as i32)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "trace_case",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_instant": {
+      "defect": "Drops the last representable instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "3 => 1, _ => i64::MAX",
+          "replace": "3 => 1, _ => 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "instant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_previous_cut": {
+      "defect": "Pins every bounded lower cut to the earliest instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "Some(instant(i - 1))",
+          "replace": "Some(instant(0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "previous_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_time_case": {
+      "defect": "Repeats upper cuts instead of cycling through the five instants.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "previous_cut(case / 5), instant(case % 5)",
+          "replace": "previous_cut(case / 5), instant(case / 6)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "time_case",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_record_replace": {
+      "defect": "Writes the key in place of its value.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "*entries = put(entries, key, Some(written));",
+          "replace": "*entries = put(entries, key, Some(key));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "record_replace",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_record_remove": {
+      "defect": "Retains a zero value after removal.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "*entries = put(entries, key, None);",
+          "replace": "*entries = put(entries, key, Some(0));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "record_remove",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_record_increment": {
+      "defect": "Restarts every counter at one.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "record_replace(entries, key, increment(held).unwrap());",
+          "replace": "record_replace(entries, key, increment(None).unwrap());"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "record_increment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_record_even": {
+      "defect": "Keeps odd values in the list.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "*entries = put(entries, key, keep_even(held));",
+          "replace": "*entries = put(entries, key, held);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "record_even",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_seed_sentinel": {
+      "defect": "Seeds the list with a workload item instead of the sentinel.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "model.push(11);",
+          "replace": "model.push(10);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "seed_sentinel",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_check_absent_removal": {
+      "defect": "Accepts a successful removal for an absent item.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "!set.leave(missing)",
+          "replace": "set.leave(missing)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "check_absent_removal",
           "category": "postcondition not satisfied"
         }
       ]
