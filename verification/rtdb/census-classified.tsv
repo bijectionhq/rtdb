@@ -36807,6 +36807,8 @@ rust/crates/writer-retention/src/standing/memory.rs	record_collection	shell	pass
 rust/crates/writer-retention/src/standing/memory.rs	record_restore	shell	projects the recorded frame for restore_stands and stores the applied restore
 rust/crates/writer/src/applied_watch.rs	changed	shell	Polls the watch before the deadline sleep and maps channel closure to the database error.
 rust/crates/writer/src/applied_watch.rs	closed	shell	Maps a watch receive failure to the fixed database-closed anomaly.
+rust/crates/writer/src/applied_watch.rs	local_changed	shell	Awaits a local watch notification and maps channel closure through closed.
+rust/crates/writer/src/applied_watch.rs	mark_seen	shell	Marks the current receiver version as seen and releases the watch borrow.
 rust/crates/writer/src/applied_watch.rs	reaches	shell	Waits on the applied receiver with the inclusive reached predicate and maps channel closure.
 rust/crates/writer/src/cell_fence.rs	admits	shell	Checks the configured cell fence when present.
 rust/crates/writer/src/cell_fence.rs	coverage	shell	Queries the configured fence for the database recovery coverage.
@@ -36819,11 +36821,19 @@ rust/crates/writer/src/exact_mirror.rs	capture	shell	captures the mask evidence 
 rust/crates/writer/src/exact_mirror.rs	ledgers_unchanged	shell	delegates the freshness check to the captured masking evidence
 rust/crates/writer/src/exact_mirror.rs	probe	shell	checks the captured database and cut under the guard and projects the retained head after releasing it
 rust/crates/writer/src/exact_mirror.rs	projected	shell	initializes the reader projection once with the captured masks
+rust/crates/writer/src/home_log.rs	admits	shell	Forwards the append admission request to the cell fence.
 rust/crates/writer/src/home_log.rs	admits_answer	shell	Rechecks the fence and records withheld_end and after_refusal under the seat lock.
+rust/crates/writer/src/home_log.rs	adopt_generation	shell	Copies the backend generation into the locked sealing state and returns it.
+rust/crates/writer/src/home_log.rs	clear_key_refused	shell	Clears the key refusal under the seat lock.
+rust/crates/writer/src/home_log.rs	close	shell	Latches seat closure under the lock without cancelling outstanding sends.
+rust/crates/writer/src/home_log.rs	database	shell	Projects the home codec identity or reads the database held by the backend writer.
 rust/crates/writer/src/home_log.rs	drop	shell	Updates the send count and applies closed_after_send under the seat lock before waking waiters.
 rust/crates/writer/src/home_log.rs	fresh_end	shell	Joins state and tip reads and maps terminal log states to Gone.
 rust/crates/writer/src/home_log.rs	landed	shell	Awaits the append reply and reports a dropped sender as an unknown landing.
+rust/crates/writer/src/home_log.rs	leads	shell	Reports whether led produced a lease witness.
+rust/crates/writer/src/home_log.rs	led	shell	Samples the seat and backend lease and issues LedNow only when leased permits it.
 rust/crates/writer/src/home_log.rs	led_now	shell	Uses the lease or rechecks the seat with require_current and maps ends_writer refusals to no_writer.
+rust/crates/writer/src/home_log.rs	new	shell	Constructs the home log without a seat or initializes its seat from the backend generation with an empty send ledger.
 rust/crates/writer/src/home_log.rs	observe	shell	Dispatches backend outcomes, records the latest commit via advances_last and inserts unresolved claims at the before_claim boundary.
 rust/crates/writer/src/home_log.rs	owns	shell	Passes seat closure and database identity to owns_append.
 rust/crates/writer/src/home_log.rs	park	shell	Forwards the sealed end and digest to the backend writer.
@@ -36834,9 +36844,11 @@ rust/crates/writer/src/home_log.rs	send	shell	Registers the send under the seat 
 rust/crates/writer/src/home_log.rs	settle	shell	Waits for outstanding sends and checks the seat and cell fence before passing outstanding claims to settle_claims.
 rust/crates/writer/src/home_log.rs	settle_claims	shell	Asks the writer about claims in order, removes each decided claim and returns settled_end after the last verdict.
 rust/crates/writer/src/home_log.rs	state	shell	Reads backend state and maps a missing database to Gone.
+rust/crates/writer/src/home_log.rs	time_window	shell	Forwards the time oracle request to the log.
 rust/crates/writer/src/home_log.rs	tip	shell	Reads the database tip and translates storage refusals.
 rust/crates/writer/src/home_log.rs	unsettled	shell	Renders the settlement_failure disposition with the corresponding typed log anomaly.
 rust/crates/writer/src/opener.rs	admit_pending	shell	passes the call on with its own arguments
+rust/crates/writer/src/opener.rs	admit_write	shell	Asks the cell fence and translates the typed refusal.
 rust/crates/writer/src/opener.rs	aligned	shell	names the interpreters of this build
 rust/crates/writer/src/opener.rs	anchor	shell	places a given anchor under the lineage keys, or answers the home place
 rust/crates/writer/src/opener.rs	archive_source	shell	names the store, domain and confined units of a fork family
@@ -36856,6 +36868,7 @@ rust/crates/writer/src/opener.rs	founder	shell	passes the call on with its own a
 rust/crates/writer/src/opener.rs	import_image	shell	requires the recovery bucket and hands the image to the opened core
 rust/crates/writer/src/opener.rs	inherited	shell	asks answers_receipts and passes the call on
 rust/crates/writer/src/opener.rs	isolated	shell	leaves every port out
+rust/crates/writer/src/opener.rs	latest_reader	shell	Requests the latest head and wraps the opened reader in a handle.
 rust/crates/writer/src/opener.rs	lineage_keys	shell	passes the call on with its own arguments
 rust/crates/writer/src/opener.rs	lookup	shell	asks answers_receipts and passes the call on
 rust/crates/writer/src/opener.rs	member_read_skew	shell	reads the lineage and the frontier of each issuer, and leaves the comparison to raises_skew
@@ -36864,6 +36877,8 @@ rust/crates/writer/src/opener.rs	newest_root	shell	passes the call on with its o
 rust/crates/writer/src/opener.rs	object_names	shell	passes the call on with its own arguments
 rust/crates/writer/src/opener.rs	open	shell	puts the settings, ports and shared caches in the fields that name them and opens the core
 rust/crates/writer/src/opener.rs	open_reader	shell	Opens the requested log head against the domain store and wraps the resulting reader for replay.
+rust/crates/writer/src/opener.rs	open_record	shell	Reads lineage for the frame database and opens and decodes the image with the founder codec.
+rust/crates/writer/src/opener.rs	opened_reader	shell	Loads reader state and opens the requested head through the seat lifecycle.
 rust/crates/writer/src/opener.rs	owe_root	shell	passes the call on with its own arguments; open callees: owe_root (writer/src/pipeline/erasure.rs)
 rust/crates/writer/src/opener.rs	page_kept_suspension	shell	passes the call on with its own arguments
 rust/crates/writer/src/opener.rs	parked_floor	shell	puts the stores and settings of the opener in the fields that name them
@@ -36873,11 +36888,15 @@ rust/crates/writer/src/opener.rs	reader_database	shell	passes the call on with i
 rust/crates/writer/src/opener.rs	reader_state	shell	passes the call on with its own arguments
 rust/crates/writer/src/opener.rs	reattached	shell	clones the opener with the ports that the caller configures
 rust/crates/writer/src/opener.rs	receipt_directory	shell	opens a reader at the head and keeps the position that its fresh read confirmed
+rust/crates/writer/src/opener.rs	record_codec	shell	Installs the record protection for this database and founder on the codec.
 rust/crates/writer/src/opener.rs	record_protection	shell	asks for the protection under the founder of the family
+rust/crates/writer/src/opener.rs	recorded_reader	shell	Requests the installed head and wraps the opened reader in a handle.
 rust/crates/writer/src/opener.rs	run_erasures	shell	passes the call on with its own arguments
 rust/crates/writer/src/opener.rs	runtime	shell	authenticates the capabilities of a stream and opens them
+rust/crates/writer/src/opener.rs	sealed_reader	shell	Wraps the retained terminal core in a writer handle.
 rust/crates/writer/src/opener.rs	terminal_core	shell	refuses a database that is admitted for disposal and opens a terminal reader
 rust/crates/writer/src/opener.rs	unshared_buffers	shell	builds a buffer pool over the same store
+rust/crates/writer/src/opener.rs	writer_core	shell	Checks the recovery bucket, opens the database and creates its keys.
 rust/crates/writer/src/pipeline.rs	admit	shell	thin writer-pipeline wrapper delegating admission, follower, floor, and keeper-time decisions to pipeline_step
 rust/crates/writer/src/pipeline.rs	admit_and_reclaim_start	shell	thin writer-pipeline wrapper delegating admission, follower, floor, and keeper-time decisions to pipeline_step
 rust/crates/writer/src/pipeline.rs	after_grant	shell	thin writer-pipeline wrapper delegating admission, follower, floor, and keeper-time decisions to pipeline_step
@@ -38371,6 +38390,7 @@ rust/crates/writer/src/pipeline/writer/submission_time.rs	stage	shell	adds the t
 rust/crates/writer/src/pipeline/writer/submission_time.rs	within	shell	maps the cut into the log and keeps each position that is_covered allows
 rust/crates/writer/src/record_protection.rs	invalid_opening	shell	Constructs PLAIN_COMMITMENT for a metadata mismatch detected by the caller
 rust/crates/writer/src/record_protection.rs	log_record_keys	shell	builds the value from its own arguments
+rust/crates/writer/src/record_protection.rs	malformed	shell	Builds the fixed PLAIN_COMMITMENT anomaly for a mismatched payload.
 rust/crates/writer/src/record_protection.rs	open	shell	passes the call on with its own arguments
 rust/crates/writer/src/record_protection.rs	open_payload	shell	Decodes a decrypted payload, applies checked_opening to header agreement and propagates errors before restoring control fields
 rust/crates/writer/src/record_protection.rs	open_restore_opening	shell	gives the restore opening of the opened payload

@@ -158477,7 +158477,9 @@
         "rtdb_writer::home_log::home_log_step::settlement_failure": "rust/crates/writer/src/home_log_step.rs",
         "rtdb_writer::pipeline::kept_packets::kept_packets_step::needs_index": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
         "rtdb_writer::pipeline::cut_evidence::home_archive::home_archive_step::page_header": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
-        "rtdb_writer::pipeline::writer::submission::burst_step::has_room": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs"
+        "rtdb_writer::pipeline::writer::submission::burst_step::has_room": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
+        "rtdb_writer::home_log::home_log_step::leased": "rust/crates/writer/src/home_log_step.rs",
+        "rtdb_writer::home_log::home_log_step::received": "rust/crates/writer/src/home_log_step.rs"
       },
       "controls": {
         "submit_step_departed_epoch": {
@@ -163082,6 +163084,20 @@
           "find": "bytes < budget && batches < slots",
           "replace": "bytes <= budget && batches < slots",
           "defect": "Dispatches another group at the byte ceiling."
+        },
+        "home_log_step_leased": {
+          "function": "rtdb_writer::home_log::home_log_step::leased",
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "find": "{ !closed && leads }",
+          "replace": "{ leads }",
+          "defect": "Trusts the backend lease after the local seat closed."
+        },
+        "home_log_step_received": {
+          "function": "rtdb_writer::home_log::home_log_step::received",
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "find": "Ok(landing) => landing,",
+          "replace": "Ok(_) => unknown,",
+          "defect": "Discards a definite append reply as unknown."
         }
       }
     },

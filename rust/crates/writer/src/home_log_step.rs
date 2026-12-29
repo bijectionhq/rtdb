@@ -103,3 +103,19 @@ pub(super) fn after_refusal(closed: bool, fenced: bool) -> bool { closed || fenc
     ensures out == (!(sending > 0)),
 ))]
 pub(super) fn sends_finished(sending: usize) -> bool { sending == 0 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> !(closed || !leads),
+))]
+pub(super) fn leased(closed: bool, leads: bool) -> bool { !closed && leads }
+
+/// A lost oneshot cannot establish a definite refusal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match reply { Ok(landing) => landing, Err(_) => unknown },
+))]
+pub(super) fn received<L, E>(reply: Result<L, E>, unknown: L) -> L {
+    match reply {
+        Ok(landing) => landing,
+        Err(_) => unknown,
+    }
+}

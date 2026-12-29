@@ -57,7 +57,9 @@
     "proof::home_log_step::ends_writer": "rust/crates/writer/src/home_log_step.rs",
     "proof::home_log_step::settlement_failure": "rust/crates/writer/src/home_log_step.rs",
     "proof::home_log_step::after_refusal": "rust/crates/writer/src/home_log_step.rs",
-    "proof::home_log_step::sends_finished": "rust/crates/writer/src/home_log_step.rs"
+    "proof::home_log_step::sends_finished": "rust/crates/writer/src/home_log_step.rs",
+    "proof::home_log_step::leased": "rust/crates/writer/src/home_log_step.rs",
+    "proof::home_log_step::received": "rust/crates/writer/src/home_log_step.rs"
   },
   "controls": {
     "log_refusal_fence_read_as_conflict": {
@@ -821,6 +823,40 @@
         {
           "file": "rust/crates/writer/src/home_log_step.rs",
           "function": "sends_finished",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "home_log_step_leased": {
+      "defect": "Trusts the backend lease after the local seat closed.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "find": "{ !closed && leads }",
+          "replace": "{ leads }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "function": "leased",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "home_log_step_received": {
+      "defect": "Discards a definite append reply as unknown.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "find": "Ok(landing) => landing,",
+          "replace": "Ok(_) => unknown,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "function": "received",
           "category": "postcondition not satisfied"
         }
       ]

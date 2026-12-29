@@ -174,7 +174,7 @@ pub(crate) struct InFlight(oneshot::Receiver<Landing>);
 
 impl InFlight {
     /// A send that ended without an answer can have landed.
-    pub(crate) async fn landed(self) -> Landing { self.0.await.unwrap_or(Landing::Unknown) }
+    pub(crate) async fn landed(self) -> Landing { step::received(self.0.await, Landing::Unknown) }
 }
 
 /// Counts a send until its outcome is with the seat. A send that ends without one leaves a batch that no claim names, so the
@@ -222,7 +222,7 @@ impl LogSeat {
 
     /// The word that this process has the log now, while the lease of its hold stands. `None` proves nothing.
     pub(crate) fn led(&self) -> Option<LedNow> {
-        (!self.closed() && self.writer.leads()).then(|| LedNow::shown(self.database()))
+        step::leased(self.closed(), self.writer.leads()).then(|| LedNow::shown(self.database()))
     }
 
     /// Whether [`Self::led`] gives its word.
@@ -408,6 +408,19 @@ impl TimeOracle for HomeLog {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn closing_a_seat_revokes_even_a_live_lease() {
+        assert!(step::leased(false, true));
+        assert!(!step::leased(false, false));
+        assert!(!step::leased(true, true));
+    }
+
+    #[test]
+    fn an_interrupted_reply_leaves_the_landing_unknown() {
+        assert!(matches!(step::received(Err(()), Landing::Unknown), Landing::Unknown));
+        assert!(matches!(step::received(Ok::<_, ()>(Landing::Rolled), Landing::Unknown), Landing::Rolled));
+    }
 
     #[test]
     fn only_an_open_seat_may_span_a_roll() {
