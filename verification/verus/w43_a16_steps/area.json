@@ -20,6 +20,21 @@
     "proof::laws::non_spatial_columns": "verification/verus/w43_a16_steps/laws.rs"
   },
   "controls": {
+    "w43-a16-disagree-on-length": {
+      "defect": "Claim conflicting lengths for two references matching the same record.",
+      "mutate": [{"file": "verification/verus/w43_a16_steps/laws.rs", "find": "ensures values::agrees(feed, slot)", "replace": "ensures !values::agrees(feed, slot)"}],
+      "expect": [{"file": "verification/verus/w43_a16_steps/laws.rs", "function": "shared_length", "category": "postcondition not satisfied"}]
+    },
+    "w43-a16-reverse-point-kind": {
+      "defect": "Classify the geometry representation as a point.",
+      "mutate": [{"file": "verification/verus/w43_a16_steps/laws.rs", "find": "(operand::declared(None, point) is Point) <==> point", "replace": "(operand::declared(None, point) is Point) <==> !point"}],
+      "expect": [{"file": "verification/verus/w43_a16_steps/laws.rs", "function": "spatial_columns", "category": "postcondition not satisfied"}]
+    },
+    "w43-a16-admit-non-spatial": {
+      "defect": "Admit a non-spatial column without reporting its kind.",
+      "mutate": [{"file": "verification/verus/w43_a16_steps/laws.rs", "find": "== Some(Fault::NoSpatial(kind))", "replace": "is None"}],
+      "expect": [{"file": "verification/verus/w43_a16_steps/laws.rs", "function": "non_spatial_columns", "category": "postcondition not satisfied"}]
+    },
     "w43-a16-values-same-length": {
       "defect": "Accepts a longer reference for an existing series value.",
       "mutate": [

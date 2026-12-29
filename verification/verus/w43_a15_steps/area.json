@@ -29,6 +29,21 @@
     "proof::laws::reject_shortfall": "verification/verus/w43_a15_steps/laws.rs"
   },
   "controls": {
+    "w43-a15-free-manifest": {
+      "defect": "Install the manifest without charging its route.",
+      "mutate": [{"file": "verification/verus/w43_a15_steps/laws.rs", "find": "revised(routes(entries, false), 0, ROUTE)", "replace": "revised(routes(entries, false), 0, 0)"}],
+      "expect": [{"file": "verification/verus/w43_a15_steps/laws.rs", "function": "install_manifest", "category": "postcondition not satisfied"}]
+    },
+    "w43-a15-retain-old-manifest": {
+      "defect": "Leave the old manifest charged when replacing all routes.",
+      "mutate": [{"file": "verification/verus/w43_a15_steps/laws.rs", "find": "revised(held, routes(old, true), routes(new, true)) == revised(rest", "replace": "revised(held, routes(old, false), routes(new, true)) == revised(rest"}],
+      "expect": [{"file": "verification/verus/w43_a15_steps/laws.rs", "function": "replace_routes", "category": "postcondition not satisfied"}]
+    },
+    "w43-a15-cover-shortfall": {
+      "defect": "Accept a replacement despite an unfunded old reservation.",
+      "mutate": [{"file": "verification/verus/w43_a15_steps/laws.rs", "find": "routes(new, true)) == None", "replace": "routes(new, true)) is Some"}],
+      "expect": [{"file": "verification/verus/w43_a15_steps/laws.rs", "function": "reject_shortfall", "category": "postcondition not satisfied"}]
+    },
     "fold-series-fixed-charge": {
       "defect": "Omit the resident manifest route.",
       "mutate": [

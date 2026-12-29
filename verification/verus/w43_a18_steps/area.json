@@ -23,6 +23,21 @@
     "proof::witness_step::partner_write": "rust/crates/iam/src/witness/witness_step.rs"
   },
   "controls": {
+    "w43-a18-separate-part-right": {
+      "defect": "Require a distinct right to upload a part.",
+      "mutate": [{"file": "verification/verus/w43_a18_steps/laws.rs", "find": "Act::UploadPart.required_right() == Act::CreateObject.required_right()", "replace": "Act::UploadPart.required_right() != Act::CreateObject.required_right()"}],
+      "expect": [{"file": "verification/verus/w43_a18_steps/laws.rs", "function": "multipart_writes_need_the_create_right", "category": "postcondition not satisfied"}]
+    },
+    "w43-a18-alias-encodings": {
+      "defect": "Identify the run-end and dictionary encodings for the same index.",
+      "mutate": [{"file": "verification/verus/w43_a18_steps/laws.rs", "find": "runs != dictionary", "replace": "runs == dictionary"}],
+      "expect": [{"file": "verification/verus/w43_a18_steps/laws.rs", "function": "run_ends_are_dictionary_keys", "category": "postcondition not satisfied"}]
+    },
+    "w43-a18-unsigned-run-ends": {
+      "defect": "Admit unsigned dictionary keys as run ends.",
+      "mutate": [{"file": "verification/verus/w43_a18_steps/laws.rs", "find": "runs is None", "replace": "runs is Some"}],
+      "expect": [{"file": "verification/verus/w43_a18_steps/laws.rs", "function": "unsigned_keys_cannot_end_runs", "category": "postcondition not satisfied"}]
+    },
     "w43-a18-iam-right": {
       "defect": "Confuses deletion of one version with ordinary object deletion.",
       "mutate": [

@@ -15,6 +15,11 @@
     "proof::laws::adjacent_ranges_partition_the_series": "verification/verus/w43_a10_steps/laws.rs"
   },
   "controls": {
+    "w43-a10-omit-middle": {
+      "defect": "Leave the shared boundary out of both adjacent ranges.",
+      "mutate": [{"file": "verification/verus/w43_a10_steps/laws.rs", "find": "translated(base, middle, end).0 <= seq", "replace": "translated(base, middle, end).0 < seq"}],
+      "expect": [{"file": "verification/verus/w43_a10_steps/laws.rs", "function": "adjacent_ranges_partition_the_series", "category": "postcondition not satisfied"}]
+    },
     "w43-a10-series-bounds": {
       "defect": "Collapses every nonempty series range to its starting page.",
       "mutate": [

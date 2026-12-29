@@ -16,6 +16,11 @@
     "proof::laws::grant_and_locator": "verification/verus/w43_a08_steps/laws.rs"
   },
   "controls": {
+    "w43-a08-exclude-equal-locator": {
+      "defect": "Reject a locator equal to the grant even for a strictly narrower database.",
+      "mutate": [{"file": "verification/verus/w43_a08_steps/laws.rs", "find": "(locator_equal != locator_below)", "replace": "locator_below"}],
+      "expect": [{"file": "verification/verus/w43_a08_steps/laws.rs", "function": "grant_and_locator", "category": "postcondition not satisfied"}]
+    },
     "w43-a08-cell-is-within": {
       "defect": "Excludes the directory itself from an inclusive grant.",
       "mutate": [

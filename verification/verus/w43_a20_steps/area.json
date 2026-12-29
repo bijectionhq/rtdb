@@ -16,6 +16,16 @@
     "proof::laws::distinct_root_inputs_remain_distinct": "verification/verus/w43_a20_steps/laws.rs"
   },
   "controls": {
+    "w43-a20-accept-both-lookups": {
+      "defect": "Give direct and rooted page lookups the same success verdict.",
+      "mutate": [{"file": "verification/verus/w43_a20_steps/laws.rs", "find": "Key::Direct) != (selected(top, Some(digest)) == Key::Root(digest))", "replace": "Key::Direct) == (selected(top, Some(digest)) == Key::Root(digest))"}],
+      "expect": [{"file": "verification/verus/w43_a20_steps/laws.rs", "function": "exactly_one_lookup_succeeds", "category": "postcondition not satisfied"}]
+    },
+    "w43-a20-merge-distinct-roots": {
+      "defect": "Collapse distinct digests into the same root key.",
+      "mutate": [{"file": "verification/verus/w43_a20_steps/laws.rs", "find": "selected(true, Some(first)) != selected(true, Some(second))", "replace": "selected(true, Some(first)) == selected(true, Some(second))"}],
+      "expect": [{"file": "verification/verus/w43_a20_steps/laws.rs", "function": "distinct_root_inputs_remain_distinct", "category": "postcondition not satisfied"}]
+    },
     "w43-a20-page-key": {
       "defect": "Allows a direct lookup of a top page without its digest.",
       "mutate": [

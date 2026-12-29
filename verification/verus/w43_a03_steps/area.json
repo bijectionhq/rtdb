@@ -56,6 +56,31 @@
     "proof::read_w43_step::ordered_access": "rust/crates/query/src/sections/read/read_w43_step.rs"
   },
   "controls": {
+    "w43-a03-advance-fixed-clock": {
+      "defect": "Resolve a fixed read at the later cut.",
+      "mutate": [{"file": "verification/verus/w43_a03_steps/laws.rs", "find": "clock(RowTime::At(first), later)", "replace": "clock(RowTime::At(later), later)"}],
+      "expect": [{"file": "verification/verus/w43_a03_steps/laws.rs", "function": "fixing_the_first_read_preserves_its_clock", "category": "postcondition not satisfied"}]
+    },
+    "w43-a03-skip-cut-expiry": {
+      "defect": "Treat a cut read as the clockless read mode.",
+      "mutate": [{"file": "verification/verus/w43_a03_steps/laws.rs", "find": "is None <==> time is Stored", "replace": "is None <==> time is Cut"}],
+      "expect": [{"file": "verification/verus/w43_a03_steps/laws.rs", "function": "only_stored_rows_skip_expiry", "category": "postcondition not satisfied"}]
+    },
+    "w43-a03-clockless-spatial": {
+      "defect": "Require a clockless read for an admitted spatial filter.",
+      "mutate": [{"file": "verification/verus/w43_a03_steps/laws.rs", "find": "ensures clock(time, cut) is Some", "replace": "ensures clock(time, cut) is None"}],
+      "expect": [{"file": "verification/verus/w43_a03_steps/laws.rs", "function": "spatial_filtering_needs_a_live_clock", "category": "postcondition not satisfied"}]
+    },
+    "w43-a03-ignore-resume": {
+      "defect": "Assume the lifetime order remains excluded after dropping the resume flag.",
+      "mutate": [{"file": "verification/verus/w43_a03_steps/laws.rs", "find": "!expiry_candidate(expires, ascending, unstaged, unit, membership, continued)", "replace": "!expiry_candidate(expires, ascending, unstaged, unit, membership, false)"}],
+      "expect": [{"file": "verification/verus/w43_a03_steps/laws.rs", "function": "membership_or_a_resume_excludes_lifetime_order", "category": "postcondition not satisfied"}]
+    },
+    "w43-a03-change-metadata": {
+      "defect": "Claim that two successful reuses change the original metadata.",
+      "mutate": [{"file": "verification/verus/w43_a03_steps/laws.rs", "find": "ensures first == last", "replace": "ensures first.1 != last.1"}],
+      "expect": [{"file": "verification/verus/w43_a03_steps/laws.rs", "function": "two_reuses_preserve_the_original_revision", "category": "postcondition not satisfied"}]
+    },
     "w43-a03-series-remaining-slots": {
       "defect": "Treats an oversized mask as an empty remainder.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "find": "left.checked_sub(hidden)", "replace": "Some(left.saturating_sub(hidden))"}],

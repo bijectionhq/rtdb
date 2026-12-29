@@ -16,6 +16,16 @@
     "proof::sorts::answers": "rust/crates/submit/src/submit/sorts.rs"
   },
   "controls": {
+    "w43-a14-lose-witness": {
+      "defect": "Lose a matching operation when extending the scanned prefix.",
+      "mutate": [{"file": "verification/verus/w43_a14_steps/laws.rs", "find": "ensures witnessed(ops, ask, long)", "replace": "ensures !witnessed(ops, ask, long)"}],
+      "expect": [{"file": "verification/verus/w43_a14_steps/laws.rs", "function": "a_longer_arm_keeps_its_witness", "category": "postcondition not satisfied"}]
+    },
+    "w43-a14-invent-prefix-witness": {
+      "defect": "Report a matching prefix after a negative scan of the longer arm.",
+      "mutate": [{"file": "verification/verus/w43_a14_steps/laws.rs", "find": "ensures !witnessed(ops, ask, short)", "replace": "ensures witnessed(ops, ask, short)"}],
+      "expect": [{"file": "verification/verus/w43_a14_steps/laws.rs", "function": "a_negative_scan_covers_each_prefix", "category": "postcondition not satisfied"}]
+    },
     "w43-a14-answers": {
       "defect": "Counter settlement no longer asks for authority over all labels.",
       "mutate": [

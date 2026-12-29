@@ -29,6 +29,26 @@
     "proof::laws::joined_directory_needs_a_nonempty_successor": "verification/verus/w43_a02_steps/laws.rs"
   },
   "controls": {
+    "w43-a02-split-before-prefix-end": {
+      "defect": "Forbid splitting exactly at the end of the shared prefix.",
+      "mutate": [{"file": "verification/verus/w43_a02_steps/laws.rs", "find": "split <= shared", "replace": "split < shared"}],
+      "expect": [{"file": "verification/verus/w43_a02_steps/laws.rs", "function": "split_above_prior", "category": "postcondition not satisfied"}]
+    },
+    "w43-a02-noncanonical-branch": {
+      "defect": "Accept a noncanonical branch at the split.",
+      "mutate": [{"file": "verification/verus/w43_a02_steps/laws.rs", "find": "!branch(split, false)", "replace": "branch(split, false)"}],
+      "expect": [{"file": "verification/verus/w43_a02_steps/laws.rs", "function": "divergent_keys_make_a_branch", "category": "postcondition not satisfied"}]
+    },
+    "w43-a02-exclude-terminal-child": {
+      "defect": "Exclude a child at the final bit boundary.",
+      "mutate": [{"file": "verification/verus/w43_a02_steps/laws.rs", "find": "child <= 256", "replace": "child < 256"}],
+      "expect": [{"file": "verification/verus/w43_a02_steps/laws.rs", "function": "a_child_cannot_cover_its_parent", "category": "postcondition not satisfied"}]
+    },
+    "w43-a02-allow-empty-successor": {
+      "defect": "Continue a joined directory with an empty successor.",
+      "mutate": [{"file": "verification/verus/w43_a02_steps/laws.rs", "find": "!continues(true, held, 0, limit)", "replace": "continues(true, held, 0, limit)"}],
+      "expect": [{"file": "verification/verus/w43_a02_steps/laws.rs", "function": "joined_directory_needs_a_nonempty_successor", "category": "postcondition not satisfied"}]
+    },
     "w43-a02-series-first-difference": {
       "defect": "Treats unequal digests as identical.",
       "mutate": [

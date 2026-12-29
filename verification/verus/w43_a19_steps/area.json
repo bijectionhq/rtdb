@@ -19,6 +19,16 @@
     "proof::laws::nullable_distance_domain": "verification/verus/w43_a19_steps/laws.rs"
   },
   "controls": {
+    "w43-a19-descending-expiry": {
+      "defect": "Require descending order for an admitted expiry key.",
+      "mutate": [{"file": "verification/verus/w43_a19_steps/laws.rs", "find": "keys == 1, expires, !descending", "replace": "keys == 1, expires, descending"}],
+      "expect": [{"file": "verification/verus/w43_a19_steps/laws.rs", "function": "expiry_key_domain", "category": "postcondition not satisfied"}]
+    },
+    "w43-a19-exclude-distance": {
+      "defect": "Exclude distance functions from nullable spatial measurements.",
+      "mutate": [{"file": "verification/verus/w43_a19_steps/laws.rs", "find": "ensures measurement(id)", "replace": "ensures !measurement(id)"}],
+      "expect": [{"file": "verification/verus/w43_a19_steps/laws.rs", "function": "nullable_distance_domain", "category": "postcondition not satisfied"}]
+    },
     "w43-a19-intrinsically-nullable": {
       "defect": "Treats area as non-null whenever its argument is present.",
       "mutate": [

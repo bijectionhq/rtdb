@@ -2183,22 +2183,22 @@ The table says what is registered. A run record says what passed.
 | [`w42_a16_steps`](../verus/w42_a16_steps/area.json) | 7 | 4 | `rust/crates/adapter-api/src/status/storage/storage_w42_step.rs`, `rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w42_step.rs`, `rust/crates/adapter-services/src/protocol/status/status_step.rs` |
 | [`w42_a18_steps`](../verus/w42_a18_steps/area.json) | 6 | 6 | `rust/crates/adapter-services/src/protocol/decode/data_step.rs`, `rust/crates/adapter-services/src/protocol/read_step.rs` |
 | [`w42_a19_steps`](../verus/w42_a19_steps/area.json) | 5 | 3 | `rust/crates/cell/src/peer/ask_step.rs`, `rust/crates/cell/src/peer/node/node_w42_step.rs` |
-| [`w43_a01_steps`](../verus/w43_a01_steps/area.json) | 8 | 4 | `rust/crates/fold-persisted/src/catalog/pages/section_sizes_w43_step.rs`, `rust/crates/fold-persisted/src/timeseries_store/revisions_w43_step.rs` |
-| [`w43_a02_steps`](../verus/w43_a02_steps/area.json) | 16 | 12 | `rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs` |
-| [`w43_a03_steps`](../verus/w43_a03_steps/area.json) | 41 | 36 | `rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs`, `rust/crates/query/src/sections/read/read_w43_step.rs` |
-| [`w43_a04_steps`](../verus/w43_a04_steps/area.json) | 21 | 18 | `rust/crates/cell-registers/src/standing/standing_w43_step.rs`, `rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs` |
+| [`w43_a01_steps`](../verus/w43_a01_steps/area.json) | 8 | 8 | `rust/crates/fold-persisted/src/catalog/pages/section_sizes_w43_step.rs`, `rust/crates/fold-persisted/src/timeseries_store/revisions_w43_step.rs` |
+| [`w43_a02_steps`](../verus/w43_a02_steps/area.json) | 16 | 16 | `rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs` |
+| [`w43_a03_steps`](../verus/w43_a03_steps/area.json) | 41 | 41 | `rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs`, `rust/crates/query/src/sections/read/read_w43_step.rs` |
+| [`w43_a04_steps`](../verus/w43_a04_steps/area.json) | 21 | 21 | `rust/crates/cell-registers/src/standing/standing_w43_step.rs`, `rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs` |
 | [`w43_a05_steps`](../verus/w43_a05_steps/area.json) | 6 | 6 | `rust/crates/storage-encoding/src/extension.rs`, `rust/crates/storage-encoding/src/extension_w43_step.rs` |
-| [`w43_a08_steps`](../verus/w43_a08_steps/area.json) | 2 | 1 | `rust/crates/recovery-proof/src/cell/cell_w43_step.rs` |
-| [`w43_a09_steps`](../verus/w43_a09_steps/area.json) | 16 | 14 | `rust/crates/fold-persisted/src/series_pages/series_w43_step.rs` |
-| [`w43_a10_steps`](../verus/w43_a10_steps/area.json) | 2 | 1 | `rust/crates/fold-persisted/src/catalog/pages/root/root_w43_step.rs` |
+| [`w43_a08_steps`](../verus/w43_a08_steps/area.json) | 2 | 2 | `rust/crates/recovery-proof/src/cell/cell_w43_step.rs` |
+| [`w43_a09_steps`](../verus/w43_a09_steps/area.json) | 16 | 16 | `rust/crates/fold-persisted/src/series_pages/series_w43_step.rs` |
+| [`w43_a10_steps`](../verus/w43_a10_steps/area.json) | 2 | 2 | `rust/crates/fold-persisted/src/catalog/pages/root/root_w43_step.rs` |
 | [`w43_a11_steps`](../verus/w43_a11_steps/area.json) | 6 | 6 | `rust/crates/resolve/src/resolver/transaction_sql_w43_step.rs`, `rust/crates/storage-encoding/src/cbor_record_w43_step.rs`, `rust/crates/tx/src/index_settlement_w43_step.rs` |
-| [`w43_a14_steps`](../verus/w43_a14_steps/area.json) | 3 | 1 | `rust/crates/submit/src/submit/sorts.rs` |
-| [`w43_a15_steps`](../verus/w43_a15_steps/area.json) | 16 | 13 | `rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs` |
-| [`w43_a16_steps`](../verus/w43_a16_steps/area.json) | 6 | 3 | `rust/crates/fold-persisted/src/timeseries_store/values/values_w43_step.rs`, `rust/crates/read/src/filter/operand/operand_w43_step.rs` |
-| [`w43_a17_steps`](../verus/w43_a17_steps/area.json) | 3 | 2 | `rust/crates/storage-encoding/src/client_input_w43_step.rs`, `rust/crates/value/src/error_w43_step.rs` |
-| [`w43_a18_steps`](../verus/w43_a18_steps/area.json) | 8 | 5 | `rust/crates/iam/src/acts/acts_w43_step.rs`, `rust/crates/iam/src/witness/witness_step.rs`, `rust/crates/storage-encoding/src/column_type/column_type_w43_step.rs` |
-| [`w43_a19_steps`](../verus/w43_a19_steps/area.json) | 4 | 2 | `rust/crates/lang/src/functions/spatial/spatial_w43_step.rs`, `rust/crates/read/src/query/query_w43_step.rs` |
-| [`w43_a20_steps`](../verus/w43_a20_steps/area.json) | 3 | 1 | `rust/crates/catalog/src/page_names/page_names_w43_step.rs` |
+| [`w43_a14_steps`](../verus/w43_a14_steps/area.json) | 3 | 3 | `rust/crates/submit/src/submit/sorts.rs` |
+| [`w43_a15_steps`](../verus/w43_a15_steps/area.json) | 16 | 16 | `rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs` |
+| [`w43_a16_steps`](../verus/w43_a16_steps/area.json) | 6 | 6 | `rust/crates/fold-persisted/src/timeseries_store/values/values_w43_step.rs`, `rust/crates/read/src/filter/operand/operand_w43_step.rs` |
+| [`w43_a17_steps`](../verus/w43_a17_steps/area.json) | 3 | 3 | `rust/crates/storage-encoding/src/client_input_w43_step.rs`, `rust/crates/value/src/error_w43_step.rs` |
+| [`w43_a18_steps`](../verus/w43_a18_steps/area.json) | 8 | 8 | `rust/crates/iam/src/acts/acts_w43_step.rs`, `rust/crates/iam/src/witness/witness_step.rs`, `rust/crates/storage-encoding/src/column_type/column_type_w43_step.rs` |
+| [`w43_a19_steps`](../verus/w43_a19_steps/area.json) | 4 | 4 | `rust/crates/lang/src/functions/spatial/spatial_w43_step.rs`, `rust/crates/read/src/query/query_w43_step.rs` |
+| [`w43_a20_steps`](../verus/w43_a20_steps/area.json) | 3 | 3 | `rust/crates/catalog/src/page_names/page_names_w43_step.rs` |
 | [`w44_a01_steps`](../verus/w44_a01_steps/area.json) | 6 | 3 | `rust/crates/deploy-config/src/secret_step.rs`, `rust/crates/identity-aws/src/accounts_w44_step.rs` |
 | [`w44_a03_steps`](../verus/w44_a03_steps/area.json) | 7 | 4 | `rust/crates/domain/src/endpoint_step.rs` |
 | [`w44_a08_steps`](../verus/w44_a08_steps/area.json) | 5 | 3 | `rust/crates/s3/src/registers/registers_w44_step.rs` |

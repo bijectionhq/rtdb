@@ -29,6 +29,16 @@
     "proof::laws::last_occurrence": "verification/verus/w43_a09_steps/laws.rs"
   },
   "controls": {
+    "w43-a09-store-old-count": {
+      "defect": "Store the previous zero count on first admission.",
+      "mutate": [{"file": "verification/verus/w43_a09_steps/laws.rs", "find": "installable(count, held > 0) ==> action(held, count) == Revision::Store(count)", "replace": "installable(count, held > 0) ==> action(held, count) == Revision::Store(held)"}],
+      "expect": [{"file": "verification/verus/w43_a09_steps/laws.rs", "function": "first_occurrence", "category": "postcondition not satisfied"}]
+    },
+    "w43-a09-retire-on-entry": {
+      "defect": "Retire an entry on its first appearance.",
+      "mutate": [{"file": "verification/verus/w43_a09_steps/laws.rs", "find": "membership(held > 0, count > 0) == Some(false)", "replace": "membership(held > 0, count > 0) == Some(true)"}],
+      "expect": [{"file": "verification/verus/w43_a09_steps/laws.rs", "function": "last_occurrence", "category": "postcondition not satisfied"}]
+    },
     "w43-a09-series-digest-source": {
       "defect": "Hashes the first page twice in a multipart value.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs", "find": "DigestSource::Multipart(&pages[0], pages.split_at(1).1)", "replace": "DigestSource::Multipart(&pages[0], pages.split_at(0).1)"}],

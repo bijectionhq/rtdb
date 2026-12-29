@@ -36,6 +36,21 @@
     "proof::records_w43_step::record_charge": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs"
   },
   "controls": {
+    "w43-a04-remove-from-old-header": {
+      "defect": "Decide removal from the old header's emptiness.",
+      "mutate": [{"file": "verification/verus/w43_a04_steps/laws.rs", "find": "(edit(before, after) is Remove) == after.empty", "replace": "(edit(before, after) is Remove) == before.empty"}],
+      "expect": [{"file": "verification/verus/w43_a04_steps/laws.rs", "function": "changed_header_has_one_record_iff_written", "category": "postcondition not satisfied"}]
+    },
+    "w43-a04-attach-series": {
+      "defect": "Count a series payload alongside a standalone header.",
+      "mutate": [{"file": "verification/verus/w43_a04_steps/laws.rs", "find": "s.series == 0", "replace": "s.series == 1"}],
+      "expect": [{"file": "verification/verus/w43_a04_steps/laws.rs", "function": "header_excludes_payload", "category": "postcondition not satisfied"}]
+    },
+    "w43-a04-lose-parked-fence": {
+      "defect": "Drop the closing fence once suspension completes.",
+      "mutate": [{"file": "verification/verus/w43_a04_steps/laws.rs", "find": "closure(ServiceCut::Suspended { fence: cut }) == Some(cut)", "replace": "closure(ServiceCut::Suspended { fence: cut }) is None"}],
+      "expect": [{"file": "verification/verus/w43_a04_steps/laws.rs", "function": "parking_keeps_the_closing_cut", "category": "postcondition not satisfied"}]
+    },
     "fold-canonical-record": {
       "defect": "Accept a single record whose encoding differs from the original bytes.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs", "find": "    single && round_trip()\n}", "replace": "    single && !round_trip()\n}"}],

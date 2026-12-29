@@ -22,6 +22,26 @@
     "proof::laws::applying_a_reservation_twice_preserves_its_size": "verification/verus/w43_a01_steps/laws.rs"
   },
   "controls": {
+    "w43-a01-expire-later-span": {
+      "defect": "Expire a later span while the oldest still survives.",
+      "mutate": [{"file": "verification/verus/w43_a01_steps/laws.rs", "find": "!expired(later, floor)", "replace": "expired(later, floor)"}],
+      "expect": [{"file": "verification/verus/w43_a01_steps/laws.rs", "function": "oldest_surviving_span_stops_the_whole_suffix", "category": "postcondition not satisfied"}]
+    },
+    "w43-a01-keep-empty-revision": {
+      "defect": "Replace a revision after its last span expires.",
+      "mutate": [{"file": "verification/verus/w43_a01_steps/laws.rs", "find": "action(last >= floor, false) == Rewrite::Remove", "replace": "action(last >= floor, false) == Rewrite::Replace"}],
+      "expect": [{"file": "verification/verus/w43_a01_steps/laws.rs", "function": "trimming_the_last_span_removes_the_revision", "category": "postcondition not satisfied"}]
+    },
+    "w43-a01-reuse-changed": {
+      "defect": "Reuse a retained payload only when it changed.",
+      "mutate": [{"file": "verification/verus/w43_a01_steps/laws.rs", "find": "Rewrite::Reuse) <==> unchanged", "replace": "Rewrite::Reuse) <==> !unchanged"}],
+      "expect": [{"file": "verification/verus/w43_a01_steps/laws.rs", "function": "a_retained_rewrite_reuses_only_unchanged_payloads", "category": "postcondition not satisfied"}]
+    },
+    "w43-a01-drop-single-byte": {
+      "defect": "Discard a one-byte reservation as empty.",
+      "mutate": [{"file": "verification/verus/w43_a01_steps/laws.rs", "find": "reservation(bytes) is None <==> bytes == 0", "replace": "reservation(bytes) is None <==> bytes <= 1"}],
+      "expect": [{"file": "verification/verus/w43_a01_steps/laws.rs", "function": "applying_a_reservation_twice_preserves_its_size", "category": "postcondition not satisfied"}]
+    },
     "fold-series-compare-revision": {
       "defect": "Reuse a missing prior revision when a key is inserted.",
       "mutate": [
