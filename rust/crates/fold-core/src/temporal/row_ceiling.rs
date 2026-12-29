@@ -13,7 +13,7 @@ use super::ceiling_step::overwrite_normalized;
 #[cfg(verus_keep_ghost)]
 use super::ceiling_step::{covers, disjoint_cells, normal, valid_ceiling};
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy))]
+#[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 enum Laid {
     /// No version of the row holds an instant yet.

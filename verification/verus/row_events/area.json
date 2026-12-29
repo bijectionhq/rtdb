@@ -219,8 +219,8 @@
       "mutate": [
         {
           "file": "verification/verus/row_events/laws.rs",
-          "find": "older[i], false, Reads::Below(upper)) {\n            Some(met) => {\n                assert(!met.applies);\n                row = met.row;",
-          "replace": "older[i], false, Reads::Below(upper)) {\n            Some(met) => {\n                assert(!met.applies);\n                row = Row { last: met.row.last, erased: false };"
+          "find": "older[i], false, below) {\n            Some(met) => {\n                assert(!met.applies);\n                row = met.row;",
+          "replace": "older[i], false, below) {\n            Some(met) => {\n                assert(!met.applies);\n                row = Row { last: met.row.last, erased: false };"
         }
       ],
       "expect": [

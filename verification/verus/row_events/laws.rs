@@ -11,14 +11,15 @@ verus! {
 
 /// ROW-EVENTS-1: once an erase took a row, no version that comes after it in the walk is taken, however many come.
 fn nothing_shows_beneath_an_erase(erase: (i64, u128, u64), older: &Vec<(i64, u128, u64)>, upper: Option<i64>) {
-    let first = match meet(None, erase, true, Reads::Below(upper)) { Some(first) => first, None => { return; } };
+    let below = Reads::Below(upper);
+    let first = match meet(None, erase, true, below) { Some(first) => first, None => { return; } };
     let mut row = first.row;
     let mut i = 0;
     while i < older.len()
         invariant i <= older@.len(), row.erased,
         decreases older@.len() - i,
     {
-        match meet(Some((Ordering::Equal, row)), older[i], false, Reads::Below(upper)) {
+        match meet(Some((Ordering::Equal, row)), older[i], false, below) {
             Some(met) => {
                 assert(!met.applies);
                 row = met.row;
@@ -35,16 +36,15 @@ fn nothing_shows_beneath_an_erase_that_a_basis_saw(
 )
     requires erase.0 <= seen,
 {
-    let horizon = Horizon::Applied { cut, seen };
-    let first = match meet(None, erase, true, Reads::Basis { horizon, cap }) { Some(first) => first, None => { return; } };
+    let basis = Reads::Basis { horizon: Horizon::Applied { cut, seen }, cap };
+    let first = match meet(None, erase, true, basis) { Some(first) => first, None => { return; } };
     let mut row = first.row;
     let mut i = 0;
     while i < older.len()
         invariant i <= older@.len(), row.erased,
         decreases older@.len() - i,
     {
-        let horizon = Horizon::Applied { cut, seen };
-        match meet(Some((Ordering::Equal, row)), older[i], false, Reads::Basis { horizon, cap }) {
+        match meet(Some((Ordering::Equal, row)), older[i], false, basis) {
             Some(met) => {
                 assert(!met.applies);
                 row = met.row;
@@ -57,8 +57,9 @@ fn nothing_shows_beneath_an_erase_that_a_basis_saw(
 
 /// ROW-EVENTS-3: an erase says nothing of the next row. The walk takes its events as if it began there.
 fn the_next_row_begins_afresh(row: Row, at: (i64, u128, u64), upper: Option<i64>) {
-    let later = meet(Some((Ordering::Greater, row)), at, false, Reads::Below(upper));
-    let alone = meet(None, at, false, Reads::Below(upper));
+    let below = Reads::Below(upper);
+    let later = meet(Some((Ordering::Greater, row)), at, false, below);
+    let alone = meet(None, at, false, below);
     if let (Some(later), Some(alone)) = (later, alone) {
         assert(later.applies == alone.applies && !later.row.erased);
     } else {

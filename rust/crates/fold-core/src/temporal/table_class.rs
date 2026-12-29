@@ -15,7 +15,8 @@ pub open spec fn stream_local(table: TableRef) -> bool {
 }
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum TableClass {
     /// A system table owned by the stream that writes it, keyed by version and never placed: each shard holds its own

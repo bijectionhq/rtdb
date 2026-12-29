@@ -15,7 +15,7 @@ use super::event_step::{Admission, Horizon, admit_at, applies};
 use super::order_step::follows;
 
 /// Which events a read takes.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy))]
+#[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Reads {
     /// Those below the end of the system window, where it has one. The events of a row come by their time alone.
@@ -25,7 +25,8 @@ pub(super) enum Reads {
 }
 
 /// The last event of the row that the walk stands in, and whether an erase took the rest of the row.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug))]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Row { pub(super) last: (i64, u128, u64), pub(super) erased: bool }
 
