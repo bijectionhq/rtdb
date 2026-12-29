@@ -13705,7 +13705,6 @@ rust/crates/fold-persisted/src/durable_roots.rs	valid_time	shell	gives back what
 rust/crates/fold-persisted/src/durable_roots.rs	version_line	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	window_micros	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	withdrawn	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
-rust/crates/fold-persisted/src/durable_roots/basis.rs	installed	shell	Copies the installed cursor coordinates and digest into a cut.
 rust/crates/fold-persisted/src/durable_roots/basis.rs	own	shell	Projects only the own variant payload of the basis.
 rust/crates/fold-persisted/src/durable_roots/basis.rs	parent	shell	Projects only the fork parent payload of the basis.
 rust/crates/fold-persisted/src/durable_roots/basis.rs	through	shell	Converts the own cut position through basis_position to a log coordinate.
@@ -26556,7 +26555,6 @@ rust/crates/reclaim-ledger/src/collection/lost_cut.rs	record_lost_cut	shell	crea
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	release_lost_pins	shell	Joins the observed requests and retries a lost cut write before deciding the hold release.
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	tagged_lost_cut	shell	reads one record with its tag
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	with	shell	joins two sets of ids; lost_cut_step::names_every_pin decides about completeness
-rust/crates/reclaim-ledger/src/collection/opening.rs	opened	shell	Collects the predecessor positions of both floors and the tail and active segments from the same writer opening (shells/registered-retained-roots.json).
 rust/crates/reclaim-ledger/src/collection/opening.rs	staging	shell	Passes the proposed root and applied head to stage_root, reports a typed refusal and stores exactly the returned root (shells/registered-retained-roots.json).
 rust/crates/reclaim-ledger/src/collection/parked.rs	store_parked	shell	claims the object for the writer epoch and writes it before issuing ParkedObject::written, propagating each error
 rust/crates/reclaim-ledger/src/collection/staged_payload.rs	claim_staged_payload	shell	puts the custody record then checks the ending mark with require_open for this staged payload writer
@@ -35419,7 +35417,6 @@ rust/crates/log/src/packet.rs	new	shell	reads the first database and passes fram
 rust/crates/log/src/packet.rs	verify	shell	asks the log to verify the complete batch and checks its answer with packet_cursor
 rust/crates/log/src/proof.rs	evidence	shell	usable_proof of the verified adapter_step decides; then copies the kind and bytes
 rust/crates/log/src/proof.rs	matches	shell	compares the held digest with that of the image
-rust/crates/log/src/proof.rs	next	shell	the checked successor of the cursor's position
 rust/crates/log/src/proof.rs	portable	shell	copies the proof's kind and bytes
 rust/crates/log/src/proof.rs	root_digest	shell	passes the image to the backend's digest
 rust/crates/log/src/proof.rs	verify	shell	evidence decides whether the proof has the expected kind; then the backend verifies it
@@ -38240,7 +38237,6 @@ rust/crates/writer/src/pipeline/writer/router_pass.rs	untrained	shell	untrained_
 rust/crates/writer/src/pipeline/writer/stages.rs	answer	shell	Returns the current answer or checks the unappended receipt against the acknowledged end
 rust/crates/writer/src/pipeline/writer/stages.rs	awaits	shell	Reads the acknowledged prefix for a pending original receipt and applies the wait decision
 rust/crates/writer/src/pipeline/writer/stages.rs	confirm	shell	Hands off acknowledged frames or returns every waiter with the order error
-rust/crates/writer/src/pipeline/writer/stages.rs	of	shell	Projects one verified log cursor and the sending epoch into HeldNow::from_position.
 rust/crates/writer/src/pipeline/writer/stages.rs	opened	shell	Opens the judged receipt selected by the stage and passes through existing evidence
 rust/crates/writer/src/pipeline/writer/stages/answer.rs	of	shell	Requires the prefix and takes the cut and ancestor list from one durable transaction state.
 rust/crates/writer/src/pipeline/writer/stages/answer.rs	recorded	shell	Wraps only the stored receipt that opens against current evidence.
