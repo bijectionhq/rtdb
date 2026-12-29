@@ -3856,6 +3856,14 @@ class HistoryShellTests(ShellCase):
             "for (position, admitted) in own {", ("for (position, admitted) in own.into_iter().take(1) {",),
         )
         self.check_rejected_replacements(
+            shell, "the actor resolves each missed erase at its recorded in-flight bound",
+            "earliest, Arc::clone(db.log())", ("None, Arc::clone(db.log())", "earliest, Arc::clone(other.log())"),
+        )
+        self.check_rejected_replacements(
+            shell, "the actor resolves each missed erase at its recorded in-flight bound",
+            "Self::exec_erase_inflight(db, held, restore).await", ("Self::exec_erase_inflight(db, held, None).await",),
+        )
+        self.check_rejected_replacements(
             shell, "delivery judges the recorded deadline on a fresh keeper witness's upper bound and refuses without one",
             "WitnessedUpper::from_widened(now.upper())",
             ("WitnessedUpper::from_widened(now.lower())",),
@@ -3976,6 +3984,11 @@ class HistoryShellTests(ShellCase):
             shell, "the root publication records the aggregate and compaction rechecks the local horizon",
             ".reader_lease_floor(meta, lane).await?",
             (".reader_lease_floor(meta, None).await?",),
+        )
+        self.check_rejected_replacements(
+            shell, "the root publication records the aggregate and compaction rechecks the local horizon",
+            "let writer_history_floor = self.database.floor_in_force().await?.position;",
+            ("let writer_history_floor = 0;", "let writer_history_floor = u64::MAX;"),
         )
         self.check_rejected_replacements(
             shell, "applying per-family schema admission invokes AdmittedSchemas apply",

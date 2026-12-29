@@ -1733,9 +1733,11 @@ class ProtocolsShellTests(ShellCase):
         self.check_rejected_replacements("change-feed", bounds, "head.meta.check_feed_resume(after.0)?;", ("",))
         law = "an eligible acknowledgement at or below the ordered pin position settles without appending"
         for original, mutant in (
-            ("held.at == Some(enrollment.0)", "held.at.is_some()"),
-            ("held.cursor_started == pin.cursor_started.map(Timestamp)", "held.cursor_started.is_some()"),
-            ("held.expires == Timestamp(pin.expires)", "true"),
+            ("held.at, held.cursor_started", "Some(enrollment.0), held.cursor_started"),
+            ("held.cursor_started.map(|time| time.0)", "pin.cursor_started"),
+            ("held.expires.0,", "pin.expires,"),
+            ('rtdb_fold_persisted::errors::CUT_RETIRED, "The cursor pin has lapsed"', 'rtdb_fold_persisted::errors::ROOT_MALFORMED, "The cursor pin has lapsed"'),
+            ("let held = meta.pin(&pin.name)", "self.reserve_control(writer_epoch, Record::Beacon)?;\n            let held = meta.pin(&pin.name)"),
             ("held.covers_acknowledgement(requested)", "true"),
             ("return Ok(enrollment);", "let _ = enrollment;"),
         ):

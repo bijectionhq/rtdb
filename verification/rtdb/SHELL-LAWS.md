@@ -637,10 +637,19 @@ Parked collection uses the standing returned by the raise.
 Archive retirement uses the recorded frame, while root ranking uses the floor version and time and filters the witness against the observed log state.
 Replacing the prior root requires the installed cursor and digest to identify the selected image and the archive to hold the required version within that image's position.
 
+## Erasure delivery and staged retirement
+
+`predicate-erasure` follows the writer's log handle alongside the earliest recorded deadline.
+Delivery samples that log directly and refuses work with an outstanding deadline if the sample fails.
+`staged-publication` requires settled authority and a current seat before using the log clock to retire unheld payloads.
+Release retirement and root publication in `fold-subfolds` both use the floor position from the database standing.
+
 ## Pin admission after `d9070ea1fd`
 
 `change-feed` checks the acknowledgement against the captured head before a covered cursor can return its existing grant.
 The writer checks that grant against the pending lower bound, which the seat has already widened.
+At ordering, the writer passes the live enrollment, start and expiry to `desk_step::same_pin` and refuses a mismatch before reserving a position.
+The controls substitute the requested values for each live field and try reserving a beacon before the check.
 For a new enrollment the writer checks the standing floor and the feed resume position, starts the window at the later of the folded and fresh lower bounds, and uses the fresh upper bound and the warning deadline.
 `pin-floor` follows the same pending bound into the applied head that judges a placement.
 `writer-base-homes` follows the time admitted against the database standing and the readable range through placement to the append bounded by that judgement.

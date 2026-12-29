@@ -144,7 +144,7 @@
         "rust/crates/database/src/read_progress.rs"
       ],
       "require": {
-        "delivery judges the recorded deadline on a fresh keeper witness's upper bound and refuses without one": "(?s)let Some\\(deadline\\) = own_deadline\\.into_iter\\(\\)\\.chain\\(ledger\\)\\.min\\(\\) else \\{ return database\\.require_region\\(\\) \\};\\s*let witnessed = match keeper_time \\{\\s*Some\\(time\\) => time\\.time_window\\(\\)\\.await,\\s*None => Err\\(Anomaly::from_code\\(rtdb_log::errors::UNWITNESSED, \"no seat\"\\)\\),.*?Ok\\(now\\) => \\{\\s*require_within\\(deadline, rtdb_domain::lapse::WitnessedUpper::from_widened\\(now\\.upper\\(\\)\\)\\)\\?;\\s*database\\.require_region\\(\\)\\s*\\}\\s*Err\\(error\\) => Err\\(Anomaly::from_code\\(rtdb_fold_core::errors::ERASED_SINCE_BASIS,"
+        "delivery judges the recorded deadline on a fresh keeper witness's upper bound and refuses without one": "(?s)let Some\\(deadline\\) = own_deadline\\.into_iter\\(\\)\\.chain\\(ledger\\)\\.min\\(\\) else \\{ return database\\.require_region\\(\\) \\};\\s*let witnessed = keeper_time\\.time_window\\(\\)\\.await;\\s*match witnessed \\{\\s*Ok\\(now\\) => \\{\\s*require_within\\(deadline, rtdb_domain::lapse::WitnessedUpper::from_widened\\(now\\.upper\\(\\)\\)\\)\\?;\\s*database\\.require_region\\(\\)\\s*\\}\\s*Err\\(error\\) => Err\\(Anomaly::from_code\\(rtdb_fold_core::errors::ERASED_SINCE_BASIS,"
       }
     },
     {
@@ -168,7 +168,7 @@
         "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
-        "the actor resolves each missed erase at its recorded in-flight bound": "db\\.refresh_for_delivery\\(\\)\\.await\\?;\\s*let head = db\\.applied_head\\(\\)\\?;\\s*let own = head\\.erases_since\\(held, restore\\)\\?;\\s*let erasure = db\\.erasure\\(\\);\\s*let mut earliest: Option<Timestamp> = None;\\s*for \\(position, admitted\\) in own \\{\\s*let deadline = erasure\\.recorded_deadline\\(position, admitted\\)\\.await\\?;\\s*earliest = Some\\(earliest\\.map_or\\(deadline, \\|held\\| held\\.min\\(deadline\\)\\)\\);\\s*\\}\\s*Ok\\(\\(Arc::clone\\(&head\\.meta\\), earliest, db\\.keeper_time_source\\(\\)\\)\\)"
+        "the actor resolves each missed erase at its recorded in-flight bound": "async fn exec_erase_inflight\\(\\s*db: &mut WriterCore, held: rtdb_storage_encoding::coord::Cut, restore: Option<Version>,\\s*\\) -> Result<\\(Arc<DbHead>, Option<Timestamp>, Arc<dyn RtdbLog>\\)> \\{\\s*db\\.refresh_for_delivery\\(\\)\\.await\\?;\\s*let head = db\\.applied_head\\(\\)\\?;\\s*let own = head\\.erases_since\\(held, restore\\)\\?;\\s*let erasure = db\\.erasure\\(\\);\\s*let mut earliest: Option<Timestamp> = None;\\s*for \\(position, admitted\\) in own \\{\\s*let deadline = erasure\\.recorded_deadline\\(position, admitted\\)\\.await\\?;\\s*earliest = Some\\(earliest\\.map_or\\(deadline, \\|held\\| held\\.min\\(deadline\\)\\)\\);\\s*\\}\\s*Ok\\(\\(Arc::clone\\(&head\\.meta\\), earliest, Arc::clone\\(db\\.log\\(\\)\\)\\)\\)\\s*\\}[\\s\\S]*?Self::EraseInflight \\{ held, restore, reply \\} => \\{\\s*let result = Self::exec_erase_inflight\\(db, held, restore\\)\\.await;\\s*finish\\(db, status, reply, result\\);\\s*\\}"
       }
     },
     {
