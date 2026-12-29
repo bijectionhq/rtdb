@@ -383,8 +383,8 @@
       "mutate": [
         {
           "file": "rust/crates/columnar/src/row_runs.rs",
-          "find": "out.size() == 0, out.total() == 0",
-          "replace": "out.size() == 1, out.total() == 0"
+          "find": "out.size() == 0, out.total() == 0, out.items().len() == 0,\n    ))]\n    pub fn new() -> Self",
+          "replace": "out.size() == 1, out.total() == 0, out.items().len() == 0,\n    ))]\n    pub fn new() -> Self"
         }
       ],
       "expect": [
