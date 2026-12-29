@@ -261,8 +261,10 @@ class TransactionShellTests(ShellCase):
              "adopt_staged_group(frames, &rows, witness_lo)?", "adopt_staged_group(frames, &rows, None)?"),
             ("staged group adoption forwards every frame's transaction, metadata and bound rows",
              ".map(|frame| (frame.batch.transaction(), frame.meta))", ".map(|frame| (last.batch.transaction(), frame.meta))"),
+            ("the transaction state reads its predecessor through the verified held head accessor",
+             "pub fn head(&self) -> &HeadState { self.head.get() }", "pub fn head(&self) -> &HeadState { &self.head }"),
             ("the transaction fold reads every staged write and the final metadata from the checked frames",
-             "let before = state_step::group_predecessor(left.as_ref(), &self.head);", "let before = &self.head;"),
+             "let before = state_step::group_predecessor(left.as_ref(), self.head());", "let before = self.head();"),
             ("the transaction fold reads every staged write and the final metadata from the checked frames",
              "db_writer::tx_key(cut)? == write.tx_key()", "true"),
             ("the transaction fold reads every staged write and the final metadata from the checked frames",
@@ -496,7 +498,7 @@ class TransactionShellTests(ShellCase):
             (application,
              "|| self.effects.iter().any(|effect| super::db_writer::application_event_table(effect).is_some()),",
              "|| false,"),
-            (stages, "stage_record(&self.head, tx, Route::Replay,", "stage_unrecorded(&self.head, tx,"),
+            (stages, "stage_record(self.head(), tx, Route::Replay,", "stage_unrecorded(self.head(), tx,"),
             (stages, "stage_record(head, &tx, route,", "stage_unrecorded(head, &tx,"),
             (carried,
              "let entry = Entry::new(carried.sections.to_vec())?;\n        tx.receipt.decision = entry.decode_section::<DecisionBinding>()?",
@@ -576,7 +578,7 @@ class TransactionShellTests(ShellCase):
         shell = "text-statistics-epoch"
         self.check_rejected_replacements(
             shell, "exact SQL erase replay prefetches locality history only for legacy invalidation",
-            "evidence.has_sources() && self.head.meta.has_unbacked_text_checkpoints(table)",
+            "evidence.has_sources() && self.head().meta.has_unbacked_text_checkpoints(table)",
             ("evidence.has_sources()", "false"),
         )
         self.check_rejected_replacements(

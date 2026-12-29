@@ -6,7 +6,7 @@
       ],
       "require": {
         "a fresh decision binds its request before its owner sections are checked": "let mut decision = super::decide::decide_request\\(view, self\\.input, self\\.adapter_receipt_retention\\)\\?;\\s*bind_decision\\(&mut decision, self\\.input\\.request\\)\\?;\\s*Ok\\(decision\\)[\\s\\S]*?pub\\(crate\\) fn bind_decision\\([^{]*\\{\\s*let super::decide::Decision::Append \\{ tx, \\.\\. \\} = decision else \\{ return Ok\\(\\(\\)\\) \\};\\s*tx\\.receipt\\.decision = state_w47_step::receipt_binding\\(request\\.adapter\\.as_ref\\(\\)\\.map\\(\\|adapter\\| adapter\\.decision\\)\\);\\s*tx\\.check_owner_sections\\(\\)\\s*\\}",
-        "the ordered stage and the replay stage build from the record through one function": "(?s)fn install_record\\(&mut self, checked: Checked<'_>\\).*?stage_record\\(&self\\.head, tx, Route::Replay,.*?pub\\(crate\\) fn prepare\\(.*?let route = Route::Author \\{.*?stage_record\\(head, &tx, route,"
+        "the ordered stage and the replay stage build from the record through one function": "(?s)fn install_record\\(&mut self, checked: Checked<'_>\\).*?stage_record\\(self\\.head\\(\\), tx, Route::Replay,.*?pub\\(crate\\) fn prepare\\(.*?let route = Route::Author \\{.*?stage_record\\(head, &tx, route,"
       }
     },
     {

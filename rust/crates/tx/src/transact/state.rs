@@ -1611,7 +1611,7 @@ impl TransactState {
     /// A follower and a replay prefetch them at the head and hand them over before the record applies.
     pub fn index_reads(&self, record: &TransactionRecord) -> BTreeSet<ReadKey> {
         let TransactionRecord::Tx(tx) = record;
-        let snapshot = self.head.snapshot();
+        let snapshot = self.head().snapshot();
         let mut keys = BTreeSet::new();
         let mut typed_writes = tx.metadata.defines().iter().any(|(table, _)| db_writer::typed_data_table(table));
         let mut sql_vector_rows = false;
@@ -1631,7 +1631,7 @@ impl TransactState {
 
     fn needs_erase_statistics_reads(&self, tx: &ResolvedTransact) -> bool {
         tx.effects.iter().any(|effect| needs_legacy_typed_erase(tx, effect))
-            || tx.text_erase().is_some_and(|evidence| crate::typed::derive::unheld_corrections(&self.head.meta, evidence).next().is_some())
+            || tx.text_erase().is_some_and(|evidence| crate::typed::derive::unheld_corrections(&self.head().meta, evidence).next().is_some())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1665,7 +1665,7 @@ impl TransactState {
             // Only legacy SQL checkpoint invalidation can need the erased version to locate its place.
             Effect::EraseVersions { iid, .. } if class.column().is_some_and(|column| column != "_id")
                 && tx.text_erase().is_none_or(|evidence| {
-                    evidence.has_sources() && self.head.meta.has_unbacked_text_checkpoints(table)
+                    evidence.has_sources() && self.head().meta.has_unbacked_text_checkpoints(table)
                 })
                 && sql_indexes().any(|declaration| declaration.kind == rtdb_schema_vocab::index_declaration::SEARCH_KIND) => Some(*iid),
             other => written_effect_iid(other, table, class, snapshot),
@@ -1681,7 +1681,7 @@ impl TransactState {
         let sql_indexes = || sql.into_iter().flat_map(|definition| definition.maintained_sql_indexes(tx.receipt.system_time.0));
         let locates = effect.is_erase() && !class.is_home()
             && sql_indexes().any(|declaration| declaration.kind == rtdb_schema_vocab::index_declaration::SEARCH_KIND);
-        let head_time = self.head.cut().system_time;
+        let head_time = self.head().cut().system_time;
         let from = match effect {
             Effect::Put { valid, .. } | Effect::Delete { valid, .. } | Effect::DeletePlaced { valid, .. } => valid.lower().min(head_time),
             _ => Timestamp::MIN,
@@ -1730,7 +1730,7 @@ impl TransactState {
         &self, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, tx: &ResolvedTransact, keys: &BTreeSet<ReadKey>,
         admission: &mut Admission,
     ) -> Result<ReadSet> {
-        let reads = prefetch(self.head(), buffers, keys, self.head.cut(), admission).await?;
+        let reads = prefetch(self.head(), buffers, keys, self.head().cut(), admission).await?;
         let mut bootstrap = self.sql_epoch_bootstrap_reads(tx, keys, &reads)?;
         if keys.contains(&whole_table(&crate::typed::cells::definitions())) {
             bootstrap.extend(self.epoch_bootstrap_reads(tx, &reads)?);
@@ -1746,27 +1746,27 @@ impl TransactState {
     ) -> Result<crate::typed::derive::TextIndexes> {
         use crate::typed::{cells, derive};
 
-        let meta = &self.head.meta;
+        let meta = &self.head().meta;
         if evidence.is_none_or(|evidence| derive::unheld_corrections(meta, evidence).next().is_none()) { return Ok(Default::default()); }
         let registry = cells::definitions();
         let mut admission = replay_admission()?;
-        let reads = prefetch(self.head(), buffers, &BTreeSet::from([whole_table(&registry)]), self.head.cut(), &mut admission).await?;
+        let reads = prefetch(self.head(), buffers, &BTreeSet::from([whole_table(&registry)]), self.head().cut(), &mut admission).await?;
         let definitions = derive::registry_definitions(
             reads.range(&registry, &[], &[])?.iter().filter_map(|(_, events)| events.first()),
         )?;
-        Ok(derive::TextIndexes::of(&definitions, meta, self.head.cut().system_time.0))
+        Ok(derive::TextIndexes::of(&definitions, meta, self.head().cut().system_time.0))
     }
 
     fn index_definition<'a>(&'a self, tx: &'a ResolvedTransact, table: &TableRef) -> Option<&'a BranchTable> {
         tx.metadata.defines().iter().find(|(name, _)| name == table).map(|(_, definition)| definition)
-            .or_else(|| self.head.meta.table(table))
+            .or_else(|| self.head().meta.table(table))
             .filter(|definition| !definition.dropped)
     }
 
     fn sql_text_definition<'a>(&'a self, tx: &'a ResolvedTransact, table: &TableRef) -> Option<&'a BranchTable> {
         let time = tx.receipt.system_time.0;
         self.index_definition(tx, table).filter(|definition| {
-            self.head.snapshot().contains_table(table)
+            self.head().snapshot().contains_table(table)
                 && definition.maintained_sql_indexes(time).any(|declaration| declaration.kind == rtdb_schema_vocab::index_declaration::SEARCH_KIND)
         })
     }
@@ -1778,9 +1778,9 @@ impl TransactState {
     ) -> Result<()> {
         if !asked.insert((table.clone(), place.to_vec())) { return Ok(()); }
         let time = tx.receipt.system_time.0;
-        match crate::index_settlement::needs_epoch_rows(&self.head.meta, definition, table, place, time, tx.text_erase(), tx.text_writes())? {
+        match crate::index_settlement::needs_epoch_rows(&self.head().meta, definition, table, place, time, tx.text_erase(), tx.text_writes())? {
             EpochRows::Table => { bootstrap.insert(whole_table(table)); }
-            EpochRows::Due(rows) => bootstrap.extend(rows.into_iter().map(|iid| row_read(table, iid, self.head.cut().system_time)).filter(|key| !reads.contains(key))),
+            EpochRows::Due(rows) => bootstrap.extend(rows.into_iter().map(|iid| row_read(table, iid, self.head().cut().system_time)).filter(|key| !reads.contains(key))),
         }
         Ok(())
     }
@@ -1795,7 +1795,7 @@ impl TransactState {
             _ => return Ok(()),
         };
         let Some(definition) = self.sql_text_definition(tx, table) else { return Ok(()) };
-        let class = self.head.snapshot().placement(table);
+        let class = self.head().snapshot().placement(table);
         if class.is_home() { return self.collect_sql_place_bootstrap(tx, table, definition, b"", reads, asked, bootstrap); }
         for event in events {
             if let rtdb_format::event::StoredOperation::Put(cells) = &event.operation {
@@ -1815,7 +1815,7 @@ impl TransactState {
         for effect in &tx.effects {
             let Effect::Put { table, cells, .. } = effect else { continue };
             let Some(definition) = self.sql_text_definition(tx, table) else { continue };
-            let class = self.head.snapshot().placement(table);
+            let class = self.head().snapshot().placement(table);
             if !class.is_home() {
                 let place = rtdb_fold_persisted::index::sql::put_place(table, class, cells)?;
                 self.collect_sql_place_bootstrap(tx, table, definition, &place, reads, &mut asked, &mut bootstrap)?;
@@ -1831,14 +1831,14 @@ impl TransactState {
         visibility: Option<&str>, begun: &BTreeSet<rtdb_index::section::SectionKey>,
     ) -> Asked {
         use crate::typed::derive;
-        let forgets = begun.contains(&target.key) || derive::name_left_behind(&self.head.meta, &target.key, &target.projection);
+        let forgets = begun.contains(&target.key) || derive::name_left_behind(&self.head().meta, &target.key, &target.projection);
         let told = tx.text_writes().is_some_and(|updates| {
             derive::recorded_name(&target.key, &target.projection, updates.projections())
                 .is_some_and(|name| name != target.key || updates.covers(&name, place))
         });
         let retiring = tx.text_erase().is_some_and(|evidence| evidence.has_sources() && evidence.covers_place(table, place));
         Asked {
-            held: derive::typed_held(self.head.meta.current_text_checkpoint(&target.key, place, visibility)),
+            held: derive::typed_held(self.head().meta.current_text_checkpoint(&target.key, place, visibility)),
             due: false, forgets, told, retiring,
         }
     }
@@ -1865,8 +1865,8 @@ impl TransactState {
         let (table, place) = effect_epoch_table_place(tx, effect)?;
         let name = rtdb_schema::model::TableName::new(&table.schema, &table.table)?;
         let defined = definitions.get(&name)?;
-        if defined.def.valid_time() || !self.head.snapshot().contains_table(table) { return None; }
-        let definition = tx.metadata.defines().iter().find(|(n, _)| n == table).map(|(_, def)| def).or_else(|| self.head.meta.table(table));
+        if defined.def.valid_time() || !self.head().snapshot().contains_table(table) { return None; }
+        let definition = tx.metadata.defines().iter().find(|(n, _)| n == table).map(|(_, def)| def).or_else(|| self.head().meta.table(table));
         let generation = definition.map_or(0, |definition| definition.generation);
         let visibility = definition.and_then(|definition| definition.visibility.as_ref()).map(|v| v.column.as_str());
         let begun = replaced.get(&name).map_or_else(BTreeSet::new, |previous| {
@@ -1947,8 +1947,8 @@ impl TransactState {
     /// ([`rtdb_fold_persisted::catalog::BoundedCatalog::with_floor_raised`]), so a read below the raised floor is refused
     /// from the record on, on the writer and on every replica that applies it (spec/history.allium `RaiseFloor`).
     pub fn fold_control(&mut self, fold: impl FnOnce(&DbHead) -> Result<DbHead>) -> Result<()> {
-        let meta = Arc::new(fold(self.head.meta.as_ref())?);
-        let raised = meta.raised_floor().filter(|raised| raised.time > self.head.catalog().fold().read_floor());
+        let meta = Arc::new(fold(self.head().meta.as_ref())?);
+        let raised = meta.raised_floor().filter(|raised| raised.time > self.head().catalog().fold().read_floor());
         let mut head = self.head().clone().with_meta(meta);
         if let Some(raised) = raised {
             let catalog = Arc::new(head.catalog().with_floor_raised(raised.time));
@@ -1964,15 +1964,15 @@ impl TransactState {
     }
 
     /// The last applied cut.
-    pub fn cut(&self) -> Cut { head_cut(&self.head) }
+    pub fn cut(&self) -> Cut { head_cut(self.head()) }
 
     pub fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
 
     /// Adopts the writer's head once it has absorbed or flushed what this state applied. The
     /// head must be at exactly the applied cut: only its representation may change.
     pub fn rebase(&mut self, head: HeadState) -> Result<()> {
-        let applied_version = self.head.applied_version();
-        let head = head.keeping_successors_of(&self.head);
+        let applied_version = self.head().applied_version();
+        let head = head.keeping_successors_of(self.head());
         self.replace_head(if state_step::rebase_needs_applied_version(head.applied_version().0, applied_version.0) {
             head.with_applied_version(applied_version)
         } else {
@@ -1984,7 +1984,7 @@ impl TransactState {
     /// (derives, closure folds) ask for the rest through [`Resolved::NeedReads`]. A scoped
     /// request passes its authority: its receipt lives in the admitted namespace.
     pub fn read_keys(&self, request: &GuardedWrite, authority: Option<WriteAuthority>) -> BTreeSet<ReadKey> {
-        read_keys(&self.head.meta, self.head.snapshot(), request, authority)
+        read_keys(&self.head().meta, self.head().snapshot(), request, authority)
     }
 
     /// A test door: resolves `request` with the caller's `now` taken as a point keeper witness, whose upper bound is the
@@ -2017,7 +2017,7 @@ impl TransactState {
         // `now` is the caller's keeper sample taken as a point witness: its upper bound is the ceiling an erase decided
         // here is stamped at, and its lower bound admits the binding of a new unit.
         let input = Input { request, position, time: None, census_moment: None, witnessed_lower: Some(now), witnessed_upper: Some(now), now, features, claims, authority, visibility: None, counter_epoch: Some(rtdb_storage_encoding::coord::WriterEpoch(1)), legal_erasure_bound: self.legal_erasure_bound, answer_replays: None };
-        resolve(&self.head, &self.memory, self.adapter_receipt_retention, reads, input)
+        resolve(self.head(), &self.memory, self.adapter_receipt_retention, reads, input)
     }
 
     pub fn apply(&mut self, position: u64, record: TransactionRecord) -> Result<Option<Receipt>> {
@@ -2028,7 +2028,7 @@ impl TransactState {
     /// head and returned for the writer's live index.
     pub fn apply_staged(&mut self, position: u64, record: TransactionRecord) -> Result<Applied> {
         let (TransactionRecord::Tx(tx), write) = super::publication::publish(record, |TransactionRecord::Tx(tx)| {
-            let checked = Checked::after(&self.head, position, tx, &self.reports)?;
+            let checked = Checked::after(self.head(), position, tx, &self.reports)?;
             self.install_record(checked)
         })?;
         Ok(Applied {
@@ -2046,7 +2046,7 @@ impl TransactState {
 
     pub(crate) fn adopt(&mut self, tx: &ResolvedTransact, write: &StagedWrite, meta: Arc<DbHead>, cut: Cut) -> Result<Receipt> {
         let position = cut.basis.position();
-        let checked = Checked::after(&self.head, position, tx, &self.reports)?;
+        let checked = Checked::after(self.head(), position, tx, &self.reports)?;
         if meta.head() != cut || !db_writer::matches_staged_cut(cut, tx.receipt.timed_cut(), write.tx_key())? {
             return Err(invalid_record());
         }
@@ -2069,7 +2069,7 @@ impl TransactState {
         for (at, &(tx, meta)) in frames.iter().enumerate() {
             let cut = tx.receipt.timed_cut();
             let position = cut.basis.position();
-            let before = state_step::group_predecessor(left.as_ref(), &self.head);
+            let before = state_step::group_predecessor(left.as_ref(), self.head());
             let checked = Checked::after(before, position, tx, &self.reports)?;
             left = if state_step::has_successor(at, frames.len()) { Some(checked.left(before, meta)?) } else { None };
             let write = *rows.get(at).ok_or_else(invalid_record)?;
@@ -2089,10 +2089,10 @@ impl TransactState {
 
     fn install_record(&mut self, checked: Checked<'_>) -> Result<Arc<StagedWrite>> {
         let tx = checked.tx();
-        let head_at = self.head.cut();
+        let head_at = self.head().cut();
         let reads = self.index_reads.take().filter(|reads| reads.cut() == head_at).unwrap_or_else(|| ReadSet::empty(head_at));
         let (judged, (meta, sections)) = Judged::stage(tx, |tx| {
-            let Staged { write, meta, sections, .. } = stage_record(&self.head, tx, Route::Replay, &self.memory, &reads)?;
+            let Staged { write, meta, sections, .. } = stage_record(self.head(), tx, Route::Replay, &self.memory, &reads)?;
             Ok::<_, Anomaly>((tx, write, (meta, sections)))
         })?;
         let (_, write) = judged.into_parts();
@@ -2109,7 +2109,7 @@ impl TransactState {
     fn change<'a>(&self, checked: Checked<'_>, write: &'a StagedWrite, meta: Arc<DbHead>) -> Result<StateChange<'a>> {
         let tx = checked.tx();
         let position = tx.receipt.basis.position();
-        let (events, owed) = taints(&meta, tx, &tx.effects, write, position, self.head.snapshot().lineage_keys())?;
+        let (events, owed) = taints(&meta, tx, &tx.effects, write, position, self.head().snapshot().lineage_keys())?;
         Ok(RecordChange { records: checked.into_records(), rows: write, meta, events, owed })
     }
 
@@ -2120,14 +2120,14 @@ impl TransactState {
         witness_lo: Option<Timestamp>,
     ) -> Result<()> {
         // The settings are those of the process. The reads were fetched for one record at one head and serve no other.
-        let Self { head, owed, memory: _, adapter_receipt_retention: _, legal_erasure_bound: _, index_reads: _, .. } = &*self;
+        let head = self.head();
         let GroupChange { records, rows, meta, events, owed: notice } = group;
         let meta = match witness_lo {
             Some(lo) if meta.witnessed_lo() < Some(lo) => Arc::new(meta.witnessed(lo)),
             _ => meta,
         };
         let next = head.recorded(&rows, meta)?;
-        let mut owing = owed.clone();
+        let mut owing = self.owed.clone();
         fold_owed(&mut owing, head.meta.newest_own_erase(), notice)?;
         self.install_head(records, next, events, owing)
     }
@@ -2181,7 +2181,7 @@ fn rejected_erase_after_a_catalog_step_keeps_the_predecessor_and_notice() -> Res
     edits.extend(events.into_iter().map(|event| (Position(2), event)));
     let notice = notice.map(|rows| rows.due(Timestamp(60)));
     let mut owed = state.owed.clone();
-    fold_owed(&mut owed, state.head.meta.newest_own_erase(), notice)?;
+    fold_owed(&mut owed, state.head().meta.newest_own_erase(), notice)?;
     assert!(state.install_head(records(), next.clone(), edits, owed).is_err());
     assert!(Arc::ptr_eq(state.head().catalog(), head.catalog()));
     assert!(state.owed_notice().is_none());

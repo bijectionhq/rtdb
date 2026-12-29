@@ -143,10 +143,3 @@ impl<H> Held<H> {
         Self { head: keep(self.head, &previous.head) }
     }
 }
-
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-impl<H> std::ops::Deref for Held<H> {
-    type Target = H;
-
-    fn deref(&self) -> &H { &self.head }
-}
