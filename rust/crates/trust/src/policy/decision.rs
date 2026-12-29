@@ -100,11 +100,17 @@ pub(super) fn installs_issuer(version: u64) -> bool {
 
 /// Independent high-water marks within one authenticated policy stream.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, Eq, PartialEq, Hash))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq, Hash))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct PolicyVersions {
     pub cell: u64,
     pub signer: u64,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for PolicyVersions {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.cell == 0, out.signer == 0))]
+    fn default() -> Self { Self::observed(0, None) }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

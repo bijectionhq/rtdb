@@ -152819,6 +152819,7 @@
         "rtdb_trust::rights::set::RightSet::bits": "rust/crates/trust/src/rights/set.rs",
         "rtdb_trust::rights::set::RightSet::contains": "rust/crates/trust/src/rights/set.rs",
         "rtdb_trust::rights::set::RightSet::covered_holds": "rust/crates/trust/src/rights/set.rs",
+        "rtdb_trust::rights::set::RightSet::default": "rust/crates/trust/src/rights/set.rs",
         "rtdb_trust::rights::set::RightSet::empty": "rust/crates/trust/src/rights/set.rs",
         "rtdb_trust::rights::set::RightSet::from_bits": "rust/crates/trust/src/rights/set.rs",
         "rtdb_trust::rights::set::RightSet::from_distinct": "rust/crates/trust/src/rights/set.rs",
@@ -152860,6 +152861,7 @@
         "rtdb_trust::principal::principal_step::AccountProof::proves_account": "rust/crates/trust/src/principal/principal_step.rs",
         "rtdb_trust::principal::policy_step::configured_rights": "rust/crates/trust/src/principal/policy_step.rs",
         "rtdb_trust::operator_step::operator_admitted": "rust/crates/trust/src/operator_step.rs",
+        "rtdb_trust::policy::decision::PolicyVersions::default": "rust/crates/trust/src/policy/decision.rs",
         "rtdb_trust::policy::decision::PolicyVersions::join": "rust/crates/trust/src/policy/decision.rs",
         "rtdb_trust::policy::decision::PolicyVersions::observed": "rust/crates/trust/src/policy/decision.rs",
         "rtdb_trust::policy::decision::PolicyVersions::reach": "rust/crates/trust/src/policy/decision.rs",
@@ -152942,6 +152944,13 @@
           "file": "rust/crates/trust/src/principal/policy_step.rs",
           "find": "root_alone && matches!(str::cmp(user, root), Ordering::Equal)",
           "replace": "root_alone"
+        },
+        "default_grants_write": {
+          "function": "rtdb_trust::rights::set::RightSet::default",
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "fn default() -> Self { Self::empty() }",
+          "replace": "fn default() -> Self { Self::only(Right::Write) }",
+          "defect": "A default grant permits writes."
         },
         "rights_set_empty_needed_whole": {
           "function": "rtdb_trust::rights::set::RightSet::grant",
@@ -153232,6 +153241,20 @@
           "find": "same_use && observed.reach(accepted)",
           "replace": "observed.reach(accepted)",
           "defect": "A new observation renews a permit for a different use."
+        },
+        "default_invents_cell_revision": {
+          "function": "rtdb_trust::policy::decision::PolicyVersions::default",
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "Self::observed(0, None)",
+          "replace": "Self::observed(1, None)",
+          "defect": "An empty observation advances the cell version."
+        },
+        "default_invents_signer_revision": {
+          "function": "rtdb_trust::policy::decision::PolicyVersions::default",
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "Self::observed(0, None)",
+          "replace": "Self::observed(0, Some(1))",
+          "defect": "An empty observation advances the signer version."
         },
         "trust_policy_join_versions": {
           "function": "rtdb_trust::policy::decision::PolicyVersions::join",

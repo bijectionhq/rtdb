@@ -100,9 +100,18 @@ impl Right {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq, Hash))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, Hash))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RightSet(u16);
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for RightSet {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.mask() == 0,
+        forall|right: Right| !#[trigger] out.holds(right),
+    ))]
+    fn default() -> Self { Self::empty() }
+}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl RightSet {

@@ -41,6 +41,15 @@ mod tests {
     use super::{Grant, Right, RightSet, WritePath, WriteUse};
 
     #[test]
+    fn default_grant_refuses_every_right() {
+        let held = RightSet::default();
+        assert_eq!(held.bits(), 0);
+        for right in Right::ALL {
+            assert_eq!(held.grant(RightSet::only(right)), Grant::Refused);
+        }
+    }
+
+    #[test]
     fn read_only_refusal_identifies_only_a_missing_write_for_a_reader() {
         let read = RightSet::only(Right::Read);
         let write = RightSet::only(Right::Write);

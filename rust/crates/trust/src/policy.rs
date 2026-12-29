@@ -223,6 +223,14 @@ mod tests {
     use rtdb_crypto::evidence::PoolSigner;
 
     #[test]
+    fn default_observation_reaches_neither_first_revision() {
+        let initial = PolicyVersions::default();
+        assert_eq!(initial, PolicyVersions { cell: 0, signer: 0 });
+        assert!(!initial.reach(PolicyVersions { cell: 1, signer: 0 }));
+        assert!(!initial.reach(PolicyVersions { cell: 0, signer: 1 }));
+    }
+
+    #[test]
     fn absence_of_a_signer_cannot_advance_a_signer_observation() {
         let signed = PolicyVersions::observed(3, Some(1));
         let unsigned = PolicyVersions::observed(4, None);

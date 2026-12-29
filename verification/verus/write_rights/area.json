@@ -42,9 +42,15 @@
     "proof::laws::a_counted_effect_is_asked": "verification/verus/write_rights/laws.rs",
     "proof::typed_rights::typed_use": "rust/crates/adapter-services/src/protocol/native/typed_rights.rs",
     "proof::typed_rights::required": "rust/crates/adapter-services/src/protocol/native/typed_rights.rs",
+    "proof::set::RightSet::default": "rust/crates/trust/src/rights/set.rs",
     "proof::set::RightSet::empty": "rust/crates/trust/src/rights/set.rs"
   },
   "controls": {
+    "default_grants_write": {
+      "defect": "A default grant permits writes.",
+      "mutate": [{"file": "rust/crates/trust/src/rights/set.rs", "find": "fn default() -> Self { Self::empty() }", "replace": "fn default() -> Self { Self::only(Right::Write) }"}],
+      "expect": [{"file": "rust/crates/trust/src/rights/set.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
     "a_nonreader_is_told_as_read_only": {
       "defect": "A grant without Read is reported as read-only.",
       "mutate": [

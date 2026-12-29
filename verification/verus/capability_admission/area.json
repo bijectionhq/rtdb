@@ -42,6 +42,7 @@
     "proof::policy::agreement": "rust/crates/trust/src/policy/decision.rs",
     "proof::production::same_use": "rust/crates/trust/src/authorization/decision.rs",
     "proof::production::exact_birth": "rust/crates/trust/src/authorization/decision.rs",
+    "proof::policy::PolicyVersions::default": "rust/crates/trust/src/policy/decision.rs",
     "proof::policy::PolicyVersions::join": "rust/crates/trust/src/policy/decision.rs",
     "proof::policy::PolicyVersions::observed": "rust/crates/trust/src/policy/decision.rs",
     "proof::policy::PolicyVersions::reach": "rust/crates/trust/src/policy/decision.rs",
@@ -52,6 +53,16 @@
     "proof::laws::a_new_revision_is_current_only_for_its_own_digest": "verification/verus/capability_admission/laws.rs"
   },
   "controls": {
+    "default_invents_cell_revision": {
+      "defect": "An empty observation advances the cell version.",
+      "mutate": [{"file": "rust/crates/trust/src/policy/decision.rs", "find": "Self::observed(0, None)", "replace": "Self::observed(1, None)"}],
+      "expect": [{"file": "rust/crates/trust/src/policy/decision.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
+    "default_invents_signer_revision": {
+      "defect": "An empty observation advances the signer version.",
+      "mutate": [{"file": "rust/crates/trust/src/policy/decision.rs", "find": "Self::observed(0, None)", "replace": "Self::observed(0, Some(1))"}],
+      "expect": [{"file": "rust/crates/trust/src/policy/decision.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
     "trust_copy_key_ignores_last_byte": {
       "defect": "Accepts a key that differs from the verified subject in its last byte.",
       "mutate": [
