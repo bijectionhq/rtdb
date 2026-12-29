@@ -63105,6 +63105,216 @@
           "find": "if rest.len() == 0 { Ok(Plain::Integers(values)) } else { Err(Unread::Trailing) }",
           "replace": "Ok(Plain::Integers(values))"
         },
+        "format_iid_bounds_byte_order_is_strict": {
+          "function": "rtdb_format::iid_bounds::nowhere_above",
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "#[trigger] low[i] <= high[i],\n    ensures !lex::before(high, low),",
+          "replace": "#[trigger] low[i] <= high[i],\n    ensures lex::before(low, high),",
+          "defect": "Requires equal IDs to sort strictly before themselves."
+        },
+        "format_iid_bounds_swapped_middle_digits": {
+          "function": "rtdb_format::iid_bounds::digits_make",
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "byte == 64 * digit(byte, 0) + 16 * digit(byte, 1) + 4 * digit(byte, 2) + digit(byte, 3),",
+          "replace": "byte == 64 * digit(byte, 0) + 4 * digit(byte, 1) + 16 * digit(byte, 2) + digit(byte, 3),",
+          "defect": "Swaps the place values of the two middle base-four digits."
+        },
+        "format_iid_bounds_bucket_in_every_lane": {
+          "function": "rtdb_format::iid_bounds::in_lane",
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "#[trigger] digit(out, other) == if other == lane { bucket } else { digit(byte, other) },",
+          "replace": "#[trigger] digit(out, other) == if other != lane { bucket } else { digit(byte, other) },",
+          "defect": "Copies the bucket into the untouched lanes and preserves the selected lane."
+        },
+        "format_iid_bounds_reversed_digit_order": {
+          "function": "rtdb_format::iid_bounds::digits_order",
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "#[trigger] iid_digit(low, i) <= iid_digit(high, i),\n    ensures !lex::before(high, low),",
+          "replace": "#[trigger] iid_digit(low, i) <= iid_digit(high, i),\n    ensures !lex::before(low, high),",
+          "defect": "Reverses the byte order implied by ordered digits."
+        },
+        "format_iid_bounds_reversed_path_ends": {
+          "function": "rtdb_format::iid_bounds::a_path_encloses",
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "ensures between(lower, id, upper),",
+          "replace": "ensures between(upper, id, lower),",
+          "defect": "Uses the greatest ID of the path as its lower bound."
+        },
+        "format_iid_bounds_shared_prefix_differs": {
+          "function": "rtdb_format::iid_bounds::between_equal_bytes",
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "ensures forall|k: int| 0 <= k < upto ==> #[trigger] id[k] == lower[k],",
+          "replace": "ensures forall|k: int| 0 <= k < upto ==> #[trigger] id[k] != lower[k],",
+          "defect": "Requires the enclosed ID to differ at every shared prefix byte."
+        },
+        "format_iid_bounds_excludes_own_path": {
+          "function": "rtdb_format::iid_bounds::the_ends_enclose_their_path_alone",
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "ensures follows(id, path),",
+          "replace": "ensures !follows(id, path),",
+          "defect": "Excludes IDs between the path endpoints from that path."
+        },
+        "format_iid_bounds_child_precedes_parent": {
+          "function": "rtdb_format::iid_bounds::a_branch_encloses",
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "ensures !lex::before(inner.0, outer.0), !lex::before(outer.1, inner.1),",
+          "replace": "ensures !lex::before(outer.0, inner.0), !lex::before(outer.1, inner.1),",
+          "defect": "Forbids a child range from starting after its parent."
+        },
+        "format_iid_bounds_drops_bucket_three": {
+          "function": "rtdb_format::iid_bounds::without_its_end",
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "ensures is_path(path.drop_last()), path.last() < 4,",
+          "replace": "ensures is_path(path.drop_last()), path.last() < 3,",
+          "defect": "Rules out the fourth bucket as the last digit of a path."
+        },
+        "format_iid_bounds_no_path_zero": {
+          "function": "rtdb_format::iid_bounds::numbered_below",
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "ensures 0 <= numbered(path) < pow4(path.len()),",
+          "replace": "ensures 0 < numbered(path) < pow4(path.len()),",
+          "defect": "Excludes zero from the path numbers."
+        },
+        "format_iid_bounds_path_number_collision": {
+          "function": "rtdb_format::iid_bounds::one_number_one_path",
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "numbered(a) == numbered(b),\n    ensures a == b,",
+          "replace": "numbered(a) == numbered(b),\n    ensures a != b,",
+          "defect": "Requires distinct paths for the same number at the same depth."
+        },
+        "format_iid_bounds_multiple_paths_per_id": {
+          "function": "rtdb_format::iid_bounds::one_path_of_each_id",
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "&& follows(id, (#[trigger] paths[i])@) && follows(id, (#[trigger] paths[j])@) ==> i == j,",
+          "replace": "&& follows(id, (#[trigger] paths[i])@) && follows(id, (#[trigger] paths[j])@) ==> i != j,",
+          "defect": "Requires two matches for an ID to have different indices even when they are the same match."
+        },
+        "format_iid_bounds_ambiguous_padding": {
+          "function": "rtdb_format::iid_bounds::one_padding",
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "requires pads(a, prefix, fill), pads(b, prefix, fill),\n    ensures a == b,",
+          "replace": "requires pads(a, prefix, fill), pads(b, prefix, fill),\n    ensures a != b,",
+          "defect": "Claims that padding the same prefix with the same byte gives different IDs."
+        },
+        "format_key_bound_reversed_full_keys": {
+          "function": "rtdb_format::key_bound::cuts_order",
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "ensures lex::before(a, b),",
+          "replace": "ensures lex::before(b, a),",
+          "defect": "Orders full keys in the opposite direction from their distinct prefixes."
+        },
+        "format_key_bound_key_before_prefix": {
+          "function": "rtdb_format::key_bound::cut_leads",
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "ensures !lex::before(value, cut(value)),",
+          "replace": "ensures lex::before(value, cut(value)),",
+          "defect": "Places a key strictly before its own prefix."
+        },
+        "format_key_bound_swapped_query_ends": {
+          "function": "rtdb_format::key_bound::a_key_in_range_keeps_its_page",
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "ensures overlaps(bounds, lo, hi),",
+          "replace": "ensures overlaps(bounds, hi, lo),",
+          "defect": "Tests page overlap with the query endpoints exchanged."
+        },
+        "format_key_bound_reverse_walk_goes_forward": {
+          "function": "rtdb_format::key_bound::trailing_page_holds_later_keys",
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "ensures if reverse { lex::before(value, key) } else { lex::before(key, value) },",
+          "replace": "ensures if reverse { lex::before(key, value) } else { lex::before(key, value) },",
+          "defect": "Places trailing keys after the cursor in ascending order during a reverse walk."
+        },
+        "format_key_bound_page_excludes_member": {
+          "function": "rtdb_format::key_bound::a_page_encloses_its_keys",
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "ensures encloses(after[n], values[i]),",
+          "replace": "ensures !encloses(after[n], values[i]),",
+          "defect": "Excludes a key already added to the page."
+        },
+        "format_key_bound_narrowing_keeps_every_key": {
+          "function": "rtdb_format::key_bound::wider",
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "ensures forall|value: Seq<u8>| #[trigger] encloses(inner, value) ==> encloses(outer, value),",
+          "replace": "ensures forall|value: Seq<u8>| #[trigger] encloses(outer, value) ==> encloses(inner, value),",
+          "defect": "Claims every key in the wider bounds also fits the narrower bounds."
+        },
+        "format_key_bound_rejects_matching_page": {
+          "function": "rtdb_format::key_bound::an_accepted_value_keeps_its_page",
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "ensures admits(bounds, relation, named),",
+          "replace": "ensures !admits(bounds, relation, named),",
+          "defect": "Rejects a page containing a value that satisfies the predicate."
+        },
+        "format_key_bound_reversed_payload": {
+          "function": "rtdb_format::key_bound::a_range_of_one_type",
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "ensures is_payload(start, end, binary, lo, hi),",
+          "replace": "ensures is_payload(start, end, binary, hi, lo),",
+          "defect": "Reverses the payload bounds extracted from a typed range."
+        },
+        "format_label_slots_forgets_earlier_tags": {
+          "function": "rtdb_format::label_slots::one_more_tag",
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "ensures holds(tags.take(at + 1), other) == (holds(tags.take(at), other) || other == tags[at]@),",
+          "replace": "ensures holds(tags.take(at + 1), other) == (other == tags[at]@),",
+          "defect": "Forgets earlier tags when extending a prefix."
+        },
+        "format_label_slots_requires_both_halves": {
+          "function": "rtdb_format::label_slots::in_either_half",
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "ensures holds(tags, other) == (holds(tags.take(half), other) || holds(tags.skip(half), other)),",
+          "replace": "ensures holds(tags, other) == (holds(tags.take(half), other) && holds(tags.skip(half), other)),",
+          "defect": "Requires a tag to appear in both halves of a split list."
+        },
+        "format_label_slots_ignores_new_tag": {
+          "function": "rtdb_format::label_slots::pushed",
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "ensures forall|other: Seq<u8>| #[trigger] holds(tags.push(tag), other) == (holds(tags, other) || other == tag@),",
+          "replace": "ensures forall|other: Seq<u8>| #[trigger] holds(tags.push(tag), other) == holds(tags, other),",
+          "defect": "Ignores a newly appended tag when checking membership."
+        },
+        "format_label_slots_order_starts_at_zero": {
+          "function": "rtdb_format::label_slots::leads_the_rest",
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "ensures leads(tag, rest, from),",
+          "replace": "ensures leads(tag, rest, 0),",
+          "defect": "Extends the ordering guarantee to entries before the selected suffix."
+        },
+        "format_label_slots_duplicate_stem_positions": {
+          "function": "rtdb_format::label_slots::one_place",
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "ensures i == j,",
+          "replace": "ensures i != j,",
+          "defect": "Assigns distinct positions to identical stems in a strictly ordered dictionary."
+        },
+        "format_label_slots_set_past_width": {
+          "function": "rtdb_format::label_slots::nothing_beyond",
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "ensures !slot(bits, at),",
+          "replace": "ensures slot(bits, at),",
+          "defect": "Claims a bit beyond the dictionary width is set."
+        },
+        "format_label_slots_clears_previous_slots": {
+          "function": "rtdb_format::label_slots::a_slot_is_set",
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "forall|i: int| 0 <= i < 128 ==> #[trigger] slot(bits | (1u128 << at), i) == (slot(bits, i) || i == at),",
+          "replace": "forall|i: int| 0 <= i < 128 ==> #[trigger] slot(bits | (1u128 << at), i) == (i == at),",
+          "defect": "Clears all earlier marks when setting a slot."
+        },
+        "format_label_slots_zero_marks_all": {
+          "function": "rtdb_format::label_slots::no_slot_is_set",
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "ensures within(0u128, width), forall|i: int| 0 <= i < 128 ==> !#[trigger] slot(0u128, i),",
+          "replace": "ensures within(0u128, width), forall|i: int| 0 <= i < 128 ==> #[trigger] slot(0u128, i),",
+          "defect": "Treats the empty mask as marking every slot."
+        },
+        "format_label_slots_disjoint_means_empty": {
+          "function": "rtdb_format::label_slots::slots_that_miss",
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "ensures !(slot(left, at) && slot(right, at)),",
+          "replace": "ensures !(slot(left, at) || slot(right, at)),",
+          "defect": "Forbids a mark in either of two disjoint masks."
+        },
         "catalog_creates_a_missing_lower_bound": {
           "function": "rtdb_format::catalog_time::grain::widen",
           "file": "rust/crates/format/src/catalog_time/grain.rs",
