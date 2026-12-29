@@ -13,7 +13,7 @@ use vstd::prelude::*;
 
 /// The fields as they are written. One that is not written is 0. `billionths` is the part of a second behind the point.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Fields {
     pub years: i64,
@@ -23,6 +23,17 @@ pub struct Fields {
     pub minutes: i64,
     pub seconds: i64,
     pub billionths: i64,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for Fields {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.years == 0, out.months == 0, out.days == 0,
+        out.hours == 0, out.minutes == 0, out.seconds == 0, out.billionths == 0,
+    ))]
+    fn default() -> Self {
+        Self { years: 0, months: 0, days: 0, hours: 0, minutes: 0, seconds: 0, billionths: 0 }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -434,7 +445,7 @@ pub fn measured(negative: bool, fields: Fields) -> Option<IntervalParts> {
 pub(crate) fn integer_interval(value: i128, field: IntervalField) -> Option<IntervalParts> {
     if value < i64::MIN as i128 || value > i64::MAX as i128 { return None; }
     let value = value as i64;
-    let mut fields = Fields { years: 0, months: 0, days: 0, hours: 0, minutes: 0, seconds: 0, billionths: 0 };
+    let mut fields = Fields::default();
     match field {
         IntervalField::Year => fields.years = value,
         IntervalField::Month => fields.months = value,
@@ -471,6 +482,7 @@ mod tests {
             (Year, -24, 0, 0), (Month, -2, 0, 0), (Day, 0, -2, 0),
             (Hour, 0, 0, -7_200_000_000_000), (Minute, 0, 0, -120_000_000_000), (Second, 0, 0, -2_000_000_000),
         ] {
+            assert_eq!(integer_interval(0, field), Some(IntervalParts { months: 0, days: 0, nanos: 0 }));
             assert_eq!(integer_interval(-2, field), Some(IntervalParts { months, days, nanos }));
             assert_eq!(integer_interval(i128::from(i64::MIN), field), None);
             assert_eq!(integer_interval(i128::from(i64::MAX), field), None);

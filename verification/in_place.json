@@ -97447,6 +97447,7 @@
         "rtdb_lang::integer_result::common_width": "rust/crates/lang/src/integer_result.rs",
         "rtdb_lang::integer_result::result_width": "rust/crates/lang/src/integer_result.rs",
         "rtdb_lang::integer_result::sign_changed": "rust/crates/lang/src/integer_result.rs",
+        "rtdb_lang::interval_fields::Fields::default": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::interval_fields::compound": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::interval_fields::compound_pattern": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::interval_fields::duration_nanos": "rust/crates/lang/src/interval_fields.rs",
@@ -97570,6 +97571,7 @@
         "rtdb_lang::regex_step::search_agrees": "rust/crates/lang/src/regex_step.rs",
         "rtdb_lang::regex_step::split_starts": "rust/crates/lang/src/regex_step.rs",
         "rtdb_lang::regex_step::unmatched_start": "rust/crates/lang/src/regex_step.rs",
+        "rtdb_lang::regex_work::RegexFlags::default": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::regex_work::RegexFlags::with_flag": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::regex_work::binary_like_bytes": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::regex_work::capture_digit": "rust/crates/lang/src/regex_work.rs",
@@ -97954,6 +97956,13 @@
           "find": "(matches_from(input, pattern, at as int, next as int) || remaining(input, pattern, open)),",
           "replace": "(matches_from(input, pattern, at as int, next as int) && remaining(input, pattern, open)),",
           "defect": "Refuses direct matches without a successful percent retry."
+        },
+        "unwritten_fraction_adds_a_nanosecond": {
+          "function": "rtdb_lang::interval_fields::Fields::default",
+          "file": "rust/crates/lang/src/interval_fields.rs",
+          "find": "seconds: 0, billionths: 0 }",
+          "replace": "seconds: 0, billionths: 1 }",
+          "defect": "An integer interval acquires a fractional second even when its value is zero."
         },
         "interval_prefix_recovers": {
           "function": "rtdb_lang::interval_fields::refused_prefix",
@@ -98836,6 +98845,13 @@
           "file": "rust/crates/lang/src/bits.rs",
           "find": "        BitOp::Or => left | right,\n",
           "replace": "        BitOp::Or => left ^ right,\n"
+        },
+        "empty_flags_ignore_case": {
+          "function": "rtdb_lang::regex_work::RegexFlags::default",
+          "file": "rust/crates/lang/src/regex_work.rs",
+          "find": "case_insensitive: false,",
+          "replace": "case_insensitive: true,",
+          "defect": "A pattern matches regardless of case without the i flag."
         },
         "regex_duplicate_toggles": {
           "function": "rtdb_lang::regex_work::RegexFlags::with_flag",

@@ -78,13 +78,23 @@ pub(crate) fn replacement_flags<T>(arity: usize, first_text: Option<T>, empty: T
 
 /// Typed flags admitted by RTDB regular expressions (`i`, `s`, `m`, `x`).
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RegexFlags {
     pub case_insensitive: bool,
     pub dot_matches_new_line: bool,
     pub multi_line: bool,
     pub ignore_whitespace: bool,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for RegexFlags {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        !out.case_insensitive, !out.dot_matches_new_line, !out.multi_line, !out.ignore_whitespace,
+    ))]
+    fn default() -> Self {
+        Self { case_insensitive: false, dot_matches_new_line: false, multi_line: false, ignore_whitespace: false }
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

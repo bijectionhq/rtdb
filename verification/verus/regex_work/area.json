@@ -15,6 +15,7 @@
     "proof::regex_work::name_end": "rust/crates/lang/src/regex_work.rs",
     "proof::regex_work::reference": "rust/crates/lang/src/regex_work.rs",
     "proof::regex_work::replacement_flags": "rust/crates/lang/src/regex_work.rs",
+    "proof::regex_work::RegexFlags::default": "rust/crates/lang/src/regex_work.rs",
     "proof::regex_work::RegexFlags::with_flag": "rust/crates/lang/src/regex_work.rs",
     "proof::regex_work::replacement_capacity": "rust/crates/lang/src/regex_work.rs",
     "proof::regex_work::binary_like_bytes": "rust/crates/lang/src/regex_work.rs",
@@ -23,6 +24,11 @@
     "proof::regex_work::charge_search": "rust/crates/lang/src/regex_work.rs"
   },
   "controls": {
+    "empty_flags_ignore_case": {
+      "defect": "A pattern matches regardless of case without the i flag.",
+      "mutate": [{"file":"rust/crates/lang/src/regex_work.rs","find":"case_insensitive: false,","replace":"case_insensitive: true,"}],
+      "expect": [{"file":"rust/crates/lang/src/regex_work.rs","function":"default","category":"postcondition not satisfied"}]
+    },
     "wildcard_reuses_second_digit": {
       "defect": "A percent leaves the second hexadecimal digit for the next place.",
       "mutate": [{"file":"rust/crates/lang/src/regex_work.rs","find":"('2', Some('5')) => ('%', true),","replace":"('2', Some('5')) => ('%', false),"}],

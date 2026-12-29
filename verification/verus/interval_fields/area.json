@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::interval_fields::Fields::default": "rust/crates/lang/src/interval_fields.rs",
     "proof::interval_fields::compound": "rust/crates/lang/src/interval_fields.rs",
     "proof::interval_fields::compound_pattern": "rust/crates/lang/src/interval_fields.rs",
     "proof::interval_fields::fraction_slot": "rust/crates/lang/src/interval_fields.rs",
@@ -27,6 +28,23 @@
     "proof::interval_fields::measured": "rust/crates/lang/src/interval_fields.rs"
   },
   "controls": {
+    "unwritten_fraction_adds_a_nanosecond": {
+      "defect": "An integer interval acquires a fractional second even when its value is zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/interval_fields.rs",
+          "find": "seconds: 0, billionths: 0 }",
+          "replace": "seconds: 0, billionths: 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/interval_fields.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "interval_prefix_recovers": {
       "defect": "Claims padding turns a refused prefix into a valid field.",
       "mutate": [

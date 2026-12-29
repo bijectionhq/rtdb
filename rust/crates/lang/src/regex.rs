@@ -336,8 +336,11 @@ mod tests {
     #[test]
     fn query_patterns_apply_flags_and_admit_compilation() {
         let scope = AllocationScope::new(&MemoryBudget::new(1 << 22)).unwrap();
+        assert_eq!(RegexFlags::parse("").unwrap(), RegexFlags {
+            case_insensitive: false, dot_matches_new_line: false, multi_line: false, ignore_whitespace: false,
+        });
         assert_eq!(RegexFlags::parse("imimi").unwrap(), RegexFlags {
-            case_insensitive: true, multi_line: true, ..RegexFlags::default()
+            case_insensitive: true, dot_matches_new_line: false, multi_line: true, ignore_whitespace: false,
         });
         assert_eq!(RegexFlags::parse("ixé").unwrap_err().code, crate::errors::INVALID_FLAG);
         let program = RegexProgram::compile("^ a . b $", "ismx", &scope).unwrap();
