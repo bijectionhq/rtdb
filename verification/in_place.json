@@ -101925,6 +101925,188 @@
         "rtdb_keys::unit::unit_step::unit_range": "rust/crates/keys/src/unit/unit_step.rs"
       },
       "controls": {
+        "keys_destroy_on_drift": {
+          "function": "rtdb_keys::bucket::end_runs::destroy",
+          "file": "rust/crates/keys/src/bucket/end_runs.rs",
+          "find": "if drifted { return Next::Done(Err(EndRefusal::Drifted)); }",
+          "replace": "if !drifted { return Next::Done(Err(EndRefusal::Drifted)); }",
+          "defect": "Begin destruction after the media drift check fails."
+        },
+        "keys_end_after_serving": {
+          "function": "rtdb_keys::bucket::end_runs::EndRun::step",
+          "file": "rust/crates/keys/src/bucket/end_runs.rs",
+          "find": "(Buried::Done, Region::Serving) => Next::Ask(Bury { region: Region::Recovery }, EndRun { region: Region::Recovery }),",
+          "replace": "(Buried::Done, Region::Serving) => Next::Done(Ok(())),",
+          "defect": "Report destruction after only the serving region confirms its tombstone."
+        },
+        "keys_inspect_recovery_first": {
+          "function": "rtdb_keys::bucket::end_runs::state",
+          "file": "rust/crates/keys/src/bucket/end_runs.rs",
+          "find": "Next::Ask(Look { region: Region::Serving }, StateRun { region: Region::Serving })",
+          "replace": "Next::Ask(Look { region: Region::Recovery }, StateRun { region: Region::Recovery })",
+          "defect": "Inspect recovery before establishing a serving tombstone."
+        },
+        "keys_infer_recovery_tombstone": {
+          "function": "rtdb_keys::bucket::end_runs::StateRun::step",
+          "file": "rust/crates/keys/src/bucket/end_runs.rs",
+          "find": "Next::Ask(Look { region: Region::Recovery }, StateRun { region: Region::Recovery }),",
+          "replace": "Next::Done(Ok(RegionalKey::Destroyed)),",
+          "defect": "Infer both tombstones from the serving slot alone."
+        },
+        "keys_make_on_drift": {
+          "function": "rtdb_keys::bucket::make_run::begin",
+          "file": "rust/crates/keys/src/bucket/make_run.rs",
+          "find": "if drifted { return Next::Done(Err(Refusal::Drifted)); }",
+          "replace": "if !drifted { return Next::Done(Err(Refusal::Drifted)); }",
+          "defect": "Start provisioning despite media drift."
+        },
+        "keys_offer_counts_as_copy": {
+          "function": "rtdb_keys::bucket::make_run::MakeRun::step",
+          "file": "rust/crates/keys/src/bucket/make_run.rs",
+          "find": "(What::Offer, Told::Bound(true)) => What::Copy,",
+          "replace": "(What::Offer, Told::Bound(true)) => return Next::Done(Ok(round)),",
+          "defect": "Count a serving offer as a successful recovery copy."
+        },
+        "keys_foreign_tombstone": {
+          "function": "rtdb_keys::bucket::stored_key::read",
+          "file": "rust/crates/keys/src/bucket/stored_key.rs",
+          "find": "return StoredKey::Tombstone;",
+          "replace": "return StoredKey::Foreign;",
+          "defect": "Classify an exact tombstone as foreign bytes."
+        },
+        "keys_destroyed_live_tag": {
+          "function": "rtdb_keys::bucket::stored_key::live",
+          "file": "rust/crates/keys/src/bucket/stored_key.rs",
+          "find": "bytes.extend_from_slice(LIVE);",
+          "replace": "bytes.extend_from_slice(TOMBSTONE);",
+          "defect": "Prefix a live generation with the destruction tag."
+        },
+        "keys_live_tombstone_tag": {
+          "function": "rtdb_keys::bucket::stored_key::tombstone",
+          "file": "rust/crates/keys/src/bucket/stored_key.rs",
+          "find": "pub fn tombstone() -> &'static [u8] { TOMBSTONE }",
+          "replace": "pub fn tombstone() -> &'static [u8] { LIVE }",
+          "defect": "Write the live tag for a destroyed generation."
+        },
+        "keys_probe_current_generation": {
+          "function": "rtdb_keys::database_keys::series_runs::mint",
+          "file": "rust/crates/keys/src/database_keys/series_runs.rs",
+          "find": "Ask::Look(generation - 1), MintRun",
+          "replace": "Ask::Look(generation), MintRun",
+          "defect": "Check the requested generation for its own predecessor."
+        },
+        "keys_skip_series_recheck": {
+          "function": "rtdb_keys::database_keys::series_runs::MintRun::step",
+          "file": "rust/crates/keys/src/database_keys/series_runs.rs",
+          "find": "Next::Ask(Ask::Still, MintRun { generation, at: Minting::Still })",
+          "replace": "Next::Done(Ok(()))",
+          "defect": "Report a later mint before confirming that the series remains open."
+        },
+        "keys_repeat_retired_slot": {
+          "function": "rtdb_keys::database_keys::series_runs::SeriesEndRun::step",
+          "file": "rust/crates/keys/src/database_keys/series_runs.rs",
+          "find": "Next::Ask(Ask::Look(at + 1), SeriesEndRun { at: at + 1, step: Ending::Walk })",
+          "replace": "Next::Ask(Ask::Look(at), SeriesEndRun { at: at + 1, step: Ending::Walk })",
+          "defect": "Advance the retirement cursor while reading the previous slot again."
+        },
+        "keys_forget_supplied_family_key": {
+          "function": "rtdb_keys::family_key_run::begin",
+          "file": "rust/crates/keys/src/family_key_run.rs",
+          "find": "FamilyKeyRun { at: Ask::Look, brought }",
+          "replace": "FamilyKeyRun { at: Ask::Look, brought: !brought }",
+          "defect": "Invert whether the caller supplied a family key."
+        },
+        "keys_accept_uncompared_family_key": {
+          "function": "rtdb_keys::family_key_run::FamilyKeyRun::step",
+          "file": "rust/crates/keys/src/family_key_run.rs",
+          "find": "if !brought { return Next::Done(Ok(())); }",
+          "replace": "if brought { return Next::Done(Ok(())); }",
+          "defect": "Accept a supplied family key without comparing it to the live key."
+        },
+        "keys_discard_sealing_purpose": {
+          "function": "rtdb_keys::kek_run::begin",
+          "file": "rust/crates/keys/src/kek_run.rs",
+          "find": "KekRun { at: Ask::Lease, seals }",
+          "replace": "KekRun { at: Ask::Lease, seals: !seals }",
+          "defect": "Exchange the reading and sealing purposes when requesting a lease."
+        },
+        "keys_seal_under_read_lease": {
+          "function": "rtdb_keys::kek_run::KekRun::step",
+          "file": "rust/crates/keys/src/kek_run.rs",
+          "find": "(Ask::Lease, Told::Leased(Leased::Read)) if !seals =>",
+          "replace": "(Ask::Lease, Told::Leased(Leased::Read)) =>",
+          "defect": "Allow a read lease to authorize sealing without settlement in both regions."
+        },
+        "keys_read_before_lease_start": {
+          "function": "rtdb_keys::lease_run::begin",
+          "file": "rust/crates/keys/src/lease_run.rs",
+          "find": "Next::Ask(Ask::Start, LeaseRun { at: Ask::Start })",
+          "replace": "Next::Ask(Ask::Read, LeaseRun { at: Ask::Read })",
+          "defect": "Read the slot before starting its lease."
+        },
+        "keys_accept_late_lease": {
+          "function": "rtdb_keys::lease_run::LeaseRun::step",
+          "file": "rust/crates/keys/src/lease_run.rs",
+          "find": "(Ask::Keep, Told::Kept(false)) => return Next::Done(Err(Refusal::Late)),",
+          "replace": "(Ask::Keep, Told::Kept(false)) => return Next::Done(Ok(())),",
+          "defect": "Report a timely opening after the lease keeper refuses it."
+        },
+        "keys_allow_duplicate_head": {
+          "function": "rtdb_keys::keyrings::keyring::stored::follows",
+          "file": "rust/crates/keys/src/keyrings/keyring/stored.rs",
+          "find": "if shape.one_a_head { return false; }",
+          "replace": "if shape.one_a_head { return true; }",
+          "defect": "Accept two entries with the same head in a run requiring distinct heads."
+        },
+        "keys_swap_entry_ends": {
+          "function": "rtdb_keys::keyrings::keyring::stored::Entry::read",
+          "file": "rust/crates/keys/src/keyrings/keyring/stored.rs",
+          "find": "let entry = Self { head, text, tail };",
+          "replace": "let entry = Self { head: tail, text, tail: head };",
+          "defect": "Exchange the head and tail of a decoded entry."
+        },
+        "keys_repeat_entry_head": {
+          "function": "rtdb_keys::keyrings::keyring::stored::Entry::write",
+          "file": "rust/crates/keys/src/keyrings/keyring/stored.rs",
+          "find": "field::put(buffer, self.tail);",
+          "replace": "field::put(buffer, self.head);",
+          "defect": "Append the entry head again in the tail field."
+        },
+        "keys_reverse_run_order": {
+          "function": "rtdb_keys::keyrings::keyring::stored::read_run",
+          "file": "rust/crates/keys/src/keyrings/keyring/stored.rs",
+          "find": "if !follows(shape, last, entry)",
+          "replace": "if !follows(shape, entry, last)",
+          "defect": "Check adjacent entries in reverse order and admit descending runs."
+        },
+        "keys_swap_stored_runs": {
+          "function": "rtdb_keys::keyrings::keyring::stored::read",
+          "file": "rust/crates/keys/src/keyrings/keyring/stored.rs",
+          "find": "let stored = Stored { nodes, punctures, successors, names };",
+          "replace": "let stored = Stored { nodes, punctures, successors: names, names: successors };",
+          "defect": "Return the name and successor runs in each other's fields."
+        },
+        "keys_reject_max_pool_name": {
+          "function": "rtdb_keys::pool_lineage::envelope::header",
+          "file": "rust/crates/keys/src/pool_lineage/envelope.rs",
+          "find": "if pool.len() > 255 { return None; }",
+          "replace": "if pool.len() >= 255 { return None; }",
+          "defect": "Reject the longest pool name representable by the length byte."
+        },
+        "keys_swap_envelope_parts": {
+          "function": "rtdb_keys::pool_lineage::envelope::read",
+          "file": "rust/crates/keys/src/pool_lineage/envelope.rs",
+          "find": "Some(Envelope { pool, header, sealed })",
+          "replace": "Some(Envelope { pool, header: sealed, sealed: header })",
+          "defect": "Exchange the envelope header and sealed payload."
+        },
+        "keys_swap_locator_ids": {
+          "function": "rtdb_keys::unit::locator::decode",
+          "file": "rust/crates/keys/src/unit/locator.rs",
+          "find": "Located { lineage, keyring, object }",
+          "replace": "Located { lineage: keyring, keyring: lineage, object }",
+          "defect": "Exchange the lineage and keyring identifiers in a decoded locator."
+        },
         "keys_swap_bucket_drift": {
           "function": "rtdb_keys::bucket::media_step::drift",
           "file": "rust/crates/keys/src/bucket/media_step.rs",
