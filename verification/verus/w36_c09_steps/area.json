@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for the bounds of a wait and the counts of an owner's partial.",
+  "summary": "Signed owner counts, whole corpus counts and the cut that covers a partial.",
   "caller_sources": [
     "rust/crates/text-epochs/src/epochs/partials.rs"
   ],
@@ -11,12 +11,30 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::an_opposite_change_restores_a_count": "verification/verus/w36_c09_steps/laws.rs",
+    "proof::laws::a_published_count_is_whole": "verification/verus/w36_c09_steps/laws.rs",
+    "proof::laws::a_later_cut_holds_the_partial": "verification/verus/w36_c09_steps/laws.rs",
     "proof::partials_step::narrowed": "rust/crates/text-epochs/src/epochs/partials/partials_step.rs",
     "proof::partials_step::moved": "rust/crates/text-epochs/src/epochs/partials/partials_step.rs",
     "proof::partials_step::whole_count": "rust/crates/text-epochs/src/epochs/partials/partials_step.rs",
     "proof::partials_step::is_within": "rust/crates/text-epochs/src/epochs/partials/partials_step.rs"
   },
   "controls": {
+    "w36-c09-repeat-change": {
+      "defect": "Undoing a count change applies it a second time.",
+      "mutate": [{"file": "verification/verus/w36_c09_steps/laws.rs", "find": "(count + change) + (-change) == count", "replace": "(count + change) + change == count"}],
+      "expect": [{"file": "verification/verus/w36_c09_steps/laws.rs", "function": "an_opposite_change_restores_a_count", "category": "postcondition not satisfied"}]
+    },
+    "w36-c09-exclude-zero": {
+      "defect": "A published corpus count must be strictly positive.",
+      "mutate": [{"file": "verification/verus/w36_c09_steps/laws.rs", "find": "count >= 0 && sum == Some(count)", "replace": "count > 0 && sum == Some(count)"}],
+      "expect": [{"file": "verification/verus/w36_c09_steps/laws.rs", "function": "a_published_count_is_whole", "category": "postcondition not satisfied"}]
+    },
+    "w36-c09-reverse-cut": {
+      "defect": "A partial covered by a cut is also assumed covered by every earlier cut.",
+      "mutate": [{"file": "verification/verus/w36_c09_steps/laws.rs", "find": "cut <= later", "replace": "later <= cut"}],
+      "expect": [{"file": "verification/verus/w36_c09_steps/laws.rs", "function": "a_later_cut_holds_the_partial", "category": "postcondition not satisfied"}]
+    },
     "w36_c09_partials_narrowed": {
       "defect": "Refuses the least count that an owner can hold.",
       "mutate": [

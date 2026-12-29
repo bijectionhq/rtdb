@@ -1,5 +1,5 @@
 {
-  "summary": "Keeper roster deadlines and IPC alignment padding.",
+  "summary": "IPC alignment padding and its prefix when the gap shrinks.",
   "caller_sources": [
     "rust/crates/ipc/src/lib.rs"
   ],
@@ -11,9 +11,15 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::shorter_padding": "verification/verus/w42_a11_steps/laws.rs",
     "proof::lib_w42_step::padding": "rust/crates/ipc/src/lib_w42_step.rs"
   },
   "controls": {
+    "w42-a11-retain-full-gap": {
+      "defect": "A shorter alignment request retains the original padding length.",
+      "mutate": [{"file": "verification/verus/w42_a11_steps/laws.rs", "find": "shorter) == prefix(zeros, shorter)", "replace": "shorter) == prefix(zeros, gap)"}],
+      "expect": [{"file": "verification/verus/w42_a11_steps/laws.rs", "function": "shorter_padding", "category": "postcondition not satisfied"}]
+    },
     "w42-a11-lib-padding": {
       "defect": "Returns the unused part of the zero buffer instead of its prefix.",
       "mutate": [

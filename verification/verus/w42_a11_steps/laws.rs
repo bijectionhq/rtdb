@@ -1,4 +1,4 @@
-//! Keeper roster deadlines and IPC alignment padding.
+//! IPC alignment padding and its prefix when the gap shrinks.
 
 use crate::lib_w42_step::prefix;
 use vstd::prelude::*;

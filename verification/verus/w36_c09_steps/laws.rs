@@ -1,4 +1,4 @@
-//! Composition laws for the bounds of a wait and the counts of an owner's partial.
+//! Signed owner counts, whole corpus counts and the cut that covers a partial.
 
 use crate::partials_step;
 use vstd::prelude::*;

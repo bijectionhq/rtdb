@@ -11,12 +11,42 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::every_shorter_array_keeps_its_bounds": "verification/verus/w36_c06_steps/laws.rs",
+    "proof::laws::a_read_header_has_one_form": "verification/verus/w36_c06_steps/laws.rs",
+    "proof::laws::the_standard_empty_header_is_read": "verification/verus/w36_c06_steps/laws.rs",
+    "proof::laws::no_present_element_reads_as_null": "verification/verus/w36_c06_steps/laws.rs",
+    "proof::laws::an_empty_dimension_starts_anywhere": "verification/verus/w36_c06_steps/laws.rs",
     "proof::float_array_step::header": "rust/crates/pg-codec/src/float_array_step.rs",
     "proof::float_array_step::bounds_hold": "rust/crates/pg-codec/src/float_array_step.rs",
     "proof::float_array_step::is_null": "rust/crates/pg-codec/src/float_array_step.rs",
     "proof::float_array_step::has_trailing": "rust/crates/pg-codec/src/float_array_step.rs"
   },
   "controls": {
+    "w36-c06-prefix-overrun": {
+      "defect": "The prefix bound includes an extra element at the wire limit.",
+      "mutate": [{"file": "verification/verus/w36_c06_steps/laws.rs", "find": "ends_on_wire(shorter, lower)", "replace": "ends_on_wire(shorter + 1, lower)"}],
+      "expect": [{"file": "verification/verus/w36_c06_steps/laws.rs", "function": "every_shorter_array_keeps_its_bounds", "category": "postcondition not satisfied"}]
+    },
+    "w36-c06-overlapping-forms": {
+      "defect": "An empty array also has a dimension to read.",
+      "mutate": [{"file": "verification/verus/w36_c06_steps/laws.rs", "find": "header is Empty <==> !(header is OneDimension)", "replace": "header is Empty <==> (header is OneDimension)"}],
+      "expect": [{"file": "verification/verus/w36_c06_steps/laws.rs", "function": "a_read_header_has_one_form", "category": "postcondition not satisfied"}]
+    },
+    "w36-c06-empty-with-dimension": {
+      "defect": "The empty header announces one dimension.",
+      "mutate": [{"file": "verification/verus/w36_c06_steps/laws.rs", "find": "header(0, 0, true)", "replace": "header(1, 0, true)"}],
+      "expect": [{"file": "verification/verus/w36_c06_steps/laws.rs", "function": "the_standard_empty_header_is_read", "category": "assertion failed"}]
+    },
+    "w36-c06-null-as-present": {
+      "defect": "The present element range includes the null sentinel.",
+      "mutate": [{"file": "verification/verus/w36_c06_steps/laws.rs", "find": "requires length >= 0", "replace": "requires length >= -1"}],
+      "expect": [{"file": "verification/verus/w36_c06_steps/laws.rs", "function": "no_present_element_reads_as_null", "category": "assertion failed"}]
+    },
+    "w36-c06-empty-advances": {
+      "defect": "An empty dimension advances the lower bound by one.",
+      "mutate": [{"file": "verification/verus/w36_c06_steps/laws.rs", "find": "bounds_hold(0, lower)", "replace": "bounds_hold(1, lower)"}],
+      "expect": [{"file": "verification/verus/w36_c06_steps/laws.rs", "function": "an_empty_dimension_starts_anywhere", "category": "assertion failed"}]
+    },
     "w36_c06_float_array_header": {
       "defect": "An array whose elements may be null is refused.",
       "mutate": [
