@@ -220,20 +220,19 @@ pub unsafe extern "C" fn __sanitizer_cov_trace_pc_guard_init(start: *mut u32, st
 /// Lock-free, allocation-free, and calls no crate-local helpers so LLVM instrumentation of other
 /// functions in this crate can never recurse into this hook.
 ///
-/// # Safety
-/// `guard` is null or a slot of a section that the initializer has seen.
+/// `Option<&u32>` has the nullable pointer ABI.
+/// LLVM lends the initialized slot read-only for the duration of the hit.
+// SAFETY: this is the sole definition of LLVM's trace-pc-guard edge hook.
 #[cfg(feature = "sancov")]
 #[unsafe(no_mangle)]
 #[allow(unsafe_code)]
-pub unsafe extern "C" fn __sanitizer_cov_trace_pc_guard(guard: *mut u32) {
-    if guard.is_null() || !SANCOV_RECORDING.load(Ordering::Relaxed) {
+pub extern "C" fn __sanitizer_cov_trace_pc_guard(guard: Option<&u32>) {
+    let Some(guard) = guard else { return; };
+    if !SANCOV_RECORDING.load(Ordering::Relaxed) {
         return;
     }
-    // SAFETY: LLVM passes a pointer to an initialized `u32` guard slot.
-    let mut x = unsafe { *guard };
-    if x == 0 {
-        return;
-    }
+    let mut x = *guard;
+    if x == 0 { return; }
     x ^= x >> 16;
     x = x.wrapping_mul(0x7feb_352d);
     x ^= x >> 15;
@@ -1454,10 +1453,11 @@ mod tests {
             let initialized = guards;
             initialize(&mut guards);
             assert_eq!(guards, initialized);
-            for g in &mut guards {
+            __sanitizer_cov_trace_pc_guard(None);
+            __sanitizer_cov_trace_pc_guard(Some(&0));
+            for g in &guards {
                 assert_ne!(*g, 0);
-                // SAFETY: this slot was initialized above and stays live through the hit.
-                unsafe { __sanitizer_cov_trace_pc_guard(g) };
+                __sanitizer_cov_trace_pc_guard(Some(g));
             }
             let mut snap = EdgeBitmap::new();
             let captured = sancov_snapshot_into(&mut snap, true);
