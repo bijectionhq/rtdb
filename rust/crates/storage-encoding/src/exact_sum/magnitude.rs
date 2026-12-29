@@ -30,6 +30,7 @@ verus! {
 pub open spec fn value(limbs: [u64; LIMBS]) -> int { low(limbs@, LIMBS as nat) }
 
 /// The limbs from `from` up to `n`, as a number of their own.
+#[verifier::opaque]
 pub open spec fn tail(limbs: Seq<u64>, from: nat, n: nat) -> int
     decreases n,
 {
@@ -55,6 +56,7 @@ pub proof fn split_at(limbs: Seq<u64>, from: nat, n: nat)
     ensures low(limbs, n) == low(limbs, from) + tail(limbs, from, n) * place(from), tail(limbs, from, n) >= 0,
     decreases n,
 {
+    reveal(tail);
     if n > from {
         let before = (n - 1) as nat;
         split_at(limbs, from, before);

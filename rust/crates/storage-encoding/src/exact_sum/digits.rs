@@ -20,6 +20,7 @@ use rtdb_scalar::limbs::{base, low, place};
 verus! {
 
 /// The number that the digits write in base 2^64, the highest first.
+#[verifier::opaque]
 pub open spec fn joined(digits: Seq<u64>) -> int
     decreases digits.len(),
 {
@@ -136,6 +137,7 @@ pub(super) fn odd_part(limbs: &[u64; LIMBS]) -> Option<(Vec<u64>, u32)> {
     proof_decl! { let ghost mut past = total; }
     #[cfg(verus_keep_ghost)]
     proof! {
+        assert(joined(digits@) == 0) by { reveal(joined); }
         let top = (at + 64 * left) as nat;
         if high as nat + 1 < top { vstd::arithmetic::power2::lemma_pow2_strictly_increases(high as nat + 1, top); }
     }
@@ -169,6 +171,7 @@ pub(super) fn odd_part(limbs: &[u64; LIMBS]) -> Option<(Vec<u64>, u32)> {
             one_division(base() * unit, before, past, above, digit * unit + rest);
             let next = digits@.push(digit);
             assert(next.drop_last() =~= digits@);
+            reveal(joined);
             assert(joined(next) == before * base() + digit);
             if digits@.len() == 0 {
                 // The highest bit lies in the first digit.
