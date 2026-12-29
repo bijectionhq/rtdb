@@ -107,6 +107,66 @@
     "proof::laws::a_visible_system_relation_wins": "verification/verus/w20_c16_steps/laws.rs"
   },
   "controls": {
+    "accept_short_identifier": {
+      "defect": "Allow a fifteen-byte identifier to decode as a UUID.",
+      "mutate": [{"file": "verification/verus/w20_c16_steps/laws.rs", "find": "assert(value is Some <==> original.len() == 16);", "replace": "assert(value is Some <==> (original.len() == 15 || original.len() == 16));"}],
+      "expect": [{"file": "verification/verus/w20_c16_steps/laws.rs", "function": "shared_fields_respect_sql_width", "category": "assertion failed"}]
+    },
+    "emit_taken_batch": {
+      "defect": "Count the empty slot left by a taken batch as another emission.",
+      "mutate": [{"file": "verification/verus/w20_c16_steps/laws.rs", "find": "!scan_parts_step::emitted(None::<T>)", "replace": "scan_parts_step::emitted(None::<T>)"}],
+      "expect": [{"file": "verification/verus/w20_c16_steps/laws.rs", "function": "taking_a_resolved_batch_cannot_emit_twice", "category": "postcondition not satisfied"}]
+    },
+    "omit_new_part": {
+      "defect": "Test for exhaustion before the extra part is counted.",
+      "mutate": [{"file": "verification/verus/w20_c16_steps/laws.rs", "find": "!scan_parts_step::drained((count + 1) as usize)", "replace": "!scan_parts_step::drained(count)"}],
+      "expect": [{"file": "verification/verus/w20_c16_steps/laws.rs", "function": "one_more_part_prevents_exhaustion", "category": "postcondition not satisfied"}]
+    },
+    "require_second_partition": {
+      "defect": "Exclude a single ready partition from filtering.",
+      "mutate": [{"file": "verification/verus/w20_c16_steps/laws.rs", "find": "ensures parts >= 1, ready,", "replace": "ensures parts > 1, ready,"}],
+      "expect": [{"file": "verification/verus/w20_c16_steps/laws.rs", "function": "filtering_needs_a_ready_partition", "category": "postcondition not satisfied"}]
+    },
+    "ignore_small_cache_usage": {
+      "defect": "Compare the small cache's full capacity with the large cache's remaining space.",
+      "mutate": [{"file": "verification/verus/w20_c16_steps/laws.rs", "find": "resources_step::available(small, used)", "replace": "resources_step::available(small, 0)"}],
+      "expect": [{"file": "verification/verus/w20_c16_steps/laws.rs", "function": "a_larger_cache_preserves_headroom", "category": "postcondition not satisfied"}]
+    },
+    "advance_saturated_clock": {
+      "defect": "Require strictly later readings even after the clock saturates.",
+      "mutate": [{"file": "verification/verus/w20_c16_steps/laws.rs", "find": "resources_step::clock(first) <= resources_step::clock(second)", "replace": "resources_step::clock(first) < resources_step::clock(second)"}],
+      "expect": [{"file": "verification/verus/w20_c16_steps/laws.rs", "function": "sampling_time_never_goes_back", "category": "postcondition not satisfied"}]
+    },
+    "reuse_patch_start": {
+      "defect": "Resolve both missing patch endpoints to the lower bound.",
+      "mutate": [{"file": "verification/verus/w20_c16_steps/laws.rs", "find": "dml_step::bound(true) < dml_step::bound(false)", "replace": "dml_step::bound(true) < dml_step::bound(true)"}],
+      "expect": [{"file": "verification/verus/w20_c16_steps/laws.rs", "function": "an_unbounded_patch_is_not_empty", "category": "postcondition not satisfied"}]
+    },
+    "erase_clock_arguments": {
+      "defect": "Pass zero arity to the clock classifier for a call with arguments.",
+      "mutate": [{"file": "verification/verus/w20_c16_steps/laws.rs", "find": "dml_step::clock_call(true, arity)", "replace": "dml_step::clock_call(true, 0)"}],
+      "expect": [{"file": "verification/verus/w20_c16_steps/laws.rs", "function": "a_cast_cannot_hide_clock_arguments", "category": "postcondition not satisfied"}]
+    },
+    "forget_live_endpoint": {
+      "defect": "Reuse the old seen flag when considering the static endpoint.",
+      "mutate": [{"file": "verification/verus/w20_c16_steps/laws.rs", "find": "runtime_step::include_uri(true, seen || eligible)", "replace": "runtime_step::include_uri(true, seen)"}],
+      "expect": [{"file": "verification/verus/w20_c16_steps/laws.rs", "function": "a_live_endpoint_preempts_its_static_copy", "category": "postcondition not satisfied"}]
+    },
+    "reset_recorded_failure": {
+      "defect": "Clear the failure flag before deciding whether to record another failure.",
+      "mutate": [{"file": "verification/verus/w20_c16_steps/laws.rs", "find": "runtime_step::records_failure(true, interrupted)", "replace": "runtime_step::records_failure(false, interrupted)"}],
+      "expect": [{"file": "verification/verus/w20_c16_steps/laws.rs", "function": "a_recorded_failure_is_final", "category": "postcondition not satisfied"}]
+    },
+    "reverse_schema_fallbacks": {
+      "defect": "Prefer the public schema over the system schema when grouping fallbacks.",
+      "mutate": [{"file": "verification/verus/w20_c16_steps/laws.rs", "find": "pg_catalog_step::preferred(system, public_oid)", "replace": "pg_catalog_step::preferred(public_oid, system)"}],
+      "expect": [{"file": "verification/verus/w20_c16_steps/laws.rs", "function": "schema_search_can_group_fallbacks", "category": "postcondition not satisfied"}]
+    },
+    "public_shadows_system": {
+      "defect": "Search the public relation before a visible system relation.",
+      "mutate": [{"file": "verification/verus/w20_c16_steps/laws.rs", "find": "pg_catalog_step::preferred(Some(system), public_oid)", "replace": "pg_catalog_step::preferred(public_oid, Some(system))"}],
+      "expect": [{"file": "verification/verus/w20_c16_steps/laws.rs", "function": "a_visible_system_relation_wins", "category": "postcondition not satisfied"}]
+    },
     "a_smaller_coefficient_loses_its_precision": {
       "defect": "Check the smaller coefficient against a precision of zero.",
       "mutate": [{"file": "verification/verus/w20_c16_steps/laws.rs", "find": "step::fits_precision(precision, smaller)", "replace": "step::fits_precision(0, smaller)"}],

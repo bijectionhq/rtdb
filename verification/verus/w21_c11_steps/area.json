@@ -73,6 +73,41 @@
     "proof::laws::the_default_ledger_also_fits_as_a_stated_budget": "verification/verus/w21_c11_steps/laws.rs"
   },
   "controls": {
+    "ignore_iid_nulls": {
+      "defect": "Admit IID values based on width even when nulls are present.",
+      "mutate": [{"file": "verification/verus/w21_c11_steps/laws.rs", "find": "assert(present == (plain && nulls == 0));", "replace": "assert(present == plain);"}],
+      "expect": [{"file": "verification/verus/w21_c11_steps/laws.rs", "function": "iid_storage_and_logical_emptiness", "category": "assertion failed"}]
+    },
+    "omit_right_custody_medium": {
+      "defect": "Check the left medium twice, losing a match on the right.",
+      "mutate": [{"file": "verification/verus/w21_c11_steps/laws.rs", "find": "first, second, (left, left), (right, right)", "replace": "first, second, (left, left), (left, left)"}],
+      "expect": [{"file": "verification/verus/w21_c11_steps/laws.rs", "function": "custody_requires_both_pairs", "category": "assertion failed"}]
+    },
+    "omit_left_region": {
+      "defect": "Search the right key twice and miss a region represented only on the left.",
+      "mutate": [{"file": "verification/verus/w21_c11_steps/laws.rs", "find": "authority_step::local_key(region, left, right)", "replace": "authority_step::local_key(region, right, right)"}],
+      "expect": [{"file": "verification/verus/w21_c11_steps/laws.rs", "function": "a_region_is_selected_exactly_when_represented", "category": "assertion failed"}]
+    },
+    "forget_null_after_extension_filter": {
+      "defect": "Treat the surviving cell as present without consulting the null bit.",
+      "mutate": [{"file": "verification/verus/w21_c11_steps/laws.rs", "find": "columnar_step::present(null, value)", "replace": "columnar_step::present(false, value)"}],
+      "expect": [{"file": "verification/verus/w21_c11_steps/laws.rs", "function": "physical_filters_commute", "category": "postcondition not satisfied"}]
+    },
+    "confirm_birth_on_certificate_error": {
+      "defect": "Read a birth confirmation from a refused certificate.",
+      "mutate": [{"file": "verification/verus/w21_c11_steps/laws.rs", "find": "partner_node_step::take_born(answer) is None", "replace": "partner_node_step::take_born(answer) is Some"}],
+      "expect": [{"file": "verification/verus/w21_c11_steps/laws.rs", "function": "a_certificate_refusal_cannot_confirm_birth", "category": "postcondition not satisfied"}]
+    },
+    "release_on_spend": {
+      "defect": "Interpret a spend response as a release acknowledgement.",
+      "mutate": [{"file": "verification/verus/w21_c11_steps/laws.rs", "find": "partner_node_step::take_given_up(answer) is None", "replace": "partner_node_step::take_given_up(answer) is Some"}],
+      "expect": [{"file": "verification/verus/w21_c11_steps/laws.rs", "function": "spending_is_distinct_from_releasing", "category": "postcondition not satisfied"}]
+    },
+    "ledger_excludes_exact_cap": {
+      "defect": "Require spare capacity when the default ledger exactly fills its cap.",
+      "mutate": [{"file": "verification/verus/w21_c11_steps/laws.rs", "find": "domain_step::ledger_default(memory, cap) <= cap", "replace": "domain_step::ledger_default(memory, cap) < cap"}],
+      "expect": [{"file": "verification/verus/w21_c11_steps/laws.rs", "function": "the_default_ledger_also_fits_as_a_stated_budget", "category": "postcondition not satisfied"}]
+    },
     "run_default_has_a_row": {
       "defect": "The default run builder counts a row before the first offer.",
       "mutate": [
