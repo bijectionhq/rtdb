@@ -6,6 +6,7 @@ extern crate self as rtdb_effects;
 pub mod contract;
 pub mod actor { pub use crate::contract; }
 
-
+#[path = "../../../rust/crates/cell/src/control/balancer/balancer_step.rs"]
+mod balancer_step;
 
 fn main() {}

@@ -846,7 +846,7 @@ rust/crates/cell/src/control/administration.rs	rust/crates/cell	kernel+test	8	0	
 rust/crates/cell/src/control/balancer.rs	rust/crates/cell	kernel+test	45	0	0	1	0	0	1	39	3	1	0	0	-
 rust/crates/cell/src/control/balancer/attach_turns/tests.rs	rust/crates/cell	test	11	0	0	0	0	0	0	0	11	0	0	0	-
 rust/crates/cell/src/control/balancer/balance_rest.rs	rust/crates/cell	kernel+test	5	4	0	0	0	0	0	0	1	0	4	0	balance_rest
-rust/crates/cell/src/control/balancer/balancer_step.rs	rust/crates/cell	kernel	20	20	0	0	0	0	0	0	0	0	20	0	w15_c04_steps;w20_c02_steps
+rust/crates/cell/src/control/balancer/balancer_step.rs	rust/crates/cell	kernel	20	20	0	0	0	0	0	0	0	0	20	0	attach_turns;w15_c04_steps;w20_c02_steps
 rust/crates/cell/src/control/balancer/pressure.rs	rust/crates/cell	kernel+test	21	0	0	2	0	0	0	15	4	0	0	0	-
 rust/crates/cell/src/control/balancer/pressure/pressure_step.rs	rust/crates/cell	kernel	4	4	0	0	0	0	0	0	0	0	4	0	w20_c02_steps
 rust/crates/cell/src/control/balancer/pressure/pressure_w29_step.rs	rust/crates/cell	kernel	3	2	0	0	0	0	0	0	0	1	2	0	w29_c18_steps

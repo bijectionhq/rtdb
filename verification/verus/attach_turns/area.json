@@ -1,5 +1,5 @@
 {
-  "summary": "The shared actor loop preserves the core invariant over the effects still awaiting a reply after every turn.",
+  "summary": "Membership balancing and move recovery check the first scan, outstanding failures, reporting deadline, class authority, move order and routed name. The shared actor invariant is a separate obligation.",
   "caller_sources": [
     "rust/crates/cell/src/control/balancer.rs",
     "rust/crates/effects/src/actor.rs"
@@ -12,9 +12,107 @@
     "silent"
   ],
   "required_functions": {
+    "proof::balancer_step::first_look": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+    "proof::balancer_step::still_waits": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+    "proof::balancer_step::is_overdue": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+    "proof::balancer_step::leads": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+    "proof::balancer_step::holds_class": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+    "proof::balancer_step::carries_on": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+    "proof::balancer_step::leads_to": "rust/crates/cell/src/control/balancer/balancer_step.rs",
     "proof::contract::every_run_keeps_the_invariant": "rust/crates/effects/src/actor/contract.rs"
   },
   "controls": {
+    "initial_balance_waits_for_a_change": {
+      "defect": "The first membership scan waits for a publication.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "find": "    !seen\n}",
+        "replace": "    false\n}"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "function": "first_look",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "current_scan_is_ignored": {
+      "defect": "Recovery forgets a failure seen only in the current scan.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "find": "    before || now\n}",
+        "replace": "    before\n}"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "function": "still_waits",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "a_late_scan_misses_the_report": {
+      "defect": "An unfinished move is reported only at the exact deadline.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "find": "now as i128 - since as i128 >= after as i128",
+        "replace": "now as i128 - since as i128 == after as i128"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "function": "is_overdue",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "the_wrong_node_leads": {
+      "defect": "An instance match alone gives a node leadership of the class.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "find": "    same_instance && same_node\n}",
+        "replace": "    same_instance\n}"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "function": "leads",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "missing_tenure_counts_as_held": {
+      "defect": "The balancer claims a class without a holder record.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "find": "Some(holder) => holder == own,\n        None => false,",
+        "replace": "Some(holder) => holder == own,\n        None => true,"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "function": "holds_class",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "retirement_claims_a_move": {
+      "defect": "Class work with no order is treated as continuing a move.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "find": "Some(named) => named == order,\n        None => false,",
+        "replace": "Some(named) => named == order,\n        None => true,"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "function": "carries_on",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "an_absent_route_confirms_the_name": {
+      "defect": "Recovery accepts a birth name whose route has disappeared.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "find": "Some(routed) => routed == db,\n        None => false,",
+        "replace": "Some(routed) => routed == db,\n        None => true,"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "function": "leads_to",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "a_completed_effect_remains_live": {
       "defect": "A reply leaves the completed effect in the running set.",
       "mutate": [
