@@ -155039,6 +155039,18 @@
         "rtdb_storage_encoding::keyed::keyed_step::was_present": "rust/crates/storage-encoding/src/keyed_step.rs",
         "rtdb_storage_encoding::keyed::map_probe": "rust/crates/storage-encoding/src/keyed.rs",
         "rtdb_storage_encoding::keyed::map_replace": "rust/crates/storage-encoding/src/keyed.rs",
+        "rtdb_storage_encoding::keyed::oracle::reverse_minimum": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::floor_minimum": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::threshold_minimum": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::page_minimum": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::odd_minimum": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::drain_minimum": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::transfer_minimum": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::fork_minimum": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::edit_minimum": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::write_minimum": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::detached_minimum": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::instant_minimum": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::reverse_neighbors": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::before_floor": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::threshold_neighbors": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -162853,6 +162865,90 @@
           "find": "pub(super) fn repeated_take(taken: Option<u32>, size: usize, other: Option<u32>) -> bool {\n    other == Some(3) && taken.is_none() && size == 1\n}",
           "replace": "pub(super) fn repeated_take(taken: Option<u32>, size: usize, other: Option<u32>) -> bool {\n    other == Some(3) && taken.is_some() && size == 1\n}",
           "defect": "Allows a borrowed key to be removed twice."
+        },
+        "keyed_oracle_reverse_minimum": {
+          "function": "rtdb_storage_encoding::keyed::oracle::reverse_minimum",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "fn reverse_minimum(n: usize, low: Option<u32>, first: Option<u32>) -> bool {\n    if n < 2 { low.is_none() } else { low.is_some() && low == first }\n}",
+          "replace": "fn reverse_minimum(n: usize, low: Option<u32>, first: Option<u32>) -> bool {\n    if n < 1 { low.is_none() } else { low.is_some() && low == first }\n}",
+          "defect": "Requires a second entry after consuming a singleton."
+        },
+        "keyed_oracle_floor_minimum": {
+          "function": "rtdb_storage_encoding::keyed::oracle::floor_minimum",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn floor_minimum(key: u32, n: usize, low: SlotHit, first: SlotHit) -> bool {\n    match low { Some((k, _)) => n >= 2 && low == first && k < key, None => n <= 1 }\n}",
+          "replace": "pub(super) fn floor_minimum(key: u32, n: usize, low: SlotHit, first: SlotHit) -> bool {\n    match low { Some((k, _)) => n >= 2 && low == first && k <= key, None => n <= 1 }\n}",
+          "defect": "Allows the floor probe to recur at the bottom of the range."
+        },
+        "keyed_oracle_threshold_minimum": {
+          "function": "rtdb_storage_encoding::keyed::oracle::threshold_minimum",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn threshold_minimum(lo: i32, target: i32, n: usize, low: Option<i32>, first: Option<i32>) -> bool {\n    match low {\n        Some(k) => n > 1 && low == first && lo < k && k < target,\n        None => n < 2,\n    }\n}",
+          "replace": "pub(super) fn threshold_minimum(lo: i32, target: i32, n: usize, low: Option<i32>, first: Option<i32>) -> bool {\n    match low {\n        Some(k) => n > 1 && low == first && lo <= k && k < target,\n        None => n < 2,\n    }\n}",
+          "defect": "Includes the open lower cut among rejected keys."
+        },
+        "keyed_oracle_page_minimum": {
+          "function": "rtdb_storage_encoding::keyed::oracle::page_minimum",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn page_minimum(page: SlotHits, n: usize, low: SlotHit) -> bool {\n    match n {\n        0 | 1 => low.is_none(),\n        2 | 3 => low.is_some() && low == page.0,\n        _ => false,\n    }\n}",
+          "replace": "pub(super) fn page_minimum(page: SlotHits, n: usize, low: SlotHit) -> bool {\n    match n {\n        0 | 1 => low.is_none(),\n        2 | 3 => low.is_some() && low == page.1,\n        _ => false,\n    }\n}",
+          "defect": "Ends a reverse page scan at the second row."
+        },
+        "keyed_oracle_odd_minimum": {
+          "function": "rtdb_storage_encoding::keyed::oracle::odd_minimum",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn odd_minimum(size: usize, rank: usize, low: Option<u32>, first: SlotHit) -> bool {\n    reverse_minimum(suffix_length(size, rank), low, row_key(first))\n        && match (low, first) {\n            (Some(_), Some((_, v))) => index_member(v),\n            (None, _) => true,\n            _ => false,\n        }\n}",
+          "replace": "pub(super) fn odd_minimum(size: usize, rank: usize, low: Option<u32>, first: SlotHit) -> bool {\n    reverse_minimum(suffix_length(size, rank), low, row_key(first))\n        && match (low, first) {\n            (Some(_), Some((_, v))) => !index_member(v),\n            (None, _) => true,\n            _ => false,\n        }\n}",
+          "defect": "Selects an even payload for the odd index."
+        },
+        "keyed_oracle_drain_minimum": {
+          "function": "rtdb_storage_encoding::keyed::oracle::drain_minimum",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn drain_minimum(cut: u32, n: usize, low: Option<u32>, first: Option<u32>) -> bool {\n    reverse_minimum(n, low, first) && match low { Some(k) => k > cut, None => true }\n}",
+          "replace": "pub(super) fn drain_minimum(cut: u32, n: usize, low: Option<u32>, first: Option<u32>) -> bool {\n    reverse_minimum(n, low, first) && match low { Some(k) => k >= cut, None => true }\n}",
+          "defect": "Retains the drained key in the remaining index."
+        },
+        "keyed_oracle_transfer_minimum": {
+          "function": "rtdb_storage_encoding::keyed::oracle::transfer_minimum",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn transfer_minimum(n: usize, low: Option<u32>, tree: Option<u32>, local: Option<u32>) -> bool {\n    reverse_minimum(n, low, tree) && (low.is_none() || low == local)\n}",
+          "replace": "pub(super) fn transfer_minimum(n: usize, low: Option<u32>, tree: Option<u32>, local: Option<u32>) -> bool {\n    reverse_minimum(n, low, tree) && (low.is_none() || low != local)\n}",
+          "defect": "Requires the transferred index to disagree with the local minimum."
+        },
+        "keyed_oracle_fork_minimum": {
+          "function": "rtdb_storage_encoding::keyed::oracle::fork_minimum",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn fork_minimum(key: u32, below: usize, low: SlotHit, taken: SlotHit) -> bool {\n    low == taken && match low { Some((k, _)) => below != 0 && k < key, None => below == 0 }\n}",
+          "replace": "pub(super) fn fork_minimum(key: u32, below: usize, low: SlotHit, taken: SlotHit) -> bool {\n    low != taken && match low { Some((k, _)) => below != 0 && k < key, None => below == 0 }\n}",
+          "defect": "Rejects matching minima across the write and removal forks."
+        },
+        "keyed_oracle_edit_minimum": {
+          "function": "rtdb_storage_encoding::keyed::oracle::edit_minimum",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn edit_minimum(key: u32, n: usize, low: Option<u32>, first: Option<u32>, saved: Option<u32>) -> bool {\n    reverse_minimum(n, low, first) && match low {\n        Some(k) => k < key && low == saved,\n        None => true,\n    }\n}",
+          "replace": "pub(super) fn edit_minimum(key: u32, n: usize, low: Option<u32>, first: Option<u32>, saved: Option<u32>) -> bool {\n    reverse_minimum(n, low, first) && match low {\n        Some(k) => k < key && low != saved,\n        None => true,\n    }\n}",
+          "defect": "Rejects the unchanged minimum below an edited member."
+        },
+        "keyed_oracle_write_minimum": {
+          "function": "rtdb_storage_encoding::keyed::oracle::write_minimum",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn write_minimum(key: u32, below: usize, low: SlotHit, first: SlotHit, prior: SlotHit) -> bool {\n    low == first && match low {\n        Some((k, _)) => below > 0 && k < key && (low == prior) == (below == 1),\n        None => below == 0,\n    }\n}",
+          "replace": "pub(super) fn write_minimum(key: u32, below: usize, low: SlotHit, first: SlotHit, prior: SlotHit) -> bool {\n    low == first && match low {\n        Some((k, _)) => below > 0 && k < key && (low == prior) == (below == 2),\n        None => below == 0,\n    }\n}",
+          "defect": "Equates the predecessor with the minimum in a two-row prefix."
+        },
+        "keyed_oracle_detached_minimum": {
+          "function": "rtdb_storage_encoding::keyed::oracle::detached_minimum",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn detached_minimum(key: u32, rank: usize, low: SlotHit, saved: SlotHit, prior: SlotHit) -> bool {\n    match (low, prior) {\n        (Some((k, _)), Some((p, _))) => rank >= 2 && low == saved && k < key && k < p,\n        (None, _) => rank <= 1,\n        _ => false,\n    }\n}",
+          "replace": "pub(super) fn detached_minimum(key: u32, rank: usize, low: SlotHit, saved: SlotHit, prior: SlotHit) -> bool {\n    match (low, prior) {\n        (Some((k, _)), Some((p, _))) => rank >= 2 && low == saved && k < key && k <= p,\n        (None, _) => rank <= 1,\n        _ => false,\n    }\n}",
+          "defect": "Allows a detached scan to repeat its predecessor."
+        },
+        "keyed_oracle_instant_minimum": {
+          "function": "rtdb_storage_encoding::keyed::oracle::instant_minimum",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn instant_minimum(after: Option<i64>, through: i64, hits: usize, low: Option<i64>, first: Option<i64>) -> bool {\n    match low {\n        Some(t) => hits > 1 && low == first && t < through && valid_time(low, after, through),\n        None => hits < 2,\n    }\n}",
+          "replace": "pub(super) fn instant_minimum(after: Option<i64>, through: i64, hits: usize, low: Option<i64>, first: Option<i64>) -> bool {\n    match low {\n        Some(t) => hits > 1 && low == first && t <= through && valid_time(low, after, through),\n        None => hits < 2,\n    }\n}",
+          "defect": "Allows the upper timestamp to repeat after the last hit."
         },
         "keyed_oracle_reverse_neighbors": {
           "function": "rtdb_storage_encoding::keyed::oracle::reverse_neighbors",

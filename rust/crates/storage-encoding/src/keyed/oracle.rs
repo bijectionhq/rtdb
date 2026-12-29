@@ -9780,3 +9780,127 @@ pub(super) fn instant_neighbors(hits: usize, last: Option<i64>, prior: Option<i6
         (None, Some(_)) => false,
     }
 }
+
+// After taking the greatest of n entries, a reverse scan reaches the original minimum only for n >= 2.
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((low is Some) == (n > 1) && (n > 1 ==> low == first)),
+))]
+fn reverse_minimum(n: usize, low: Option<u32>, first: Option<u32>) -> bool {
+    if n < 2 { low.is_none() } else { low.is_some() && low == first }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((low is Some) == (n > 1)
+        && (low is Some ==> low == first && low->Some_0.0 < key)),
+))]
+pub(super) fn floor_minimum(key: u32, n: usize, low: SlotHit, first: SlotHit) -> bool {
+    match low { Some((k, _)) => n >= 2 && low == first && k < key, None => n <= 1 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((low is Some) == (n > 1)
+        && (low is Some ==> low == first && lo < low->Some_0 && low->Some_0 < target)),
+))]
+pub(super) fn threshold_minimum(lo: i32, target: i32, n: usize, low: Option<i32>, first: Option<i32>) -> bool {
+    match low {
+        Some(k) => n > 1 && low == first && lo < k && k < target,
+        None => n < 2,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (n <= 3 && (low is Some) == (n > 1)
+        && (low is Some ==> low == page.0)),
+))]
+pub(super) fn page_minimum(page: SlotHits, n: usize, low: SlotHit) -> bool {
+    match n {
+        0 | 1 => low.is_none(),
+        2 | 3 => low.is_some() && low == page.0,
+        _ => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((low is Some) == (rank + 1 < size)
+        && (low is Some ==> first is Some && low == Some(first->Some_0.0) && first->Some_0.1 % 2 == 1)),
+))]
+pub(super) fn odd_minimum(size: usize, rank: usize, low: Option<u32>, first: SlotHit) -> bool {
+    reverse_minimum(suffix_length(size, rank), low, row_key(first))
+        && match (low, first) {
+            (Some(_), Some((_, v))) => index_member(v),
+            (None, _) => true,
+            _ => false,
+        }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((low is Some) == (n > 1)
+        && (low is Some ==> low == first && cut < low->Some_0)),
+))]
+pub(super) fn drain_minimum(cut: u32, n: usize, low: Option<u32>, first: Option<u32>) -> bool {
+    reverse_minimum(n, low, first) && match low { Some(k) => k > cut, None => true }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((low is Some) == (n > 1)
+        && (low is Some ==> low == tree && low == local)),
+))]
+pub(super) fn transfer_minimum(n: usize, low: Option<u32>, tree: Option<u32>, local: Option<u32>) -> bool {
+    reverse_minimum(n, low, tree) && (low.is_none() || low == local)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((low is Some) == (below > 0) && low == taken
+        && (low is Some ==> low->Some_0.0 < key)),
+))]
+pub(super) fn fork_minimum(key: u32, below: usize, low: SlotHit, taken: SlotHit) -> bool {
+    low == taken && match low { Some((k, _)) => below != 0 && k < key, None => below == 0 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((low is Some) == (n > 1)
+        && (low is Some ==> low == first && low == saved && low->Some_0 < key)),
+))]
+pub(super) fn edit_minimum(key: u32, n: usize, low: Option<u32>, first: Option<u32>, saved: Option<u32>) -> bool {
+    reverse_minimum(n, low, first) && match low {
+        Some(k) => k < key && low == saved,
+        None => true,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (low == first && (low is Some) == (below > 0)
+        && (low is Some ==> low->Some_0.0 < key && ((low == prior) == (below == 1)))),
+))]
+pub(super) fn write_minimum(key: u32, below: usize, low: SlotHit, first: SlotHit, prior: SlotHit) -> bool {
+    low == first && match low {
+        Some((k, _)) => below > 0 && k < key && (low == prior) == (below == 1),
+        None => below == 0,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((low is Some) == (rank > 1)
+        && (low is Some ==> low == saved && low->Some_0.0 < key
+            && prior is Some && low->Some_0.0 < prior->Some_0.0)),
+))]
+pub(super) fn detached_minimum(key: u32, rank: usize, low: SlotHit, saved: SlotHit, prior: SlotHit) -> bool {
+    match (low, prior) {
+        (Some((k, _)), Some((p, _))) => rank >= 2 && low == saved && k < key && k < p,
+        (None, _) => rank <= 1,
+        _ => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((low is Some) == (hits > 1)
+        && (low is Some ==> low == first && low->Some_0 < through
+            && (after is Some ==> after->Some_0 < low->Some_0))),
+))]
+pub(super) fn instant_minimum(after: Option<i64>, through: i64, hits: usize, low: Option<i64>, first: Option<i64>) -> bool {
+    match low {
+        Some(t) => hits > 1 && low == first && t < through && valid_time(low, after, through),
+        None => hits < 2,
+    }
+}
