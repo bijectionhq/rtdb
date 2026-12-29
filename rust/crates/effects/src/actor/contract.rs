@@ -31,6 +31,17 @@ verus! {
         /// Whether `effect` can answer with `message`.
         spec fn answers(effect: E, message: M) -> bool;
     }
+
+    /// Whether `next`, beside the effects `started`, keeps the invariant of `core`, whatever runs when `message` comes:
+    /// as an arrival, or as the answer of one running effect. Verus loses a quantifier that stands bare in a contract when
+    /// a proof reads it through `call_ensures`, so it has a name.
+    pub open spec fn keeps<M, E, C: Law<M, E>>(core: C, message: M, next: C, started: Seq<E>) -> bool {
+        &&& forall|running: Multiset<E>| #[trigger] core.holds(running) && C::arrives(message)
+            ==> next.holds(running.add(started.to_multiset()))
+        &&& forall|running: Multiset<E>, done: E|
+            #[trigger] core.holds(running) && running.count(done) > 0 && #[trigger] C::answers(done, message)
+            ==> next.holds(running.remove(done).add(started.to_multiset()))
+    }
 }
 
 /// The state of an actor and its one transition. `M` is what it is told, and `E` is what it starts.
@@ -38,12 +49,7 @@ verus! {
 pub trait ActorCore<M, E>: Law<M, E> + Sized {
     /// Total: a message that the state does not expect changes nothing.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures
-            forall|running: Multiset<E>| #[trigger] self.holds(running) && Self::arrives(message)
-                ==> out.0.holds(running.add(out.1@.to_multiset())),
-            forall|running: Multiset<E>, done: E|
-                #[trigger] self.holds(running) && running.count(done) > 0 && #[trigger] Self::answers(done, message)
-                ==> out.0.holds(running.remove(done).add(out.1@.to_multiset())),
+        ensures keeps(self, message, out.0, out.1@),
     ))]
     fn step(self, message: M) -> (Self, Vec<E>);
 }

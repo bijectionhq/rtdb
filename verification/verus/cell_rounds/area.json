@@ -30,7 +30,17 @@
         {
           "file": "rust/crates/effects/src/actor/contract.rs",
           "function": "every_run_keeps_the_invariant",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/effects/src/actor/contract.rs",
+          "function": "every_run_keeps_the_invariant",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/cell_rounds/laws.rs",
+          "function": "no_run_has_two_rounds",
+          "category": "precondition not satisfied"
         }
       ]
     },
