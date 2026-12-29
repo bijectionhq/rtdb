@@ -968,7 +968,7 @@ rust/crates/adapter-api/src/typed/work.rs	requirement	shell	Projects each native
 rust/crates/adapter-api/src/typed/work.rs	selection_basis_from_wire	shell	Maps protobuf selection bases and hands required-tag admission to work_step::required.
 rust/crates/adapter-api/src/typed/work.rs	selection_basis_to_wire	shell	Projects the selection basis through the exhaustive tag table shared with the decoder.
 rust/crates/adapter-api/src/typed/work.rs	validate_plan_for_query_work	shell	Passes the pinned wire tags to access_class and strategy_class before plan_matches judges the executor and precision.
-rust/crates/adapter-api/src/typed/work.rs	validate_wire_read_query_work	shell	Renders completed_receipt and checks the selected plan against the original execution metadata.
+rust/crates/adapter-api/src/typed/work.rs	validate_wire_read_query_work	shell	Renders completed_receipt_step faults and validates only the admitted plan against the original execution metadata.
 rust/crates/adapter-api/src/typed/work.rs	validate_wire_refusal_query_work	shell	passes completion fields to refused before decoding the access path
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	add_closing_touches	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	add_named_erases	shell	reads whether each named erase took a row that the scope read

@@ -118,23 +118,21 @@ pub fn validate_wire_read_query_work(
         left: join.left_rows_examined, right: join.right_rows_examined,
         total: work.rows_examined, probes: join.right_probes,
     });
-    use work_step::{CompletionFault, Receipt};
-    match work_step::completed_receipt(work.exact, exact_fallback.is_some(), join, expect_plan, work.plan.as_ref()) {
-        Err(CompletionFault::Fallback) => Err(invalid("exact fallback contradicts approximate query work")),
-        Err(CompletionFault::Join) => Err(invalid("query work join breakdown is inconsistent")),
-        Ok(Receipt::Described) => Ok(None),
-        Ok(Receipt::Unexpected) => Err(invalid("Describe query work must not carry a plan receipt")),
-        Ok(Receipt::Missing) => Err(invalid("completed read query work is missing its plan receipt")),
-        Ok(Receipt::Check(wire_plan)) => {
-            let plan = plan_receipt_from_wire(wire_plan)?;
-            if !validate_plan_for_query_work(
-                &plan, access, executor, work.exact, exact_fallback, work.join.is_some(),
-            ) {
-                return Err(invalid("plan receipt contradicts query work fields"));
-            }
-            Ok(Some(plan))
+    use work_step::{CompletionFault, ReceiptFault};
+    let receipt = work_step::completed_receipt_step(work.exact, exact_fallback.is_some(), join, expect_plan, work.plan.as_ref())
+        .map_err(|fault| invalid(match fault {
+            ReceiptFault::Completion(CompletionFault::Fallback) => "exact fallback contradicts approximate query work",
+            ReceiptFault::Completion(CompletionFault::Join) => "query work join breakdown is inconsistent",
+            ReceiptFault::Unexpected => "Describe query work must not carry a plan receipt",
+            ReceiptFault::Missing => "completed read query work is missing its plan receipt",
+        }))?;
+    receipt.map(|wire_plan| {
+        let plan = plan_receipt_from_wire(wire_plan)?;
+        if !validate_plan_for_query_work(&plan, access, executor, work.exact, exact_fallback, work.join.is_some()) {
+            return Err(invalid("plan receipt contradicts query work fields"));
         }
-    }
+        Ok(plan)
+    }).transpose()
 }
 
 /// Validate a `Refusal.work[i]` entry on a refused read.
@@ -424,6 +422,20 @@ mod tests {
         assert!(matches!(receipt(false, Some(41)), Receipt::Unexpected));
         assert!(matches!(receipt::<u8>(true, None), Receipt::Missing));
         assert!(matches!(receipt::<u8>(false, None), Receipt::Described));
+    }
+
+    #[test]
+    fn only_a_completed_read_with_the_expected_receipt_can_open_its_plan() {
+        use work_step::{CompletionFault, ReceiptFault, completed_receipt_step};
+        let admit = |expected, plan: Option<u64>| completed_receipt_step(true, false, None, expected, plan);
+        assert!(matches!(admit(false, None), Ok(None)));
+        assert!(matches!(admit(true, Some(41)), Ok(Some(41))));
+        assert!(matches!(admit(true, None), Err(ReceiptFault::Missing)));
+        assert!(matches!(admit(false, Some(41)), Err(ReceiptFault::Unexpected)));
+        assert!(matches!(
+            completed_receipt_step(false, true, None, false, Some(41)),
+            Err(ReceiptFault::Completion(CompletionFault::Fallback)),
+        ));
     }
 
     #[test]

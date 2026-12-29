@@ -435,7 +435,7 @@
         "rtdb_adapter_api::typed::work::work_step::requirement_step": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::access_class": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::alternatives_fit": "rust/crates/adapter-api/src/typed/work/work_step.rs",
-        "rtdb_adapter_api::typed::work::work_step::completed_receipt": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+        "rtdb_adapter_api::typed::work::work_step::completed_receipt_step": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::completion": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::joined_step": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::executor_access": "rust/crates/adapter-api/src/typed/work/work_step.rs",
@@ -1201,10 +1201,10 @@
           "defect": "Accept a strict scan without the whole-table strategy."
         },
         "query_work_inverted_plan_presence": {
-          "function": "rtdb_adapter_api::typed::work::work_step::completed_receipt",
+          "function": "rtdb_adapter_api::typed::work::work_step::completed_receipt_step",
           "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
-          "find": "Ok(()) => Ok(receipt(expect_plan, plan)),",
-          "replace": "Ok(()) => Ok(receipt(!expect_plan, plan)),",
+          "find": "match receipt(expect_plan, plan) {",
+          "replace": "match receipt(!expect_plan, plan) {",
           "defect": "Reverses the plan requirement after validating completed work."
         },
         "query_work_probe_left": {

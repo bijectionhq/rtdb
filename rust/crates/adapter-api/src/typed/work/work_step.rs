@@ -152,24 +152,39 @@ pub(super) fn completion(exact: bool, fallback: bool, join: Option<Join>) -> Res
     Ok(())
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum ReceiptFault {
+    Completion(CompletionFault),
+    Unexpected,
+    Missing,
+}
+
 /// Precision and row accounting take precedence even when the receipt itself is missing or unexpected.
+/// A successful metadata read has no receipt. Every other success preserves the original plan.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == Err(CompletionFault::Fallback) <==> (fallback && !exact),
-    out == Err(CompletionFault::Join) <==> ((exact || !fallback) && !accounts_for_rows(join)),
-    out is Ok <==> ((exact || !fallback) && accounts_for_rows(join)),
-    out matches Ok(verdict) ==> match (expect_plan, plan) {
-        (false, None) => verdict is Described,
-        (false, Some(_)) => verdict is Unexpected,
-        (true, None) => verdict is Missing,
-        (true, Some(original)) => verdict == Receipt::Check(original),
+    out == if fallback && !exact {
+        Err(ReceiptFault::Completion(CompletionFault::Fallback))
+    } else if !accounts_for_rows(join) {
+        Err(ReceiptFault::Completion(CompletionFault::Join))
+    } else if expect_plan && plan is None {
+        Err(ReceiptFault::Missing)
+    } else if !expect_plan && plan is Some {
+        Err(ReceiptFault::Unexpected)
+    } else {
+        Ok(plan)
     },
 ))]
-pub(super) fn completed_receipt<T>(
+pub(super) fn completed_receipt_step<T>(
     exact: bool, fallback: bool, join: Option<Join>, expect_plan: bool, plan: Option<T>,
-) -> Result<Receipt<T>, CompletionFault> {
-    match completion(exact, fallback, join) {
-        Err(fault) => Err(fault),
-        Ok(()) => Ok(receipt(expect_plan, plan)),
+) -> Result<Option<T>, ReceiptFault> {
+    if let Err(fault) = completion(exact, fallback, join) {
+        return Err(ReceiptFault::Completion(fault));
+    }
+    match receipt(expect_plan, plan) {
+        Receipt::Described => Ok(None),
+        Receipt::Unexpected => Err(ReceiptFault::Unexpected),
+        Receipt::Missing => Err(ReceiptFault::Missing),
+        Receipt::Check(original) => Ok(Some(original)),
     }
 }
 

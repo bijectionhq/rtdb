@@ -13,7 +13,7 @@
     "proof::spatial_vector_evidence": "verification/verus/query_work_admission/proof.rs",
     "proof::grouped_read_has_no_row_plan": "verification/verus/query_work_admission/proof.rs",
     "proof::work_step::read_tags": "rust/crates/adapter-api/src/typed/work/work_step.rs",
-    "proof::work_step::completed_receipt": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+    "proof::work_step::completed_receipt_step": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::completion": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::completed_join_requires_accounting": "verification/verus/query_work_admission/proof.rs",
     "proof::work_step::optional_tag_step": "rust/crates/adapter-api/src/typed/work/work_step.rs",
@@ -68,14 +68,14 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
-          "find": "Ok(()) => Ok(receipt(expect_plan, plan)),",
-          "replace": "Ok(()) => Ok(receipt(!expect_plan, plan)),"
+          "find": "match receipt(expect_plan, plan) {",
+          "replace": "match receipt(!expect_plan, plan) {"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
-          "function": "completed_receipt",
+          "function": "completed_receipt_step",
           "category": "postcondition not satisfied"
         }
       ]
