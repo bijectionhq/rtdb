@@ -7,12 +7,139 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::a_roll_keeps_the_current_and_earlier_prefixes": "verification/verus/root_step/proof.rs",
+    "proof::a_cut_requires_the_seated_writer": "verification/verus/root_step/proof.rs",
+    "proof::an_unsettled_cut_can_wait": "verification/verus/root_step/proof.rs",
+    "proof::parking_requires_a_covered_root": "verification/verus/root_step/proof.rs",
     "proof::root_step::holds_prefix": "rust/crates/writer/src/pipeline/flush/root_step.rs",
     "proof::root_step::may_cut": "rust/crates/writer/src/pipeline/flush/root_step.rs",
     "proof::root_step::owes_jobs": "rust/crates/writer/src/pipeline/flush/root_step.rs",
     "proof::root_step::parks_as_it_is": "rust/crates/writer/src/pipeline/flush/root_step.rs"
   },
   "controls": {
+    "prefix_bound_tracks_writer": {
+      "defect": "Compare the prefix to the serving writer epoch even after a generation roll.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/flush/root_step.rs",
+        "find": "seat == writer && prefix <= generation)))",
+        "replace": "seat == writer && prefix <= writer)))"
+      }, {
+        "file": "rust/crates/writer/src/pipeline/flush/root_step.rs",
+        "find": "seat == writer && prefix <= generation\n}",
+        "replace": "seat == writer && prefix <= writer\n}"
+      }],
+      "expect": [{
+        "file": "verification/verus/root_step/proof.rs",
+        "function": "a_roll_keeps_the_current_and_earlier_prefixes",
+        "category": "assertion failed"
+      }]
+    },
+    "exclude_current_generation": {
+      "defect": "Reject the prefix at the active generation itself.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/flush/root_step.rs",
+        "find": "seat == writer && prefix <= generation)))",
+        "replace": "seat == writer && prefix < generation)))"
+      }, {
+        "file": "rust/crates/writer/src/pipeline/flush/root_step.rs",
+        "find": "seat == writer && prefix <= generation\n}",
+        "replace": "seat == writer && prefix < generation\n}"
+      }],
+      "expect": [{
+        "file": "verification/verus/root_step/proof.rs",
+        "function": "a_roll_keeps_the_current_and_earlier_prefixes",
+        "category": "assertion failed"
+      }]
+    },
+    "generation_alone_grants_authority": {
+      "defect": "Allow a writer that lost its seat to cut a prefix in the current generation.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/flush/root_step.rs",
+        "find": "seat == writer && prefix <= generation)))",
+        "replace": "prefix <= generation)))"
+      }, {
+        "file": "rust/crates/writer/src/pipeline/flush/root_step.rs",
+        "find": "seat == writer && prefix <= generation\n}",
+        "replace": "prefix <= generation\n}"
+      }],
+      "expect": [{
+        "file": "verification/verus/root_step/proof.rs",
+        "function": "a_cut_requires_the_seated_writer",
+        "category": "assertion failed"
+      }]
+    },
+    "defer_replaced_writer": {
+      "defect": "Report a stale request as temporarily unsettled instead of refusing it.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/flush/root_step.rs",
+        "find": "out == Some(false) <==> settled is None,",
+        "replace": "out == Some(false) <==> settled != Some(asked),"
+      }, {
+        "file": "rust/crates/writer/src/pipeline/flush/root_step.rs",
+        "find": "if serving == asked { Some(true) } else { None }",
+        "replace": "if serving == asked { Some(true) } else { Some(false) }"
+      }],
+      "expect": [{
+        "file": "verification/verus/root_step/proof.rs",
+        "function": "a_cut_requires_the_seated_writer",
+        "category": "assertion failed"
+      }]
+    },
+    "refuse_unsettled_writer": {
+      "defect": "Treat an unsettled prefix as loss of the writer seat.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/flush/root_step.rs",
+        "find": "out == Some(false) <==> settled is None,",
+        "replace": "out != Some(false),"
+      }, {
+        "file": "rust/crates/writer/src/pipeline/flush/root_step.rs",
+        "find": "None => Some(false),",
+        "replace": "None => None,"
+      }],
+      "expect": [{
+        "file": "verification/verus/root_step/proof.rs",
+        "function": "an_unsettled_cut_can_wait",
+        "category": "assertion failed"
+      }]
+    },
+    "park_without_releasing_withheld_root": {
+      "defect": "Publish a withheld root as soon as the current cut owes no jobs.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/flush/root_step.rs",
+        "find": "out == !(unrooted || sketches || withheld)",
+        "replace": "out == !(unrooted || sketches)"
+      }, {
+        "file": "rust/crates/writer/src/pipeline/flush/root_step.rs",
+        "find": "!owes_jobs(unrooted, sketches) && !withheld }",
+        "replace": "!owes_jobs(unrooted, sketches) }"
+      }],
+      "expect": [{
+        "file": "verification/verus/root_step/proof.rs",
+        "function": "parking_requires_a_covered_root",
+        "category": "assertion failed"
+      }]
+    },
+    "forget_unrooted_erasures": {
+      "defect": "Drop unrooted erasures from both job accounting and parking eligibility.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/flush/root_step.rs",
+        "find": "out == (unrooted || sketches)",
+        "replace": "out == sketches"
+      }, {
+        "file": "rust/crates/writer/src/pipeline/flush/root_step.rs",
+        "find": "{ unrooted || sketches }",
+        "replace": "{ sketches }"
+      }, {
+        "file": "rust/crates/writer/src/pipeline/flush/root_step.rs",
+        "find": "out == !(unrooted || sketches || withheld)",
+        "replace": "out == !(sketches || withheld)"
+      }],
+      "expect": [{
+        "file": "verification/verus/root_step/proof.rs",
+        "function": "parking_requires_a_covered_root",
+        "category": "assertion failed"
+      }]
+    },
     "a_later_writers_prefix_is_cut": {
       "defect": "A replaced writer cuts a root over records of a later one.",
       "mutate": [

@@ -1539,7 +1539,7 @@ The table says what is registered. A run record says what passed.
 | [`root_name`](../verus/root_name/area.json) | 10 | 8 | `rust/crates/unit-store/src/passthrough/root_name.rs` |
 | [`root_place`](../verus/root_place/area.json) | 5 | 6 | `rust/crates/writer/src/pipeline/flush/root_place.rs` |
 | [`root_run`](../verus/root_run/area.json) | 6 | 7 | `rust/crates/writer/src/pipeline/flush/root_run.rs` |
-| [`root_step`](../verus/root_step/area.json) | 4 | 6 | `rust/crates/writer/src/pipeline/flush/root_step.rs` |
+| [`root_step`](../verus/root_step/area.json) | 8 | 13 | `rust/crates/writer/src/pipeline/flush/root_step.rs` |
 | [`route_phase`](../verus/route_phase/area.json) | 16 | 19 | `rust/crates/cell-registers/src/records/pool_hold/hold_step.rs`, `rust/crates/cell-registers/src/records/routes/phase_step.rs` |
 | [`router_rules`](../verus/router_rules/area.json) | 21 | 22 | `rust/crates/index/src/router/calibration.rs`, `rust/crates/index/src/router_rules.rs` |
 | [`row_at_cut`](../verus/row_at_cut/area.json) | 5 | 8 | `rust/crates/fold-persisted/src/persisted/row_at_cut.rs` |
