@@ -12,15 +12,18 @@
     "proof::table::TableRef::eq": "rust/crates/storage-encoding/src/identity_order.rs",
     "proof::table::TableRef::partial_cmp": "rust/crates/storage-encoding/src/identity_order.rs",
     "proof::table::TableRef::cmp": "rust/crates/storage-encoding/src/identity_order.rs",
-    "proof::database::DatabaseId::eq": "rust/crates/value/src/database/order.rs",
-    "proof::database::DatabaseId::partial_cmp": "rust/crates/value/src/database/order.rs",
-    "proof::database::DatabaseId::cmp": "rust/crates/value/src/database/order.rs",
+    "proof::database_identity::DatabaseId::eq": "rust/crates/value/src/database/order.rs",
+    "proof::database_identity::DatabaseId::partial_cmp": "rust/crates/value/src/database/order.rs",
+    "proof::database_identity::DatabaseId::cmp": "rust/crates/value/src/database/order.rs",
     "proof::key_id::KeyId::eq": "rust/crates/storage-encoding/src/lawful_keys.rs",
     "proof::key_id::KeyId::partial_cmp": "rust/crates/storage-encoding/src/lawful_keys.rs",
     "proof::key_id::KeyId::cmp": "rust/crates/storage-encoding/src/lawful_keys.rs",
     "proof::identity_order::UuidKey::eq": "rust/crates/storage-encoding/src/identity_order.rs",
     "proof::identity_order::UuidKey::partial_cmp": "rust/crates/storage-encoding/src/identity_order.rs",
     "proof::identity_order::UuidKey::cmp": "rust/crates/storage-encoding/src/identity_order.rs",
+    "proof::byte_order_keys::lawful_by": "rust/crates/scalar/src/byte_order_keys.rs",
+    "proof::text_order::texts_are_ordered": "rust/crates/scalar/src/text_order.rs",
+    "proof::lookup::at": "rust/crates/scalar/src/lookup.rs",
     "proof::laws::one_table_is_found_and_no_other": "verification/verus/lawful_keys/laws.rs",
     "proof::laws::one_key_is_found_and_no_other": "verification/verus/lawful_keys/laws.rs",
     "proof::laws::one_database_is_found_and_no_other": "verification/verus/lawful_keys/laws.rs",
@@ -28,6 +31,45 @@
     "proof::laws::one_uuid_is_found_and_no_other": "verification/verus/lawful_keys/laws.rs"
   },
   "controls": {
+    "lookup_loses_the_stored_value": {
+      "defect": "A lookup matches the requested key but may return an unrelated value.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/lookup.rs",
+          "find": "Some(value) => exists|held: K| #[trigger] map@.contains_key(held) && same(*key, held) && map@[held] == *value,",
+          "replace": "Some(_) => exists|held: K| #[trigger] map@.contains_key(held) && same(*key, held),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/lawful_keys/laws.rs",
+          "function": "one_table_is_found_and_no_other",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/lawful_keys/laws.rs",
+          "function": "one_key_is_found_and_no_other",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "table_miss_returns_a_value": {
+      "defect": "A lookup under a different schema or table returns the inserted value on a miss.",
+      "mutate": [
+        {
+          "file": "verification/verus/lawful_keys/laws.rs",
+          "find": "proof { assert(map@.contains_key(given)); }\n    match at(&map, key) {\n        Some(value) => Some(*value),\n        None => None,",
+          "replace": "proof { assert(map@.contains_key(given)); }\n    match at(&map, key) {\n        Some(value) => Some(*value),\n        None => Some(value),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/lawful_keys/laws.rs",
+          "function": "one_table_is_found_and_no_other",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_key_that_is_held_is_not_found": {
       "defect": "The key of the law is held and told as missing.",
       "mutate": [

@@ -4,6 +4,11 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::lex::first_difference": "rust/crates/scalar/src/lex.rs",
+    "proof::lex::compare_at": "rust/crates/scalar/src/lex.rs",
+    "proof::lex::order": "rust/crates/scalar/src/lex.rs",
+    "proof::lex::transitive": "rust/crates/scalar/src/lex.rs",
+    "proof::lookup::at": "rust/crates/scalar/src/lookup.rs",
     "proof::byte_order_keys::two_byte_strings": "rust/crates/scalar/src/byte_order_keys.rs",
     "proof::byte_order_keys::three_byte_strings": "rust/crates/scalar/src/byte_order_keys.rs",
     "proof::byte_order_keys::lawful_by": "rust/crates/scalar/src/byte_order_keys.rs",
@@ -16,6 +21,45 @@
     "proof::laws::digests_are_ordered": "verification/verus/byte_keys/laws.rs"
   },
   "controls": {
+    "lookup_can_miss_a_single_key": {
+      "defect": "The lookup contract excludes false misses only when a map holds multiple keys.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/lookup.rs",
+          "find": "None => forall|held: K| #[trigger] map@.contains_key(held) ==> !same(*key, held),",
+          "replace": "None => forall|held: K| #[trigger] map@.contains_key(held) && map@.len() > 1 ==> !same(*key, held),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/byte_keys/laws.rs",
+          "function": "one_array_is_found_and_no_other",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/byte_keys/laws.rs",
+          "function": "one_byte_string_is_found_and_no_other",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "native_comparison_reverses_the_keys": {
+      "defect": "The native comparison exchanges the two byte slices.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/lex_native.rs",
+          "find": "    left.cmp(right)\n}",
+          "replace": "    right.cmp(left)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/lex_native.rs",
+          "function": "compare",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_sentence_turns_the_order_of_slices": {
       "defect": "The trusted order of slices is the reverse of the byte order.",
       "mutate": [

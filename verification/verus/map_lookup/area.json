@@ -8,9 +8,44 @@
   ],
   "required_functions": {
     "proof::lookup::at": "rust/crates/scalar/src/lookup.rs",
+    "proof::laws::numbers_are_ordered": "verification/verus/map_lookup/laws.rs",
     "proof::laws::a_number_finds_its_own_entry": "verification/verus/map_lookup/laws.rs"
   },
   "controls": {
+    "right_key_wrong_value": {
+      "defect": "The contract permits a value other than the one stored at the requested number.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/lookup.rs",
+          "find": "Some(value) => exists|held: K| #[trigger] map@.contains_key(held) && same(*key, held) && map@[held] == *value,",
+          "replace": "Some(_) => exists|held: K| #[trigger] map@.contains_key(held) && same(*key, held),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/map_lookup/laws.rs",
+          "function": "a_number_finds_its_own_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "zero_can_be_missed": {
+      "defect": "The numeric lookup discards the entry stored at zero.",
+      "mutate": [
+        {
+          "file": "verification/verus/map_lookup/laws.rs",
+          "find": "    let out = at(map, &key);",
+          "replace": "    let out = if key == 0 { None } else { at(map, &key) };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/map_lookup/laws.rs",
+          "function": "a_number_finds_its_own_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_held_entry_is_not_found": {
       "defect": "A lookup answers nothing for a key that the map holds.",
       "mutate": [

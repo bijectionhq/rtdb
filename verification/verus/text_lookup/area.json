@@ -7,12 +7,53 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::lex::first_difference": "rust/crates/scalar/src/lex.rs",
+    "proof::lex::compare_at": "rust/crates/scalar/src/lex.rs",
+    "proof::lex::order": "rust/crates/scalar/src/lex.rs",
+    "proof::lex::transitive": "rust/crates/scalar/src/lex.rs",
+    "proof::text_order::two_texts": "rust/crates/scalar/src/text_order.rs",
+    "proof::text_order::three_texts": "rust/crates/scalar/src/text_order.rs",
+    "proof::text_order::lawful": "rust/crates/scalar/src/text_order.rs",
     "proof::text_order::texts_are_ordered": "rust/crates/scalar/src/text_order.rs",
     "proof::text_lookup::under": "rust/crates/scalar/src/text_lookup.rs",
     "proof::primary_key::valid": "rust/crates/schema-vocab/src/primary_key.rs",
     "proof::laws::one_name_is_found_and_no_other": "verification/verus/text_lookup/laws.rs"
   },
   "controls": {
+    "name_loses_its_value": {
+      "defect": "A borrowed name finds the right entry but the contract permits an unrelated value.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/text_lookup.rs",
+          "find": "Some(value) => exists|held: String| #[trigger] map@.contains_key(held) && held@ == name@ && map@[held] == *value,",
+          "replace": "Some(_) => exists|held: String| #[trigger] map@.contains_key(held) && held@ == name@,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/text_lookup/laws.rs",
+          "function": "one_name_is_found_and_no_other",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_name_can_be_missed": {
+      "defect": "The lookup contract permits a false miss when the stored name is empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/text_lookup.rs",
+          "find": "None => forall|held: String| #[trigger] map@.contains_key(held) ==> held@ != name@,",
+          "replace": "None => forall|held: String| #[trigger] map@.contains_key(held) && held@.len() > 0 ==> held@ != name@,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/text_lookup/laws.rs",
+          "function": "one_name_is_found_and_no_other",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "empty_primary_key": {
       "defect": "An empty key passes without naming a column.",
       "mutate": [
