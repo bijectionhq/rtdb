@@ -73,8 +73,8 @@ SHARED = re.compile(r"(?m)^//! # Safety\b")
 FOREIGN_FN = re.compile(r"\bunsafe\s+extern\s*(?:\"[^\"]*\"\s*)?fn\s+\w")
 
 
-def code(text):
-    """The source with comments and the text of literals blanked, offsets kept."""
+def code(text, *, comments=None):
+    """Blank comments and literal contents, optionally collecting the original comment spans."""
     out, at = [], 0
     while found := LITERAL.search(text, at):
         out.append(text[at:found.start()])
@@ -85,6 +85,8 @@ def code(text):
                 depth, end = depth + (1 if edge[0] == "/*" else -1), edge.end()
             end = len(text) if depth else end
         word = text[found.start():end]
+        if comments is not None and word.startswith("/"):
+            comments.append((found.start(), end))
         blank = re.sub(r"[^\n]", " ", word)
         out.append('"' + blank[1:-1] + '"' if word[0] in '"brc' and len(word) > 1 else blank)
         at = end
@@ -114,21 +116,21 @@ def shipped(blanked):
     return blanked
 
 
-def stated(lines, blanked, line, kind):
+def stated(lines, blanked, comments, line, kind):
     """Whether the invariant stands on the site's statement or first in its block."""
     marker = STATED if kind in ("fn", "trait") else SAFETY
     if kind != "export":
-        if marker.search(lines[line]):
+        if marker.search(comments[line]):
             return True
         for below in range(line + 1, len(lines)):
             if not lines[below].lstrip().startswith("//"):
                 break
-            if marker.search(lines[below]):
+            if marker.search(comments[below]):
                 return True
     for above in range(line - 1, -1, -1):
         text, rest = lines[above].strip(), blanked[above].strip()
         if text.startswith(("//", "*", "/*")):
-            if marker.search(text):
+            if marker.search(comments[above]):
                 return True
         elif not rest or (rest[-1] in ";{}," and not rest.startswith("#[")):
             return False
@@ -137,10 +139,20 @@ def stated(lines, blanked, line, kind):
 
 def sites(text):
     """`(line, kind, stated)` of each shipped site."""
-    blanked = shipped(code(text))
+    spans = []
+    source = code(text, comments=spans)
+    blanked = shipped(source)
     lines, blanks = text.split("\n"), blanked.split("\n")
     starts = [0] + [found.end() for found in re.finditer("\n", text)]
-    shared = SHARED.search(text) is not None
+    comments = [""] * len(lines)
+    shared = False
+    for start, end in spans:
+        comment = text[start:end]
+        first = bisect.bisect_right(starts, start) - 1
+        if start == starts[first] and SHARED.match(comment) and not source[:start].strip():
+            shared = True
+        for offset, part in enumerate(comment.split("\n")):
+            comments[first + offset] += part + "\n"
     foreign, out = [], []
     for found in UNSAFE.finditer(blanked):
         kind = "export" if found["bare"] else next((name for name in ("pointer", *KINDS) if found.groupdict().get(name)), "other")
@@ -149,7 +161,7 @@ def sites(text):
         if kind == "extern":
             foreign.append((found.start(), closing(blanked, found.end() - 1)))
         line = bisect.bisect_right(starts, found.start()) - 1
-        said = (stated(lines, blanks, line, kind)
+        said = (stated(lines, blanks, comments, line, kind)
                 or kind == "fn" and shared and FOREIGN_FN.match(blanked, found.start()) is not None)
         out.append((line + 1, kind, said))
     return out
@@ -276,6 +288,7 @@ def self_test():
     foreign = (f"//! # Safety\n//! The caller keeps p live.\n{allow}"
                f'unsafe extern "C" fn read(p: *const u8) -> u8 {{\n\n{said}    unsafe {{ *p }}\n}}\n')
     foreign_row = {"a/src/os.rs": ["block=1 fn=1", "unsafe-caller", "a table"]}
+    foreign_without_contract = foreign[foreign.index(allow):]
     symbol = "// SAFETY: this crate alone defines the C entry point f.\n"
     export = f'#![allow(unsafe_code)]\n{symbol}#[unsafe(no_mangle)]\nextern "C" fn f() {{}}\n'
     export_row = {"a/src/lib.rs": ["export=1", "unsafe-host-abi", "the sole definition of f"]}
@@ -288,6 +301,10 @@ def self_test():
     admitted = {
         "a closed crate": ({"a/src/lib.rs": forbid}, None),
         "a registered site": ({"a/src/lib.rs": deny + "mod os;\n", "a/src/os.rs": body}, row),
+        "an inline block comment": ({"a/src/lib.rs": deny, "a/src/os.rs": body.replace(said, "").replace(
+            "unsafe {", "unsafe { /* SAFETY: the pointer is live. */")}, row),
+        "a comment after a string": ({"a/src/lib.rs": deny, "a/src/os.rs": body.replace(said, "").replace(
+            "*p }", 'let _ = "//"; *p } // SAFETY: the pointer is live.')}, row),
         "unsafe in a comment, a string and a test": ({"a/src/lib.rs": forbid + "// unsafe { x }\nconst A: &str = \"unsafe { x }\";\n"
                                                       "#[cfg(test)]\nmod tests {\n    fn t() { unsafe { x() } }\n}\n"}, None),
         "a contract that Verus writes out": ({"a/src/lib.rs": "#![cfg_attr(not(verus_keep_ghost), forbid(unsafe_code))]\n"
@@ -306,6 +323,16 @@ def self_test():
         "a site more than its row": ({"a/src/lib.rs": deny, "a/src/os.rs": body + body}, row),
         "a row without a site": ({"a/src/lib.rs": deny, "a/src/os.rs": allow}, row),
         "a site without its invariant": ({"a/src/lib.rs": deny, "a/src/os.rs": body.replace(said, "")}, row),
+        "an invariant in a string": ({"a/src/lib.rs": deny, "a/src/os.rs": body.replace(said, "").replace(
+            "*p }", 'let _ = "// SAFETY: the pointer is live."; *p }')}, row),
+        "an invariant in a raw string": ({"a/src/lib.rs": deny, "a/src/os.rs": body.replace(said, "").replace(
+            "*p }", 'let _ = r#"/* SAFETY: the pointer is live. */"#; *p }')}, row),
+        "a shared contract in a literal": ({"a/src/lib.rs": deny, "a/src/os.rs":
+            'const DOC: &str = r#"\n//! # Safety\n//! The caller keeps p live.\n"#;\n' + foreign_without_contract}, foreign_row),
+        "a shared contract inside a block comment": ({"a/src/lib.rs": deny, "a/src/os.rs":
+            '/*\n//! # Safety\n//! The caller keeps p live.\n*/\n' + foreign_without_contract}, foreign_row),
+        "a different module's contract": ({"a/src/lib.rs": deny, "a/src/os.rs":
+            'mod other {\n//! # Safety\n//! The caller keeps p live.\n}\n' + foreign_without_contract}, foreign_row),
         "the invariant of the statement before": ({"a/src/lib.rs": deny, "a/src/os.rs": body.replace(said, said + "    one();\n")}, row),
         "a row without its allowance": ({"a/src/lib.rs": deny, "a/src/os.rs": body.replace(allow, "")}, row),
         "an allowance without a row": ({"a/src/lib.rs": forbid, "a/src/os.rs": allow + "fn f() {}\n"}, None),
