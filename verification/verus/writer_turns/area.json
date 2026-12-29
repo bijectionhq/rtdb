@@ -21,6 +21,22 @@
     "proof::laws::a_waiting_control_goes_before_a_submission": "verification/verus/writer_turns/laws.rs"
   },
   "controls": {
+    "cut_completion_requires_idle": {
+      "defect": "Listen for cut completion only while no cut is active.",
+      "mutate": [
+        {"file": "rust/crates/writer/src/pipeline/writer/turns.rs", "find": "WriterSource::Cut => !(self.cut is Idle),", "replace": "WriterSource::Cut => self.cut is Idle,"},
+        {"file": "rust/crates/writer/src/pipeline/writer/turns.rs", "find": "WriterSource::Cut => (!idle, 7),", "replace": "WriterSource::Cut => (idle, 7),"}
+      ],
+      "expect": [{"file": "verification/verus/writer_turns/laws.rs", "function": "a_writer_that_takes_nothing_hears_its_cut", "category": "assertion failed"}]
+    },
+    "control_uses_recovery_priority": {
+      "defect": "Assign a waiting control the recovery rank behind ready submissions.",
+      "mutate": [
+        {"file": "rust/crates/writer/src/pipeline/writer/turns.rs", "find": "source is Controls ==> (out matches Some(place) ==> place == 5),", "replace": "source is Controls ==> (out matches Some(place) ==> place == 8),"},
+        {"file": "rust/crates/writer/src/pipeline/writer/turns.rs", "find": "WriterSource::Controls => (true, 5),", "replace": "WriterSource::Controls => (true, 8),"}
+      ],
+      "expect": [{"file": "verification/verus/writer_turns/laws.rs", "function": "a_waiting_control_goes_before_a_submission", "category": "assertion failed"}]
+    },
     "pressure_admits_writes": {
       "defect": "A cut under pressure still takes submissions.",
       "mutate": [

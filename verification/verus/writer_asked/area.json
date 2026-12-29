@@ -30,6 +30,31 @@
     "proof::key::Key::after": "rust/crates/value/src/error/key.rs"
   },
   "controls": {
+    "queue_substitutes_default_reply": {
+      "defect": "Queue a step with a default reply instead of the waiting caller’s reply.",
+      "mutate": [{"file": "verification/verus/writer_asked/laws.rs", "find": "step(reply, ask).split()", "replace": "step(0u64, ask).split()"}],
+      "expect": [{"file": "verification/verus/writer_asked/laws.rs", "function": "a_queued_step_carries_its_own_reply", "category": "assertion failed"}]
+    },
+    "unsent_step_inherits_key": {
+      "defect": "Report an unsent step as if it carried an uncompared key.",
+      "mutate": [{"file": "verification/verus/writer_asked/laws.rs", "find": "Loss::Unsent { ended: gone, asked: Asked::Step }", "replace": "Loss::Unsent { ended: gone, asked: Asked::Keyed }"}],
+      "expect": [{"file": "verification/verus/writer_asked/laws.rs", "function": "an_unsent_request_is_refused", "category": "assertion failed"}]
+    },
+    "unsent_write_loses_key": {
+      "defect": "Classify an unsent write as a keyless step before reporting its loss.",
+      "mutate": [{"file": "verification/verus/writer_asked/laws.rs", "find": "Loss::Unsent { ended: gone, asked: Asked::Write }", "replace": "Loss::Unsent { ended: gone, asked: Asked::Step }"}],
+      "expect": [{"file": "verification/verus/writer_asked/laws.rs", "function": "a_key_that_nobody_compared_stays_in_doubt", "category": "assertion failed"}]
+    },
+    "replacement_assumes_comparison": {
+      "defect": "Clear the original doubt before constructing the replacement refusal.",
+      "mutate": [{"file": "verification/verus/writer_asked/laws.rs", "find": "Key::after(in_doubt).left", "replace": "Key::after(false).left"}],
+      "expect": [{"file": "verification/verus/writer_asked/laws.rs", "function": "a_replaced_refusal_stays_in_doubt", "category": "assertion failed"}]
+    },
+    "keyed_control_takes_plain_route": {
+      "defect": "Route a keyed control through the ordinary boxed submission path.",
+      "mutate": [{"file": "verification/verus/writer_asked/laws.rs", "find": "keyed(reply, control, carry).split()", "replace": "boxed(reply, control, carry).split()"}],
+      "expect": [{"file": "verification/verus/writer_asked/laws.rs", "function": "a_queued_key_says_so", "category": "assertion failed"}]
+    },
     "a_lost_publication_is_refused": {
       "defect": "A caller whose publication may have applied is told that the pipeline is closed, and publishes again.",
       "mutate": [

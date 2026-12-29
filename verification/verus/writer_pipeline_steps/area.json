@@ -79,6 +79,26 @@
     "proof::restore_evidence_step::inherited_floor": "rust/crates/writer/src/pipeline/restore_evidence_step.rs"
   },
   "controls": {
+    "settled_request_uses_immediate_class": {
+      "defect": "Dispatch maintenance requiring a settled prefix under the immediate class.",
+      "mutate": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "find": "writer_plan::admit_maintenance_step(writer_plan::MaintenanceClass::SettledRequired, false)", "replace": "writer_plan::admit_maintenance_step(writer_plan::MaintenanceClass::Immediate, false)"}],
+      "expect": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "function": "an_unsettled_prefix_never_dispatches_settled_maintenance", "category": "assertion failed"}]
+    },
+    "job_root_assumes_settlement": {
+      "defect": "Dispatch a job root request on an unsettled prefix.",
+      "mutate": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "find": "writer_plan::admit_maintenance_step(writer_plan::MaintenanceClass::JobRoot, false)", "replace": "writer_plan::admit_maintenance_step(writer_plan::MaintenanceClass::JobRoot, true)"}],
+      "expect": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "function": "an_unsettled_prefix_never_dispatches_settled_maintenance", "category": "assertion failed"}]
+    },
+    "immediate_work_waits_for_settlement": {
+      "defect": "Apply the settlement requirement to immediate work.",
+      "mutate": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "find": "writer_plan::admit_maintenance_step(writer_plan::MaintenanceClass::Immediate, false)", "replace": "writer_plan::admit_maintenance_step(writer_plan::MaintenanceClass::SettledRequired, false)"}],
+      "expect": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "function": "an_unsettled_prefix_never_dispatches_settled_maintenance", "category": "assertion failed"}]
+    },
+    "timer_assumes_settlement": {
+      "defect": "Arm the idle cut timer without a settled prefix.",
+      "mutate": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "find": "writer_plan::allows_idle_cut(cut_active, nonzero_max_age, false)", "replace": "writer_plan::allows_idle_cut(cut_active, nonzero_max_age, true)"}],
+      "expect": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "function": "an_unsettled_prefix_never_dispatches_settled_maintenance", "category": "assertion failed"}]
+    },
     "draining_trim_reads_prefix": {
       "defect": "A draining trim consults the prefix and may start another upload.",
       "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/plan_step.rs", "find": "CutSchedule::Drain => false,", "replace": "CutSchedule::Drain => true,"}],

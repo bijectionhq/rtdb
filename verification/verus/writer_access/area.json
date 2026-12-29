@@ -31,6 +31,26 @@
     "proof::laws::a_capability_of_another_pool_is_refused": "verification/verus/writer_access/laws.rs"
   },
   "controls": {
+    "read_retries_as_erase": {
+      "defect": "Retry a suspended read with the needs of an erase-only submit.",
+      "mutate": [{"file": "verification/verus/writer_access/laws.rs", "find": "reopens(asked, suspended, at_epoch)", "replace": "reopens(needs(WriterVerb::Submit { writes: false }), suspended, at_epoch)"}],
+      "expect": [{"file": "verification/verus/writer_access/laws.rs", "function": "a_read_never_wakes_for_erasure", "category": "assertion failed"}]
+    },
+    "ordinary_read_requests_speculation": {
+      "defect": "Open a speculative writer for an ordinary read.",
+      "mutate": [{"file": "verification/verus/writer_access/laws.rs", "find": "let read = read_needs(false);", "replace": "let read = read_needs(true);"}],
+      "expect": [{"file": "verification/verus/writer_access/laws.rs", "function": "no_writer_verb_opens_speculatively", "category": "assertion failed"}]
+    },
+    "row_visibility_supplies_missing_right": {
+      "defect": "Treat visibility of every row as proof of the required grant.",
+      "mutate": [{"file": "verification/verus/writer_access/laws.rs", "find": "enter(false, whole, every_row, named, of_pool)", "replace": "enter(every_row, whole, every_row, named, of_pool)"}],
+      "expect": [{"file": "verification/verus/writer_access/laws.rs", "function": "nothing_passes_without_its_grant", "category": "assertion failed"}]
+    },
+    "database_name_supplies_pool_membership": {
+      "defect": "Accept a matching database name as evidence that the capability belongs to this pool.",
+      "mutate": [{"file": "verification/verus/writer_access/laws.rs", "find": "enter(holds, whole, every_row, Some(named), false)", "replace": "enter(holds, whole, every_row, Some(named), named)"}],
+      "expect": [{"file": "verification/verus/writer_access/laws.rs", "function": "a_capability_of_another_pool_is_refused", "category": "assertion failed"}]
+    },
     "submit_loses_its_retry_key": {
       "defect": "A submit uses the unkeyed retention floor refusal policy.",
       "mutate": [{"file": "rust/crates/adapter-services/src/data/writer_step.rs", "find": "WriterVerb::Submit { .. } => Verb::Transact,", "replace": "WriterVerb::Submit { .. } => Verb::AdvanceRetentionFloor,"}],
