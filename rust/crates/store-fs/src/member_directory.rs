@@ -6,7 +6,6 @@ use std::{ffi::OsString, path::Path, sync::Weak};
 use rtdb_blob::{ObjectKey, error::Result};
 
 #[cfg(any(target_os = "linux", target_vendor = "apple"))]
-#[allow(unsafe_code)]
 mod platform {
     use std::{
         ffi::{CStr, CString},
@@ -38,9 +37,11 @@ mod platform {
 
     // SAFETY: the cursor owns the stream and can move to a provider worker. Every
     // enumeration call requires exclusive access and the cursor cannot be cloned.
+    #[allow(unsafe_code)]
     unsafe impl Send for Directory {}
 
     impl Drop for Directory {
+        #[allow(unsafe_code)]
         fn drop(&mut self) {
             // SAFETY: fdopendir transferred the descriptor to this owned stream.
             unsafe {
@@ -55,6 +56,7 @@ mod platform {
     }
 
     impl Directory {
+        #[allow(unsafe_code)]
         pub(crate) fn open(
             root: &Path,
             prefix: &ObjectKey,
@@ -76,6 +78,7 @@ mod platform {
             Ok(Some(Self { stream, identity }))
         }
 
+        #[allow(unsafe_code)]
         pub(crate) fn next(
             &mut self,
             caller: &Weak<()>,
@@ -114,6 +117,7 @@ mod platform {
             }
         }
 
+        #[allow(unsafe_code)]
         pub(crate) fn is_regular(&self, entry: &Entry) -> io::Result<bool> {
             if let Some(regular) = regular_hint(entry.kind, libc::DT_UNKNOWN.into(), libc::DT_REG.into()) {
                 return Ok(regular);
@@ -278,6 +282,7 @@ mod platform {
         Ok(DirectoryPath::Open(directory))
     }
 
+    #[allow(unsafe_code)]
     fn open_at(
         parent: &File,
         component: &str,

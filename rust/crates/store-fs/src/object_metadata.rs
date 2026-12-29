@@ -79,13 +79,13 @@ fn existing_file_tag(metadata: &Metadata, path: &Path) -> Result<Tag> {
 }
 
 #[cfg(any(target_os = "linux", target_vendor = "apple"))]
-#[allow(unsafe_code)]
 mod platform {
     use std::os::fd::AsRawFd;
 
     use super::*;
     const ATTRIBUTE: &std::ffi::CStr = c"user.rtdb.object";
 
+    #[allow(unsafe_code)]
     pub(super) fn write(file: &File, _path: &Path, raw: &RawMetadata) -> io::Result<()> {
         // SAFETY: the live descriptor owns the file and both pointers name initialized memory.
         let result = unsafe {
@@ -118,6 +118,7 @@ mod platform {
         }
     }
 
+    #[allow(unsafe_code)]
     pub(super) fn read(file: &File, _path: &Path) -> io::Result<Option<RawMetadata>> {
         let mut raw = [0; METADATA_BYTES];
         // SAFETY: the live descriptor owns the file and the buffer is writable for its full length.
