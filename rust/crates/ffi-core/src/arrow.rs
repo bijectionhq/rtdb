@@ -458,7 +458,17 @@ fn retain_schema(schema: &mut FFI_ArrowSchema, reservation: Arc<MemoryReservatio
     Ok(())
 }
 
-trait ExportHeader: Sized + 'static {
+/// # Safety
+/// Self must have the layout and valid bit patterns of Arrow, including its release callback.
+/// On a fresh export, slots must enumerate each child and present dictionary exactly once.
+/// Each slot must stay readable and point to a distinct, exclusively owned Arrow subtree
+/// that remains live while other subtrees are visited.
+/// For a leased node, private must recover the original boxed Lease pointer and release
+/// must access the actual callback field.
+/// Restore must reinstate Arrow's original callback, private data and any replaced pointers
+/// before the callback runs.
+#[allow(unsafe_code)]
+unsafe trait ExportHeader: Sized + 'static {
     type Source;
     type Arrow;
     type Lease;
@@ -470,7 +480,11 @@ trait ExportHeader: Sized + 'static {
     fn restore(&mut self, lease: &Self::Lease);
 }
 
-impl ExportHeader for ArrayHeader {
+// SAFETY: ArrayHeader mirrors ArrowArray field for field. FFI_ArrowArray::new
+// owns its children and dictionary. The callback and ArrayLease pointer are
+// the same pair installed by attach_export_owner, which replaces no buffers.
+#[allow(unsafe_code)]
+unsafe impl ExportHeader for ArrayHeader {
     type Source = ArrayData;
     type Arrow = FFI_ArrowArray;
     type Lease = ArrayLease;
@@ -489,7 +503,11 @@ impl ExportHeader for ArrayHeader {
     }
 }
 
-impl ExportHeader for SchemaHeader {
+// SAFETY: SchemaHeader mirrors ArrowSchema field for field. Conversion from
+// Schema owns its children and dictionary. SchemaLease saves the callback,
+// private data and format that retain_schema replaces on this node.
+#[allow(unsafe_code)]
+unsafe impl ExportHeader for SchemaHeader {
     type Source = Schema;
     type Arrow = FFI_ArrowSchema;
     type Lease = SchemaLease;
@@ -507,6 +525,24 @@ impl ExportHeader for SchemaHeader {
         self.private_data = lease.private;
         self.release = lease.release;
     }
+}
+
+#[cfg(test)]
+#[test]
+fn export_headers_match_arrow_release_and_private_fields() {
+    let values = arrow_array::Int64Array::from(vec![1, 2]);
+    let array = ArrayHeader::export(&values.to_data()).unwrap();
+    let schema = SchemaHeader::export(&Schema::new(vec![
+        arrow_schema::Field::new("values", DataType::Int64, false),
+    ])).unwrap();
+    let array_view = array_header(&array);
+    let schema_view = schema_header(&schema);
+    assert_eq!(array_view.private_data, array.private_data());
+    assert_eq!(schema_view.private_data, schema.private_data());
+    assert!(std::ptr::fn_addr_eq(array_view.release.unwrap(), array.release().unwrap()));
+    assert!(std::ptr::fn_addr_eq(schema_view.release.unwrap(), schema.release().unwrap()));
+    assert_eq!(array_view.slots().count(), 0);
+    assert_eq!(schema_view.slots().count(), 1);
 }
 
 /// # Safety
