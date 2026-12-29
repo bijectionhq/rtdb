@@ -33,6 +33,7 @@
     "proof::layout::places_bind": "rust/crates/frame-evidence/src/frame_header/layout.rs",
     "proof::layout::one_sheet": "rust/crates/frame-evidence/src/frame_header/layout.rs",
     "proof::layout::without_a_front": "rust/crates/frame-evidence/src/frame_header/layout.rs",
+    "proof::layout::front_has_image": "rust/crates/frame-evidence/src/frame_header/layout.rs",
     "proof::layout::is_plain": "rust/crates/frame-evidence/src/frame_header/layout.rs",
     "proof::layout::read_front": "rust/crates/frame-evidence/src/frame_header/layout.rs",
     "proof::layout::read_places": "rust/crates/frame-evidence/src/frame_header/layout.rs",
@@ -42,6 +43,10 @@
     "proof::layout::read": "rust/crates/frame-evidence/src/frame_header/layout.rs",
     "proof::layout::Sheet::is_admitted": "rust/crates/frame-evidence/src/frame_header/layout.rs",
     "proof::layout::Sheet::write": "rust/crates/frame-evidence/src/frame_header/layout.rs",
+    "proof::local::one_local": "rust/crates/frame-evidence/src/frame_header/local.rs",
+    "proof::local::local_not_sheet": "rust/crates/frame-evidence/src/frame_header/local.rs",
+    "proof::local::LocalHeader::encode": "rust/crates/frame-evidence/src/frame_header/local.rs",
+    "proof::local::read": "rust/crates/frame-evidence/src/frame_header/local.rs",
     "proof::header::FrameHeader::extension": "rust/crates/frame-evidence/src/frame_header/header.rs",
     "proof::wire::is_founded": "rust/crates/frame-evidence/src/frame_header/wire.rs",
     "proof::commitment::Commitment::idle_tail": "rust/crates/frame-evidence/src/frame_header/wire.rs",
@@ -64,6 +69,91 @@
     "proof::laws::an_opening_gives_back_its_leaf": "verification/verus/header_image/laws.rs"
   },
   "controls": {
+    "local_writer_omits_ordinal": {
+      "defect": "The local writer ends the signed header after the version offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "find": "        self.ordinal.commit(&mut out);",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "function": "encode",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "local_reader_accepts_unplaced_ordinal": {
+      "defect": "The reader accepts a local submit behind another decision at the same version.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "find": "if !rest.is_empty() || !place.admits(ordinal) {",
+          "replace": "if !rest.is_empty() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "hosted_front_is_malformed_local": {
+      "defect": "The local reader rejects a hosted front before the hosted decoder can read it.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "find": "        return LocalRead::Other;\n    }",
+          "replace": "        return LocalRead::Malformed;\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "local_frame_carries_only_its_digest": {
+      "defect": "The frame encoder emits the digest alone for a local header.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/wire.rs",
+          "find": "Self::Local(next) => Ok(next.encode()),",
+          "replace": "Self::Local(next) => Ok(Framing::new(&next.digest()).into_bytes()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/wire.rs",
+          "function": "encode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "decoded_local_header_is_refused": {
+      "defect": "The frame decoder reports a malformed header after the local reader admits it.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/wire.rs",
+          "find": "LocalRead::Header(header) => return Ok(Self::Local(header)),",
+          "replace": "LocalRead::Header(_) => return Err(super::malformed()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/wire.rs",
+          "function": "decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "equal_clock_bounds_are_rejected": {
       "defect": "The header model rejects equal clock bounds, including the exact clock.",
       "mutate": [

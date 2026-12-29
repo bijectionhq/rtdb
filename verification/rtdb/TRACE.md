@@ -1132,7 +1132,7 @@ The table says what is registered. A run record says what passed.
 | [`hash_split`](../verus/hash_split/area.json) | 33 | 21 | `rust/crates/query-operators/src/hash_split.rs` |
 | [`head_choice`](../verus/head_choice/area.json) | 7 | 6 | `rust/crates/database/src/head_choice.rs` |
 | [`header_commitment`](../verus/header_commitment/area.json) | 27 | 25 | `rust/crates/frame-evidence/src/frame_header/commitment.rs`, `rust/crates/tx/src/replay/decided.rs`, `rust/crates/tx/src/transact/stated.rs` |
-| [`header_image`](../verus/header_image/area.json) | 46 | 43 | `rust/crates/frame-evidence/src/frame_header/header.rs`, `rust/crates/frame-evidence/src/frame_header/layout.rs`, `rust/crates/frame-evidence/src/frame_header/opening.rs`, `rust/crates/frame-evidence/src/frame_header/refusal.rs`, `rust/crates/frame-evidence/src/frame_header/wire.rs` |
+| [`header_image`](../verus/header_image/area.json) | 51 | 48 | `rust/crates/frame-evidence/src/frame_header/header.rs`, `rust/crates/frame-evidence/src/frame_header/layout.rs`, `rust/crates/frame-evidence/src/frame_header/local.rs`, `rust/crates/frame-evidence/src/frame_header/opening.rs`, `rust/crates/frame-evidence/src/frame_header/refusal.rs`, `rust/crates/frame-evidence/src/frame_header/wire.rs` |
 | [`held_seat`](../verus/held_seat/area.json) | 10 | 9 | `rust/crates/cell/src/agent/residency_step.rs`, `rust/crates/cell/src/residency/held_step.rs` |
 | [`held_windows`](../verus/held_windows/area.json) | 9 | 8 | `rust/crates/query/src/sections/read/held_windows.rs` |
 | [`history_directory`](../verus/history_directory/area.json) | 20 | 12 | `rust/crates/format/src/entity_history/directory.rs` |
