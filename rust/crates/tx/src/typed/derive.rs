@@ -1474,16 +1474,13 @@ fn collect_witness_target_commits(
 }
 
 fn witness_entry_slice_excluded(entry: &SignedEntry, current_text: bool, window: ValidSlice, live_at: Timestamp) -> bool {
-    let valid_at_commit = |slice: ValidSlice| {
-        if current_text { slice.from <= entry.time && entry.time < slice.to }
-        else { slice.from < window.to && window.from < slice.to }
-    };
     let (has_expiry, expiry) = match entry.payload.last_chunk::<8>() {
         Some(bytes) => (true, i64::from_be_bytes(*bytes)),
         None => (false, 0),
     };
-    !ValidSlice::split(&entry.key).is_some_and(|(_, slice)| valid_at_commit(slice))
-        || derive_step::witness_entry_expired(has_expiry, expiry, live_at.0)
+    !ValidSlice::split(&entry.key).is_some_and(|(_, slice)| {
+        derive_step::witness_slice_matches(current_text, entry.time, slice.from, slice.to, window.from, window.to)
+    }) || derive_step::witness_entry_expired(has_expiry, expiry, live_at.0)
 }
 
 fn witness_section_window(

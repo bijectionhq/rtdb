@@ -32977,6 +32977,7 @@ rust/crates/tx/src/typed/derive.rs	labelled_corpus_deltas	shell	thin typed index
 rust/crates/tx/src/typed/derive.rs	live_event_refs	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
 rust/crates/tx/src/typed/derive.rs	load_base_place_rows	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
 rust/crates/tx/src/typed/derive.rs	load_row_held	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
+rust/crates/tx/src/typed/derive.rs	maintained_sections	shell	Iterates definitions, reads each table’s generation and projects section keys selected by maintained_keys at the cut.
 rust/crates/tx/src/typed/derive.rs	move_row	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
 rust/crates/tx/src/typed/derive.rs	name_left_behind	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
 rust/crates/tx/src/typed/derive.rs	occupancy_posting	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step

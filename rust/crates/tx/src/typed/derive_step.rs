@@ -162,6 +162,22 @@ pub fn witness_event_after_valid(
     has_position && tx_nonneg && at > after_pos
 }
 
+/// Current text is sampled at commit time, while other sliced entries use window overlap.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        current_text ==> (out == (from <= commit && commit < to)),
+        !current_text ==> (out == !(to <= window_from || window_to <= from)),
+))]
+pub fn witness_slice_matches(
+    current_text: bool, commit: i64, from: i64, to: i64, window_from: i64, window_to: i64,
+) -> bool {
+    if current_text {
+        from <= commit && commit < to
+    } else {
+        from < window_to && window_from < to
+    }
+}
+
 /// Whether a signed witness entry's expiry payload has already expired at `live_at`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

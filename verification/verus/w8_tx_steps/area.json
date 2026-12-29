@@ -70,6 +70,7 @@
     "proof::derive_step::expiry_tracking_enabled": "rust/crates/tx/src/typed/derive_step.rs",
     "proof::derive_step::router_matches_table_generation": "rust/crates/tx/src/typed/derive_step.rs",
     "proof::derive_step::replay_text_edit_action": "rust/crates/tx/src/typed/derive_step.rs",
+    "proof::derive_step::witness_slice_matches": "rust/crates/tx/src/typed/derive_step.rs",
     "proof::derive_step::witness_event_after_valid": "rust/crates/tx/src/typed/derive_step.rs",
     "proof::derive_step::witness_entry_expired": "rust/crates/tx/src/typed/derive_step.rs",
     "proof::derive_step::retained_put_in_generation": "rust/crates/tx/src/typed/derive_step.rs",
@@ -1109,6 +1110,40 @@
         {
           "file": "rust/crates/tx/src/typed/derive_step.rs",
           "function": "replay_text_edit_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "derive_step_witness_slice_matches_commit_breaks_postcondition": {
+      "defect": "Current text includes the exclusive end of the slice.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "find": "        from <= commit && commit < to\n",
+          "replace": "        from <= commit && commit <= to\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "function": "witness_slice_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "derive_step_witness_slice_matches_window_breaks_postcondition": {
+      "defect": "A slice starting at the exclusive window end counts as overlapping.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "find": "        from < window_to && window_from < to\n",
+          "replace": "        from <= window_to && window_from < to\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "function": "witness_slice_matches",
           "category": "postcondition not satisfied"
         }
       ]

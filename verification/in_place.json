@@ -145209,6 +145209,7 @@
         "rtdb_tx::typed::derive_step::router_matches_table_generation": "rust/crates/tx/src/typed/derive_step.rs",
         "rtdb_tx::typed::derive_step::table_definition_unchanged": "rust/crates/tx/src/typed/derive_step.rs",
         "rtdb_tx::typed::derive_step::witness_entry_expired": "rust/crates/tx/src/typed/derive_step.rs",
+        "rtdb_tx::typed::derive_step::witness_slice_matches": "rust/crates/tx/src/typed/derive_step.rs",
         "rtdb_tx::typed::derive_step::witness_event_after_valid": "rust/crates/tx/src/typed/derive_step.rs",
         "rtdb_tx::typed::placer::placer_step::key_fits": "rust/crates/tx/src/typed/placer_step.rs",
         "rtdb_tx::typed::placer::placer_step::part_fits": "rust/crates/tx/src/typed/placer_step.rs",
@@ -145519,6 +145520,18 @@
           "file": "rust/crates/tx/src/typed/derive_step.rs",
           "find": "    has_expiry && expiry <= live_at\n}",
           "replace": "    has_expiry && expiry < live_at\n}"
+        },
+        "derive_step_witness_slice_matches_commit_breaks_postcondition": {
+          "function": "rtdb_tx::typed::derive_step::witness_slice_matches",
+          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "find": "        from <= commit && commit < to\n",
+          "replace": "        from <= commit && commit <= to\n"
+        },
+        "derive_step_witness_slice_matches_window_breaks_postcondition": {
+          "function": "rtdb_tx::typed::derive_step::witness_slice_matches",
+          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "find": "        from < window_to && window_from < to\n",
+          "replace": "        from <= window_to && window_from < to\n"
         },
         "derive_step_witness_event_after_valid_breaks_postcondition": {
           "function": "rtdb_tx::typed::derive_step::witness_event_after_valid",
