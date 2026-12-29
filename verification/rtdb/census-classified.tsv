@@ -6013,11 +6013,8 @@ rust/crates/cell/src/lifecycle/pool_heads.rs	unborn	shell	Formats the unknown da
 rust/crates/cell/src/lifecycle/region_recovery/partner.rs	first_record	shell	Checks birth_reachable before reading and decoding the first frame and maps missing evidence to recovery unavailability.
 rust/crates/cell/src/lifecycle/region_recovery/partner.rs	require_birth	shell	Projects the recorded fork and opening for partner_step::opens_import.
 rust/crates/cell/src/lifecycle/region_recovery/partner.rs	require_enrolled	shell	Checks writer enrollment with the fence and translates the refusal to the recovery error.
-rust/crates/cell/src/lifecycle/region_recovery/partner.rs	spent_replacement	shell	Formats the claimed-id refusal for the replacement.
 rust/crates/cell/src/lifecycle/seats.rs	decision_now	shell	Passes the observed epoch and standing to standing_decision.
 rust/crates/cell/src/lifecycle/seats.rs	incident_of	shell	Projects the writer failure for wake::fault_of.
-rust/crates/cell/src/lifecycle/seats.rs	suspension_fence	shell	Projects the fence of the suspension cut.
-rust/crates/cell/src/lifecycle/seats.rs	suspension_scope	shell	Copies the database and writer epoch into the register scope.
 rust/crates/cell/src/lifecycle/seats/asked_dues.rs	holds	shell	Reads standing and, only without a home, the route. Passes the named pool comparison and terminal status to pool_holds.
 rust/crates/cell/src/lifecycle/seats/evidence.rs	frame_at	shell	Reads a record selected by has_record from the archive or the log.
 rust/crates/cell/src/lifecycle/seats/evidence.rs	keep_receipt	shell	Keeps the matching last append or the parked receipt under the current writer epoch.
@@ -6824,7 +6821,6 @@ rust/crates/cell/src/maintenance/executor.rs	run_lifecycle_purpose	shell	thin no
 rust/crates/cell/src/maintenance/executor.rs	run_maintenance_purpose	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to executor_step
 rust/crates/cell/src/maintenance/executor.rs	run_purpose	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to executor_step
 rust/crates/cell/src/maintenance/executor.rs	run_suspended_pass	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to executor_step
-rust/crates/cell/src/maintenance/executor.rs	scope_job_pending	shell	Constructs the pending scope job anomaly.
 rust/crates/cell/src/maintenance/executor.rs	seat_to_serve	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to executor_step
 rust/crates/cell/src/maintenance/executor.rs	serve_woken	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to executor_step
 rust/crates/cell/src/maintenance/executor.rs	settle_unborn_import_for_late_birth	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to executor_step
@@ -37955,7 +37951,6 @@ rust/crates/writer/src/pipeline/writer.rs	transaction	shell	thin variant project
 rust/crates/writer/src/pipeline/writer.rs	turn_page	shell	runs one page of upkeep; duty_step::swept decides what follows
 rust/crates/writer/src/pipeline/writer.rs	tx_status	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	tx_status_in	shell	Refreshes receipt evidence, opens the recorded status against it and sends the receipt through tell.
-rust/crates/writer/src/pipeline/writer.rs	undecided	shell	builds an append that carries its record, version, position and epoch and leaves every other field empty
 rust/crates/writer/src/pipeline/writer.rs	unflushed_bytes	shell	passes the call on with its own arguments; open callees: unpublished (writer/src/speculation.rs)
 rust/crates/writer/src/pipeline/writer.rs	unless_erasing	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	unsent	shell	thin shell; delegates decision to verified asked
