@@ -1240,6 +1240,9 @@ impl OutsideReads for Outside<'_> {
             return Ok(if self.descends(database, &recorded).await? { OutsideMember::ReadsNothing } else { OutsideMember::Unborn });
         }
         let Some(member) = self.plan.open_member(database, image).await? else { return Ok(OutsideMember::ReadsNothing) };
+        if member.chain.iter().any(|ancestor| self.subtree.contains(ancestor)) {
+            return Ok(OutsideMember::ReadsNothing);
+        }
         let mut reached = BTreeSet::new();
         for catalog in self.plan.retained_catalogs(&member).await? {
             reach_tables(&catalog, self.tables, &mut reached).await?;

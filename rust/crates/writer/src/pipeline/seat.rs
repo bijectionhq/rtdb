@@ -340,7 +340,7 @@ impl WriterCore {
 
     /// The log goes on from `image`, so its installed root stands for the publication that the replay did not read.
     fn restore_root_history(&mut self, image: &ColdImage, installed: &rtdb_log::DurableRoot) -> Result<()> {
-        if image.basis.own().is_none() { return Ok(()); }
+        if image.basis.own().is_none() || image.through != installed.cursor().through() { return Ok(()); }
         let database = self.options.database;
         let root = image.parked_publication(database)?;
         let state = self.seat.phase.ready_mut().ok_or_else(rtdb_log::errors::no_writer)?;

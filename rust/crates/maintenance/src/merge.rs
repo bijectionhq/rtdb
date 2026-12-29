@@ -299,7 +299,11 @@ impl IndexSurvivors {
             let cap = trie.fork_cap;
             for page in 0..pages {
                 if cancellation.is_cancelled() { return Err(crate::closed()); }
-                let funded = read_event_page(&mut file, page, memory)?;
+                let funded = match read_event_page(&mut file, page, memory) {
+                    Ok(funded) => funded,
+                    Err(error) if error.code == rtdb_blob::error::UNIT_UNREADABLE => continue,
+                    Err(error) => return Err(error),
+                };
                 let batch = EventBatch::new(funded.as_record_batch().clone())?;
                 self.collect_index_page(&batch, cap, mask, table, memory)?;
             }
