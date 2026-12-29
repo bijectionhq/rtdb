@@ -55821,6 +55821,181 @@
         "rtdb_fold_persisted::unread_cell::unread_cell_step::on_page_number": "rust/crates/fold-persisted/src/unread_cell_step.rs"
       },
       "controls": {
+        "custody_wrong_separator": {
+          "function": "rtdb_fold_persisted::history::staging::custody::unit_custody_key",
+          "file": "rust/crates/fold-persisted/src/history/staging/custody.rs",
+          "find": "key.push(0);",
+          "replace": "key.push(1);",
+          "defect": "Write the upper range sentinel between the unit digest and address."
+        },
+        "custody_empty_interval": {
+          "function": "rtdb_fold_persisted::history::staging::custody::staging_range",
+          "file": "rust/crates/fold-persisted/src/history/staging/custody.rs",
+          "find": "end.push(1);",
+          "replace": "end.push(0);",
+          "defect": "End the custody scan at its lower bound."
+        },
+        "custody_accepts_bare_prefix": {
+          "function": "rtdb_fold_persisted::history::staging::custody::unit_custody_address",
+          "file": "rust/crates/fold-persisted/src/history/staging/custody.rs",
+          "find": "key.len() <= 33",
+          "replace": "key.len() < 33",
+          "defect": "Accept a digest and separator with no staged address."
+        },
+        "staging_omits_message_tag": {
+          "function": "rtdb_fold_persisted::history::staging::extensions::message_bytes",
+          "file": "rust/crates/fold-persisted/src/history/staging/extensions.rs",
+          "find": "1 + varint::encoded_len(n) as u128 + n as u128",
+          "replace": "varint::encoded_len(n) as u128 + n as u128",
+          "defect": "Charge only the length and payload of a present message."
+        },
+        "staging_counts_prefix_twice": {
+          "function": "rtdb_fold_persisted::history::staging::extensions::charge",
+          "file": "rust/crates/fold-persisted/src/history/staging/extensions.rs",
+          "find": "message_bytes(prefix) + message_bytes(fold)",
+          "replace": "message_bytes(prefix) + message_bytes(prefix)",
+          "defect": "Use the prefix size again in place of the fold evidence size."
+        },
+        "staging_recharges_existing_lease": {
+          "function": "rtdb_fold_persisted::history::staging::extensions::renewal_growth",
+          "file": "rust/crates/fold-persisted/src/history/staging/extensions.rs",
+          "find": "if leased { 0 } else { LEASE_BYTES }",
+          "replace": "if leased { LEASE_BYTES } else { 0 }",
+          "defect": "Charge growth only when the lease field already exists."
+        },
+        "staging_charges_empty_reference": {
+          "function": "rtdb_fold_persisted::history::staging::pages::reference_bytes",
+          "file": "rust/crates/fold-persisted/src/history/staging/pages.rs",
+          "find": "if bytes == 0 { return 0; }",
+          "replace": "if bytes == 0 { return PROTECTED_PAGE_REFERENCE_BYTES; }",
+          "defect": "Charge an empty protected body for a page reference."
+        },
+        "staging_starts_exhausted": {
+          "function": "rtdb_fold_persisted::history::staging::pages::begin",
+          "file": "rust/crates/fold-persisted/src/history/staging/pages.rs",
+          "find": "Pages { remaining: bytes, index: 0 }",
+          "replace": "Pages { remaining: 0, index: 0 }",
+          "defect": "Start with no bytes left even for a nonempty body."
+        },
+        "staging_refuses_empty_first_row": {
+          "function": "rtdb_fold_persisted::history::staging::pages::Pages::consume",
+          "file": "rust/crates/fold-persisted/src/history/staging/pages.rs",
+          "find": "if self.index != 0 && self.remaining == 0 { return false; }",
+          "replace": "if self.remaining == 0 { return false; }",
+          "defect": "Reject the first zero-length row of an empty tree."
+        },
+        "staging_allows_row_suffix": {
+          "function": "rtdb_fold_persisted::history::staging::pages::Pages::tree_row",
+          "file": "rust/crates/fold-persisted/src/history/staging/pages.rs",
+          "find": "index != self.index || !suffix.is_empty()",
+          "replace": "index != self.index",
+          "defect": "Accept extra key bytes after a valid page ordinal."
+        },
+        "staging_allows_internal_page": {
+          "function": "rtdb_fold_persisted::history::staging::pages::Pages::protected",
+          "file": "rust/crates/fold-persisted/src/history/staging/pages.rs",
+          "find": "height == 0 && summary.is_empty()",
+          "replace": "height <= 1 && summary.is_empty()",
+          "defect": "Accept a height-one node as a direct protected leaf."
+        },
+        "staging_finishes_before_first_row": {
+          "function": "rtdb_fold_persisted::history::staging::pages::Pages::complete",
+          "file": "rust/crates/fold-persisted/src/history/staging/pages.rs",
+          "find": "self.index != 0 && self.remaining == 0\n    }",
+          "replace": "self.remaining == 0\n    }",
+          "defect": "Report an empty body complete before consuming its required row."
+        },
+        "header_range_allows_unit_column": {
+          "function": "rtdb_fold_persisted::header_range::HeaderRange::of",
+          "file": "rust/crates/fold-persisted/src/header_range.rs",
+          "find": "if unit_columns.len() > 0",
+          "replace": "if unit_columns.len() > 1",
+          "defect": "Allow header-only reads when one unit column participates in masking."
+        },
+        "header_range_repeats_given_row": {
+          "function": "rtdb_fold_persisted::header_range::HeaderRange::key",
+          "file": "rust/crates/fold-persisted/src/header_range.rs",
+          "find": "hidden || given || !in_payload(self.lo, self.hi, id)",
+          "replace": "hidden || !in_payload(self.lo, self.hi, id)",
+          "defect": "Return an in-range key for a row already given out."
+        },
+        "header_key_discards_tag": {
+          "function": "rtdb_fold_persisted::header_range::typed_key",
+          "file": "rust/crates/fold-persisted/src/header_range.rs",
+          "find": "key.push(tag);",
+          "replace": "key.push(0);",
+          "defect": "Prefix every binary payload with the same type tag."
+        },
+        "write_order_ignores_new_events": {
+          "function": "rtdb_fold_persisted::live::transaction::write_order::only_batches",
+          "file": "rust/crates/fold-persisted/src/live/transaction/write_order.rs",
+          "find": "{ written.events == events }",
+          "replace": "{ written.events <= events }",
+          "defect": "Claim only batches were added when the event count grew."
+        },
+        "write_order_mislabels_final_event": {
+          "function": "rtdb_fold_persisted::live::transaction::write_order::ends_in_batch",
+          "file": "rust/crates/fold-persisted/src/live/transaction/write_order.rs",
+          "find": "{ preceding == events }",
+          "replace": "{ preceding <= events }",
+          "defect": "Report a final batch even when events follow it."
+        },
+        "write_order_requires_trailing_event": {
+          "function": "rtdb_fold_persisted::live::transaction::write_order::since",
+          "file": "rust/crates/fold-persisted/src/live/transaction/write_order.rs",
+          "find": "if events < next { return None; }",
+          "replace": "if events <= next { return None; }",
+          "defect": "Reject a valid read position when no trailing events remain."
+        },
+        "batch_stage_forgets_predecessor": {
+          "function": "rtdb_fold_persisted::live::boundary::stage",
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "Some(BatchOrder { previous, key })",
+          "replace": "Some(BatchOrder { previous: None, key })",
+          "defect": "Discard the validated predecessor of a staged batch."
+        },
+        "batch_key_returns_predecessor": {
+          "function": "rtdb_fold_persisted::live::boundary::BatchOrder::key",
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "{ self.key }",
+          "replace": "{ match self.previous { Some(p) => p, None => self.key } }",
+          "defect": "Return the predecessor instead of the staged key whenever one exists."
+        },
+        "batch_open_loses_head": {
+          "function": "rtdb_fold_persisted::live::boundary::opened",
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "BatchClock { flushed, latest: flushed }",
+          "replace": "BatchClock { flushed, latest: None }",
+          "defect": "Open the clock without restoring the flushed transaction as its head."
+        },
+        "batch_group_returns_old_clock": {
+          "function": "rtdb_fold_persisted::live::boundary::BatchClock::group",
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "Ok((clock, positions))",
+          "replace": "Ok((self, positions))",
+          "defect": "Return assigned positions with the clock from before the group."
+        },
+        "boundary_omits_frozen_version": {
+          "function": "rtdb_fold_persisted::live::boundary::Boundary::through_tx",
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "Some(key) => key.version(),",
+          "replace": "Some(_) => None,",
+          "defect": "Report no version for a frozen transaction."
+        },
+        "tail_excludes_settled_equality": {
+          "function": "rtdb_fold_persisted::head::tail_sketches::before_tail",
+          "file": "rust/crates/fold-persisted/src/head/tail_sketches.rs",
+          "find": "Some(at) => at.0 <= lo.0, None => true",
+          "replace": "Some(at) => at.0 < lo.0, None => true",
+          "defect": "Treat an erase at the lower bound as unsettled."
+        },
+        "tail_joins_after_one_settled_mark": {
+          "function": "rtdb_fold_persisted::head::tail_sketches::tail_sketches",
+          "file": "rust/crates/fold-persisted/src/head/tail_sketches.rs",
+          "find": "before_tail(last_erase, lo) && before_tail(dropped, lo)",
+          "replace": "before_tail(last_erase, lo) || before_tail(dropped, lo)",
+          "defect": "Join tail sketches when only one of the erase and drop marks has settled."
+        },
         "section_pin_wrong_request": {
           "function": "rtdb_fold_persisted::sections::plain::HistoryPinRequestRefused::payload",
           "file": "rust/crates/fold-persisted/src/sections/plain.rs",
