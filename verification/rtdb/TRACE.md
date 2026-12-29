@@ -1377,7 +1377,7 @@ The table says what is registered. A run record says what passed.
 | [`physical_admission`](../verus/physical_admission/area.json) | 60 | 40 | `rust/crates/scalar/src/varint.rs`, `rust/crates/storage-encoding/src/submessage.rs`, `rust/crates/unit-store/src/retirement/admission.rs`, `rust/crates/unit-store/src/retirement/codec.rs` |
 | [`picked_rows`](../verus/picked_rows/area.json) | 24 | 31 | `rust/crates/columnar/src/picks.rs`, `rust/crates/columnar/src/selection_step.rs` |
 | [`pin_charge`](../verus/pin_charge/area.json) | 55 | 69 | `rust/crates/fold-persisted/src/history/pins/placing/decision.rs`, `rust/crates/history/src/history_pin/policy.rs`, `rust/crates/history/src/pin_charge.rs` |
-| [`pin_opens`](../verus/pin_opens/area.json) | 10 | 3 | `rust/crates/fold-persisted/src/catalog/pages/floor_step.rs`, `rust/crates/history/src/basis/selection.rs`, `rust/crates/writer-retention/src/retention/floor_step.rs` |
+| [`pin_opens`](../verus/pin_opens/area.json) | 15 | 17 | `rust/crates/domain/src/cut_selection.rs`, `rust/crates/fold-persisted/src/catalog/pages/floor_step.rs`, `rust/crates/history/src/basis/selection.rs`, `rust/crates/storage-encoding/src/restore_interval.rs`, `rust/crates/writer-retention/src/retention/floor_step.rs` |
 | [`place_authority`](../verus/place_authority/area.json) | 32 | 18 | `rust/crates/adapter-services/src/data/adapter/authority_step.rs`, `rust/crates/adapter-services/src/protocol/lapse_step.rs`, `rust/crates/adapter-services/src/protocol/renewal_step.rs` |
 | [`placed_address`](../verus/placed_address/area.json) | 5 | 3 | `rust/crates/storage-encoding/src/id/placed.rs` |
 | [`placed_caller`](../verus/placed_caller/area.json) | 9 | 6 | `rust/crates/cell/src/lifecycle/placed_step.rs` |

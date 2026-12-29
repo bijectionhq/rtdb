@@ -9,6 +9,11 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::interval::RestoreLink::span": "rust/crates/storage-encoding/src/restore_interval.rs",
+    "proof::interval::UndoneSpan::contains": "rust/crates/storage-encoding/src/restore_interval.rs",
+    "proof::cut_selection::cut_retired": "rust/crates/domain/src/cut_selection.rs",
+    "proof::cut_selection::cut_ahead": "rust/crates/domain/src/cut_selection.rs",
+    "proof::cut_selection::select_cut": "rust/crates/domain/src/cut_selection.rs",
     "proof::selection::classify_version": "rust/crates/history/src/basis/selection.rs",
     "proof::selection::before_time_floor": "rust/crates/history/src/basis/selection.rs",
     "proof::time_floor::trailing": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
@@ -21,6 +26,244 @@
     "proof::laws::a_later_time_loses_the_version": "verification/verus/pin_opens/laws.rs"
   },
   "controls": {
+    "restore_collapses_to_marker": {
+      "defect": "The restore projects its marker as both ends of the undone interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
+          "find": "        UndoneSpan { cap: self.cap.0, marker: self.marker.0 }\n",
+          "replace": "        UndoneSpan { cap: self.marker.0, marker: self.marker.0 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
+          "function": "span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_undoes_cap": {
+      "defect": "The restore discards the version it restores to.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
+          "find": "self.cap < position && position < self.marker",
+          "replace": "self.cap <= position && position < self.marker"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
+          "function": "contains",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_undoes_marker": {
+      "defect": "The restore discards its own marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
+          "find": "self.cap < position && position < self.marker",
+          "replace": "self.cap < position && position <= self.marker"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
+          "function": "contains",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retire_at_floor": {
+      "defect": "A read loses the first retained version.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/cut_selection.rs",
+          "find": "pub fn cut_retired(floor: u64, position: u64) -> bool {\n    position < floor",
+          "replace": "pub fn cut_retired(floor: u64, position: u64) -> bool {\n    position <= floor"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/cut_selection.rs",
+          "function": "cut_retired",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "head_is_ahead": {
+      "defect": "The replayed head itself counts as a future version.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/cut_selection.rs",
+          "find": "pub fn cut_ahead(head: u64, position: u64) -> bool {\n    head < position",
+          "replace": "pub fn cut_ahead(head: u64, position: u64) -> bool {\n    head <= position"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/cut_selection.rs",
+          "function": "cut_ahead",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "select_beyond_head": {
+      "defect": "Cut selection admits a version beyond the replayed head.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/cut_selection.rs",
+          "find": "} else if cut_ahead(head, position) {\n        CutSelection::Ahead",
+          "replace": "} else if cut_ahead(head, position) {\n        CutSelection::Admitted"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/cut_selection.rs",
+          "function": "select_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "open_undone_version": {
+      "defect": "The history reader admits a version that a restore undid.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/selection.rs",
+          "find": "return Selection::Undone(link);",
+          "replace": "return Selection::Admitted;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/selection.rs",
+          "function": "classify_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "expire_at_recorded_time": {
+      "defect": "A pin loses its version when the time floor reaches its recorded instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/selection.rs",
+          "find": "Some(at) => at.0 < floor.0,",
+          "replace": "Some(at) => at.0 <= floor.0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/selection.rs",
+          "function": "before_time_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_overrides_pin": {
+      "defect": "A later window start overrides an older pin.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "find": "Some(at) => if at < start { at } else { start },",
+          "replace": "Some(at) => if at > start { at } else { start },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "function": "trailing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_first_raise": {
+      "defect": "A catalog ignores its first floor increase after an image.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "find": "if time > self.at() { self.raised = Some(time); }",
+          "replace": "if self.raised.is_some() && time > self.at() { self.raised = Some(time); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "function": "raise",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unrecorded_floor_is_epoch": {
+      "defect": "An empty catalog starts its time floor at the epoch and loses earlier timestamps.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "find": "pub(super) fn at(&self) -> i64 {\n        match self.raised {\n            Some(at) => at,\n            None => match self.recorded { Some(at) => at, None => i64::MIN },",
+          "replace": "pub(super) fn at(&self) -> i64 {\n        match self.raised {\n            Some(at) => at,\n            None => match self.recorded { Some(at) => at, None => 0 },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "function": "at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_raise_ignores_holds": {
+      "defect": "Without an explicit raise the version floor ignores all holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
+          "find": "        i += 1;\n    }\n    match raised {\n        Some(raised) => if held < raised { raised } else { held },\n        None => held,",
+          "replace": "        i += 1;\n    }\n    match raised {\n        Some(raised) => if held < raised { raised } else { held },\n        None => readable,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
+          "function": "kept_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "raise_passes_held_version": {
+      "defect": "The opening argument permits an owner raise above the pinned version.",
+      "mutate": [
+        {
+          "file": "verification/verus/pin_opens/laws.rs",
+          "find": "raised matches Some(raised) ==> raised <= at.0,",
+          "replace": "raised matches Some(raised) ==> raised <= head.0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/pin_opens/laws.rs",
+          "function": "a_held_version_opens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "hold_names_another_version": {
+      "defect": "A hold on a later version is used to justify opening an earlier one.",
+      "mutate": [
+        {
+          "file": "verification/verus/pin_opens/laws.rs",
+          "find": "holds@[held] == at.0,",
+          "replace": "holds@[held] >= at.0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/pin_opens/laws.rs",
+          "function": "a_held_version_opens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_pin_records_the_time_that_was_asked": {
       "defect": "A pin between two commits records the time asked and not that of its version, so the floor rises past the version.",
       "mutate": [
