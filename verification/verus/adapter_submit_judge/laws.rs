@@ -751,6 +751,7 @@ pub(crate) open spec fn written<A, R>(rows: Map<A, R>, write: RowWrite<A, R>) ->
     match write.after { Some(row) => rows.insert(write.at, row), None => rows.remove(write.at) }
 }
 
+#[verifier::opaque]
 pub(crate) open spec fn rows_after<A, R>(rows: Map<A, R>, writes: Seq<RowWrite<A, R>>) -> Map<A, R>
     decreases writes.len()
 {
@@ -762,6 +763,7 @@ pub(crate) open spec fn share_of<R>(total: Total<R>, row: Option<R>) -> Option<c
 }
 
 /// The edits `Plan::record` makes for one write: one for each total that does not keep an erased row.
+#[verifier::opaque]
 pub(crate) open spec fn write_edits<R>(totals: Seq<Total<R>>, erase: bool, before: Option<R>, after: Option<R>) -> Seq<crate::debits::Edit>
     decreases totals.len()
 {
@@ -773,6 +775,7 @@ pub(crate) open spec fn write_edits<R>(totals: Seq<Total<R>>, erase: bool, befor
     }
 }
 
+#[verifier::opaque]
 pub(crate) open spec fn operation_edits<A, R>(totals: Seq<Total<R>>, rows: Map<A, R>, writes: Seq<RowWrite<A, R>>) -> Seq<crate::debits::Edit>
     decreases writes.len()
 {
@@ -784,6 +787,7 @@ pub(crate) open spec fn operation_edits<A, R>(totals: Seq<Total<R>>, rows: Map<A
 }
 
 /// What a row adds to the group across the table's totals.
+#[verifier::opaque]
 pub(crate) open spec fn weight<R>(totals: Seq<Total<R>>, group: int, row: Option<R>) -> int
     decreases totals.len()
 {
@@ -793,6 +797,7 @@ pub(crate) open spec fn weight<R>(totals: Seq<Total<R>>, group: int, row: Option
 }
 
 /// What a write's erase leaves in the totals that keep erased rows.
+#[verifier::opaque]
 pub(crate) open spec fn kept<R>(totals: Seq<Total<R>>, group: int, erase: bool, before: Option<R>, after: Option<R>) -> int
     decreases totals.len()
 {
@@ -804,6 +809,7 @@ pub(crate) open spec fn kept<R>(totals: Seq<Total<R>>, group: int, erase: bool, 
     }
 }
 
+#[verifier::opaque]
 pub(crate) open spec fn retained<A, R>(totals: Seq<Total<R>>, group: int, rows: Map<A, R>, writes: Seq<RowWrite<A, R>>) -> int
     decreases writes.len()
 {
@@ -815,6 +821,7 @@ pub(crate) open spec fn retained<A, R>(totals: Seq<Total<R>>, group: int, rows: 
 }
 
 /// The group's bounded quantity over the rows live at the instant.
+#[verifier::opaque]
 pub(crate) open spec fn stock<A, R>(totals: Seq<Total<R>>, group: int, rows: Map<A, R>) -> int
     decreases rows.dom().len()
 {
@@ -829,6 +836,7 @@ proof fn stock_without<A, R>(totals: Seq<Total<R>>, group: int, rows: Map<A, R>,
     ensures stock(totals, group, rows) == weight(totals, group, Some(rows[at])) + stock(totals, group, rows.remove(at)),
     decreases rows.dom().len(),
 {
+    reveal_with_fuel(stock, 1);
     let first = rows.dom().choose();
     assert(rows.dom().contains(at));
     assert(rows.dom().len() > 0) by { assert(rows.dom().remove(at).len() == rows.dom().len() - 1); }
@@ -846,6 +854,7 @@ proof fn weightless<R>(totals: Seq<Total<R>>, group: int)
     ensures weight(totals, group, None::<R>) == 0,
     decreases totals.len(),
 {
+    reveal_with_fuel(weight, 1);
     if totals.len() > 0 { weightless(totals.drop_last(), group); }
 }
 
@@ -877,6 +886,9 @@ proof fn write_net<R>(totals: Seq<Total<R>>, group: int, erase: bool, before: Op
         == weight(totals, group, after) - weight(totals, group, before) + kept(totals, group, erase, before, after),
     decreases totals.len(),
 {
+    reveal_with_fuel(write_edits, 1);
+    reveal_with_fuel(weight, 1);
+    reveal_with_fuel(kept, 1);
     if totals.len() > 0 {
         write_net(totals.drop_last(), group, erase, before, after);
         let (all, earlier) = (write_edits(totals, erase, before, after), write_edits(totals.drop_last(), erase, before, after));
@@ -890,6 +902,9 @@ pub(crate) proof fn net_is_row_change<A, R>(totals: Seq<Total<R>>, group: int, r
         == stock(totals, group, rows_after(rows, writes)) + retained(totals, group, rows, writes) - stock(totals, group, rows),
     decreases writes.len(),
 {
+    reveal_with_fuel(rows_after, 1);
+    reveal_with_fuel(operation_edits, 1);
+    reveal_with_fuel(retained, 1);
     if writes.len() > 0 {
         let (earlier, write) = (writes.drop_last(), writes.last());
         let now = rows_after(rows, earlier);
@@ -1221,6 +1236,7 @@ pub ghost struct Slice {
 pub open spec fn holds(slice: Slice, t: int) -> bool { slice.from <= t && (slice.to is None || t < slice.to->0) }
 
 /// `S(t)`: the quantity of the stored rows that hold at `t`.
+#[verifier::opaque]
 pub open spec fn stored(slices: Seq<Slice>, t: int) -> int
     decreases slices.len()
 {
@@ -1237,6 +1253,7 @@ pub open spec fn slice_steps(slice: Slice) -> Seq<(int, int)> {
     }
 }
 
+#[verifier::opaque]
 pub open spec fn steps_of(slices: Seq<Slice>) -> Seq<(int, int)>
     decreases slices.len()
 {
@@ -1251,6 +1268,7 @@ pub open spec fn stands(steps: Seq<(int, int)>, t: int) -> int
 }
 
 /// The net change the timeline holds at `t`: it lists `t` exactly when this is not zero.
+#[verifier::opaque]
 pub open spec fn change_at(steps: Seq<(int, int)>, t: int) -> int
     decreases steps.len()
 {
@@ -1276,6 +1294,8 @@ pub proof fn timeline_is_stored(slices: Seq<Slice>, t: int)
     ensures stands(steps_of(slices), t) == stored(slices, t),
     decreases slices.len(),
 {
+    reveal_with_fuel(steps_of, 1);
+    reveal_with_fuel(stored, 1);
     if slices.len() > 0 {
         let (earlier, last) = (slices.drop_last(), slices.last());
         assert forall|i: int| 0 <= i < earlier.len() && (#[trigger] earlier[i]).to is Some implies earlier[i].from < earlier[i].to->0 by {
@@ -1298,6 +1318,7 @@ proof fn change_is_difference(steps: Seq<(int, int)>, t: int)
     ensures change_at(steps, t) == stands(steps, t) - stands(steps, t - 1),
     decreases steps.len(),
 {
+    reveal_with_fuel(change_at, 1);
     if steps.len() > 0 { change_is_difference(steps.drop_last(), t); }
 }
 

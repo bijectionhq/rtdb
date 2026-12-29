@@ -5,6 +5,7 @@ use vstd::prelude::*;
 verus! {
 
 /// What the entries at `lo..hi` add up to, where `value` is what each one adds.
+#[verifier::opaque]
 pub open spec fn sum(value: spec_fn(int) -> int, lo: int, hi: int) -> int
     decreases hi - lo,
 {
@@ -12,6 +13,7 @@ pub open spec fn sum(value: spec_fn(int) -> int, lo: int, hi: int) -> int
 }
 
 /// What the clips of the blocks `from..to` add up to.
+#[verifier::opaque]
 pub open spec fn block_sum(value: spec_fn(int) -> int, first: int, past: int, from: int, to: int) -> int
     decreases to - from,
 {
@@ -29,6 +31,7 @@ pub open spec fn weight(cut: u64, written: u64, asserts: bool) -> int {
 }
 
 /// What the entries add to a count at the cut. Link area `section_blocks` reads this in Lean.
+#[verifier::opaque]
 // lean-link: section_blocks = RTDB.Read.SignedCount.total
 pub open spec fn total(cut: u64, entries: Seq<(u64, bool)>) -> int
     decreases entries.len(),
@@ -41,6 +44,7 @@ proof fn sums_join(value: spec_fn(int) -> int, lo: int, mid: int, hi: int)
     ensures sum(value, lo, mid) + sum(value, mid, hi) == sum(value, lo, hi),
     decreases hi - mid,
 {
+    reveal_with_fuel(sum, 1);
     if mid < hi { sums_join(value, lo, mid, hi - 1); }
 }
 
@@ -49,6 +53,7 @@ proof fn blocks_so_far(value: spec_fn(int) -> int, first: int, past: int, to: in
     ensures block_sum(value, first, past, block_of(first), to) == sum(value, first, clip_past(to - 1, past)),
     decreases to,
 {
+    reveal_with_fuel(block_sum, 1);
     let from = block_of(first);
     if to - 1 == from {
         assert(block_sum(value, first, past, from, from) == 0);
@@ -79,6 +84,8 @@ proof fn range_so_far(value: spec_fn(int) -> int, cut: u64, section: Seq<(u64, b
     ensures sum(value, lo, past) == total(cut, section.subrange(lo, past)),
     decreases past - lo,
 {
+    reveal_with_fuel(sum, 1);
+    reveal_with_fuel(total, 1);
     let range = section.subrange(lo, past);
     if lo < past {
         range_so_far(value, cut, section, lo + 1, past);
@@ -115,6 +122,7 @@ pub(crate) proof fn what_stands_adds_up(cut: u64, entries: Seq<(u64, bool)>, tak
     ensures total(u64::MAX, entries.subrange(0, taken)) == total(cut, entries),
     decreases entries.len(),
 {
+    reveal_with_fuel(total, 1);
     let kept = entries.subrange(0, taken);
     if entries.len() == 0 {
         assert(kept.len() == 0);
@@ -220,6 +228,7 @@ pub(crate) fn a_block_bounds_its_entries(entries: &[(u64, i64, i64, i64, i64)]) 
 pub struct Timed { pub asserts: bool, pub from: i64, pub to: i64, pub expiry: i64 }
 
 /// What the first `count` entries add up to at `clock`, for a read of the one valid instant that moves with the clock.
+#[verifier::opaque]
 pub(crate) open spec fn moving_total(entries: Seq<Timed>, count: int, live_at: int, valid_at: int, clock: int) -> int
     decreases count,
 {
@@ -233,6 +242,7 @@ pub(crate) open spec fn moving_total(entries: Seq<Timed>, count: int, live_at: i
 }
 
 /// What the first `count` entries add up to at `clock`, for a read of the fixed window `from..to`.
+#[verifier::opaque]
 pub(crate) open spec fn fixed_total(entries: Seq<Timed>, count: int, from: int, to: int, clock: int) -> int
     decreases count,
 {
@@ -256,6 +266,7 @@ pub(crate) fn a_moving_total_stands_until_its_boundary(entries: &[Timed], valid_
                 moving_total(entries@, entries@.len() as int, live_at as int, valid_at as int, clock)
                     == moving_total(entries@, entries@.len() as int, live_at as int, valid_at as int, live_at as int),
 {
+    proof { reveal_with_fuel(moving_total, 1); }
     let mut out: Option<i64> = None;
     let mut i = 0;
     while i < entries.len()
@@ -273,6 +284,7 @@ pub(crate) fn a_moving_total_stands_until_its_boundary(entries: &[Timed], valid_
         let ghost earlier = out;
         out = earliest(out, next);
         proof {
+            reveal_with_fuel(moving_total, 1);
             let (live, valid) = (live_at as int, valid_at as int);
             assert forall|clock: int| before(out, live, valid, clock) implies
                 #[trigger] moving_total(entries@, i + 1, live, valid, clock) == moving_total(entries@, i + 1, live, valid, live) by {
@@ -298,6 +310,7 @@ pub(crate) fn a_fixed_total_stands_until_its_boundary(entries: &[Timed], from: i
                 fixed_total(entries@, entries@.len() as int, from as int, to as int, clock)
                     == fixed_total(entries@, entries@.len() as int, from as int, to as int, live_at as int),
 {
+    proof { reveal_with_fuel(fixed_total, 1); }
     let mut out: Option<i64> = None;
     let mut i = 0;
     while i < entries.len()
@@ -314,6 +327,7 @@ pub(crate) fn a_fixed_total_stands_until_its_boundary(entries: &[Timed], from: i
         let next = if live_at < entry.expiry { expiry_boundary(entry.expiry) } else { None };
         out = earliest(out, next);
         proof {
+            reveal_with_fuel(fixed_total, 1);
             let (from, to, live) = (from as int, to as int, live_at as int);
             assert forall|clock: int| live <= clock < i64::MAX && (out is Some ==> clock < out->0) implies
                 #[trigger] fixed_total(entries@, i + 1, from, to, clock) == fixed_total(entries@, i + 1, from, to, live) by {
