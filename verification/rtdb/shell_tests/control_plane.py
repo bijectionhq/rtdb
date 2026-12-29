@@ -5316,6 +5316,11 @@ class ControlPlaneShellTests(ShellCase):
                 shell, "The shared pool follower checks its runtime before returning the registry handle",
                 "if let Err(error) = handle.ensure_follower_runtime() {", ("if let Err(error) = Ok(()) {",),
             )
+            self.check_rejected_replacements(
+                shell, "The shared pool follower checks its runtime before returning the registry handle",
+                "open_pool_follower(self.scope(db_id), &self.opener, self.views.claims().clone())",
+                ("open_pool_follower(self.scope(other), &self.opener, self.views.claims().clone())",),
+            )
         for shell in ("answer-guard", "view-cache"):
             self.check_rejected_replacements(
                 shell, "Hosted custody returns the authenticated whole answer and refuses a placed manifest",

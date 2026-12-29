@@ -803,6 +803,7 @@ class TrustShellTests(ShellCase):
             (private, "fn into_request(self)", "fn into_request(&self)"),
             (terminal, "if !admitted(needed, looked) {", "if false {"),
             (terminal, "standing_of(standing.as_ref().ok().copied())", "standing_of(Some(true))"),
+            (terminal, "seal_handoff(db_id, handed, last_writer)", "seal_handoff(db_id, 0, last_writer)"),
             (terminal, "return Ok((Answer::Verdict(verdict), held));", "return Ok((Answer::Verdict(verdict), None));"),
             (terminal, "let _ = peer::write_frame(&mut channel, &answer).await;\n        drop(held);",
              "drop(held);\n        let _ = peer::write_frame(&mut channel, &answer).await;"),
