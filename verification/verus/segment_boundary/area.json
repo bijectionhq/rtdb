@@ -1,5 +1,5 @@
 {
-  "summary": "A supplied checkpoint version and time have an exact signed key iff the version fits. A staged tail reopens at its own key. A writer can probe for an expired empty segment only at the physical predecessor that replay accepts. A failed current lookup marks prior use unknown and cannot report absence. Replay checks boundary adjacency before consulting the logical frontier and retains an empty boundary above it. A pending own cut recovers the exact local transaction key only when the version matches and no cut awaits publication. Writer succession: a successor recovering at a fresh head serves exactly when the head keeps the acknowledged end and any settled installation and the replayed prefix is under no newer authority with its floor at most one above the acknowledged end. The uninterrupted writer that acknowledged through the same head then serves under the same prefix and resumes on the same cursor. The recovering writer replays through the head the loss check kept and installs its acknowledged end only from the token that also passed the serving check, so every position its predecessor acknowledged or settled lies at or below the successor's acknowledged end, which is the fresh head. A head's applied basis never lies below the row cut of its metadata (a type invariant every metadata replacement keeps), so a head captured at the fresh head's version holds neither an applied position nor a row cut beyond it, so no durable decision lies beyond the head, the successor's cursor resumes at the next position, and a boundary naming that head is accepted exactly at the resumed position. A retry after a lost acknowledgement reads the original transaction: the serving token forms only when the replayed prefix reached exactly the kept head, the successor's pipeline is captured only at that prefix and its durable state only moves forward from there, so every position the predecessor acknowledged or settled, and every durable position at or below the fresh head, lies at or below the cut of any read the retry lookup accepts (the readiness premise of Lean Placement.original_turn). A status inquiry answers from the durable summary, the principal and the query alone once no writer is deciding the key, so a writer recovered from a fresh checkpoint, whose summary is the uninterrupted writer's (Lean CheckpointReadback.recovered_answers), gives every principal the uninterrupted answer to every query. Every path that serves forms one token: a fresh head read on the seat's own segment at its own epoch and at or past the end its predecessor was sealed at, kept against the acknowledged and settled ends, and reached by a finished replay. A seat opens only from an image that reaches its oldest kept segment. When that segment woke from a parked or lost head, an image at the parked end is taken only when the genesis names it. The time of a version at or above the newest batch is the restore's cut time after a restore, the head's own time where the head holds that batch, and otherwise only the batch index knows it (`trailing_time`).",
+  "summary": "A supplied checkpoint version and time have an exact signed key iff the version fits. A staged tail reopens at its own key. A writer can probe for an expired empty segment only at the physical predecessor that replay accepts. A failed current lookup marks prior use unknown and cannot report absence. Replay checks boundary adjacency before consulting the logical frontier and retains an empty boundary above it. A pending own cut recovers the exact local transaction key only when the version matches and no cut awaits publication. A writer recovering at a fresh tip keeps it exactly when the acknowledged position and every landed claim are at or below it. A writer opening from a root keeps the tip only if it reaches that root. The serving token requires replay for the same database exactly through the tip and, on opening, from an image no newer than the installed root. A head's applied basis never lies below the row cut of its metadata (a type invariant every metadata replacement keeps), so a head captured at the fresh head's version holds neither an applied position nor a row cut beyond it, so no durable decision lies beyond the head, the successor's cursor resumes at the next position, and a boundary naming that head is accepted exactly at the resumed position. A retry after a lost acknowledgement reads the original transaction: the serving token forms only when the replayed prefix reached exactly the kept head, the successor's pipeline is captured only at that prefix and its durable state only moves forward from there, so every position the predecessor acknowledged or settled, and every durable position at or below the fresh head, lies at or below the cut of any read the retry lookup accepts (the readiness premise of Lean Placement.original_turn). A status inquiry answers from the durable summary, the principal and the query alone once no writer is deciding the key, so a writer recovered from a fresh checkpoint, whose summary is the uninterrupted writer's (Lean CheckpointReadback.recovered_answers), gives every principal the uninterrupted answer to every query. A writer starts only if the serving token names its database and epoch and both the prefix and acknowledged end match its tip. The time of a version at or above the newest batch is the restore's cut time after a restore, the head's own time where the head holds that batch, and otherwise only the batch index knows it (`trailing_time`).",
   "flags": [
     "--cfg",
     "fold_area",
@@ -90,9 +90,19 @@
     "proof::laws::rejected": "verification/verus/segment_boundary/laws.rs",
     "proof::laws::emitted_boundary": "verification/verus/segment_boundary/laws.rs",
     "proof::laws::own_evidence": "verification/verus/segment_boundary/laws.rs",
-    "proof::cursor::holds": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-    "proof::cursor::serves": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::cursor::after": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::cursor::Tip::read": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::cursor::Tip::head": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::cursor::Tip::opens": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::cursor::Tip::recovers": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::cursor::Kept::head": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::cursor::Kept::serving": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::cursor::Serving::epoch": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::cursor::Serving::database": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::cursor::Serving::replayed": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::cursor::Serving::head": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::cursor::Serving::starts": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::cursor::Serving::captures": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::basis_head::trailing_time": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
     "proof::basis_head::BasisHead::version": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
     "proof::basis_head::BasisHead::advance": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
@@ -104,15 +114,8 @@
     "proof::basis_head::AppliedBasis::capture": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
     "proof::basis_head::AppliedBasis::head": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
     "proof::basis_head::AppliedBasis::row_cut": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
-    "proof::cursor::kept": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-    "proof::cursor::Kept::head": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-    "proof::cursor::Kept::serving": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-    "proof::cursor::Serving::head": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-    "proof::cursor::admits": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::inquiry::answer": "rust/crates/writer/src/pipeline/writer/inquiry.rs",
     "proof::laws::recovered_inquiry": "verification/verus/segment_boundary/laws.rs",
-    "proof::cursor::Serving::captures": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-    "proof::cursor::Serving::starts": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::durable::forward": "rust/crates/writer/src/speculation/durable.rs",
     "proof::laws::durable_after_succession": "verification/verus/segment_boundary/laws.rs",
     "proof::visit::Visited::opened": "rust/crates/tx/src/replay/visit.rs",
@@ -128,18 +131,6 @@
     "proof::visit::Replayed::epoch": "rust/crates/tx/src/replay/visit.rs",
     "proof::visit::Replayed::floor": "rust/crates/tx/src/replay/visit.rs",
     "proof::visit::Replayed::covered": "rust/crates/tx/src/replay/visit.rs",
-    "proof::cursor::claimed": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-    "proof::cursor::opening": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-    "proof::cursor::Opening::parked": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-    "proof::cursor::Claim::head": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-    "proof::cursor::Claim::opens": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-    "proof::cursor::Serving::epoch": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-    "proof::cursor::Serving::database": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-    "proof::cursor::Serving::fenced": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-    "proof::cursor::Serving::acknowledged": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-    "proof::cursor::Serving::replayed": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-    "proof::cursor::Serving::segment": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-    "proof::cursor::Serving::settled": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::laws::a_group_continues_the_line": "verification/verus/segment_boundary/laws.rs",
     "proof::diagnostics::Diagnostics::retry_after": "rust/crates/value/src/error/diagnostics.rs",
     "proof::diagnostics::Diagnostics::set_retry_after": "rust/crates/value/src/error/diagnostics.rs",
@@ -1235,97 +1226,97 @@
       ]
     },
     "succession_drops_installed": {
-      "defect": "A head below a settled installation keeps the writer serving.",
+      "defect": "Keep a tip below a landed claim.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "match installed { Some(last) => last <= head, None => true }\n}",
-          "replace": "match installed { Some(_) => true, None => true }\n}"
+          "find": "Some(last) if last > acknowledged => last,",
+          "replace": "Some(last) if last > acknowledged => acknowledged,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "function": "admits",
+          "function": "recovers",
           "category": "postcondition not satisfied"
         }
       ]
     },
     "succession_drops_acknowledged": {
-      "defect": "An installation below the acknowledged end hides a lost acknowledged position.",
+      "defect": "Forget the acknowledged end when no claim extends it.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "Some(end) => end.max(acknowledged),",
-          "replace": "Some(end) => end,"
+          "find": "_ => acknowledged,",
+          "replace": "_ => 0,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "function": "kept",
+          "function": "recovers",
           "category": "postcondition not satisfied"
         }
       ]
     },
     "succession_refuses_equal_head": {
-      "defect": "A head at exactly the protected end is refused.",
+      "defect": "Refuse a tip exactly at the protected position.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "    acknowledged <= head && match installed",
-          "replace": "    acknowledged < head && match installed"
+          "find": "if protected <= self.head",
+          "replace": "if protected < self.head"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "function": "admits",
+          "function": "recovers",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "succession_newer_authority": {
-      "defect": "A prefix written under a newer authority serves.",
+    "succession_accepts_a_later_epoch": {
+      "defect": "Allow a token from a previous epoch to start the writer.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "prefix_epoch <= writer_epoch && floor <= acknowledged.saturating_add(1)",
-          "replace": "floor <= acknowledged.saturating_add(1)"
+          "find": "epoch.0 == self.epoch()",
+          "replace": "epoch.0 >= self.epoch()"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "function": "serves",
+          "function": "starts",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "succession_trimmed_floor": {
-      "defect": "A prefix trimmed one position past the acknowledged end serves.",
+    "succession_rejects_the_opening_image": {
+      "defect": "Refuse replay from the installed root itself.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "floor <= acknowledged.saturating_add(1)",
-          "replace": "floor <= acknowledged.saturating_add(2)"
+          "find": "if replayed.image() > opened",
+          "replace": "if replayed.image() >= opened"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "function": "serves",
+          "function": "serving",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "succession_contract_without_floor": {
-      "defect": "The serving contract forgets the floor, so a successor may replay a trimmed position.",
+    "succession_contract_allows_newer_image": {
+      "defect": "Promise service even if the replay starts above the opening root.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "ensures out == (prefix_epoch <= writer_epoch && floor <= acknowledged + 1),",
-          "replace": "ensures out ==> prefix_epoch <= writer_epoch,"
+          "find": "replayed.cut() <= opened",
+          "replace": "replayed.cut() <= self.won().at()"
         }
       ],
       "expect": [
@@ -1337,18 +1328,18 @@
       ]
     },
     "succession_contract_without_installed": {
-      "defect": "The admission contract forgets the installation, so a successor may lose a settled end.",
+      "defect": "State that the acknowledged position alone suffices for recovery.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "ensures out == (acknowledged <= head && match installed { Some(last) => last <= head, None => true }),",
-          "replace": "ensures out ==> acknowledged <= head,"
+          "find": " && (landed matches Some(last) ==> last <= self.at())",
+          "replace": ""
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "function": "kept",
+          "function": "recovers",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1473,28 +1464,28 @@
       ]
     },
     "succession_kept_despite_loss": {
-      "defect": "A fresh head that lost the acknowledged end is kept, so the successor could replay without a position its predecessor acknowledged.",
+      "defect": "Keep the tip when protected records are missing.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "    } else {\n        Err(NotKept::Lost(match through {",
-          "replace": "    } else if true {\n        Ok(Kept { claim, acknowledged, installed, opening: None })\n    } else {\n        Err(NotKept::Lost(match through {"
+          "find": "if protected <= self.head",
+          "replace": "if protected >= self.head"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "function": "kept",
+          "function": "recovers",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "succession_serving_any_authority": {
-      "defect": "A kept head serves a prefix under a newer authority or trimmed past the acknowledged end.",
+    "succession_serving_any_owner": {
+      "defect": "Promise a token to a replay from another database.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "            && serves(self.claim.round.epoch(), replayed.epoch(), self.acknowledged, replayed.floor())\n",
+          "find": " && replayed.owner() == self.won().owner()",
           "replace": ""
         }
       ],
@@ -1503,38 +1494,16 @@
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
           "function": "serving",
           "category": "postcondition not satisfied"
-        },
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "function": "serving",
-          "category": "constructed value may fail to meet its declared type invariant"
         }
       ]
     },
-    "succession_serving_before_catch_up": {
-      "defect": "A kept head serves a prefix the replay has not brought to that head, so a retry could read a state without a position the predecessor acknowledged.",
+    "succession_serving_refuses_exact_replay": {
+      "defect": "Refuse replay that reaches exactly the tip.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "if judged && replayed.head() == self.claim.round.head()\n            && serves(",
-          "replace": "if judged && serves("
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "function": "serving",
-          "category": "constructed value may fail to meet its declared type invariant"
-        }
-      ]
-    },
-    "succession_serving_contract_without_catch_up": {
-      "defect": "The serving contract forgets that the replay reached the kept head, so a retry after succession is not shown to read the original transaction.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "out.is_some() == (replayed.end() == self.ends().1 && replayed.authority()",
-          "replace": "out.is_some() == (replayed.authority()"
+          "find": "replayed.head() != self.tip.head",
+          "replace": "replayed.head() <= self.tip.head"
         }
       ],
       "expect": [
@@ -1545,13 +1514,30 @@
         }
       ]
     },
-    "succession_serving_contract_without_floor": {
-      "defect": "The serving token's contract forgets the floor, so a successor may replay a trimmed position.",
+    "succession_serving_contract_without_catch_up": {
+      "defect": "Promise service before replay reaches the tip.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "\n                && replayed.retained() <= self.ends().0 + 1\n",
-          "replace": "\n"
+          "find": "replayed.end() == self.won().at()",
+          "replace": "replayed.end() <= self.won().at()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "serving",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "succession_serving_contract_excludes_root": {
+      "defect": "Exclude replay from the installed root in the serving contract.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "replayed.cut() <= opened",
+          "replace": "replayed.cut() < opened"
         }
       ],
       "expect": [
@@ -1618,8 +1604,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "verus_spec(out => ensures out == (prefix_head == self.ends().1))",
-          "replace": "verus_spec(out => ensures out ==> true)"
+          "find": "verus_spec(out => ensures out == (prefix_head == self.won().at()))",
+          "replace": "verus_spec(out => ensures out ==> prefix_head <= self.won().at())"
         }
       ],
       "expect": [
@@ -1669,53 +1655,53 @@
         }
       ]
     },
-    "succession_serves_another_database": {
-      "defect": "A writer serves the finished replay of another database that ended at the same position.",
+    "succession_refuses_empty_replay": {
+      "defect": "Refuse a matching replay at the initial position.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "if !replayed.database().same(self.claim.round.database()) {",
-          "replace": "if false {"
+          "find": "!replayed.database().same(self.tip.database) || ",
+          "replace": "self.tip.head == 0 || !replayed.database().same(self.tip.database) || "
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
           "function": "serving",
-          "category": "constructed value may fail to meet its declared type invariant"
-        }
-      ]
-    },
-    "succession_opens_from_another_database": {
-      "defect": "A claim keeps its head on the opening of another database.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "if !opening.database.same(self.round.database()) {",
-          "replace": "if false {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "function": "opens",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "succession_keeps_a_foreign_settlement": {
-      "defect": "A claimed head is judged against the settlement of another database.",
+    "succession_reads_another_database": {
+      "defect": "Read the tip under the zero database identifier.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "if !end.database().same(claim.round.database()) {",
-          "replace": "if false {"
+          "find": "Self { database, epoch, head }",
+          "replace": "Self { database: DatabaseId([0; 16]), epoch, head }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "function": "kept",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "succession_reports_the_wrong_loss": {
+      "defect": "Report the tip in place of the missing protected position.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "} else { Err(protected) }",
+          "replace": "} else { Err(self.head) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "recovers",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1755,12 +1741,12 @@
       ]
     },
     "succession_serving_moves_head": {
-      "defect": "The serving token gives the predecessor's acknowledged end instead of the fresh head, so the successor's acknowledged end lags the head it replayed.",
+      "defect": "Report the replay image as the serving head.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "        proof! { use_type_invariant(self); }\n        self.claim.round.head()\n",
-          "replace": "        proof! { use_type_invariant(self); }\n        self.acknowledged\n"
+          "find": "proof! { use_type_invariant(self); }\n        self.tip.head",
+          "replace": "proof! { use_type_invariant(self); }\n        self.replayed.image()"
         }
       ],
       "expect": [
@@ -1771,47 +1757,30 @@
         }
       ]
     },
-    "succession_claims_another_epoch": {
-      "defect": "A head another writer's tenure answered is claimed, so a replaced writer serves.",
+    "succession_reads_another_epoch": {
+      "defect": "Discard the epoch of the writer that read the tip.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "if holds(epoch.0, round.epoch(), fenced, round.head()) {",
-          "replace": "if fenced <= round.head() {"
+          "find": "Self { database, epoch, head }",
+          "replace": "Self { database, epoch: WriterEpoch(0), head }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "function": "claimed",
+          "function": "read",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "succession_claims_below_the_seal": {
-      "defect": "A fresh head below the end the predecessor was sealed at is claimed, so a successor serves without records the fence kept.",
+    "succession_opens_below_root": {
+      "defect": "Allow an opening whose installed root exceeds the log head.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "if holds(epoch.0, round.epoch(), fenced, round.head()) {",
-          "replace": "if round.epoch() == epoch.0 {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "function": "claimed",
-          "category": "constructed value may fail to meet its declared type invariant"
-        }
-      ]
-    },
-    "succession_opens_without_the_head": {
-      "defect": "A writer that opens a seat keeps the sealed end instead of the claimed head, so it acknowledges less than it replayed.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "        let acknowledged = self.round.head();\n",
-          "replace": "        let acknowledged = self.fenced;\n"
+          "find": "if opened <= self.head",
+          "replace": "if opened >= self.head"
         }
       ],
       "expect": [
@@ -1822,71 +1791,88 @@
         }
       ]
     },
-    "succession_forgets_the_settlement": {
-      "defect": "A kept head forgets the settlement it was judged against, so the serving token no longer names the evidence.",
+    "succession_opens_without_the_head": {
+      "defect": "Remember the fresh head in place of the opening root.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "Ok(Kept { claim, acknowledged, installed, opening: None })",
-          "replace": "Ok(Kept { claim, acknowledged, installed: None, opening: None })"
+          "find": "opened: Some(opened)",
+          "replace": "opened: Some(self.head)"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "function": "kept",
+          "function": "opens",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "succession_opens_an_unnamed_image": {
-      "defect": "A wake opens from an image at the parked end that the segment's genesis does not name.",
+    "succession_records_an_opening_on_recovery": {
+      "defect": "Invent an installed root when recovering from claims.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "if image == below && !named {",
-          "replace": "if false && !named {"
+          "find": "opened: None",
+          "replace": "opened: Some(protected)"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "function": "opening",
+          "function": "recovers",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "succession_opens_below_the_segment": {
-      "defect": "A seat opens from an image that ends below its oldest kept segment, so the positions between them are in neither.",
+    "succession_opens_without_a_root": {
+      "defect": "Discard the opening bound before checking replay.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "    if image < below {\n        return None;\n    }\n",
-          "replace": ""
+          "find": "opened: Some(opened)",
+          "replace": "opened: None"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "function": "opening",
-          "category": "constructed value may fail to meet its declared type invariant"
+          "function": "opens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "succession_refuses_root_at_tip": {
+      "defect": "Demand a record above the root at opening.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "if opened <= self.head",
+          "replace": "if opened < self.head"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "opens",
+          "category": "postcondition not satisfied"
         }
       ]
     },
     "succession_serves_another_opening": {
-      "defect": "A writer that opens a seat serves a replay of an image newer than the one its opening judged.",
+      "defect": "Serve from an image above the installed root.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "if judged && replayed.head()",
-          "replace": "if replayed.head()"
+          "find": "if replayed.image() > opened",
+          "replace": "if replayed.image() > self.tip.head"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
           "function": "serving",
-          "category": "constructed value may fail to meet its declared type invariant"
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -1934,64 +1920,47 @@
         }
       ]
     },
-    "holds_without_tenure_epoch": {
-      "defect": "`holds` no longer asks for `tenure == epoch`.",
+    "succession_contract_accepts_an_old_epoch": {
+      "defect": "Promise a start in an older epoch.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "tenure == epoch && fenced <= head\n}",
-          "replace": "fenced <= head\n}"
+          "find": "epoch.0 == self.won().authority()",
+          "replace": "epoch.0 <= self.won().authority()"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "function": "holds",
+          "function": "starts",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "opening_parked_always_true": {
-      "defect": "`parked` always ends with the answer `true`.",
+    "opening_reports_the_wrong_position": {
+      "defect": "Report the head instead of the lost root.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "pub(crate) fn parked(&self) -> bool { self.parked }",
-          "replace": "pub(crate) fn parked(&self) -> bool { true }"
+          "find": "} else { Err(opened) }",
+          "replace": "} else { Err(self.head) }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "function": "parked",
+          "function": "opens",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "claim_head_always_0": {
-      "defect": "`head` always ends with the answer `0`.",
+    "tip_head_always_zero": {
+      "defect": "The tip reports zero at every position.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "self.round.head()\n    }",
-          "replace": "0\n    }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "function": "head",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "kept_head_always_0": {
-      "defect": "`head` always ends with the answer `0`.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "pub(crate) fn head(&self) -> u64 { self.claim.head() }",
-          "replace": "pub(crate) fn head(&self) -> u64 { 0 }"
+          "find": "fn head(&self) -> u64 { self.head }",
+          "replace": "fn head(&self) -> u64 { 0 }"
         }
       ],
       "expect": [
@@ -2002,13 +1971,30 @@
         }
       ]
     },
-    "serving_epoch_always_0": {
-      "defect": "`epoch` always ends with the answer `0`.",
+    "kept_head_always_zero": {
+      "defect": "The kept tip reports zero at every position.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "pub(crate) fn epoch(&self) -> u64 { self.claim.round.epoch() }",
-          "replace": "pub(crate) fn epoch(&self) -> u64 { 0 }"
+          "find": "fn head(&self) -> u64 { self.tip.head }",
+          "replace": "fn head(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "serving_epoch_always_zero": {
+      "defect": "Report epoch zero for every serving token.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "fn epoch(&self) -> u64 { self.tip.epoch.0 }",
+          "replace": "fn epoch(&self) -> u64 { 0 }"
         }
       ],
       "expect": [
@@ -2019,64 +2005,64 @@
         }
       ]
     },
-    "serving_segment_always_0": {
-      "defect": "`segment` always ends with the answer `0`.",
+    "tip_forgets_the_read_head": {
+      "defect": "Create a tip at zero regardless of the observed head.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "pub(crate) fn segment(&self) -> u128 { self.claim.round.segment() }",
-          "replace": "pub(crate) fn segment(&self) -> u128 { 0 }"
+          "find": "Self { database, epoch, head }",
+          "replace": "Self { database, epoch, head: 0 }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "function": "segment",
+          "function": "read",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "serving_fenced_always_0": {
-      "defect": "`fenced` always ends with the answer `0`.",
+    "serving_starts_below_the_head": {
+      "defect": "Start with a prefix that has not reached the serving head.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "pub(crate) fn fenced(&self) -> u64 { self.claim.fenced }",
-          "replace": "pub(crate) fn fenced(&self) -> u64 { 0 }"
+          "find": " && self.captures(prefix_head) && self.captures(acknowledged)",
+          "replace": " && self.captures(acknowledged)"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "function": "fenced",
+          "function": "starts",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "serving_acknowledged_always_0": {
-      "defect": "`acknowledged` always ends with the answer `0`.",
+    "serving_starts_without_acknowledgement": {
+      "defect": "Start without matching the acknowledged end to the serving token.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "pub(crate) fn acknowledged(&self) -> u64 { self.acknowledged }",
-          "replace": "pub(crate) fn acknowledged(&self) -> u64 { 0 }"
+          "find": " && self.captures(acknowledged)",
+          "replace": ""
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "function": "acknowledged",
+          "function": "starts",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "serving_captures_inverts_prefix_head_claim_round_head": {
-      "defect": "`captures` compares `prefix_head == self.claim.round.head()` with `!=` in place of `==`.",
+    "serving_captures_another_head": {
+      "defect": "Capture a prefix at a different head.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "pub(crate) fn captures(&self, prefix_head: u64) -> bool { prefix_head == self.claim.round.head() }",
-          "replace": "pub(crate) fn captures(&self, prefix_head: u64) -> bool { prefix_head != self.claim.round.head() }"
+          "find": "{ prefix_head == self.tip.head }",
+          "replace": "{ prefix_head != self.tip.head }"
         }
       ],
       "expect": [
@@ -2194,29 +2180,29 @@
         }
       ]
     },
-    "serving_settled_always_none": {
-      "defect": "`settled` always ends with the answer `None`.",
+    "recovery_selects_the_smaller_position": {
+      "defect": "Protect the smaller position when a landed claim differs from the acknowledged end.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "pub(crate) fn settled(&self) -> Option<SettledEnd> { self.installed }",
-          "replace": "pub(crate) fn settled(&self) -> Option<SettledEnd> { None }"
+          "find": "Some(last) if last > acknowledged",
+          "replace": "Some(last) if last < acknowledged"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "function": "settled",
+          "function": "recovers",
           "category": "postcondition not satisfied"
         }
       ]
     },
     "serving_database_answers_no_database": {
-      "defect": "`Serving::database` answers the zero identifier.",
+      "defect": "Report the zero database identifier for a serving writer.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "{ self.claim.round.database() }",
+          "find": "{ self.tip.database }",
           "replace": "{ DatabaseId([0; 16]) }"
         }
       ],
