@@ -3407,7 +3407,9 @@ impl Writes<'_> {
             Ok(receipt) => Ok(self.tell(receipt).await?),
             Err(error) => {
                 if let rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::RetryUnverifiable { position }) = error.kind
-                    && self.database.require_prefix()?.transactions.owed_notice().is_some_and(|owed| owed.at().0 == position)
+                    && plan_step::retry_waits_for_notice(
+                        position, self.database.require_prefix()?.transactions.owed_notice().map(|owed| owed.at().0),
+                    )
                 {
                     if self.database.authority().is_ok() {
                         self.database.erasure_work().finish_owed_erasure().await.map_err(Anomaly::with_prior_use_unknown)?;

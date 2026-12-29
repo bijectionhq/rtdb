@@ -148,6 +148,15 @@ pub(super) fn tells_own_erase(has_erasure: bool, same_database: bool) -> bool {
     has_erasure && same_database
 }
 
+/// A withheld retry status waits only for the erase notice at its own log position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (owed == Some(position))))]
+pub(super) fn retry_waits_for_notice(position: u64, owed: Option<u64>) -> bool {
+    match owed {
+        Some(at) => at == position,
+        None => false,
+    }
+}
+
 /// Bounded burst capacity: expands the default limit to `adaptive_cap` and caps at `max_cap`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <= max_cap,
@@ -259,7 +268,15 @@ pub(super) fn continues_loss_step(
 
 #[cfg(test)]
 mod loss_tests {
-    use super::continues_loss_step;
+    use super::{continues_loss_step, retry_waits_for_notice};
+
+    #[test]
+    fn withheld_retry_waits_only_for_its_own_erase_notice() {
+        assert!(retry_waits_for_notice(7, Some(7)));
+        assert!(!retry_waits_for_notice(7, Some(6)));
+        assert!(!retry_waits_for_notice(7, Some(8)));
+        assert!(!retry_waits_for_notice(7, None));
+    }
 
     #[test]
     fn receipt_lookup_requires_both_ends_of_the_final_loss_and_a_linked_history() {

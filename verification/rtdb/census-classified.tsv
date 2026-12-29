@@ -37745,6 +37745,7 @@ rust/crates/writer/src/pipeline/writer.rs	sync	shell	thin delegation and state p
 rust/crates/writer/src/pipeline/writer.rs	take_decided	shell	thin variant projection or dispatch over enum
 rust/crates/writer/src/pipeline/writer.rs	takes_group	shell	thin shell; delegates decision to verified acknowledged
 rust/crates/writer/src/pipeline/writer.rs	tell	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	tell_status	shell	Forwards receipts to tell and checks the owed notice only for unverifiable retries. When retry_waits_for_notice selects a wait, the authority finishes erasure and every caller requires publication before returning the refusal.
 rust/crates/writer/src/pipeline/writer.rs	tells_of_own_erase	shell	thin shell; verified plan_step::tells_own_erase decides
 rust/crates/writer/src/pipeline/writer.rs	transact	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	transact_admitted	shell	thin async I/O orchestration shell

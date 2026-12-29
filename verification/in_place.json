@@ -190705,6 +190705,7 @@
         "rtdb_writer::pipeline::writer::plan_step::select_answer_holds": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
         "rtdb_writer::pipeline::writer::plan_step::settled_bytes_due": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
         "rtdb_writer::pipeline::writer::plan_step::step_cut_schedule": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+        "rtdb_writer::pipeline::writer::plan_step::retry_waits_for_notice": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
         "rtdb_writer::pipeline::writer::plan_step::tells_own_erase": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
         "rtdb_writer::pipeline::writer::plan_step::continues_loss_step": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
         "rtdb_writer::pipeline::writer::ports::ports_step::accept_job_disposition": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
@@ -196751,6 +196752,20 @@
           "find": "linked && successor == database && lost == prior,",
           "replace": "linked && successor == database,",
           "defect": "Accepts a receipt chain ending at this head through a different lost database."
+        },
+        "retry_waits_for_earlier_notice": {
+          "function": "rtdb_writer::pipeline::writer::plan_step::retry_waits_for_notice",
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "Some(at) => at == position,",
+          "replace": "Some(at) => at <= position,",
+          "defect": "Wait for an unrelated earlier erase before reporting a withheld retry."
+        },
+        "retry_skips_matching_notice": {
+          "function": "rtdb_writer::pipeline::writer::plan_step::retry_waits_for_notice",
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "Some(at) => at == position,",
+          "replace": "Some(at) => at < position,",
+          "defect": "Release a withheld retry before its own erase notice is published."
         },
         "any_own_receipt_tells_an_erase": {
           "function": "rtdb_writer::pipeline::writer::plan_step::tells_own_erase",

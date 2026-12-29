@@ -19,6 +19,7 @@
     "proof::writer_plan::allows_idle_cut": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
     "proof::writer_plan::epoch_matches": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
     "proof::writer_plan::router_purge_settled": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+    "proof::writer_plan::retry_waits_for_notice": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
     "proof::writer_plan::tells_own_erase": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
     "proof::writer_plan::adaptive_burst_capacity": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
     "proof::writer_plan::needs_writer_fold_reload": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
@@ -332,6 +333,40 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
           "function": "router_purge_settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retry_waits_for_earlier_notice": {
+      "defect": "Wait for an unrelated earlier erase before reporting a withheld retry.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "Some(at) => at == position,",
+          "replace": "Some(at) => at <= position,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "function": "retry_waits_for_notice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retry_skips_matching_notice": {
+      "defect": "Release a withheld retry before its own erase notice is published.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "Some(at) => at == position,",
+          "replace": "Some(at) => at < position,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "function": "retry_waits_for_notice",
           "category": "postcondition not satisfied"
         }
       ]
