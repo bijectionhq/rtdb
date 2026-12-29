@@ -1,9 +1,36 @@
 // What the seat's phases say together, beside the machine of `phase::seat_step`.
 use crate::occupancy::SeatOccupancy;
 use crate::phase::{Health, Phase};
+use crate::view::Departure;
 use vstd::prelude::*;
 
 verus! {
+
+/// Residency and acknowledgement must see the same writer, including while a park holds batches.
+fn residency_follows_the_serving_epoch<P, E, O, W, M>(seat: &Phase<P, E, O, W, M>, epoch: u64) {
+    let serving = seat.serving_epoch();
+    let said = seat.occupancy();
+    let reported = said.epoch();
+    let holds = said.holds(epoch);
+    assert(reported == serving);
+    assert(holds == (serving == Some(epoch)));
+}
+
+/// Both departures withdraw the writer, but only a handoff keeps the residency for redirection.
+fn departure_releases_unless_handed_off<P, E, O: Copy, W, M>(
+    seat: &mut Phase<P, E, O, W, M>, to: Departure, epoch: u64,
+) {
+    let before = seat.serving_epoch();
+    let withdrawn = seat.depart(to);
+    let opened = seat.opened_seat();
+    let said = seat.occupancy();
+    let reported = said.epoch();
+    let releases = said.releases(epoch);
+    assert(withdrawn is Some <==> before is Some);
+    assert(opened is None);
+    assert(reported is None);
+    assert(releases <==> to is Unseated);
+}
 
 /// A writer always stands over a ready prefix, and no fault is beside it.
 proof fn a_writer_has_a_ready_prefix<P, E, O, W, M>(seat: Phase<P, E, O, W, M>)

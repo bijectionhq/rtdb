@@ -7,6 +7,15 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::occupancy::Seated::epoch": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+    "proof::occupancy::SeatOccupancy::epoch": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+    "proof::occupancy::SeatOccupancy::holds": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+    "proof::occupancy::SeatOccupancy::releases": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+    "proof::phase::Phase::serving_epoch": "rust/crates/writer/src/pipeline/seat/phase.rs",
+    "proof::phase::Phase::opened_seat": "rust/crates/writer/src/pipeline/seat/phase.rs",
+    "proof::phase::Phase::take": "rust/crates/writer/src/pipeline/seat/phase.rs",
+    "proof::laws::residency_follows_the_serving_epoch": "verification/verus/seat_view/laws.rs",
+    "proof::laws::departure_releases_unless_handed_off": "verification/verus/seat_view/laws.rs",
     "proof::phase::Health::prefix": "rust/crates/writer/src/pipeline/seat/view.rs",
     "proof::phase::Phase::prefix": "rust/crates/writer/src/pipeline/seat/view.rs",
     "proof::phase::Phase::ready": "rust/crates/writer/src/pipeline/seat/view.rs",
@@ -26,6 +35,90 @@
     "proof::laws::no_writer_starts_over_a_fault": "verification/verus/seat_view/laws.rs"
   },
   "controls": {
+    "credential_reports_epoch_zero": {
+      "defect": "The credential reports zero even when its writer opened at a later epoch.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+        "find": "pub(crate) fn epoch(&self) -> u64 {\n        self.epoch",
+        "replace": "pub(crate) fn epoch(&self) -> u64 {\n        0"
+      }],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/seat/occupancy.rs", "function": "epoch", "category": "postcondition not satisfied"}]
+    },
+    "vacancy_reports_epoch_zero": {
+      "defect": "A departed writer appears to retain the initial epoch.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+        "find": "Self::HandedOff | Self::Vacated => None,",
+        "replace": "Self::HandedOff | Self::Vacated => Some(0),"
+      }],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/seat/occupancy.rs", "function": "epoch", "category": "postcondition not satisfied"}]
+    },
+    "later_writer_holds_an_earlier_residency": {
+      "defect": "The occupancy check and its contract accept an earlier residency after the writer changes.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+        "find": "SeatOccupancy::Occupied(held) => held.0 == epoch,",
+        "replace": "SeatOccupancy::Occupied(held) => held.0 >= epoch,"
+      }, {
+        "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+        "find": "Self::Occupied(held) => held.0 == epoch,",
+        "replace": "Self::Occupied(held) => held.0 >= epoch,"
+      }],
+      "expect": [{"file": "verification/verus/seat_view/laws.rs", "function": "residency_follows_the_serving_epoch", "category": "assertion failed"}]
+    },
+    "withdrawal_keeps_the_residency": {
+      "defect": "Release and its contract treat an ordinary withdrawal as a handoff.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+        "find": "SeatOccupancy::Vacated => true,",
+        "replace": "SeatOccupancy::Vacated => false,"
+      }, {
+        "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+        "find": "Self::Vacated => true,",
+        "replace": "Self::Vacated => false,"
+      }],
+      "expect": [{"file": "verification/verus/seat_view/laws.rs", "function": "departure_releases_unless_handed_off", "category": "assertion failed"}]
+    },
+    "handoff_releases_the_redirect": {
+      "defect": "The release rule and its contract discard the residency that redirects requests to the successor.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+        "find": "SeatOccupancy::HandedOff => false,",
+        "replace": "SeatOccupancy::HandedOff => true,"
+      }, {
+        "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+        "find": "Self::HandedOff => false,",
+        "replace": "Self::HandedOff => true,"
+      }],
+      "expect": [{"file": "verification/verus/seat_view/laws.rs", "function": "departure_releases_unless_handed_off", "category": "assertion failed"}]
+    },
+    "serving_writer_has_no_epoch": {
+      "defect": "The acknowledgement path loses the writer credential while the seat is occupied.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
+        "find": "Phase::Writing { occupant, .. } => Some(occupant.seated.epoch()),",
+        "replace": "Phase::Writing { .. } => None,"
+      }],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/seat/phase.rs", "function": "serving_epoch", "category": "postcondition not satisfied"}]
+    },
+    "park_forgets_the_opened_seat": {
+      "defect": "A parked writer loses the seat it opened.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
+        "find": "Phase::Parked { opened, .. } => Some(*opened),",
+        "replace": "Phase::Parked { .. } => None,"
+      }],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/seat/phase.rs", "function": "opened_seat", "category": "postcondition not satisfied"}]
+    },
+    "taking_the_phase_loses_the_successor": {
+      "defect": "Taking a handed-off phase leaves an unseated placeholder that no longer redirects.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
+        "find": "Phase::HandedOff { .. } => Phase::HandedOff { prefix: Health::Unloaded },",
+        "replace": "Phase::HandedOff { .. } => Phase::Unseated { prefix: Health::Unloaded },"
+      }],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/seat/phase.rs", "function": "take", "category": "postcondition not satisfied"}]
+    },
     "a_fault_hides_the_prefix_it_left": {
       "defect": "A reader is told that no prefix is there although a fault left one.",
       "mutate": [
