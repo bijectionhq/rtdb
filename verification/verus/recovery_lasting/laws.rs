@@ -98,17 +98,17 @@ fn a_stopped_writer_sends_no_write_elsewhere(refused: &Kind)
 fn a_refusal_ends_with_its_work(act: SpaceAct, left: Left)
 {
     let held = stands(act, left);
-    assert(act is Drop && !left.sealed ==> !held);
+    assert(act is Trim && !left.trims ==> !held);
+    assert(act is Root && !left.same_root ==> !held);
     assert(act is Publish && !left.cut ==> !held);
-    assert(act is Cut && !left.cut && !left.live && !left.sealed ==> !held);
+    assert(act is Cut && !left.cut && !left.live && !left.trims ==> !held);
 }
 
-/// The refusal of the last step of a cut, the drop of the rolled segments, stays while such a segment is there, also in a database
-/// that nobody writes to.
-fn an_undropped_segment_keeps_its_cut_refused(left: Left)
+/// A cut stays refused while its trim is due, even if nobody writes to the database.
+fn a_pending_trim_keeps_its_cut_refused(left: Left)
     requires
         left.same_root,
-        left.sealed,
+        left.trims,
 {
     let held = stands(SpaceAct::Cut, left);
     assert(held);
@@ -117,11 +117,9 @@ fn an_undropped_segment_keeps_its_cut_refused(left: Left)
 /// As long as nothing changed and there is work left, a refusal stays, so one that lasts is told.
 fn a_refusal_stays_with_its_work(act: SpaceAct, left: Left)
     requires
-        left.sealed,
+        left.trims,
         left.cut,
-        left.same_segment,
         left.same_root,
-        left.unanswered,
 {
     let held = stands(act, left);
     assert(held);

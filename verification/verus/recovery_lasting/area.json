@@ -31,7 +31,7 @@
     "proof::lasting::stands": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
     "proof::laws::a_refusal_ends_with_its_work": "verification/verus/recovery_lasting/laws.rs",
     "proof::laws::a_refusal_stays_with_its_work": "verification/verus/recovery_lasting/laws.rs",
-    "proof::laws::an_undropped_segment_keeps_its_cut_refused": "verification/verus/recovery_lasting/laws.rs",
+    "proof::laws::a_pending_trim_keeps_its_cut_refused": "verification/verus/recovery_lasting/laws.rs",
     "proof::laws::another_policy_is_told_at_once": "verification/verus/recovery_lasting/laws.rs"
   },
   "controls": {
@@ -406,13 +406,13 @@
         }
       ]
     },
-    "a_dropped_segment_stays_refused": {
-      "defect": "The refusal of a drop stays after another path dropped the segment, and every write that a full log refuses hears it.",
+    "a_completed_trim_stays_refused": {
+      "defect": "The refusal of a trim stays after another path trimmed the log, and every write that a full log refuses hears it.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
-          "find": "        SpaceAct::Drop => left.sealed,",
-          "replace": "        SpaceAct::Drop => true,"
+          "find": "        SpaceAct::Trim => left.trims,",
+          "replace": "        SpaceAct::Trim => true,"
         }
       ],
       "expect": [
@@ -445,18 +445,18 @@
         }
       ]
     },
-    "code_and_contract_forget_a_refused_roll": {
-      "defect": "Code and contract forget the refusal of a roll at once, so one that lasts is never told.",
+    "code_and_contract_forget_a_refused_root": {
+      "defect": "Code and contract forget the refusal of a root at once, so one that lasts is never told.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
-          "find": "    act is Roll ==> out == left.same_segment,",
-          "replace": "    act is Roll ==> !out,"
+          "find": "    act is Root ==> out == left.same_root,",
+          "replace": "    act is Root ==> !out,"
         },
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
-          "find": "        SpaceAct::Roll => left.same_segment,",
-          "replace": "        SpaceAct::Roll => false,"
+          "find": "        SpaceAct::Root => left.same_root,",
+          "replace": "        SpaceAct::Root => false,"
         }
       ],
       "expect": [
@@ -467,12 +467,12 @@
         }
       ]
     },
-    "a_refused_drop_ends_with_the_root": {
-      "defect": "The refusal of a cut's drop is forgotten once its root is published, so a drop that is refused at each cut is never told.",
+    "a_refused_trim_ends_with_the_root": {
+      "defect": "The refusal of a cut's trim is forgotten once its root is published, so a trim that is refused at each cut is never told.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
-          "find": "SpaceAct::Cut => left.same_root && (left.cut || left.live || left.sealed),",
+          "find": "SpaceAct::Cut => left.same_root && (left.cut || left.live || left.trims),",
           "replace": "SpaceAct::Cut => left.same_root && (left.cut || left.live),"
         }
       ],
@@ -484,24 +484,24 @@
         }
       ]
     },
-    "code_and_contract_forget_an_undropped_segment": {
-      "defect": "Code and contract forget the refusal of a cut while its rolled segment is still there.",
+    "code_and_contract_forget_a_pending_trim": {
+      "defect": "Code and contract forget the refusal of a cut while its trim is still due.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
-          "find": "SpaceAct::Cut => left.same_root && (left.cut || left.live || left.sealed),",
+          "find": "SpaceAct::Cut => left.same_root && (left.cut || left.live || left.trims),",
           "replace": "SpaceAct::Cut => left.same_root && (left.cut || left.live),"
         },
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
-          "find": "out == (left.same_root && (left.cut || left.live || left.sealed)),",
+          "find": "out == (left.same_root && (left.cut || left.live || left.trims)),",
           "replace": "out == (left.same_root && (left.cut || left.live)),"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/recovery_lasting/laws.rs",
-          "function": "an_undropped_segment_keeps_its_cut_refused",
+          "function": "a_pending_trim_keeps_its_cut_refused",
           "category": "assertion failed"
         }
       ]
