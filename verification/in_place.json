@@ -56489,6 +56489,41 @@
         "rtdb_fold_persisted::unread_cell::unread_cell_step::on_page_number": "rust/crates/fold-persisted/src/unread_cell_step.rs"
       },
       "controls": {
+        "stored_substitutes_named_object": {
+          "function": "rtdb_fold_persisted::durable_roots::publication::stored::Stored::named",
+          "file": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+          "find": "ensures *out == self.object()",
+          "replace": "ensures *out != self.object()",
+          "defect": "Return a different object from the one named by the stored claim."
+        },
+        "root_search_starts_damaged": {
+          "function": "rtdb_fold_persisted::durable_roots::root_choice::RootSearch::new",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "find": "ensures out.damage() is None",
+          "replace": "ensures out.damage() is Some",
+          "defect": "Report damage before inspecting any root."
+        },
+        "default_line_has_entry": {
+          "function": "rtdb_fold_persisted::history::value_line::ValueLine::default",
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "ensures out.view().len() == 0, out.wf(),",
+          "replace": "ensures out.view().len() == 1, out.wf(),",
+          "defect": "Give the default history a phantom entry."
+        },
+        "new_line_unordered": {
+          "function": "rtdb_fold_persisted::history::value_line::ValueLine::new",
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "ensures out.wf(), out.view().len() == 0",
+          "replace": "ensures !out.wf(), out.view().len() == 0",
+          "defect": "Require an empty history to violate its ordering invariant."
+        },
+        "touch_keys_miss_domain": {
+          "function": "rtdb_fold_persisted::persisted::read_set::footprint::touch::TableTouch::iids",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+          "find": "self.stands() ==> out.remaining().unref().to_set() == self.at().dom()",
+          "replace": "self.stands() ==> out.remaining().unref().to_set() != self.at().dom()",
+          "defect": "Make the iterator's key set disagree with the touched rows."
+        },
         "covered_loses_owner": {
           "function": "rtdb_fold_persisted::live::coverage::Covered::database",
           "file": "rust/crates/fold-persisted/src/live/coverage.rs",
@@ -172165,6 +172200,118 @@
         "rtdb_tx::replay::replay_step::decode_anchor": "rust/crates/tx/src/replay/replay_step.rs"
       },
       "controls": {
+        "batch_reverses_freshness": {
+          "function": "rtdb_tx::replay::batch::StagedBatch::new",
+          "file": "rust/crates/tx/src/replay/batch.rs",
+          "find": "out.current() == judged.current()",
+          "replace": "out.current() != judged.current()",
+          "defect": "Reverse the freshness of the judged rows when forming a batch."
+        },
+        "batch_substitutes_record": {
+          "function": "rtdb_tx::replay::batch::StagedBatch::shared",
+          "file": "rust/crates/tx/src/replay/batch.rs",
+          "find": "ensures *out == self.record()",
+          "replace": "ensures *out != self.record()",
+          "defect": "Share a record other than the one judged for this batch."
+        },
+        "batch_substitutes_binding": {
+          "function": "rtdb_tx::replay::batch::StagedBatch::binding",
+          "file": "rust/crates/tx/src/replay/batch.rs",
+          "find": "ensures *out == self.bound()",
+          "replace": "ensures *out != self.bound()",
+          "defect": "Expose a different section binding from the one attached to the batch."
+        },
+        "batch_substitutes_write": {
+          "function": "rtdb_tx::replay::batch::StagedBatch::write",
+          "file": "rust/crates/tx/src/replay/batch.rs",
+          "find": "ensures *out == self.staged()",
+          "replace": "ensures *out != self.staged()",
+          "defect": "Give a speculative reader different rows from those staged."
+        },
+        "opening_substitutes_root": {
+          "function": "rtdb_tx::replay::birth::Opening::root",
+          "file": "rust/crates/tx/src/replay/birth.rs",
+          "find": "ensures *out == self.stored()",
+          "replace": "ensures *out != self.stored()",
+          "defect": "Open the log over a different root from the stored one."
+        },
+        "decided_substitutes_outcome": {
+          "function": "rtdb_tx::replay::decided::Decided::of",
+          "file": "rust/crates/tx/src/replay/decided.rs",
+          "find": "ensures *out == self.decision()",
+          "replace": "ensures *out != self.decision()",
+          "defect": "Read a decision different from the one replay recorded."
+        },
+        "empty_index_finds_frames": {
+          "function": "rtdb_tx::replay::frame_index::empty",
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "ensures out.valid(), forall |p: u64| out.get(p).is_none()",
+          "replace": "ensures out.valid(), forall |p: u64| out.get(p).is_some()",
+          "defect": "Report a frame at every position before indexing any runs."
+        },
+        "shown_loses_exactness": {
+          "function": "rtdb_tx::replay::standing::Shown::standing",
+          "file": "rust/crates/tx/src/replay/standing.rs",
+          "find": "ensures out == self.whole(), out.exact()",
+          "replace": "ensures out == self.whole(), !out.exact()",
+          "defect": "Deny that the recovered standing matches the applied log."
+        },
+        "default_writer_has_client": {
+          "function": "rtdb_tx::transact::decide::author::author_step::Writer::default",
+          "file": "rust/crates/tx/src/transact/decide/author_step.rs",
+          "find": "ensures out is Nobody",
+          "replace": "ensures out is Client",
+          "defect": "Grant client authority to the default writer."
+        },
+        "held_opens_different_head": {
+          "function": "rtdb_tx::transact::held::Held::opened",
+          "file": "rust/crates/tx/src/transact/held.rs",
+          "find": "ensures out.image() == head",
+          "replace": "ensures out.image() != head",
+          "defect": "Replace the supplied head when opening its holder."
+        },
+        "held_reads_different_head": {
+          "function": "rtdb_tx::transact::held::Held::get",
+          "file": "rust/crates/tx/src/transact/held.rs",
+          "find": "ensures *out == self.image()",
+          "replace": "ensures *out != self.image()",
+          "defect": "Read a different head from the image held."
+        },
+        "judged_substitutes_record": {
+          "function": "rtdb_tx::transact::judged::Judged::record",
+          "file": "rust/crates/tx/src/transact/judged.rs",
+          "find": "ensures *out == self.parts().0",
+          "replace": "ensures *out != self.parts().0",
+          "defect": "Return a record different from the one paired with the staged rows."
+        },
+        "judged_substitutes_rows": {
+          "function": "rtdb_tx::transact::judged::Judged::rows",
+          "file": "rust/crates/tx/src/transact/judged.rs",
+          "find": "ensures *out == self.parts().1",
+          "replace": "ensures *out != self.parts().1",
+          "defect": "Read rows different from those paired with the judged record."
+        },
+        "judged_changes_pair_on_release": {
+          "function": "rtdb_tx::transact::judged::Judged::into_parts",
+          "file": "rust/crates/tx/src/transact/judged.rs",
+          "find": "ensures out == self.parts()",
+          "replace": "ensures out != self.parts()",
+          "defect": "Change the record and row pair when consuming the judgment."
+        },
+        "publication_substitutes_record": {
+          "function": "rtdb_tx::transact::publication::publish",
+          "file": "rust/crates/tx/src/transact/publication.rs",
+          "find": "out matches Ok((published, state)) ==> published == record",
+          "replace": "out matches Ok((published, state)) ==> published != record",
+          "defect": "Return a different record after successful application."
+        },
+        "effects_omit_initial_state": {
+          "function": "rtdb_tx::transact::publication::apply_effects",
+          "file": "rust/crates/tx/src/transact/publication.rs",
+          "find": "states.len() == effects@.len() + 1 && states.last() == state",
+          "replace": "states.len() == effects@.len() && states.last() == state",
+          "defect": "Count only effects in the successful state sequence, omitting the initial state."
+        },
         "replay_loses_database": {
           "function": "rtdb_tx::replay::visit::Replayed::database",
           "file": "rust/crates/tx/src/replay/visit.rs",
@@ -178384,6 +178531,27 @@
         "rtdb_tx_derive::transact_step::version_subjects": "rust/crates/tx-derive/src/transact_step.rs"
       },
       "controls": {
+        "row_effect_substitutes_table": {
+          "function": "rtdb_tx_derive::model::effects::RowEffect::table",
+          "file": "rust/crates/tx-derive/src/model/effects.rs",
+          "find": "ensures *out == self.written()",
+          "replace": "ensures *out != self.written()",
+          "defect": "Identify a table other than the target of the row write."
+        },
+        "catalog_effect_substitutes_table": {
+          "function": "rtdb_tx_derive::model::effects::CatalogEffect::table",
+          "file": "rust/crates/tx-derive/src/model/effects.rs",
+          "find": "ensures match *self { Self::Declare { table, .. } => *out == table }",
+          "replace": "ensures match *self { Self::Declare { table, .. } => *out != table }",
+          "defect": "Report a table different from the declaration's target."
+        },
+        "default_effects_apply_changes": {
+          "function": "rtdb_tx_derive::model::effects::Effects::default",
+          "file": "rust/crates/tx-derive/src/model/effects.rs",
+          "find": "ensures out.applies_nothing()",
+          "replace": "ensures !out.applies_nothing()",
+          "defect": "Require the default effect set to change rows or the catalog."
+        },
         "canonical_request_loses_wire": {
           "function": "rtdb_tx_derive::family::request::canonical::CanonicalRequest::as_bytes",
           "file": "rust/crates/tx-derive/src/family/request/canonical.rs",
@@ -187701,6 +187869,62 @@
         "rtdb_writer::pipeline::writer::stages::publish_order::HeldNow::from_position": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs"
       },
       "controls": {
+        "handoff_denies_callback_result": {
+          "function": "rtdb_writer::pipeline::writer::asked::handed",
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "find": "ensures call_ensures(ask, (reply,), out)",
+          "replace": "ensures !call_ensures(ask, (reply,), out)",
+          "defect": "Reject the callback's own result for the handed reply."
+        },
+        "deciding_substitutes_reply": {
+          "function": "rtdb_writer::pipeline::writer::asked::Deciding::into_reply",
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "find": "ensures out == self.held()",
+          "replace": "ensures out != self.held()",
+          "defect": "Release a reply different from the one held during the decision."
+        },
+        "serving_substitutes_replay": {
+          "function": "rtdb_writer::pipeline::writer::recovery::cursor::Serving::replayed",
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "ensures *out == self.replay()",
+          "replace": "ensures *out != self.replay()",
+          "defect": "Expose a replay different from the one admitted for serving."
+        },
+        "answer_substitutes_receipt": {
+          "function": "rtdb_writer::pipeline::writer::stages::answer::Answer::into_receipt",
+          "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
+          "find": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.receipt_value()))]",
+          "replace": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out != self.receipt_value()))]",
+          "defect": "Change the receipt when consuming the answer."
+        },
+        "installation_substitutes_group": {
+          "function": "rtdb_writer::pipeline::writer::stages::publish_order::OwnedNow::installed",
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "find": "ensures out.group() == self.group(),",
+          "replace": "ensures out.group() != self.group(),",
+          "defect": "Mark a different group installed from the one owned."
+        },
+        "pending_substitutes_batch": {
+          "function": "rtdb_writer::speculation::order::Pending::contents",
+          "file": "rust/crates/writer/src/speculation/order.rs",
+          "find": "*out.0 == self.parts().1, *out.1 == self.parts().2",
+          "replace": "*out.0 != self.parts().1, *out.1 == self.parts().2",
+          "defect": "Pair the original metadata with a different pending batch."
+        },
+        "queue_starts_occupied": {
+          "function": "rtdb_writer::speculation::order::Queue::new",
+          "file": "rust/crates/writer/src/speculation/order.rs",
+          "find": "out@ == Seq::<Pending<B, M>>::empty(), out.indexed()",
+          "replace": "out@ != Seq::<Pending<B, M>>::empty(), out.indexed()",
+          "defect": "Claim that a newly created speculation queue already holds work."
+        },
+        "queue_substitutes_entries": {
+          "function": "rtdb_writer::speculation::order::Queue::entries",
+          "file": "rust/crates/writer/src/speculation/order.rs",
+          "find": "ensures out@ == self@",
+          "replace": "ensures out@ != self@",
+          "defect": "Expose a different sequence from the pending queue."
+        },
         "confirmation_loses_database": {
           "function": "rtdb_writer::pipeline::fresh::confirm_step::ReadThrough::database",
           "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
