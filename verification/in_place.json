@@ -11624,6 +11624,9 @@
       }
     },
     "rust/crates/blob": {
+      "features": [
+        "s3"
+      ],
       "required": {
         "rtdb_blob::contract_step::AbortSeen::fenced": "rust/crates/blob/src/contract_step.rs",
         "rtdb_blob::contract_step::AbortSeen::publication": "rust/crates/blob/src/contract_step.rs",
@@ -55778,7 +55781,8 @@
     "rust/crates/fold-persisted": {
       "features": [
         "key-home",
-        "parquet"
+        "parquet",
+        "test-support"
       ],
       "in_part": [
         "rust/crates/fold-persisted/src/durable_roots/publication/published.rs"

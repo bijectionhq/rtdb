@@ -88,7 +88,7 @@ const UPLOAD: &[u8] = rtdb_storage_encoding::format_tag::named(b"rtdb/object-upl
 
 const FORK: &[u8] = rtdb_storage_encoding::format_tag::named(b"rtdb/object-fork/v1\0");
 
-#[cfg(any(test, feature = "verus", feature = "s3", feature = "gcs", feature = "azure"))]
+#[cfg(any(test, feature = "s3", feature = "gcs", feature = "azure"))]
 pub mod versions;
 
 #[derive(Clone)]
