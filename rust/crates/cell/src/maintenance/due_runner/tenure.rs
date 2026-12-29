@@ -17,9 +17,7 @@ mod tenure_step;
 use tenure_step as step;
 use tenure_step::Repair;
 
-use rtdb_effects::actor::exclusive::{ExclusiveCore, Posture};
-#[cfg(verus_keep_ghost)]
-use rtdb_effects::actor::exclusive::ExclusiveLaw;
+use rtdb_effects::actor::exclusive::{ExclusiveCore, ExclusiveLaw, Posture};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -387,6 +385,9 @@ impl<T> Tenure<T> {
         }
     }
 }
+
+#[cfg(not(verus_keep_ghost))]
+impl<T> ExclusiveLaw for Tenure<T> {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<T> ExclusiveCore for Tenure<T> {

@@ -8,9 +8,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::actor::exclusive::{ExclusiveCore, Posture};
-#[cfg(verus_keep_ghost)]
-use rtdb_effects::actor::exclusive::ExclusiveLaw;
+use rtdb_effects::actor::exclusive::{ExclusiveCore, ExclusiveLaw, Posture};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -146,6 +144,9 @@ impl Stepping {
         matches!(self, Self::Finishing | Self::Closing)
     }
 }
+
+#[cfg(not(verus_keep_ghost))]
+impl ExclusiveLaw for Stepping {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ExclusiveCore for Stepping {

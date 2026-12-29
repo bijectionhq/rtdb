@@ -30,6 +30,8 @@ impl Script {
     }
 }
 
+impl exclusive::ExclusiveLaw for Script {}
+
 impl ExclusiveCore for Script {
     type Source = Heard;
     type Message = Heard;

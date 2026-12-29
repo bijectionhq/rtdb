@@ -1,8 +1,6 @@
 //! A held-seat request hears only the results of its own actions.
 
-use rtdb_effects::actor::exclusive::{ExclusiveCore, Posture};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use rtdb_effects::actor::exclusive::ExclusiveLaw;
+use rtdb_effects::actor::exclusive::{ExclusiveCore, ExclusiveLaw, Posture};
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
@@ -15,6 +13,9 @@ verus! {
         open spec fn holds(&self) -> bool { true }
     }
 }
+
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+impl ExclusiveLaw for Asking {}
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl ExclusiveCore for Asking {

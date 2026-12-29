@@ -196,6 +196,8 @@ mod tests {
     #[derive(Clone, Copy)]
     struct Stop;
 
+    impl crate::actor::exclusive::ExclusiveLaw for Work {}
+
     impl ExclusiveCore for Work {
         type Source = Stop;
         type Message = Option<Stop>;

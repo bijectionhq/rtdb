@@ -26,10 +26,16 @@ pub enum Posture<E> {
     Ended,
 }
 
+/// Each exclusive core implements this marker where Verus states its invariant.
+///
+/// ```compile_fail,E0277
+/// use rtdb_effects::actor::exclusive::ExclusiveLaw;
+/// struct Unmodeled;
+/// fn require_law<C: ExclusiveLaw>() {}
+/// require_law::<Unmodeled>();
+/// ```
 #[cfg(not(verus_keep_ghost))]
-pub trait ExclusiveLaw {}
-#[cfg(not(verus_keep_ghost))]
-impl<C> ExclusiveLaw for C {}
+pub trait ExclusiveLaw: Sized {}
 
 #[cfg(verus_keep_ghost)]
 verus! {
