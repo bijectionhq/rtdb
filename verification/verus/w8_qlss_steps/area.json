@@ -145,6 +145,41 @@
     "proof::explain_step::access_index_step": "rust/crates/plan/src/explain_step.rs"
   },
   "controls": {
+    "law_cursor_reopens_lost": {
+      "defect": "Resume a lost cursor as active.",
+      "mutate": [{"file": "verification/verus/w8_qlss_steps/laws.rs", "find": "let begin_lost = cursor_step::cursor_pull_begin(cursor_step::CursorPhase::Lost);", "replace": "let begin_lost = cursor_step::cursor_pull_begin(cursor_step::CursorPhase::At);"}],
+      "expect": [{"file": "verification/verus/w8_qlss_steps/laws.rs", "function": "cursor_lifecycle_and_slice_bounds_hold", "category": "assertion failed"}]
+    },
+    "law_hex_starts_at_eleven": {
+      "defect": "Encode the first alphabetic hexadecimal digit one position too high.",
+      "mutate": [{"file": "verification/verus/w8_qlss_steps/laws.rs", "find": "explain_step::hex_nibble_ascii(10)", "replace": "explain_step::hex_nibble_ascii(11)"}],
+      "expect": [{"file": "verification/verus/w8_qlss_steps/laws.rs", "function": "explain_work_region_and_growth_hold", "category": "assertion failed"}]
+    },
+    "law_year_ends_in_day": {
+      "defect": "Use a day as the end field of a valid year-month interval.",
+      "mutate": [{"file": "verification/verus/w8_qlss_steps/laws.rs", "find": "let ym_ok = types_step::interval_units_verdict(IntervalField::Year, Some(IntervalField::Month));", "replace": "let ym_ok = types_step::interval_units_verdict(IntervalField::Year, Some(IntervalField::Day));"}],
+      "expect": [{"file": "verification/verus/w8_qlss_steps/laws.rs", "function": "types_interval_and_comparison_matrix_hold", "category": "assertion failed"}]
+    },
+    "law_like_negates_once": {
+      "defect": "Drop the second negation when evaluating a double negative.",
+      "mutate": [{"file": "verification/verus/w8_qlss_steps/laws.rs", "find": "run_step::like_apply_negation(like_res, negated)", "replace": "run_step::like_apply_negation(like_res, false)"}],
+      "expect": [{"file": "verification/verus/w8_qlss_steps/laws.rs", "function": "eval_conjunction_and_short_circuit_hold", "category": "assertion failed"}]
+    },
+    "law_zero_slot_becomes_anonymous": {
+      "defect": "Allocate an anonymous parameter for an explicit zero slot.",
+      "mutate": [{"file": "verification/verus/w8_qlss_steps/laws.rs", "find": "parse_step::allocate_param_step(next_anon, Some(0))", "replace": "parse_step::allocate_param_step(next_anon, None)"}],
+      "expect": [{"file": "verification/verus/w8_qlss_steps/laws.rs", "function": "parse_param_alloc_and_row_use_hold", "category": "assertion failed"}]
+    },
+    "law_commit_forgets_failure": {
+      "defect": "Ignore an already reported failure when choosing the commit action.",
+      "mutate": [{"file": "verification/verus/w8_qlss_steps/laws.rs", "find": "control_step::commit_control_action(true)", "replace": "control_step::commit_control_action(false)"}],
+      "expect": [{"file": "verification/verus/w8_qlss_steps/laws.rs", "function": "control_admission_and_list_bounds_hold", "category": "assertion failed"}]
+    },
+    "law_bind_error_becomes_unreadable": {
+      "defect": "Treat a failed bind as successful when no lookups exist.",
+      "mutate": [{"file": "verification/verus/w8_qlss_steps/laws.rs", "find": "statement_step::bind_write_outcome(false, false)", "replace": "statement_step::bind_write_outcome(false, true)"}],
+      "expect": [{"file": "verification/verus/w8_qlss_steps/laws.rs", "function": "statement_prepare_and_rebind_guards_hold", "category": "assertion failed"}]
+    },
     "cursor_pull_begin_at_finished": {
       "defect": "Active cursor returns Finished instead of Consume.",
       "mutate": [

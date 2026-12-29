@@ -90,6 +90,21 @@
     "proof::pool_heads_step::loss_order_matches": "rust/crates/cell/src/lifecycle/pool_heads_step.rs"
   },
   "controls": {
+    "law_placed_drops_hold": {
+      "defect": "Report evidence missing when a hold is its only carrier.",
+      "mutate": [{"file": "verification/verus/w8_acs_steps/laws.rs", "find": "missing_carrier(false, summary, false, inline, held)", "replace": "missing_carrier(false, summary, false, inline, false)"}],
+      "expect": [{"file": "verification/verus/w8_acs_steps/laws.rs", "function": "placed_count_retains_evidence", "category": "assertion failed"}]
+    },
+    "law_confirm_speculative_records": {
+      "defect": "Confirm speculative records as if the read were committed.",
+      "mutate": [{"file": "verification/verus/w8_acs_steps/laws.rs", "find": "confirm_records(true, false, records, answers)", "replace": "confirm_records(false, false, records, answers)"}],
+      "expect": [{"file": "verification/verus/w8_acs_steps/laws.rs", "function": "no_speculative_placed_evidence", "category": "assertion failed"}]
+    },
+    "law_fused_omits_membership": {
+      "defect": "Allow fused membership without shared or per-component evidence.",
+      "mutate": [{"file": "verification/verus/w8_acs_steps/laws.rs", "find": "fused_records(count, count, shared, records, true)", "replace": "fused_records(count, count, shared, records, false)"}],
+      "expect": [{"file": "verification/verus/w8_acs_steps/laws.rs", "function": "a_fused_membership_has_one_carrier", "category": "assertion failed"}]
+    },
     "terminal_ignores_database": {
       "defect": "The terminal rule and its contract accept evidence with a mismatched database.",
       "mutate": [

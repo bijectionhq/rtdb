@@ -134,6 +134,26 @@
     "proof::evidence_step::unknown_predecessor": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs"
   },
   "controls": {
+    "law_json_excludes_cr": {
+      "defect": "Exclude carriage return from JSON whitespace.",
+      "mutate": [{"file": "verification/verus/w9_we_steps/laws.rs", "find": "b == 10u8 || b == 13u8", "replace": "b == 10u8"}],
+      "expect": [{"file": "verification/verus/w9_we_steps/laws.rs", "function": "guidance_bucket_and_json_delimiter_sound", "category": "postcondition not satisfied"}]
+    },
+    "law_fault_window_includes_end": {
+      "defect": "Fire a fault at the endpoint of an empty window.",
+      "mutate": [{"file": "verification/verus/w9_we_steps/laws.rs", "find": "!(tick >= start && tick < end)", "replace": "!(tick >= start && tick <= end)"}],
+      "expect": [{"file": "verification/verus/w9_we_steps/laws.rs", "function": "deterministic_window_ppm_and_ddmin_sound", "category": "postcondition not satisfied"}]
+    },
+    "law_pack_window_excludes_last": {
+      "defect": "Omit the final page when sizing the remaining read window.",
+      "mutate": [{"file": "verification/verus/w9_we_steps/laws.rs", "find": "if rem < page_cap { rem + 1 } else { page_cap as int }", "replace": "if rem < page_cap { rem } else { page_cap as int }"}],
+      "expect": [{"file": "verification/verus/w9_we_steps/laws.rs", "function": "cut_evidence_parked_and_window_sound", "category": "postcondition not satisfied"}]
+    },
+    "law_worker_floor_one": {
+      "defect": "Allocate a single worker for a small parallel wave.",
+      "mutate": [{"file": "verification/verus/w9_we_steps/laws.rs", "find": "if scaled < 2 { 2usize }", "replace": "if scaled < 2 { 1usize }"}],
+      "expect": [{"file": "verification/verus/w9_we_steps/laws.rs", "function": "writer_decisions_refresh_and_workers_sound", "category": "postcondition not satisfied"}]
+    },
     "credit_undeclared_loss": {
       "defect": "A positive cut end earns credit without final retirement for declared loss.",
       "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs", "find": "    if declared { Some(end) } else { None }\n", "replace": "    if declared || end > 0 { Some(end) } else { None }\n"}],

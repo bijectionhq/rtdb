@@ -128,6 +128,31 @@
     "proof::log_entry_step::reservation_sections": "rust/crates/tx/src/log_entry_step.rs"
   },
   "controls": {
+    "law_empty_expiry_place": {
+      "defect": "Allow a zero-length place in a folded expiry key.",
+      "mutate": [{"file": "verification/verus/w8_tx_steps/laws.rs", "find": "place_len >= 1 && place_len <= max_key_bytes", "replace": "place_len <= max_key_bytes"}],
+      "expect": [{"file": "verification/verus/w8_tx_steps/laws.rs", "function": "family_typed_wire_options_and_expiry_bounds", "category": "postcondition not satisfied"}]
+    },
+    "law_genesis_zero_epoch": {
+      "defect": "Accept a genesis record without checking its writer epoch.",
+      "mutate": [{"file": "verification/verus/w8_tx_steps/laws.rs", "find": "lsn == 1 && !db_is_nil && epoch > 0", "replace": "lsn == 1 && !db_is_nil"}],
+      "expect": [{"file": "verification/verus/w8_tx_steps/laws.rs", "function": "log_entry_created_genesis_requires_lsn_one_and_positive_epoch", "category": "postcondition not satisfied"}]
+    },
+    "law_floor_takes_later": {
+      "defect": "Raise the floor to the later of the two inputs.",
+      "mutate": [{"file": "verification/verus/w8_tx_steps/laws.rs", "find": "if candidate < current { candidate } else { current }", "replace": "if candidate > current { candidate } else { current }"}],
+      "expect": [{"file": "verification/verus/w8_tx_steps/laws.rs", "function": "candidate_floor_monotone_and_ttl_visibility_exclusive", "category": "postcondition not satisfied"}]
+    },
+    "law_witness_at_cut": {
+      "defect": "Admit an event at the witness cut itself.",
+      "mutate": [{"file": "verification/verus/w8_tx_steps/laws.rs", "find": "(at > after_pos)", "replace": "(at >= after_pos)"}],
+      "expect": [{"file": "verification/verus/w8_tx_steps/laws.rs", "function": "derive_witness_strictly_after_and_erase_refuses_replay", "category": "postcondition not satisfied"}]
+    },
+    "law_rebind_same_position": {
+      "defect": "Rebind an order without advancing past the predecessor.",
+      "mutate": [{"file": "verification/verus/w8_tx_steps/laws.rs", "find": "(frame_pos > pred_pos)", "replace": "(frame_pos >= pred_pos)"}],
+      "expect": [{"file": "verification/verus/w8_tx_steps/laws.rs", "function": "state_rebind_order_advances_cut_and_matches_batch", "category": "postcondition not satisfied"}]
+    },
     "tx_retry_decision": {
       "defect": "Accept a provisional result despite unfilled reads.",
       "mutate": [

@@ -75,6 +75,11 @@
     "proof::query_witness_step::needs_table_erasure": "rust/crates/read/src/query_witness/query_witness_step.rs"
   },
   "controls": {
+    "law_receipt_forgets_duplicate": {
+      "defect": "Append a duplicate alternative whenever the receipt has space.",
+      "mutate": [{"file": "verification/verus/w9_typed_mem_steps/laws.rs", "find": "planning_step::receipt_push_admitted(count, duplicate)", "replace": "planning_step::receipt_push_admitted(count, false)"}],
+      "expect": [{"file": "verification/verus/w9_typed_mem_steps/laws.rs", "function": "receipt_admission_respects_limits_and_domain", "category": "assertion failed"}]
+    },
     "read_complete_series_ids": {
       "defect": "A capped range without a continuation passes as complete.",
       "mutate": [
