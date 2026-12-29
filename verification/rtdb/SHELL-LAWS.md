@@ -439,6 +439,14 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Sealed reads from database standing
+
+The `sealed-changes` shell checks that the database still belongs to the pool and that its standing records a seal with a retained root.
+The successor order supplies the hold deadline, which the reader checks against keeper time before checking disposal again.
+The reader combines the recorded floor with the admitted view's floor and masks the applied head.
+The terminal reader checks the closing root and the applied end, then refreshes the ledgers before returning.
+The host builds the reader with the writer databases' opener, control records and configured log identities.
+
 ## Receipt release after a verified append
 
 The `multi-replay` shell follows the verified cursor and the submitted frames into the settled batch and committed packet.

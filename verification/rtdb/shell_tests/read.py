@@ -1326,22 +1326,35 @@ class ReadShellTests(ShellCase):
         )
 
     def test_sealed_changes_enforce_hold_floor_masking_and_exact_seals(self):
+        hold = "sealed hold confirmation checks quarantine, disposal, retained end root, settled terminal decision, keeper-witnessed hold deadline, and frozen restorable floor"
+        opening = "opening a sealed changes reader confirms the hold before opening the closing root"
+        terminal = "opening a sealed reader refreshes erase and custody ledgers afresh"
+        refresh = ('return Err(Anomaly::from_code(rtdb_fold_persisted::errors::INCOMPLETE, '
+                   '"The ended member has no settled readable suffix"));\n'
+                   '        }\n        database.erasure_work().refresh_ledgers_now().await')
         for law, original, replacement in (
-            ("sealed hold confirmation checks quarantine, disposal, retained end root, settled terminal decision, keeper-witnessed hold deadline, and frozen restorable floor",
-             "self.require_sealed_end(db, &head).await?;", ""),
-            ("sealed hold confirmation checks quarantine, disposal, retained end root, settled terminal decision, keeper-witnessed hold deadline, and frozen restorable floor",
+            (hold, "self.require_unquarantined(db).await?;", ""),
+            (hold, "if !observed.left() { return Ok(observed); }", "return Ok(observed);"),
+            (hold, "self.require_sealed_end(&log, &observed).await?;", ""),
+            (hold, "Standing::Live { .. } => return Err(SealedChangesError::NotSealed),", "Standing::Live { .. } => {},"),
+            (hold, "if root.is_none() { return Err(SealedChangesError::Disposed); }", ""),
+            (hold, "evidence.retain_until_micros.map(Timestamp)", "Some(Timestamp(i64::MAX))"),
+            (hold,
              'if rtdb_domain::lapse::lapsed(retain_until, Some(now.into())) {', "if rtdb_domain::lapse::lapsed(retain_until, Some(WitnessedLower::from_persisted_widened(now.upper()))) {"),
-            ("opening a sealed changes reader confirms the hold before opening the closing root",
+            (hold, "if reader.views.opener().disposed(observed.db.0).await? {", "if false {"),
+            (hold, "let pinned_floor = recorded_floor(&observed);", "let pinned_floor = RestorableFloor::default();"),
+            (opening,
              "let hold = self.confirm_sealed_hold(reader, pool, database).await?;\n        let database = database.uuid();",
              "let hold = self.confirm_sealed_hold(reader, pool, database).await.ok().unwrap();\n        let database = database.uuid();"),
-            ("opening a sealed reader refreshes erase and custody ledgers afresh",
-             ("database.seat.opening_root = Some(opening);\n"
-              "        database.seat.register"), ("database.seat.opening_root = Some(OpeningRoot { root: opening.root, last_masking: Lsn(0) });\n"
-                      "        database.seat.register")),
-            ("opening a sealed reader refreshes erase and custody ledgers afresh",
-             ("database.install_committed(state, observed).await?;\n"
-              "        database.erasure_work().refresh_ledgers_now().await?;"), ("database.install_committed(state, observed).await?;\n"
-                      "        database.erasure_work().refresh_ledgers().await?;")),
+            (opening, "DatabaseId::from(database), HeadSelector::Sealed(hold)", "DatabaseId::from(database), HeadSelector::Latest"),
+            (opening, "view.admission().mask(&view.handle().applied_head().await?)", "view.handle().applied_head().await?"),
+            (opening, "pinned.position, pinned.time_micros, view.admission().floor_in_force()", "0, 0, view.admission().floor_in_force()"),
+            (terminal, "last_masking: image.last_masking", "last_masking: Lsn(0)"),
+            (terminal, "self.hold_birth_erases(opening.root.root())?;", ""),
+            (terminal, "matches!(read, TerminalRead::RetainedOnly)", "false"),
+            (terminal, "database.stand_on_root(opening, state, end).await?;", ""),
+            (terminal, "seat_step::terminal_complete(database.require_prefix()?.head.0, end.0)", "true"),
+            (terminal, refresh, refresh.replace("refresh_ledgers_now()", "refresh_ledgers()")),
             ("one feed page judges the window before it reads a row, and an erase that no event can tell ends the feed of every store",
              "FeedSpan::Expired(ended) => return Ok(FeedSpan::Expired(ended)),", ""),
             ("cursors strictly below the pinned floor expire before reading history",
@@ -1396,8 +1409,11 @@ class ReadShellTests(ShellCase):
              "seal_kind(page.sealed.as_ref(), proto::SealKind::Exact)",
              "seal_kind(page.sealed.as_ref(), proto::SealKind::Covering)"),
             ("production node attaches sealed changes reader from the configured writer storage",
-             "pool.clone(), own_log.clone(), databases.opener().clone(),",
-             "pool.clone(), own_log.clone(), opener.clone(),"),
+             "settings.registers.control_records(), databases.opener().clone(),",
+             "settings.registers.control_records(), opener.clone(),"),
+            ("production node attaches sealed changes reader from the configured writer storage",
+             "SealedChangesReader::new(views.clone(), Arc::clone(&settings.log_identities))",
+             "SealedChangesReader::new(views.clone(), Arc::new(Default::default()))"),
             ("production node attaches sealed changes reader from the configured writer storage",
              "sealed_changes_reader: Some(reader),", "sealed_changes_reader: None,"),
         ):
