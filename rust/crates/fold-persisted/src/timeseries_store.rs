@@ -254,7 +254,7 @@ impl SlotImage {
     /// Takes this settled sample, which ends at `end`, out of what `anchor` put, and leaves in `live` the end that its start
     /// still owes.
     fn settle(&self, floor: Version, anchor: &mut Reduction, end: SlotEnd, live: &mut BTreeMap<i64, SlotEnd>) -> Result<()> {
-        let sample = if self.origin == floor {
+        let sample = if history_step::floor_creation(self.origin.0, floor.0) {
             Settled::AtFloor { written: anchor.append.remove(&self.start).is_some_and(|row| Self::digest(&row) == self.sample) }
         } else {
             Settled::Older { displaced: anchor.masks(self.start) }
@@ -815,7 +815,7 @@ impl InstantSeriesManifest {
             store.require_creations(self.retained_floor(), history, outside, undone)?;
         }
         for history in edits.into_values() {
-            if history.into_values().any(|ops| !reduce_ops(ops).append.is_empty()) {
+            if history.into_values().any(|ops| history_step::needs_block(reduce_ops(ops).append.len())) {
                 return Err(invalid("Missing series for retained transaction starts"));
             }
         }
@@ -889,7 +889,8 @@ impl InstantSeriesManifest {
         series::select_with(self, query, |(place, id)| {
             let lower = InstantSeriesKey::new(table.clone(), place.clone(), id.clone());
             let (key, store) = self.series.range(lower..).next()?;
-            (key.table == table).then(|| ((key.place.clone(), key.series_id.clone()), sample_retention::Cursor::new(store, at, &zones)))
+            let (key, store) = history_step::read_candidate(key.table == table, (key, store))?;
+            Some(((key.place.clone(), key.series_id.clone()), sample_retention::Cursor::new(store, at, &zones)))
         }, time, access, visibility, closed, budget, purpose).await
     }
 
@@ -981,7 +982,7 @@ impl InstantSeriesManifest {
         let mut masks = BTreeMap::<usize, RoaringBitmap>::new();
         for (first, last) in reduction.displaced() {
             for (_, chain) in store.slots.range(first..=last) {
-                if let Some(&(index, slot)) = chain.last() {
+                if let Some((index, slot)) = history_step::newest_slot(chain) {
                     masks.entry(index).or_default().insert(slot);
                 }
             }
@@ -1025,7 +1026,7 @@ impl InstantSeriesManifest {
             if let Some(store) = next.series.get_mut(&key) {
                 Self::apply_store_displacements(store, *version, &reduction)?;
             }
-            if !reduction.append.is_empty() {
+            if history_step::needs_block(reduction.append.len()) {
                 let samples = reduction.append.into_values().collect::<Vec<_>>();
                 let block = PersistedTimeSeriesBlock::from_samples(*version, &samples)?;
                 next.append_block(key, block)?;
@@ -1085,8 +1086,11 @@ impl InstantSeriesManifest {
         for (key, old) in self.series.clone().iter() {
             let mut store = old.clone();
             store.rewind(cut, self.value_through);
-            if store.is_empty() { self.series.remove(key); }
-            else if store != *old { self.series.insert(key.clone(), store); }
+            match history_step::rewound_store(store.is_empty(), || store != *old) {
+                history_step::Rewind::Remove => self.series.remove(key),
+                history_step::Rewind::Replace => { self.series.insert(key.clone(), store); }
+                history_step::Rewind::Keep => {}
+            }
         }
     }
 
@@ -1282,7 +1286,7 @@ fn decode_manifest_erased(
         .map_err(|refused| invalid(format!("InstantSeriesManifest's {refused}")))?;
     for mark in marks {
         let count = mark.spans.len();
-        let bytes = size_of::<(TableRef, EraseMarks)>().saturating_add(count.saturating_mul(size_of::<EraseSpan>()));
+        let bytes = history_step::erase_allocation(size_of::<(TableRef, EraseMarks)>(), count, size_of::<EraseSpan>());
         budget.charge(bytes, 0)?;
         let table = decode_table_ref(mark.schema, mark.table)?;
         let mut spans = Vec::with_capacity(count);
@@ -1318,7 +1322,7 @@ fn decode_manifest_events(
             Some(rtdb_tx_contract::fold::instant_series_edit::Op::Put(row)) => row.units.len(),
             _ => 0,
         };
-        budget.charge(size_of::<Edit>().saturating_add(store_step::unit_charge(units, 0).0), 0)?;
+        budget.charge(history_step::feed_allocation(size_of::<Edit>(), store_step::unit_charge(units, 0).0), 0)?;
         let edit = read_edit(wire)?;
         budget.release(records::repeated_bytes::<Vec<u8>>(units))?;
         let sound = store_step::settled_edit_is_sound(
@@ -1382,8 +1386,8 @@ fn decode_manifest_within(msg: proto::InstantSeriesManifest, budget: &mut Decode
 
 fn encode_block_entry(block: &PersistedTimeSeriesBlock) -> Result<manifest_wire::BlockEntry> {
     block.validate()?;
-    let row_count = u32::try_from(block.row_count)
-        .map_err(|_| invalid("PersistedTimeSeriesBlock row_count exceeds u32"))?;
+    let row_count = history_step::wire_rows(block.row_count)
+        .ok_or_else(|| invalid("PersistedTimeSeriesBlock row_count exceeds u32"))?;
     Ok(manifest_wire::BlockEntry {
         block_id: block.block_id.to_vec(),
         inline: Some(block.bytes.to_vec()),
@@ -1418,8 +1422,8 @@ fn decode_block_entry(entry: manifest_wire::BlockEntry) -> Result<PersistedTimeS
         .zone_map
         .ok_or_else(|| invalid("PersistedTimeSeriesBlock missing zone_map"))?;
     let stated = || invalid("PersistedTimeSeriesBlock zone_map must state its blooms, bounds and flags");
-    let flags = u8::try_from(zm.flags.ok_or_else(stated)?)
-        .map_err(|_| invalid("PersistedTimeSeriesBlock zone_map flags exceed u8"))?;
+    let flags = history_step::zone_flags(zm.flags.ok_or_else(stated)?)
+        .ok_or_else(|| invalid("PersistedTimeSeriesBlock zone_map flags exceed u8"))?;
     let single_unit_salted_tag = zm
         .single_unit_salted_tag
         .map(|bytes| {
@@ -1661,10 +1665,11 @@ fn read_edit(wire: rtdb_tx_contract::fold::InstantSeriesEdit) -> Result<Edit> {
             Wire::PointMicros(t) => Op::Point(t),
             Wire::Span(span) => {
                 let SpanFields { from, to } = series_span(&span);
-                Op::Span {
-                    from: from.ok_or_else(|| invalid("A series removal lost its start"))?,
-                    to: to.ok_or_else(|| invalid("A series removal lost its end"))?,
-                }
+                let (from, to) = history_step::removal_span(from, to).map_err(|missing| match missing {
+                    history_step::MissingBound::Start => invalid("A series removal lost its start"),
+                    history_step::MissingBound::End => invalid("A series removal lost its end"),
+                })?;
+                Op::Span { from, to }
             }
         },
     })
@@ -1717,8 +1722,10 @@ impl PersistedTimeSeriesBlock {
         let block_id = transaction_block_id(created_at, &bytes);
         let zone_map_salt = derive_zone_map_salt(&block_id);
         // A mixed page with unbound rows must never acquire an all-rows-bound certificate.
-        let units = if samples.iter().any(|row| row.units.is_empty()) { Vec::new() } else {
-            samples.iter().flat_map(|row| &row.units).map(|unit| rtdb_storage_encoding::key_id::KeyId::of(unit).0).collect()
+        let unbound = samples.iter().any(|row| row.units.is_empty());
+        let units = match history_step::unit_certificate(unbound, samples) {
+            None => Vec::new(),
+            Some(bound) => bound.iter().flat_map(|row| &row.units).map(|unit| rtdb_storage_encoding::key_id::KeyId::of(unit).0).collect(),
         };
         Self {
             block_id, created_at, encoded_bytes: bytes.len() as u64, row_count: samples.len(), bytes, zone_map_salt,

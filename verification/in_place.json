@@ -54263,6 +54263,26 @@
         }
       },
       "required": {
+        "rtdb_fold_persisted::meta::fold_meta_step::origin_on_history": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+        "rtdb_fold_persisted::meta::fold_meta_step::run_start": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+        "rtdb_fold_persisted::meta::fold_meta_step::recorded_time": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+        "rtdb_fold_persisted::meta::fold_meta_step::exact_erase": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+        "rtdb_fold_persisted::meta::fold_meta_step::probe_byte_keys": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+        "rtdb_fold_persisted::meta::fold_meta_step::rules_out_group": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+        "rtdb_fold_persisted::table_schema::schema_step::redeclaration": "rust/crates/fold-persisted/src/table_schema/schema_step.rs",
+        "rtdb_fold_persisted::table_schema::schema_step::key_leg": "rust/crates/fold-persisted/src/table_schema/schema_step.rs",
+        "rtdb_fold_persisted::series_pages::series_w43_step::resident_size": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs",
+        "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::zone_flags": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+        "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::wire_rows": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+        "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::erase_allocation": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+        "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::feed_allocation": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+        "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::newest_slot": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+        "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::needs_block": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+        "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::floor_creation": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+        "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::read_candidate": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+        "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::unit_certificate": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+        "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::removal_span": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+        "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::rewound_store": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
         "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::remaining_slots": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
         "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::span_matches": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
         "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::evidence_since": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
@@ -56243,6 +56263,146 @@
         "rtdb_fold_persisted::unread_cell::unread_cell_step::on_page_number": "rust/crates/fold-persisted/src/unread_cell_step.rs"
       },
       "controls": {
+        "persisted-origin-on-history": {
+          "function": "rtdb_fold_persisted::meta::fold_meta_step::origin_on_history",
+          "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+          "find": "    shared || (root && successor && position <= head)",
+          "replace": "    shared || (root && successor && position < head)",
+          "defect": "Excludes the lost database at the replacement head."
+        },
+        "persisted-run-start": {
+          "function": "rtdb_fold_persisted::meta::fold_meta_step::run_start",
+          "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+          "find": "    match carried { Some(start) => start, None => previous }",
+          "replace": "    previous",
+          "defect": "Forgets the start of a run across a second eviction."
+        },
+        "persisted-recorded-time": {
+          "function": "rtdb_fold_persisted::meta::fold_meta_step::recorded_time",
+          "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+          "find": "    if time == i64::MIN { None } else { Some(time) }",
+          "replace": "    Some(time)",
+          "defect": "Treats the unwitnessed clock sentinel as a recorded time."
+        },
+        "persisted-exact-erase": {
+          "function": "rtdb_fold_persisted::meta::fold_meta_step::exact_erase",
+          "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+          "find": "    shared && named()",
+          "replace": "    shared && !named()",
+          "defect": "Tombstones an unnamed version on shared history."
+        },
+        "persisted-probe-byte-keys": {
+          "function": "rtdb_fold_persisted::meta::fold_meta_step::probe_byte_keys",
+          "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+          "find": "    !unbounded && !compound && probe()",
+          "replace": "    !unbounded && !compound && !probe()",
+          "defect": "Reverses byte compatibility for a bounded scalar key."
+        },
+        "persisted-rules-out-group": {
+          "function": "rtdb_fold_persisted::meta::fold_meta_step::rules_out_group",
+          "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+          "find": "    !missing && !equal()",
+          "replace": "    !missing && equal()",
+          "defect": "Rejects a readable equality that holds."
+        },
+        "persisted-redeclaration": {
+          "function": "rtdb_fold_persisted::table_schema::schema_step::redeclaration",
+          "file": "rust/crates/fold-persisted/src/table_schema/schema_step.rs",
+          "find": "    if same_key { Some(prior) } else { None }",
+          "replace": "    if same_key { None } else { Some(prior) }",
+          "defect": "Carries prior columns through a key change."
+        },
+        "persisted-key-leg": {
+          "function": "rtdb_fold_persisted::table_schema::schema_step::key_leg",
+          "file": "rust/crates/fold-persisted/src/table_schema/schema_step.rs",
+          "find": "    null || matches!(scalar, Some(true))",
+          "replace": "    null || !matches!(scalar, Some(false))",
+          "defect": "Accepts a non-null composite key leg."
+        },
+        "persisted-resident-size": {
+          "function": "rtdb_fold_persisted::series_pages::series_w43_step::resident_size",
+          "file": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs",
+          "find": "    if size <= usize::MAX as u64 { Some(size as usize) } else { None }",
+          "replace": "    if size < usize::MAX as u64 { Some(size as usize) } else { None }",
+          "defect": "Refuses the largest representable directory count or payload."
+        },
+        "persisted-zone-flags": {
+          "function": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::zone_flags",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+          "find": "    if flags <= u8::MAX as u32 { Some(flags as u8) } else { None }",
+          "replace": "    Some(flags as u8)",
+          "defect": "Truncates unknown high bits in the zone map."
+        },
+        "persisted-wire-rows": {
+          "function": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::wire_rows",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+          "find": "    if rows <= u32::MAX as usize { Some(rows as u32) } else { None }",
+          "replace": "    if rows < u32::MAX as usize { Some(rows as u32) } else { None }",
+          "defect": "Rejects the largest encodable block."
+        },
+        "persisted-erase-allocation": {
+          "function": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::erase_allocation",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+          "find": "    base.saturating_add(count.saturating_mul(width))",
+          "replace": "    base.saturating_add(width)",
+          "defect": "Charges only one span for a multi-span erase mark."
+        },
+        "persisted-feed-allocation": {
+          "function": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::feed_allocation",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+          "find": "    edit.saturating_add(units)",
+          "replace": "    edit.saturating_sub(units)",
+          "defect": "Credits unit memory instead of charging it."
+        },
+        "persisted-newest-slot": {
+          "function": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::newest_slot",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+          "find": "    if chain.is_empty() { None } else { Some(chain[chain.len() - 1]) }",
+          "replace": "    if chain.is_empty() { None } else { Some(chain[0]) }",
+          "defect": "Masks the oldest incarnation at a reused instant."
+        },
+        "persisted-needs-block": {
+          "function": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::needs_block",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+          "find": "    starts > 0",
+          "replace": "    starts > 1",
+          "defect": "Drops a transaction with one surviving put."
+        },
+        "persisted-floor-creation": {
+          "function": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::floor_creation",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+          "find": "    origin == floor",
+          "replace": "    origin <= floor",
+          "defect": "Requires an older packed sample to be recreated at the floor."
+        },
+        "persisted-read-candidate": {
+          "function": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::read_candidate",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+          "find": "    if same_table { Some(candidate) } else { None }",
+          "replace": "    Some(candidate)",
+          "defect": "Allows a range seek to cross a table boundary."
+        },
+        "persisted-unit-certificate": {
+          "function": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::unit_certificate",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+          "find": "    if unbound { None } else { Some(keys) }",
+          "replace": "    Some(keys)",
+          "defect": "Allows a mixed page to claim all rows are bound."
+        },
+        "persisted-removal-span": {
+          "function": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::removal_span",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+          "find": "    match from {\n        None => Err(MissingBound::Start),\n        Some(start) => match to {\n            None => Err(MissingBound::End),\n            Some(end) => Ok((start, end)),\n        },\n    }",
+          "replace": "    match from {\n        None => Err(MissingBound::Start),\n        Some(start) => match to {\n            None => Ok((start, None)),\n            Some(end) => Ok((start, end)),\n        },\n    }",
+          "defect": "Treats a lost end tag as an explicit unbounded span."
+        },
+        "persisted-rewound-store": {
+          "function": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::rewound_store",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+          "find": "    if empty { return Rewind::Remove; }\n    if changed() { Rewind::Replace } else { Rewind::Keep }",
+          "replace": "    if empty { return Rewind::Keep; }\n    if changed() { Rewind::Replace } else { Rewind::Keep }",
+          "defect": "Retains an empty store after rewind."
+        },
         "persisted-series-remaining-slots": {
           "function": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::remaining_slots",
           "file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",

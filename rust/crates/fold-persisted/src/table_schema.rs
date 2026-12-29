@@ -76,10 +76,8 @@ impl TableSchema {
     /// The columns that a declaration with this key starts from. It must keep the key that was declared before.
     fn columns_under(&self, key: &ScalarType) -> Result<StructFields<LogicalType>> {
         let Self::Declared(prior) = self else { return Ok(StructFields::new()); };
-        if prior.key != *key {
-            return Err(Anomaly::from_code(crate::errors::SCHEMA_KEY_CHANGE, "A redeclaration keeps the table's _id type"));
-        }
-        Ok(prior.columns.clone())
+        schema_step::redeclaration(&prior.columns, prior.key == *key).cloned().ok_or_else(||
+            Anomaly::from_code(crate::errors::SCHEMA_KEY_CHANGE, "A redeclaration keeps the table's _id type"))
     }
 
     /// Records the columns of a Classic declaration.
@@ -145,11 +143,11 @@ impl DeclaredSchema {
     }
 
     fn admits_key_leg(&self, leg: &LogicalType) -> bool {
-        match leg {
-            LogicalType::Null => true,
-            LogicalType::Scalar(scalar) => schema_step::admits_key(scalar, &self.key, *scalar == self.key),
-            _ => false,
-        }
+        let scalar = match leg {
+            LogicalType::Scalar(scalar) => Some(schema_step::admits_key(scalar, &self.key, *scalar == self.key)),
+            _ => None,
+        };
+        schema_step::key_leg(matches!(leg, LogicalType::Null), scalar)
     }
 }
 

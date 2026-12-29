@@ -40,7 +40,7 @@ impl CountRange {
     pub fn check(&self, index: &IndexDefinition, schema: &TableSchema) -> Result<()> {
         let lower_gt_upper = self.lower.as_ref().zip(self.upper.as_ref()).is_some_and(|(lower, upper)| lower > upper);
         let unbounded = self.unbounded();
-        let uses_bytes = !unbounded && !index.is_compound() && index.uses_byte_keys(schema);
+        let uses_bytes = fold_meta_step::probe_byte_keys(unbounded, index.is_compound(), || index.uses_byte_keys(schema));
         match fold_meta_step::count_range_check_verdict(lower_gt_upper, unbounded, index.is_compound(), uses_bytes) {
             fold_meta_step::CountRangeVerdict::Ok => Ok(()),
             fold_meta_step::CountRangeVerdict::InvalidBounds => {
@@ -82,7 +82,7 @@ impl GroupedCount {
         let needed = lacks.contains(rtdb_schema_vocab::SystemColumn::WrittenBasis.name())
             || self.equals.keys().chain([&self.column]).any(|column| lacks.contains(column));
         let outside = needed && self.equals.iter().any(|(column, expected)|
-            !lacks.contains(column) && !key_bounds::equals(binary_cell(cells.get(column)), expected));
+            fold_meta_step::rules_out_group(lacks.contains(column), || key_bounds::equals(binary_cell(cells.get(column)), expected)));
         match fold_meta_step::sighting_decision(needed, outside) {
             fold_meta_step::SightingMode::ReadGroup => Ok(self.group(cells)?.map_or(Sighting::Outside, Sighting::In)),
             fold_meta_step::SightingMode::Outside => Ok(Sighting::Outside),
@@ -170,10 +170,7 @@ impl Defined {
         let previous = &self.definition;
         for (name, index) in &current.indexes {
             if fold_meta_step::defined_carry_index(previous.dropped, current.dropped, previous.indexes.get(name) == Some(index)) {
-                let since = match self.carried.index_since.get(name) {
-                    Some(&basis) => basis,
-                    None => self.basis,
-                };
+                let since = fold_meta_step::run_start(self.carried.index_since.get(name).copied(), self.basis);
                 carried.index_since.insert(name.clone(), since);
             }
         }
@@ -183,10 +180,7 @@ impl Defined {
         let previous = &self.definition;
         for constraint in current.grouped_constraints.keys() {
             if keeps_group_counts(Some(previous), current, constraint) {
-                let epoch = match self.carried.count_epochs.get(constraint) {
-                    Some(&pos) => pos,
-                    None => self.basis.position(),
-                };
+                let epoch = fold_meta_step::run_start(self.carried.count_epochs.get(constraint).copied(), self.basis.position());
                 carried.count_epochs.insert(constraint.clone(), epoch);
             }
         }
@@ -333,7 +327,7 @@ impl DbHead {
     /// The internal expiry floor for a read whose data has the time `recorded`.
     /// `None` where no clock has been recorded yet.
     pub fn read_order_time(&self, recorded: Option<Timestamp>) -> Option<OrderTime> {
-        let known = |time: Timestamp| (time != Timestamp::MIN).then_some(time);
+        let known = |time: Timestamp| fold_meta_step::recorded_time(time.0).map(Timestamp);
         super::clock::order_time(
             recorded, known(self.head().system_time), self.witnessed_lo(), self.last_restore_commit(),
             known(self.census_fold().moment_time()),
@@ -518,10 +512,11 @@ impl DbHead {
     /// An inherited receipt or erase keeps its issuer. Only their common
     /// prefix belongs to both histories, even after the replacement grows.
     pub fn contains_origin(&self, origin: Basis) -> bool {
-        Ancestor::contains_origin(self.ancestors(), self.head().basis.database_id(), origin.database_id(), origin.position())
-            || (self.ancestors().is_empty()
-                && self.succeeds_loss() == Some(origin.database_id())
-                && origin.position() <= self.head().basis.position())
+        let head = self.head().basis;
+        fold_meta_step::origin_on_history(
+            Ancestor::contains_origin(self.ancestors(), head.database_id(), origin.database_id(), origin.position()),
+            self.ancestors().is_empty(), self.succeeds_loss() == Some(origin.database_id()), origin.position(), head.position(),
+        )
     }
 
     /// The version at which the issuer's erase is ordered on this history.
@@ -597,7 +592,7 @@ impl DbHead {
         match &boundary.target {
             LedgerTarget::Exact(versions) => {
                 let shares_source = self.contains_origin(Basis::new(issuer, source.version));
-                (shares_source && versions.binary_search(&source).is_ok()).then_some(Slot::Tombstone)
+                fold_meta_step::exact_erase(shares_source, || versions.binary_search(&source).is_ok()).then_some(Slot::Tombstone)
             }
             LedgerTarget::Whole { ordinal } => {
                 let here = self.contains_origin(Basis::new(issuer, position));

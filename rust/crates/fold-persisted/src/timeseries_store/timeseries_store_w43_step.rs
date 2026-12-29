@@ -127,9 +127,142 @@ pub(super) fn created_sample(matches_digest: Option<bool>) -> bool {
     match matches_digest { Some(equal) => equal, None => false }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is Some <==> flags <= u8::MAX,
+        out matches Some(byte) ==> byte == flags,
+))]
+pub(super) fn zone_flags(flags: u32) -> Option<u8> {
+    if flags <= u8::MAX as u32 { Some(flags as u8) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is Some <==> rows <= u32::MAX,
+        out matches Some(count) ==> count == rows,
+))]
+pub(super) fn wire_rows(rows: usize) -> Option<u32> {
+    if rows <= u32::MAX as usize { Some(rows as u32) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if base + count * width > usize::MAX { usize::MAX as int } else { base + count * width },
+))]
+pub(super) fn erase_allocation(base: usize, count: usize, width: usize) -> usize {
+    base.saturating_add(count.saturating_mul(width))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if edit + units > usize::MAX { usize::MAX as int } else { edit + units },
+))]
+pub(super) fn feed_allocation(edit: usize, units: usize) -> usize {
+    edit.saturating_add(units)
+}
+
+#[allow(clippy::indexing_slicing, reason = "The nonempty branch selects the last slot.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is None <==> chain@.len() == 0,
+        out matches Some(slot) ==> slot == chain@[chain@.len() - 1],
+))]
+pub(super) fn newest_slot(chain: &[(usize, u32)]) -> Option<(usize, u32)> {
+    if chain.is_empty() { None } else { Some(chain[chain.len() - 1]) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> starts == 0,
+))]
+pub(super) fn needs_block(starts: usize) -> bool {
+    starts > 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> origin == floor,
+))]
+pub(super) fn floor_creation(origin: u64, floor: u64) -> bool {
+    origin == floor
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if same_table { Some(candidate) } else { None },
+))]
+pub(super) fn read_candidate<T>(same_table: bool, candidate: T) -> Option<T> {
+    if same_table { Some(candidate) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if unbound { None } else { Some(keys) },
+))]
+pub(super) fn unit_certificate<T>(unbound: bool, keys: T) -> Option<T> {
+    if unbound { None } else { Some(keys) }
+}
+
+pub(super) enum MissingBound { Start, End }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match (from, to) {
+        (None, _) => Err(MissingBound::Start),
+        (Some(_), None) => Err(MissingBound::End),
+        (Some(start), Some(end)) => Ok((start, end)),
+    },
+))]
+pub(super) fn removal_span(from: Option<i64>, to: Option<Option<i64>>) -> Result<(i64, Option<i64>), MissingBound> {
+    match from {
+        None => Err(MissingBound::Start),
+        Some(start) => match to {
+            None => Err(MissingBound::End),
+            Some(end) => Ok((start, end)),
+        },
+    }
+}
+
+pub(super) enum Rewind { Remove, Replace, Keep }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !empty ==> call_requires(changed, ()),
+    ensures out is Remove <==> empty,
+        !empty ==> call_ensures(changed, (), out is Replace),
+))]
+pub(super) fn rewound_store<F: FnOnce() -> bool>(empty: bool, changed: F) -> Rewind {
+    if empty { return Rewind::Remove; }
+    if changed() { Rewind::Replace } else { Rewind::Keep }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::{same_extent, same_projection};
+
+    #[test]
+    fn missing_span_fields_are_distinct_from_an_unbounded_end() {
+        use super::{MissingBound, removal_span};
+        assert!(matches!(removal_span(None, None), Err(MissingBound::Start)));
+        assert!(matches!(removal_span(Some(3), None), Err(MissingBound::End)));
+        assert!(matches!(removal_span(Some(3), Some(None)), Ok((3, None))));
+        assert!(matches!(removal_span(Some(3), Some(Some(5))), Ok((3, Some(5)))));
+    }
+
+    #[test]
+    fn wire_limits_and_saturated_charges_keep_the_last_representable_value() {
+        assert_eq!(super::zone_flags(255), Some(255));
+        assert_eq!(super::zone_flags(256), None);
+        assert_eq!(super::wire_rows(u32::MAX as usize), Some(u32::MAX));
+        assert_eq!(super::erase_allocation(7, 2, 4), 15);
+        assert_eq!(super::erase_allocation(1, usize::MAX, 2), usize::MAX);
+        assert_eq!(super::feed_allocation(usize::MAX, 1), usize::MAX);
+    }
+
+    #[test]
+    fn only_the_newest_slot_is_displaced_and_only_changed_stores_are_replaced() {
+        use super::{Rewind, rewound_store};
+        assert_eq!(super::newest_slot(&[]), None);
+        assert_eq!(super::newest_slot(&[(1, 2), (3, 0)]), Some((3, 0)));
+        assert!(matches!(rewound_store(true, || unreachable!()), Rewind::Remove));
+        assert!(matches!(rewound_store(false, || true), Rewind::Replace));
+        assert!(matches!(rewound_store(false, || false), Rewind::Keep));
+        assert!(!super::needs_block(0));
+        assert!(super::needs_block(1));
+        assert!(!super::floor_creation(2, 3));
+        assert!(super::floor_creation(3, 3));
+        assert_eq!(super::read_candidate(false, 1), None);
+        assert_eq!(super::unit_certificate(true, 1), None);
+    }
 
     #[test]
     fn history_checks_skip_irrelevant_lookups_and_include_the_head() {

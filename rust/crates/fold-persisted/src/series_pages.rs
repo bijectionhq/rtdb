@@ -86,7 +86,7 @@ impl SeriesPages {
             [only] if only.digest != id => return Err(corrupt("Wrong series page digest")),
             _ => {}
         }
-        let count = usize::try_from(count).map_err(|_| corrupt("Oversized series occurrence count"))?;
+        let count = series_w43_step::resident_size(count).ok_or_else(|| corrupt("Oversized series occurrence count"))?;
         if !series_w43_step::may_install(count, self.entries.contains_key(&id)) {
             return Err(corrupt("Repeated or unreferenced series value"));
         }
@@ -148,7 +148,7 @@ impl SeriesPages {
     pub(crate) fn len(&self) -> usize { self.entries.len() }
 
     pub(crate) async fn load(&self, id: Digest, length: u64) -> Result<Bytes> {
-        self.load_prefix(id, length, |_| usize::try_from(length).map_err(|_| corrupt("Oversized series value"))).await
+        self.load_prefix(id, length, |_| series_w43_step::resident_size(length).ok_or_else(|| corrupt("Oversized series value"))).await
     }
 
     /// Authenticate all pages in order even when only a prefix is retained.
@@ -278,7 +278,7 @@ impl SeriesPages {
     }
 
     async fn buffer(&self, id: Digest, length: u64, budget: &Arc<MemoryBudget>) -> Result<Bytes> {
-        let size = usize::try_from(length).map_err(|_| corrupt("Oversized series value"))?;
+        let size = series_w43_step::resident_size(length).ok_or_else(|| corrupt("Oversized series value"))?;
         let retained = budget.reserve(size)?;
         let _scratch = budget.reserve(Self::load_scratch(length) as usize)?;
         Ok(Buffered::hold(self.load(id, length).await?, retained))

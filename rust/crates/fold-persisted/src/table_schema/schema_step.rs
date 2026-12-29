@@ -98,3 +98,28 @@ pub(crate) fn conforms(compared: Option<bool>) -> bool {
 /// Whether RTDB wrote the column itself, so that no declaration speaks of it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> temporal || row_identity))]
 pub(crate) fn is_maintained(temporal: bool, row_identity: bool) -> bool { temporal || row_identity }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if same_key { Some(prior) } else { None },
+))]
+pub(super) fn redeclaration<T>(prior: T, same_key: bool) -> Option<T> {
+    if same_key { Some(prior) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> null || scalar == Some(true),
+))]
+pub(super) fn key_leg(null: bool, scalar: Option<bool>) -> bool {
+    null || matches!(scalar, Some(true))
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn key_changes_and_non_scalar_legs_are_refused() {
+    assert_eq!(redeclaration(7, true), Some(7));
+    assert_eq!(redeclaration(7, false), None);
+    assert!(key_leg(true, None));
+    assert!(key_leg(false, Some(true)));
+    assert!(!key_leg(false, None));
+    assert!(!key_leg(false, Some(false)));
+}

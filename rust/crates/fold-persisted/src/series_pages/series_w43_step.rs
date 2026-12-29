@@ -122,6 +122,21 @@ pub(super) fn needs_source(pages: usize) -> bool {
     pages > 0
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is Some <==> size <= usize::MAX,
+        out matches Some(n) ==> n == size,
+))]
+pub(super) fn resident_size(size: u64) -> Option<usize> {
+    if size <= usize::MAX as u64 { Some(size as usize) } else { None }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn directory_size_includes_the_native_limit() {
+    assert_eq!(resident_size(usize::MAX as u64), Some(usize::MAX));
+    assert_eq!(resident_size(u64::MAX), usize::try_from(u64::MAX).ok());
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     #[test]

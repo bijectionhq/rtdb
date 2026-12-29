@@ -237,6 +237,69 @@ pub fn register_limit_exceeded(count: usize, limit: usize) -> bool {
     count > limit
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> shared || (root && successor && position <= head),
+))]
+pub(super) fn origin_on_history(shared: bool, root: bool, successor: bool, position: u64, head: u64) -> bool {
+    shared || (root && successor && position <= head)
+}
+
+/// A continued run inherits the earliest start carried by its predecessor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match carried { Some(start) => start, None => previous },
+))]
+pub(super) fn run_start<T>(carried: Option<T>, previous: T) -> T {
+    match carried { Some(start) => start, None => previous }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is None <==> time == i64::MIN,
+        out matches Some(t) ==> t == time,
+))]
+pub(super) fn recorded_time(time: i64) -> Option<i64> {
+    if time == i64::MIN { None } else { Some(time) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires shared ==> call_requires(named, ()),
+    ensures if shared { call_ensures(named, (), out) } else { !out },
+))]
+pub(super) fn exact_erase<F: FnOnce() -> bool>(shared: bool, named: F) -> bool {
+    shared && named()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !unbounded && !compound ==> call_requires(probe, ()),
+    ensures if unbounded || compound { !out } else { call_ensures(probe, (), out) },
+))]
+pub(super) fn probe_byte_keys<F: FnOnce() -> bool>(unbounded: bool, compound: bool, probe: F) -> bool {
+    !unbounded && !compound && probe()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !missing ==> call_requires(equal, ()),
+    ensures if missing { !out } else { call_ensures(equal, (), !out) },
+))]
+pub(super) fn rules_out_group<F: FnOnce() -> bool>(missing: bool, equal: F) -> bool {
+    !missing && !equal()
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn loss_replacement_extends_only_a_root_through_its_head() {
+    assert!(origin_on_history(false, true, true, 4, 4));
+    assert!(!origin_on_history(false, true, true, 5, 4));
+    assert!(!origin_on_history(false, false, true, 4, 4));
+    assert!(origin_on_history(true, false, false, 4, 4));
+    assert!(!exact_erase(false, || unreachable!()));
+    assert!(!rules_out_group(true, || unreachable!()));
+    assert!(!probe_byte_keys(true, false, || unreachable!()));
+    assert_eq!(recorded_time(i64::MIN), None);
+    assert_eq!(recorded_time(0), Some(0));
+    assert_eq!(run_start(Some(2), 5), 2);
+    assert_eq!(run_start(None, 5), 5);
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 #[test]
 fn accelerators_have_priority_even_without_a_restore_or_a_unit_index() {
