@@ -60,7 +60,7 @@
         "rust/crates/writer/src/pipeline.rs"
       ],
       "require": {
-        "the next witness is the pending one, beside the folded one": "fn head_under_next_witness\\(&self\\)[\\s\\S]*?pending_lower_under\\(seat\\.log\\.policy_floor\\(\\)\\)\\);\\s*Ok\\(match pending \\{ Some\\(lo\\) => meta\\.witnessed\\(Timestamp\\(lo\\.as_micros\\(\\)\\)\\), None => meta \\}\\)",
+        "the next witness is the pending one, beside the folded one": "fn head_under_next_witness\\(&self\\) -> Result<rtdb_fold_persisted::history::DbHead> \\{\\s+let meta = self\\.applied_head\\(\\)\\?\\.meta\\.as_ref\\(\\)\\.clone\\(\\);\\s+(?://[^\\n]*\\n\\s*)*let pending = self\\.db_log\\.seat\\(\\)\\.and_then\\(\\|seat\\| seat\\.witnessed\\.pending_lower\\(\\)\\);\\s+Ok\\(match pending \\{ Some\\(lo\\) => meta\\.witnessed\\(Timestamp\\(lo\\.as_micros\\(\\)\\)\\), None => meta \\}\\)\\s+\\}",
         "the window already in force is confirmed only by a writer that read the log": "async fn set_history_window\\([^{]*\\{\\s*self\\.require_admitted\\([^;]*;\\s*self\\.refresh\\(\\)\\.await\\?;\\s*let writer_epoch = self\\.authority\\(\\)\\?;\\s*if self\\.history_window\\(\\)\\? == window \\{ return Ok\\(\\(\\)\\); \\}",
         "a pin at one shard holds the head's time at the head and every time below it": "let time = if cut\\.basis\\.position\\(\\) == at\\.0 \\{ cut\\.system_time \\} else \\{ Timestamp::MIN \\};\\s*Ok\\(\\(self\\.read_pins\\.pin\\(at,\\s*time\\),\\s*head\\)\\)"
       }

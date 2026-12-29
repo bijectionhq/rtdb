@@ -439,6 +439,14 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Pin admission after `d9070ea1fd`
+
+`change-feed` checks the acknowledgement against the captured head before a covered cursor can return its existing grant.
+The writer checks that grant against the pending lower bound, which the seat has already widened.
+For a new enrollment the writer checks the standing floor and the feed resume position, starts the window at the later of the folded and fresh lower bounds, and uses the fresh upper bound and the warning deadline.
+`pin-floor` follows the same pending bound into the applied head that judges a placement.
+`writer-base-homes` follows the time admitted against the database standing and the readable range through placement to the append bounded by that judgement.
+
 ## Restore through the database writer after `c0431bbd85`
 
 `durable-writes` follows a restore through the same writer even when the database started parked.

@@ -1613,12 +1613,17 @@ class ProtocolsShellTests(ShellCase):
         )
 
     def test_ordered_cursor_acknowledgement_is_bounded_and_can_settle_without_a_write(self):
+        bounds = "the writer refuses cursor acknowledgements above the admitted head before opening history"
         self.check_rejected_replacements(
-            "change-feed",
-            "the writer refuses cursor acknowledgements above the admitted head before opening history",
+            "change-feed", bounds,
             "if original_at.is_some() && after.0 > newest {",
             ("if original_at.is_some() && after.0 >= newest {", "if false {"),
         )
+        self.check_rejected_replacements(
+            "change-feed", bounds, "Ok(CursorStep::Onward(CursorBounds { head, newest, floor }))",
+            ("Ok(CursorStep::Onward(CursorBounds { head, newest, floor: RestorableFloor::default() }))",),
+        )
+        self.check_rejected_replacements("change-feed", bounds, "head.meta.check_feed_resume(after.0)?;", ("",))
         law = "an eligible acknowledgement at or below the ordered pin position settles without appending"
         for original, mutant in (
             ("held.at == Some(enrollment.0)", "held.at.is_some()"),
@@ -1636,6 +1641,9 @@ class ProtocolsShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "change-feed", law, "if !pin.holds(pending) {", ("if false {",),
+        )
+        self.check_rejected_replacements(
+            "change-feed", law, "seat.witnessed.pending_lower()", ("None", "seat.witnessed.latest_safe_lower()"),
         )
 
     def test_hosted_change_pages_check_fragment_limits_and_same_commit_progress(self):
@@ -1770,7 +1778,11 @@ class ProtocolsShellTests(ShellCase):
         law = "the single-owner writer admits cursor pins at a retained cut against fresh keeper time"
         for original, replacement in (
             ("after.0 < floor.position || after.0 > newest", "after.0 > newest"),
-            ("let window = CursorPinWindow::starting_for(started, witnessed.witnessed_upper(), time, witnessed.clock_bounds())?;", "let window = CursorPinWindow::starting_for(started, WitnessedUpper::from_widened(witnessed.lower()), time, witnessed.clock_bounds())?;"),
+            ("let time = self.cursor_time(asked.after, &bounds).await?;", "let time = None;"),
+            ("lo.max(fresh)", "lo.min(fresh)"),
+            ("CursorPinWindow::starting_for(started, WitnessedUpper::from_widened(witnessed.upper()), time, ClockBounds::DEFAULT)?",
+             "CursorPinWindow::starting_for(started, WitnessedUpper::from_widened(witnessed.lower()), time, ClockBounds::DEFAULT)?"),
+            ("(started.as_timestamp(), window, window.warn_at)", "(started.as_timestamp(), window, window.expires)"),
         ):
             self.check_rejected_replacements("change-feed", law, original, (replacement,))
 

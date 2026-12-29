@@ -2434,8 +2434,14 @@ class WriterShellTests(ShellCase):
             "if !admits_hold(after.0, time.unwrap_or(Timestamp::MIN).0, floor.position, read_floor.0) {",
             ("if time.unwrap_or(Timestamp::MIN) < read_floor {",
              "if !admits_hold(after.0, time.unwrap_or(Timestamp::MIN).0, 0, read_floor.0) {"))
+        named = "A named pin checks its local floor before appending the hold"
         self.check_rejected_replacements(
-            "writer-base-homes", "A named pin checks its local floor before appending the hold",
+            "writer-base-homes", named, "let time = self.standing_time(time, after).await?;", ("",))
+        self.check_rejected_replacements(
+            "writer-base-homes", named, "self.append_pin(writer_epoch, &meta, placed, requested, section)",
+            ("self.append_pin(writer_epoch, &meta, placed, expires, section)",))
+        self.check_rejected_replacements(
+            "writer-base-homes", named,
             "if !admits_hold(cut, time.0, floor.position, range.from.0) { return Err(basis_retired()); }",
             ("", "if !admits_hold(cut, time.0, 0, range.from.0) { return Err(basis_retired()); }"))
 
@@ -2497,6 +2503,8 @@ class WriterShellTests(ShellCase):
             ("a placement that its own record's witness has passed is not held, and stops no replay",
              "match judge(pin, self.pins.get(&name).copied(), refused, witnessed_lo.map(WitnessedLower::as_micros)) {",
              ("match judge(pin, self.pins.get(&name).copied(), refused, None) {",)),
+            ("the next witness is the pending one, beside the folded one",
+             "seat.witnessed.pending_lower()", ("None", "seat.witnessed.latest_safe_lower()")),
             ("the next witness is the pending one, beside the folded one",
              "Some(lo) => meta.witnessed(Timestamp(lo.as_micros())), None => meta", ("_ => meta",)),
         ):
