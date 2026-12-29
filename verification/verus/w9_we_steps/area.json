@@ -19,6 +19,11 @@
     "silent"
   ],
   "required_functions": {
+    "proof::successors_step::puncture_error": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
+    "proof::successors_step::sealed_name": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
+    "proof::successors_step::data_binding": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
+    "proof::successors_step::replacement_data": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
+    "proof::successors_step::keep_artefact": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
     "proof::successors_step::overlay_after": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
     "proof::laws::data_replacement_forgets_older_overlays": "verification/verus/w9_we_steps/laws.rs",
     "proof::erasure_step::record_sweep": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
@@ -124,6 +129,91 @@
     "proof::decision_step::member_moment": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs"
   },
   "controls": {
+    "fold_puncture_error": {
+      "defect": "An authoritative absence is reported as a puncture.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
+          "find": "pub(super) fn puncture_error<E>(punctured: E, missing: Option<E>) -> E {\n    match missing { Some(absent) => absent, None => punctured }\n}",
+          "replace": "pub(super) fn puncture_error<E>(punctured: E, missing: Option<E>) -> E {\n    punctured\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
+          "function": "puncture_error",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_sealed_name": {
+      "defect": "An unnamed sealed object is treated as absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
+          "find": "match (name, seal) {\n        (_, None) => Ok(None),\n        (None, Some(_)) => Err(()),\n        (Some(n), Some(key)) => Ok(Some((n, key))),\n    }",
+          "replace": "match (name, seal) {\n        (_, None) => Ok(None),\n        (None, Some(_)) => Ok(None),\n        (Some(n), Some(key)) => Ok(Some((n, key))),\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
+          "function": "sealed_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_data_binding": {
+      "defect": "A replacement keeps the old data bindings.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
+          "find": "pub(super) fn data_binding<C, P, D>(\n    changed: bool, cold: Option<C>, pair: Option<P>, directory: Option<D>,\n) -> (Option<C>, Option<P>, Option<D>) {\n    if changed { (None, None, None) } else { (cold, pair, directory) }\n}",
+          "replace": "pub(super) fn data_binding<C, P, D>(\n    changed: bool, cold: Option<C>, pair: Option<P>, directory: Option<D>,\n) -> (Option<C>, Option<P>, Option<D>) {\n    (cold, pair, directory)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
+          "function": "data_binding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_replacement_data": {
+      "defect": "A metadata-only patch discards data.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
+          "find": "match patch { Some(data) => Some(data), None => previous }",
+          "replace": "match patch { Some(data) => Some(data), None => None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
+          "function": "replacement_data",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_keep_artefact": {
+      "defect": "An artefact with no owner survives a replacement.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
+          "find": "match owner_matches { Some(same) => same, None => false }",
+          "replace": "match owner_matches { Some(same) => same, None => true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
+          "function": "keep_artefact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "keep_stale_overlay_after_replacement": {
       "defect": "A data replacement uses page links over its predecessor.",
       "mutate": [

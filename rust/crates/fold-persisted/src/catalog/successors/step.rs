@@ -9,8 +9,7 @@
 use vstd::prelude::*;
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures patch is None ==> out == previous,
-        patch is Some ==> out == patch,
+    ensures out == replacement_data_spec(previous, patch),
 ))]
 pub(super) fn replacement_data<T>(previous: Option<T>, patch: Option<T>) -> Option<T> {
     match patch { Some(data) => Some(data), None => previous }
@@ -29,8 +28,9 @@ pub(super) fn sealed_name<N, S>(name: Option<N>, seal: Option<S>) -> Result<Opti
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> owner_matches == Some(true),
+    ensures out == (owner_matches matches Some(same) && same),
 ))]
+// lean-link: erase_review = RTDB.Erase.Review.KeepArtefact
 pub(super) fn keep_artefact(owner_matches: Option<bool>) -> bool {
     match owner_matches { Some(same) => same, None => false }
 }
@@ -53,6 +53,11 @@ pub(super) fn puncture_error<E>(punctured: E, missing: Option<E>) -> E {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+
+// lean-link: erase_review = RTDB.Erase.Review.replacementData
+pub(super) open spec fn replacement_data_spec<T>(previous: Option<T>, patch: Option<T>) -> Option<T> {
+    match patch { Some(replacement) => Some(replacement), None => previous }
+}
 
 // lean-link: erase_review = RTDB.Erase.Review.overlayAfter
 pub(super) open spec fn overlay_after_spec<T>(previous: Option<T>, patch: Option<T>, writes_data: bool) -> Option<T> {

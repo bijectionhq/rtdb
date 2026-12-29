@@ -116,6 +116,27 @@ def overlayAfter {PageMap : Type} (previous patch : Option PageMap) (writesData 
   | false, some updated => some updated
   | false, none => previous
 
+def replacementData {Data : Type} (previous patch : Option Data) : Option Data :=
+  match patch with
+  | none => previous
+  | some data => some data
+
+def KeepArtefact (ownerMatches : Option Bool) : Prop := ownerMatches = some true
+
+theorem replacement_severs_prior_pages {Data PageMap : Type}
+    (prior : Option Data) (next : Data) (pages patch : Option PageMap) :
+    replacementData prior (some next) = some next ∧ overlayAfter pages patch true = none := by
+  exact ⟨rfl, rfl⟩
+
+theorem a_metadata_only_patch_keeps_data_but_requires_its_own_artefacts {Data : Type}
+    (prior : Option Data) :
+    replacementData prior none = prior ∧ KeepArtefact (some true) ∧
+      ¬ KeepArtefact (some false) ∧ ¬ KeepArtefact none := by
+  simp [replacementData, KeepArtefact]
+
+#print axioms replacement_severs_prior_pages
+#print axioms a_metadata_only_patch_keeps_data_but_requires_its_own_artefacts
+
 def RefreshView (followed leased : Bool) : Prop := followed = true ∧ leased = true
 
 theorem a_leased_replacement_forgets_the_old_overlay {PageMap : Type}

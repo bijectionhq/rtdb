@@ -145,6 +145,19 @@ theorem link_own_patch (issuer : Nat) (author : Option Nat) :
     own_patch issuer author ↔ Review.OwnPatch issuer author := by
   cases author <;> simp [own_patch, Review.OwnPatch]
 
+theorem link_replacement_data_spec {Data : Type} [Nonempty Data] (previous patch : Option Data) :
+    replacement_data_spec previous patch = Review.replacementData previous patch := by
+  cases patch <;> rfl
+
+theorem link_keep_artefact (ownerMatches : Option Bool) :
+    keep_artefact ownerMatches ↔ Review.KeepArtefact ownerMatches := by
+  cases ownerMatches with
+  | none => simp [keep_artefact, Review.KeepArtefact]
+  | some same => cases same <;> simp [keep_artefact, Review.KeepArtefact]
+
+#print axioms link_replacement_data_spec
+#print axioms link_keep_artefact
+
 theorem link_overlay_after_spec {PageMap : Type} [Nonempty PageMap] (previous patch : Option PageMap) (writesData : Bool) :
     overlay_after_spec previous patch writesData = Review.overlayAfter previous patch writesData := by
   cases writesData <;> cases patch <;> rfl

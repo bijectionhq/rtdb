@@ -13,6 +13,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::patch_w47_step::page_patch": "rust/crates/fold-persisted/src/catalog/successors/patch_w47_step.rs",
+    "proof::patch_w47_step::metadata_patch": "rust/crates/fold-persisted/src/catalog/successors/patch_w47_step.rs",
     "proof::patch_w47_step::extension": "rust/crates/fold-persisted/src/catalog/successors/patch_w47_step.rs",
     "proof::patch_w47_step::parse_extension": "rust/crates/fold-persisted/src/catalog/successors/patch_w47_step.rs",
     "proof::values_w47_step::block_fits": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_w47_step.rs",
@@ -23,6 +25,40 @@
     "proof::laws::latest_change_at_cut_is_included": "verification/verus/w47_a14_steps/laws.rs"
   },
   "controls": {
+    "fold_page_patch": {
+      "defect": "A metadata patch passes as page data.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/successors/patch_w47_step.rs",
+          "find": "matches!(kind, PatchKind::Pages)",
+          "replace": "matches!(kind, PatchKind::Metadata)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/successors/patch_w47_step.rs",
+          "function": "page_patch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_metadata_patch": {
+      "defect": "A page patch passes as metadata.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/successors/patch_w47_step.rs",
+          "find": "matches!(kind, PatchKind::Metadata)",
+          "replace": "matches!(kind, PatchKind::Pages)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/successors/patch_w47_step.rs",
+          "function": "metadata_patch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w47-a14-extension": {
       "defect": "Writes the page suffix for replacement metadata.",
       "mutate": [

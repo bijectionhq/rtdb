@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_data_patch_keeps_the_old_data",
+    "file": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
+    "find": "Some(replacement) => Some(replacement), None => previous",
+    "replace": "Some(replacement) => previous, None => previous",
+    "theorem": "link_replacement_data_spec"
+  },
+  {
+    "name": "a_patch_keeps_only_foreign_artefacts",
+    "file": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
+    "find": "ensures out == (owner_matches matches Some(same) && same)",
+    "replace": "ensures out == (owner_matches matches Some(same) && !same)",
+    "theorem": "link_keep_artefact"
+  },
+  {
     "name": "a_punctured_birth_page_still_needs_deletion",
     "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
     "find": "ensures out == !(!missing && !punctured)",
