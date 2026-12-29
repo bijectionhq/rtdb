@@ -15,5 +15,4 @@ rust/crates/ffi-ephemeral/src/lib.rs	export=1	unsafe-host-abi	The sole definitio
 rust/crates/ffi-core/src/sql.rs	block=15 fn=15	unsafe-caller	SQL callers lend readable inputs and exclusive outputs for the call and keep transferred Arrow data valid until release.
 rust/crates/budget/src/prefetch.rs	block=2	unsafe-cpu	Prefetch a live address supplied by a reference.
 rust/crates/telemetry/src/metrics/processor.rs	block=3	unsafe-os	Reads the CPU time and the load of the host.
-rust/crates/store-fs/src/member_directory.rs	block=6 impl=1	unsafe-os	The movable cursor exclusively owns its directory stream, copies the variable-length name before advancing and reads only initialized fields on successful calls.
 rust/crates/unit-store/src/plaintext_cache.rs	block=1	unsafe-os	Huge-page advice covers only whole pages within the exclusive slice using the system page size and preserves the allocation's contents.

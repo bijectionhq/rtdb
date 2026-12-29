@@ -8,22 +8,17 @@ use rtdb_blob::{ObjectKey, error::Result};
 #[cfg(any(target_os = "linux", target_vendor = "apple"))]
 mod platform {
     use std::{
-        ffi::{CStr, CString},
+        ffi::CString,
         fs::{File, OpenOptions},
         io,
-        mem::MaybeUninit,
-        os::{
-            fd::{AsRawFd, IntoRawFd},
-            unix::{
-                ffi::OsStringExt,
-                fs::{MetadataExt, OpenOptionsExt},
-            },
+        os::unix::{
+            ffi::OsStringExt,
+            fs::{MetadataExt, OpenOptionsExt},
         },
-        ptr::NonNull,
     };
 
     use rtdb_blob::error::Error;
-    use rustix::fs::{Mode, OFlags, openat};
+    use rustix::fs::{AtFlags, Dir, DirEntry, FileType, Mode, OFlags, openat, statat};
 
     use super::*;
     use crate::{
@@ -32,32 +27,13 @@ mod platform {
     };
 
     pub(crate) struct Directory {
-        stream: NonNull<libc::DIR>,
+        stream: Dir,
         identity: (u64, u64),
     }
 
-    // SAFETY: the cursor owns the stream and can move to a provider worker. Every
-    // enumeration call requires exclusive access and the cursor cannot be cloned.
-    #[allow(unsafe_code)]
-    unsafe impl Send for Directory {}
-
-    impl Drop for Directory {
-        #[allow(unsafe_code)]
-        fn drop(&mut self) {
-            // SAFETY: fdopendir transferred the descriptor to this owned stream.
-            unsafe {
-                libc::closedir(self.stream.as_ptr());
-            }
-        }
-    }
-
-    pub(crate) struct Entry {
-        name: CString,
-        kind: libc::c_uint,
-    }
+    pub(crate) struct Entry(DirEntry);
 
     impl Directory {
-        #[allow(unsafe_code)]
         pub(crate) fn open(
             root: &Path,
             prefix: &ObjectKey,
@@ -70,16 +46,10 @@ mod platform {
             require_read_caller(caller)?;
             let identity = identity(&file).map_err(|error| Error::io(&path, error))?;
             require_read_caller(caller)?;
-            // SAFETY: the live descriptor names an open directory. fdopendir owns it only on success.
-            let stream = unsafe { libc::fdopendir(file.as_raw_fd()) };
-            let Some(stream) = NonNull::new(stream) else {
-                return Err(Error::io(&path, io::Error::last_os_error()));
-            };
-            let _ = file.into_raw_fd();
+            let stream = Dir::new(file).map_err(|error| Error::io(&path, io::Error::from(error)))?;
             Ok(Some(Self { stream, identity }))
         }
 
-        #[allow(unsafe_code)]
         pub(crate) fn next(
             &mut self,
             caller: &Weak<()>,
@@ -91,60 +61,23 @@ mod platform {
                         "The directory read has no caller",
                     ));
                 }
-                // SAFETY: errno is local to this worker thread, and the stream is exclusively borrowed.
-                let (entry, error) = unsafe {
-                    #[cfg(target_os = "linux")]
-                    let errno = libc::__errno_location();
-                    #[cfg(target_vendor = "apple")]
-                    let errno = libc::__error();
-                    *errno = 0;
-                    let entry = libc::readdir(self.stream.as_ptr());
-                    (entry, *errno)
-                };
-                let Some(entry) = directory_read(NonNull::new(entry), error)
-                    .map_err(io::Error::from_raw_os_error)?
-                else {
+                let Some(entry) = directory_read(self.stream.read())? else {
                     return Ok(None);
                 };
-                let entry = entry.as_ptr();
-                // SAFETY: readdir supplies d_type and a NUL-terminated name until the next
-                // read on this exclusive stream. The record may be shorter than libc::dirent,
-                // so project the fields without borrowing the struct or the entire d_name array.
-                let (kind, name) = unsafe {
-                    let start = (&raw const (*entry).d_name).cast::<libc::c_char>();
-                    ((*entry).d_type, CStr::from_ptr(start))
-                };
-                if crate::settled::is_dot_entry(name.to_bytes()) {
+                if crate::settled::is_dot_entry(entry.file_name().to_bytes()) {
                     continue;
                 }
-                return Ok(Some(Entry {
-                    name: name.to_owned(),
-                    kind: kind.into(),
-                }));
+                return Ok(Some(Entry(entry)));
             }
         }
 
-        #[allow(unsafe_code)]
         pub(crate) fn is_regular(&self, entry: &Entry) -> io::Result<bool> {
-            if let Some(regular) = regular_hint(entry.kind, libc::DT_UNKNOWN.into(), libc::DT_REG.into()) {
+            let kind = entry.0.file_type();
+            if let Some(regular) = regular_hint(kind as u32, FileType::Unknown as u32, FileType::RegularFile as u32) {
                 return Ok(regular);
             }
-            let mut stat = MaybeUninit::<libc::stat>::uninit();
-            // SAFETY: the stream owns its descriptor, entry.name is a C string, and stat is writable.
-            let result = unsafe {
-                libc::fstatat(
-                    libc::dirfd(self.stream.as_ptr()),
-                    entry.name.as_ptr(),
-                    stat.as_mut_ptr(),
-                    libc::AT_SYMLINK_NOFOLLOW,
-                )
-            };
-            if result != 0 {
-                return Err(io::Error::last_os_error());
-            }
-            // SAFETY: fstatat succeeded and initialized st_mode. Read only that field.
-            let mode = unsafe { (*stat.as_ptr()).st_mode };
-            Ok(mode & libc::S_IFMT == libc::S_IFREG)
+            let stat = statat(self.stream.fd()?, entry.0.file_name(), AtFlags::SYMLINK_NOFOLLOW)?;
+            Ok(FileType::from_raw_mode(stat.st_mode).is_file())
         }
 
         pub(crate) fn certifies_complete(
@@ -159,7 +92,7 @@ mod platform {
 
     impl Entry {
         pub(crate) fn name(&self) -> OsString {
-            OsString::from_vec(self.name.to_bytes().to_vec())
+            OsString::from_vec(self.0.file_name().to_bytes().to_vec())
         }
     }
 
@@ -323,7 +256,11 @@ mod platform {
         let caller = Arc::downgrade(&demand);
         let mut directory = Directory::open(disk.path(), &prefix, &caller).unwrap().unwrap();
         let first = directory.next(&caller).unwrap().unwrap();
-        let second = directory.next(&caller).unwrap().unwrap();
+        let (mut directory, second) = std::thread::spawn(move || {
+            let second = directory.next(&caller).unwrap().unwrap();
+            (directory, second)
+        }).join().unwrap();
+        let caller = Arc::downgrade(&demand);
         assert!(directory.next(&caller).unwrap().is_none());
         let mut entries = [first, second];
         entries.sort_by_key(Entry::name);
@@ -336,20 +273,21 @@ mod platform {
 
     #[cfg(test)]
     #[test]
-    fn only_a_null_directory_entry_with_clear_errno_means_eof() {
-        assert_eq!(directory_read(Some(7), libc::EIO), Ok(Some(7)));
-        assert_eq!(directory_read::<u8>(None, 0), Ok(None));
-        assert_eq!(directory_read::<u8>(None, libc::EIO), Err(libc::EIO));
+    fn only_an_exhausted_directory_stream_means_eof() {
+        let read = directory_read::<u8, rustix::io::Errno>;
+        assert_eq!(read(Some(Ok(7))), Ok(Some(7)));
+        assert_eq!(read(None), Ok(None));
+        assert_eq!(read(Some(Err(rustix::io::Errno::IO))), Err(rustix::io::Errno::IO));
     }
 
     #[cfg(test)]
     #[test]
     fn only_an_unknown_directory_type_needs_a_lookup() {
-        let hint = |kind| regular_hint(kind, libc::DT_UNKNOWN.into(), libc::DT_REG.into());
-        assert_eq!(hint(libc::DT_UNKNOWN.into()), None);
-        assert_eq!(hint(libc::DT_REG.into()), Some(true));
-        assert_eq!(hint(libc::DT_LNK.into()), Some(false));
-        assert_eq!(hint(libc::DT_DIR.into()), Some(false));
+        let hint = |kind: FileType| regular_hint(kind as u32, FileType::Unknown as u32, FileType::RegularFile as u32);
+        assert_eq!(hint(FileType::Unknown), None);
+        assert_eq!(hint(FileType::RegularFile), Some(true));
+        assert_eq!(hint(FileType::Symlink), Some(false));
+        assert_eq!(hint(FileType::Directory), Some(false));
     }
 
     #[cfg(test)]

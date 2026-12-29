@@ -989,12 +989,12 @@
       ]
     },
     "directory_error_becomes_eof": {
-      "defect": "An I/O error at readdir looks like a clean end of directory.",
+      "defect": "An I/O error from the directory stream looks like a clean end of directory.",
       "mutate": [
         {
           "file": "rust/crates/store-fs/src/settled.rs",
-          "find": "None => if errno == 0 { Ok(None) } else { Err(errno) },",
-          "replace": "None => Ok(None),"
+          "find": "Some(Err(error)) => Err(error),",
+          "replace": "Some(Err(_)) => Ok(None),"
         }
       ],
       "expect": [

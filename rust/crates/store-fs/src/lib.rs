@@ -4,7 +4,7 @@
 //! door to these answers: it syncs a directory before it tells what the directory shows, once until a name in it changes.
 #![allow(unexpected_cfgs)]
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
-#![deny(unsafe_code)]
+#![forbid(unsafe_code)]
 
 #![cfg_attr(not(test), deny(clippy::disallowed_methods))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]

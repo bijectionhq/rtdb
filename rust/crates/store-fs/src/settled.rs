@@ -499,18 +499,20 @@ pub(crate) fn is_same_identity(expected: (u64, u64), observed: (u64, u64)) -> bo
     expected.0 == observed.0 && expected.1 == observed.1
 }
 
-/// POSIX readdir reports EOF and errors with the same null pointer.
-/// The saved errno matters only when no entry was returned.
+/// Only an exhausted directory stream reports a clean end.
+/// Preserve each read failure so the listing cannot certify a gap.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    match entry {
-        Some(value) => out == Ok::<Option<T>, i32>(Some(value)),
-        None => if errno == 0 { out == Ok::<Option<T>, i32>(None) } else { out == Err::<Option<T>, i32>(errno) },
+    match read {
+        Some(Ok(value)) => out == Ok::<Option<T>, E>(Some(value)),
+        Some(Err(error)) => out == Err::<Option<T>, E>(error),
+        None => out == Ok::<Option<T>, E>(None),
     },
 ))]
-pub(crate) fn directory_read<T>(entry: Option<T>, errno: i32) -> Result<Option<T>, i32> {
-    match entry {
-        Some(value) => Ok(Some(value)),
-        None => if errno == 0 { Ok(None) } else { Err(errno) },
+pub(crate) fn directory_read<T, E>(read: Option<Result<T, E>>) -> Result<Option<T>, E> {
+    match read {
+        Some(Ok(value)) => Ok(Some(value)),
+        Some(Err(error)) => Err(error),
+        None => Ok(None),
     }
 }
 

@@ -154384,8 +154384,8 @@
         "directory_error_becomes_eof": {
           "function": "rtdb_store_fs::settled::directory_read",
           "file": "rust/crates/store-fs/src/settled.rs",
-          "find": "None => if errno == 0 { Ok(None) } else { Err(errno) },",
-          "replace": "None => Ok(None),"
+          "find": "Some(Err(error)) => Err(error),",
+          "replace": "Some(Err(_)) => Ok(None),"
         },
         "dot_entry_skips_hidden_children": {
           "function": "rtdb_store_fs::settled::is_dot_entry",

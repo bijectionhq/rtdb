@@ -30089,7 +30089,6 @@ rust/crates/store-fs/src/durability.rs	try_sync_publication_volume	shell	fsyncs 
 rust/crates/store-fs/src/durability.rs	unsupported_full_sync	shell	invokes Apple F_FULLFSYNC fcntl and classifies ENOTSUP/EINVAL/ENOTTY
 rust/crates/store-fs/src/member_directory.rs	certifies_complete	shell	verifies directory handle identity or caller liveness for complete listing certification
 rust/crates/store-fs/src/member_directory.rs	confirm	shell	re-walks a missing directory path and compares parent identity via settled::is_same_identity
-rust/crates/store-fs/src/member_directory.rs	drop	shell	one closedir call
 rust/crates/store-fs/src/member_directory.rs	identity	shell	reads the device and inode of one metadata call
 rust/crates/store-fs/src/member_directory.rs	is_regular	shell	uses settled::regular_hint before a no-follow POSIX stat, settled::is_plain_windows_entry on Windows or the fallback file type
 rust/crates/store-fs/src/member_directory.rs	lock_directories	shell	opens shared-read directory leases along a Windows prefix chain
