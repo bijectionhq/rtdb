@@ -1502,6 +1502,20 @@
       "model": "DatabaseAndSessionConcurrency",
       "test": "rust/crates/query/src/sections/query_witness.rs::a_fused_guard_rechecks_only_staged_inputs_live_at_capture"
     },
+    "rust/crates/writer/src/applied_watch.rs::changed": {
+      "model": "WriterBackground"
+    },
+    "rust/crates/writer/src/home_log.rs::send": {
+      "model": "WriterBackground",
+      "test": "rust/crates/writer/src/pipeline/writer/append.rs::an_append_that_nobody_waits_for_stays_in_doubt_until_it_answers"
+    },
+    "rust/crates/writer/src/pipeline/cut_evidence.rs::archive_full_packs": {
+      "model": "WriterBackground"
+    },
+    "rust/crates/writer/src/pipeline/kept_packets.rs::archive_owed": {
+      "model": "WriterBackground",
+      "test": "rust/crates/writer/src/pipeline/kept_packets.rs::frames_give_way_to_newer_ones_and_a_proof_stays_until_it_is_archived"
+    },
     "rust/crates/writer/src/pipeline/erasure/hold.rs::settle_stream": {
       "model": "WriterConcurrency",
       "test": "rust/crates/writer/src/pipeline/erasure/hold.rs::hold_arm_wait_is_two_leases_and_one_xact_bound"
@@ -1560,7 +1574,7 @@
     },
     "rust/crates/writer/src/pipeline/writer/append.rs::poll": {
       "model": "WriterConcurrency",
-      "test": "rust/crates/writer/src/pipeline/writer/append.rs::offloaded_group_matches_sequential_frames_and_folds_uncommitted_witnesses"
+      "test": "rust/crates/writer/src/pipeline/writer/append.rs::a_group_is_sent_and_acknowledged_while_its_claim_holds"
     },
     "rust/crates/writer/src/pipeline/writer/confirmed.rs::confirmed_prefix": {
       "model": "WriterConcurrency",
@@ -1609,9 +1623,11 @@
       "test": "rust/crates/query/src/materialized_tests.rs::an_admission_check_leaves_a_deferred_input_to_the_reference_that_reads_it"
     },
     "rust/crates/writer/src/pipeline/fork/import.rs::import_image": {
+      "model": "WriterBackground",
       "test": "rust/crates/writer/src/pipeline/fork/import/tests.rs::an_exact_retry_of_a_birth_root_is_idempotent"
     },
     "rust/crates/writer/src/pipeline/flush.rs::page_cache": {
+      "model": "WriterBackground",
       "test": "rust/crates/writer/src/pipeline/flush.rs::the_page_cache_of_a_database_ages_until_it_is_dropped"
     },
     "rust/crates/erasure/src/storage.rs::page_cache": {

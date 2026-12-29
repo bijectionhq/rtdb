@@ -1,0 +1,140 @@
+import Std
+
+/-!
+WriterBackground.tla checks finite instances of these writer scheduling decisions.
+Readiness means observed by this poll, not eventual completion of a spawned task.
+-/
+namespace RTDB.Writer.Background
+
+inductive Wake where
+  | pending | changed | closed | timeout
+  deriving DecidableEq
+
+/-- applied_watch.rs::changed polls the receiver first, including its error path. -/
+def wake (unseen closed due : Bool) : Wake :=
+  if unseen then .changed else if closed then .closed else if due then .timeout else .pending
+
+theorem timeout_only_if_receiver_pending (u c d : Bool) :
+    wake u c d = .timeout ↔ u = false ∧ c = false ∧ d = true := by
+  cases u <;> cases c <;> cases d <;> decide
+
+inductive SendEvent where
+  | reserve | firstPoll | detach | observe | release | notify
+  deriving DecidableEq
+
+/-- home_log.rs::send for a normally completing append, including a dropped receiver.
+The tail after detach can interleave with subsequent sends. -/
+def send (closed pending : Bool) : List SendEvent :=
+  if closed then [] else
+    [.reserve, .firstPoll] ++ (if pending then [.detach] else []) ++ [.observe, .release, .notify]
+
+theorem detached_work_already_polled (closed pending : Bool)
+    (h : SendEvent.detach ∈ send closed pending) :
+    send closed pending = [.reserve, .firstPoll, .detach, .observe, .release, .notify] := by
+  cases closed <;> cases pending <;> simp [send] at *
+
+inductive Timer where
+  | waiting | armed (deadline : Nat) | expired | parked
+  deriving DecidableEq
+
+/-- writer/leave.rs::overdue. The input is the selected watch result.
+A simultaneous deadline and reset allow either winner in the unbiased select. -/
+inductive Signal where
+  | asked | reset | disconnected | tick
+
+def advance (now wait limit : Nat) : Timer → Signal → Timer
+  | .waiting, .asked => .armed (min limit (now + wait))
+  | .armed _, .reset => .waiting
+  | .armed due, .tick => if due ≤ now then .expired else .armed due
+  | .waiting, .disconnected | .armed _, .disconnected => .parked
+  | timer, _ => timer
+
+theorem reset_discards_old_deadline (old now wait limit : Nat) :
+    advance now wait limit (advance now wait limit (.armed old) .reset) .asked =
+      .armed (min limit (now + wait)) := rfl
+
+theorem expiration_requires_due_tick (now wait limit due : Nat) (s : Signal) :
+    advance now wait limit (.armed due) s = .expired ↔ s = .tick ∧ due ≤ now := by
+  cases s <;> by_cases h : due ≤ now <;> simp [advance, h]
+
+inductive Landing where
+  | pending | committed | refused | rolled | unknown
+inductive Answer where
+  | wait | acknowledge | definite | retryRoll | unknown | closeUnknown
+  deriving DecidableEq
+
+/-- writer/append.rs::observe gives the landed future priority.
+Acknowledge means entering batch.acknowledge, which can still fail. -/
+def observe (overdue admitted : Bool) : Landing → Answer
+  | .pending => if overdue then .closeUnknown else .wait
+  | .committed => if admitted then .acknowledge else .unknown
+  | .refused => .definite
+  | .rolled => .retryRoll
+  | .unknown => .unknown
+
+theorem close_only_for_unresolved_flight (l : Landing) (d a : Bool) :
+    observe d a l = .closeUnknown ↔ l = .pending ∧ d = true := by
+  cases l <;> cases d <;> cases a <;> simp [observe]
+
+theorem commit_rechecks_seat_even_at_deadline (d : Bool) :
+    observe d false .committed = .unknown ∧ observe d true .committed = .acknowledge :=
+  ⟨rfl, rfl⟩
+
+/-- cut_evidence.rs::archive_full_packs counts unfinished handles only. -/
+def launch (running owed : Bool) : Bool := !running && owed
+
+theorem at_most_one_full_pack_worker (running owed : Bool) :
+    launch (running || launch running owed) owed = false := by
+  cases running <;> cases owed <;> decide
+
+/-- kept_packets.rs::archive_owed holds the shared mutex across the snapshot,
+certification and publication. -/
+def acquire (owner : Option Nat) (worker : Nat) : Option Nat :=
+  match owner with
+  | none => some worker
+  | some id => some id
+
+theorem competing_archive_cannot_replace_owner (owner : Nat) (contenders : List Nat) :
+    contenders.foldl acquire (some owner) = some owner := by
+  induction contenders with
+  | nil => rfl
+  | cons _ _ ih => exact ih
+
+/-- One pack after certification under the lock.
+An earlier lost reply can leave the entire range already indexed or retired. -/
+def canAdvance (covered keysPublished indexPublished : Bool) : Bool :=
+  covered || (keysPublished && indexPublished)
+
+theorem fresh_pack_needs_both_publications (keys index : Bool) :
+    canAdvance false keys index = true ↔ keys = true ∧ index = true := by
+  cases keys <;> cases index <;> decide
+
+theorem full_pack_retry_after_failure (owed : Bool) :
+    launch false owed = owed := by
+  cases owed <;> decide
+
+inductive CacheEvent where
+  | stage | allocate | spawnAgeing | expose | replay | project
+  deriving DecidableEq
+
+inductive CachePath where
+  | database | existingBirth | rejected | stagedImport
+
+/-- flush.rs::page_cache and fork/import.rs::import_image.
+The successful import trace may stop at any failing operation.
+Early returns before staging never start an ageing task. -/
+def cache : CachePath → List CacheEvent
+  | .database => [.allocate, .spawnAgeing, .expose]
+  | .existingBirth | .rejected => []
+  | .stagedImport => [.stage, .allocate, .spawnAgeing, .expose, .replay, .project]
+
+theorem exposed_cache_has_one_prior_spawn (p : CachePath) (h : CacheEvent.expose ∈ cache p) :
+    ((cache p).takeWhile (· != .expose)).count .spawnAgeing = 1 := by
+  cases p with
+  | database | stagedImport => decide
+  | existingBirth | rejected => simp [cache] at h
+
+theorem birth_retry_skips_ageing :
+    CacheEvent.spawnAgeing ∉ cache .existingBirth := by decide
+
+end RTDB.Writer.Background
