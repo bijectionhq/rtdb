@@ -22474,7 +22474,7 @@
         "w12_bir_wake_needed_for_fork": {
           "function": "rtdb_cell::lifecycle::acts::birth::birth_step::post_birth_wake_needed",
           "file": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
-          "find": "    is_created && birth_bytes_empty\n}",
+          "find": "    takes_name && birth_bytes_empty\n}",
           "replace": "    birth_bytes_empty\n}"
         },
         "w12_dec_place_head_at_swaps_moved": {

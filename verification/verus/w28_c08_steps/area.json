@@ -50,7 +50,7 @@
     },
     "w28_c08_replace_as_new": {
       "defect": "Use replacement mode for a file that must be new.",
-      "mutate": [{"file": "verification/verus/w28_c08_steps/laws.rs", "find": "requires staging_step::alone(wanted)", "replace": "requires staging_step::made(wanted)"}],
+      "mutate": [{"file": "verification/verus/w28_c08_steps/laws.rs", "find": "requires staging_step::alone(wanted),", "replace": "requires staging_step::made(wanted),"}],
       "expect": [{"file": "verification/verus/w28_c08_steps/laws.rs", "function": "a_new_file_empties_none", "category": "postcondition not satisfied"}]
     },
     "w28_c08_require_both_modes": {
