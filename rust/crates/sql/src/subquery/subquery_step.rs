@@ -7,9 +7,8 @@
 use vstd::prelude::*;
 
 /// How an IN list is planned.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Listed {
     /// As one comparison for each candidate, joined by OR.
     Compared,
@@ -20,21 +19,18 @@ pub(super) enum Listed {
 }
 
 /// What a call named `row` was given that it does not take.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Modified { Nothing, Function, Argument }
 
 /// What one type of a compared array adds to the type of its elements.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Leg { Element, Nothing, Refused }
 
 /// The clauses that a call may have after or around its arguments.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Clauses {
     pub(super) over: bool,
     pub(super) filter: bool,
@@ -46,9 +42,8 @@ pub(super) struct Clauses {
 }
 
 /// What an ANY over a parameter must be for a scan to look its elements up as keys.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Lookup {
     pub(super) all: bool,
     pub(super) equality: bool,
@@ -171,4 +166,13 @@ pub(super) fn leg_of(list: bool, null: bool) -> Leg {
     } else {
         Leg::Refused
     }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn in_list_expansion_stops_at_eight_or_a_row_constructor() {
+    assert_eq!(listed(8, false, true, true), Listed::Compared);
+    assert_eq!(listed(9, false, true, true), Listed::Points);
+    assert_eq!(listed(9, false, true, false), Listed::Table);
+    assert_eq!(listed(8, true, false, true), Listed::Table);
 }

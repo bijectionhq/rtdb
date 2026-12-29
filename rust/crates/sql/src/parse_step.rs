@@ -10,9 +10,8 @@ use vstd::prelude::*;
 pub(crate) const CACHEABLE_READ_OVERHEAD: usize = 1024;
 
 /// Outcome of allocating a SQL parameter slot (`?` anonymous or `$n` one-based).
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ParamAllocStep {
     Assigned { index: usize, next_anonymous: usize },
     InvalidZeroIndex,
@@ -20,9 +19,8 @@ pub(crate) enum ParamAllocStep {
 }
 
 /// Arity verdict for an embedded `XTQL` function call.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum XtqlArityVerdict {
     NotFunction,
     Matched,
@@ -30,9 +28,8 @@ pub(crate) enum XtqlArityVerdict {
 }
 
 /// Dispatch decision when a tokenized SQL input is empty or non-empty after stripping trailing `;`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum EmptyTokensAction {
     TrailingSemiError,
     EmptyBatch,
@@ -40,18 +37,16 @@ pub(crate) enum EmptyTokensAction {
 }
 
 /// Ordering of projection traversal in `OperandResolver::visit_select`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ProjectionOrder {
     BeforeFrom,
     AfterHaving,
 }
 
 /// A table function that ranks the stored rows of a table.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RankedTable {
     Search,
     Nearest,
@@ -305,6 +300,18 @@ pub(crate) fn ranked_table_step(quoted: bool, name: &str) -> Option<RankedTable>
     if name == "rtdb_nearest" { return Some(RankedTable::Nearest); }
     if name == "rtdb_hybrid" { return Some(RankedTable::Hybrid); }
     None
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_anonymous_parameters_advance_the_cursor() {
+    use ParamAllocStep::{Assigned, CountOverflow, InvalidZeroIndex};
+
+    assert_eq!(allocate_param_step(3, None), Assigned { index: 3, next_anonymous: 4 });
+    assert_eq!(allocate_param_step(3, Some(4)), Assigned { index: 3, next_anonymous: 3 });
+    assert_eq!(allocate_param_step(usize::MAX, None), CountOverflow);
+    assert_eq!(allocate_param_step(usize::MAX, Some(0)), InvalidZeroIndex);
+    assert_eq!(allocate_param_step(usize::MAX, Some(1)), Assigned { index: 0, next_anonymous: usize::MAX });
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]

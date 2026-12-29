@@ -9,15 +9,13 @@ use rtdb_sql_syntax::ast::TransactionOptionName;
 use vstd::prelude::*;
 
 /// What the tokens of a source say of it as a control command.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Probe { Other, Several, Control }
 
 /// What `SET name = values` does.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Setting {
     Reset,
     Assign,
@@ -27,21 +25,18 @@ pub enum Setting {
 }
 
 /// What `SHOW` names.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shown { Session, Setting }
 
 /// What `SET TIME ZONE` changes.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Zone { Transaction, Session }
 
 /// The shape of an expression, as far as it says whether it is a literal.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shape {
     Constant,
     /// A typed string, with a precision or a zone in the name of its type.
@@ -205,6 +200,18 @@ pub(super) fn show_step<T>(zone: bool, first: Option<T>) -> ShowName<T> {
         Some(name) => ShowName::Named(name),
         None => ShowName::Missing,
     }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn set_checks_cardinality_before_literal_shape_unless_resetting() {
+    let plain = Shape::Typed { precise: false, zoned: false };
+    let zoned = Shape::Typed { precise: false, zoned: true };
+    assert_ne!(plain, zoned);
+    assert_eq!(setting(false, 1, literal(plain)), Setting::Assign);
+    assert_eq!(setting(false, 1, literal(zoned)), Setting::NotLiteral);
+    assert_eq!(setting(false, 2, literal(zoned)), Setting::NotOne);
+    assert_eq!(setting(true, 0, false), Setting::Reset);
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
