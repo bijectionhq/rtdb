@@ -31,6 +31,7 @@
     "proof::allocation::copy_body_end": "rust/crates/ipc/src/allocation.rs",
     "proof::arrow_tail::tail_start": "rust/crates/ipc/src/arrow_tail.rs",
     "proof::copy_input_step::framed": "rust/crates/pg-codec/src/copy_input_step.rs",
+    "proof::copy_input_step::retained_range_step": "rust/crates/pg-codec/src/copy_input_step.rs",
     "proof::copy_input_step::by_columns": "rust/crates/pg-codec/src/copy_input_step.rs",
     "proof::coverage_step::holds_time": "rust/crates/index/src/coverage_step.rs",
     "proof::coverage_step::gives_back": "rust/crates/index/src/coverage_step.rs",
@@ -58,6 +59,23 @@
     "proof::laws::a_hint_for_an_absent_table_requires_a_definition": "verification/verus/w22_c10_steps/laws.rs"
   },
   "controls": {
+    "copy_reversed_range": {
+      "defect": "A reversed range is lent to the COPY reader.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/copy_input_step.rs",
+          "find": "if start <= end && end <= length as u64 {",
+          "replace": "if start <= length as u64 && end <= length as u64 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/copy_input_step.rs",
+          "function": "retained_range_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w22_c10_short_body_charge": {
       "defect": "COPY pays for three copies of the body instead of four.",
       "mutate": [

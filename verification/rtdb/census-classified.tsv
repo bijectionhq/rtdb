@@ -22694,7 +22694,7 @@ rust/crates/pg-codec/src/copy_input.rs	framing_error	shell	Maps each framing ove
 rust/crates/pg-codec/src/copy_input.rs	message_allocation	shell	Stops at the declared end or terminator, funds metadata and checks the body extent before inspection.
 rust/crates/pg-codec/src/copy_input.rs	message_bound	shell	Charges the frame and either column or node descriptors before the decoded buffers.
 rust/crates/pg-codec/src/copy_input.rs	open_file	shell	Passes the completed reader to COPY preflight without a retained backing.
-rust/crates/pg-codec/src/copy_input.rs	open_file_with_ranges	shell	Reads and charges the file through CopyCost before opening the reader and slicing any retained backing at the requested block offsets.
+rust/crates/pg-codec/src/copy_input.rs	open_file_with_ranges	shell	Reads and charges the file through CopyCost before opening the reader and slicing the retained backing at the bounds admitted by retained_range_step.
 rust/crates/pg-codec/src/copy_input.rs	open_retained_file	shell	Derives the cursor, length and retained backing from one immutable byte buffer.
 rust/crates/pg-codec/src/copy_input.rs	read_error	shell	Renders an I/O or metadata error in the COPY read variant.
 rust/crates/pg-codec/src/copy_input.rs	stream_decoder_bound	shell	Seeks to the start, forwards each header to the cache and passes each message charge and record flag to CopyCost until message_allocation signals completion.
@@ -36749,7 +36749,7 @@ rust/crates/wire/src/grpc.rs	decode_status_anomaly	shell	extracts rtdb-error-bin
 rust/crates/wire/src/grpc.rs	detail	shell	passes the anomaly to encode_anomaly
 rust/crates/wire/src/grpc.rs	encode_timeout	shell	writes the count of timeout_step::timeout_parts and the letter of timeout_step::unit_letter
 rust/crates/wire/src/grpc.rs	foreign_anomaly	shell	passes the number of the status to foreign_kind and keeps the message
-rust/crates/wire/src/grpc.rs	from	shell	translates each decoded status variant to the same named tonic::Code at the transport boundary
+rust/crates/wire/src/grpc.rs	from	shell	Passes the shared number_step result to tonic::Code::from_i32.
 rust/crates/wire/src/grpc.rs	grpc_code	shell	passes grpc_code_number to the shared plain_step::code_of through PlainCode::from_i32 and converts the result to tonic
 rust/crates/wire/src/grpc.rs	set_timeout	shell	puts the text of encode_timeout into one metadata entry; digits and a letter are always a valid value
 rust/crates/wire/src/grpc.rs	with_error_detail	shell	writes the encoded detail into one metadata entry

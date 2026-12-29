@@ -1,4 +1,4 @@
-//! COPY's charge for one message before counting decoded buffers and column descriptors.
+//! COPY message charges and retained file bounds.
 
 #![allow(unexpected_cfgs)]
 
@@ -50,9 +50,31 @@ pub(crate) fn by_columns(record: bool, compressed: bool) -> bool {
     record && !compressed
 }
 
+/// Only ordered endpoints inside the retained input may become slice indices.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (start <= end && end <= length),
+    out matches Some((lo, hi)) ==> lo == start && hi == end && lo <= hi && hi <= length,
+))]
+pub(crate) fn retained_range_step(start: u64, end: u64, length: usize) -> Option<(usize, usize)> {
+    if start <= end && end <= length as u64 {
+        Some((start as usize, end as usize))
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retained_ranges_include_the_end_but_never_wrap() {
+        assert_eq!(retained_range_step(1, 3, 3), Some((1, 3)));
+        assert_eq!(retained_range_step(3, 3, 3), Some((3, 3)));
+        assert_eq!(retained_range_step(2, 1, 3), None);
+        assert_eq!(retained_range_step(0, 4, 3), None);
+        assert_eq!(retained_range_step(0, u64::MAX, 3), None);
+    }
 
     #[test]
     fn framing_distinguishes_the_first_overflow() {

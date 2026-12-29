@@ -2,6 +2,7 @@
   "summary": "Pure decisions for the codes of a status and the sorts of an operation.",
   "caller_sources": [
     "rust/crates/wire/src/status/plain.rs",
+    "rust/crates/wire/src/grpc.rs",
     "rust/crates/submit/src/submit.rs"
   ],
   "flags": [
@@ -14,6 +15,7 @@
   "required_functions": {
     "proof::sorts::writer_sort": "rust/crates/submit/src/submit/sorts.rs",
     "proof::plain_step::code_of": "rust/crates/wire/src/status/plain/plain_step.rs",
+    "proof::plain_step::Code::number_step": "rust/crates/wire/src/status/plain/plain_step.rs",
     "proof::sorts::answers": "rust/crates/submit/src/submit/sorts.rs",
     "proof::sorts::sorts_agree": "rust/crates/submit/src/submit/sorts.rs",
     "proof::laws::a_code_is_told_again": "verification/verus/w38_c04_steps/laws.rs",
@@ -22,6 +24,23 @@
     "proof::laws::upkeep_writes_nothing_of_a_caller": "verification/verus/w38_c04_steps/laws.rs"
   },
   "controls": {
+    "wire_unknown_becomes_success": {
+      "defect": "The transport reports an unknown status as success.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/status/plain/plain_step.rs",
+          "find": "Self::Unknown => 2,",
+          "replace": "Self::Unknown => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/status/plain/plain_step.rs",
+          "function": "number_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w38_c04_steps_writer_sort": {
       "defect": "A seeding page is treated as reclamation.",
       "mutate": [

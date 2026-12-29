@@ -97435,6 +97435,7 @@
         "rtdb_pg_codec::copy_input::copy_input_w50_step::metadata_size": "rust/crates/pg-codec/src/copy_input/copy_input_w50_step.rs",
         "rtdb_pg_codec::copy_input_step::by_columns": "rust/crates/pg-codec/src/copy_input_step.rs",
         "rtdb_pg_codec::copy_input_step::framed": "rust/crates/pg-codec/src/copy_input_step.rs",
+        "rtdb_pg_codec::copy_input_step::retained_range_step": "rust/crates/pg-codec/src/copy_input_step.rs",
         "rtdb_pg_codec::errors::errors_step::allocation_class": "rust/crates/pg-codec/src/errors_step.rs",
         "rtdb_pg_codec::errors::errors_step::invalid": "rust/crates/pg-codec/src/errors_step.rs",
         "rtdb_pg_codec::errors::errors_step::json_class": "rust/crates/pg-codec/src/errors_step.rs",
@@ -97604,6 +97605,13 @@
           "file": "rust/crates/pg-codec/src/codec_step.rs",
           "find": "    Some(pg_micros + PG_EPOCH_MICROS_VAL)",
           "replace": "    Some(pg_micros)"
+        },
+        "copy_reversed_range": {
+          "function": "rtdb_pg_codec::copy_input_step::retained_range_step",
+          "file": "rust/crates/pg-codec/src/copy_input_step.rs",
+          "find": "if start <= end && end <= length as u64 {",
+          "replace": "if start <= length as u64 && end <= length as u64 {",
+          "defect": "A reversed range is lent to the COPY reader."
         },
         "copy_body_charged_once": {
           "function": "rtdb_pg_codec::copy_input_step::framed",
@@ -159724,6 +159732,7 @@
         "rtdb_wire::pool_relay::pool_relay_w44_step::in_directory": "rust/crates/wire/src/pool_relay/pool_relay_w44_step.rs",
         "rtdb_wire::pool_rule::check_sole_header": "rust/crates/wire/src/pool_rule.rs",
         "rtdb_wire::status::plain::plain_step::code_of": "rust/crates/wire/src/status/plain/plain_step.rs",
+        "rtdb_wire::status::plain::plain_step::Code::number_step": "rust/crates/wire/src/status/plain/plain_step.rs",
         "rtdb_wire::told::cut::named_form": "rust/crates/wire/src/told/cut.rs",
         "rtdb_wire::told::cut::named_of": "rust/crates/wire/src/told/cut.rs",
         "rtdb_wire::told::cut::one_cut": "rust/crates/wire/src/told/cut.rs",
@@ -160003,6 +160012,13 @@
           "file": "rust/crates/wire/src/admission_rule.rs",
           "find": "requested == identifier_bytes(bound)",
           "replace": "requested.len() == identifier_bytes(bound).len()"
+        },
+        "wire_unknown_becomes_success": {
+          "function": "rtdb_wire::status::plain::plain_step::Code::number_step",
+          "file": "rust/crates/wire/src/status/plain/plain_step.rs",
+          "find": "Self::Unknown => 2,",
+          "replace": "Self::Unknown => 0,",
+          "defect": "The transport reports an unknown status as success."
         },
         "w38_c04_plain_code_of": {
           "function": "rtdb_wire::status::plain::plain_step::code_of",

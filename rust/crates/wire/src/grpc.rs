@@ -31,25 +31,7 @@ pub fn set_timeout<T>(request: &mut tonic::Request<T>, timeout: std::time::Durat
 
 impl From<PlainCode> for Code {
     fn from(code: PlainCode) -> Self {
-        match code {
-            PlainCode::Ok => Self::Ok,
-            PlainCode::Cancelled => Self::Cancelled,
-            PlainCode::Unknown => Self::Unknown,
-            PlainCode::InvalidArgument => Self::InvalidArgument,
-            PlainCode::DeadlineExceeded => Self::DeadlineExceeded,
-            PlainCode::NotFound => Self::NotFound,
-            PlainCode::AlreadyExists => Self::AlreadyExists,
-            PlainCode::PermissionDenied => Self::PermissionDenied,
-            PlainCode::ResourceExhausted => Self::ResourceExhausted,
-            PlainCode::FailedPrecondition => Self::FailedPrecondition,
-            PlainCode::Aborted => Self::Aborted,
-            PlainCode::OutOfRange => Self::OutOfRange,
-            PlainCode::Unimplemented => Self::Unimplemented,
-            PlainCode::Internal => Self::Internal,
-            PlainCode::Unavailable => Self::Unavailable,
-            PlainCode::DataLoss => Self::DataLoss,
-            PlainCode::Unauthenticated => Self::Unauthenticated,
-        }
+        Self::from_i32(code.number_step())
     }
 }
 

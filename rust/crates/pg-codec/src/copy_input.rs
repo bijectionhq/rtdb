@@ -19,7 +19,7 @@ use rtdb_ipc::{
     read::{MessagePrefix, read_message_prefix, stream_batch_header, validate_decimal_metadata},
 };
 
-use crate::copy_input_step::{Overflow, by_columns, framed};
+use crate::copy_input_step::{Overflow, by_columns, framed, retained_range_step};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod copy_input_w50_step;
@@ -95,9 +95,8 @@ fn open_file_with_ranges(
     sole_grant(&mut decoder)?.cover(summed(bound.total())?)?;
     layout?;
     let ranges = retained.map(|input| move |range: Range<u64>| {
-        let start = usize::try_from(range.start).ok()?;
-        let end = usize::try_from(range.end).ok()?;
-        (start <= end && end <= input.len()).then(|| input.slice(start..end))
+        let (start, end) = retained_range_step(range.start, range.end, input.len())?;
+        Some(input.slice(start..end))
     });
     let reader = FileReader::from_footer(file, footer, start, ranges)?;
     Ok((reader, decoder))

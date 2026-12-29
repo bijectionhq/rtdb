@@ -89,6 +89,34 @@ pub(super) const fn code_of(number: i32) -> Code {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Code {
+    /// The transport uses the same numbering as the shared decoder, including Unknown.
+    #[cfg_attr(not(feature = "grpc"), allow(dead_code))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == number_of(self)))]
+    pub(crate) const fn number_step(self) -> i32 {
+        match self {
+            Self::Ok => 0,
+            Self::Cancelled => 1,
+            Self::Unknown => 2,
+            Self::InvalidArgument => 3,
+            Self::DeadlineExceeded => 4,
+            Self::NotFound => 5,
+            Self::AlreadyExists => 6,
+            Self::PermissionDenied => 7,
+            Self::ResourceExhausted => 8,
+            Self::FailedPrecondition => 9,
+            Self::Aborted => 10,
+            Self::OutOfRange => 11,
+            Self::Unimplemented => 12,
+            Self::Internal => 13,
+            Self::Unavailable => 14,
+            Self::DataLoss => 15,
+            Self::Unauthenticated => 16,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Code, code_of};
@@ -97,6 +125,7 @@ mod tests {
     fn each_code_has_the_number_that_names_it() {
         for number in 0..=16 {
             assert_eq!(code_of(number) as i32, number);
+            assert_eq!(code_of(number).number_step(), number);
         }
         assert_eq!((code_of(-1), code_of(17)), (Code::Unknown, Code::Unknown));
     }
