@@ -147,19 +147,24 @@ class NativeDecisions(ShellCase):
             self.check_rejected_replacements("image-chain", law, before, (after,))
 
     def test_cut_replay(self):
+        birth = "only the registered fork birth may open replay at its inherited position"
         self.check_rejected_replacements(
-            "boundary-basis", "a segment that continues a sealed one opens with its boundary cut unless it holds a birth",
-            "segment.required(physical, entry.fork.is_some())", ("segment.required(physical, true)",))
+            "boundary-basis", birth, "if entry.fork != self.pending_fork", ("if false",))
         self.check_rejected_replacements(
-            "boundary-basis", "a continuing segment names its sealed predecessor end",
-            "matches!(genesis.predecessor, rtdb_log::physical::Predecessor::Segment { .. })", ("true", "false"))
+            "boundary-basis", birth, "control_order::opens_fork(self.root.is_some(), self.head.0, lsn.0)", ("true",))
         self.check_rejected_replacements(
-            "boundary-basis", "a seated reader distinguishes the first frame from later frames",
-            "SegmentStart::of(&segment.genesis).locate(rtdb_storage_encoding::coord::Lsn(lsn.0))",
-            ("SegmentStart::of(&segment.genesis).locate(rtdb_storage_encoding::coord::Lsn(segment.genesis.base.0))",))
+            "boundary-basis", birth, "self.pending_fork = None;", ("",))
+        placement = "a boundary cut follows its named end before replay classifies it"
         self.check_rejected_replacements(
-            "boundary-basis", "a seated reader distinguishes the first frame from later frames",
-            "stand.segment_holding(lsn)", ("stand.segment_holding(Lsn(1))",))
+            "boundary-basis", placement, "replay_order::following(end.0)", ("Some(end.0)", "replay_order::following(at.0)"))
+        self.check_rejected_replacements(
+            "boundary-basis", placement, "if next != at.0", ("if next < at.0", "if false"))
+        opening = "only an opened cut with a transaction directly above the frontier opens the image"
+        self.check_rejected_replacements(
+            "boundary-basis", opening, "opened && root.0.checked_add(1) == Some(position.0)",
+            ("opened", "root.0.checked_add(1) == Some(position.0)"))
+        self.check_rejected_replacements(
+            "boundary-basis", opening, " && cut.through_tx().is_some()", ("",))
         fence = "boundary evidence comes from the newest segment holding the first record"
         self.check_rejected_replacements(
             "boundary-basis", fence, "stand.segment_holding(first)", ("stand.segment_holding(end)",))
@@ -171,8 +176,8 @@ class NativeDecisions(ShellCase):
             "live.boundary().replay(through_tx)", ("Some(live.latest_completed_tx())",))
         label = "the cut replay action controls both the opening and pending state"
         self.check_rejected_replacements(
-            "boundary-basis", label, "&cut, physical, frame_version, self.rooted_through(),",
-            ("&cut, physical, Version(physical.0), self.rooted_through(),",))
+            "boundary-basis", label, "&cut, lsn, frame_version, self.rooted_through(),",
+            ("&cut, lsn, Version(lsn.0), self.rooted_through(),",))
         self.check_rejected_replacements(
             "boundary-basis", label, "self.opened_before_publish || self.rooted_catalog(lsn),",
             ("self.opened_before_publish,",))
@@ -242,28 +247,25 @@ class NativeDecisions(ShellCase):
             ("an empty boundary still installs pending state",
              "self.cut = Some(PendingCut { at: position, hi,", "self.cut = hi.map(|_| PendingCut { at: position, hi,"),
             ("own cut replay checks the completed transaction version",
-             "latest_completed_tx(), through_tx, self.cut.is_some(), &seal,",
-             "latest_completed_tx(), Version(physical.0), self.cut.is_some(), &seal,"),
-            ("unpublished cuts block own and the seal must be adjacent",
-             "through_tx, self.cut.is_some(), &seal,", "through_tx, false, &seal,"),
-            ("unpublished cuts block own and the seal must be adjacent",
-             "physical, self.transactions.head().live().latest_completed_tx(),",
-             "rtdb_value::coord::Lsn(through_tx.0), self.transactions.head().live().latest_completed_tx(),"),
-            ("unpublished cuts block own and the seal must be adjacent",
-             "through_tx, self.cut.is_some(), &seal,", "through_tx, self.cut.is_some(), &another,"),
-            ("retained publications enter the checked scan",
-             "checkpoint::prepare(decoded, predecessor.0, end.0, extension, |frame|",
-             "checkpoint::prepare(decoded, floor.0, end.0, extension, |frame|"),
-            ("retained publications enter the checked scan",
-             "frame.at.0, published.map(|published| published.0), |root| root.through.0,", "frame.at.0, published.map(|published| published.0), |root| root.frontier.0,"),
-            ("retained publications enter the checked scan",
-             "&& entry.coordinates.earlier_cut(frame.at, Lsn(root.through.0), root.frontier)?", ""),
-            ("the chosen image keeps its anchor and publication status",
-             "let before_publish = selected.as_ref().is_some_and(|image| image.before_publish);",
-             "let before_publish = false;"),
-            ("the chosen image keeps its anchor and publication status",
-             "let (selected, earlier) = (opened.image, opened.basis);",
-             "let (selected, earlier) = (opened.image, None);"),
+             "cut::own(latest, through_tx, self.cut.is_some())", "cut::own(latest, through_tx, false)"),
+            ("own cut replay checks the completed transaction version",
+             "let latest = self.transactions.head().live().latest_completed_tx();", "let latest = None;"),
+            ("own cuts require the completed head and no pending cut",
+             "if version.0 != through.0", "if version.0 < through.0"),
+            ("own cuts require the completed head and no pending cut",
+             "if pending { return Err(OwnError::Pending); }", ""),
+            ("replay bounds the installed root by the requested end",
+             "installed_root(log, codec.database_id())", "installed_root(log, another)"),
+            ("replay bounds the installed root by the requested end",
+             "replay_order::admits_checkpoint(through.0, end.0)", "true"),
+            ("the opened image must agree with the installed cursor and expected stream",
+             ".image_of_root(codec.database(), &root)", ".image_of_root(codec.database(), &another)"),
+            ("the opened image must agree with the installed cursor and expected stream",
+             "if state.head != through", "if state.head > through"),
+            ("the opened image must agree with the installed cursor and expected stream",
+             "stream.check_aligned(state.head, state.version_at(state.head)?)?;", ""),
+            ("the opened image must agree with the installed cursor and expected stream",
+             "state.consumed = Some(root.cursor().clone());", "state.consumed = None;"),
             ("short recovery cannot install", "replay_order::resume(self.head.0, end.0, pending_anchor)",
              "replay_order::Resume::Current"),
             ("quarantine precedes installation of the returned state",
