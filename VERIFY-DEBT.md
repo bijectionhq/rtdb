@@ -13903,3 +13903,6 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Check session, ffi-core, pgwire, Flight SQL and native-api, and run caller binding, cancellation, unsettled-write, per-session timeout and native streamed-query regressions.
   - [ ] Exercise the native node timeout against the independent admission and wire deadlines, including retries, delayed consumers, exact replicas and disabled statement time.
   - [ ] Replay session values, Flight execution and native query proofs and the admission and view-cache shell controls.
+
+- [ ] Pass 29B, concurrent proof inventory (unverified)
+  - [ ] Replay compaction_heap and row_heads against their updated inputs, including the scan admission and shared ordering checks.
