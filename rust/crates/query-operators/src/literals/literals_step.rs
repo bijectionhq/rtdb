@@ -266,6 +266,31 @@ pub(super) fn gather_cell<T>(candidate: Option<(T, bool)>) -> Option<T> {
     }
 }
 
+/// A null has no payload. A fixed-width value and an empty variable-width value both use zero offset bytes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !is_null ==> call_requires(variable_length, ()),
+    ensures
+        out is None <==> is_null,
+        out matches Some(bytes) ==> call_ensures(variable_length, (), Some(bytes))
+            || (bytes == 0 && call_ensures(variable_length, (), None::<usize>)),
+))]
+pub(super) fn cell_payload_step<F: FnOnce() -> Option<usize>>(is_null: bool, variable_length: F) -> Option<usize> {
+    if is_null { return None; }
+    match variable_length() {
+        Some(bytes) => Some(bytes),
+        None => Some(0),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_null_cells_skip_the_payload_lookup_and_count_as_null() {
+    assert_eq!(cell_payload_step(true, || panic!()), None);
+    assert_eq!(cell_payload_step(false, || None), Some(0));
+    assert_eq!(cell_payload_step(false, || Some(0)), Some(0));
+    assert_eq!(cell_payload_step(false, || Some(7)), Some(7));
+}
+
 /// A missing or incompatible input declines the column without reading its payload.
 /// An admitted null consumes one validity slot and no offset space.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

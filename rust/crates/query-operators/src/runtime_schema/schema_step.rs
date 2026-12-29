@@ -432,6 +432,34 @@ fn aggregate_arguments_preserve_type_and_first_refusal() {
     assert_eq!(aggregate_input_step(Some(Ok(3)), 0, || Err(7)), Err(7));
 }
 
+/// BETWEEN checks both bounds against the operand. A lower-bound refusal comes first.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        compare.requires((operand, low)),
+        compare.ensures((operand, low), Ok::<(), E>(())) ==> compare.requires((operand, high)),
+    ensures
+        (out matches Err(error) && compare.ensures((operand, low), Err::<(), E>(error)))
+        || (compare.ensures((operand, low), Ok::<(), E>(())) && compare.ensures((operand, high), out)),
+))]
+pub(super) fn between_step<T: Copy, E, F: Fn(T, T) -> Result<(), E>>(
+    operand: T, low: T, high: T, compare: F,
+) -> Result<(), E> {
+    compare(operand, low)?;
+    compare(operand, high)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn between_checks_the_upper_bound_only_after_the_lower_bound_passes() {
+    assert_eq!(between_step(3, 5, 7, |operand, bound| {
+        assert_eq!((operand, bound), (3, 5));
+        Err(bound)
+    }), Err(5));
+    let check = |operand, bound| if operand == bound { Ok(()) } else { Err((operand, bound)) };
+    assert_eq!(between_step(3, 3, 7, check), Err((3, 7)));
+    assert_eq!(between_step(3, 3, 3, check), Ok(()));
+}
+
 /// Only binary equality calls require a comparable pair, even when the plan type still applies.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Some <==> (equality && types@.len() == 2),

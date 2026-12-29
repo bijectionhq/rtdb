@@ -24543,7 +24543,7 @@ rust/crates/query-operators/src/list_collection.rs	shared_source	shell	matches t
 rust/crates/query-operators/src/literals.rs	borrowed_cell	shell	Checks the non-null Arrow cell through cell_type_step and supplies the adopted reservation to singleton
 rust/crates/query-operators/src/literals.rs	bound_table_cell	shell	Projects plain Arrow parameters and supplies the field decode and parameter_type_step result to cell_type_step
 rust/crates/query-operators/src/literals.rs	bound_values_nulls	shell	Polls cancellation and supplies each Arrow candidate and lazy payload to bound_measure_step under the signed offset limit
-rust/crates/query-operators/src/literals.rs	cell_payload	shell	Reads validity before the Arrow UTF-8 or binary length and reports no variable payload for fixed width cells.
+rust/crates/query-operators/src/literals.rs	cell_payload	shell	Supplies validity and lazy UTF-8 or binary lengths to cell_payload_step for null and fixed-width accounting
 rust/crates/query-operators/src/literals.rs	columns	shell	Projects the Arrow column count from page_at and applies page_extent for absent pages.
 rust/crates/query-operators/src/literals.rs	compatible_rows	shell	Feeds the Arrow layouts of each row to gather_row and gather_cell with cancellation
 rust/crates/query-operators/src/literals.rs	fill_columns	shell	Prepares cells in row order and follows evaluate_step to retain funded inputs or evaluate and charge the value
@@ -24774,7 +24774,7 @@ rust/crates/query-operators/src/runtime_schema.rs	literal_schema	shell	types eac
 rust/crates/query-operators/src/runtime_schema.rs	mapped_schema	shell	Applies projection_fields, output_type and null_extend or checks filter and sort expressions on the input
 rust/crates/query-operators/src/runtime_schema.rs	operator_type	shell	Validates cast sources and supplies operand types to unary_type, binary_plan and call_type
 rust/crates/query-operators/src/runtime_schema.rs	pair_schema	shell	Returns the body schema or combines both inputs through join or set typing
-rust/crates/query-operators/src/runtime_schema.rs	predicate_type	shell	Checks comparisons and IN membership, selects the pattern signature with like_step and keeps duration literal types
+rust/crates/query-operators/src/runtime_schema.rs	predicate_type	shell	Supplies ordered bounds to between_step, validates IN membership, selects the pattern signature with like_step and keeps duration literal types
 rust/crates/query-operators/src/runtime_schema.rs	relation_types	shell	Grows the caller stack around relation_types_at
 rust/crates/query-operators/src/runtime_schema.rs	relation_types_at	shell	Emits children in physical order through emit_child_step and retains aggregate types through emit_aggregate_step before assembling the node with emitted_step
 rust/crates/query-operators/src/runtime_schema.rs	replacement_type	shell	source_rule of the verified schema_step decides; compiles a pattern that stands in the plan

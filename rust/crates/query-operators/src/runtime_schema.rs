@@ -434,8 +434,7 @@ fn predicate_type(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Result<
     Ok(match expr {
         Expr::Between { operand,low,high,symmetric,order } => {
             let (operand,low,high) = (child(operand)?,child(low)?,child(high)?);
-            rtdb_plan::validate_predicate_comparison_types(&operand,&low)?;
-            rtdb_plan::validate_predicate_comparison_types(&operand,&high)?;
+            schema_step::between_step(&operand, &low, &high, rtdb_plan::validate_predicate_comparison_types)?;
             Expr::Between { operand: Box::new(typed(operand)),low: Box::new(typed(low)),high: Box::new(typed(high)),symmetric: *symmetric,order: *order }.data_type()
         },
         Expr::In { expr, values, negated } => {

@@ -182,11 +182,10 @@ fn bound_table_cell<'a>(expression: &Expr, execution: &'a ExpressionExecution) -
 fn cell_payload(array: &arrow_array::ArrayRef, row: usize) -> Option<usize> {
     use arrow_array::cast::AsArray;
 
-    if array.is_null(row) { return None; }
-    Some(match array.data_type() {
-        DataType::Utf8 => array.as_string::<i32>().value_length(row) as usize,
-        DataType::Binary => array.as_binary::<i32>().value_length(row) as usize,
-        _ => 0,
+    literals_step::cell_payload_step(array.is_null(row), || match array.data_type() {
+        DataType::Utf8 => Some(array.as_string::<i32>().value_length(row) as usize),
+        DataType::Binary => Some(array.as_binary::<i32>().value_length(row) as usize),
+        _ => None,
     })
 }
 
