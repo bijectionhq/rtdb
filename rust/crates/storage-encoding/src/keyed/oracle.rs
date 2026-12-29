@@ -9912,9 +9912,30 @@ fn descends(previous: Option<u32>, key: u32) -> bool {
     match previous { Some(upper) => key < upper, None => false }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn reverse_limit<T>(low: Option<T>, first: Option<T>) -> Option<T> {
+        if low is Some { low } else { first }
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (previous is Some && row.0 < previous->Some_0.0
-        && previous->Some_0.0 <= probe && expected == Some(row.1)),
+    ensures out == reverse_limit(low, first),
+))]
+fn reverse_bound<T>(low: Option<T>, first: Option<T>) -> Option<T> {
+    match low { Some(value) => Some(value), None => first }
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn valid_floor_descent(previous: SlotHit, row: (u32, u32), probe: u32, expected: Option<u32>) -> bool {
+        previous is Some && row.0 < previous->Some_0.0
+            && previous->Some_0.0 <= probe && expected == Some(row.1)
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == valid_floor_descent(previous, row, probe, expected),
 ))]
 pub(super) fn floor_descent(previous: SlotHit, row: (u32, u32), probe: u32, expected: Option<u32>) -> bool {
     descends(row_key(previous), row.0)
@@ -9923,8 +9944,29 @@ pub(super) fn floor_descent(previous: SlotHit, row: (u32, u32), probe: u32, expe
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (previous is Some && lo < key && key < previous->Some_0
-        && previous->Some_0 <= hi && previous->Some_0 < target),
+    ensures
+        out == valid_floor_descent(reverse_limit(*old(low), first), row, probe, expected),
+        *final(low) == (if out { Some(row) } else { *old(low) }),
+))]
+pub(super) fn floor_reverse_step(
+    low: &mut SlotHit, first: SlotHit, row: (u32, u32), probe: u32, expected: Option<u32>,
+) -> bool {
+    let previous = reverse_bound(*low, first);
+    let accepted = floor_descent(previous, row, probe, expected);
+    if accepted { *low = Some(row); }
+    accepted
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn valid_threshold_descent(previous: Option<i32>, key: i32, lo: i32, hi: i32, target: i32) -> bool {
+        previous is Some && lo < key && key < previous->Some_0
+            && previous->Some_0 <= hi && previous->Some_0 < target
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == valid_threshold_descent(previous, key, lo, hi, target),
 ))]
 pub(super) fn threshold_descent(previous: Option<i32>, key: i32, lo: i32, hi: i32, target: i32) -> bool {
     match previous {
@@ -9934,9 +9976,30 @@ pub(super) fn threshold_descent(previous: Option<i32>, key: i32, lo: i32, hi: i3
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (previous is Some && row.0 < previous->Some_0.0
-        && (after is Some ==> after->Some_0 < row.0)
-        && (through is Some ==> row.0 <= through->Some_0) && (!odd || row.1 % 2 == 1)),
+    ensures
+        out == valid_threshold_descent(reverse_limit(*old(low), first), key, lo, hi, target),
+        *final(low) == (if out { Some(key) } else { *old(low) }),
+))]
+pub(super) fn threshold_reverse_step(
+    low: &mut Option<i32>, first: Option<i32>, key: i32, lo: i32, hi: i32, target: i32,
+) -> bool {
+    let previous = reverse_bound(*low, first);
+    let accepted = threshold_descent(previous, key, lo, hi, target);
+    if accepted { *low = Some(key); }
+    accepted
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn valid_page_descent(previous: SlotHit, row: (u32, u32), after: Option<u32>, through: Option<u32>, odd: bool) -> bool {
+        previous is Some && row.0 < previous->Some_0.0
+            && (after is Some ==> after->Some_0 < row.0)
+            && (through is Some ==> row.0 <= through->Some_0) && (!odd || row.1 % 2 == 1)
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == valid_page_descent(previous, row, after, through, odd),
 ))]
 pub(super) fn page_descent(previous: SlotHit, row: (u32, u32), after: Option<u32>, through: Option<u32>, odd: bool) -> bool {
     descends(row_key(previous), row.0)
@@ -9944,32 +10007,116 @@ pub(super) fn page_descent(previous: SlotHit, row: (u32, u32), after: Option<u32
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (previous is Some && key < previous->Some_0
-        && payload is Some && payload->Some_0 % 2 == 1),
+    ensures
+        out == valid_page_descent(reverse_limit(*old(low), first), row, after, through, odd),
+        *final(low) == (if out { Some(row) } else { *old(low) }),
+))]
+pub(super) fn page_reverse_step(
+    low: &mut SlotHit, first: SlotHit, row: (u32, u32), after: Option<u32>, through: Option<u32>, odd: bool,
+) -> bool {
+    let previous = reverse_bound(*low, first);
+    let accepted = page_descent(previous, row, after, through, odd);
+    if accepted { *low = Some(row); }
+    accepted
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn valid_odd_descent(previous: Option<u32>, key: u32, payload: Option<u32>) -> bool {
+        previous is Some && key < previous->Some_0
+            && payload is Some && payload->Some_0 % 2 == 1
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == valid_odd_descent(previous, key, payload),
 ))]
 pub(super) fn odd_descent(previous: Option<u32>, key: u32, payload: Option<u32>) -> bool {
     descends(previous, key) && match payload { Some(v) => index_member(v), None => false }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (previous is Some && key < previous->Some_0
-        && cut < key && remaining),
+    ensures
+        out == valid_odd_descent(reverse_limit(*old(low), first), key, payload),
+        *final(low) == (if out { Some(key) } else { *old(low) }),
+))]
+pub(super) fn odd_reverse_step(
+    low: &mut Option<u32>, first: Option<u32>, key: u32, payload: Option<u32>,
+) -> bool {
+    let previous = reverse_bound(*low, first);
+    let accepted = odd_descent(previous, key, payload);
+    if accepted { *low = Some(key); }
+    accepted
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn valid_drain_descent(previous: Option<u32>, key: u32, cut: u32, remaining: bool) -> bool {
+        previous is Some && key < previous->Some_0
+            && cut < key && remaining
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == valid_drain_descent(previous, key, cut, remaining),
 ))]
 pub(super) fn drain_descent(previous: Option<u32>, key: u32, cut: u32, remaining: bool) -> bool {
     descends(previous, key) && cut < key && remaining
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (previous is Some && key < previous->Some_0
-        && in_tree && in_set),
+    ensures
+        out == valid_drain_descent(reverse_limit(*old(low), first), key, cut, remaining),
+        *final(low) == (if out { Some(key) } else { *old(low) }),
+))]
+pub(super) fn drain_reverse_step(
+    low: &mut Option<u32>, first: Option<u32>, key: u32, cut: u32, remaining: bool,
+) -> bool {
+    let previous = reverse_bound(*low, first);
+    let accepted = drain_descent(previous, key, cut, remaining);
+    if accepted { *low = Some(key); }
+    accepted
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn valid_transfer_descent(previous: Option<u32>, key: u32, in_tree: bool, in_set: bool) -> bool {
+        previous is Some && key < previous->Some_0
+            && in_tree && in_set
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == valid_transfer_descent(previous, key, in_tree, in_set),
 ))]
 pub(super) fn transfer_descent(previous: Option<u32>, key: u32, in_tree: bool, in_set: bool) -> bool {
     descends(previous, key) && in_tree && in_set
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (previous is Some && row.0 < previous->Some_0.0
-        && saved == Some(row.1) && taken == saved),
+    ensures
+        out == valid_transfer_descent(reverse_limit(*old(low), first), key, in_tree, in_set),
+        *final(low) == (if out { Some(key) } else { *old(low) }),
+))]
+pub(super) fn transfer_reverse_step(
+    low: &mut Option<u32>, first: Option<u32>, key: u32, in_tree: bool, in_set: bool,
+) -> bool {
+    let previous = reverse_bound(*low, first);
+    let accepted = transfer_descent(previous, key, in_tree, in_set);
+    if accepted { *low = Some(key); }
+    accepted
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn valid_fork_descent(previous: SlotHit, row: (u32, u32), saved: Option<u32>, taken: Option<u32>) -> bool {
+        previous is Some && row.0 < previous->Some_0.0
+            && saved == Some(row.1) && taken == saved
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == valid_fork_descent(previous, row, saved, taken),
 ))]
 pub(super) fn fork_descent(previous: SlotHit, row: (u32, u32), saved: Option<u32>, taken: Option<u32>) -> bool {
     descends(row_key(previous), row.0)
@@ -9977,16 +10124,58 @@ pub(super) fn fork_descent(previous: SlotHit, row: (u32, u32), saved: Option<u32
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (previous is Some && key < previous->Some_0
-        && key < edited && saved && live),
+    ensures
+        out == valid_fork_descent(reverse_limit(*old(low), first), row, saved, taken),
+        *final(low) == (if out { Some(row) } else { *old(low) }),
+))]
+pub(super) fn fork_reverse_step(
+    low: &mut SlotHit, first: SlotHit, row: (u32, u32), saved: Option<u32>, taken: Option<u32>,
+) -> bool {
+    let previous = reverse_bound(*low, first);
+    let accepted = fork_descent(previous, row, saved, taken);
+    if accepted { *low = Some(row); }
+    accepted
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn valid_edit_descent(previous: Option<u32>, key: u32, edited: u32, saved: bool, live: bool) -> bool {
+        previous is Some && key < previous->Some_0
+            && key < edited && saved && live
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == valid_edit_descent(previous, key, edited, saved, live),
 ))]
 pub(super) fn edit_descent(previous: Option<u32>, key: u32, edited: u32, saved: bool, live: bool) -> bool {
     descends(previous, key) && key < edited && saved && live
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (previous is Some && row.0 < previous->Some_0.0
-        && row.0 < written && expected == Some(row.1)),
+    ensures
+        out == valid_edit_descent(reverse_limit(*old(low), first), key, edited, saved, live),
+        *final(low) == (if out { Some(key) } else { *old(low) }),
+))]
+pub(super) fn edit_reverse_step(
+    low: &mut Option<u32>, first: Option<u32>, key: u32, edited: u32, saved: bool, live: bool,
+) -> bool {
+    let previous = reverse_bound(*low, first);
+    let accepted = edit_descent(previous, key, edited, saved, live);
+    if accepted { *low = Some(key); }
+    accepted
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn valid_write_descent(previous: SlotHit, row: (u32, u32), written: u32, expected: Option<u32>) -> bool {
+        previous is Some && row.0 < previous->Some_0.0
+            && row.0 < written && expected == Some(row.1)
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == valid_write_descent(previous, row, written, expected),
 ))]
 pub(super) fn write_descent(previous: SlotHit, row: (u32, u32), written: u32, expected: Option<u32>) -> bool {
     descends(row_key(previous), row.0)
@@ -9994,8 +10183,29 @@ pub(super) fn write_descent(previous: SlotHit, row: (u32, u32), written: u32, ex
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (previous is Some && row.0 < previous->Some_0.0
-        && original == Some(row.1) && model == original),
+    ensures
+        out == valid_write_descent(reverse_limit(*old(low), first), row, written, expected),
+        *final(low) == (if out { Some(row) } else { *old(low) }),
+))]
+pub(super) fn write_reverse_step(
+    low: &mut SlotHit, first: SlotHit, row: (u32, u32), written: u32, expected: Option<u32>,
+) -> bool {
+    let previous = reverse_bound(*low, first);
+    let accepted = write_descent(previous, row, written, expected);
+    if accepted { *low = Some(row); }
+    accepted
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn valid_detached_descent(previous: SlotHit, row: (u32, u32), original: Option<u32>, model: Option<u32>) -> bool {
+        previous is Some && row.0 < previous->Some_0.0
+            && original == Some(row.1) && model == original
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == valid_detached_descent(previous, row, original, model),
 ))]
 pub(super) fn detached_descent(previous: SlotHit, row: (u32, u32), original: Option<u32>, model: Option<u32>) -> bool {
     descends(row_key(previous), row.0)
@@ -10003,12 +10213,47 @@ pub(super) fn detached_descent(previous: SlotHit, row: (u32, u32), original: Opt
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (previous is Some && time < previous->Some_0 && previous->Some_0 <= through
-        && (after is Some ==> after->Some_0 < time)),
+    ensures
+        out == valid_detached_descent(reverse_limit(*old(low), first), row, original, model),
+        *final(low) == (if out { Some(row) } else { *old(low) }),
+))]
+pub(super) fn detached_reverse_step(
+    low: &mut SlotHit, first: SlotHit, row: (u32, u32), original: Option<u32>, model: Option<u32>,
+) -> bool {
+    let previous = reverse_bound(*low, first);
+    let accepted = detached_descent(previous, row, original, model);
+    if accepted { *low = Some(row); }
+    accepted
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn valid_instant_descent(previous: Option<i64>, time: i64, after: Option<i64>, through: i64) -> bool {
+        previous is Some && time < previous->Some_0 && previous->Some_0 <= through
+            && (after is Some ==> after->Some_0 < time)
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == valid_instant_descent(previous, time, after, through),
 ))]
 pub(super) fn instant_descent(previous: Option<i64>, time: i64, after: Option<i64>, through: i64) -> bool {
     match previous {
         Some(t) => time < t && t <= through && valid_time(Some(time), after, through),
         None => false,
     }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == valid_instant_descent(reverse_limit(*old(low), first), time, after, through),
+        *final(low) == (if out { Some(time) } else { *old(low) }),
+))]
+pub(super) fn instant_reverse_step(
+    low: &mut Option<i64>, first: Option<i64>, time: i64, after: Option<i64>, through: i64,
+) -> bool {
+    let previous = reverse_bound(*low, first);
+    let accepted = instant_descent(previous, time, after, through);
+    if accepted { *low = Some(time); }
+    accepted
 }
