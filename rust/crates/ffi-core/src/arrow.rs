@@ -319,7 +319,7 @@ pub(super) enum ArrowOutput<'a, 'call> {
 impl ArrowOutput<'_, '_> {
     #[allow(unsafe_code)]
     pub(super) fn is_owned(&self) -> bool {
-        // SAFETY: CallScope lends the matching repr(C) slot with release initialized.
+        // SAFETY: The call boundary lends the matching repr(C) slot with release initialized.
         // Output cannot be written or consumed during this borrow. A raw field
         // address avoids borrowing any uninitialized fields.
         unsafe {
@@ -368,9 +368,11 @@ fn output_ownership_reads_only_the_initialized_callback_of_each_header() {
         let status = unsafe {
             (&raw mut (*array.as_mut_ptr().cast::<ArrayHeader>()).release).write(array_owned.then_some(release_array));
             (&raw mut (*schema.as_mut_ptr().cast::<SchemaHeader>()).release).write(schema_owned.then_some(release_schema));
-            super::call::<super::RtdbEmbeddedAbi>(std::ptr::null_mut(), |_, scope| {
-                let array = scope.argument(array.as_mut_ptr()).output()?;
-                let schema = scope.argument(schema.as_mut_ptr()).output()?;
+            let args = (0_u64, array.as_mut_ptr(), schema.as_mut_ptr(), std::ptr::null_mut::<u32>());
+            super::call::<super::RtdbEmbeddedAbi, _>(args, std::ptr::null_mut(), |_, args| {
+                let (_, array, schema, _) = args.split();
+                let array = array.output()?;
+                let schema = schema.output()?;
                 result = Some((ArrowOutput::Array(&array).is_owned(), ArrowOutput::Schema(&schema).is_owned()));
                 Ok(())
             })
@@ -635,7 +637,7 @@ mod foreign {
             if self.0.release().is_none() {
                 return Err(invalid("Arrow parameter schema has already been released"));
             }
-            // Only CallScope can supply the argument. Its live schema contract
+            // Only the call boundary can supply the argument. Its live schema contract
             // covers the full immutable tree for the lifetime of this borrow.
             Ok(ForeignSchema(self.0))
         }

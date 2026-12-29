@@ -315,34 +315,18 @@ mod boundary {
         pub(super) fn write(self, value: T) -> &'call mut T { self.0.write(value) }
     }
 
-    /// A single argument supplied by the caller. Dispatch may move it but cannot
+    /// An argument or ordered tuple supplied by the caller. Dispatch may move it but cannot
     /// replace its address or length, duplicate an output or extend its lifetime.
     pub(super) struct Argument<'call, T> {
         value: T,
         _scope: CallScope<'call>,
     }
 
-    impl<'call> CallScope<'call> {
-        /// # Safety
-        /// Pass each argument once, unchanged and with its original ABI type.
-        /// A tuple must be the complete ordered argument list excluding the diagnostic.
-        /// In write_rows and either bind signature, the array and schema are a
-        /// matching initialized pair satisfying RowInput::import when both are live.
-        /// The three-argument mutable pair is exclusively a retained bind, never
-        /// output storage. Its buffers remain immutable and live through release.
-        /// An aligned non-null keystore lends its size word and, only on a size match,
-        /// the initialized table. The host offers one transfer of its context and
-        /// keeps callbacks and context valid under rtdb_types.h through release.
-        /// Each other non-null aligned const pointer lends an initialized immutable
-        /// value through the call. Each non-null aligned mutable pointer lends exclusive
-        /// storage disjoint from all other arguments, with Arrow release initialized.
-        /// A live const Arrow schema lends its entire immutable C Data tree
-        /// under the contract of ForeignSchema::borrow for the call lifetime.
-        /// A non-null span of representable length lends immutable initialized bytes
-        /// in one allocation for the same lifetime.
-        #[allow(unsafe_code)]
-        pub(super) unsafe fn argument<T>(self, value: T) -> Argument<'call, T> {
-            Argument { value, _scope: self }
+    #[forbid(unsafe_code)]
+    impl<'call, T> Argument<'call, (u64, T)> {
+        pub(super) fn handle_args(self) -> (u64, Argument<'call, T>) {
+            let (handle, value) = self.value;
+            (handle, Argument { value, _scope: self._scope })
         }
     }
 
@@ -510,21 +494,35 @@ mod boundary {
     /// Runs one slot. An `error` that is null or not aligned only loses the reason: the status is the same.
     ///
     /// # Safety
-    /// A non-null aligned diagnostic pointer must be an exclusive output of the table's contract.
+    /// Pass the entire ordered ABI argument list once, unchanged, with the diagnostic separate.
+    /// A non-null aligned diagnostic must be exclusive and disjoint from all other arguments.
+    /// In write_rows and either bind signature, the array and schema are a
+    /// matching initialized pair satisfying RowInput::import when both are live.
+    /// The three-argument mutable pair is exclusively a retained bind, never
+    /// output storage. Its buffers remain immutable and live through release.
+    /// An aligned non-null keystore lends its size word and, only on a size match,
+    /// the initialized table. The host offers one transfer of its context and
+    /// keeps callbacks and context valid under rtdb_types.h through release.
+    /// Each other non-null aligned const pointer lends an initialized immutable
+    /// value through the call. Each non-null aligned mutable pointer lends exclusive
+    /// storage disjoint from all other arguments, with Arrow release initialized.
+    /// A live const Arrow schema lends its entire immutable C Data tree
+    /// under the contract of ForeignSchema::borrow for the call lifetime.
+    /// A non-null span of representable length lends immutable initialized bytes
+    /// in one allocation for the same lifetime.
     #[allow(unsafe_code)]
-    pub(super) unsafe fn call<L: Library>(
-        error: *mut u64, work: impl for<'call> FnOnce(&'static Handles, CallScope<'call>) -> Answer<()>,
+    pub(super) unsafe fn call<L: Library, T: Copy>(
+        args: T, error: *mut u64, work: impl for<'call> FnOnce(&'static Handles, Argument<'call, T>) -> Answer<()>,
     ) -> i32 {
         let scope = CallScope(std::marker::PhantomData);
         let answer = catch_unwind(AssertUnwindSafe(|| {
             keystore::refuse_reentry()?;
-            work(L::HANDLES, scope)
+            work(L::HANDLES, Argument { value: args, _scope: scope })
         })).unwrap_or_else(|_| Err(Fault::failed(errors::PANIC, "A native call panicked")));
         let error = if error.is_null() || !error.is_aligned() {
             None
         } else {
-            // SAFETY: the diagnostic slot is exclusive and disjoint from all slot arguments.
-            unsafe { scope.argument(error) }.output().ok()
+            Argument { value: error, _scope: scope }.output().ok()
         };
         let (status, reason) = match answer {
             Ok(()) => (0, 0),
@@ -565,7 +563,7 @@ fn message(handles: &'static Handles, value: &impl Message, memory: &Arc<MemoryB
 #[allow(unsafe_code)]
 unsafe extern "C" fn handle_action<L: Library, A: slots::HandleCall<()>>(handle: u64, error: *mut u64) -> i32 {
     // SAFETY: the table lends the optional diagnostic slot. The action receives only the registry and ID.
-    unsafe { call::<L>(error, |handles, _| (A::RUN)(handles, handle)) }
+    unsafe { call::<L, _>(handle, error, |handles, id| (A::RUN)(handles, id.value())) }
 }
 
 #[allow(unsafe_code)]
@@ -574,7 +572,10 @@ unsafe extern "C" fn handle_slot<L: Library, A: slots::HandleSlot<T>, T: Copy>(h
     // output with release initialized for Arrow. The diagnostic is disjoint.
     // Bind the original argument once before passing it to the selected operation.
     unsafe {
-        call::<L>(error, |handles, scope| A::invoke(handles, handle, scope.argument(argument)))
+        call::<L, _>((handle, argument), error, |handles, args| {
+            let (handle, argument) = args.handle_args();
+            A::invoke(handles, handle, argument)
+        })
     }
 }
 
@@ -587,11 +588,7 @@ where for<'a> S: slots::Slot<slots::Three<'a, A, B, C>> {
     // (including the diagnostic), with release initialized for Arrow outputs.
     // A bind lends a matched initialized pair, exclusively for retained
     // inputs with backing live through release. Preserve the full signature.
-    unsafe {
-        call::<L>(error, |handles, scope| {
-            S::invoke(handles, scope.argument((first, second, third)))
-        })
-    }
+    unsafe { call::<L, _>((first, second, third), error, |handles, args| S::invoke(handles, args)) }
 }
 
 #[allow(unsafe_code)]
@@ -606,11 +603,7 @@ where for<'a> S: slots::Slot<slots::Four<'a, A, B, C, D>> {
     // on a size match, with one context transfer under rtdb_types.h.
     // A write lends a matched initialized Arrow pair through the copy.
     // Bind the complete signature once so its input pair cannot be substituted.
-    unsafe {
-        call::<L>(error, |handles, scope| {
-            S::invoke(handles, scope.argument((first, second, third, fourth)))
-        })
-    }
+    unsafe { call::<L, _>((first, second, third, fourth), error, |handles, args| S::invoke(handles, args)) }
 }
 
 #[forbid(unsafe_code)]

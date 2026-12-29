@@ -503,7 +503,7 @@ fn misaligned_diagnostic_storage_stays_untouched_and_preserves_status() {
     let refuse = |error| {
         // SAFETY: call ignores null and misaligned diagnostic pointers.
         // The aligned case lends a separate writable word.
-        unsafe { call::<RtdbAbi>(error, |_, _| Err(invalid("Refused input").into())) }
+        unsafe { call::<RtdbAbi, _>(0_u64, error, |_, _| Err(invalid("Refused input").into())) }
     };
     let mut error = 0;
     let status = refuse(&mut error);
@@ -511,6 +511,22 @@ fn misaligned_diagnostic_storage_stays_untouched_and_preserves_status() {
     assert_eq!(refuse(std::ptr::null_mut()), status);
     assert_eq!(refuse(misaligned), status);
     assert_eq!(storage, [u64::MAX; 2]);
+}
+
+#[test]
+fn diagnostic_remains_exclusive_when_a_slot_panics_after_writing_its_output() {
+    let mut output = u64::MAX;
+    let mut error = 0;
+    // SAFETY: the handle result and diagnostic are separate writable words.
+    let status = unsafe {
+        call::<RtdbAbi, _>((42_u64, &raw mut output), &mut error, |_, args| {
+            let (handle, out) = args.handle_args();
+            out.output()?.write(handle);
+            panic!("slot failed after writing its result")
+        })
+    };
+    assert_eq!(output, 42);
+    assert_eq!(diagnostic(status, error).code, errors::PANIC);
 }
 
 #[test]

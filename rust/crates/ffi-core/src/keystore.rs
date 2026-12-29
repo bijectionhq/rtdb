@@ -102,7 +102,7 @@ impl<'call> Bridge<'call> {
         if keys.is_null() || !keys.is_aligned() {
             return Err(invalid("The keystore is null or not aligned"));
         }
-        // SAFETY: CallScope binds the original pointer once. The host lends the
+        // SAFETY: The call boundary binds the original pointer once. The host lends the
         // size word and, on a match, the whole initialized table for this copy.
         // Its callbacks and context stay valid through the single release.
         let RtdbKeystore { ctx, release, sign, agree, wrap, unwrap, .. } = unsafe {
@@ -221,8 +221,11 @@ mod tests {
         // SAFETY: each test lends its size word and any matching table, and
         // keeps Seen live through release. No diagnostic slot is requested.
         let status = unsafe {
-            crate::call::<crate::RtdbEmbeddedAbi>(std::ptr::null_mut(), |_, scope| {
-                result = Some(work(Bridge::adopt(scope.argument(keys))));
+            let config = RtdbSlice { data: std::ptr::null(), length: 0 };
+            let args = (config, keys, 1024_usize, std::ptr::null_mut::<u64>());
+            crate::call::<crate::RtdbEmbeddedAbi, _>(args, std::ptr::null_mut(), |_, args| {
+                let (_, keys, _, _) = args.split();
+                result = Some(work(Bridge::adopt(keys)));
                 Ok(())
             })
         };
