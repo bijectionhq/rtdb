@@ -3514,7 +3514,7 @@ impl Objects for ContendingBucket {
                 for page in 0..rival.pages {
                     let over = rival.keyrings.primary_keyring(&rival.object, rival.seal).await.unwrap().successors(page).cloned().collect();
                     let suffix = (u128::from(n) << 32) | u128::from(page);
-                    let patch = format!("data/test/patches/{}/{:016x}-{suffix:032x}.pages", DATABASE.simple(), rival.position);
+                    let patch = format!("rival/{}/{:016x}-{suffix:032x}.pages", DATABASE.simple(), rival.position);
                     successors.push(PageSuccessor { page, successor: Successor { patch, page: 0, scope: [0xee; 16], segment: rival.position }, over });
                 }
                 let edit = ObjectErasure::successors(rival.object.clone(), rival.seal, NonEmptySuccessors::from_vec(successors).unwrap(), None);

@@ -269,7 +269,9 @@ impl World {
                     }
                 }
                 writer.forks().retained_root(None).await.unwrap();
-                cell.logs.compact_all(db, &mut writer).await.unwrap();
+                if !without_passes.contains(&db) {
+                    cell.logs.compact_all(db, &mut writer).await.unwrap();
+                }
                 self.park(writer).await;
             }
             // Longer than every lease. All rounds together stay inside the history window, so that no row leaves by its age.

@@ -1023,8 +1023,8 @@ mod tests {
         assert!(lost.end().0 > durable_at);
         assert_eq!(lost.successor(), successor);
 
-        // Opening a writer on the declared-loss database fails explicitly (`Gone`) rather than fabricating history.
+        // Opening a writer on the declared-loss database fails explicitly (`Gone` -> `REFUSED_NOT_FOUND`) rather than fabricating history.
         let reopen_err = cell.logs.writer(DATABASE, 2).await.err().expect("lost database cannot reopen");
-        assert!(reopen_err.is_gone());
+        assert_eq!(reopen_err.code, rtdb_log::errors::REFUSED_NOT_FOUND, "{reopen_err:?}");
     }
 }

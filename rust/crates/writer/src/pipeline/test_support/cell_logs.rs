@@ -240,8 +240,10 @@ impl CellLogs {
         if let State::Writing(_) = self.state(db).await? {
             self.park_for_end(db, ENDING_NODE).await?;
         }
-        let last_masking = self.image_of(db).await.last_masking;
-        self.observer.admin().retire_log(DatabaseId::from_uuid(db)).await.map_err(rtdb_log::MutationError::anomaly)?;
+        let last_masking = self.storage.newest_root(db).await?.map_or(Lsn(0), |image| image.last_masking);
+        if !matches!(self.state(db).await?, State::Closed { .. }) {
+            self.observer.admin().retire_log(DatabaseId::from_uuid(db)).await.map_err(rtdb_log::MutationError::anomaly)?;
+        }
         self.standings.end(db, End::Dropped);
         let state = self.state(db).await?;
         let State::Closed { through } = state else { panic!("a retired log is closed: {state:?}") };

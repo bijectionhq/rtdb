@@ -299,7 +299,7 @@ impl Collector {
         let resolutions = self.resolutions(member, issuer, position).await?;
         for (through, time, digest) in roots {
             let Some(image) = self.root_image(member, through, digest, &cache).await? else { continue };
-            let judged = BoundingRoot::judge(through, time.0, t_e.0, image.head().basis.version().0, resolutions.order(&image));
+            let judged = BoundingRoot::judge(through, time.0, t_e.0, super::images::image_version(&image), resolutions.order(&image));
             if judged.is_some() { return Ok(judged); }
         }
         Ok(None)

@@ -89,6 +89,12 @@ enum IssuedRows {
     Ended,
 }
 
+/// The version of `image`, including any folded lineage-mask control entry (`decided_through`).
+pub(super) fn image_version(image: &DbHead) -> u64 {
+    let cut = image.head().basis.version().0;
+    image.decided_through().map_or(cut, |at| cut.max(at.0))
+}
+
 impl Resolutions {
     /// The version `image`'s history orders the erase at ([`super::frame_bound::ordered`]).
     ///
@@ -114,7 +120,7 @@ impl Resolutions {
 
     /// Whether `image` is at or past the version that its history orders the erase at.
     pub(super) fn shown(&self, image: &DbHead) -> bool {
-        super::frame_bound::reflected(image.head().basis.version().0, self.order(image)).is_some()
+        super::frame_bound::reflected(image_version(image), self.order(image)).is_some()
     }
 }
 
@@ -124,7 +130,7 @@ impl Resolutions {
 pub(super) fn resolved(
     image: &DbHead, resolutions: &Resolutions, closed: &BTreeSet<rtdb_storage_encoding::key_id::KeyId>,
 ) -> Result<Option<u64>> {
-    let clean_from = super::frame_bound::reflected(image.head().basis.version().0, resolutions.order(image));
+    let clean_from = super::frame_bound::reflected(image_version(image), resolutions.order(image));
     let series = image.instant_series();
     if clean_from.is_some() && !closed.is_empty() && series.rewrite_excluding(closed)? != *series { return Ok(None); }
     Ok(clean_from)
@@ -680,7 +686,7 @@ impl Collector {
             let Some(image) = self.root_image(owner, at, digest, &cache).await? else { return Ok(None) };
             let clean_from = resolved(&image, &resolutions, &closed)?;
             kept.push(Root { own: owner == member, through: at, clean_from });
-            if owner == member { own_versions.insert(at, image.head().basis.version()); }
+            if owner == member { own_versions.insert(at, Version(image_version(&image))); }
             if clean_from.is_none() { break; }
             if step::replaces_model_root(model_head.as_ref().map(|(own, _)| *own)) { model_head = Some((owner == member, image)); }
         }

@@ -1381,24 +1381,42 @@ impl Committed {
         let database = codec.database_id();
         let mut next = replay_step::first_unread(verify.map(|at| at.0), self.head.0)
             .map(Lsn).ok_or_else(rtdb_log::errors::exhausted).map_err(WarmStop::Failed)?;
-        let mut frames = match log.read(database, next, end) {
-            Ok(frames) => frames,
-            Err(refusal) => return Err(stopped(log, database, next, refusal.anomaly()).await),
-        };
-        while next <= end {
-            let frame = match next_frame(&mut frames, next, StorageRefusal::Transient).await {
-                Ok(frame) => frame,
+        let mut fenced_retries = 0u32;
+        'scan: loop {
+            let mut frames = match log.read(database, next, end) {
+                Ok(frames) => frames,
+                Err(StorageRefusal::Fenced) if fenced_retries < 16 => {
+                    let stop = stopped(log, database, next, StorageRefusal::Fenced.anomaly()).await;
+                    if matches!(stop, WarmStop::Trimmed(_)) { return Err(stop); }
+                    fenced_retries += 1;
+                    tokio::time::sleep(std::time::Duration::from_millis(u64::from(fenced_retries))).await;
+                    continue 'scan;
+                }
                 Err(refusal) => return Err(stopped(log, database, next, refusal.anomaly()).await),
             };
-            if let Some(at) = verify.take() {
-                self.compare_anchor(LogView { log, codec }, at, &frame, verify).await?;
-            } else {
-                self.apply_frame(LogView { log, codec }, next, &frame).await?;
+            while next <= end {
+                let frame = match next_frame(&mut frames, next, StorageRefusal::Transient).await {
+                    Ok(frame) => frame,
+                    Err(StorageRefusal::Fenced) if fenced_retries < 16 => {
+                        let stop = stopped(log, database, next, StorageRefusal::Fenced.anomaly()).await;
+                        if matches!(stop, WarmStop::Trimmed(_)) { return Err(stop); }
+                        fenced_retries += 1;
+                        tokio::time::sleep(std::time::Duration::from_millis(u64::from(fenced_retries))).await;
+                        continue 'scan;
+                    }
+                    Err(refusal) => return Err(stopped(log, database, next, refusal.anomaly()).await),
+                };
+                fenced_retries = 0;
+                if let Some(at) = verify.take() {
+                    self.compare_anchor(LogView { log, codec }, at, &frame, verify).await?;
+                } else {
+                    self.apply_frame(LogView { log, codec }, next, &frame).await?;
+                }
+                if next == end { break; }
+                next = next.next().ok_or_else(rtdb_log::errors::exhausted).map_err(WarmStop::Failed)?;
             }
-            if next == end { break; }
-            next = next.next().ok_or_else(rtdb_log::errors::exhausted).map_err(WarmStop::Failed)?;
+            return Ok(());
         }
-        Ok(())
     }
 
     async fn compare_anchor(
