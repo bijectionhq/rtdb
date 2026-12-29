@@ -6044,6 +6044,7 @@
         "rtdb_adapter_services::cell::lifecycle::hosted_step::created_has_birth_bytes": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
         "rtdb_adapter_services::cell::lifecycle::hosted_step::created_reads_receipt_salt": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
         "rtdb_adapter_services::cell::lifecycle::hosted_step::database_state": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
+        "rtdb_adapter_services::cell::lifecycle::hosted_step::terminal_evidence_agrees": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
         "rtdb_adapter_services::cell::lifecycle::hosted_step::discard_another_is_forbidden": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
         "rtdb_adapter_services::cell::lifecycle::hosted_step::fork_replay_terms_conflict": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
         "rtdb_adapter_services::cell::lifecycle::hosted_step::placement_refusal_masked": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
@@ -10109,6 +10110,12 @@
           "file": "rust/crates/adapter-services/src/verbs/data/reply_step.rs",
           "find": "valid && !matches!(expected, Some(false))",
           "replace": "valid"
+        },
+        "adapter_terminal_evidence_defect": {
+          "function": "rtdb_adapter_services::cell::lifecycle::hosted_step::terminal_evidence_agrees",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
+          "find": "    database && successor && capture && digest",
+          "replace": "    database && successor && capture"
         },
         "adapter_database_state_defect": {
           "function": "rtdb_adapter_services::cell::lifecycle::hosted_step::database_state",

@@ -386,6 +386,7 @@ rust/crates/adapter-api/src/status/received.rs	refused	shell	reads the reason an
 rust/crates/adapter-api/src/status/received.rs	remedy_received	shell	copies the fields of a remedy into the form of the error table
 rust/crates/adapter-api/src/status/received.rs	request_leaf	shell	translates request wire reasons to anomaly kinds
 rust/crates/adapter-api/src/status/received.rs	request_told	shell	copies the field or the remedy that received_step::request selects
+rust/crates/adapter-api/src/status/received.rs	retry_leaf	shell	translates retry wire reasons and preserves the unverifiable position
 rust/crates/adapter-api/src/status/received.rs	routed	shell	copies the fields of a routing reason into its anomaly
 rust/crates/adapter-api/src/status/received.rs	row_leaf	shell	translates row wire reasons to anomaly kinds
 rust/crates/adapter-api/src/status/received.rs	stated	shell	hands each reason that states more than its leaf to its reader
@@ -1938,7 +1939,7 @@ rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	administrator_realm	sh
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	birth_seed	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	chosen_id	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	create_database	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	database_status	shell	Maps the service variant and passes standing and quarantine to database_state, echoing the observed version.
+rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	database_status	shell	Reads terminal evidence at the observed version and renders a seal only when terminal_evidence_agrees accepts its bindings.
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	delete_database	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	desk_refusal	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	dispatch	shell	Builds each desk request under its own order and reach checks, replays through replay_parent, replay_end and fork_replay_terms_conflict, and renders the selected receipt
@@ -1975,6 +1976,7 @@ rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	restore_imported_birth
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	scope_proto	shell	puts each value in the field that names it
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	sender	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	serving	shell	reads the serving head and names its scope
+rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	status_state	shell	Maps the service variant and passes standing and quarantine to database_state.
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	told_cut	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/in_place.rs	begin	shell	orders the suspension and reads its fence
 rust/crates/adapter-services/src/cell/lifecycle/in_place.rs	cut	shell	reads a cut from its message

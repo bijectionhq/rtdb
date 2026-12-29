@@ -91,6 +91,21 @@ fn replay_refusal(error: &Anomaly) -> Refused {
     }
 }
 
+fn status_state(standing: &Standing) -> admin::database_status::State {
+    use admin::database_status::State;
+
+    let live = match standing {
+        Standing::Ended(_) => None,
+        Standing::Live { service, quarantine, .. } => Some((match service {
+            Service::Serving { .. } => State::Serving,
+            Service::Suspending { .. } => State::Suspending,
+            Service::Suspended { .. } => State::Suspended,
+            Service::Resuming { .. } => State::Resuming,
+        }, quarantine.is_some())),
+    };
+    hosted_step::database_state(live, State::Ended, State::Quarantined)
+}
+
 impl LifecycleApi {
     pub(super) fn new(
         desk: Arc<LifecycleDesk>, pool: Pool, wall: Arc<dyn WallClock>, placement: Arc<dyn rtdb_cell::lifecycle::placement::BirthPlacement>,
@@ -161,19 +176,10 @@ impl LifecycleApi {
     }
 
     pub(super) async fn database_status(&self, caller: &CallerScope, database: Db) -> Reply<admin::DatabaseStatus> {
-        use admin::database_status::{State, Terminal};
+        use admin::database_status::Terminal;
 
         let head = self.reads.desk.suspension(caller, &self.pool, database).await.map_err(|error| refusal(&error))?.ok_or_else(unavailable)?;
-        let live = match &head.view().standing {
-            Standing::Ended(_) => None,
-            Standing::Live { service, quarantine, .. } => Some((match service {
-                Service::Serving { .. } => State::Serving,
-                Service::Suspending { .. } => State::Suspending,
-                Service::Suspended { .. } => State::Suspended,
-                Service::Resuming { .. } => State::Resuming,
-            }, quarantine.is_some())),
-        };
-        let state = hosted_step::database_state(live, State::Ended, State::Quarantined);
+        let state = status_state(&head.view().standing);
         let terminal = match &head.view().standing {
             Standing::Ended(rtdb_cell_registers::standing::TerminalDecision::Sealed { successor, capture_digest, evidence_digest, .. }) => {
                 match self.desk.records().read_terminal_evidence(self.desk.cell(), database, head.view().version).await {
@@ -181,8 +187,12 @@ impl LifecycleApi {
                         Some(Terminal::AwaitingEvidence(true)),
                     Err(error) => return Err(refusal(&error)),
                     Ok(evidence) => {
-                        if evidence.database != database || evidence.successor != *successor || evidence.capture_digest != *capture_digest
-                            || evidence.digest() != *evidence_digest { return Err(Reason::Internal(Empty {})); }
+                        if !hosted_step::terminal_evidence_agrees(
+                            evidence.database == database, evidence.successor == *successor,
+                            evidence.capture_digest == *capture_digest, evidence.digest() == *evidence_digest,
+                        ) {
+                            return Err(Reason::Internal(Empty {}));
+                        }
                         Some(Terminal::Sealed(admin::TerminalSeal {
                             successor: successor.as_bytes().to_vec(), capture_digest: capture_digest.to_vec(),
                             evidence_digest: evidence_digest.to_vec(),

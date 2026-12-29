@@ -177,6 +177,7 @@ fn leaf(reason: &Reason) -> Code {
         .or_else(|| limit_leaf(reason))
         .or_else(|| capacity_leaf(reason))
         .or_else(|| identity_leaf(reason))
+        .or_else(|| retry_leaf(reason))
         .or_else(|| head_leaf(reason))
         .or_else(|| writer_leaf(reason))
         .or_else(|| row_leaf(reason))
@@ -271,6 +272,12 @@ fn identity_leaf(reason: &Reason) -> Option<Code> {
         Reason::Duplicate(_) => public::DUPLICATE.code(),
         Reason::NameTaken(_) => public::NAME_TAKEN.code(),
         Reason::KeyConflict(_) => public::KEY_CONFLICT.code(),
+        _ => return None,
+    })
+}
+
+fn retry_leaf(reason: &Reason) -> Option<Code> {
+    Some(match reason {
         Reason::RetryUnverifiable(cause) => Kind::Conflict(ConflictKind::RetryUnverifiable { position: cause.position }).code(),
         Reason::RetryBirthRebound(_) => public::RETRY_BIRTH_REBOUND.code(),
         Reason::RetryHistoryLost(_) => Kind::Conflict(ConflictKind::RetryHistoryLost).code(),

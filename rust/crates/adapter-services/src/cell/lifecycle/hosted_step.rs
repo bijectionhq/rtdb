@@ -280,6 +280,24 @@ mod replay_tests {
     }
 }
 
+/// A terminal seal must bind the requested database and every commitment in the ended head.
+#[cfg_attr(verus_keep_ghost, verus_spec(agrees => ensures
+    agrees == (database && successor && capture && digest),
+))]
+pub(crate) fn terminal_evidence_agrees(database: bool, successor: bool, capture: bool, digest: bool) -> bool {
+    database && successor && capture && digest
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn terminal_seal_requires_each_binding() {
+    assert!(terminal_evidence_agrees(true, true, true, true));
+    assert!(!terminal_evidence_agrees(false, true, true, true));
+    assert!(!terminal_evidence_agrees(true, false, true, true));
+    assert!(!terminal_evidence_agrees(true, true, false, true));
+    assert!(!terminal_evidence_agrees(true, true, true, false));
+}
+
 /// Only a live, unquarantined head reports its service state.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     live is None ==> out == ended,

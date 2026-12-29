@@ -24,6 +24,7 @@
   ],
   "required_functions": {
     "proof::hosted_step::database_state": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
+    "proof::hosted_step::terminal_evidence_agrees": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
     "proof::cow_tree_step::load_reserve_bytes": "rust/crates/cow-tree/src/cow_tree_step.rs",
     "proof::cow_tree_step::write_reserve_bytes": "rust/crates/cow-tree/src/cow_tree_step.rs",
     "proof::cow_tree_step::page_within_limit": "rust/crates/cow-tree/src/cow_tree_step.rs",
@@ -242,6 +243,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "adapter_terminal_evidence_defect": {
+      "defect": "A terminal seal accepts evidence with a different digest.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs", "find": "    database && successor && capture && digest", "replace": "    database && successor && capture"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs", "function": "terminal_evidence_agrees", "category": "postcondition not satisfied"}]
     },
     "adapter_database_state_defect": {
       "defect": "A quarantined database advertises its service state.",
