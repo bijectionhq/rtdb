@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for a reader's segment keys, the pages of a served log and the effect of a refusal.",
+  "summary": "Recognition of the wire effect that guarantees a storage refusal applied nothing.",
   "caller_sources": [
     "rust/crates/adapter-api/src/status/storage.rs"
   ],
@@ -15,6 +15,11 @@
     "proof::laws::one_effect_alone_leaves_nothing_behind": "verification/verus/w37_c08_steps/laws.rs"
   },
   "controls": {
+    "reuse_first_effect": {
+      "defect": "Check the first refusal twice when comparing distinct effect codes.",
+      "mutate": [{"file": "verification/verus/w37_c08_steps/laws.rs", "find": "unapplied(other, not_applied)", "replace": "unapplied(one, not_applied)"}],
+      "expect": [{"file": "verification/verus/w37_c08_steps/laws.rs", "function": "one_effect_alone_leaves_nothing_behind", "category": "postcondition not satisfied"}]
+    },
     "w37_c08_storage_is_unapplied": {
       "defect": "Takes an effect of a later build for one that applied nothing.",
       "mutate": [

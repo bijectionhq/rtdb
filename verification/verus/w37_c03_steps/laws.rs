@@ -1,4 +1,4 @@
-//! Composition laws for the calls of a hosted database, the classes of a storage request and the debt of derived copies.
+//! A storage request with an open effect retains its unknown outcome regardless of the cause.
 
 use crate::{storage_step as storage};
 use vstd::prelude::*;

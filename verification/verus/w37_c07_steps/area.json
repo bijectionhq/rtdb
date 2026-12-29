@@ -29,6 +29,8 @@
     "proof::laws::a_longer_key_is_still_a_key": "verification/verus/w37_c07_steps/laws.rs",
     "proof::codec::put_word": "rust/crates/served/src/served/ledger/codec.rs",
     "proof::codec::read_word": "rust/crates/served/src/served/ledger/codec.rs",
+    "proof::rows::tail_fields": "rust/crates/served/src/served/ledger/rows.rs",
+    "proof::rows::fold_one_more": "rust/crates/served/src/served/ledger/rows.rs",
     "proof::rows::Row::observe": "rust/crates/served/src/served/ledger/rows.rs",
     "proof::rows::Row::open": "rust/crates/served/src/served/ledger/rows.rs",
     "proof::rows::Row::state": "rust/crates/served/src/served/ledger/rows.rs",
@@ -57,6 +59,41 @@
     "proof::rows::ServedLedger::settlement": "rust/crates/served/src/served/ledger/rows.rs"
   },
   "controls": {
+    "reset_tail_base": {
+      "defect": "Construct a served tail at zero instead of the recorded segment base.",
+      "mutate": [{"file": "rust/crates/served/src/served/ledger/rows.rs", "find": "tail(epoch, base, state).snapshot() == (epoch, base, state)", "replace": "tail(epoch, Lsn(0), state).snapshot() == (epoch, base, state)"}],
+      "expect": [{"file": "rust/crates/served/src/served/ledger/rows.rs", "function": "tail_fields", "category": "postcondition not satisfied"}]
+    },
+    "drop_last_incident": {
+      "defect": "Advance replay by one record without appending the revocation it raises.",
+      "mutate": [{"file": "rust/crates/served/src/served/ledger/rows.rs", "find": "fold(events.take(i + 1)) == (update(rows, events[i]), append(feed, raised))", "replace": "fold(events.take(i + 1)) == (update(rows, events[i]), feed)"}],
+      "expect": [{"file": "rust/crates/served/src/served/ledger/rows.rs", "function": "fold_one_more", "category": "postcondition not satisfied"}]
+    },
+    "substitute_head_for_exact": {
+      "defect": "Accept a head page as evidence that the requested version was reached.",
+      "mutate": [{"file": "verification/verus/w37_c07_steps/laws.rs", "find": "answers_at(Asked::Exact(version), at)", "replace": "answers_at(Asked::Head, at)"}],
+      "expect": [{"file": "verification/verus/w37_c07_steps/laws.rs", "function": "an_exact_page_is_new_enough", "category": "postcondition not satisfied"}]
+    },
+    "ignore_doubt_on_failure": {
+      "defect": "Judge a failed reply as though the request key were certain.",
+      "mutate": [{"file": "verification/verus/w37_c07_steps/laws.rs", "find": "settled(Said::Failed, true)", "replace": "settled(Said::Failed, false)"}],
+      "expect": [{"file": "verification/verus/w37_c07_steps/laws.rs", "function": "an_open_outcome_is_never_told_as_final", "category": "postcondition not satisfied"}]
+    },
+    "carry_certainty_into_doubt": {
+      "defect": "Assume every reply that settles a known key also settles a doubted key.",
+      "mutate": [{"file": "verification/verus/w37_c07_steps/laws.rs", "find": "requires answers_step::settled(said, true),\n    ensures answers_step::settled(said, false),", "replace": "requires answers_step::settled(said, false),\n    ensures answers_step::settled(said, true),"}],
+      "expect": [{"file": "verification/verus/w37_c07_steps/laws.rs", "function": "doubt_settles_nothing_more", "category": "postcondition not satisfied"}]
+    },
+    "lose_unrecorded_judgement": {
+      "defect": "Discard the judgement on the unrecorded path.",
+      "mutate": [{"file": "verification/verus/w37_c07_steps/laws.rs", "find": "|| answers_step::ruled(Some(judged), recorded)", "replace": "|| answers_step::ruled(None, recorded)"}],
+      "expect": [{"file": "verification/verus/w37_c07_steps/laws.rs", "function": "a_judgement_is_never_lost", "category": "postcondition not satisfied"}]
+    },
+    "append_past_key_limit": {
+      "defect": "Allow one more byte when the key is already at maximum length.",
+      "mutate": [{"file": "verification/verus/w37_c07_steps/laws.rs", "find": "bytes.len() < most", "replace": "bytes.len() <= most"}],
+      "expect": [{"file": "verification/verus/w37_c07_steps/laws.rs", "function": "a_longer_key_is_still_a_key", "category": "postcondition not satisfied"}]
+    },
     "w37_c07_answers_fits": {
       "defect": "Takes an earlier page for the cut that was asked for.",
       "mutate": [

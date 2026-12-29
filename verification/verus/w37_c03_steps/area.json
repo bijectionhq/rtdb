@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for the calls, feeds and second copies of a hosted database, the classes of a storage request, and the readable registry, turns and cleanup debt of derived copies.",
+  "summary": "Storage outcome classification from the effect of a request and its stated or inferred cause.",
   "caller_sources": [
     "rust/crates/client/src/database.rs",
     "rust/crates/client/src/hedge.rs",
@@ -18,6 +18,11 @@
     "proof::laws::no_cause_settles_an_open_effect": "verification/verus/w37_c03_steps/laws.rs"
   },
   "controls": {
+    "close_open_effect": {
+      "defect": "Use the cause to classify a request whose effect remains unknown.",
+      "mutate": [{"file": "verification/verus/w37_c03_steps/laws.rs", "find": "storage::settled(true, unknown,", "replace": "storage::settled(false, unknown,"}],
+      "expect": [{"file": "verification/verus/w37_c03_steps/laws.rs", "function": "no_cause_settles_an_open_effect", "category": "postcondition not satisfied"}]
+    },
     "w37_c03_storage_ended": {
       "defect": "Tells a request that may have applied as one that did not.",
       "mutate": [

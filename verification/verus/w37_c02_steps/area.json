@@ -28,6 +28,21 @@
     "proof::upload_step::operation_projection": "rust/crates/blob/src/upload/upload_step.rs"
   },
   "controls": {
+    "credit_another_upload": {
+      "defect": "Settle an unfenced cancellation on matching content without checking ownership.",
+      "mutate": [{"file": "verification/verus/w37_c02_steps/laws.rs", "find": "cancelled(false, present, same, own)", "replace": "cancelled(false, present, same, true)"}],
+      "expect": [{"file": "verification/verus/w37_c02_steps/laws.rs", "function": "an_unfenced_cancellation_settles_only_its_own_commit", "category": "postcondition not satisfied"}]
+    },
+    "lose_confirmed_fence": {
+      "defect": "Discard the transfer fence before evaluating the cancellation.",
+      "mutate": [{"file": "verification/verus/w37_c02_steps/laws.rs", "find": "cancelled(upload_step::fences(answer), present, same, own)", "replace": "cancelled(false, present, same, own)"}],
+      "expect": [{"file": "verification/verus/w37_c02_steps/laws.rs", "function": "a_fence_settles_every_upload", "category": "postcondition not satisfied"}]
+    },
+    "forget_owner_after_fence": {
+      "defect": "Reclassify a settled commit as another operation when a later fence arrives.",
+      "mutate": [{"file": "verification/verus/w37_c02_steps/laws.rs", "find": "cancelled(true, present, same, own)", "replace": "cancelled(true, present, same, false)"}],
+      "expect": [{"file": "verification/verus/w37_c02_steps/laws.rs", "function": "a_later_fence_keeps_the_settlement", "category": "postcondition not satisfied"}]
+    },
     "w37_c02_upload_settle_staged_upload": {
       "defect": "Credits this upload with the object of another one.",
       "mutate": [

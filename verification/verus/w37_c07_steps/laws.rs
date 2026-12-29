@@ -1,4 +1,4 @@
-//! Composition laws for the replies of a hosted database, the seat and the records of a served log, and the key of a request.
+//! Composition laws for hosted database replies and request keys.
 
 use crate::{answers_step::{self, Asked, Fate, Ruling, Said}, idempotency_step};
 use vstd::prelude::*;

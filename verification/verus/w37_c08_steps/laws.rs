@@ -1,4 +1,4 @@
-//! Composition laws for a reader's segment keys, the pages of a served log and the effect of a refusal.
+//! Only one storage effect code guarantees that nothing was applied.
 
 use crate::storage_step;
 use vstd::prelude::*;

@@ -1,4 +1,4 @@
-//! Composition laws for the decisions of uploads and journal windows.
+//! Composition laws for upload ownership and fenced cancellation.
 
 use crate::upload_step;
 use vstd::prelude::*;
