@@ -168455,6 +168455,209 @@
         "rtdb_unit_store::writer_kind::announcement": "rust/crates/unit-store/src/writer_kind.rs"
       },
       "controls": {
+        "lost_reader_ignores_fork_edge": {
+          "function": "rtdb_unit_store::lineage::beside_loss::has_other_reader",
+          "file": "rust/crates/unit-store/src/lineage/beside_loss.rs",
+          "find": "children > (if linked { 1 } else { 0 }) || editing || edges",
+          "replace": "children > (if linked { 1 } else { 0 }) || editing",
+          "defect": "Ignore another open fork edge when the successor is the only linked child."
+        },
+        "birth_over_skips_references": {
+          "function": "rtdb_unit_store::lineage::birth_edge::above",
+          "file": "rust/crates/unit-store/src/lineage/birth_edge.rs",
+          "find": "if recorded.over { return Above::AskReferences; }",
+          "replace": "if recorded.over { return Above::Nobody; }",
+          "defect": "Rule out readers of an ended birth without consulting references."
+        },
+        "drain_closed_without_flags": {
+          "function": "rtdb_unit_store::lineage::fork_fence::drain_step::drained",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs",
+          "find": "|| (read.closed && flagged)",
+          "replace": "|| read.closed",
+          "defect": "End the wait below the published mark before relatives are flagged."
+        },
+        "hold_leaves_before_handoff": {
+          "function": "rtdb_unit_store::lineage::fork_fence::drain_step::leaves_slot",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs",
+          "find": "{ closed && hold.handed }",
+          "replace": "{ closed }",
+          "defect": "Let an unrecorded hold leave the slot on closure."
+        },
+        "hold_told_skips_decision": {
+          "function": "rtdb_unit_store::lineage::fork_fence::drain_step::hold_over",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs",
+          "find": "leaves_slot(closed, hold) && (!hold.told || hold.decided)",
+          "replace": "leaves_slot(closed, hold)",
+          "defect": "End an acknowledged hold before the retention authority decides."
+        },
+        "slot_enter_closed": {
+          "function": "rtdb_unit_store::lineage::fork_fence::drain_step::enters",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs",
+          "find": "if part.closed { None }",
+          "replace": "if !part.closed { None }",
+          "defect": "Accept an instance only after its slot closes."
+        },
+        "settlement_reopens_slot": {
+          "function": "rtdb_unit_store::lineage::fork_fence::drain_step::settled",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs",
+          "find": "stands: part.stands && stays, closed: true",
+          "replace": "stands: part.stands && stays, closed: false",
+          "defect": "Leave the ended database open to new instances after settlement."
+        },
+        "hold_unknown_releases": {
+          "function": "rtdb_unit_store::lineage::fork_fence::drain_step::releases",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs",
+          "find": "HoldRuling::Unknown => false",
+          "replace": "HoldRuling::Unknown => true",
+          "defect": "Release recorded holds without a known ruling."
+        },
+        "undrained_gates_only_held": {
+          "function": "rtdb_unit_store::lineage::fork_fence::drain_step::gates",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs",
+          "find": "if !drained { return Gates::Everything; }",
+          "replace": "if !drained { return Gates::HeldUnits; }",
+          "defect": "Limit the gate to held units while publication is still pending."
+        },
+        "membership_ends_with_parent": {
+          "function": "rtdb_unit_store::lineage::membership::Membership::ended",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
+          "find": "self.spent && self.born.is_none()",
+          "replace": "self.spent",
+          "defect": "Treat a spent register that still names its parent as ended."
+        },
+        "membership_bears_spent": {
+          "function": "rtdb_unit_store::lineage::membership::Membership::bears",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
+          "find": "self.born.is_some() && !self.spent",
+          "replace": "self.born.is_some()",
+          "defect": "Allow a recorded birth to bear a spent database."
+        },
+        "membership_opens_closed": {
+          "function": "rtdb_unit_store::lineage::membership::Membership::opens",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
+          "find": "!self.spent && !self.closed",
+          "replace": "!self.spent",
+          "defect": "Open a new fork edge after closure."
+        },
+        "membership_edge_overrides_spent": {
+          "function": "rtdb_unit_store::lineage::membership::Membership::admits",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
+          "find": "!self.spent && (!self.closed || edge)",
+          "replace": "(!self.spent && !self.closed) || edge",
+          "defect": "Let an open edge admit a child to a spent parent."
+        },
+        "membership_close_ignores_edit": {
+          "function": "rtdb_unit_store::lineage::membership::Membership::closes",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
+          "find": "self.spent || !self.held()",
+          "replace": "self.spent || (self.children == 0 && !self.edges)",
+          "defect": "Ignore an outstanding edit when deciding whether readers remain."
+        },
+        "membership_end_drops_held": {
+          "function": "rtdb_unit_store::lineage::membership::Membership::end",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
+          "find": "else if !self.spent || self.held()",
+          "replace": "else if !self.spent",
+          "defect": "Discard the parent record of a spent database with remaining readers."
+        },
+        "lease_starts_unbounded": {
+          "function": "rtdb_unit_store::publication::lease_step::Lease::until",
+          "file": "rust/crates/unit-store/src/publication/lease_step.rs",
+          "find": "Self { expires, begun: Vec::new() }",
+          "replace": "Self { expires: 0, begun: Vec::new() }",
+          "defect": "Start every lease without an expiry even when a deadline was supplied."
+        },
+        "lease_reports_unbounded": {
+          "function": "rtdb_unit_store::publication::lease_step::Lease::expires",
+          "file": "rust/crates/unit-store/src/publication/lease_step.rs",
+          "find": "fn expires(&self) -> u64 { self.expires }",
+          "replace": "fn expires(&self) -> u64 { 0 }",
+          "defect": "Report an unlimited claim for a finite lease."
+        },
+        "lease_begin_forgets_previous": {
+          "function": "rtdb_unit_store::publication::lease_step::Lease::begin",
+          "file": "rust/crates/unit-store/src/publication/lease_step.rs",
+          "find": "self.begun.push(object);",
+          "replace": "self.begun = Vec::new();\n        self.begun.push(object);",
+          "defect": "Forget earlier uploads when another upload begins."
+        },
+        "lease_renews_equal_deadline": {
+          "function": "rtdb_unit_store::publication::lease_step::Lease::renew",
+          "file": "rust/crates/unit-store/src/publication/lease_step.rs",
+          "find": "to <= self.expires",
+          "replace": "to < self.expires",
+          "defect": "Report a renewal when the finite deadline stays unchanged."
+        },
+        "lease_hides_uploads": {
+          "function": "rtdb_unit_store::publication::lease_step::Lease::begun",
+          "file": "rust/crates/unit-store/src/publication/lease_step.rs",
+          "find": "{ self.begun.as_slice() }",
+          "replace": "{ &[] }",
+          "defect": "Return an empty renewal list even after uploads have begun."
+        },
+        "retirement_send_without_debt": {
+          "function": "rtdb_unit_store::retirement::admission::Admission::changed",
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "find": "Change::Send => (sends.checked_add(1)?, target)",
+          "replace": "Change::Send => (sends, target)",
+          "defect": "Advance the revision without counting the outstanding send."
+        },
+        "family_tail_keeps_separator": {
+          "function": "rtdb_unit_store::unit_name::family::component",
+          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "find": "return (&raw[..i], &raw[i + 1..]);",
+          "replace": "return (&raw[..i], &raw[i..]);",
+          "defect": "Keep the first slash at the start of the remaining path."
+        },
+        "family_name_matches_length": {
+          "function": "rtdb_unit_store::unit_name::family::named",
+          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "find": "\n    same\n",
+          "replace": "\n    same || part.len() == label.as_bytes().len()\n",
+          "defect": "Accept a different label of equal byte length."
+        },
+        "family_progress_as_ledger": {
+          "function": "rtdb_unit_store::unit_name::family::KeyFamily::classify",
+          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "find": "if named(group, \"erase-progress\") { return Some(Self::EraseProgress); }",
+          "replace": "if named(group, \"erase-progress\") { return Some(Self::EraseLedger); }",
+          "defect": "Classify erase progress as the erase ledger."
+        },
+        "family_close_skips_roots": {
+          "function": "rtdb_unit_store::unit_name::family::KeyFamily::requires_close",
+          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "find": "self.sealed() || self.ships_to_recovery()",
+          "replace": "self.sealed()",
+          "defect": "Exempt position roots from the retirement gate."
+        },
+        "family_recovery_omits_patch": {
+          "function": "rtdb_unit_store::unit_name::family::KeyFamily::ships_to_recovery",
+          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "find": "Self::EraseLedger | Self::ErasurePatch | Self::RootOfPositions",
+          "replace": "Self::EraseLedger | Self::RootOfPositions",
+          "defect": "Omit erasure patches from recovery transfers."
+        },
+        "family_seals_immutable": {
+          "function": "rtdb_unit_store::unit_name::family::KeyFamily::sealed",
+          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "find": "matches!(self.space(), FamilySpace::Unit)",
+          "replace": "matches!(self.space(), FamilySpace::Unit | FamilySpace::Immutable)",
+          "defect": "Treat immutable objects as sealed units."
+        },
+        "family_answer_in_register": {
+          "function": "rtdb_unit_store::unit_name::family::KeyFamily::space",
+          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "find": "\n            Self::HeldAnswer => FamilySpace::Lease,",
+          "replace": "\n            Self::HeldAnswer => FamilySpace::Register,",
+          "defect": "Place held answers in register storage instead of leases."
+        },
+        "family_answer_durable": {
+          "function": "rtdb_unit_store::unit_name::family::KeyFamily::custody",
+          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "find": "FamilySpace::Lease => Custody::Ephemeral",
+          "replace": "FamilySpace::Lease => Custody::Durable",
+          "defect": "Require a durable write barrier for held answers."
+        },
         "lineage_same_body_changes_wholeness": {
           "function": "rtdb_unit_store::lineage::body::stored::same_edges",
           "file": "rust/crates/unit-store/src/lineage/body/stored.rs",
