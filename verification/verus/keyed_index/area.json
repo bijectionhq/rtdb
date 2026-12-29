@@ -5461,8 +5461,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
-          "find": "left && right",
-          "replace": "left || right"
+          "find": "let (left, right) = leave_pair(set, first, second);\n    left && right",
+          "replace": "let (left, right) = leave_pair(set, first, second);\n    left || right"
         }
       ],
       "expect": [

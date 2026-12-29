@@ -163108,8 +163108,8 @@
         "keyed_oracle_remove_both": {
           "function": "rtdb_storage_encoding::keyed::oracle::remove_both",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
-          "find": "left && right",
-          "replace": "left || right",
+          "find": "let (left, right) = leave_pair(set, first, second);\n    left && right",
+          "replace": "let (left, right) = leave_pair(set, first, second);\n    left || right",
           "defect": "Accepts removal of only one of two members."
         },
         "keyed_oracle_lookup": {
