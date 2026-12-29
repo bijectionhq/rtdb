@@ -14,6 +14,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::origin_step::delegation_mode": "rust/crates/grpc/src/origin_step.rs",
+    "proof::origin_step::optional_header": "rust/crates/grpc/src/origin_step.rs",
     "proof::origin_step::pool_route": "rust/crates/grpc/src/origin_step.rs",
     "proof::origin_step::forged": "rust/crates/grpc/src/origin_step.rs",
     "proof::origin_step::route_header": "rust/crates/grpc/src/origin_step.rs",
@@ -45,6 +47,40 @@
     "proof::laws::short_digest_frame": "verification/verus/w26_c15_steps/laws.rs"
   },
   "controls": {
+    "grpc_isolated_watch_as_forward": {
+      "defect": "Routes an isolated watch as an ordinary forwarded call.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/origin_step.rs",
+          "find": "else if text == ISOLATED_WATCH_FORWARD {\n        Some(DelegationMode::IsolatedWatch)",
+          "replace": "else if text == ISOLATED_WATCH_FORWARD {\n        Some(DelegationMode::Forward)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/origin_step.rs",
+          "function": "delegation_mode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "grpc_accepts_duplicate_delegation": {
+      "defect": "Accepts the first delegation value when the header is repeated.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/origin_step.rs",
+          "find": "if another { Err(()) }",
+          "replace": "if another && first.is_none() { Err(()) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/origin_step.rs",
+          "function": "optional_header",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "grpc_origin_checks_home_instead_of_target": {
       "defect": "Accepts a misaddressed origin when the client home matches the connection.",
       "mutate": [

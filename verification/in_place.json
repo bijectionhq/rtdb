@@ -73127,6 +73127,8 @@
         "rtdb_grpc::origin::origin_step::key_bytes": "rust/crates/grpc/src/origin_step.rs",
         "rtdb_grpc::origin::origin_step::key_width": "rust/crates/grpc/src/origin_step.rs",
         "rtdb_grpc::origin::origin_step::one_value": "rust/crates/grpc/src/origin_step.rs",
+        "rtdb_grpc::origin::origin_step::delegation_mode": "rust/crates/grpc/src/origin_step.rs",
+        "rtdb_grpc::origin::origin_step::optional_header": "rust/crates/grpc/src/origin_step.rs",
         "rtdb_grpc::origin::origin_step::pool_route": "rust/crates/grpc/src/origin_step.rs",
         "rtdb_grpc::origin::origin_step::read_key": "rust/crates/grpc/src/origin_step.rs",
         "rtdb_grpc::origin::origin_step::route_header": "rust/crates/grpc/src/origin_step.rs",
@@ -73311,6 +73313,18 @@
           "file": "rust/crates/grpc/src/router_step.rs",
           "find": "directory && ingress.is_none()",
           "replace": "directory && ingress.is_some()"
+        },
+        "grpc_isolated_watch_as_forward": {
+          "function": "rtdb_grpc::origin::origin_step::delegation_mode",
+          "file": "rust/crates/grpc/src/origin_step.rs",
+          "find": "else if text == ISOLATED_WATCH_FORWARD {\n        Some(DelegationMode::IsolatedWatch)",
+          "replace": "else if text == ISOLATED_WATCH_FORWARD {\n        Some(DelegationMode::Forward)"
+        },
+        "grpc_accepts_duplicate_delegation": {
+          "function": "rtdb_grpc::origin::origin_step::optional_header",
+          "file": "rust/crates/grpc/src/origin_step.rs",
+          "find": "if another { Err(()) }",
+          "replace": "if another && first.is_none() { Err(()) }"
         },
         "grpc_origin_checks_home_instead_of_target": {
           "function": "rtdb_grpc::origin::origin_step::pool_route",

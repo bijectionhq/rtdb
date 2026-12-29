@@ -118,6 +118,43 @@ pub(super) fn read_key(bytes: &[u8]) -> Option<[u8; 32]> {
     Some(key)
 }
 
+/// The gateway's confirmation, as the value of [`super::DELEGATION_HEADER`], that the call has an isolated socket.
+pub const ISOLATED_WATCH_FORWARD: &str = "isolated-watch";
+
+/// The delegation mode declared by a gateway in [`super::DELEGATION_HEADER`].
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum DelegationMode {
+    /// The gateway routes the call's answers (`forward`).
+    Forward,
+    /// The gateway routes a watch over an isolated socket (`isolated-watch`).
+    IsolatedWatch,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures (out is Err <==> another),
+        !another ==> out == Ok(first),
+))]
+pub(super) fn optional_header<T>(first: Option<T>, another: bool) -> Result<Option<T>, ()> {
+    if another { Err(()) } else { Ok(first) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if text@ == "forward"@ { Some(DelegationMode::Forward) }
+        else if text@ == ISOLATED_WATCH_FORWARD@ { Some(DelegationMode::IsolatedWatch) }
+        else { None },
+))]
+pub(super) fn delegation_mode(text: &str) -> Option<DelegationMode> {
+    if text == "forward" {
+        Some(DelegationMode::Forward)
+    } else if text == ISOLATED_WATCH_FORWARD {
+        Some(DelegationMode::IsolatedWatch)
+    } else {
+        None
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 #[test]
 fn a_home_pool_never_overrides_the_addressed_pool() {

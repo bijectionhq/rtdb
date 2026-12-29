@@ -19194,6 +19194,8 @@ rust/crates/grpc/src/login.rs	run	shell	holds the source share and permit across
 rust/crates/grpc/src/login.rs	single_header	shell	reads two header slots and applies header_count to refuse duplicates
 rust/crates/grpc/src/login.rs	unauthenticated	shell	wraps a message in the tonic authentication status
 rust/crates/grpc/src/origin.rs	certified_origin	shell	Applies pool_route to the destination, ingress and certified home, then decodes the selected pool, key and socket.
+rust/crates/grpc/src/origin.rs	parse_delegation	shell	Supplies the default invalid-request code to parse_delegation_with.
+rust/crates/grpc/src/origin.rs	parse_delegation_with	shell	Reads HTTP values, passes cardinality and decoded text to optional_header and delegation_mode, and maps refusals to gRPC status.
 rust/crates/grpc/src/origin.rs	routed_origin_refused	shell	Converts the forbidden origin anomaly to a gRPC status
 rust/crates/grpc/src/origin.rs	set_routed_client	shell	Encodes the certified key and address into binary ingress metadata
 rust/crates/grpc/src/origin.rs	take_routed_client	shell	Consumes the unique routed header and restores the remaining metadata on success
