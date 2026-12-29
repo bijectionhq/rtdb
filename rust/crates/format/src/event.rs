@@ -486,7 +486,12 @@ impl<'a> PutRef<'a> {
 }
 
 /// What a document tells of a column that it does not have.
-fn absent(ty: &LogicalType) -> Value { match ty { LogicalType::Nothing => Value::Undefined, _ => Value::Null } }
+fn absent(ty: &LogicalType) -> Value {
+    match event_step::absent_cell(matches!(ty, LogicalType::Nothing)) {
+        event_step::AbsentCell::Undefined => Value::Undefined,
+        event_step::AbsentCell::Null => Value::Null,
+    }
+}
 
 /// A borrowed event with its document addressed within an Arrow batch.
 pub struct EventRef<'a> {
@@ -623,9 +628,7 @@ impl PageEvent {
         let more = !self.keyed_only && put.array.fields().iter().enumerate().any(|(index, field)| {
             field.name() != "_id" && put.array.column(index).is_valid(put.offset)
         });
-        self.keyed_only = true;
-        self.retains_admission = false;
-        Some(more)
+        Some(event_step::keep_key_step(&mut self.keyed_only, &mut self.retains_admission, more))
     }
 
     pub fn is_keyed_only(&self) -> bool { self.keyed_only }
@@ -667,7 +670,7 @@ impl PageEvent {
         Ok(None)
     }
 
-    fn shows(&self, name: &str) -> bool { !self.keyed_only || name == "_id" }
+    fn shows(&self, name: &str) -> bool { event_step::shows_put_cell(self.keyed_only, name == "_id") }
 
     fn put_ref(&self) -> Option<PutRef<'_>> {
         let (Some((array, types)), EventOp::Put) = (&self.page.put, self.op) else { return None; };
@@ -711,6 +714,23 @@ pub(crate) fn event_size() -> Anomaly { invalid("Event batch allocation exceeds 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_missing_nothing_column_is_undefined() {
+        assert!(matches!(absent(&LogicalType::Nothing), Value::Undefined));
+        assert!(matches!(absent(&LogicalType::Null), Value::Null));
+    }
+
+    #[test]
+    fn keeping_the_key_revokes_admission_and_reports_other_cells_once() {
+        let (mut keyed_only, mut admission) = (false, true);
+        assert!(event_step::shows_put_cell(keyed_only, false));
+        assert!(event_step::keep_key_step(&mut keyed_only, &mut admission, true));
+        assert!(!admission);
+        assert!(event_step::shows_put_cell(keyed_only, true));
+        assert!(!event_step::shows_put_cell(keyed_only, false));
+        assert!(!event_step::keep_key_step(&mut keyed_only, &mut admission, true));
+    }
 
     #[test]
     fn a_file_keeps_room_in_the_columns_that_an_erase_empties() {

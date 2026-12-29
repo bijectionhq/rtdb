@@ -157,3 +157,40 @@ pub fn stored_event_bytes(document: usize, header: usize, beside: usize) -> Opti
 pub fn shows_delete_units(is_delete: bool, retains_admission: bool, row_valid: bool) -> bool {
     is_delete && retains_admission && row_valid
 }
+
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum AbsentCell {
+    Undefined,
+    Null,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Undefined <==> is_nothing,
+        out is Null <==> !is_nothing,
+))]
+pub fn absent_cell(is_nothing: bool) -> AbsentCell {
+    if is_nothing { AbsentCell::Undefined } else { AbsentCell::Null }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!keyed_only || is_identity),
+))]
+pub fn shows_put_cell(keyed_only: bool, is_identity: bool) -> bool {
+    !keyed_only || is_identity
+}
+
+/// Once the identity column is found, hide the other cells and revoke admission.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        *final(keyed_only),
+        !*final(retains_admission),
+        out <==> (!*old(keyed_only) && has_other_cell),
+))]
+pub fn keep_key_step(keyed_only: &mut bool, retains_admission: &mut bool, has_other_cell: bool) -> bool {
+    let removed = !*keyed_only && has_other_cell;
+    *keyed_only = true;
+    *retains_admission = false;
+    removed
+}

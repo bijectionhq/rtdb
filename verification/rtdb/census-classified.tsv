@@ -16926,6 +16926,7 @@ rust/crates/format/src/errors.rs	because	shell	Renders the error for says.
 rust/crates/format/src/errors.rs	of	shell	Wraps the code that public::CORRUPT_OBJECT.named assigns to the supplied name.
 rust/crates/format/src/errors.rs	stored	shell	blames_caller decides; moves the context to the damage
 rust/crates/format/src/errors.rs	unread	shell	failed_read decides once the error carries no anomaly of its own
+rust/crates/format/src/event.rs	absent	shell	maps LogicalType and Value variants across event_step::absent_cell
 rust/crates/format/src/event.rs	change_event_key	shell	thin event-model wrapper delegating pure phase, byte-bound, and evidence decisions to event_step/stored_op/unit_set
 rust/crates/format/src/event.rs	change_event_order_prefix	shell	thin event-model wrapper delegating pure phase, byte-bound, and evidence decisions to event_step/stored_op/unit_set
 rust/crates/format/src/event.rs	column	shell	thin event-model wrapper delegating pure phase, byte-bound, and evidence decisions to event_step/stored_op/unit_set
@@ -16953,6 +16954,7 @@ rust/crates/format/src/event.rs	invalid	shell	thin event-model wrapper delegatin
 rust/crates/format/src/event.rs	is_exact_image_change_key	shell	thin event-model wrapper delegating pure phase, byte-bound, and evidence decisions to event_step/stored_op/unit_set
 rust/crates/format/src/event.rs	is_writer_change_key	shell	thin event-model wrapper delegating pure phase, byte-bound, and evidence decisions to event_step/stored_op/unit_set
 rust/crates/format/src/event.rs	iter	shell	thin event-model wrapper delegating pure phase, byte-bound, and evidence decisions to event_step/stored_op/unit_set
+rust/crates/format/src/event.rs	keep_key	shell	checks the Arrow identity column and scans valid non-identity cells for event_step::keep_key_step
 rust/crates/format/src/event.rs	mask_as	shell	thin event-model wrapper delegating pure phase, byte-bound, and evidence decisions to event_step/stored_op/unit_set
 rust/crates/format/src/event.rs	of	shell	thin event-model wrapper delegating pure phase, byte-bound, and evidence decisions to event_step/stored_op/unit_set
 rust/crates/format/src/event.rs	order_document	shell	thin event-model wrapper delegating pure phase, byte-bound, and evidence decisions to event_step/stored_op/unit_set
@@ -16971,6 +16973,7 @@ rust/crates/format/src/event.rs	retry_horizon_field	shell	thin event-model wrapp
 rust/crates/format/src/event.rs	schema_change_key	shell	thin event-model wrapper delegating pure phase, byte-bound, and evidence decisions to event_step/stored_op/unit_set
 rust/crates/format/src/event.rs	serialize	shell	thin event-model wrapper delegating pure phase, byte-bound, and evidence decisions to event_step/stored_op/unit_set
 rust/crates/format/src/event.rs	shared_put_column	shell	thin event-model wrapper delegating pure phase, byte-bound, and evidence decisions to event_step/stored_op/unit_set
+rust/crates/format/src/event.rs	shows	shell	passes the column identity and page mask to event_step::shows_put_cell
 rust/crates/format/src/event.rs	stored	shell	thin event-model wrapper delegating pure phase, byte-bound, and evidence decisions to event_step/stored_op/unit_set
 rust/crates/format/src/event.rs	stored_bytes	shell	thin event-model wrapper delegating pure phase, byte-bound, and evidence decisions to event_step/stored_op/unit_set
 rust/crates/format/src/event.rs	try_decode	shell	thin event-model wrapper delegating pure phase, byte-bound, and evidence decisions to event_step/stored_op/unit_set

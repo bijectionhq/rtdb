@@ -61960,6 +61960,9 @@
         "rtdb_format::event::event_step::is_writer_phase": "rust/crates/format/src/event/event_step.rs",
         "rtdb_format::event::event_step::put_identity_mode": "rust/crates/format/src/event/event_step.rs",
         "rtdb_format::event::event_step::shows_delete_units": "rust/crates/format/src/event/event_step.rs",
+        "rtdb_format::event::event_step::absent_cell": "rust/crates/format/src/event/event_step.rs",
+        "rtdb_format::event::event_step::keep_key_step": "rust/crates/format/src/event/event_step.rs",
+        "rtdb_format::event::event_step::shows_put_cell": "rust/crates/format/src/event/event_step.rs",
         "rtdb_format::event::event_step::stored_event_bytes": "rust/crates/format/src/event/event_step.rs",
         "rtdb_format::event::operation::Operation::document": "rust/crates/format/src/event/operation.rs",
         "rtdb_format::event::operation::Operation::erases_history": "rust/crates/format/src/event/operation.rs",
@@ -65660,6 +65663,24 @@
           "file": "rust/crates/format/src/event/event_step.rs",
           "find": "    is_delete && retains_admission && row_valid\n}",
           "replace": "    retains_admission && row_valid\n}"
+        },
+        "w8_event_null_for_nothing": {
+          "function": "rtdb_format::event::event_step::absent_cell",
+          "file": "rust/crates/format/src/event/event_step.rs",
+          "find": "    if is_nothing { AbsentCell::Undefined } else { AbsentCell::Null }",
+          "replace": "    if is_nothing { AbsentCell::Null } else { AbsentCell::Null }"
+        },
+        "w8_event_retains_admission": {
+          "function": "rtdb_format::event::event_step::keep_key_step",
+          "file": "rust/crates/format/src/event/event_step.rs",
+          "find": "    *retains_admission = false;",
+          "replace": "    *retains_admission = true;"
+        },
+        "w8_event_leaks_masked": {
+          "function": "rtdb_format::event::event_step::shows_put_cell",
+          "file": "rust/crates/format/src/event/event_step.rs",
+          "find": "    !keyed_only || is_identity",
+          "replace": "    keyed_only || is_identity"
         },
         "w8_event_stored_bytes_drops_beside": {
           "function": "rtdb_format::event::event_step::stored_event_bytes",
