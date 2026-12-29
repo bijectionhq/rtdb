@@ -93,7 +93,9 @@ fn put_identities(to: &mut Framing, items: &[Identity<'_>]) {
     to.count(items.len());
     let mut i = 0usize;
     #[cfg(all(verus_keep_ghost, reply_inputs_model))]
-    proof! { assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, identity_bytes(), 0))); }
+    proof! {
+        assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, identity_bytes(), 0))) by { reveal(joined_layout); }
+    }
     #[cfg_attr(all(verus_keep_ghost, reply_inputs_model), verus_spec(
         invariant
             i <= items@.len(),
@@ -118,7 +120,9 @@ fn put_ceilings(to: &mut Framing, items: &[Ceiling<'_>]) {
     to.count(items.len());
     let mut i = 0usize;
     #[cfg(all(verus_keep_ghost, reply_inputs_model))]
-    proof! { assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, ceiling_bytes(), 0))); }
+    proof! {
+        assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, ceiling_bytes(), 0))) by { reveal(joined_layout); }
+    }
     #[cfg_attr(all(verus_keep_ghost, reply_inputs_model), verus_spec(
         invariant
             i <= items@.len(),

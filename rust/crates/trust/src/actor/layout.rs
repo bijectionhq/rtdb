@@ -76,7 +76,9 @@ pub(super) fn of_owner(domain: &[u8], fields: &[&[u8]]) -> Digest {
     let mut hash = Hashing::new(domain);
     let mut i = 0usize;
     #[cfg(all(verus_keep_ghost, reply_inputs_model))]
-    proof! { assert(hash@ =~= domain@ + joined_layout(each(fields@, field_bytes(), 0))); }
+    proof! {
+        assert(hash@ =~= domain@ + joined_layout(each(fields@, field_bytes(), 0))) by { reveal(joined_layout); }
+    }
     #[cfg_attr(all(verus_keep_ghost, reply_inputs_model), verus_spec(
         invariant
             i <= fields@.len(),

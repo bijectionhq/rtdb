@@ -55,6 +55,7 @@ pub open spec fn option_layout(item: Option<Seq<u8>>) -> Seq<u8> {
 }
 
 /// Lean `body`.
+#[verifier::opaque]
 // lean-link: decision_encoding = RTDB.Transaction.DecisionEncoding.body
 pub open spec fn joined_layout(items: Seq<Seq<u8>>) -> Seq<u8>
     decreases items.len(),
@@ -85,6 +86,7 @@ pub proof fn joined_push(items: Seq<Seq<u8>>, item: Seq<u8>)
     ensures joined_layout(items.push(item)) == joined_layout(items) + item,
     decreases items.len(),
 {
+    reveal(joined_layout);
     let more = items.push(item);
     if items.len() == 0 {
         assert(more.drop_first() =~= Seq::<Seq<u8>>::empty());

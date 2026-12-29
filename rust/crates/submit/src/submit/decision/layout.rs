@@ -141,7 +141,9 @@ fn put_adds(to: &mut Framing, items: &[AddResult]) {
     to.count(items.len());
     let mut i = 0usize;
     #[cfg(all(verus_keep_ghost, typed_area))]
-    proof! { assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, add_bytes(), 0))); }
+    proof! {
+        assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, add_bytes(), 0))) by { reveal(joined_layout); }
+    }
     #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(
         invariant
             i <= items@.len(),
@@ -168,7 +170,9 @@ fn put_erasures(to: &mut Framing, items: &[[u8; 16]]) {
     to.count(items.len());
     let mut i = 0usize;
     #[cfg(all(verus_keep_ghost, typed_area))]
-    proof! { assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, erasure_bytes(), 0))); }
+    proof! {
+        assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, erasure_bytes(), 0))) by { reveal(joined_layout); }
+    }
     #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(
         invariant
             i <= items@.len(),
