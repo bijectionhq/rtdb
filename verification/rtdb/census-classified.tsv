@@ -9986,7 +9986,6 @@ rust/crates/domain/src/retry_identity.rs	from_digest	shell	hands the digest to n
 rust/crates/domain/src/retry_identity.rs	lifecycle_key	shell	writes the stamp and the nonce behind each other; big_endian::encode gives the stamp
 rust/crates/domain/src/retry_identity.rs	lifecycle_nonce	shell	copies the first 24 bytes of the digest
 rust/crates/domain/src/retry_identity.rs	lifecycle_parts	shell	big_endian::split gives the stamp, and the rest has to be the nonce
-rust/crates/domain/src/retry_identity.rs	lifetime	shell	names the class of the variant
 rust/crates/domain/src/retry_identity.rs	minted	shell	mints under the horizon that minted_horizon gives
 rust/crates/domain/src/retry_identity.rs	new	shell	hands the bytes to perpetual or bounded of the ledger
 rust/crates/domain/src/retry_identity.rs	partial_cmp	shell	hands on cmp

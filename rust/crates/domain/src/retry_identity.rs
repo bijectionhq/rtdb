@@ -10,6 +10,10 @@
 //! Construction and deserialization reject untagged prefixes (`0x01..=0x7f`),
 //! negative horizons, invalid lengths and all-zero payloads or nonces.
 
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use rtdb_value::{error::{Anomaly, Code, IncorrectKind, Kind, Result}, timestamp::Timestamp};
@@ -38,7 +42,12 @@ pub fn lifecycle_parts(bytes: &[u8]) -> Option<(u64, [u8; 24])> {
     Some((stamp, tail.try_into().ok()?))
 }
 
-pub const INVALID_RETRY_IDENTITY: Code = Code::new("rtdb/invalid-retry-identity", Kind::Incorrect(IncorrectKind::Invalid));
+#[cfg_attr(verus_keep_ghost, verus_spec)]
+pub const INVALID_RETRY_IDENTITY: Code = Code {
+    name: "rtdb/invalid-retry-identity",
+    kind: Kind::Incorrect(IncorrectKind::Invalid),
+    detail: None,
+};
 
 /// How long a receipt whose key names no horizon of its own answers a retry, measured from its decision. No configuration
 /// lengthens it, so collection may count on it as the last instant a retry can ask for a decision's evidence.
@@ -64,17 +73,31 @@ pub use ledger::{
 #[cfg(verus_keep_ghost)]
 pub use ledger::{Deadlines, column, reached};
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.raised_by(INVALID_RETRY_IDENTITY), out.message is Some,
+))]
 fn invalid(error: ledger::Invalid) -> Anomaly { Anomaly::from_code(INVALID_RETRY_IDENTITY, error.said()) }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ReceiptKey<'_> {
     /// Validate the stored deadline before redaction, summarization or reclamation.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out is Ok <==> ledger::agrees(self, stored),
+            out matches Ok(h) ==> h == ledger::carried(self, stored) && (h matches Some(t) ==> t.0 >= 0),
+            out matches Err(error) ==> error.raised_by(INVALID_RETRY_IDENTITY),
+    ))]
     pub fn horizon(self, stored: Option<Timestamp>) -> Result<Option<Timestamp>> {
-        ledger::receipt_horizon(self, stored).map_err(invalid)
+        match ledger::receipt_horizon(self, stored) {
+            Ok(value) => Ok(value),
+            Err(reason) => Err(invalid(reason)),
+        }
     }
 }
 
 /// Closed lifetime classification of a [`RetryIdentity`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum RetryLifetime {
     Perpetual,
     Bounded,
@@ -130,6 +153,11 @@ impl From<BoundedIdentity> for RetryIdentity {
 }
 
 impl RetryIdentity {
+    /// The key of the receipt that `principal`'s request under this key leaves, in the class and under the horizon of this one.
+    pub fn receipt(&self, domain: &[u8], principal: &rtdb_storage_encoding::hash::Digest) -> Result<Self> {
+        receipt::derived(self, domain, principal).map_err(invalid)
+    }
+
     /// Constructs a perpetual retry identity from 16..=63 payload bytes with at least one nonzero byte.
     pub fn perpetual(payload: impl AsRef<[u8]>) -> Result<Self> {
         PerpetualIdentity::new(payload).map(Self::Perpetual)
@@ -144,17 +172,33 @@ impl RetryIdentity {
     pub fn bounded(horizon: Timestamp, nonce: impl AsRef<[u8]>) -> Result<Self> {
         BoundedIdentity::new(horizon, nonce).map(Self::Bounded)
     }
+}
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl RetryIdentity {
     /// Decodes canonical ledger bytes into a typed [`RetryIdentity`].
     ///
     /// - `0x00` prefix requires 17..=64 bytes with a non-zero payload ([`Self::Perpetual`]).
     /// - `>= 0x80` prefix requires 24..=64 bytes with a nonnegative horizon and non-zero nonce ([`Self::Bounded`]).
     /// - `0x01..=0x7F` prefixes, empty inputs, and out-of-range lengths are rejected.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out is Ok <==> ledger::canonical(bytes@),
+            out matches Ok(key) ==> key.valid() && key.wire() == bytes@,
+            out matches Err(error) ==> error.raised_by(INVALID_RETRY_IDENTITY),
+    ))]
     pub fn decode_ledger_bytes(bytes: &[u8]) -> Result<Self> {
-        ledger::decode(bytes).map_err(invalid)
+        match ledger::decode(bytes) {
+            Ok(value) => Ok(value),
+            Err(reason) => Err(invalid(reason)),
+        }
     }
 
     /// The lifetime class of this identity.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        (out is Perpetual) == (self is Perpetual),
+        (out is Bounded) == (self is Bounded),
+    ))]
     pub fn lifetime(&self) -> RetryLifetime {
         match self {
             Self::Perpetual(_) => RetryLifetime::Perpetual,
@@ -163,19 +207,37 @@ impl RetryIdentity {
     }
 
     /// Derives a ledger identity from `digest` preserving this identity's lifetime class and horizon.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.valid(),
+        ensures
+            out is Ok <==> ledger::nonzero(digest@),
+            out matches Ok(key) ==> key.valid() && ledger::deadline(key.wire()) == ledger::deadline(self.wire())
+                && match self {
+                    Self::Perpetual(_) => key.wire() == seq![0u8] + digest@,
+                    Self::Bounded(b) => key.wire() == ledger::prefix(ledger::opens(b.wire())) + digest@,
+                },
+            out matches Err(error) ==> error.raised_by(INVALID_RETRY_IDENTITY),
+    ))]
     pub fn derived(&self, digest: [u8; 32]) -> Result<Self> {
-        self.derive_key(&digest).map_err(invalid)
-    }
-
-    /// The key of the receipt that `principal`'s request under this key leaves, in the class and under the horizon of this one.
-    pub fn receipt(&self, domain: &[u8], principal: &rtdb_storage_encoding::hash::Digest) -> Result<Self> {
-        receipt::derived(self, domain, principal).map_err(invalid)
+        match self.derive_key(&digest) {
+            Ok(value) => Ok(value),
+            Err(reason) => Err(invalid(reason)),
+        }
     }
 
     /// Decodes canonical ledger bytes and returns their horizon (`None` for perpetual, `Some(h)` for bounded).
     /// Malformed or untagged bytes return `Err(INVALID_RETRY_IDENTITY)` instead of silently reading as perpetual.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out is Ok <==> ledger::canonical(bytes@),
+            out matches Ok(h) ==> h == ledger::deadline(bytes@),
+            out matches Err(error) ==> error.raised_by(INVALID_RETRY_IDENTITY),
+    ))]
     pub fn horizon_of_ledger_bytes(bytes: &[u8]) -> Result<Option<Timestamp>> {
-        ledger::inspect(bytes).map_err(invalid)
+        match ledger::inspect(bytes) {
+            Ok(value) => Ok(value),
+            Err(reason) => Err(invalid(reason)),
+        }
     }
 }
 

@@ -33,7 +33,7 @@ impl AccountId {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out is Ok <==> account_id(encode_utf8(account@)),
         out matches Ok(id) ==> id.text() == account@,
-        out matches Err(refusal) ==> refusal.raised_by(rtdb_value::errors::ACCOUNT_ID),
+        out matches Err(refusal) ==> refusal.raised_by(rtdb_value::errors::ACCOUNT_ID) && refusal.message is Some,
     ))]
     pub fn parse(account: &str) -> Result<Self> {
         if !is_account_id(account) {

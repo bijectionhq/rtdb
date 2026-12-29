@@ -38170,7 +38170,8 @@
         "rust/crates/domain/src/cell_account.rs",
         "rust/crates/domain/src/names.rs",
         "rust/crates/domain/src/plaintext_hold.rs",
-        "rust/crates/domain/src/principal_revocation.rs"
+        "rust/crates/domain/src/principal_revocation.rs",
+        "rust/crates/domain/src/retry_identity.rs"
       ],
       "left_out": {
         "rust/crates/domain/src/lib.rs": 1
@@ -38614,7 +38615,13 @@
         "rtdb_domain::scope::authority::DecisionScope::require_read": "rust/crates/domain/src/scope/authority.rs",
         "rtdb_domain::scope::authority::DecisionScope::clear": "rust/crates/domain/src/scope/authority.rs",
         "rtdb_domain::scope::authority::DecisionScope::is_unrestricted": "rust/crates/domain/src/scope/authority.rs",
-        "rtdb_domain::lapse::clock_bounds::a_wire_spells_one_policy": "rust/crates/domain/src/lapse/clock_bounds.rs"
+        "rtdb_domain::lapse::clock_bounds::a_wire_spells_one_policy": "rust/crates/domain/src/lapse/clock_bounds.rs",
+        "rtdb_domain::retry_identity::invalid": "rust/crates/domain/src/retry_identity.rs",
+        "rtdb_domain::retry_identity::ledger::ReceiptKey::horizon": "rust/crates/domain/src/retry_identity.rs",
+        "rtdb_domain::retry_identity::ledger::RetryIdentity::decode_ledger_bytes": "rust/crates/domain/src/retry_identity.rs",
+        "rtdb_domain::retry_identity::ledger::RetryIdentity::derived": "rust/crates/domain/src/retry_identity.rs",
+        "rtdb_domain::retry_identity::ledger::RetryIdentity::horizon_of_ledger_bytes": "rust/crates/domain/src/retry_identity.rs",
+        "rtdb_domain::retry_identity::ledger::RetryIdentity::lifetime": "rust/crates/domain/src/retry_identity.rs"
       },
       "controls": {
         "a-reserve-is-spent": {
@@ -40934,6 +40941,60 @@
           "find": "        Some(_) => (None, None),",
           "replace": "        Some(_) => (covered, census_us),",
           "defect": "Brings a region back to a version that an open erase may not have reached."
+        },
+        "a_cell_bound_uses_the_first_place": {
+          "function": "rtdb_domain::cell::interval::CellRange::checked_end",
+          "file": "rust/crates/domain/src/cell.rs",
+          "find": "Ok(cell_bound_step::canonical(place, coordinate))",
+          "replace": "Ok(cell_bound_step::canonical(0, coordinate))"
+        },
+        "a_cell_range_loses_its_upper_bound": {
+          "function": "rtdb_domain::cell::interval::CellRange::checked",
+          "file": "rust/crates/domain/src/cell.rs",
+          "find": "Ok(range)\n    }",
+          "replace": "Ok(Self { start, end: None })\n    }"
+        },
+        "an_account_id_loses_its_admitted_text": {
+          "function": "rtdb_domain::cell_account::AccountId::parse",
+          "file": "rust/crates/domain/src/cell_account.rs",
+          "find": "Ok(Self(account.to_owned()))",
+          "replace": "Ok(Self(\"a\".to_owned()))"
+        },
+        "receipt_ignores_the_stored_deadline": {
+          "function": "rtdb_domain::retry_identity::ledger::ReceiptKey::horizon",
+          "file": "rust/crates/domain/src/retry_identity.rs",
+          "find": "match ledger::receipt_horizon(self, stored) {",
+          "replace": "match ledger::receipt_horizon(self, None) {"
+        },
+        "retry_bounded_key_lives_forever": {
+          "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::lifetime",
+          "file": "rust/crates/domain/src/retry_identity.rs",
+          "find": "Self::Bounded(_) => RetryLifetime::Bounded,",
+          "replace": "Self::Bounded(_) => RetryLifetime::Perpetual,"
+        },
+        "retry_decoder_discards_input": {
+          "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::decode_ledger_bytes",
+          "file": "rust/crates/domain/src/retry_identity.rs",
+          "find": "match ledger::decode(bytes) {",
+          "replace": "match ledger::decode(&[]) {"
+        },
+        "retry_derivation_replaces_the_digest": {
+          "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::derived",
+          "file": "rust/crates/domain/src/retry_identity.rs",
+          "find": "match self.derive_key(&digest) {",
+          "replace": "match self.derive_key(&[1u8; 32]) {"
+        },
+        "retry_inspection_drops_the_deadline": {
+          "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::horizon_of_ledger_bytes",
+          "file": "rust/crates/domain/src/retry_identity.rs",
+          "find": "match ledger::inspect(bytes) {\n            Ok(value) => Ok(value),",
+          "replace": "match ledger::inspect(bytes) {\n            Ok(_) => Ok(None),"
+        },
+        "retry_refusal_reports_a_cell_range_error": {
+          "function": "rtdb_domain::retry_identity::invalid",
+          "file": "rust/crates/domain/src/retry_identity.rs",
+          "find": "Anomaly::from_code(INVALID_RETRY_IDENTITY, error.said())",
+          "replace": "Anomaly::from_code(rtdb_value::errors::INVALID_CELL_RANGE, error.said())"
         }
       },
       "areas_only": [
