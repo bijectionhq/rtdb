@@ -25,6 +25,16 @@
     "90"
   ],
   "required_functions": {
+    "proof::algebra_heap::comparable": "rust/crates/storage-encoding/src/algebra/heap.rs",
+    "proof::algebra_heap::chained": "rust/crates/storage-encoding/src/algebra/heap.rs",
+    "proof::algebra_heap::swap_keeps_occurrences": "rust/crates/storage-encoding/src/algebra/heap.rs",
+    "proof::algebra_heap::move_hole": "rust/crates/storage-encoding/src/algebra/heap.rs",
+    "proof::algebra_heap::root_is_no_later": "rust/crates/storage-encoding/src/algebra/heap.rs",
+    "proof::algebra_heap::root_is_least": "rust/crates/storage-encoding/src/algebra/heap.rs",
+    "proof::algebra_heap::least_survives": "rust/crates/storage-encoding/src/algebra/heap.rs",
+    "proof::algebra_heap::sift": "rust/crates/storage-encoding/src/algebra/heap.rs",
+    "proof::algebra_heap::arrange": "rust/crates/storage-encoding/src/algebra/heap.rs",
+    "proof::algebra_heap::replace_least": "rust/crates/storage-encoding/src/algebra/heap.rs",
     "proof::big_endian::encode": "rust/crates/scalar/src/big_endian.rs",
     "proof::big_endian::split": "rust/crates/scalar/src/big_endian.rs",
     "proof::big_endian::value_bytes": "rust/crates/scalar/src/big_endian.rs",
@@ -32,6 +42,7 @@
     "proof::bound::below_successor": "rust/crates/storage-encoding/src/index_key/bound.rs",
     "proof::bound::extension_is_not_before": "rust/crates/storage-encoding/src/index_key/bound.rs",
     "proof::bound::has_successor": "rust/crates/storage-encoding/src/index_key/bound.rs",
+    "proof::byte_order_keys::two_byte_strings": "rust/crates/scalar/src/byte_order_keys.rs",
     "proof::comparison::compared_range": "rust/crates/storage-encoding/src/index_key/comparison.rs",
     "proof::comparison::placed": "rust/crates/storage-encoding/src/index_key/comparison.rs",
     "proof::comparison::Comparison::mirrored": "rust/crates/storage-encoding/src/index_key/comparison.rs",
@@ -92,6 +103,7 @@
     "proof::keys::values_compare_as_their_entries_sort": "verification/verus/ordered_selection/keys.rs",
     "proof::order::compare_scalars": "rust/crates/storage-encoding/src/index_key/order.rs",
     "proof::order::variant": "rust/crates/storage-encoding/src/index_key/order.rs",
+    "proof::ordered::lemma_nonzero_step": "rust/crates/storage-encoding/src/index_key/ordered.rs",
     "proof::ordered::ordered_bytes": "rust/crates/storage-encoding/src/index_key/ordered.rs",
     "proof::ordered::ordered_component": "rust/crates/storage-encoding/src/index_key/ordered.rs",
     "proof::range_page::after": "rust/crates/query/src/sections/ordered_merge/page.rs",
@@ -202,6 +214,46 @@
       "defect": "The footprint covers the wrong side of the final position.",
       "mutate": [{"file": "verification/verus/ordered_selection/laws.rs", "find": "observed(runs, reverse, Some(end))", "replace": "observed(runs, !reverse, Some(end))"}],
       "expect": [{"file": "verification/verus/ordered_selection/laws.rs", "function": "a_row_outside_the_footprint_comes_after_the_page", "category": "assertion failed"}]
+    },
+    "leave_the_root_unsifted": {
+      "defect": "Heap construction skips the root, so the first page can start with a later range.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "find": "while start > 0 {\n        start -= 1;", "replace": "while start > 1 {\n        start -= 1;"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "function": "arrange", "category": "postcondition not satisfied"}]
+    },
+    "discard_an_encoded_component": {
+      "defect": "A component loses its encoded bytes and terminator.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/index_key/ordered.rs", "find": "    ordered_bytes(component, &mut ordered);\n    ordered\n}", "replace": "    ordered_bytes(component, &mut ordered);\n    Vec::new()\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/index_key/ordered.rs", "function": "ordered_component", "category": "postcondition not satisfied"}]
+    },
+    "a_short_key_ends_the_range": {
+      "defect": "A key shorter than its prefix silently ends the range.",
+      "mutate": [{"file": "rust/crates/query/src/sections/ordered_merge/candidate.rs", "find": "None => Err(ShortKey),", "replace": "None => Ok(None),"}],
+      "expect": [{"file": "rust/crates/query/src/sections/ordered_merge/candidate.rs", "function": "offered", "category": "postcondition not satisfied"}]
+    },
+    "reject_an_exhausted_range": {
+      "defect": "Normal range exhaustion is reported as a malformed key.",
+      "mutate": [{"file": "rust/crates/query/src/sections/ordered_merge/candidate.rs", "find": "None => Ok(None),", "replace": "None => Err(ShortKey),"}],
+      "expect": [{"file": "rust/crates/query/src/sections/ordered_merge/candidate.rs", "function": "offered", "category": "postcondition not satisfied"}]
+    },
+    "rank_a_head_by_place_first": {
+      "defect": "A range enters the heap with its place and suffix interchanged.",
+      "mutate": [{"file": "rust/crates/query/src/sections/ordered_merge/candidate.rs", "find": "    (suffix, place, range)\n}", "replace": "    (place, suffix, range)\n}"}],
+      "expect": [{"file": "rust/crates/query/src/sections/ordered_merge/candidate.rs", "function": "head_seat", "category": "postcondition not satisfied"}]
+    },
+    "resume_at_the_suffix_as_place": {
+      "defect": "A continuation uses the suffix twice and loses the candidate's place.",
+      "mutate": [{"file": "rust/crates/query/src/sections/ordered_merge/candidate.rs", "find": "Some((suffix, place, _)) => Some((suffix, place))", "replace": "Some((suffix, _, _)) => Some((suffix, suffix))"}],
+      "expect": [{"file": "rust/crates/query/src/sections/ordered_merge/candidate.rs", "function": "position_of", "category": "postcondition not satisfied"}]
+    },
+    "advance_only_the_first_range": {
+      "defect": "Every selected head advances range zero regardless of its source.",
+      "mutate": [{"file": "rust/crates/query/src/sections/ordered_merge/candidate.rs", "find": "Some((_, _, range)) => Some(range)", "replace": "Some((_, _, _)) => Some(0)"}],
+      "expect": [{"file": "rust/crates/query/src/sections/ordered_merge/candidate.rs", "function": "range_of", "category": "postcondition not satisfied"}]
+    },
+    "count_only_the_ties": {
+      "defect": "The page omits the first entry of each row from its work count.",
+      "mutate": [{"file": "rust/crates/query/src/sections/ordered_merge/candidate.rs", "find": "fn entry_count(ties: usize) -> usize { 1 + ties }", "replace": "fn entry_count(ties: usize) -> usize { ties }"}],
+      "expect": [{"file": "rust/crates/query/src/sections/ordered_merge/candidate.rs", "function": "entry_count", "category": "postcondition not satisfied"}]
     },
     "a_whole_prefix_loses_its_empty_suffix": {
       "defect": "Refuse a key exactly as long as its fixed prefix.",
@@ -664,6 +716,26 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "repeat_a_whole_value_tie": {
+      "defect": "A cursor without a place repeats all rows tied on its values.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/ordered_merge/page.rs", "find": "Ordering::Equal => match place.1 {\n            None => false,", "replace": "Ordering::Equal => match place.1 {\n            None => true,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/ordered_merge/page.rs", "function": "row_follows", "category": "postcondition not satisfied"}]
+    },
+    "repeat_a_whole_place": {
+      "defect": "A cursor without a start repeats every slice at its place.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/ordered_merge/page.rs", "find": "Ordering::Equal => match start.1 {\n                    None => false,", "replace": "Ordering::Equal => match start.1 {\n                    None => true,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/ordered_merge/page.rs", "function": "row_follows", "category": "postcondition not satisfied"}]
+    },
+    "walk_tied_places_backwards": {
+      "defect": "Rows tied on values resume at earlier places.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/ordered_merge/page.rs", "find": "Some(at) => match lex::compare(place.0, at)", "replace": "Some(at) => match lex::compare(at, place.0)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/ordered_merge/page.rs", "function": "row_follows", "category": "postcondition not satisfied"}]
+    },
+    "keep_less_on_a_descending_key": {
+      "defect": "A smaller value sorts first when a descending key breaks the tie.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/ordered_merge/page.rs", "find": "Ordering::Less => Ordering::Greater,\n                Ordering::Equal => Ordering::Equal,", "replace": "Ordering::Less => Ordering::Less,\n                Ordering::Equal => Ordering::Equal,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/ordered_merge/page.rs", "function": "refine", "category": "postcondition not satisfied"}]
     },
     "resume_on_the_same_slice": {
       "defect": "Deliver the cursor's own slice again.",
