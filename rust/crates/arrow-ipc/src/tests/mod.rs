@@ -70,6 +70,101 @@ fn fixed_struct_vectors_borrow_each_verified_element_at_its_wire_stride() {
 }
 
 #[test]
+fn footer_vector_slots_distinguish_empty_and_populated_blocks() {
+    let mut builder = flatbuffers::FlatBufferBuilder::new();
+    let blocks = [crate::Block::new(0, 8, 24), crate::Block::new(32, 16, 48)];
+    let batches = builder.create_vector(&blocks);
+    let dictionaries = builder.create_vector::<crate::Block>(&[]);
+    let footer = crate::Footer::create(&mut builder, &crate::FooterArgs {
+        dictionaries: Some(dictionaries),
+        recordBatches: Some(batches),
+        ..Default::default()
+    });
+    builder.finish_size_prefixed(footer, None);
+
+    let bytes = builder.finished_data();
+    let footer = crate::size_prefixed_root_as_footer(bytes).unwrap();
+    assert!(footer.dictionaries().unwrap().is_empty());
+    let batches = footer.recordBatches().unwrap();
+    assert!(batches.iter().eq(blocks.iter()));
+    assert!(bytes.as_ptr_range().contains(&batches.get(1).0.as_ptr()));
+    assert!(crate::size_prefixed_root_as_footer(&bytes[..bytes.len() - 1]).is_err());
+}
+
+#[test]
+fn batch_vector_slots_preserve_absent_buffers_and_borrow_nodes() {
+    let mut builder = flatbuffers::FlatBufferBuilder::new();
+    let nodes = builder.create_vector(&[crate::FieldNode::new(12, 3)]);
+    let batch = crate::RecordBatch::create(&mut builder, &crate::RecordBatchArgs {
+        nodes: Some(nodes),
+        ..Default::default()
+    });
+    builder.finish(batch, None);
+
+    let bytes = builder.finished_data();
+    let batch = flatbuffers::root::<crate::RecordBatch>(bytes).unwrap();
+    assert!(batch.buffers().is_none());
+    let node = batch.nodes().unwrap().get(0);
+    assert_eq!((node.length(), node.null_count()), (12, 3));
+    assert!(bytes.as_ptr_range().contains(&node.0.as_ptr()));
+}
+
+#[test]
+fn union_vector_slot_preserves_signed_type_ids() {
+    let mut builder = flatbuffers::FlatBufferBuilder::new();
+    let ids = builder.create_vector(&[-7_i32, 0, 42]);
+    let union = crate::Union::create(&mut builder, &crate::UnionArgs {
+        typeIds: Some(ids),
+        ..Default::default()
+    });
+    let field = crate::Field::create(&mut builder, &crate::FieldArgs {
+        type_type: crate::Type::Union,
+        type_: Some(union.as_union_value()),
+        ..Default::default()
+    });
+    builder.finish(field, None);
+
+    let field = flatbuffers::root::<crate::Field>(builder.finished_data()).unwrap();
+    let ids = field.type_as_union().unwrap().typeIds().unwrap();
+    assert!(ids.iter().eq([-7, 0, 42]));
+}
+
+#[test]
+fn sparse_fiber_vector_slots_keep_pointer_index_and_axis_order_distinct() {
+    let mut builder = flatbuffers::FlatBufferBuilder::new();
+    let dim = crate::TensorDim::create(&mut builder, &crate::TensorDimArgs { size: 2, name: None });
+    let shape = builder.create_vector(&[dim, dim]);
+    let int = crate::Int::create(&mut builder, &crate::IntArgs { bitWidth: 32, is_signed: true });
+    let pointers = builder.create_vector(&[crate::Buffer::new(0, 8)]);
+    let indices = builder.create_vector(&[crate::Buffer::new(8, 4), crate::Buffer::new(16, 4)]);
+    let axes = builder.create_vector(&[1_i32, 0]);
+    let csf = crate::SparseTensorIndexCSF::create(&mut builder, &crate::SparseTensorIndexCSFArgs {
+        indptrType: Some(int),
+        indptrBuffers: Some(pointers),
+        indicesType: Some(int),
+        indicesBuffers: Some(indices),
+        axisOrder: Some(axes),
+    });
+    let data = crate::Buffer::new(24, 4);
+    let tensor = crate::SparseTensor::create(&mut builder, &crate::SparseTensorArgs {
+        type_type: crate::Type::Int,
+        type_: Some(int.as_union_value()),
+        shape: Some(shape),
+        non_zero_length: 1,
+        sparseIndex_type: crate::SparseTensorIndex::SparseTensorIndexCSF,
+        sparseIndex: Some(csf.as_union_value()),
+        data: Some(&data),
+    });
+    builder.finish(tensor, None);
+
+    let tensor = crate::root_as_sparse_tensor(builder.finished_data()).unwrap();
+    let csf = tensor.sparseIndex_as_sparse_tensor_index_csf().unwrap();
+    assert_eq!(csf.indptrBuffers().get(0), &crate::Buffer::new(0, 8));
+    assert_eq!(csf.indicesBuffers().get(1), &crate::Buffer::new(16, 4));
+    assert!(csf.axisOrder().iter().eq([1, 0]));
+}
+
+#[test]
 fn string_slots_preserve_empty_absent_and_embedded_nul_values() {
     let mut builder = flatbuffers::FlatBufferBuilder::new();
     let key = builder.create_string("温度\0°C");

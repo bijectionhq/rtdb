@@ -1688,16 +1688,8 @@ impl<'a> Union<'a> {
             .map_or(UnionMode::Sparse, |bytes| UnionMode(i16::from_le_bytes(bytes)))
     }
     #[inline]
-    #[allow(unsafe_code)]
     pub fn typeIds(&self) -> Option<flatbuffers::Vector<'a, i32>> {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, i32>>>(
-                    Union::VT_TYPEIDS,
-                    None,
-                )
-        }
+        super::fixed_vector_slot(&self._tab, Union::VT_TYPEIDS)
     }
 }
 

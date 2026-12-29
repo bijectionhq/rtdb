@@ -730,17 +730,9 @@ impl<'a> SparseTensorIndexCSF<'a> {
     ///                     ].
     /// ```
     #[inline]
-    #[allow(unsafe_code)]
     pub fn indptrBuffers(&self) -> flatbuffers::Vector<'a, Buffer> {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, Buffer>>>(
-                    SparseTensorIndexCSF::VT_INDPTRBUFFERS,
-                    None,
-                )
-                .unwrap()
-        }
+        super::fixed_vector_slot(&self._tab, SparseTensorIndexCSF::VT_INDPTRBUFFERS)
+            .expect("required indptrBuffers vector")
     }
     /// The type of values in indicesBuffers
     #[inline]
@@ -768,17 +760,9 @@ impl<'a> SparseTensorIndexCSF<'a> {
     ///                      ].
     /// ```
     #[inline]
-    #[allow(unsafe_code)]
     pub fn indicesBuffers(&self) -> flatbuffers::Vector<'a, Buffer> {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, Buffer>>>(
-                    SparseTensorIndexCSF::VT_INDICESBUFFERS,
-                    None,
-                )
-                .unwrap()
-        }
+        super::fixed_vector_slot(&self._tab, SparseTensorIndexCSF::VT_INDICESBUFFERS)
+            .expect("required indicesBuffers vector")
     }
     /// axisOrder stores the sequence in which dimensions were traversed to
     /// produce the prefix tree.
@@ -787,17 +771,9 @@ impl<'a> SparseTensorIndexCSF<'a> {
     ///   axisOrder(X) = [0, 1, 2, 3].
     /// ```
     #[inline]
-    #[allow(unsafe_code)]
     pub fn axisOrder(&self) -> flatbuffers::Vector<'a, i32> {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, i32>>>(
-                    SparseTensorIndexCSF::VT_AXISORDER,
-                    None,
-                )
-                .unwrap()
-        }
+        super::fixed_vector_slot(&self._tab, SparseTensorIndexCSF::VT_AXISORDER)
+            .expect("required axisOrder vector")
     }
 }
 

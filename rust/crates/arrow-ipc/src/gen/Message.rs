@@ -565,16 +565,8 @@ impl<'a> RecordBatch<'a> {
     }
     /// Nodes correspond to the pre-ordered flattened logical schema
     #[inline]
-    #[allow(unsafe_code)]
     pub fn nodes(&self) -> Option<flatbuffers::Vector<'a, FieldNode>> {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, FieldNode>>>(
-                    RecordBatch::VT_NODES,
-                    None,
-                )
-        }
+        super::fixed_vector_slot(&self._tab, RecordBatch::VT_NODES)
     }
     /// Buffers correspond to the pre-ordered flattened buffer tree
     ///
@@ -583,16 +575,8 @@ impl<'a> RecordBatch<'a> {
     /// bitmap and 1 for the values. For struct arrays, there will only be a
     /// single buffer for the validity (nulls) bitmap
     #[inline]
-    #[allow(unsafe_code)]
     pub fn buffers(&self) -> Option<flatbuffers::Vector<'a, Buffer>> {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, Buffer>>>(
-                    RecordBatch::VT_BUFFERS,
-                    None,
-                )
-        }
+        super::fixed_vector_slot(&self._tab, RecordBatch::VT_BUFFERS)
     }
     /// Optional compression of the message body
     #[inline]

@@ -43,6 +43,31 @@ fn slot_tail<'a>(
     Some(&table.buf()[table.loc() + offset..])
 }
 
+/// A vector slot starts with the same forward offset as a FlatBuffers root.
+/// Rebasing at that four-byte aligned word preserves alignment for these elements.
+/// SimpleToVerifyInSlice checks the whole range without walking the elements.
+#[inline]
+fn fixed_vector_slot<'a, T>(
+    table: &flatbuffers::Table<'a>,
+    slot: flatbuffers::VOffsetT,
+) -> Option<flatbuffers::Vector<'a, T>>
+where
+    T: flatbuffers::SimpleToVerifyInSlice + flatbuffers::Follow<'a> + 'a,
+{
+    const { assert!(align_of::<T>() <= align_of::<flatbuffers::UOffsetT>()) };
+    let bytes = slot_tail(table, slot)?;
+    // The parent already enforced its caller's size limit. This flat vector
+    // has no nested offsets, so its extent is bounded by the original buffer.
+    let opts = flatbuffers::VerifierOptions {
+        max_apparent_size: table.buf().len(),
+        ..Default::default()
+    };
+    Some(
+        flatbuffers::root_with_opts::<flatbuffers::Vector<'a, T>>(&opts, bytes)
+            .expect("verified fixed-width vector"),
+    )
+}
+
 /// Only an absent slot uses the schema default.
 /// The verifier has checked the full width of every present scalar.
 #[inline]

@@ -189,28 +189,12 @@ impl<'a> Footer<'a> {
         }
     }
     #[inline]
-    #[allow(unsafe_code)]
     pub fn dictionaries(&self) -> Option<flatbuffers::Vector<'a, Block>> {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, Block>>>(
-                    Footer::VT_DICTIONARIES,
-                    None,
-                )
-        }
+        super::fixed_vector_slot(&self._tab, Footer::VT_DICTIONARIES)
     }
     #[inline]
-    #[allow(unsafe_code)]
     pub fn recordBatches(&self) -> Option<flatbuffers::Vector<'a, Block>> {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, Block>>>(
-                    Footer::VT_RECORDBATCHES,
-                    None,
-                )
-        }
+        super::fixed_vector_slot(&self._tab, Footer::VT_RECORDBATCHES)
     }
     /// User-defined metadata
     #[inline]
