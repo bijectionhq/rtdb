@@ -921,7 +921,7 @@ The table says what is registered. A run record says what passed.
 | [`contributor_page`](../verus/contributor_page/area.json) | 36 | 57 | `rust/crates/domain/src/liveness.rs`, `rust/crates/read/src/count_contributors/cursor.rs`, `rust/crates/read/src/count_contributors/frame.rs`, `rust/crates/read/src/expiry.rs`, `rust/crates/scalar/src/lex.rs`, `rust/crates/schema/src/expiry.rs`, `rust/crates/storage-encoding/src/primary_order.rs` |
 | [`control_family`](../verus/control_family/area.json) | 24 | 20 | `rust/crates/cell-records/src/records/control_family.rs`, `rust/crates/register-schema/src/register/family.rs` |
 | [`control_heard`](../verus/control_heard/area.json) | 3 | 3 | `rust/crates/cell/src/peer/heard_step.rs` |
-| [`control_order`](../verus/control_order/area.json) | 7 | 10 | `rust/crates/tx/src/follower/step.rs`, `rust/crates/tx/src/replay/control_order.rs` |
+| [`control_order`](../verus/control_order/area.json) | 8 | 20 | `rust/crates/tx/src/follower/step.rs`, `rust/crates/tx/src/replay/control_order.rs` |
 | [`control_settlement`](../verus/control_settlement/area.json) | 3 | 2 | `rust/crates/cell-registers/src/settlement.rs` |
 | [`control_words`](../verus/control_words/area.json) | 21 | 20 | `rust/crates/cell-registers/src/records/admission_floor_step.rs`, `rust/crates/cell-registers/src/records/kek_order_step.rs`, `rust/crates/cell-registers/src/records/roster_step.rs` |
 | [`coord_engine_steps`](../verus/coord_engine_steps/area.json) | 81 | 79 | `rust/crates/catalog/src/publish_record_step.rs`, `rust/crates/catalog/src/registry/registry_step.rs`, `rust/crates/cell-membership/src/membership/membership_step.rs`, `rust/crates/schema-vocab/src/built_in_schema.rs`, `rust/crates/writer/src/pipeline/erasure/erasure_step.rs` |

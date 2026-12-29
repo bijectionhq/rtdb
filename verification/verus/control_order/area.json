@@ -1,5 +1,5 @@
 {
-  "summary": "Replay orders control records by the history horizon, planned root, fork or restore position, and custody dependency. The follower checks its latched fault before reading, resumes from the precise prefix replay supplies, and latches every log regression or equivocation.",
+  "summary": "Replay checks the history horizon, replacement plan, fork parent and selected version, and restore placement and cap. The follower reports position and epoch from the same prefix and blocks reads after regression or equivocation.",
   "caller_sources": [
     "rust/crates/tx/src/replay.rs",
     "rust/crates/tx/src/follower.rs"
@@ -9,6 +9,7 @@
   ],
   "required_functions": {
     "proof::step::permit": "rust/crates/tx/src/follower/step.rs",
+    "proof::step::progress": "rust/crates/tx/src/follower/step.rs",
     "proof::step::recovery": "rust/crates/tx/src/follower/step.rs",
     "proof::control_order::horizon": "rust/crates/tx/src/replay/control_order.rs",
     "proof::control_order::follows_its_plan": "rust/crates/tx/src/replay/control_order.rs",
@@ -17,6 +18,56 @@
     "proof::control_order::fork_edge_matches": "rust/crates/tx/src/replay/control_order.rs"
   },
   "controls": {
+    "empty_follower_claims_a_record": {
+      "defect": "A follower without a prefix reports the first log position.",
+      "mutate": [{"file": "rust/crates/tx/src/follower/step.rs", "find": "None => (0, 0),", "replace": "None => (1, 0),"}],
+      "expect": [{"file": "rust/crates/tx/src/follower/step.rs", "function": "progress", "category": "postcondition not satisfied"}]
+    },
+    "loaded_follower_loses_its_epoch": {
+      "defect": "A loaded prefix reports its position with the origin epoch.",
+      "mutate": [{"file": "rust/crates/tx/src/follower/step.rs", "find": "Some(pair) => pair,", "replace": "Some(pair) => (pair.0, 0),"}],
+      "expect": [{"file": "rust/crates/tx/src/follower/step.rs", "function": "progress", "category": "postcondition not satisfied"}]
+    },
+    "regression_retries_from_origin": {
+      "defect": "The follower retries a regressed log instead of latching the fault.",
+      "mutate": [{"file": "rust/crates/tx/src/follower/step.rs", "find": "match stop {\n        Stop::Regressed => Recovery::Latch(None),\n        Stop::Failed", "replace": "match stop {\n        Stop::Regressed => Recovery::Retry(None),\n        Stop::Failed"}],
+      "expect": [{"file": "rust/crates/tx/src/follower/step.rs", "function": "recovery", "category": "postcondition not satisfied"}]
+    },
+    "extension_blocks_future_reads": {
+      "defect": "An unsupported extension permanently blocks reads of a safe prefix.",
+      "mutate": [{"file": "rust/crates/tx/src/follower/step.rs", "find": "Stop::Extension(prefix) => Recovery::Retry(Some(prefix)),\n    }\n}", "replace": "Stop::Extension(prefix) => Recovery::Latch(Some(prefix)),\n    }\n}"}],
+      "expect": [{"file": "rust/crates/tx/src/follower/step.rs", "function": "recovery", "category": "postcondition not satisfied"}]
+    },
+    "horizon_passes_a_scoped_hold": {
+      "defect": "A scoped hold below the history floor no longer protects old versions.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/control_order.rs", "find": "Some(held) if held < floor => held,", "replace": "Some(held) if held < floor => floor,"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/control_order.rs", "function": "horizon", "category": "postcondition not satisfied"}]
+    },
+    "fork_opens_over_a_root": {
+      "defect": "A child with an installed root accepts a second genesis.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/control_order.rs", "find": "    !rooted && at == 1 && head == 0\n}", "replace": "    at == 1 && head == 0\n}"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/control_order.rs", "function": "opens_fork", "category": "postcondition not satisfied"}]
+    },
+    "fork_uses_another_parent": {
+      "defect": "Matching positions allow an unrelated parent to supply the birth edge.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/control_order.rs", "find": "opening && same_parent && frontier < frame", "replace": "opening && frontier < frame"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/control_order.rs", "function": "fork_edge_matches", "category": "postcondition not satisfied"}]
+    },
+    "fork_inherits_an_older_version": {
+      "defect": "The inherited version predates the selected parent cut.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/control_order.rs", "find": "frame - frontier == 1 && version == selected", "replace": "frame - frontier == 1 && version <= selected"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/control_order.rs", "function": "fork_edge_matches", "category": "postcondition not satisfied"}]
+    },
+    "restore_skips_a_record": {
+      "defect": "A restore lands after a gap above the physical end it cut.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/control_order.rs", "find": "self.cut_end < self.at && self.at - self.cut_end == 1 && capped", "replace": "self.cut_end < self.at && capped"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/control_order.rs", "function": "agrees", "category": "postcondition not satisfied"}]
+    },
+    "timed_restore_moves_the_cap_forward": {
+      "defect": "A restore record claims a later cap than the time in the cut proof.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/control_order.rs", "find": "let capped = match self.time { Some(time) => time == self.cap,", "replace": "let capped = match self.time { Some(time) => time <= self.cap,"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/control_order.rs", "function": "agrees", "category": "postcondition not satisfied"}]
+    },
     "a_latched_follower_reads_again": {
       "defect": "A later catch-up proceeds after a sticky fault.",
       "mutate": [
