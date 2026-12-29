@@ -3023,7 +3023,7 @@
       }
     },
     "rust/crates/crypto": {
-      "source": "a37e443591ebbbd44a02558869b1ba467ccea830b545cd958334995fd1d02e21",
+      "source": "0b2544bb9f80da3c0fc7edf0149e95bd7f2e543a86d0375e47f01efa679b6ced",
       "functions": {
         "rust/crates/crypto/src/cbor.rs": {
           "167": "rtdb_crypto::cbor::Kind::base",
@@ -3044,42 +3044,44 @@
           "440": "rtdb_crypto::cbor::Reader::bool",
           "458": "rtdb_crypto::cbor::Reader::null",
           "471": "rtdb_crypto::cbor::Reader::bytes",
-          "489": "rtdb_crypto::cbor::Reader::absent",
-          "506": "rtdb_crypto::cbor::Reader::at_bytes",
-          "515": "rtdb_crypto::cbor::put_head",
-          "543": "rtdb_crypto::cbor::put_part",
-          "551": "rtdb_crypto::cbor::put_whole",
-          "573": "rtdb_crypto::cbor::Writer::new",
-          "576": "rtdb_crypto::cbor::Writer::finish",
-          "582": "rtdb_crypto::cbor::Writer::array",
-          "591": "rtdb_crypto::cbor::Writer::map",
-          "599": "rtdb_crypto::cbor::Writer::tag",
-          "607": "rtdb_crypto::cbor::Writer::u8",
-          "615": "rtdb_crypto::cbor::Writer::u16",
-          "623": "rtdb_crypto::cbor::Writer::u32",
-          "631": "rtdb_crypto::cbor::Writer::u64",
-          "639": "rtdb_crypto::cbor::Writer::i32",
-          "647": "rtdb_crypto::cbor::Writer::i64",
-          "655": "rtdb_crypto::cbor::Writer::bool",
-          "665": "rtdb_crypto::cbor::Writer::null",
-          "675": "rtdb_crypto::cbor::Writer::bytes",
-          "683": "rtdb_crypto::cbor::Writer::str"
+          "487": "rtdb_crypto::cbor::Reader::read_text",
+          "522": "rtdb_crypto::cbor::Reader::absent",
+          "539": "rtdb_crypto::cbor::Reader::at_bytes",
+          "548": "rtdb_crypto::cbor::put_head",
+          "576": "rtdb_crypto::cbor::put_part",
+          "584": "rtdb_crypto::cbor::put_whole",
+          "605": "rtdb_crypto::cbor::Writer::default",
+          "611": "rtdb_crypto::cbor::Writer::new",
+          "614": "rtdb_crypto::cbor::Writer::finish",
+          "620": "rtdb_crypto::cbor::Writer::array",
+          "629": "rtdb_crypto::cbor::Writer::map",
+          "637": "rtdb_crypto::cbor::Writer::tag",
+          "645": "rtdb_crypto::cbor::Writer::u8",
+          "653": "rtdb_crypto::cbor::Writer::u16",
+          "661": "rtdb_crypto::cbor::Writer::u32",
+          "669": "rtdb_crypto::cbor::Writer::u64",
+          "677": "rtdb_crypto::cbor::Writer::i32",
+          "685": "rtdb_crypto::cbor::Writer::i64",
+          "693": "rtdb_crypto::cbor::Writer::bool",
+          "703": "rtdb_crypto::cbor::Writer::null",
+          "713": "rtdb_crypto::cbor::Writer::bytes",
+          "721": "rtdb_crypto::cbor::Writer::str"
         },
         "rust/crates/crypto/src/der_step.rs": {
-          "78": "rtdb_crypto::der_step::SignatureAlgorithm::key_form",
-          "264": "rtdb_crypto::der_step::length",
-          "336": "rtdb_crypto::der_step::read",
-          "386": "rtdb_crypto::der_step::expect",
-          "408": "rtdb_crypto::der_step::only",
-          "423": "rtdb_crypto::der_step::magnitude",
-          "460": "rtdb_crypto::der_step::placed",
-          "482": "rtdb_crypto::der_step::raw_signature",
-          "503": "rtdb_crypto::der_step::behind_version",
-          "519": "rtdb_crypto::der_step::certified_key",
-          "551": "rtdb_crypto::der_step::is_key",
-          "598": "rtdb_crypto::der_step::key_algorithm",
-          "613": "rtdb_crypto::der_step::encode_spki",
-          "628": "rtdb_crypto::der_step::raw_key"
+          "79": "rtdb_crypto::der_step::SignatureAlgorithm::key_form",
+          "265": "rtdb_crypto::der_step::length",
+          "337": "rtdb_crypto::der_step::read",
+          "387": "rtdb_crypto::der_step::expect",
+          "409": "rtdb_crypto::der_step::only",
+          "424": "rtdb_crypto::der_step::magnitude",
+          "461": "rtdb_crypto::der_step::placed",
+          "483": "rtdb_crypto::der_step::raw_signature",
+          "504": "rtdb_crypto::der_step::behind_version",
+          "520": "rtdb_crypto::der_step::certified_key",
+          "552": "rtdb_crypto::der_step::is_key",
+          "599": "rtdb_crypto::der_step::key_algorithm",
+          "614": "rtdb_crypto::der_step::encode_spki",
+          "629": "rtdb_crypto::der_step::raw_key"
         },
         "rust/crates/crypto/src/envelope_step.rs": {
           "65": "rtdb_crypto::envelope_step::header_of",
@@ -3089,16 +3091,24 @@
           "146": "rtdb_crypto::envelope_step::same_encoding",
           "158": "rtdb_crypto::envelope_step::claimed"
         },
+        "rust/crates/crypto/src/evidence_step.rs": {
+          "14": "rtdb_crypto::evidence_step::valid_slot",
+          "21": "rtdb_crypto::evidence_step::current",
+          "29": "rtdb_crypto::evidence_step::expiry",
+          "49": "rtdb_crypto::evidence_step::encode",
+          "66": "rtdb_crypto::evidence_step::read_statement",
+          "93": "rtdb_crypto::evidence_step::decode"
+        },
         "rust/crates/crypto/src/keyed_message.rs": {
-          "100": "rtdb_crypto::keyed_message::frame_header",
-          "107": "rtdb_crypto::keyed_message::tagged_header",
-          "121": "rtdb_crypto::keyed_message::row_with",
-          "138": "rtdb_crypto::keyed_message::place_with",
-          "154": "rtdb_crypto::keyed_message::value_with",
-          "169": "rtdb_crypto::keyed_message::range",
-          "181": "rtdb_crypto::keyed_message::first_sixteen",
-          "196": "rtdb_crypto::keyed_message::first_four",
-          "206": "rtdb_crypto::keyed_message::coordinate"
+          "104": "rtdb_crypto::keyed_message::frame_header",
+          "111": "rtdb_crypto::keyed_message::tagged_header",
+          "125": "rtdb_crypto::keyed_message::row_with",
+          "142": "rtdb_crypto::keyed_message::place_with",
+          "158": "rtdb_crypto::keyed_message::value_with",
+          "173": "rtdb_crypto::keyed_message::range",
+          "185": "rtdb_crypto::keyed_message::first_sixteen",
+          "200": "rtdb_crypto::keyed_message::first_four",
+          "210": "rtdb_crypto::keyed_message::coordinate"
         },
         "rust/crates/crypto/src/keyed_message_step.rs": {
           "23": "rtdb_crypto::keyed_message::keyed_message_step::part_length",
@@ -3117,15 +3127,16 @@
           "13": "rtdb_crypto::row_iid::row_iid_step::is_whole_key"
         },
         "rust/crates/crypto/src/sign_step.rs": {
-          "24": "rtdb_crypto::sign_step::ConnectionProof::key",
-          "32": "rtdb_crypto::sign_step::ConnectionProof::is_keyed",
-          "46": "rtdb_crypto::sign_step::raw_key_fits",
-          "55": "rtdb_crypto::sign_step::cose_algorithm_code",
-          "63": "rtdb_crypto::sign_step::envelope_fits",
-          "74": "rtdb_crypto::sign_step::payload_fits",
-          "82": "rtdb_crypto::sign_step::detached_payload_fits",
-          "91": "rtdb_crypto::sign_step::der_signature_allowed",
-          "100": "rtdb_crypto::sign_step::cose_signature"
+          "22": "rtdb_crypto::sign_step::ConnectionProof::default",
+          "31": "rtdb_crypto::sign_step::ConnectionProof::key",
+          "39": "rtdb_crypto::sign_step::ConnectionProof::is_keyed",
+          "53": "rtdb_crypto::sign_step::raw_key_fits",
+          "62": "rtdb_crypto::sign_step::cose_algorithm_code",
+          "70": "rtdb_crypto::sign_step::envelope_fits",
+          "81": "rtdb_crypto::sign_step::payload_fits",
+          "89": "rtdb_crypto::sign_step::detached_payload_fits",
+          "98": "rtdb_crypto::sign_step::der_signature_allowed",
+          "107": "rtdb_crypto::sign_step::cose_signature"
         },
         "rust/crates/crypto/src/signing_domain/signing_domain_w41_step.rs": {
           "23": "rtdb_crypto::signing_domain::signing_domain_w41_step::can_begin",
@@ -5689,7 +5700,7 @@
       }
     },
     "rust/crates/format-keys": {
-      "source": "1218389395653e518fe0180bec2d06d3f07f32aa0476c6cf697d24fa0e7e9c0b",
+      "source": "7cb0eed394de1a01949123cc98653aca5e01fd9c85a0676662afba356ee26617",
       "functions": {
         "rust/crates/format-keys/src/dated_file.rs": {
           "40": "rtdb_format_keys::dated_file::may_hold",
@@ -5702,21 +5713,22 @@
           "54": "rtdb_format_keys::derived::derived_step::patched_by"
         },
         "rust/crates/format-keys/src/key_number.rs": {
-          "202": "rtdb_format_keys::key_number::digit_of",
-          "205": "rtdb_format_keys::key_number::count_of",
-          "211": "rtdb_format_keys::key_number::push_numeral",
-          "223": "rtdb_format_keys::key_number::digit_count",
-          "231": "rtdb_format_keys::key_number::push_counted",
-          "240": "rtdb_format_keys::key_number::push_padded",
-          "256": "rtdb_format_keys::key_number::digits_end",
-          "273": "rtdb_format_keys::key_number::digits_start",
-          "290": "rtdb_format_keys::key_number::read_numeral",
-          "357": "rtdb_format_keys::key_number::read_padded",
-          "400": "rtdb_format_keys::key_number::read_counted"
+          "215": "rtdb_format_keys::key_number::digit_of",
+          "218": "rtdb_format_keys::key_number::count_of",
+          "224": "rtdb_format_keys::key_number::push_numeral",
+          "236": "rtdb_format_keys::key_number::digit_count",
+          "247": "rtdb_format_keys::key_number::push_counted",
+          "256": "rtdb_format_keys::key_number::push_padded",
+          "272": "rtdb_format_keys::key_number::digits_end",
+          "289": "rtdb_format_keys::key_number::digits_start",
+          "306": "rtdb_format_keys::key_number::read_numeral",
+          "376": "rtdb_format_keys::key_number::read_padded",
+          "423": "rtdb_format_keys::key_number::read_counted"
         },
         "rust/crates/format-keys/src/log_record/operation.rs": {
           "65": "rtdb_format_keys::log_record::operation::is_placed",
-          "76": "rtdb_format_keys::log_record::operation::tag_of"
+          "76": "rtdb_format_keys::log_record::operation::tag_of",
+          "112": "rtdb_format_keys::log_record::operation::Misread::reason"
         },
         "rust/crates/format-keys/src/log_record/record_step.rs": {
           "13": "rtdb_format_keys::log_record::record_step::wide_end",
@@ -5739,25 +5751,25 @@
           "92": "rtdb_format_keys::log_record::scope::scope_step::shared_path"
         },
         "rust/crates/format-keys/src/ordered_atom_step.rs": {
-          "34": "rtdb_format_keys::ordered_index_key::atom::primary_component",
-          "44": "rtdb_format_keys::ordered_index_key::atom::primary_text",
-          "75": "rtdb_format_keys::ordered_index_key::atom::read_shared",
-          "97": "rtdb_format_keys::ordered_index_key::atom::read_wide",
-          "111": "rtdb_format_keys::ordered_index_key::atom::sql_scale",
-          "121": "rtdb_format_keys::ordered_index_key::atom::decimal",
-          "145": "rtdb_format_keys::ordered_index_key::atom::Scalar::borrowed",
-          "180": "rtdb_format_keys::ordered_index_key::atom::Scalar::owned",
-          "224": "rtdb_format_keys::ordered_index_key::atom::Scalar::scalar",
-          "245": "rtdb_format_keys::ordered_index_key::atom::Scalar::is_bound",
-          "268": "rtdb_format_keys::ordered_index_key::atom::Scalar::family"
+          "35": "rtdb_format_keys::ordered_index_key::atom::primary_component",
+          "45": "rtdb_format_keys::ordered_index_key::atom::primary_text",
+          "76": "rtdb_format_keys::ordered_index_key::atom::read_shared",
+          "98": "rtdb_format_keys::ordered_index_key::atom::read_wide",
+          "112": "rtdb_format_keys::ordered_index_key::atom::sql_scale",
+          "122": "rtdb_format_keys::ordered_index_key::atom::decimal",
+          "146": "rtdb_format_keys::ordered_index_key::atom::Scalar::borrowed",
+          "181": "rtdb_format_keys::ordered_index_key::atom::Scalar::owned",
+          "225": "rtdb_format_keys::ordered_index_key::atom::Scalar::scalar",
+          "246": "rtdb_format_keys::ordered_index_key::atom::Scalar::is_bound",
+          "269": "rtdb_format_keys::ordered_index_key::atom::Scalar::family"
         },
         "rust/crates/format-keys/src/ordered_index_key/declared.rs": {
           "12": "rtdb_format_keys::ordered_index_key::declared::instant",
           "27": "rtdb_format_keys::ordered_index_key::declared::comparison"
         },
         "rust/crates/format-keys/src/ordered_index_key/family.rs": {
-          "76": "rtdb_format_keys::ordered_index_key::family::Family::code",
-          "93": "rtdb_format_keys::ordered_index_key::family::Family::of_code"
+          "77": "rtdb_format_keys::ordered_index_key::family::Family::code",
+          "94": "rtdb_format_keys::ordered_index_key::family::Family::of_code"
         },
         "rust/crates/format-keys/src/ordered_index_key_step.rs": {
           "49": "rtdb_format_keys::ordered_index_key::step::parts",
@@ -5773,7 +5785,8 @@
           "12": "rtdb_format_keys::spatial_index_spec::frame::partition_width",
           "19": "rtdb_format_keys::spatial_index_spec::frame::partition_column",
           "44": "rtdb_format_keys::spatial_index_spec::frame::write",
-          "60": "rtdb_format_keys::spatial_index_spec::frame::read"
+          "60": "rtdb_format_keys::spatial_index_spec::frame::read",
+          "91": "rtdb_format_keys::spatial_index_spec::frame::Misread::reason"
         },
         "rust/crates/format-keys/src/table_keys_step.rs": {
           "31": "rtdb_format_keys::table_keys_step::format_from_ext",
@@ -5790,28 +5803,28 @@
           "153": "rtdb_format_keys::table_keys_step::artefact_record_names"
         },
         "rust/crates/format-keys/src/table_name.rs": {
-          "416": "rtdb_format_keys::table_name::push_date",
-          "434": "rtdb_format_keys::table_name::push_part",
-          "464": "rtdb_format_keys::table_name::push_optional",
-          "481": "rtdb_format_keys::table_name::push_place",
-          "509": "rtdb_format_keys::table_name::push_owner",
-          "561": "rtdb_format_keys::table_name::write_artefact",
-          "613": "rtdb_format_keys::table_name::read_pair",
-          "637": "rtdb_format_keys::table_name::read_optional",
-          "671": "rtdb_format_keys::table_name::read_date",
-          "753": "rtdb_format_keys::table_name::read_part",
-          "828": "rtdb_format_keys::table_name::read_place",
-          "885": "rtdb_format_keys::table_name::read_members",
-          "1001": "rtdb_format_keys::table_name::read_owner",
-          "1043": "rtdb_format_keys::table_name::component_end",
-          "1061": "rtdb_format_keys::table_name::read_version",
-          "1161": "rtdb_format_keys::table_name::read_artefact"
+          "420": "rtdb_format_keys::table_name::push_date",
+          "438": "rtdb_format_keys::table_name::push_part",
+          "468": "rtdb_format_keys::table_name::push_optional",
+          "485": "rtdb_format_keys::table_name::push_place",
+          "513": "rtdb_format_keys::table_name::push_owner",
+          "569": "rtdb_format_keys::table_name::write_artefact",
+          "621": "rtdb_format_keys::table_name::read_pair",
+          "645": "rtdb_format_keys::table_name::read_optional",
+          "679": "rtdb_format_keys::table_name::read_date",
+          "761": "rtdb_format_keys::table_name::read_part",
+          "836": "rtdb_format_keys::table_name::read_place",
+          "893": "rtdb_format_keys::table_name::read_members",
+          "1012": "rtdb_format_keys::table_name::read_owner",
+          "1054": "rtdb_format_keys::table_name::component_end",
+          "1072": "rtdb_format_keys::table_name::read_version",
+          "1172": "rtdb_format_keys::table_name::read_artefact"
         },
         "rust/crates/format-keys/src/trie/filter_frame.rs": {
           "34": "rtdb_format_keys::trie::filter_frame::bits_for",
-          "123": "rtdb_format_keys::trie::filter_frame::read_filter",
-          "192": "rtdb_format_keys::trie::filter_frame::stated_bits",
-          "199": "rtdb_format_keys::trie::filter_frame::write_filter"
+          "125": "rtdb_format_keys::trie::filter_frame::read_filter",
+          "194": "rtdb_format_keys::trie::filter_frame::stated_bits",
+          "201": "rtdb_format_keys::trie::filter_frame::write_filter"
         },
         "rust/crates/format-keys/src/trie/filter_step.rs": {
           "123": "rtdb_format_keys::trie::filter_step::halves",

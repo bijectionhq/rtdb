@@ -106,28 +106,37 @@ pub(crate) fn decode(bytes: &[u8], limit: usize) -> Option<(u64, i64, &[u8])> {
         }
     }
     if count? != 3 { return None; }
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost after_array = input.rest(); }
     let activation = input.u64();
     #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|a: u64, e: i64, s: Seq<u8>| bytes@ == #[trigger] form(a, e, s)
             implies activation == Some(a) && input.rest() == begun_whole(e, last(s)) by {
+            assert(after_array == fields(a, e, s));
+            assert(after_array == begun(Kind::Unsigned, a, begun_whole(e, last(s))));
             if let Some(n) = activation {
+                assert(after_array == begun(Kind::Unsigned, n, input.rest()));
                 one_head(Kind::Unsigned, n, input.rest(), a, begun_whole(e, last(s)));
             } else {
-                assert(input.rest() == begun(Kind::Unsigned, a, begun_whole(e, last(s))));
+                assert(after_array != begun(Kind::Unsigned, a as u64, begun_whole(e, last(s))));
             }
         }
     }
     let activation = activation?;
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost after_activation = input.rest(); }
     let expires_at = input.i64();
     #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|a: u64, e: i64, s: Seq<u8>| bytes@ == #[trigger] form(a, e, s)
             implies expires_at == Some(e) && input.rest() == last(s) by {
+            assert(after_activation == begun_whole(e, last(s)));
             if let Some(n) = expires_at {
+                assert(after_activation == begun_whole(n, input.rest()));
                 one_whole(n, input.rest(), e, last(s));
             } else {
-                assert(input.rest() == begun_whole(e, last(s)));
+                assert(after_activation != begun_whole(e as i64, last(s)));
             }
         }
     }

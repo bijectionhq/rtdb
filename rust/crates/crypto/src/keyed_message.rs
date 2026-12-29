@@ -16,6 +16,7 @@ use rtdb_value::big_endian;
 use vstd::prelude::*;
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 mod provider;
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 pub use provider::{Keyed, Running, place, row, value};
