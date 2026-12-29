@@ -22,9 +22,8 @@ pub open spec fn end_of(to: Option<i64>) -> i64 {
 }
 
 /// Where the value of a column comes from.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ColumnSource {
     /// The version was put with the column, or could have been.
     Stored,

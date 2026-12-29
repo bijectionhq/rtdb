@@ -16,9 +16,8 @@ use vstd::prelude::*;
 use crate::model::{AnswerFloor, Declaration, Guard, OpenedWitness, PlacedEntity, Row, Window, effects::Effects};
 use rtdb_submit::submit::DatabaseIncarnation;
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug)]
 pub enum Span {
     Requested,
     Admitted(u64),
@@ -123,9 +122,8 @@ pub struct GuardedWrite<
 }
 
 /// A write lacks what a binding needs, such as its typed submission, so nothing is bound and the write is refused.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Untyped;
 
 #[cfg(verus_keep_ghost)]

@@ -8,14 +8,14 @@ use vstd::prelude::*;
 /// A [guarded write](crate::model::GuardedWrite)'s canonical encoding, which peers
 /// forward and decisions digest. The decoder refuses noncanonical input. The log records
 /// a [`RecordedRequest`] instead.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CanonicalRequest(pub(crate) Vec<u8>);
 
 /// What the log keeps of a request: the arm its answer applied and a commitment to every
 /// other part. Only `RecordedRequest::of` forms one from a client's request.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecordedRequest(pub(super) Vec<u8>);
 
 #[cfg(verus_keep_ghost)]

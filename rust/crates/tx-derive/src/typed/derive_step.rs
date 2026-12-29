@@ -9,9 +9,8 @@
 use vstd::prelude::*;
 
 /// Classification of one history event during `asserted` timeline replay.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AssertedEventAction {
     SkipErased,
     SkipPriorGeneration,
@@ -20,9 +19,8 @@ pub enum AssertedEventAction {
 }
 
 /// Classification of an unheld text-statistics section key.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UnheldNameKind {
     Own,
     Other,
@@ -31,9 +29,8 @@ pub enum UnheldNameKind {
 }
 
 /// Action for a replayed text-statistics edit at one `(name, place)`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReplayTextAction {
     RefuseConflict,
     SkipOtherBuildUncounted,

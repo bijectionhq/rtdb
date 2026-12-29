@@ -9,9 +9,8 @@
 use vstd::prelude::*;
 
 /// How a typed submission was answered, as far as its record keeps an arm of it.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 // lean-link: kept_arm
 pub enum Answered {
     /// It applied this arm.
@@ -23,9 +22,8 @@ pub enum Answered {
 }
 
 /// What the record of a typed submission is.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 // lean-link: kept_arm
 pub enum SubmissionKind {
     /// A caller's submission that applied this arm.
