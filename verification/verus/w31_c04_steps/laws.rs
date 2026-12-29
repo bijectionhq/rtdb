@@ -1,14 +1,17 @@
-//! Composition laws for archives and decision waves.
+//! Staging room for rebuilt wave payloads.
 
-use crate::{decisions_w31_step};
+use crate::decisions_w31_step::fits_room;
 use vstd::prelude::*;
 
 verus! {
 
-/// A member with a witness of its own goes into no wave, whatever else holds of it.
-proof fn a_stamped_member_stays_out(prepared: bool)
-    ensures !decisions_w31_step::joins(true, prepared),
+/// A payload that fit before rebuilding still fits if it did not grow.
+fn rebuilt_payload_fits_its_grant(original: u64, rebuilt: u64, room: u64) -> (fits: bool)
+    ensures
+        fits <==> rebuilt <= room,
+        rebuilt <= original <= room ==> fits,
 {
+    fits_room(rebuilt, room)
 }
 
 }

@@ -13,6 +13,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::wave_evidence_matches_the_basis": "verification/verus/w30_c07_steps/proof.rs",
     "proof::page_admit_step::group_admitted": "rust/crates/changes/src/changes/page_admit_step.rs",
     "proof::page_admit_step::end_admitted": "rust/crates/changes/src/changes/page_admit_step.rs",
     "proof::page_admit_step::is_of_cut": "rust/crates/changes/src/changes/page_admit_step.rs",
@@ -40,6 +41,11 @@
     "proof::decisions_w30_step::needs_live_seat": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs"
   },
   "controls": {
+    "w30_c07_wave_accepts_either_check": {
+      "defect": "An eligible resolution with a matching mark can bypass the generation and durable cut checks.",
+      "mutate": [{"file": "verification/verus/w30_c07_steps/proof.rs", "find": "shares_basis(generation, cut) && decisions_w30_step::joins_wave", "replace": "shares_basis(generation, cut) || decisions_w30_step::joins_wave"}],
+      "expect": [{"file": "verification/verus/w30_c07_steps/proof.rs", "function": "wave_evidence_matches_the_basis", "category": "postcondition not satisfied"}]
+    },
     "w30_c07_page_group_admitted": {
       "defect": "Admits one group past the limit.",
       "mutate": [
