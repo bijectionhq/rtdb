@@ -137,7 +137,6 @@ rtdb-identity = { workspace = true, features = ["issuance"] }
 rtdb-history.workspace = true
 rtdb-log.workspace = true
 async-trait.workspace = true
-base64.workspace = true
 bytes.workspace = true
 futures.workspace = true
 parking_lot.workspace = true

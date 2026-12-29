@@ -10,9 +10,9 @@ publish.workspace = true
 verify = true
 
 [features]
-oidc = ["dep:rtdb-outbound", "dep:jsonwebtoken", "dep:url"]
+oidc = ["dep:rtdb-outbound", "dep:jsonwebtoken", "dep:serde_json", "dep:url"]
 # The cell-less authenticator, which only tests open: every serving node is placed in a cell.
-test-support = ["rtdb-trust/test-support", "oidc"]
+test-support = ["rtdb-trust/test-support", "oidc", "dep:serde_json"]
 verus = ["bijection-effects/verus", "rtdb-budget/verus", "rtdb-domain/verus", "rtdb-trust/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus", "rtdb-outbound?/verus", "rtdb-crypto/verus", "rtdb-effects/verus"]
 
 [dependencies]
@@ -33,7 +33,7 @@ argon2 = "=0.5.3"
 async-trait.workspace = true
 bcrypt = "=0.19.3"
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, optional = true }
 sha2.workspace = true
 subtle.workspace = true
 tokio = { workspace = true, features = ["macros", "sync"] }
@@ -43,6 +43,7 @@ url = { workspace = true, optional = true }
 zeroize.workspace = true
 
 [dev-dependencies]
+serde_json.workspace = true
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-auth = { path = ".", features = ["test-support"] }
 aws-lc-rs = { version = "=1.19.0", features = ["ring-io"] }

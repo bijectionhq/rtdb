@@ -92369,6 +92369,9 @@
       }
     },
     "rust/crates/history": {
+      "features": [
+        "replication"
+      ],
       "required": {
         "rtdb_history::change_positions::positions_step::deliver": "rust/crates/history/src/change_positions/positions_step.rs",
         "rtdb_history::proof::proof_w45_step::field_headers_fit": "rust/crates/history/src/proof_w45_step.rs",

@@ -41,6 +41,26 @@ class ProductionFeatures(unittest.TestCase):
     def test_the_split_media_features_pass(self):
         self.assertEqual(production_features.problems(meta(**clean())), [])
 
+    def test_history_forwards_verus_to_schema_only_with_replication(self):
+        packages = production_features.workspace_packages(metadata(production_features.REPO))
+        history = "rtdb-history"
+        for features in ((), ("verus",), ("replication",), ("replication", "verus")):
+            with self.subTest(features=features):
+                links = production_features.closure(packages, history, root_features=features)
+                for dep in ("rtdb-schema", "bincode"):
+                    self.assertEqual((history, dep) in links.active, "replication" in features)
+                self.assertEqual(("rtdb-schema", "verus") in links.requests, set(features) == {"replication", "verus"})
+
+    def test_log_cannot_enable_replication_through_frame_evidence(self):
+        packages = clean()
+        packages["rtdb-log"][0].append(dep("rtdb-frame-evidence"))
+        packages["rtdb-frame-evidence"] = ([dep("rtdb-history", ["replication"])], {})
+        packages["rtdb-history"] = ([dep("rtdb-schema", optional=True)], {"replication": ["dep:rtdb-schema"]})
+        self.assertCountEqual(production_features.problems(meta(**packages)), [
+            "rtdb-frame-evidence links rtdb-schema by default",
+            "rtdb-log links rtdb-schema by default",
+        ])
+
     def test_operator_client_keeps_the_serving_stack_out_of_every_feature_set(self):
         packages = production_features.workspace_packages(metadata(production_features.REPO))
         excluded = {
@@ -226,6 +246,22 @@ class ProductionFeatures(unittest.TestCase):
             with self.subTest(features=features):
                 links = production_features.closure(packages, host, root_features=features)
                 self.assertEqual((host, "rtdb-crypto") in links.active, direct)
+
+    def test_optional_dependencies_follow_their_consuming_features(self):
+        packages = production_features.workspace_packages(metadata(production_features.REPO))
+        for root, target, feature in (
+            ("rtdb-host", "bijection-object-store", "memory"),
+            ("rtdb-host", "rtdb-format", "sim"),
+            ("rtdb-cell-custody", "uuid", "keeper"),
+            ("rtdb-auth", "serde_json", "oidc"),
+            ("rtdb-auth", "serde_json", "test-support"),
+            ("rtdb-effects", "futures-util", "host"),
+            ("rtdb-index", "rtdb-scalar", "verus"),
+        ):
+            with self.subTest(root=root, feature=feature):
+                for features in ((), ("verus",), (feature,)):
+                    links = production_features.closure(packages, root, root_features=features)
+                    self.assertEqual((root, target) in links.active, feature in features)
 
     def test_fast_crypto_is_a_simulation_feature(self):
         packages = clean()

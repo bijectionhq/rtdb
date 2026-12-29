@@ -53,6 +53,13 @@ ARROW_OPT_IN = CLIENT_TYPES + PLANNING + FORMAT_FREE + ("rtdb-operator-client",)
 TLS = {"rtdb-identity", "rtdb-net", "rustls", "tokio-rustls", "rustls-webpki"}
 CODECS = {"lz4_flex", "zstd", "zstd-sys"}
 RELATIONAL_ENGINE = {"rtdb-eval", "rtdb-lang", "rtdb-plan", "rtdb-query-operators"}
+INDEX_SECTION_FREE = (
+    "rtdb-history", "rtdb-frame-evidence", "rtdb-log", "rtdb-local-log", "rtdb-dr-recovery",
+    "rtdb-pool-feed", "rtdb-served", "rtdb-cell-membership", "rtdb-cell-registers",
+    "rtdb-operator-client", "rtdb-record-payload",
+)
+INDEX_FREE = (*INDEX_SECTION_FREE, "rtdb-gc", "rtdb-reclaim-ledger")
+SCHEMA_FREE = (*INDEX_FREE, "rtdb-catalog", "rtdb-erase-ledger", "rtdb-file-rewrite")
 DEFAULT_EXCLUSIONS = {
     **{root: {"keyhome", "parquet", "rtdb-query-scan", "rtdb-writer"}
        for root in ("rtdb-embedded", "rtdb-ffi", "rtdb-ffi-sql")},
@@ -80,6 +87,12 @@ for root in ("rtdb-query", "rtdb-adapter-feeds", "rtdb-tx", "rtdb-writer", "rtdb
     DEFAULT_EXCLUSIONS.setdefault(root, set()).update(RELATIONAL_ENGINE | {"regex"})
 for root in TLS_OPT_IN:
     DEFAULT_EXCLUSIONS.setdefault(root, set()).update(TLS)
+for root in SCHEMA_FREE:
+    DEFAULT_EXCLUSIONS.setdefault(root, set()).add("rtdb-schema")
+for root in INDEX_FREE:
+    DEFAULT_EXCLUSIONS[root].update({"rtdb-index", "rtdb-geometry", "rtdb-text"})
+for root in INDEX_SECTION_FREE:
+    DEFAULT_EXCLUSIONS[root].add("rtdb-index-section")
 DEFAULT_EXCLUSIONS["rtdb-cell-registers"].add("rtdb-recovery-proof")
 DEFAULT_EXCLUSIONS["rtdb-cell-bridge"].update({"rtdb-register-schema", "rtdb-value"})
 DEFAULT_EXCLUSIONS["rtdb-format-keys"].add("lz4_flex")

@@ -10,13 +10,15 @@ publish.workspace = true
 verify = true
 
 [features]
+default = []
+replication = ["dep:rtdb-schema", "dep:bincode"]
 # Generate the reference messages only for wire parity tests.
 proto-tests = []
-verus = ["rtdb-schema/verus", "rtdb-domain/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus"]
+verus = ["rtdb-schema?/verus", "rtdb-domain/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus"]
 
 [dependencies]
-bincode.workspace = true
-rtdb-schema.workspace = true
+bincode = { workspace = true, optional = true }
+rtdb-schema = { workspace = true, optional = true }
 rtdb-scalar.workspace = true
 rtdb-domain.workspace = true
 imbl.workspace = true
@@ -36,7 +38,7 @@ sha2.workspace = true
 
 [dev-dependencies]
 prost.workspace = true
-rtdb-history = { path = ".", features = ["proto-tests"] }
+rtdb-history = { path = ".", features = ["proto-tests", "replication"] }
 
 [lints]
 workspace = true

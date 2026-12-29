@@ -10,7 +10,7 @@ publish.workspace = true
 verify = true
 
 [features]
-host = ["dep:tokio", "dep:rustix", "bijection-effects/host"]
+host = ["dep:futures-util", "dep:tokio", "dep:rustix", "bijection-effects/host"]
 test-support = []
 deterministic = ["test-support", "host", "tokio/test-util", "dep:rtdb-buggify", "rtdb-buggify/deterministic"]
 verus = ["rtdb-clock/verus", "bijection-effects/verus", "rtdb-run-plan/verus", "rtdb-value/verus"]
@@ -22,10 +22,11 @@ bijection-effects.workspace = true
 rustix = { version = "1", features = ["process", "time"], optional = true }
 rtdb-run-plan.workspace = true
 rtdb-value.workspace = true
-futures-util = { version = "0.3", default-features = false, features = ["std"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"], optional = true }
 tokio = { version = "1", optional = true, features = ["macros", "rt", "sync", "time"] }
 
 [dev-dependencies]
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 rtdb-guidance.workspace = true
 bijection-effects = { workspace = true, features = ["host"] }
 rustix = { version = "1", features = ["process", "time"] }

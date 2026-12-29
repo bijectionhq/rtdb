@@ -64,7 +64,7 @@ rtdb-erasure.workspace = true
 rtdb-fold-core.workspace = true
 rtdb-erase-ledger.workspace = true
 rtdb-fold-persisted = { workspace = true, features = ["parquet"] }
-rtdb-history.workspace = true
+rtdb-history = { workspace = true, features = ["replication"] }
 rtdb-keys.workspace = true
 rtdb-log.workspace = true
 rtdb-observe.workspace = true

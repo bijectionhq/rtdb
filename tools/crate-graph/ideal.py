@@ -562,6 +562,8 @@ def from_logkeeper(dep):
 
 # Only the owning feature may activate a port. Weak forwarding to an active port is fine.
 OPTIONAL_PORTS = {
+    ('rtdb-history', 'rtdb-schema'): 'replication',
+    ('rtdb-history', 'bincode'): 'replication',
     ('rtdb-log', 'logkeeper-testkit'): 'test-support',
     ('rtdb-embedded', 'rtdb-tx-contract'): 'test-support',
     **{('rtdb-query', dep): 'persisted' for dep in production_features.RELATIONAL_ENGINE},

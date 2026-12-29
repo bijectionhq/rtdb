@@ -82,7 +82,7 @@ rtdb-erase-ledger.workspace = true
 rtdb-catalog.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-format.workspace = true
-rtdb-history.workspace = true
+rtdb-history = { workspace = true, features = ["replication"] }
 rtdb-keys.workspace = true
 rtdb-log.workspace = true
 rtdb-tx.workspace = true
@@ -93,7 +93,6 @@ rtdb-read = { workspace = true, features = ["execution", "arrow"] }
 rtdb-unit-store = { workspace = true, features = ["arrow"] }
 rtdb-storage-encoding = { workspace = true, features = ["arrow"] }
 rtdb-value.workspace = true
-tokio = { workspace = true, features = ["time"] }
 tokio-util.workspace = true
 tracing.workspace = true
 uuid.workspace = true

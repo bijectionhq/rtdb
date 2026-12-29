@@ -25,7 +25,7 @@ parking_lot.workspace = true
 rtdb-client-api = { workspace = true, features = ["arrow"] }
 rtdb-domain.workspace = true
 rtdb-frame-evidence.workspace = true
-rtdb-history.workspace = true
+rtdb-history = { workspace = true, features = ["replication"] }
 rtdb-local-log.workspace = true
 rtdb-log.workspace = true
 rtdb-query.workspace = true

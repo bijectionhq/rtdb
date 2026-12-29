@@ -36,12 +36,12 @@ dst-fast-crypto = ["rtdb-crypto/dst-fast-crypto", "rtdb-buggify/buggify"]
 cloudwatch = ["rtdb-telemetry/cloudwatch"]
 # Cell-less serving nodes, which only tests open: every production node is placed in a cell.
 # With `sim` it also adds the interruptions of a seated writer (`handle::physical`).
-test-support = ["memory", "rtdb-host-config/test-support", "rtdb-auth/test-support", "rtdb-cell/test-support", "rtdb-telemetry/test-support", "dep:chrono", "dep:rcgen", "dep:rtdb-submit", "dep:tempfile"]
+test-support = ["memory", "rtdb-host-config/test-support", "rtdb-auth/test-support", "rtdb-cell/test-support", "rtdb-telemetry/test-support", "dep:rcgen", "dep:rtdb-submit", "dep:tempfile"]
 # Memory media (`memory::MemoryMedia`): one ephemeral in-process cell over the keepers of the Logkeeper testkit. Only tests
 # enable it.
-memory = ["dep:rtdb-crypto", "dep:logkeeper", "dep:logkeeper-contract", "dep:logkeeper-testkit", "dep:rtdb-pool-feed"]
+memory = ["dep:bijection-object-store", "dep:rtdb-crypto", "dep:logkeeper", "dep:logkeeper-contract", "dep:logkeeper-testkit", "dep:rtdb-pool-feed"]
 # `MemoryMedia::simulated`: a cell of a deterministic simulation. No production build enables it.
-sim = ["memory", "rtdb-format/sim", "rtdb-identity/sim", "rtdb-read-tiers/sim"]
+sim = ["memory", "dep:rtdb-format", "rtdb-format/sim", "rtdb-identity/sim", "rtdb-read-tiers/sim"]
 # The host and cluster simulations share the same fault decorators and history oracle.
 test-fixtures = [
     "sim", "test-support", "rtdb-blob/test-support", "rtdb-effects/deterministic",
@@ -49,7 +49,7 @@ test-fixtures = [
 ]
 verus = [
     "bijection-effects/verus",
-    "bijection-object-store/verus",
+    "bijection-object-store?/verus",
     "rtdb-adapter-api?/verus",
     "rtdb-adapter-services?/verus",
     "rtdb-auth/verus",
@@ -73,7 +73,7 @@ verus = [
     "rtdb-fold-core/verus",
     "rtdb-fold-persisted/verus",
     "rtdb-format-keys/verus",
-    "rtdb-format/verus",
+    "rtdb-format?/verus",
     "rtdb-frame-evidence/verus",
     "rtdb-grpc?/verus",
     "rtdb-history/verus",
@@ -90,7 +90,6 @@ verus = [
     "rtdb-pool-feed?/verus",
     "rtdb-read-tiers/verus",
     "rtdb-reclaim-ledger/verus",
-    "rtdb-reclaim/verus",
     "rtdb-recovery-proof/verus",
     "rtdb-served/verus",
     "rtdb-session/verus",
@@ -110,10 +109,9 @@ verus = [
 [dependencies]
 rtdb-identity-records.workspace = true
 rtdb-format-keys.workspace = true
-bijection-object-store.workspace = true
+bijection-object-store = { workspace = true, optional = true }
 rtdb-cell-custody = { workspace = true, features = ["keeper"] }
 rtdb-cell-ingress.workspace = true
-rtdb-reclaim.workspace = true
 rtdb-telemetry.workspace = true
 bijection-effects.workspace = true
 rcgen = { version = "=0.14.10", optional = true }
@@ -131,7 +129,7 @@ rtdb-trust.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-columnar.workspace = true
-rtdb-format.workspace = true
+rtdb-format = { workspace = true, optional = true }
 rtdb-history.workspace = true
 rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
@@ -161,7 +159,6 @@ rtdb-adapter-api = { workspace = true, features = ["grpc"], optional = true }
 rtdb-native-api = { workspace = true, optional = true }
 rtdb-observe.workspace = true
 async-trait.workspace = true
-chrono = { workspace = true, optional = true }
 rtdb-outbound = { workspace = true, features = ["aws"] }
 rtdb-writer.workspace = true
 rtdb-writer-retention.workspace = true
@@ -185,8 +182,6 @@ hyper-util = { version = "=0.1.22", features = ["tokio"], optional = true }
 tonic = { version = "=0.14.5", optional = true }
 tokio = { workspace = true, features = ["macros", "net", "rt", "rt-multi-thread", "sync", "time"] }
 tokio-util.workspace = true
-serde_json.workspace = true
-serde_yaml.workspace = true
 sha2.workspace = true
 futures.workspace = true
 tracing.workspace = true
@@ -196,6 +191,10 @@ rtdb-crypto = { workspace = true, optional = true }
 rustix = { version = "1", features = ["thread"] }
 
 [dev-dependencies]
+bijection-object-store.workspace = true
+rtdb-format.workspace = true
+rtdb-reclaim.workspace = true
+serde_json.workspace = true
 rtdb-lang.workspace = true
 url.workspace = true
 rtdb-bounds.workspace = true
@@ -255,7 +254,7 @@ rtdb-erasure = { workspace = true, features = ["test-support"] }
 rtdb-gc.workspace = true
 rtdb-eval.workspace = true
 rtdb-fold-core.workspace = true
-rtdb-history.workspace = true
+rtdb-history = { workspace = true, features = ["replication"] }
 rtdb-keys = { workspace = true, features = ["test-support"] }
 rtdb-net = { workspace = true, features = ["test-support"] }
 rtdb-maintenance.workspace = true

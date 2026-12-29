@@ -12,11 +12,11 @@ verify = true
 [features]
 # `projection::OtherBuild`, for deterministic simulation and tests. No production build enables it.
 sim = []
-verus = ["rtdb-index-section/verus", "rtdb-domain/verus", "rtdb-geometry/verus", "rtdb-text/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus"]
+verus = ["rtdb-index-section/verus", "rtdb-domain/verus", "rtdb-geometry/verus", "rtdb-text/verus", "rtdb-storage-encoding/verus", "dep:rtdb-scalar", "rtdb-scalar/verus", "rtdb-value/verus"]
 
 [dependencies]
 rtdb-index-section.workspace = true
-rtdb-scalar.workspace = true
+rtdb-scalar = { workspace = true, optional = true }
 rtdb-domain.workspace = true
 rtdb-geometry.workspace = true
 rtdb-text.workspace = true

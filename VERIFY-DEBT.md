@@ -13989,3 +13989,13 @@ Verify directory create and restart, independent wall and monotonic clock overri
 
 - [ ] Fix ExclusiveLaw verus_keep_ghost cfg gate on Cadence/Asking and allow workspace clippy::manual_is_multiple_of (unverified)
   `cargo verus focus --package rtdb-cell-registers --features verus`, `cargo verus focus --package rtdb-cell --features verus`, and `cargo clippy --locked -p rtdb-storage-encoding -p rtdb-format -p rtdb-adapter-feeds -p rtdb-cell-registers -p rtdb-cell --all-targets -- -D warnings`.
+
+- [ ] Wave 33, history replication and manifest dependencies (unverified)
+  - [ ] Confirm locked Cargo resolution after removing the base64 entry for cell and the serde_yaml entry for host by hand.
+    Check the 16 default closures guarded by `SCHEMA_FREE` separately to avoid workspace feature unification.
+  - [ ] Check history with defaults, replication, verus and both features together.
+    Run the history replication tests, database observations, adapter feed reads, embedded reference tests and host typed engine equivalence tests.
+  - [ ] Check host with defaults, memory, sim and test-support, including its examples.
+    Exercise cell, cell-custody with keeper, tx-contract writer admission, auth with oidc and test-support, effects with host and deterministic, and index with sim and verus.
+  - [ ] Replay the in-place history proofs with replication enabled and the index coverage proofs with verus.
+    Replay w33_c09_steps, w34_c03_steps, w40_c05_steps and adapter_submit_judge with their mutation controls and refresh the verification census.

@@ -7,6 +7,7 @@
 
 pub mod admission;
 pub mod archive;
+#[cfg(feature = "replication")]
 pub mod replication;
 pub mod basis;
 pub mod change_positions;
