@@ -169,6 +169,7 @@ pub proof fn body_bounds(text: Seq<u8>)
         },
     decreases text.len(),
 {
+    reveal(quoting::body);
     if text.len() > 0 {
         if text[0] != quoting::QUOTE {
             body_bounds(text.drop_first());

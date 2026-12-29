@@ -22,6 +22,7 @@ pub open spec fn escape(byte: u8) -> Seq<u8> {
 }
 
 /// An identifier with every `"` doubled.
+#[verifier::opaque]
 pub open spec fn escaped(ident: Seq<u8>) -> Seq<u8>
     decreases ident.len(),
 {
@@ -34,6 +35,7 @@ pub open spec fn quoted(ident: Seq<u8>) -> Seq<u8> {
 
 /// Reading the body of a quoted identifier, after its opening quote: the identifier, and the bytes read,
 /// closing quote included. `None` when no closing quote comes.
+#[verifier::opaque]
 pub open spec fn body(text: Seq<u8>) -> Option<(Seq<u8>, nat)>
     decreases text.len(),
 {
@@ -66,6 +68,7 @@ pub proof fn escaped_push(ident: Seq<u8>, byte: u8)
     ensures escaped(ident.push(byte)) == escaped(ident) + escape(byte),
     decreases ident.len(),
 {
+    reveal(escaped);
     assert(ident.push(byte)[0] == if ident.len() == 0 { byte } else { ident[0] });
     if ident.len() == 0 {
         assert(ident.push(byte).drop_first() =~= Seq::<u8>::empty());
@@ -86,6 +89,8 @@ pub proof fn round_trip(ident: Seq<u8>, rest: Seq<u8>)
     ensures body(escaped(ident) + seq![QUOTE] + rest) == Some((ident, (escaped(ident).len() + 1) as nat)),
     decreases ident.len(),
 {
+    reveal(escaped);
+    reveal(body);
     let text = escaped(ident) + seq![QUOTE] + rest;
     if ident.len() == 0 {
         assert(escaped(ident) == Seq::<u8>::empty());
@@ -121,7 +126,7 @@ pub fn quote(ident: &[u8]) -> Vec<u8> {
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(ident@.subrange(0, 0) =~= Seq::<u8>::empty());
-        assert(escaped(Seq::<u8>::empty()) == Seq::<u8>::empty());
+        assert(escaped(Seq::<u8>::empty()) == Seq::<u8>::empty()) by { reveal(escaped); }
         assert(out@ =~= seq![QUOTE] + escaped(ident@.subrange(0, 0)));
     }
     #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -175,6 +180,8 @@ pub fn read_quoted(text: &[u8], start: usize) -> Option<(Vec<u8>, usize)> {
         decreases text.len() - i,
     ))]
     while i < text.len() {
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal(body); }
         let byte = text[i];
         if byte != QUOTE {
             #[cfg(verus_keep_ghost)]
@@ -212,6 +219,10 @@ pub fn read_quoted(text: &[u8], start: usize) -> Option<(Vec<u8>, usize)> {
             }
             return Some((name, i + 1));
         }
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(body(text@.subrange(i as int, text@.len() as int)) == None) by { reveal(body); }
     }
     None
 }
