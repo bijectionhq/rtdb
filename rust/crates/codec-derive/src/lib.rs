@@ -641,15 +641,15 @@ mod tests {
                 if let Some(syn::Meta::Path(condition)) = parts.next()
                     && condition.is_ident("verus_keep_ghost")
                     && let Some(contract) = parts.next()
-                    && (prelude(contract.path(), "verus_spec") || prelude(contract.path(), "verus_verify"))
+                    && (matches!(contract, syn::Meta::Path(path) if prelude(path, "verus_verify"))
+                        || matches!(contract, syn::Meta::Path(_) | syn::Meta::List(_)) && prelude(contract.path(), "verus_spec"))
                     && parts.next().is_none()
                 {
                     return;
                 }
-                self.conditional = true;
-            } else if attr.path().is_ident("cfg") {
-                self.conditional = true;
             }
+            // An attribute macro can rewrite the executable item before compilation.
+            self.conditional = true;
         }
 
         fn visit_stmt_macro(&mut self, stmt: &'ast syn::StmtMacro) {
@@ -675,6 +675,8 @@ mod tests {
             "match self { _ => { #[cfg(verus_keep_ghost)] write(out); } }",
             "if empty { #[cfg(not(verus_keep_ghost))] return; }",
             "#[cfg_attr(verus_keep_ghost, cfg(test))] read(bytes);",
+            "#[cfg_attr(verus_keep_ghost, ::vstd::prelude::verus_verify(external))] fn read() {}",
+            "#[rewrite] fn write() {}",
             "if cfg!(verus_keep_ghost) { return; }",
             "#[cfg(verus_keep_ghost)] other::proof! { write(out); }",
         ] {
@@ -686,6 +688,7 @@ mod tests {
     }
 
     fn image_methods(input: syn::parse::ParseStream<'_>) -> syn::Result<Vec<Ident>> {
+        use syn::ext::IdentExt;
         use syn::{Token, braced};
 
         let mut names = Vec::new();
@@ -701,9 +704,9 @@ mod tests {
             while !methods.is_empty() {
                 methods.call(Attribute::parse_outer)?;
                 methods.parse::<Visibility>()?;
-                let mut mode = methods.parse::<Ident>()?;
+                let mut mode = methods.call(Ident::parse_any)?;
                 if mode == "open" || mode == "closed" {
-                    mode = methods.parse::<Ident>()?;
+                    mode = methods.call(Ident::parse_any)?;
                 }
                 if mode != "spec" && mode != "proof" {
                     return Err(syn::Error::new(mode.span(), "expected a spec or proof method"));
@@ -723,16 +726,24 @@ mod tests {
 
     #[test]
     fn only_image_specs_and_proofs_depend_on_the_ghost_build() {
+        let full = (0..256).map(|at| format!("V{at},")).collect::<String>();
+        let all_tags = format!("enum Act {{ {full} }}");
         for (source, variants) in [
+            ("struct Row { at: u64, by: [u8; 16], more: Vec<u64> }", 0),
             ("pub struct Row(pub u64);", 0),
+            ("#[codec(tag = 3)] struct Row { at: u64 }", 1),
             ("#[codec(tag = 3)] struct Row;", 1),
             ("enum Act { Start, Stop(u64) }", 2),
+            ("enum Act { A, B { at: u64 }, C(u64, bool) }", 3),
+            ("enum Act { #[codec(tag = 7)] A }", 1),
+            (all_tags.as_str(), 256),
         ] {
             let tokens = canonical_codec(&syn::parse_str(source).unwrap()).unwrap();
-            let file = syn::parse2::<syn::File>(tokens).unwrap();
+            let file = syn::parse2::<syn::File>(tokens).unwrap_or_else(|error| panic!("{source}: {error}"));
+            assert!(file.attrs.is_empty(), "{source}");
             let (first, rest) = file.items.split_first().unwrap();
             let syn::Item::Macro(proof) = first else { panic!("{source}") };
-            assert_eq!(proof.mac.path.segments.last().unwrap().ident, "verus");
+            assert!(prelude(&proof.mac.path, "verus"), "{source}");
             assert_eq!(proof.attrs.len(), 1);
             assert!(proof.attrs[0].path().is_ident("cfg"));
             assert_eq!(proof.attrs[0].parse_args::<Ident>().unwrap(), "verus_keep_ghost");
@@ -789,19 +800,15 @@ mod tests {
     }
 
     #[test]
-    fn each_declaration_that_has_one_form_expands_to_items() {
-        let full = (0..256).map(|at| format!("V{at},")).collect::<String>();
-        for source in [
-            "struct Row { at: u64, by: [u8; 16], more: Vec<u64> }".to_owned(),
-            "pub struct Row(pub u64);".to_owned(),
-            "#[codec(tag = 3)] struct Row { at: u64 }".to_owned(),
-            "#[codec(tag = 3)] struct Row;".to_owned(),
-            "enum Act { A, B { at: u64 }, C(u64, bool) }".to_owned(),
-            "enum Act { #[codec(tag = 7)] A }".to_owned(),
-            format!("enum Act {{ {full} }}"),
+    fn neither_ghost_impl_may_contain_an_executable_method() {
+        use syn::parse::Parser;
+
+        for body in [
+            "impl Row { fn write() {} } impl Image for Row {}",
+            "impl Row {} impl Image for Row { pub fn read() {} }",
         ] {
-            let tokens = canonical_codec(&syn::parse_str(&source).unwrap()).unwrap();
-            syn::parse2::<syn::File>(tokens).unwrap_or_else(|error| panic!("{source}: {error}"));
+            let error = image_methods.parse_str(body).unwrap_err();
+            assert!(error.to_string().contains("expected a spec or proof method"), "{body}");
         }
     }
 }
