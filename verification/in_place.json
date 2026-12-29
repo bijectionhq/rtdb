@@ -138479,8 +138479,8 @@
         "a_word_ends_in_a_zero": {
           "function": "rtdb_scalar::ordered_hex::fixed::encode",
           "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
-          "find": "        rest /= 16;\n    }\n    out\n",
-          "replace": "        rest /= 16;\n    }\n    out[15] = b'0';\n    out\n",
+          "find": "    out\n}",
+          "replace": "    out[15] = b'0';\n    out\n}",
           "defect": "Writes a zero in the place of the last digit."
         },
         "a_digit_is_pushed_from_the_other_end": {
@@ -138654,8 +138654,8 @@
         "a_decimal_name_starts_with_a_one": {
           "function": "rtdb_scalar::decimal20::encode",
           "file": "rust/crates/scalar/src/decimal20.rs",
-          "find": "out@.skip(0) =~= out@); }\n    out\n",
-          "replace": "out@.skip(0) =~= out@); }\n    out[0] = b'1';\n    out\n",
+          "find": "    out\n}",
+          "replace": "    out[0] = b'1';\n    out\n}",
           "defect": "Writes a one in the place of the first digit."
         },
         "the_largest_word_has_no_name": {
