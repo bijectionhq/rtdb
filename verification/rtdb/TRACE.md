@@ -2244,7 +2244,7 @@ The table says what is registered. A run record says what passed.
 | [`w48_a04_steps`](../verus/w48_a04_steps/area.json) | 8 | 4 | `rust/crates/fold-persisted/src/persisted/read_set/reader_w48_step.rs` |
 | [`w49_a01_steps`](../verus/w49_a01_steps/area.json) | 2 | 1 | `rust/crates/tx/src/transact/adapter_resolve/replay/replay_w49_step.rs` |
 | [`w49_a02_steps`](../verus/w49_a02_steps/area.json) | 2 | 1 | `rust/crates/client/src/evidence/verifier/verifier_w49_step.rs` |
-| [`w49_a03_steps`](../verus/w49_a03_steps/area.json) | 3 | 1 | `rust/crates/cell-registers/src/feed_standing/feed_standing_w49_step.rs` |
+| [`w49_a03_steps`](../verus/w49_a03_steps/area.json) | 5 | 5 | `rust/crates/cell-registers/src/feed_standing/step.rs` |
 | [`w49_a05_steps`](../verus/w49_a05_steps/area.json) | 3 | 1 | `rust/crates/cell-registers/src/probe/probe_w49_step.rs` |
 | [`w49_a07_steps`](../verus/w49_a07_steps/area.json) | 2 | 1 | `rust/crates/keys/src/keyrings/lineage_secrets/lineage_secrets_w49_step.rs` |
 | [`w49_a08_steps`](../verus/w49_a08_steps/area.json) | 22 | 18 | `rust/crates/cell/src/lifecycle/desk/admission/admission_w49_step.rs`, `rust/crates/embedded/src/scrub/offline/offline_w49_step.rs` |

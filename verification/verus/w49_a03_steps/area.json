@@ -1,5 +1,5 @@
 {
-  "summary": "Pool feed head reads distinguish missing registers and retired reservations from keeper failures.",
+  "summary": "Pool feed samples must reach the hint unless the log is lost. A terminal standing must match the sampled end even after loss.",
   "caller_sources": [
     "rust/crates/cell-registers/src/feed_standing.rs"
   ],
@@ -11,24 +11,109 @@
     "silent"
   ],
   "required_functions": {
-    "proof::feed_standing_w49_step::absent": "rust/crates/cell-registers/src/feed_standing/feed_standing_w49_step.rs",
-    "proof::laws::absence_has_one_cause": "verification/verus/w49_a03_steps/laws.rs",
-    "proof::laws::ordinary_refusal_is_propagated": "verification/verus/w49_a03_steps/laws.rs"
+    "proof::feed_standing_step::feed_standing_kind": "rust/crates/cell-registers/src/feed_standing/step.rs",
+    "proof::feed_standing_step::reaches_hint": "rust/crates/cell-registers/src/feed_standing/step.rs",
+    "proof::feed_standing_step::ends_at": "rust/crates/cell-registers/src/feed_standing/step.rs",
+    "proof::laws::terminal_sample": "verification/verus/w49_a03_steps/laws.rs",
+    "proof::laws::live_sample": "verification/verus/w49_a03_steps/laws.rs"
   },
   "controls": {
-    "w49-a03-feed-absent": {
-      "defect": "Propagates a retired reservation as a keeper failure.",
+    "loss_excuses_a_mismatched_end": {
+      "defect": "A lost log bypasses the standing position check as well as the hint.",
       "mutate": [
         {
-          "file": "rust/crates/cell-registers/src/feed_standing/feed_standing_w49_step.rs",
-          "find": "    not_found || retired_unborn\n}",
-          "replace": "    not_found\n}"
+          "file": "verification/verus/w49_a03_steps/laws.rs",
+          "find": "&& ends_at(end, through)",
+          "replace": "&& (lost || ends_at(end, through))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-registers/src/feed_standing/feed_standing_w49_step.rs",
-          "function": "absent",
+          "file": "verification/verus/w49_a03_steps/laws.rs",
+          "function": "terminal_sample",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "live_log_uses_loss_exception": {
+      "defect": "A live log answers a hint above its sampled position.",
+      "mutate": [
+        {
+          "file": "verification/verus/w49_a03_steps/laws.rs",
+          "find": "reaches_hint(false, hint, through)",
+          "replace": "reaches_hint(true, hint, through)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w49_a03_steps/laws.rs",
+          "function": "live_sample",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "loss_must_reach_the_hint": {
+      "defect": "Both the implementation and contract refuse a lost log ending below a hint.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/feed_standing/step.rs",
+          "find": "lost || match hint",
+          "replace": "match hint"
+        },
+        {
+          "file": "rust/crates/cell-registers/src/feed_standing/step.rs",
+          "find": "Some(at) => lost || at <= through,",
+          "replace": "Some(at) => at <= through,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w49_a03_steps/laws.rs",
+          "function": "terminal_sample",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "earlier_end_covers_the_sample": {
+      "defect": "Both the implementation and contract accept an end before the sampled position.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/feed_standing/step.rs",
+          "find": "ensures out <==> end == through,",
+          "replace": "ensures out <==> end <= through,"
+        },
+        {
+          "file": "rust/crates/cell-registers/src/feed_standing/step.rs",
+          "find": "{ end == through }",
+          "replace": "{ end <= through }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w49_a03_steps/laws.rs",
+          "function": "terminal_sample",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ended_standing_projects_as_live": {
+      "defect": "Both the implementation and contract give an ended standing a serving tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/feed_standing/step.rs",
+          "find": "(input is Ended) ==> (out is None)",
+          "replace": "(input is Ended) ==> (out matches Some(FeedStandingTag::Serving))"
+        },
+        {
+          "file": "rust/crates/cell-registers/src/feed_standing/step.rs",
+          "find": "StandingFeedInput::Ended => None,",
+          "replace": "StandingFeedInput::Ended => Some(FeedStandingTag::Serving),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w49_a03_steps/laws.rs",
+          "function": "live_sample",
           "category": "postcondition not satisfied"
         }
       ]

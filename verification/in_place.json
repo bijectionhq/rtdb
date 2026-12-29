@@ -30831,7 +30831,6 @@
         }
       },
       "areas_only": [
-        "rust/crates/cell-registers/src/feed_standing/feed_standing_w49_step.rs",
         "rust/crates/cell-registers/src/records/fork/attach_end_step.rs",
         "rust/crates/cell-registers/src/records/pool_hold/hold_step.rs"
       ]

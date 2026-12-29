@@ -679,8 +679,7 @@ rust/crates/cell-registers/src/ended_name.rs	rust/crates/cell-registers	kernel+t
 rust/crates/cell-registers/src/errors.rs	rust/crates/cell-registers	kernel	2	0	0	0	0	0	0	2	0	0	0	0	-
 rust/crates/cell-registers/src/extension.rs	rust/crates/cell-registers	kernel	6	0	0	3	0	0	0	3	0	0	0	0	-
 rust/crates/cell-registers/src/feed_standing.rs	rust/crates/cell-registers	kernel	6	0	0	0	0	0	0	6	0	0	0	0	-
-rust/crates/cell-registers/src/feed_standing/feed_standing_w49_step.rs	rust/crates/cell-registers	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w49_a03_steps
-rust/crates/cell-registers/src/feed_standing/step.rs	rust/crates/cell-registers	kernel	5	3	0	0	0	0	0	0	0	2	3	0	w12_csde_steps
+rust/crates/cell-registers/src/feed_standing/step.rs	rust/crates/cell-registers	kernel	5	3	0	0	0	0	0	0	0	2	3	0	w12_csde_steps;w49_a03_steps
 rust/crates/cell-registers/src/founder_declaration.rs	rust/crates/cell-registers	kernel+test	18	0	0	5	0	0	0	6	5	2	0	0	-
 rust/crates/cell-registers/src/founder_declaration/founder_authority_step.rs	rust/crates/cell-registers	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w24_c16_steps
 rust/crates/cell-registers/src/founder_declaration/raise.rs	rust/crates/cell-registers	kernel+test	3	1	0	0	0	0	0	0	1	1	1	0	founder_raise
