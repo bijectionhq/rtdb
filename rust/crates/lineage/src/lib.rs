@@ -80,7 +80,12 @@ mod tests {
         assert!(parent.is_birth(retry));
         assert!(retry.is_birth(parent));
         assert!(!parent.is_birth(Parent { database: Uuid::from_u128(1), ..retry }));
+        assert!(!parent.is_birth(Parent { birth: Birth::fork(8, Some(11), Some(13)), ..retry }));
+        assert!(!parent.is_birth(Parent { birth: Birth::fork(7, Some(12), Some(13)), ..retry }));
+        assert!(!parent.is_birth(Parent { birth: Birth::fork(7, None, Some(13)), ..retry }));
+        assert!(!parent.is_birth(Parent { birth: Birth::fork(7, Some(11), Some(14)), ..retry }));
         assert!(!parent.is_birth(Parent { birth: Birth::fork(7, Some(11), None), ..retry }));
+        assert!(!parent.is_birth(Parent { birth: Birth::DeclaredLoss, ..retry }));
         assert!(!parent.is_birth(Parent { source_through: 6, ..retry }));
         assert!(!parent.is_birth(Parent { born_on: BornOn { source: Inherits::Nothing, borrowed: None }, ..retry }));
     }
