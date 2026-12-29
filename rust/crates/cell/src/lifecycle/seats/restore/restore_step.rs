@@ -98,3 +98,16 @@ pub(super) fn after_mark(written: bool) -> TimeStand {
 pub(super) fn after_fence(settled: bool) -> TimeStand {
     if settled { TimeStand::Settled } else { TimeStand::Open }
 }
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Recheck { Commit, LaterCommit, Moved }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Commit <==> covered,
+    out is LaterCommit <==> !covered && same_scope,
+    out is Moved <==> !covered && !same_scope,
+))]
+pub(super) fn recheck(covered: bool, same_scope: bool) -> Recheck {
+    if covered { return Recheck::Commit; }
+    if same_scope { Recheck::LaterCommit } else { Recheck::Moved }
+}

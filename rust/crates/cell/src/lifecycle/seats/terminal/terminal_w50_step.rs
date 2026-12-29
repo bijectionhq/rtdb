@@ -43,3 +43,17 @@ pub(super) fn published_at(actual: u64, time: Option<i64>, expected: u64, expect
         _ => false,
     }
 }
+
+/// A packet from this log cannot prove a version that belongs to the parent.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match inherited {
+        Some(last) => if cut <= last { Some(last) } else { None },
+        None => None,
+    },
+))]
+pub(super) fn inherited_prefix(cut: u64, inherited: Option<u64>) -> Option<u64> {
+    match inherited {
+        Some(last) if last >= cut => Some(last),
+        Some(_) | None => None,
+    }
+}

@@ -94,9 +94,13 @@ impl Seats {
         let ends = parking::after_restore(&before.standing, epoch)?.is_some();
         // The former writer committed until its park, so the commits are judged again on the log that the restore goes to.
         let last_commit = seat.writer().applied_frontier().await?.cut.basis.version();
-        if !admitted.covers(db.0.as_u128(), ends, last_commit.0) {
-            if admitted.covers_scope(db.0.as_u128(), ends) { return Err(later_commit(db, last_commit)); }
-            return Err(head_moved(db, format!("the standing that admitted the restore at version {version} changed")));
+        let database = db.0.as_u128();
+        match restore_step::recheck(admitted.covers(database, ends, last_commit.0), admitted.covers_scope(database, ends)) {
+            restore_step::Recheck::Commit => {}
+            restore_step::Recheck::LaterCommit => return Err(later_commit(db, last_commit)),
+            restore_step::Recheck::Moved => {
+                return Err(head_moved(db, format!("the standing that admitted the restore at version {version} changed")));
+            }
         }
         if target.time_micros.is_none() { target.time_micros = self.cut_time(db, Version(target.position)).await?; }
         let scope = RestoreScopeChange {

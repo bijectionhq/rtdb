@@ -88,17 +88,20 @@ impl Seats {
     /// stands can be answered.
     pub(in crate::lifecycle) async fn terminal_cut_seal(&self, db: Db, evidence: &TerminalSealEvidenceRecord) -> Result<Option<CommittedPacket>> {
         let cut = evidence.cut_version;
-        if cut == Version(0) { return Ok(None); }
+        if terminal_step::head_matches(cut.0, 0) { return Ok(None); }
         let observed = self.observe(db).await?.ok_or_else(no_head)?;
         let packet = birth_packet(&self.own, &observed, None).await?;
         let birth = match &packet { Some(packet) => stated_birth(&self.own, &observed, Some(packet)).await?, None => None };
         let inherited = birth.and_then(|birth| birth.forked()).and_then(|fork| fork.point()).map(|point| point.cut.basis.version());
-        if let Some(through) = inherited.filter(|through| cut <= *through) {
-            return Err(rtdb_writer::cut_evidence::inherited_cut(cut.0, through));
+        if let Some(through) = terminal_w50_step::inherited_prefix(cut.0, inherited.map(|version| version.0)) {
+            return Err(rtdb_writer::cut_evidence::inherited_cut(cut.0, Version(through)));
         }
         if !observed.is_parked() { return Err(head_moved(db, "the database of the terminal seal is not parked")); }
         let at = observed.position(&self.own).await?;
-        if self.parked_record(&observed, at).await?.version != cut { return Err(head_moved(db, "the terminal seal's final cut changed")); }
+        let recorded = self.parked_record(&observed, at).await?.version;
+        if !terminal_step::head_matches(recorded.0, cut.0) {
+            return Err(head_moved(db, "the terminal seal's final cut changed"));
+        }
         self.packet_of_end(db, at).await?.map(Some).ok_or_else(|| Anomaly::from_code(
             rtdb_writer::errors::SEAL_UNAVAILABLE, "The committed packet of the final cut is unavailable; retry the seal",
         ))

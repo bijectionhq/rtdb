@@ -6041,6 +6041,9 @@ rust/crates/cell/src/lifecycle/seats/parking.rs	parked_record	shell	Reads the en
 rust/crates/cell/src/lifecycle/seats/parking.rs	record_end	shell	Keeps the receipt and assembles the evidence for commit_park and the obligations from arms_pass.
 rust/crates/cell/src/lifecycle/seats/parking.rs	require_park_retry	shell	Passes the writer epoch match, purpose and standing comparison to retry_end.
 rust/crates/cell/src/lifecycle/seats/parking.rs	stands	shell	Checks end_recorded before decoding any required successor standing.
+rust/crates/cell/src/lifecycle/seats/restore.rs	commit_restore	shell	Reads the applied frontier for recheck, fills a missing cut time and submits the restore through own_write.
+rust/crates/cell/src/lifecycle/seats/restore.rs	observe_for_restore	shell	Reads a stationary head and renders the local observation or the refusal selected by decide::place.
+rust/crates/cell/src/lifecycle/seats/terminal.rs	terminal_cut_seal	shell	Reads the birth for inherited_prefix and fetches the parked packet after head_matches checks its logical version.
 rust/crates/cell/src/lifecycle/seats/wake.rs	attempt_seat	shell	Converts register answers to revisions using applied_revision and carries uncertain answers to the reread.
 rust/crates/cell/src/lifecycle/seats/wake.rs	close_fresh	shell	Closes the fresh seat at its opened epoch.
 rust/crates/cell/src/lifecycle/seats/wake.rs	fault_of	shell	Builds incident evidence for the log codes accepted by quarantine_fault.

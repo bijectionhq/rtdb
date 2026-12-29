@@ -122,7 +122,8 @@
     "proof::page_policy::loads_routers": "rust/crates/query/src/sections/read/page_policy.rs",
     "proof::page_policy::samples_text": "rust/crates/query/src/sections/read/page_policy.rs",
     "proof::page_policy::wrong_posting": "rust/crates/query/src/sections/read/page_policy.rs",
-    "proof::page_policy::reads_group_carry": "rust/crates/query/src/sections/read/page_policy.rs"
+    "proof::page_policy::reads_group_carry": "rust/crates/query/src/sections/read/page_policy.rs",
+    "proof::restore_step::recheck": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs"
   },
   "controls": {
     "w16_c06_steps_scan_costs": {
@@ -1736,6 +1737,23 @@
         {
           "file": "rust/crates/query/src/sections/read/page_policy.rs",
           "function": "reads_group_carry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_recheck": {
+      "defect": "Reports a change of suspension as a later commit on the admitted head.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs",
+          "find": "if same_scope { Recheck::LaterCommit } else { Recheck::Moved }",
+          "replace": "if same_scope { Recheck::Moved } else { Recheck::LaterCommit }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs",
+          "function": "recheck",
           "category": "postcondition not satisfied"
         }
       ]

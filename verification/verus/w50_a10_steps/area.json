@@ -24,7 +24,8 @@
     "proof::laws::counter_checks_follow_the_last_delivery_opportunity": "verification/verus/w50_a10_steps/laws.rs",
     "proof::laws::an_inherited_birth_cannot_substitute_for_a_published_root": "verification/verus/w50_a10_steps/laws.rs",
     "proof::laws::a_published_root_supersedes_an_inherited_birth": "verification/verus/w50_a10_steps/laws.rs",
-    "proof::laws::receipt_tags_are_injective": "verification/verus/w50_a10_steps/laws.rs"
+    "proof::laws::receipt_tags_are_injective": "verification/verus/w50_a10_steps/laws.rs",
+    "proof::terminal_w50_step::inherited_prefix": "rust/crates/cell/src/lifecycle/seats/terminal/terminal_w50_step.rs"
   },
   "controls": {
     "w50-a10-seat-version": {
@@ -125,6 +126,23 @@
         {
           "file": "rust/crates/cell/src/lifecycle/seats/terminal/terminal_w50_step.rs",
           "function": "published_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_inherited_prefix": {
+      "defect": "Asks the child to prove the final inherited version with its own packet.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/terminal/terminal_w50_step.rs",
+          "find": "Some(last) if last >= cut => Some(last),",
+          "replace": "Some(last) if last > cut => Some(last),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/terminal/terminal_w50_step.rs",
+          "function": "inherited_prefix",
           "category": "postcondition not satisfied"
         }
       ]
