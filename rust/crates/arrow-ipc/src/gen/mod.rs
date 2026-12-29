@@ -75,6 +75,22 @@ impl<'a> From<flatbuffers::Table<'a>> for WireTable<'a> {
 }
 
 impl<'a> WireTable<'a> {
+    /// Resolve the root offset once and verify the exact position we wrap.
+    /// A size prefix moves the offset word, not the origin for alignment checks.
+    #[inline]
+    fn root<T: flatbuffers::Verifiable>(
+        opts: &flatbuffers::VerifierOptions,
+        buf: &'a [u8],
+        word: usize,
+        wrap: fn(Self) -> T,
+    ) -> Result<T, flatbuffers::InvalidFlatbuffer> {
+        let mut verifier = flatbuffers::Verifier::new(opts, buf);
+        let offset = verifier.get_uoffset(word)? as usize;
+        let loc = word.saturating_add(offset);
+        T::run_verifier(&mut verifier, loc)?;
+        Ok(wrap(Self { buf, loc }))
+    }
+
     /// Check only the raw layout here. Typed wrappers rely on their parent
     /// or root verifier for the schema of the fields they expose.
     #[inline]

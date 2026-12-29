@@ -15,6 +15,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
+#![forbid(unsafe_code)]
 #![allow(dead_code)]
 #![allow(unused_imports)]
 
@@ -891,17 +892,6 @@ impl<'a> super::Message::Message<'a> {
     }
 }
 
-impl<'a> flatbuffers::Follow<'a> for SparseTensor<'a> {
-    type Inner = SparseTensor<'a>;
-    /// # Safety
-    /// `loc` must point to a valid `SparseTensor` table in `buf`, including all reachable fields.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        Self { _tab: super::WireTable { buf, loc }.raw() }
-    }
-}
-
 impl<'a> SparseTensor<'a> {
     pub const VT_TYPE_TYPE: flatbuffers::VOffsetT = 4;
     pub const VT_TYPE_: flatbuffers::VOffsetT = 6;
@@ -1604,7 +1594,7 @@ impl core::fmt::Debug for SparseTensor<'_> {
 /// Verifies that a buffer of bytes contains a `SparseTensor`
 /// and returns it.
 pub fn root_as_sparse_tensor(buf: &[u8]) -> Result<SparseTensor, flatbuffers::InvalidFlatbuffer> {
-    flatbuffers::root::<SparseTensor>(buf)
+    root_as_sparse_tensor_with_opts(&Default::default(), buf)
 }
 #[inline]
 /// Verifies that a buffer of bytes contains a size prefixed
@@ -1612,7 +1602,7 @@ pub fn root_as_sparse_tensor(buf: &[u8]) -> Result<SparseTensor, flatbuffers::In
 pub fn size_prefixed_root_as_sparse_tensor(
     buf: &[u8],
 ) -> Result<SparseTensor, flatbuffers::InvalidFlatbuffer> {
-    flatbuffers::size_prefixed_root::<SparseTensor>(buf)
+    size_prefixed_root_as_sparse_tensor_with_opts(&Default::default(), buf)
 }
 #[inline]
 /// Verifies, with the given options, that a buffer of bytes
@@ -1621,7 +1611,7 @@ pub fn root_as_sparse_tensor_with_opts<'b, 'o>(
     opts: &'o flatbuffers::VerifierOptions,
     buf: &'b [u8],
 ) -> Result<SparseTensor<'b>, flatbuffers::InvalidFlatbuffer> {
-    flatbuffers::root_with_opts::<SparseTensor<'b>>(opts, buf)
+    super::WireTable::root(opts, buf, 0, |table| SparseTensor { _tab: table.raw() })
 }
 #[inline]
 /// Verifies, with the given verifier options, that a buffer of
@@ -1631,7 +1621,7 @@ pub fn size_prefixed_root_as_sparse_tensor_with_opts<'b, 'o>(
     opts: &'o flatbuffers::VerifierOptions,
     buf: &'b [u8],
 ) -> Result<SparseTensor<'b>, flatbuffers::InvalidFlatbuffer> {
-    flatbuffers::size_prefixed_root_with_opts::<SparseTensor<'b>>(opts, buf)
+    super::WireTable::root(opts, buf, flatbuffers::SIZE_SIZEPREFIX, |table| SparseTensor { _tab: table.raw() })
 }
 #[inline]
 pub fn finish_sparse_tensor_buffer<'a, 'b, A: flatbuffers::Allocator + 'a>(

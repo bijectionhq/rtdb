@@ -31,9 +31,11 @@ The module `compression` is public. `CompressionCodec::compress`, `CompressionCo
 Generated FlatBuffers wrappers keep their tables private so safe code cannot substitute a table verified for a different type.
 The generated modules omit unchecked root readers and constructors accepting arbitrary tables.
 Typed union accessors check the tag before wrapping the verified parent's raw union table in the module that owns the wrapper.
-Tables reached only through unions implement `Verifiable` for the parent's checks and omit the standalone unsafe `Follow` constructor.
+Root readers resolve the forward offset with the caller's verifier and run the target type's `Verifiable` implementation at that position before wrapping it.
+Size-prefixed roots keep the full buffer for alignment checks and resolve the offset relative to the word after the prefix.
+Projection reads standalone descriptors through `root_as_record_batch`.
+No generated table implements `Follow`.
 `RecordBatch` verifies and wraps its optional `BodyCompression` table, and `Field` does the same for `DictionaryEncoding`.
-These nested tables and `Int` omit standalone `Follow` constructors.
 Their accessors use the FlatBuffers verifier to locate slots in the original buffer, preserving shared vtables on either side of the table.
 Dictionary and sparse index types follow the slot's little-endian forward offset with checked addition.
 Typed record and dictionary batch headers follow checked offsets in the original message buffer.
@@ -50,8 +52,7 @@ Scalar table accessors read bounded little-endian slices at verified vtable offs
 String accessors follow the slot-relative offset and borrow the length-prefixed bytes through checked UTF-8 conversion.
 Custom metadata and tensor shapes use a borrowed `TableVector` of four-byte offsets.
 The parent verifies every entry, and the reader resolves each offset from its own word in the original buffer.
-`KeyValue` and `TensorDim` therefore omit standalone `Follow` constructors.
-Vectors of fixed structs and 32-bit integers use the safe FlatBuffers root reader at the slot's forward offset.
+Vectors of 32-bit integers use the safe FlatBuffers root reader at the slot's forward offset.
 The reader checks their extent in constant time and borrows the original bytes.
 The parent verifier checks 64-bit vectors at the original buffer origin because the offset slot may be only four-byte aligned.
 `I64Vector` borrows the declared number of eight-byte chunks and decodes each little-endian word on demand.
@@ -59,8 +60,7 @@ Table builders write enum values and their defaults as the underlying wire integ
 Union verifiers read a `u8` discriminant and wrap it in the schema tag before selecting the table verifier.
 Schema builders and verifiers use wire integers for feature vectors, and readers wrap each decoded value in `Feature`.
 Fixed structs use safe little-endian byte conversions and bounded slice copies.
-Only the fixed struct types implement `Follow` for their layouts, returning references into the verified bytes.
 Inline tensor buffers and fixed vector elements borrow the checked prefix through `zerocopy::FromBytes`.
 The derived traits check that the wire structs admit every byte pattern, permit shared reads and have alignment one.
 The reader checks column counts, types and row counts against the projected schema.
-The crate denies unsafe code except in individual FlatBuffers trait methods and the checked raw table constructor.
+The crate denies unsafe code except in the three fixed struct `Push` methods and the checked raw table constructor.

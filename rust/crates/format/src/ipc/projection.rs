@@ -364,7 +364,7 @@ impl<G> Plan<'_, G> {
                 .ok_or_else(|| invalid("Projected Arrow message has no record batch"))?
         } else {
             builder.finish(batch, None);
-            flatbuffers::root::<rtdb_arrow_ipc::RecordBatch<'_>>(builder.finished_data()).map_err(invalid)?
+            rtdb_arrow_ipc::root_as_record_batch(builder.finished_data()).map_err(invalid)?
         };
         self.read(body, batch, schema, None)
     }
@@ -735,7 +735,7 @@ mod tests {
             ],
             false,
         );
-        let batch = flatbuffers::root::<rtdb_arrow_ipc::RecordBatch<'_>>(&descriptors).unwrap();
+        let batch = rtdb_arrow_ipc::root_as_record_batch(&descriptors).unwrap();
         let body = Buffer::from_vec(vec![19_i64]);
         let source = body.as_ptr();
         let plan = prepare(
@@ -783,7 +783,7 @@ mod tests {
                 ],
                 compressed,
             );
-            let batch = flatbuffers::root::<rtdb_arrow_ipc::RecordBatch<'_>>(&descriptors).unwrap();
+            let batch = rtdb_arrow_ipc::root_as_record_batch(&descriptors).unwrap();
             let result = prepare::<()>(
                 &body,
                 batch,
@@ -800,7 +800,7 @@ mod tests {
     #[test]
     fn projection_charges_alignment_and_tracks_frames_only_until_prepared() {
         let descriptors = metadata(&[], &[], true);
-        let batch = flatbuffers::root::<rtdb_arrow_ipc::RecordBatch<'_>>(&descriptors).unwrap();
+        let batch = rtdb_arrow_ipc::root_as_record_batch(&descriptors).unwrap();
         assert!(Preparation::Measure.tracks_frames(batch));
         assert!(Preparation::ReadPage.tracks_frames(batch));
         assert!(!Preparation::ReadPreparedFile.tracks_frames(batch));
@@ -836,7 +836,7 @@ mod tests {
                 ],
                 true,
             );
-            let batch = flatbuffers::root::<rtdb_arrow_ipc::RecordBatch<'_>>(&descriptors).unwrap();
+            let batch = rtdb_arrow_ipc::root_as_record_batch(&descriptors).unwrap();
             let plan = prepare(
                 &body,
                 batch,

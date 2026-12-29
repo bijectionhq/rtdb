@@ -23,6 +23,39 @@ than in integration tests or unit tests for a specific module.
 mod delta_dictionary;
 
 #[test]
+fn message_roots_verify_the_relative_offset_and_honor_table_limits() {
+    type Reader = for<'a> fn(&flatbuffers::VerifierOptions, &'a [u8])
+        -> Result<crate::Message<'a>, flatbuffers::InvalidFlatbuffer>;
+
+    let limits = flatbuffers::VerifierOptions { max_tables: 0, ..Default::default() };
+    for prefixed in [false, true] {
+        let mut builder = flatbuffers::FlatBufferBuilder::new();
+        let message = crate::Message::create(
+            &mut builder,
+            &crate::MessageArgs { bodyLength: 64, ..Default::default() },
+        );
+        let (word, read): (usize, Reader) = if prefixed {
+            builder.finish_size_prefixed(message, None);
+            (flatbuffers::SIZE_SIZEPREFIX, crate::size_prefixed_root_as_message_with_opts)
+        } else {
+            builder.finish(message, None);
+            (0, crate::root_as_message_with_opts)
+        };
+        let bytes = builder.finished_data();
+        let opts = flatbuffers::VerifierOptions::default();
+        let decoded = read(&opts, bytes).unwrap();
+        assert_eq!(decoded.bodyLength(), 64);
+        let offset = u32::from_le_bytes(bytes[word..word + 4].try_into().unwrap());
+        assert_eq!(decoded.table().loc(), word + offset as usize);
+        assert!(matches!(read(&limits, bytes), Err(flatbuffers::InvalidFlatbuffer::TooManyTables)));
+        assert!(read(&opts, &bytes[..word + 3]).is_err());
+        let mut malformed = bytes.to_vec();
+        malformed[word..word + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(read(&opts, &malformed).is_err());
+    }
+}
+
+#[test]
 fn ipc_fixed_structs_preserve_little_endian_layout_and_padding() {
     let first = 0x0102_0304_0506_0708_i64;
     let last = -2_i64;
@@ -185,7 +218,7 @@ fn batch_vector_slots_preserve_absent_buffers_and_borrow_nodes() {
     builder.finish(batch, None);
 
     let bytes = builder.finished_data();
-    let batch = flatbuffers::root::<crate::RecordBatch>(bytes).unwrap();
+    let batch = crate::root_as_record_batch(bytes).unwrap();
     assert!(batch.compression().is_none());
     assert!(batch.buffers().is_none());
     assert!(batch.variadicBufferCounts().is_none());
@@ -287,7 +320,7 @@ fn variadic_counts_preserve_empty_and_signed_vectors() {
             ..Default::default()
         });
         builder.finish(batch, None);
-        let batch = flatbuffers::root::<crate::RecordBatch>(builder.finished_data()).unwrap();
+        let batch = crate::root_as_record_batch(builder.finished_data()).unwrap();
         let counts = batch.variadicBufferCounts().unwrap();
         assert_eq!(counts.len(), values.len());
         assert_eq!(counts.is_empty(), values.is_empty());
@@ -364,7 +397,7 @@ fn union_vector_slot_preserves_signed_type_ids() {
     });
     builder.finish(field, None);
 
-    let field = flatbuffers::root::<crate::Field>(builder.finished_data()).unwrap();
+    let field = crate::r#gen::Schema::root_as_field(builder.finished_data()).unwrap();
     let ids = field.type_as_union().unwrap().typeIds().unwrap();
     assert!(ids.iter().eq([-7, 0, 42]));
 }
@@ -486,7 +519,7 @@ fn field_and_timestamp_strings_use_their_own_relative_offsets() {
         },
     );
     builder.finish(field, None);
-    let decoded = flatbuffers::root::<crate::Field>(builder.finished_data()).unwrap();
+    let decoded = crate::r#gen::Schema::root_as_field(builder.finished_data()).unwrap();
     assert!(decoded.dictionary().is_none());
     assert_eq!(decoded.name(), Some("event_time"));
     assert_eq!(decoded.type_as_timestamp().unwrap().timezone(), Some("Europe/Paris"));
@@ -506,7 +539,7 @@ fn field_verifies_dictionary_and_preserves_signed_values_and_unknown_kinds() {
         ..Default::default()
     });
     builder.finish(field, None);
-    let field = flatbuffers::root::<crate::Field>(builder.finished_data()).unwrap();
+    let field = crate::r#gen::Schema::root_as_field(builder.finished_data()).unwrap();
     let decoded = field.dictionary().unwrap();
     assert_eq!(decoded.id(), args.id);
     assert_eq!(decoded.dictionaryKind(), args.dictionaryKind);
@@ -515,7 +548,7 @@ fn field_verifies_dictionary_and_preserves_signed_values_and_unknown_kinds() {
     let mut bytes = builder.finished_data().to_vec();
     let table = bytes.len() - encoding.value() as usize;
     bytes[table..table + 4].copy_from_slice(&i32::MAX.to_le_bytes());
-    assert!(flatbuffers::root::<crate::Field>(&bytes).is_err());
+    assert!(crate::r#gen::Schema::root_as_field(&bytes).is_err());
 }
 
 #[test]
@@ -535,14 +568,14 @@ fn dictionary_index_is_verified_independently_of_the_value_type() {
     });
     builder.finish(field, None);
     let mut bytes = builder.finished_data().to_vec();
-    let field = flatbuffers::root::<crate::Field>(&bytes).unwrap();
+    let field = crate::r#gen::Schema::root_as_field(&bytes).unwrap();
     let index = field.dictionary().unwrap().indexType().unwrap();
     assert_eq!(field.type_as_int().unwrap().bitWidth(), 64);
     assert_eq!(index.bitWidth(), 8);
     assert!(!index.is_signed());
     let table = bytes.len() - int.value() as usize;
     bytes[table..table + 4].copy_from_slice(&i32::MAX.to_le_bytes());
-    assert!(flatbuffers::root::<crate::Field>(&bytes).is_err());
+    assert!(crate::r#gen::Schema::root_as_field(&bytes).is_err());
 }
 
 #[test]
@@ -558,14 +591,14 @@ fn batch_verifies_compression_and_preserves_unknown_codecs() {
         ..Default::default()
     });
     builder.finish(batch, None);
-    let batch = flatbuffers::root::<crate::RecordBatch>(builder.finished_data()).unwrap();
+    let batch = crate::root_as_record_batch(builder.finished_data()).unwrap();
     let decoded = batch.compression().unwrap();
     assert_eq!(decoded.codec(), args.codec);
     assert_eq!(decoded.method(), crate::BodyCompressionMethod::BUFFER);
     let mut bytes = builder.finished_data().to_vec();
     let table = bytes.len() - compression.value() as usize;
     bytes[table..table + 4].copy_from_slice(&i32::MAX.to_le_bytes());
-    assert!(flatbuffers::root::<crate::RecordBatch>(&bytes).is_err());
+    assert!(crate::root_as_record_batch(&bytes).is_err());
 }
 
 #[test]
@@ -614,7 +647,7 @@ fn scalar_slots_select_the_union_and_default_only_the_omitted_width() {
         },
     );
     builder.finish(field, None);
-    let decoded = flatbuffers::root::<crate::Field>(builder.finished_data()).unwrap();
+    let decoded = crate::r#gen::Schema::root_as_field(builder.finished_data()).unwrap();
     assert!(decoded.nullable());
     assert_eq!(decoded.type_type(), crate::Type::Decimal);
     let decimal = decoded.type_as_decimal().unwrap();

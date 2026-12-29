@@ -2328,7 +2328,7 @@ mod tests {
         );
         fbb.finish_minimal(batch_offset);
         let batch_bytes = fbb.finished_data().to_vec();
-        let batch = flatbuffers::root::<RecordBatch>(&batch_bytes).unwrap();
+        let batch = crate::root_as_record_batch(&batch_bytes).unwrap();
 
         let data_buffer = Buffer::from(vec![0u8; 8]);
         let dictionaries: HashMap<i64, ArrayRef> = HashMap::new();
@@ -2367,7 +2367,7 @@ mod tests {
             length: rows, nodes: Some(nodes), buffers: Some(buffers), compression: None, variadicBufferCounts: views,
         });
         fbb.finish_minimal(batch);
-        let batch = flatbuffers::root::<crate::RecordBatch>(fbb.finished_data()).unwrap();
+        let batch = crate::root_as_record_batch(fbb.finished_data()).unwrap();
         let body = Buffer::from(vec![0u8; 32]);
         super::read_record_batch(&body, batch, Arc::new(schema), &HashMap::new(), projection, &MetadataVersion::V5)
     }
@@ -2467,7 +2467,7 @@ mod tests {
         );
         fbb.finish_minimal(batch_offset);
         let batch_bytes = fbb.finished_data().to_vec();
-        let batch = flatbuffers::root::<RecordBatch>(&batch_bytes).unwrap();
+        let batch = crate::root_as_record_batch(&batch_bytes).unwrap();
 
         let body = Buffer::from(Vec::<u8>::new());
         let dictionaries: HashMap<i64, ArrayRef> = HashMap::new();
@@ -2527,7 +2527,7 @@ mod tests {
         );
         fbb.finish_minimal(batch_offset);
         let batch_bytes = fbb.finished_data().to_vec();
-        let batch = flatbuffers::root::<RecordBatch>(&batch_bytes).unwrap();
+        let batch = crate::root_as_record_batch(&batch_bytes).unwrap();
 
         let body = Buffer::from(Vec::<u8>::new());
         let dictionaries: HashMap<i64, ArrayRef> = HashMap::new();

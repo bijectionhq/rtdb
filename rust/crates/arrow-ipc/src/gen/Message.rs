@@ -488,15 +488,9 @@ pub struct RecordBatch<'a> {
     _tab: super::WireTable<'a>,
 }
 
-impl<'a> flatbuffers::Follow<'a> for RecordBatch<'a> {
-    type Inner = RecordBatch<'a>;
-    /// # Safety
-    /// `loc` must point to a valid `RecordBatch` table in `buf`, including all reachable fields.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        Self { _tab: super::WireTable { buf, loc } }
-    }
+/// Verify a standalone record batch descriptor and borrow it from the input.
+pub fn root_as_record_batch(buf: &[u8]) -> Result<RecordBatch, flatbuffers::InvalidFlatbuffer> {
+    super::WireTable::root(&Default::default(), buf, 0, |_tab| RecordBatch { _tab })
 }
 
 impl<'a> RecordBatch<'a> {
@@ -843,17 +837,6 @@ pub struct Message<'a> {
     _tab: flatbuffers::Table<'a>,
 }
 
-impl<'a> flatbuffers::Follow<'a> for Message<'a> {
-    type Inner = Message<'a>;
-    /// # Safety
-    /// `loc` must point to a valid `Message` table in `buf`, including all reachable fields.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        Self { _tab: super::WireTable { buf, loc }.raw() }
-    }
-}
-
 impl<'a> Message<'a> {
     #[inline]
     pub(crate) fn from_buffer(message: &'a crate::convert::MessageBuffer) -> Self {
@@ -1134,7 +1117,7 @@ impl core::fmt::Debug for Message<'_> {
 /// Verifies that a buffer of bytes contains a `Message`
 /// and returns it.
 pub fn root_as_message(buf: &[u8]) -> Result<Message, flatbuffers::InvalidFlatbuffer> {
-    flatbuffers::root::<Message>(buf)
+    root_as_message_with_opts(&Default::default(), buf)
 }
 #[inline]
 /// Verifies that a buffer of bytes contains a size prefixed
@@ -1142,7 +1125,7 @@ pub fn root_as_message(buf: &[u8]) -> Result<Message, flatbuffers::InvalidFlatbu
 pub fn size_prefixed_root_as_message(
     buf: &[u8],
 ) -> Result<Message, flatbuffers::InvalidFlatbuffer> {
-    flatbuffers::size_prefixed_root::<Message>(buf)
+    size_prefixed_root_as_message_with_opts(&Default::default(), buf)
 }
 #[inline]
 /// Verifies, with the given options, that a buffer of bytes
@@ -1151,7 +1134,7 @@ pub fn root_as_message_with_opts<'b, 'o>(
     opts: &'o flatbuffers::VerifierOptions,
     buf: &'b [u8],
 ) -> Result<Message<'b>, flatbuffers::InvalidFlatbuffer> {
-    flatbuffers::root_with_opts::<Message<'b>>(opts, buf)
+    super::WireTable::root(opts, buf, 0, |table| Message { _tab: table.raw() })
 }
 #[inline]
 /// Verifies, with the given verifier options, that a buffer of
@@ -1161,7 +1144,7 @@ pub fn size_prefixed_root_as_message_with_opts<'b, 'o>(
     opts: &'o flatbuffers::VerifierOptions,
     buf: &'b [u8],
 ) -> Result<Message<'b>, flatbuffers::InvalidFlatbuffer> {
-    flatbuffers::size_prefixed_root_with_opts::<Message<'b>>(opts, buf)
+    super::WireTable::root(opts, buf, flatbuffers::SIZE_SIZEPREFIX, |table| Message { _tab: table.raw() })
 }
 #[inline]
 pub fn finish_message_buffer<'a, 'b, A: flatbuffers::Allocator + 'a>(

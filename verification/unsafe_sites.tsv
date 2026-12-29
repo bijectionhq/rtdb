@@ -1,10 +1,8 @@
 # Files with unsafe Rust: path, sites by kind, premise, why it stands. Read by unsafe_sites.py.
 rust/crates/arrow-ipc/src/gen/mod.rs	block=1	unsafe-memory	WireTable checks the signed offset and complete vtable header and extent in the same immutable buffer before constructing a raw table.
-rust/crates/arrow-ipc/src/gen/File.rs	fn=2	unsafe-memory	Follow requires a verified Footer. Push copies a Block into a properly sized builder slot.
-rust/crates/arrow-ipc/src/gen/Message.rs	fn=3	unsafe-memory	Follow requires a verified Message or RecordBatch. Push copies a FieldNode into a properly sized builder slot.
-rust/crates/arrow-ipc/src/gen/Schema.rs	fn=3	unsafe-memory	Follow requires a verified Schema or Field. Push copies a Buffer into a properly sized builder slot.
-rust/crates/arrow-ipc/src/gen/SparseTensor.rs	fn=1	unsafe-memory	Follow requires a verified SparseTensor including both required union tables.
-rust/crates/arrow-ipc/src/gen/Tensor.rs	fn=1	unsafe-memory	Follow requires a verified Tensor including its required value type table.
+rust/crates/arrow-ipc/src/gen/File.rs	fn=1	unsafe-memory	Push copies the initialized 24-byte Block into a builder slot aligned to eight bytes.
+rust/crates/arrow-ipc/src/gen/Message.rs	fn=1	unsafe-memory	Push copies the initialized 16-byte FieldNode into a builder slot aligned to eight bytes.
+rust/crates/arrow-ipc/src/gen/Schema.rs	fn=1	unsafe-memory	Push copies the initialized 16-byte Buffer into a builder slot aligned to eight bytes.
 rust/crates/budget/src/arena.rs	block=6 fn=1	unsafe-memory	Aligned bumps reserve disjoint storage. Exclusive reset runs each recorded destructor once before freeing chunks with their original allocator and layout.
 rust/crates/budget/src/credit.rs	block=5 fn=4 impl=1	unsafe-memory	The allocator that charges a budget, and the frozen vector that keeps its allocation.
 rust/crates/columnar/src/funded.rs	block=4	unsafe-memory	Exclusive byte views cover initialized padding-free blocks. Frozen vectors retain their allocations. Rewrapping selects only charge owners and preserves each validated slice.

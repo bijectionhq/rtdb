@@ -120,17 +120,6 @@ pub struct Footer<'a> {
     _tab: flatbuffers::Table<'a>,
 }
 
-impl<'a> flatbuffers::Follow<'a> for Footer<'a> {
-    type Inner = Footer<'a>;
-    /// # Safety
-    /// `loc` must point to a valid `Footer` table in `buf`, including all reachable fields.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        Self { _tab: super::WireTable { buf, loc }.raw() }
-    }
-}
-
 impl<'a> Footer<'a> {
     pub const VT_VERSION: flatbuffers::VOffsetT = 4;
     pub const VT_SCHEMA: flatbuffers::VOffsetT = 6;
@@ -306,13 +295,13 @@ impl core::fmt::Debug for Footer<'_> {
 /// Verifies that a buffer of bytes contains a `Footer`
 /// and returns it.
 pub fn root_as_footer(buf: &[u8]) -> Result<Footer, flatbuffers::InvalidFlatbuffer> {
-    flatbuffers::root::<Footer>(buf)
+    root_as_footer_with_opts(&Default::default(), buf)
 }
 #[inline]
 /// Verifies that a buffer of bytes contains a size prefixed
 /// `Footer` and returns it.
 pub fn size_prefixed_root_as_footer(buf: &[u8]) -> Result<Footer, flatbuffers::InvalidFlatbuffer> {
-    flatbuffers::size_prefixed_root::<Footer>(buf)
+    size_prefixed_root_as_footer_with_opts(&Default::default(), buf)
 }
 #[inline]
 /// Verifies, with the given options, that a buffer of bytes
@@ -321,7 +310,7 @@ pub fn root_as_footer_with_opts<'b, 'o>(
     opts: &'o flatbuffers::VerifierOptions,
     buf: &'b [u8],
 ) -> Result<Footer<'b>, flatbuffers::InvalidFlatbuffer> {
-    flatbuffers::root_with_opts::<Footer<'b>>(opts, buf)
+    super::WireTable::root(opts, buf, 0, |table| Footer { _tab: table.raw() })
 }
 #[inline]
 /// Verifies, with the given verifier options, that a buffer of
@@ -331,7 +320,7 @@ pub fn size_prefixed_root_as_footer_with_opts<'b, 'o>(
     opts: &'o flatbuffers::VerifierOptions,
     buf: &'b [u8],
 ) -> Result<Footer<'b>, flatbuffers::InvalidFlatbuffer> {
-    flatbuffers::size_prefixed_root_with_opts::<Footer<'b>>(opts, buf)
+    super::WireTable::root(opts, buf, flatbuffers::SIZE_SIZEPREFIX, |table| Footer { _tab: table.raw() })
 }
 #[inline]
 pub fn finish_footer_buffer<'a, 'b, A: flatbuffers::Allocator + 'a>(

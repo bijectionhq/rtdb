@@ -3507,15 +3507,9 @@ pub struct Field<'a> {
     _tab: flatbuffers::Table<'a>,
 }
 
-impl<'a> flatbuffers::Follow<'a> for Field<'a> {
-    type Inner = Field<'a>;
-    /// # Safety
-    /// `loc` must point to a valid `Field` table in `buf`, including all reachable fields.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        Self { _tab: super::WireTable { buf, loc }.raw() }
-    }
+#[cfg(test)]
+pub(crate) fn root_as_field(buf: &[u8]) -> Result<Field, flatbuffers::InvalidFlatbuffer> {
+    super::WireTable::root(&Default::default(), buf, 0, |table| Field { _tab: table.raw() })
 }
 
 impl<'a> Field<'a> {
@@ -4221,17 +4215,6 @@ impl<'a> super::Message::Message<'a> {
     }
 }
 
-impl<'a> flatbuffers::Follow<'a> for Schema<'a> {
-    type Inner = Schema<'a>;
-    /// # Safety
-    /// `loc` must point to a valid `Schema` table in `buf`, including all reachable fields.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        Self { _tab: super::WireTable { buf, loc }.raw() }
-    }
-}
-
 impl<'a> Schema<'a> {
     /// Borrow the verified table to locate fields in the original IPC bytes.
     pub fn table(&self) -> &flatbuffers::Table<'a> {
@@ -4400,13 +4383,13 @@ impl core::fmt::Debug for Schema<'_> {
 /// Verifies that a buffer of bytes contains a `Schema`
 /// and returns it.
 pub fn root_as_schema(buf: &[u8]) -> Result<Schema, flatbuffers::InvalidFlatbuffer> {
-    flatbuffers::root::<Schema>(buf)
+    root_as_schema_with_opts(&Default::default(), buf)
 }
 #[inline]
 /// Verifies that a buffer of bytes contains a size prefixed
 /// `Schema` and returns it.
 pub fn size_prefixed_root_as_schema(buf: &[u8]) -> Result<Schema, flatbuffers::InvalidFlatbuffer> {
-    flatbuffers::size_prefixed_root::<Schema>(buf)
+    size_prefixed_root_as_schema_with_opts(&Default::default(), buf)
 }
 #[inline]
 /// Verifies, with the given options, that a buffer of bytes
@@ -4415,7 +4398,7 @@ pub fn root_as_schema_with_opts<'b, 'o>(
     opts: &'o flatbuffers::VerifierOptions,
     buf: &'b [u8],
 ) -> Result<Schema<'b>, flatbuffers::InvalidFlatbuffer> {
-    flatbuffers::root_with_opts::<Schema<'b>>(opts, buf)
+    super::WireTable::root(opts, buf, 0, |table| Schema { _tab: table.raw() })
 }
 #[inline]
 /// Verifies, with the given verifier options, that a buffer of
@@ -4425,7 +4408,7 @@ pub fn size_prefixed_root_as_schema_with_opts<'b, 'o>(
     opts: &'o flatbuffers::VerifierOptions,
     buf: &'b [u8],
 ) -> Result<Schema<'b>, flatbuffers::InvalidFlatbuffer> {
-    flatbuffers::size_prefixed_root_with_opts::<Schema<'b>>(opts, buf)
+    super::WireTable::root(opts, buf, flatbuffers::SIZE_SIZEPREFIX, |table| Schema { _tab: table.raw() })
 }
 #[inline]
 pub fn finish_schema_buffer<'a, 'b, A: flatbuffers::Allocator + 'a>(
