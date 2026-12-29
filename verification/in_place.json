@@ -109802,6 +109802,223 @@
         "rtdb_query_operators::first_rows::settled": "rust/crates/query-operators/src/first_rows.rs"
       },
       "controls": {
+        "query_home_high_bits": {
+          "function": "rtdb_query_operators::slot_table::home_of",
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "(hash & mask) as usize",
+          "replace": "(hash & !mask) as usize",
+          "defect": "Uses the high hash bits instead of the slot mask."
+        },
+        "query_short_allocation": {
+          "function": "rtdb_query_operators::slot_table::vacant_cells",
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "while cells.len() < size {",
+          "replace": "while cells.len() < size / 2 {",
+          "defect": "Initializes only half the requested slots."
+        },
+        "query_vacancy_index": {
+          "function": "rtdb_query_operators::slot_table::Vacancy::hash",
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "pub fn hash(&self) -> u32 { self.hash }",
+          "replace": "pub fn hash(&self) -> u32 { self.at as u32 }",
+          "defect": "Returns the slot index as the searched hash."
+        },
+        "query_phantom_cell": {
+          "function": "rtdb_query_operators::slot_table::SlotTable::sized",
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "Self { cells, held: 0 }",
+          "replace": "Self { cells, held: 1 }",
+          "defect": "Counts a stored cell in an empty table."
+        },
+        "query_collision_hit": {
+          "function": "rtdb_query_operators::slot_table::SlotTable::find",
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "if same(cell) { return Ok(cell); }",
+          "replace": "if !same(cell) { return Ok(cell); }",
+          "defect": "Returns a cell rejected by the key comparison."
+        },
+        "query_lost_hash": {
+          "function": "rtdb_query_operators::slot_table::SlotTable::vacancy",
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "        Vacancy { at, hash }\n    }",
+          "replace": "        Vacancy { at, hash: 0 }\n    }",
+          "defect": "Forgets the requested hash when reporting a free slot."
+        },
+        "query_last_slot": {
+          "function": "rtdb_query_operators::slot_table::SlotTable::store",
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "self.held + 1 >= slots { return false; }",
+          "replace": "self.held + 1 > slots { return false; }",
+          "defect": "Allows an insertion to consume the last free slot."
+        },
+        "query_occupied_capacity": {
+          "function": "rtdb_query_operators::slot_table::SlotTable::slots",
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "pub fn slots(&self) -> usize { self.cells.len() }",
+          "replace": "pub fn slots(&self) -> usize { self.held }",
+          "defect": "Reports occupied slots as total capacity."
+        },
+        "query_unchanged_capacity": {
+          "function": "rtdb_query_operators::slot_table::SlotTable::doubled",
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "let mut wide = Self::sized(room);",
+          "replace": "let mut wide = Self::sized(size);",
+          "defect": "Rebuilds the table at its original capacity."
+        },
+        "query_self_link": {
+          "function": "rtdb_query_operators::row_chains::Chains::after",
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "find": "if next == END { None } else { Some(next as usize) }",
+          "replace": "if next == END { None } else { Some(row) }",
+          "defect": "Returns the current row as its own successor."
+        },
+        "query_first_item": {
+          "function": "rtdb_query_operators::row_chains::Chains::item",
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "find": "{ self.rows[row].item }",
+          "replace": "{ self.rows[0].item }",
+          "defect": "Reads the first item for every row."
+        },
+        "query_sever_link": {
+          "function": "rtdb_query_operators::row_chains::Chains::keep",
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "find": "self.rows[row] = Row { item, next };",
+          "replace": "self.rows[row] = Row { item, next: END };",
+          "defect": "Cuts the successor link when replacing an item."
+        },
+        "query_overwrite_first": {
+          "function": "rtdb_query_operators::row_chains::Runs::keep",
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "find": "self.rows.keep(row, item);",
+          "replace": "self.rows.keep(0, item);",
+          "defect": "Overwrites the first row when updating a later one."
+        },
+        "query_discard_runs": {
+          "function": "rtdb_query_operators::row_chains::Runs::finish",
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "find": "pub fn finish(self) -> Chains<T> { self.rows }",
+          "replace": "pub fn finish(self) -> Chains<T> { Chains::new() }",
+          "defect": "Discards accumulated rows when finishing the index."
+        },
+        "query_partition_peak": {
+          "function": "rtdb_query_operators::join_spill::replay_stats::ReplayStats::start_build_partition",
+          "file": "rust/crates/query-operators/src/join_spill/replay_stats.rs",
+          "find": "self.build_partition_rows = 0;",
+          "replace": "self.build_partition_rows = self.peak_build_partition_rows;",
+          "defect": "Starts a new partition with the previous peak row count."
+        },
+        "query_double_probe": {
+          "function": "rtdb_query_operators::join_spill::replay_stats::ReplayStats::probe_frame",
+          "file": "rust/crates/query-operators/src/join_spill/replay_stats.rs",
+          "find": "self.probe_frames.saturating_add(1)",
+          "replace": "self.probe_frames.saturating_add(2)",
+          "defect": "Counts each replayed probe frame twice."
+        },
+        "query_singleton_sample": {
+          "function": "rtdb_query_operators::aggregate_rules::has_variance",
+          "file": "rust/crates/query-operators/src/aggregate_rules.rs",
+          "find": "if is_sample { count > 1 }",
+          "replace": "if is_sample { count >= 1 }",
+          "defect": "Treats a single observation as sufficient for sample variance."
+        },
+        "query_empty_vector": {
+          "function": "rtdb_query_operators::aggregate_rules::shows_list",
+          "file": "rust/crates/query-operators/src/aggregate_rules.rs",
+          "find": "{ len > 0 || (is_vector && !saw_rows) }",
+          "replace": "{ len > 0 || (is_vector && saw_rows) }",
+          "defect": "Shows an empty vector for all-null rows and hides it for no rows."
+        },
+        "query_infinite_input": {
+          "function": "rtdb_query_operators::part_merge::refuses",
+          "file": "rust/crates/query-operators/src/part_merge.rs",
+          "find": "    is_sql && is_infinite && !has_special_input\n}",
+          "replace": "    is_sql && is_infinite && has_special_input\n}",
+          "defect": "Reverses the special-input exception for infinite SQL sums."
+        },
+        "query_unit_shift": {
+          "function": "rtdb_query_operators::variance_places::places",
+          "file": "rust/crates/query-operators/src/variance_places.rs",
+          "find": "numerator: if place > 0 { place as u64 } else { 0 },",
+          "replace": "numerator: if place > 1 { place as u64 } else { 0 },",
+          "defect": "Drops a one-bit numerator shift."
+        },
+        "query_filled_gap": {
+          "function": "rtdb_query_operators::patch::timeline::gap",
+          "file": "rust/crates/query-operators/src/patch/timeline.rs",
+          "find": "PatchSpan { iid, from, to, document: None }",
+          "replace": "PatchSpan { iid, from, to, document: Some(0) }",
+          "defect": "Assigns the first document to an uncovered interval."
+        },
+        "query_reversed_period": {
+          "function": "rtdb_query_operators::patch::timeline::PatchTimeline::over",
+          "file": "rust/crates/query-operators/src/patch/timeline.rs",
+          "find": "Self { from, to, current: None }",
+          "replace": "Self { from: to, to: from, current: None }",
+          "defect": "Swaps the requested timeline endpoints."
+        },
+        "query_remember_start": {
+          "function": "rtdb_query_operators::patch::timeline::PatchTimeline::advance",
+          "file": "rust/crates/query-operators/src/patch/timeline.rs",
+          "find": "self.current = Some((iid, to));",
+          "replace": "self.current = Some((iid, from));",
+          "defect": "Remembers the start of the last span as its end."
+        },
+        "query_min_as_max": {
+          "function": "rtdb_query_operators::aggregate_types::kind_of",
+          "file": "rust/crates/query-operators/src/aggregate_types.rs",
+          "find": "Fold::Min => Some(VectorizedKind::MinI64),",
+          "replace": "Fold::Min => Some(VectorizedKind::MaxI64),",
+          "defect": "Selects integer maximum for an integer minimum fold."
+        },
+        "query_numeric_text": {
+          "function": "rtdb_query_operators::aggregate_types::input_of",
+          "file": "rust/crates/query-operators/src/aggregate_types.rs",
+          "find": "VectorizedKind::MinUtf8 | VectorizedKind::MaxUtf8 => ScalarType::Utf8,",
+          "replace": "VectorizedKind::MinUtf8 | VectorizedKind::MaxUtf8 => ScalarType::I64,",
+          "defect": "Requires integer input for text extrema."
+        },
+        "query_native_dates": {
+          "function": "rtdb_query_operators::batch_shape::BatchShape::admits_dates",
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "matches!(self, Self::Projected)",
+          "replace": "matches!(self, Self::Native)",
+          "defect": "Admits dates only for native batches."
+        },
+        "query_boolean_column": {
+          "function": "rtdb_query_operators::key_kind::of_column",
+          "file": "rust/crates/query-operators/src/key_kind.rs",
+          "find": "ColumnKind::Boolean => KeyKind::Bool,",
+          "replace": "ColumnKind::Boolean => KeyKind::I64,",
+          "defect": "Classifies a Boolean column as an integer key."
+        },
+        "query_negated_boolean": {
+          "function": "rtdb_query_operators::scalar_key::flat_key::FlatKey::order_key",
+          "file": "rust/crates/query-operators/src/scalar_key/flat_key.rs",
+          "find": "Self::Bool(value) => OrderKey::Bool(value),",
+          "replace": "Self::Bool(value) => OrderKey::Bool(!value),",
+          "defect": "Negates Boolean keys during conversion to ordering keys."
+        },
+        "query_uniform_parts": {
+          "function": "rtdb_query_operators::hash_split::Hashes::beside",
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "varied: self.varied || other.varied || first != theirs",
+          "replace": "varied: self.varied || other.varied || first == theirs",
+          "defect": "Marks two uniform parts as mixed when their hashes agree."
+        },
+        "query_toggle_sign": {
+          "function": "rtdb_query_operators::keys::number_word::NumberWord::double",
+          "file": "rust/crates/query-operators/src/keys/number_word.rs",
+          "find": "Self(numeral(bits))",
+          "replace": "Self(numeral(bits ^ (1u64 << 63)))",
+          "defect": "Flips the sign bit before converting a double to a numeral."
+        },
+        "query_zero_word": {
+          "function": "rtdb_query_operators::keys::number_word::NumberWord::read",
+          "file": "rust/crates/query-operators/src/keys/number_word.rs",
+          "find": "fn read(self) -> Numeral { self.0 }",
+          "replace": "fn read(self) -> Numeral { Numeral::Integer(0) }",
+          "defect": "Reads every numeric key as integer zero."
+        },
         "hash_doubling_adds_set_bits": {
           "function": "rtdb_query_operators::hash_split::double_one_bit",
           "file": "rust/crates/query-operators/src/hash_split.rs",
