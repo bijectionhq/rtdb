@@ -2099,14 +2099,14 @@ The table says what is registered. A run record says what passed.
 | [`w33_c08_steps`](../verus/w33_c08_steps/area.json) | 4 | 4 | `rust/crates/local-log/src/client/client_w33_step.rs` |
 | [`w33_c09_steps`](../verus/w33_c09_steps/area.json) | 30 | 36 | `rust/crates/cell-registers/src/records/routes/routes_w33_step.rs`, `rust/crates/cell/src/head_evidence_w33_step.rs`, `rust/crates/history/src/replication/replication_w33_step.rs`, `rust/crates/maintenance/src/merge/merge_w33_step.rs`, `rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs` |
 | [`w33_c10_steps`](../verus/w33_c10_steps/area.json) | 17 | 17 | `rust/crates/cell-registers/src/records/routes/phase_step.rs`, `rust/crates/cell-registers/src/records/routes/transition_w33_step.rs`, `rust/crates/crypto/src/local/local_step.rs` |
-| [`w34_c02_steps`](../verus/w34_c02_steps/area.json) | 10 | 7 | `rust/crates/cell/src/lifecycle/seats/terminal_w34_step.rs`, `rust/crates/format/src/batch/selected_w34_step.rs` |
+| [`w34_c02_steps`](../verus/w34_c02_steps/area.json) | 10 | 10 | `rust/crates/cell/src/lifecycle/seats/terminal_w34_step.rs`, `rust/crates/format/src/batch/selected_w34_step.rs` |
 | [`w34_c03_steps`](../verus/w34_c03_steps/area.json) | 22 | 22 | `rust/crates/history/src/replication/observation/observation_step.rs` |
-| [`w34_c04_steps`](../verus/w34_c04_steps/area.json) | 11 | 8 | `rust/crates/database/src/serving/observations/observations_step.rs`, `rust/crates/writer/src/pipeline/replay/replay_w34_step.rs` |
-| [`w34_c05_steps`](../verus/w34_c05_steps/area.json) | 12 | 9 | `rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs`, `rust/crates/columnar/src/documents/documents_w34_step.rs` |
-| [`w34_c06_steps`](../verus/w34_c06_steps/area.json) | 4 | 2 | `rust/crates/columnar/src/gather/gather_w34_step.rs` |
+| [`w34_c04_steps`](../verus/w34_c04_steps/area.json) | 11 | 11 | `rust/crates/database/src/serving/observations/observations_step.rs`, `rust/crates/writer/src/pipeline/replay/replay_w34_step.rs` |
+| [`w34_c05_steps`](../verus/w34_c05_steps/area.json) | 12 | 12 | `rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs`, `rust/crates/columnar/src/documents/documents_w34_step.rs` |
+| [`w34_c06_steps`](../verus/w34_c06_steps/area.json) | 4 | 4 | `rust/crates/columnar/src/gather/gather_w34_step.rs` |
 | [`w34_c07_steps`](../verus/w34_c07_steps/area.json) | 17 | 19 | `rust/crates/catalog/src/publish/publish_w34_step.rs`, `rust/crates/cell/src/maintenance/due_queue/due_queue_w34_step.rs`, `rust/crates/embedded/src/journal/journal_w34_step.rs`, `rust/crates/query/src/sections/query/fuse/fuse_w34_step.rs`, `rust/crates/read/src/query/fuse_step.rs` |
 | [`w34_c09_steps`](../verus/w34_c09_steps/area.json) | 11 | 11 | `rust/crates/cell/src/agent/residency_w34_step.rs`, `rust/crates/gc/src/owed_erase_w34_step.rs`, `rust/crates/tx/src/transact/adapter_resolve/witness/witness_w34_step.rs` |
-| [`w34_c10_steps`](../verus/w34_c10_steps/area.json) | 19 | 10 | `rust/crates/cell/src/control/control_w34_step.rs`, `rust/crates/cell/src/head_access/head_access_w34_step.rs`, `rust/crates/erasure/src/passes/erasure/images_w34_step.rs`, `rust/crates/erasure/src/passes/erasure/plan/plan_w34_step.rs` |
+| [`w34_c10_steps`](../verus/w34_c10_steps/area.json) | 19 | 19 | `rust/crates/cell/src/control/control_w34_step.rs`, `rust/crates/cell/src/head_access/head_access_w34_step.rs`, `rust/crates/erasure/src/passes/erasure/images_w34_step.rs`, `rust/crates/erasure/src/passes/erasure/plan/plan_w34_step.rs` |
 | [`w35_c01_steps`](../verus/w35_c01_steps/area.json) | 8 | 8 | `rust/crates/storage-encoding/src/zone/zone_w35_step.rs`, `rust/crates/tx/src/transact/receipts/receipts_w35_step.rs` |
 | [`w35_c02_steps`](../verus/w35_c02_steps/area.json) | 3 | 4 | `rust/crates/writer/src/pipeline/expiry/expiry_w35_step.rs` |
 | [`w35_c03_steps`](../verus/w35_c03_steps/area.json) | 9 | 9 | `rust/crates/maintenance/src/merge/merge_w35_step.rs` |

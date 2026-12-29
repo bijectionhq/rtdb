@@ -25,6 +25,21 @@
     "proof::laws::a_frontier_floor_never_falls": "verification/verus/w34_c04_steps/laws.rs"
   },
   "controls": {
+    "invent_birth_key": {
+      "defect": "Supply a nonempty key for an unbound birth.",
+      "mutate": [{"file": "verification/verus/w34_c04_steps/laws.rs", "find": "exports(unrestricted, None)", "replace": "exports(unrestricted, Some(1))"}],
+      "expect": [{"file": "verification/verus/w34_c04_steps/laws.rs", "function": "an_unbound_birth_exports_nothing", "category": "postcondition not satisfied"}]
+    },
+    "self_stamp_second_position": {
+      "defect": "Check the second position against itself.",
+      "mutate": [{"file": "verification/verus/w34_c04_steps/laws.rs", "find": "stamped(at, other, true)", "replace": "stamped(other, other, true)"}],
+      "expect": [{"file": "verification/verus/w34_c04_steps/laws.rs", "function": "a_stamp_is_of_one_position", "category": "postcondition not satisfied"}]
+    },
+    "forget_held_floor": {
+      "defect": "Discard the held floor when the floor in force changes.",
+      "mutate": [{"file": "verification/verus/w34_c04_steps/laws.rs", "find": "floor(own, later)", "replace": "floor(0, later)"}],
+      "expect": [{"file": "verification/verus/w34_c04_steps/laws.rs", "function": "a_frontier_floor_never_falls", "category": "postcondition not satisfied"}]
+    },
     "w34_c04_observations_page_is_free": {
       "defect": "Reads one page more than an observation may.",
       "mutate": [

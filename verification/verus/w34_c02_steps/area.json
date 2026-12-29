@@ -24,6 +24,21 @@
     "proof::laws::a_birth_has_one_parent": "verification/verus/w34_c02_steps/laws.rs"
   },
   "controls": {
+    "repeat_second_cell": {
+      "defect": "Count the second cell twice in the reversed order.",
+      "mutate": [{"file": "verification/verus/w34_c02_steps/laws.rs", "find": "after_two(total, other, one)", "replace": "after_two(total, other, other)"}],
+      "expect": [{"file": "verification/verus/w34_c02_steps/laws.rs", "function": "cells_fit_in_any_order", "category": "postcondition not satisfied"}]
+    },
+    "charge_null_byte": {
+      "defect": "Charge one payload byte for a null.",
+      "mutate": [{"file": "verification/verus/w34_c02_steps/laws.rs", "find": "selected::grown(total, None)", "replace": "selected::grown(total, Some(1))"}],
+      "expect": [{"file": "verification/verus/w34_c02_steps/laws.rs", "function": "a_null_always_fits", "category": "postcondition not satisfied"}]
+    },
+    "reuse_first_parent": {
+      "defect": "Use the first parent when admitting the second branch.",
+      "mutate": [{"file": "verification/verus/w34_c02_steps/laws.rs", "find": "stated == other, second", "replace": "stated == parent, second"}],
+      "expect": [{"file": "verification/verus/w34_c02_steps/laws.rs", "function": "a_birth_has_one_parent", "category": "postcondition not satisfied"}]
+    },
     "w34_c02_terminal_is_visible": {
       "defect": "Takes a hidden child for a visible one.",
       "mutate": [

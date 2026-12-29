@@ -35,6 +35,51 @@
     "proof::laws::a_disposed_member_records_no_root": "verification/verus/w34_c10_steps/laws.rs"
   },
   "controls": {
+    "invent_conflicting_birth": {
+      "defect": "Substitute a conflicting birth for an unused id.",
+      "mutate": [{"file": "verification/verus/w34_c10_steps/laws.rs", "find": "record_says(None, false)", "replace": "record_says(Some(false), false)"}],
+      "expect": [{"file": "verification/verus/w34_c10_steps/laws.rs", "function": "an_unused_id_refuses_no_founder", "category": "postcondition not satisfied"}]
+    },
+    "reuse_family_answer": {
+      "defect": "Ask for family membership twice when excluding conflict.",
+      "mutate": [{"file": "verification/verus/w34_c10_steps/laws.rs", "find": "record_says(answer, false)", "replace": "record_says(answer, true)"}],
+      "expect": [{"file": "verification/verus/w34_c10_steps/laws.rs", "function": "a_record_never_says_both", "category": "postcondition not satisfied"}]
+    },
+    "expose_second_failure": {
+      "defect": "Disclose the second head error to an uncovered caller.",
+      "mutate": [{"file": "verification/verus/w34_c10_steps/laws.rs", "find": "failure_told::<T, E>(false, other)", "replace": "failure_told::<T, E>(true, other)"}],
+      "expect": [{"file": "verification/verus/w34_c10_steps/laws.rs", "function": "an_uncovered_caller_learns_nothing_of_a_failure", "category": "postcondition not satisfied"}]
+    },
+    "hide_covered_failure": {
+      "defect": "Treat a covered caller as uncovered.",
+      "mutate": [{"file": "verification/verus/w34_c10_steps/laws.rs", "find": "failure_told::<T, E>(true, error)", "replace": "failure_told::<T, E>(false, error)"}],
+      "expect": [{"file": "verification/verus/w34_c10_steps/laws.rs", "function": "a_covered_caller_hears_each_failure", "category": "postcondition not satisfied"}]
+    },
+    "use_row_version_for_posting": {
+      "defect": "Use the current row version as the lower bound for postings.",
+      "mutate": [{"file": "verification/verus/w34_c10_steps/laws.rs", "find": "first_version(true, shown_now)", "replace": "first_version(false, shown_now)"}],
+      "expect": [{"file": "verification/verus/w34_c10_steps/laws.rs", "function": "a_posting_is_searched_below_no_version", "category": "postcondition not satisfied"}]
+    },
+    "search_surviving_rows": {
+      "defect": "Ignore that the table survives restore when selecting files.",
+      "mutate": [{"file": "verification/verus/w34_c10_steps/laws.rs", "find": "searched(true, posting, rows)", "replace": "searched(false, posting, rows)"}],
+      "expect": [{"file": "verification/verus/w34_c10_steps/laws.rs", "function": "rows_that_survive_are_not_searched", "category": "postcondition not satisfied"}]
+    },
+    "invert_import_identity": {
+      "defect": "Invert the owner comparison for an imported catalog.",
+      "mutate": [{"file": "verification/verus/w34_c10_steps/laws.rs", "find": "continues(plan::BornOn::Import, same)", "replace": "continues(plan::BornOn::Import, !same)"}],
+      "expect": [{"file": "verification/verus/w34_c10_steps/laws.rs", "function": "a_birth_root_continues_by_its_kind", "category": "postcondition not satisfied"}]
+    },
+    "dispose_standing_member": {
+      "defect": "Treat a standing member as disposed when reading its history.",
+      "mutate": [{"file": "verification/verus/w34_c10_steps/laws.rs", "find": "answered_from(oldest, disposed)", "replace": "answered_from(oldest, !disposed)"}],
+      "expect": [{"file": "verification/verus/w34_c10_steps/laws.rs", "function": "a_standing_member_keeps_its_history", "category": "postcondition not satisfied"}]
+    },
+    "retain_disposed_root": {
+      "defect": "Record the oldest published root after disposal.",
+      "mutate": [{"file": "verification/verus/w34_c10_steps/laws.rs", "find": "answered_from(oldest, true)) == 0", "replace": "answered_from(oldest, false)) == 0"}],
+      "expect": [{"file": "verification/verus/w34_c10_steps/laws.rs", "function": "a_disposed_member_records_no_root", "category": "postcondition not satisfied"}]
+    },
     "w34_c10_control_is_family_member": {
       "defect": "Commissions a family member as a founder.",
       "mutate": [

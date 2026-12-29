@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for maintained populations, for the births that genesis declares, and for normalized document columns.",
+  "summary": "Pure decisions for genesis declarations and normalized document columns.",
   "caller_sources": [
     "rust/crates/cell/src/lifecycle/desk/genesis.rs",
     "rust/crates/columnar/src/documents.rs"
@@ -26,6 +26,21 @@
     "proof::laws::a_routed_birth_is_not_made_twice": "verification/verus/w34_c05_steps/laws.rs"
   },
   "controls": {
+    "accept_foreign_name": {
+      "defect": "Treat the name of another database as a match.",
+      "mutate": [{"file": "verification/verus/w34_c05_steps/laws.rs", "find": "Some((false, name)), routed", "replace": "Some((true, name)), routed"}],
+      "expect": [{"file": "verification/verus/w34_c05_steps/laws.rs", "function": "a_name_of_another_database_is_never_made", "category": "postcondition not satisfied"}]
+    },
+    "admit_bound_name_as_ended": {
+      "defect": "Exclude only moved names from the ended-name case.",
+      "mutate": [{"file": "verification/verus/w34_c05_steps/laws.rs", "find": "requires !(name is Bound)", "replace": "requires !(name is Moved)"}],
+      "expect": [{"file": "verification/verus/w34_c05_steps/laws.rs", "function": "an_ended_name_is_never_made_again", "category": "postcondition not satisfied"}]
+    },
+    "forget_existing_route": {
+      "defect": "Retry genesis without the existing route.",
+      "mutate": [{"file": "verification/verus/w34_c05_steps/laws.rs", "find": "Some((true, name)), true, declared_pool", "replace": "Some((true, name)), false, declared_pool"}],
+      "expect": [{"file": "verification/verus/w34_c05_steps/laws.rs", "function": "a_routed_birth_is_not_made_twice", "category": "postcondition not satisfied"}]
+    },
     "w34_c05_genesis_is_distinct": {
       "defect": "Takes one database id for two declarations.",
       "mutate": [

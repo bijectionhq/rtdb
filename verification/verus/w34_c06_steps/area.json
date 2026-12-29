@@ -17,6 +17,16 @@
     "proof::laws::a_view_hides_nothing_counted": "verification/verus/w34_c06_steps/laws.rs"
   },
   "controls": {
+    "reuse_first_length": {
+      "defect": "Use the first view length for both joins in reverse order.",
+      "mutate": [{"file": "verification/verus/w34_c06_steps/laws.rs", "find": "joined(sum as int, Some(other))", "replace": "joined(sum as int, Some(one))"}],
+      "expect": [{"file": "verification/verus/w34_c06_steps/laws.rs", "function": "the_order_of_views_shows_the_same_bytes", "category": "postcondition not satisfied"}]
+    },
+    "discard_visible_prefix": {
+      "defect": "Start counting again at zero for the next view.",
+      "mutate": [{"file": "verification/verus/w34_c06_steps/laws.rs", "find": "joined(sum as int, slice)", "replace": "joined(0, slice)"}],
+      "expect": [{"file": "verification/verus/w34_c06_steps/laws.rs", "function": "a_view_hides_nothing_counted", "category": "postcondition not satisfied"}]
+    },
     "w34_c06_gather_visible_after": {
       "defect": "Counts a view without a size as empty.",
       "mutate": [

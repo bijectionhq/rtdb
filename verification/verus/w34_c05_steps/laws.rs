@@ -1,4 +1,4 @@
-//! Composition laws for maintained populations and for the births that genesis declares.
+//! Composition laws for the births that genesis declares.
 
 use crate::{genesis_w34_step as genesis};
 use vstd::prelude::*;
