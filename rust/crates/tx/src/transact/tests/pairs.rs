@@ -78,15 +78,12 @@ impl Pairs {
 
     fn submission(&mut self, ops: Vec<Mutation>) -> GuardedWrite {
         self.requests += 1;
-        let holds = ops.iter().any(|op| matches!(op, Mutation::Erase(erase) if erase.hold.is_some()));
         let submit = Submit {
             blinding: None,
             database_id: rtdb_storage_encoding::coord::LogId::of(BoundedSeats::DATABASE).bytes(), retry_key: test_key(&[self.requests; 16]),
             guards: Vec::new(), ops, within: None,
         };
-        let request = GuardedWrite::adapter_admitted([8; 32], submit, DecisionScope::unrestricted()).with_counter_actor(Some(ACTOR));
-        // The writer captures the versions of the whole family, and this family has one member.
-        if holds { request.with_hold_family(Vec::new()) } else { request }
+        GuardedWrite::adapter_admitted([8; 32], submit, DecisionScope::unrestricted()).with_counter_actor(Some(ACTOR))
     }
 
     fn page(&mut self, page: impl FnOnce([u8; 32], RetryIdentity) -> Submit) -> GuardedWrite {

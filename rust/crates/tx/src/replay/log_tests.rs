@@ -169,7 +169,7 @@ async fn a_trimmed_log_opens_from_its_installed_root_and_a_warm_follower_keeps_w
     }
     assert_eq!(warm.catch_up_head().await.unwrap().head, Lsn(5));
     let below = Committed::read_through(born.log.as_ref(), &born.codec, &born.catalogs, WINDOW, Lsn(2), None).await;
-    assert_eq!(below.err().unwrap().into_anomaly().code, rtdb_value::error::HISTORY_WINDOW);
+    assert_eq!(below.err().unwrap().into_anomaly().code, rtdb_log::errors::HISTORY_WINDOW);
 }
 
 #[tokio::test]

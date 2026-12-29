@@ -155,11 +155,10 @@ mod tests {
         assert!(!resolution_receipt(true, true, true, true, false, 2, 1));
         assert!(!resolution_receipt(true, true, true, true, true, 1, 1));
         assert!(!resolution_receipt(true, true, true, false, false, 1, 1));
-        assert!(resolution_metadata(false, false, None));
-        assert!(resolution_metadata(false, false, Some(true)));
-        assert!(!resolution_metadata(false, false, Some(false)));
-        assert!(!resolution_metadata(false, true, Some(true)));
-        assert!(!resolution_metadata(true, false, None));
+        assert!(resolution_metadata(false, None));
+        assert!(resolution_metadata(false, Some(true)));
+        assert!(!resolution_metadata(false, Some(false)));
+        assert!(!resolution_metadata(true, None));
         assert!(takes_models(0));
         assert!(!takes_models(1));
     }

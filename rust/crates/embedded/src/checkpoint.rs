@@ -16,8 +16,7 @@ use rtdb_storage_encoding::{
     coord::{TimedCut, Version}, hash::Digest, id::{PlacementClass, TableRef}, logical::LogicalType, ordered::StructFields,
     position::TransactionKey, row_key::split_key, schema::Schema, time::EventOp, value::Value,
 };
-use rtdb_tx::transact::TransactState;
-use rtdb_typed_index::seek::{Index, places_key};
+use rtdb_tx::{transact::TransactState, typed::{Index, places_key}};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 

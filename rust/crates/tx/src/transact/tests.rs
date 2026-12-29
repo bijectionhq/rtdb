@@ -2720,7 +2720,7 @@ async fn a_recorded_batch_that_the_judge_refuses_since_still_replays() -> Result
 
     // The rows and index entries of two puts, under a request that names the first alone.
     let Mutation::Put { row: mut other, .. } = put(b"team") else { unreachable!("a put") };
-    other.id = vec![9];
+    other.key.suffix = vec![9];
     let two_puts = typed(3, vec![put(b"team"), Mutation::Put { table: table.clone(), row: other }]);
     let two_record = prepare_typed(&seats.author, &seats.buffers, &two_puts, 3, None).await?;
     let TransactionRecord::Tx(two_tx) = two_record.record();

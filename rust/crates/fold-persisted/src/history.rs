@@ -1866,10 +1866,10 @@ mod tests {
                 scope_change: None, previous_marker: None,
             }).unwrap();
         let index = folded.index();
-        assert_eq!(folded.readable_window(), installed.readable_window());
-        assert_eq!(folded.restore_coverage(0), installed.restore_coverage(0));
-        assert_eq!(folded.feed_restore(3), installed.feed_restore(3));
-        assert_eq!(folded.check_feed_resume(5).map_err(|refusal| refusal.code), installed.check_feed_resume(5).map_err(|refusal| refusal.code));
+        assert_eq!(index.retention.readable_window(), installed.readable_window());
+        assert_eq!(index.lineage.restore_coverage(0), installed.restore_coverage(0));
+        assert_eq!(index.lineage.feed_restore(3), installed.feed_restore(3));
+        assert_eq!(index.lineage.check_feed_resume(5).map_err(|refusal| refusal.code), installed.check_feed_resume(5).map_err(|refusal| refusal.code));
         assert_eq!(index.lineage_id(), installed.lineage_id());
         assert_eq!(index.inherited_cap(rtdb_storage_encoding::coord::Version(4)), installed.inherited_cap(rtdb_storage_encoding::coord::Version(4)));
         assert!(index.require_applied(Cut::new([1; 16], 10)).is_ok());

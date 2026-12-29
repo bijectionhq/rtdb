@@ -1469,7 +1469,7 @@ impl Committed {
     }
 
     /// The log position a restorable floor at `version` lies at in this database's own log (engine audit A9): the physical
-    /// boundary a raise of the floor is judged at ([`rtdb_log::DatabaseLog::raise_restorable_floor`]). Home's log of a
+    /// boundary a raise of the floor is judged at ([`rtdb_log::Admin::trim`]). Home's log of a
     /// database of shards holds home's frames at versions no one offset maps, so it is home's last frame at or below the
     /// floor; at one stream it is the version's own position. A floor at the line's start lies at position 0, and so does one
     /// below it, which a fork child inherits: this log holds nothing under such a floor.
@@ -3541,7 +3541,7 @@ mod stream_index_tests {
 
         let predecessor = |iid| {
             let mut fold = head.meta.census_fold().clone();
-            fold.put((Iid::MIN, iid), &table, b"a", data_time, Interval::new(data_time, Timestamp::MAX)?,
+            fold.put((Iid::MIN, iid), data_time, Interval::new(data_time, Timestamp::MAX)?,
                 RowSize { key_bytes: 1, value_bytes: 1, index_bytes: 0 })?;
             Ok::<_, Anomaly>(head.clone().with_census(fold))
         };

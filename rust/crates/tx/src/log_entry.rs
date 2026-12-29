@@ -1059,7 +1059,7 @@ mod tests {
                 }).unwrap(),
                 rtdb_storage_encoding::schema::Framed::encode(&rtdb_fold_persisted::sections::CensusSnapshot {
                     entries: vec![rtdb_fold_persisted::sections::PersistedCensus {
-                        shard: HOME_OWNER, digest: [1; 32],
+                        shard: rtdb_storage_encoding::coord::HOME_OWNER, digest: [1; 32],
                     }],
                 }).unwrap(),
             ]).unwrap(),

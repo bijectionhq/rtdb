@@ -984,7 +984,7 @@ mod tests {
         };
         let agrees = |database, position, header| agrees_with_header(
             uuid::Uuid::from_bytes(database), position, WriterEpoch(2), &body,
-            &FrameHeader::Continuing(header), OpeningPurpose::OrderedReplay, || unreachable!(), |_| unreachable!(),
+            &FrameHeader::Continuing(header), OpeningPurpose::OrderedReplay, |_| unreachable!(),
         );
         assert!(agrees([7; 16], 2, header.clone()).unwrap());
         assert!(agrees([8; 16], 2, header.clone()).is_err());

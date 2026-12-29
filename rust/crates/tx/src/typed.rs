@@ -8,3 +8,4 @@ pub(crate) mod derive_step;
 pub mod placer;
 pub mod routers;
 pub mod router_maintenance;
+pub use rtdb_typed_index::seek::{Index, places_key};

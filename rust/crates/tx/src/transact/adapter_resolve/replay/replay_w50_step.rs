@@ -34,11 +34,10 @@ pub(super) fn ordinals_complete(extra_add: bool, remaining_erases: usize) -> boo
 #[cfg(test)]
 #[test]
 fn an_erasure_release_excuses_only_the_staging_settlement() {
-    assert!(!requires_frame(false, false, false, false, false, false));
-    assert!(requires_frame(false, true, false, false, false, false));
-    assert!(!requires_frame(false, true, true, false, false, false));
-    assert!(requires_frame(true, true, true, false, false, false));
-    assert!(requires_frame(false, true, true, true, false, false));
-    assert!(requires_frame(false, true, true, false, true, false));
-    assert!(requires_frame(false, true, true, false, false, true));
+    assert!(!requires_frame(false, false, false, false, false));
+    assert!(requires_frame(false, true, false, false, false));
+    assert!(!requires_frame(false, true, true, false, false));
+    assert!(requires_frame(true, true, true, false, false));
+    assert!(requires_frame(false, true, true, true, false));
+    assert!(requires_frame(false, true, true, false, true));
 }

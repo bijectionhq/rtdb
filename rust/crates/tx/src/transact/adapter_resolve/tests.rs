@@ -1,4 +1,5 @@
 use super::*;
+use rtdb_query::sections::{index_seek::place_rows, seek::{unit_entries, units_key}};
 
 fn table() -> TableName { TableName::new("app", "accounts").unwrap() }
 #[test]
@@ -376,8 +377,8 @@ fn a_put_writes_its_place_change_unit_and_expiry_entries_beside_the_row() {
         (table().table_ref(), put.key(), 0),
         (Index::Places.of(&table()), index::places_key(&place), 0),
         (Index::Changes.of(&table()), index::changes_key(&place, 7, b"a"), 0),
-        (Index::Units.of(&table()), index::units_key(b"u1", &put.key()), 0),
-        (Index::Units.of(&table()), index::units_key(b"u2", &put.key()), 0),
+        (Index::Units.of(&table()), units_key(b"u1", &put.key()), 0),
+        (Index::Units.of(&table()), units_key(b"u2", &put.key()), 0),
         (Index::Expires.of(&table()), index::expires_key(&place, 900, b"a"), 0),
     ]));
 }
@@ -404,7 +405,7 @@ fn a_delete_records_its_change_and_an_erase_ends_the_erased_units_entries_only()
     let carrying = lower(&[adapter::Write::Delete {
         table: table(), key: key.clone(), valid: adapter::DeleteValidTime::FromCommit, units: [b"u1".to_vec()].into(),
     }], &BTreeSet::new(), 8, Timestamp(20), &|_| false).unwrap();
-    assert!(written(&carrying).contains(&(Index::Units.of(&table()), index::units_key(b"u1", &key), 0)),
+    assert!(written(&carrying).contains(&(Index::Units.of(&table()), units_key(b"u1", &key), 0)),
         "a delete's unit finds it for the unit's erase");
     assert!(carrying.iter().any(|op| matches!(op, LoweredOp::Delete { units, .. } if units.contains(b"u1".as_slice()))));
     let version = adapter::VersionAt { system_from: Timestamp(5), version: 0, ordinal: 2 };
@@ -420,7 +421,7 @@ fn a_delete_records_its_change_and_an_erase_ends_the_erased_units_entries_only()
     assert_eq!(written(&lowered), BTreeSet::from([
         (table().table_ref(), key.clone(), 2),
         (Index::Changes.of(&table()), index::changes_key(&place, 9, b"a"), 0),
-        (Index::Units.of(&table()), index::units_key(b"u1", &key), 2),
+        (Index::Units.of(&table()), units_key(b"u1", &key), 2),
         (Index::Expires.of(&table()), index::expires_key(&place, 900, b"a"), 2),
     ]));
 }
@@ -430,7 +431,7 @@ fn placed_table() -> TableName { TableName::new("app", "placed").unwrap() }
 fn placed_def() -> TableDef {
     TableDef {
         table: placed_table(), columns: Vec::new(), indexes: Vec::new(), valid_mode: false.into(), expires: true,
-        primary_key: vec!["_id".into()], partition_by: Some(typed::"_id".to_owned()),
+        primary_key: vec!["_id".into()], partition_by: Some("_id".to_owned()),
     }
 }
 
@@ -585,7 +586,7 @@ fn a_guard_reads_only_its_places_and_never_a_whole_table() {
     read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_storage_encoding::id::PlacementClass::Home,
         request.adapter.as_ref().unwrap(), &DbHead::genesis([1; 16]), &mut keys);
     let seek = |table: TableRef, (lo, hi): KeyRange| ReadKey::Seek { table, lo, hi };
-    assert!(keys.contains(&seek(table().table_ref(), index::place_rows(b"solo"))));
+    assert!(keys.contains(&seek(table().table_ref(), place_rows(b"solo"))));
     assert!(keys.contains(&seek(Index::Places.of(&table()), index::prefix_entries(b"tenant"))));
     assert!(keys.contains(&seek(Index::Changes.of(&table()), index::changed_after(b"solo", 3))));
     assert!(keys.contains(&seek(Index::Changes.of(&table()), index::prefix_entries(b"tenant"))));
@@ -678,7 +679,7 @@ fn mixed_present_guards_retain_the_receipt_seek_in_either_order() {
             let mut keys = BTreeSet::new();
             read_keys(&lineage, &|_| rtdb_storage_encoding::id::PlacementClass::Home,
                 request.adapter.as_ref().unwrap(), &DbHead::genesis([1; 16]), &mut keys);
-            let (lo, hi) = index::place_rows(b"solo");
+            let (lo, hi) = place_rows(b"solo");
             assert!(keys.contains(&ReadKey::Seek { table: table().table_ref(), lo, hi }));
             assert!(keys.contains(&ReadKey::BatchTime { pos: 3 }));
             assert_eq!(keys.contains(&ReadKey::BatchTime { pos: 7 }), absence);
@@ -741,7 +742,7 @@ fn a_guard_requiring_a_unit_seeks_that_unit_s_entries_instead_of_its_places() {
     let unit = Filter::Contains { column: Column::Units, value: typed::Value::Binary(b"subject".to_vec()) };
     for predicate in [every_place(Some(unit.clone())), Predicate { partition_in: [b"solo".to_vec()].into(), ..every_place(Some(Filter::And(vec![unit.clone()]))) }] {
         let keys = guarded(vec![adapter::Guard::Absent { predicate }]);
-        let (lo, hi) = index::unit_entries(b"subject");
+        let (lo, hi) = unit_entries(b"subject");
         assert!(keys.contains(&ReadKey::Seek { table: Index::Units.of(&table()), lo, hi }));
         assert!(!keys.iter().any(|key| matches!(key, ReadKey::Seek { table: sought, .. } if *sought == table().table_ref())),
             "no row range of the table is sought");
@@ -1128,7 +1129,7 @@ async fn rows_since_a_cut_and_a_seek_at_the_head_show_what_their_whole_histories
 
     let head = state.head().with_lineage_erasures(Arc::new(masks));
     let stored = table().table_ref();
-    let range = index::place_rows(b"here");
+    let range = place_rows(b"here");
     read_until(&head, &buffers, &mut read_admission(16 << 20)?, BTreeSet::new(), |reads| {
         receipts::lookup_view(reads, &head, |view| {
             let defined = definitions(view)?.remove(&table()).expect("the table is defined");
