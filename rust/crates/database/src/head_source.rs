@@ -9,18 +9,18 @@ use crate::{Followed, UnopenedHead};
 
 /// Where a [`crate::DatabaseHandle`]'s reads take their head from. Each admits through the same floor in force and family
 /// masks ([`rtdb_adapter_feeds::read::ReadAdmission`], `CutView` CV1 and CV5); they differ only in whether, and how, the head advances.
-pub(crate) enum Source {
+pub(crate) enum Source<F = Followed, U = UnopenedHead> {
     /// The handle's own seat: the writer's confirmed head, or a read-only seat's replayed head.
     Seat,
     /// A replica task folds the database's log as it grows, for a pool member's repeated bounded reads.
-    Followed(Followed),
+    Followed(F),
     /// A cut view: the head a read-only seat captured once at the head-register version it was opened at. It never
     /// advances and no task follows the log for it (`CutView` CV2).
-    Viewed(UnopenedHead),
+    Viewed(U),
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl Source {
+impl<F, U> Source<F, U> {
     /// Whether the handle reads its own seat: neither a followed replica nor a cut view, whose heads may lag the writer's.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*self is Seat)))]
     pub(crate) fn is_seat(&self) -> bool { matches!(self, Self::Seat) }
@@ -32,7 +32,7 @@ impl Source {
         Source::Followed(followed) => out == Some(&followed),
         Source::Seat | Source::Viewed(_) => out is None,
     }))]
-    pub(crate) fn followed(&self) -> Option<&Followed> {
+    pub(crate) fn followed(&self) -> Option<&F> {
         match self {
             Self::Followed(followed) => Some(followed),
             Self::Seat | Self::Viewed(_) => None,
