@@ -30967,6 +30967,13 @@
           "replace": "Kind::NotFound(NotFoundKind::Database) => Status::Other,",
           "defect": "Let an absent database fall through as an unrelated status."
         },
+        "primary_rows_malformed_as_page_limit": {
+          "function": "rtdb_client::arrow::refusal::refusal_step::read_limit",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "find": "Err(_) => Cause::MalformedLimit,",
+          "replace": "Err(_) => Cause::OrdinaryLimit(PAGE_BYTES, None),",
+          "defect": "Allow malformed evidence to trigger a smaller page retry."
+        },
         "primary_rows_accepts_feed_limit": {
           "function": "rtdb_client::arrow::refusal::refusal_step::read_limit",
           "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",

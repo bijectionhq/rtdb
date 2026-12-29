@@ -82,6 +82,32 @@ impl ReadStatus {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn primary_rows_distinguishes_ordinary_delivery_and_malformed_limits() {
+        use super::*;
+        use wire::refusal::{FeedItemPosition, LimitExceeded, feed_item_position::{Cell, Position}};
+
+        let read = |bound| refusal_step::diagnose(
+            Some(selection_cause(Reason::LimitExceeded(bound))), ERASED_SINCE_BASIS.as_bytes(),
+        );
+        let kind = LimitKind::PageBytes as i32;
+        for limit in [None, Some(0), Some(u64::MAX)] {
+            let error = read(LimitExceeded { kind, limit, feed_item: None });
+            assert_eq!(error, ReadError::LimitExceeded { kind, limit });
+            assert!(error.page_size_exceeded());
+        }
+        let cell = Position::Cell(Cell {
+            database_id: vec![1; 16].into(), head_version: 2, source_id: 3, source_sequence: 4,
+        });
+        let feed_item = Some(FeedItemPosition { position: Some(cell) });
+        let delivery = read(LimitExceeded { kind, limit: Some(31), feed_item: feed_item.clone() });
+        let malformed = read(LimitExceeded { kind, limit: None, feed_item });
+        assert_eq!(delivery, ReadError::Protocol("feed item bound on a PrimaryRows read"));
+        assert_eq!(malformed, ReadError::Protocol("invalid Data.Read limit"));
+        assert!(!delivery.page_size_exceeded());
+        assert!(!malformed.page_size_exceeded());
+    }
+
+    #[test]
     fn primary_rows_classifies_the_local_reason_before_wire_projection() {
         use super::*;
         let read = |reason: Reason| refusal_step::diagnose(Some(selection_cause(reason)), ERASED_SINCE_BASIS.as_bytes());
