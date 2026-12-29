@@ -100,19 +100,25 @@ mod platform {
                     let entry = libc::readdir(self.stream.as_ptr());
                     (entry, *errno)
                 };
-                // SAFETY: a non-null entry is valid until the next call on this stream.
-                let entry = unsafe { entry.as_ref() };
-                let Some(entry) = directory_read(entry, error).map_err(io::Error::from_raw_os_error)? else {
+                let Some(entry) = directory_read(NonNull::new(entry), error)
+                    .map_err(io::Error::from_raw_os_error)?
+                else {
                     return Ok(None);
                 };
-                // SAFETY: POSIX dirent names are NUL-terminated. Copy the name before another read.
-                let name = unsafe { CStr::from_ptr(entry.d_name.as_ptr()) };
+                let entry = entry.as_ptr();
+                // SAFETY: readdir supplies d_type and a NUL-terminated name until the next
+                // read on this exclusive stream. The record may be shorter than libc::dirent,
+                // so project the fields without borrowing the struct or the entire d_name array.
+                let (kind, name) = unsafe {
+                    let start = (&raw const (*entry).d_name).cast::<libc::c_char>();
+                    ((*entry).d_type, CStr::from_ptr(start))
+                };
                 if crate::settled::is_dot_entry(name.to_bytes()) {
                     continue;
                 }
                 return Ok(Some(Entry {
                     name: name.to_owned(),
-                    kind: entry.d_type.into(),
+                    kind: kind.into(),
                 }));
             }
         }
@@ -135,8 +141,8 @@ mod platform {
             if result != 0 {
                 return Err(io::Error::last_os_error());
             }
-            // SAFETY: the successful call initialized all fields.
-            let mode = unsafe { stat.assume_init() }.st_mode;
+            // SAFETY: fstatat succeeded and initialized st_mode. Read only that field.
+            let mode = unsafe { (*stat.as_ptr()).st_mode };
             Ok(mode & libc::S_IFMT == libc::S_IFREG)
         }
 
@@ -311,6 +317,33 @@ mod platform {
         }
         // SAFETY: openat returned a new descriptor owned by this caller.
         Ok(Some(unsafe { File::from_raw_fd(fd) }))
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn directory_entries_keep_their_names_after_the_stream_closes() {
+        use std::{fs, sync::Arc};
+
+        let disk = tempfile::tempdir().unwrap();
+        let prefix = ObjectKey::new("members").unwrap();
+        let path = disk.path().join(prefix.as_str());
+        fs::create_dir(&path).unwrap();
+        let long = "z".repeat(240);
+        fs::write(path.join("a"), b"").unwrap();
+        fs::create_dir(path.join(&long)).unwrap();
+        let demand = Arc::new(());
+        let caller = Arc::downgrade(&demand);
+        let mut directory = Directory::open(disk.path(), &prefix, &caller).unwrap().unwrap();
+        let first = directory.next(&caller).unwrap().unwrap();
+        let second = directory.next(&caller).unwrap().unwrap();
+        assert!(directory.next(&caller).unwrap().is_none());
+        let mut entries = [first, second];
+        entries.sort_by_key(Entry::name);
+        assert!(directory.is_regular(&entries[0]).unwrap());
+        assert!(!directory.is_regular(&entries[1]).unwrap());
+        drop(directory);
+        assert_eq!(entries[0].name(), OsString::from("a"));
+        assert_eq!(entries[1].name(), OsString::from(long));
     }
 
     #[cfg(test)]

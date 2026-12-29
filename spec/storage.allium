@@ -840,6 +840,7 @@ entity PublicationReceipt {
 -- An inventory page fails if an in-scope entry lacks a valid name, size, or required tag or version identity.
 -- Dot-prefixed path components are reserved for provider control files and never form object keys.
 -- A direct-child key listing reads names without requiring object inventory metadata.
+-- A filesystem cursor preserves each returned entry's name and type hint after the cursor advances or closes.
 -- A common prefix counts toward the response bound and must identify one immediate subdirectory ending in the delimiter.
 -- A malformed or repeated common prefix leaves coverage unknown and preserves independently readable objects.
 -- A common prefix repeated on a later page still leaves coverage unknown.
