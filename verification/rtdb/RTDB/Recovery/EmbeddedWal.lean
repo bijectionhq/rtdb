@@ -29,6 +29,20 @@ theorem activation_survives_publish (pending changed later : Bool) :
 Unit closures survive every later checkpoint. -/
 def carriesErase (position floor units : Nat) : Prop := floor ≤ position ∨ 0 < units
 
+/-- Only a table reached by an erase through the floor supplies a survivor set. -/
+def indexCandidate {α : Type} (reached : Option α) (position floor : Nat) : Option α :=
+  if position ≤ floor then reached else none
+
+/-- A lookup without a binary put identifier returns no membership result. -/
+def omitIndexEntry (survives : Option Bool) : Prop := survives = some false
+
+theorem index_omission_exact {α : Type} (reached : Option α) (position floor : Nat)
+    (lookup : α → Option Bool) :
+    omitIndexEntry ((indexCandidate reached position floor).bind lookup) ↔
+      covered position floor ∧ ∃ table, reached = some table ∧ lookup table = some false := by
+  by_cases h : position ≤ floor <;> cases reached <;>
+    simp [indexCandidate, omitIndexEntry, covered, h]
+
 theorem erase_after_advance {position head floor units : Nat}
     (collected : position < floor) (installed : floor ≤ head) :
     ¬ atHead position head ∧ (carriesErase position floor units ↔ units ≠ 0) := by

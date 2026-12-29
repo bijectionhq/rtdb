@@ -69,6 +69,7 @@
     "proof::fold_step::put_column": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::index_candidate": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::index_target": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::omit_index_entry": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::checkpoint_stream": "rust/crates/embedded/src/fold_step.rs"
   },
   "controls": {
@@ -1020,6 +1021,23 @@
         {
           "file": "rust/crates/embedded/src/fold_step.rs",
           "function": "index_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_omit_index_entry": {
+      "defect": "Drops a checkpoint event without a binary put identifier as if its target were gone.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "matches!(survives, Some(false))",
+          "replace": "!matches!(survives, Some(true))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "omit_index_entry",
           "category": "postcondition not satisfied"
         }
       ]

@@ -18,6 +18,14 @@ theorem link_carries_erase (position floor units : Nat) :
     carries_erase position floor units ↔ EmbeddedWal.carriesErase position floor units := by
   simp [carries_erase, EmbeddedWal.carriesErase]
 
+theorem link_index_candidate_spec {α : Type} [Nonempty α] (reached : Option α) (position floor : Nat) :
+    index_candidate_spec reached position floor = EmbeddedWal.indexCandidate reached position floor := by
+  simp [index_candidate_spec, EmbeddedWal.indexCandidate]
+
+theorem link_omit_index_entry_spec (survives : Option Bool) :
+    omit_index_entry_spec survives ↔ EmbeddedWal.omitIndexEntry survives := by
+  simp [omit_index_entry_spec, EmbeddedWal.omitIndexEntry]
+
 theorem link_erase_outstanding (position floor : Nat) :
     erase_outstanding position floor ↔ EmbeddedWal.eraseOutstanding position floor := by
   simp [erase_outstanding, EmbeddedWal.eraseOutstanding]
@@ -57,6 +65,9 @@ theorem link_clock_move_spec (prior : Option Int) (offered : Int) :
 #print axioms link_activation_due_spec
 #print axioms EmbeddedWal.activation_survives_publish
 #print axioms link_carries_erase
+#print axioms link_index_candidate_spec
+#print axioms link_omit_index_entry_spec
+#print axioms EmbeddedWal.index_omission_exact
 #print axioms EmbeddedWal.erase_after_advance
 #print axioms EmbeddedWal.settled_erase_at_floor
 #print axioms link_erase_outstanding

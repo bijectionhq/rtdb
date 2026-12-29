@@ -154,9 +154,11 @@ impl Unnamed {
         let reached = self.kept.get(&indexed.table_ref());
         let at = event.header().version().transaction_version().0;
         let Some((keys, places)) = fold_step::index_candidate(reached, at, self.floor) else { return Ok(false) };
-        let Some(entry) = put_id(event, index)? else { return Ok(false) };
-        let (survivors, target) = fold_step::index_target(keys, places, kind.row_of(&entry), entry);
-        Ok(!survivors.contains(&target))
+        let survives = put_id(event, index)?.map(|entry| {
+            let (survivors, target) = fold_step::index_target(keys, places, kind.row_of(&entry), entry);
+            survivors.contains(&target)
+        });
+        Ok(fold_step::omit_index_entry(survives))
     }
 }
 
@@ -259,7 +261,18 @@ fn stage(batches: BTreeMap<u64, Batch>, mut writes: TableWrites, tip: Tip) -> Re
 
 #[cfg(test)]
 mod tests {
-    use crate::fold_step::{complete_batches, image_tip, matches_cut, retained};
+    use crate::fold_step::{complete_batches, image_tip, index_candidate, matches_cut, omit_index_entry, retained};
+
+    #[test]
+    fn only_a_missing_target_in_a_reached_table_through_the_floor_is_omitted() {
+        let omitted = |reached, at, survives| omit_index_entry(index_candidate(reached, at, 3).and(survives));
+        assert!(omitted(Some(()), 2, Some(false)));
+        assert!(omitted(Some(()), 3, Some(false)));
+        assert!(!omitted(Some(()), 4, Some(false)));
+        assert!(!omitted(Some(()), 3, Some(true)));
+        assert!(!omitted(Some(()), 3, None));
+        assert!(!omitted(None, 3, Some(false)));
+    }
 
     #[test]
     fn a_checkpoint_needs_the_entire_tip_and_all_table_writes() {

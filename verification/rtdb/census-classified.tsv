@@ -10172,7 +10172,7 @@ rust/crates/effects/src/system.rs	wall	shell	opens the host wall clock port
 rust/crates/effects/src/task.rs	capture	shell	Executor wraps Tokio's current handle when available. TaskGroup propagates its absence or pairs the executor with an empty JoinSet.
 rust/crates/embedded/src/checkpoint.rs	capture	shell	Copies the image at the retained floor and encodes table events left by covers when checkpoint_stream selects a stream.
 rust/crates/embedded/src/checkpoint.rs	capture_frozen	shell	Copies frozen batch metadata and table sections into the batch named by each index entry.
-rust/crates/embedded/src/checkpoint.rs	covers	shell	Resolves the index, uses index_candidate to limit the lookup to reached tables through the floor and checks membership at index_target.
+rust/crates/embedded/src/checkpoint.rs	covers	shell	Resolves the index, reads the target selected by index_target for an index_candidate and passes optional membership to omit_index_entry.
 rust/crates/embedded/src/checkpoint.rs	install	shell	Checks image_tip and matches_cut, reinstalls batches, census, erase masks and answers, then rebuilds declared sections.
 rust/crates/embedded/src/checkpoint.rs	of	shell	Collects surviving put keys and their encoded places from frozen batches of each reached table.
 rust/crates/embedded/src/checkpoint.rs	put_id	shell	Decodes a binary identifier only for the column selected by put_column.

@@ -63,6 +63,20 @@
     "theorem": "link_carries_erase"
   },
   {
+    "name": "skip_index_lookup_at_floor",
+    "file": "rust/crates/embedded/src/fold_step.rs",
+    "find": "if position <= floor { reached } else { None }",
+    "replace": "if position < floor { reached } else { None }",
+    "theorem": "link_index_candidate_spec"
+  },
+  {
+    "name": "omit_surviving_index_target",
+    "file": "rust/crates/embedded/src/fold_step.rs",
+    "find": "    survives == Some(false)",
+    "replace": "    survives == Some(true)",
+    "theorem": "link_omit_index_entry_spec"
+  },
+  {
     "name": "unrelated_write_cancels_index_scan",
     "file": "rust/crates/embedded/src/fold_step.rs",
     "find": "    pending || redefined\n",

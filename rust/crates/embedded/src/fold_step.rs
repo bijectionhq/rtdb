@@ -23,6 +23,16 @@ pub(crate) open spec fn carries_erase(position: u64, floor: u64, units: usize) -
     floor <= position || units > 0
 }
 
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.indexCandidate
+pub(crate) open spec fn index_candidate_spec<T>(reached: Option<T>, position: u64, floor: u64) -> Option<T> {
+    if position <= floor { reached } else { None }
+}
+
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.omitIndexEntry
+pub(crate) open spec fn omit_index_entry_spec(survives: Option<bool>) -> bool {
+    survives == Some(false)
+}
+
 // lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.activationDue
 pub(crate) open spec fn activation_due_spec(pending: bool, redefined: bool) -> bool {
     pending || redefined
@@ -95,10 +105,7 @@ pub(crate) fn put_column<T>(column: Option<T>, is_put: bool) -> Option<T> {
 }
 
 /// Entries after the floor still have readers even when their row has disappeared.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    at <= floor ==> out == reached,
-    at > floor ==> out is None,
-))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == index_candidate_spec(reached, at, floor)))]
 pub(crate) fn index_candidate<T>(reached: Option<T>, at: u64, floor: u64) -> Option<T> {
     if advances(at, floor) { None } else { reached }
 }
@@ -110,6 +117,12 @@ pub(crate) fn index_candidate<T>(reached: Option<T>, at: u64, floor: u64) -> Opt
 ))]
 pub(crate) fn index_target<S, K>(keys: S, places: S, row: Option<K>, entry: K) -> (S, K) {
     match row { Some(key) => (keys, key), None => (places, entry) }
+}
+
+/// An event without a binary put identifier gives no evidence that its target is gone.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> omit_index_entry_spec(survives)))]
+pub(crate) fn omit_index_entry(survives: Option<bool>) -> bool {
+    matches!(survives, Some(false))
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> count > 0))]
