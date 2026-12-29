@@ -28,10 +28,19 @@ pub open spec fn prefix_spec(bytes: Seq<u8>) -> int { ordered_spec(bytes).len() 
 pub open spec fn repeated(units: Seq<&[u8]>, at: int) -> bool { exists|j: int| 0 <= j < at && (#[trigger] units[j])@ == units[at]@ }
 
 /// The bytes of the first `n` units, each unit once. Those of a set of them.
+#[verifier::opaque]
 pub open spec fn distinct_len(units: Seq<&[u8]>, n: int) -> nat
     decreases n,
 {
     if n <= 0 { 0 } else { distinct_len(units, n - 1) + if repeated(units, n - 1) { 0 } else { units[n - 1]@.len() } }
+}
+
+proof fn distinct_step(units: Seq<&[u8]>, n: int)
+    requires 0 <= n < units.len(),
+    ensures distinct_len(units, n + 1) == distinct_len(units, n)
+        + if repeated(units, n) { 0nat } else { units[n]@.len() },
+{
+    reveal(distinct_len);
 }
 }
 
@@ -98,6 +107,8 @@ fn same_bytes(a: &[u8], b: &[u8]) -> bool {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == capped(distinct_len(units@, units@.len() as int) as int)))]
 fn compared(units: &[&[u8]]) -> usize {
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(distinct_len(units@, 0) == 0) by { reveal(distinct_len); } }
     let mut total: usize = 0;
     let mut next: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -121,7 +132,10 @@ fn compared(units: &[&[u8]]) -> usize {
         }
         if !found { total = plus(total, units[next].len()); }
         #[cfg(verus_keep_ghost)]
-        proof! { assert(found == repeated(units@, next as int)); }
+        proof! {
+            assert(found == repeated(units@, next as int));
+            distinct_step(units@, next as int);
+        }
         next += 1;
     }
     total
@@ -130,7 +144,10 @@ fn compared(units: &[&[u8]]) -> usize {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == capped(distinct_len(units@, units@.len() as int) as int)))]
 fn ordered(units: &[&[u8]]) -> usize {
     #[cfg(verus_keep_ghost)]
-    proof! { byte_strings_are_ordered(); }
+    proof! {
+        byte_strings_are_ordered();
+        assert(distinct_len(units@, 0) == 0) by { reveal(distinct_len); }
+    }
     let mut seen: Seen<&[u8]> = Seen::new();
     let mut total: usize = 0;
     let mut next: usize = 0;
@@ -155,6 +172,7 @@ fn ordered(units: &[&[u8]]) -> usize {
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(before.has(unit) == repeated(units@, next as int));
+            distinct_step(units@, next as int);
             assert forall|other: &[u8]| #[trigger] seen.has(other) == exists|j: int| 0 <= j < next + 1 && (#[trigger] units@[j])@ == other@ by {
                 assert(before.has(other) == exists|j: int| 0 <= j < next && (#[trigger] units@[j])@ == other@);
                 if unit@ == other@ { assert(units@[next as int]@ == other@); }
