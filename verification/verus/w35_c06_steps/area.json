@@ -1,6 +1,7 @@
 {
   "summary": "Pure decisions for exact distances and search margins, failed reads of evidence, placed rows and their valid times, group charges and undated disposals.",
   "caller_sources": [
+    "rust/crates/fold-persisted/src/domain_reclaim.rs",
     "rust/crates/geometry/src/predicates/prepared.rs",
     "rust/crates/log/src/refusal.rs",
     "rust/crates/tx/src/transact/adapter_resolve/lowering.rs",
@@ -15,6 +16,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::due_w35_step::attested": "rust/crates/fold-persisted/src/obligations/disposal_step.rs",
     "proof::prepared_w35_step::exact_route": "rust/crates/geometry/src/predicates/prepared/prepared_w35_step.rs",
     "proof::prepared_w35_step::padded": "rust/crates/geometry/src/predicates/prepared/prepared_w35_step.rs",
     "proof::prepared_w35_step::edge_rounding": "rust/crates/geometry/src/predicates/prepared/prepared_w35_step.rs",
@@ -33,6 +35,23 @@
     "proof::laws::an_undated_disposal_waits_for_none": "verification/verus/w35_c06_steps/laws.rs"
   },
   "controls": {
+    "fold_attested": {
+      "defect": "A closed log at a different position authorizes disposal.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/obligations/disposal_step.rs",
+          "find": "LogEnd::Closed(through)) => through == end",
+          "replace": "LogEnd::Closed(through)) => through >= end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/obligations/disposal_step.rs",
+          "function": "attested",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "tx_table_placement": {
       "defect": "A definition that omits an existing placement bypasses the catalog conflict.",
       "mutate": [

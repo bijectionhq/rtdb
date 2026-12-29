@@ -15,6 +15,10 @@
     "silent"
   ],
   "required_functions": {
+    "proof::roots_step::starts_fork_line": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+    "proof::roots_step::depth_agrees": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+    "proof::roots_step::window_micros": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+    "proof::roots_step::reader_pin": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
     "proof::page_limit::beyond": "rust/crates/fold-persisted/src/catalog/roots/page_limit.rs",
     "proof::laws::an_admitted_page_has_room_for_sealing": "verification/verus/w17_c04_steps/laws.rs",
     "proof::restore_step::releases_all": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
@@ -82,6 +86,74 @@
     "proof::laws::no_comparison_tests_both_sides": "verification/verus/w17_c04_steps/laws.rs"
   },
   "controls": {
+    "fold_starts_fork_line": {
+      "defect": "A fork above the birth position restarts the inherited stream.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "find": "forked && end == 0",
+          "replace": "forked || end == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "function": "starts_fork_line",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_depth_agrees": {
+      "defect": "A shallower fold passes the cold root depth check.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "find": "    folded == stored\n",
+          "replace": "    folded <= stored\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "function": "depth_agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_window_micros": {
+      "defect": "The maximum representable history window is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "find": "if micros <= u64::MAX as u128",
+          "replace": "if micros < u64::MAX as u128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "function": "window_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_reader_pin": {
+      "defect": "The lease displaces an older held reader.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "find": "Some(pin) if pin < lease => pin",
+          "replace": "Some(pin) if pin < lease => lease"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "function": "reader_pin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w17_c04_restore_resume": {
       "defect": "A feed resumes inside an undone interval instead of reporting its restore.",
       "mutate": [

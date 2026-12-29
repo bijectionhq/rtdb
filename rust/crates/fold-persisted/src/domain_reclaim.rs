@@ -57,12 +57,19 @@ impl EndedDatabase {
     pub fn checked(
         database: Uuid, state: Option<&State>, ending: DisposalEnd, last_masking: Lsn, retain_until: Option<Timestamp>,
     ) -> Option<Self> {
-        let shown = match (ending, state) {
-            (DisposalEnd::Dropped { end } | DisposalEnd::UnsealedFork { end }, Some(State::Closed { through })) => through.0 == end,
-            (DisposalEnd::Unborn, None) => true,
-            _ => false,
+        use crate::obligations::disposal_step::{Claim, LogEnd, attested};
+
+        let claim = match ending {
+            DisposalEnd::Dropped { end } | DisposalEnd::UnsealedFork { end } => Claim::ClosedAt(end),
+            DisposalEnd::Unborn => Claim::Unborn,
+            DisposalEnd::DeclaredLoss => Claim::Loss,
         };
-        shown.then_some(Self { database, ending, last_masking, retain_until })
+        let log = match state {
+            Some(State::Closed { through }) => LogEnd::Closed(through.0),
+            Some(State::Writing(_) | State::Parked { .. } | State::Lost { .. }) => LogEnd::Other,
+            None => LogEnd::Missing,
+        };
+        attested(claim, log).then_some(Self { database, ending, last_masking, retain_until })
     }
 
     pub fn database(&self) -> Uuid { self.database }

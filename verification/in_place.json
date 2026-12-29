@@ -50193,6 +50193,7 @@
         }
       },
       "required": {
+        "rtdb_fold_persisted::obligations::disposal_step::attested": "rust/crates/fold-persisted/src/obligations/disposal_step.rs",
         "rtdb_fold_persisted::expiry_entries::expiry_entries_step::nominated": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
         "rtdb_fold_persisted::expiry_entries::expiry_entries_step::evict_latest": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
         "rtdb_fold_persisted::expiry_entries::expiry_entries_step::live_key": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
@@ -52085,6 +52086,12 @@
         "rtdb_fold_persisted::unread_cell::unread_cell_step::on_page_number": "rust/crates/fold-persisted/src/unread_cell_step.rs"
       },
       "controls": {
+        "A closed log at a different position authorizes disposal.": {
+          "function": "rtdb_fold_persisted::obligations::disposal_step::attested",
+          "file": "rust/crates/fold-persisted/src/obligations/disposal_step.rs",
+          "find": "LogEnd::Closed(through)) => through == end",
+          "replace": "LogEnd::Closed(through)) => through >= end"
+        },
         "fold_persisted_publication_order": {
           "function": "rtdb_fold_persisted::durable_roots::root_identity::publication_order",
           "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",

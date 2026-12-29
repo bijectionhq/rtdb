@@ -2,7 +2,7 @@ pub mod errors;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod derive_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod disposal_step;
+pub(crate) mod disposal_step;
 
 use std::collections::BTreeSet;
 use std::future::Future;

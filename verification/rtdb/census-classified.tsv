@@ -13744,6 +13744,7 @@ rust/crates/fold-persisted/src/census/timeline.rs	versions	shell	iterates presen
 rust/crates/fold-persisted/src/census/timeline.rs	write	shell	packages the size as a contribution at the write time
 rust/crates/fold-persisted/src/census/timeline.rs	write_version	shell	applies the overwrite window and computed edges to the ordered change map
 rust/crates/fold-persisted/src/derived_kinds.rs	default	shell	a domain without index sections maintains none; decides nothing
+rust/crates/fold-persisted/src/domain_reclaim.rs	checked	shell	Projects the disposal claim and log state into Claim and LogEnd and constructs the ended database only on attested.
 rust/crates/fold-persisted/src/durable_roots.rs	admit_birth	shell	Records the selected version, witness and catalog origin in the parent manifest and rolls back a refusal.
 rust/crates/fold-persisted/src/durable_roots.rs	after_loss	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	apply	shell	Dispatches each birth step to its corresponding durable operation.
