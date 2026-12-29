@@ -24,6 +24,10 @@
       "status": "unproved"
     },
     {
+      "id": "lean/RTDB.Algebra.Replay",
+      "status": "unproved"
+    },
+    {
       "id": "lean/RTDB.Algebra.Rotation",
       "status": "unproved"
     },
@@ -112,7 +116,7 @@
       "status": "unproved"
     },
     {
-      "id": "lean/RTDB.Contract.Observations",
+      "id": "lean/RTDB.Contract.Production",
       "status": "unproved"
     },
     {
@@ -121,6 +125,10 @@
     },
     {
       "id": "lean/RTDB.Core.AdmissionQuotient",
+      "status": "unproved"
+    },
+    {
+      "id": "lean/RTDB.Core.Bounds",
       "status": "unproved"
     },
     {
@@ -677,6 +685,10 @@
     },
     {
       "id": "lean/RTDB.Log.Served",
+      "status": "unproved"
+    },
+    {
+      "id": "lean/RTDB.Log.ServedTurn",
       "status": "unproved"
     },
     {
@@ -2932,6 +2944,10 @@
       "status": "unproved"
     },
     {
+      "id": "lean/RTDB.System.Observations",
+      "status": "unproved"
+    },
+    {
       "id": "lean/RTDB.System.OneDecision",
       "status": "unproved"
     },
@@ -3189,6 +3205,10 @@
     },
     {
       "id": "lean/RTDB.Writer.AppendWitness",
+      "status": "unproved"
+    },
+    {
+      "id": "lean/RTDB.Writer.Background",
       "status": "unproved"
     },
     {

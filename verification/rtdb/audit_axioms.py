@@ -15,8 +15,9 @@ CLOCK_TYPES = {"Micros", "Instant", "Rate", "RealTime"}
 CLOCK_MODULES = {"RTDB.Serve.Lease", "RTDB.Serve.ScopedDelivery", "RTDB.Writer.Policy"}
 TEMPORAL = "RTDB.Core.Temporal"
 SYSTEM = "RTDB.System"
-# What a proof outside this repository imports. It stands above every layer, so only the root may import it.
+# Only the root collects the production bridge. The bridge may depend on the abstract contract.
 CONTRACT = "RTDB.Contract"
+PRODUCTION = "RTDB.Contract.Production"
 # What the contract may not name: the log service below RTDB, how it stores and places data, and the internal model of
 # the whole system. A word counts inside a longer name too, so `keeperQuorum` and `segment_end` are refused.
 CONTRACT_WORDS = {"logkeeper", "keeper", "segment", "pool"}
@@ -195,10 +196,12 @@ def fence_errors(sources):
             forbidden |= closure & {"RTDB.Writer.Policy"}
         if within(module, "RTDB.Erase"):
             forbidden |= {dep for dep in closure if within(dep, "RTDB.Multi")}
-        if module not in {"RTDB", CONTRACT} and not within(module, SYSTEM):
-            forbidden |= {dep for dep in closure if within(dep, SYSTEM)}
-        if module != "RTDB":
-            forbidden |= closure & {CONTRACT}
+        if module == CONTRACT:
+            forbidden |= closure - {"RTDB.System.Observations"}
+        elif module not in {"RTDB", PRODUCTION}:
+            forbidden |= closure & {CONTRACT, PRODUCTION}
+            if not within(module, SYSTEM):
+                forbidden |= {dep for dep in closure if within(dep, SYSTEM)}
         if module == "RTDB.Writer.Session":
             forbidden |= {dep for dep in graph[module] if within(dep, "RTDB.Reclaim") and dep != INSTALL}
             forbidden |= {dep for dep in closure if within(dep, "RTDB.Reclaim.Collector")}
@@ -354,17 +357,27 @@ end StepSoundness
 
     def test_the_contract_stands_above_every_layer(self):
         sources = {
-            "RTDB": "import RTDB.Contract",
-            "RTDB.Contract": "import RTDB.System.Cut",
-            "RTDB.System.Cut": "def cut := 1",
+            "RTDB": "import RTDB.Contract.Production",
+            "RTDB.Contract.Production": "import RTDB.Contract\nimport RTDB.System.CommittedRead",
+            "RTDB.Contract": "import RTDB.System.Observations",
             "RTDB.System.Run": "import RTDB.Contract",
+            "RTDB.System.Adapter": "import RTDB.Contract.Production",
             "RTDB.Core.Example": "import RTDB.Contract",
         }
         self.assertEqual(fence_errors(sources), [
             "RTDB.Core.Example: forbidden import RTDB.Contract",
-            "RTDB.Core.Example: forbidden import RTDB.System.Cut",
+            "RTDB.Core.Example: forbidden import RTDB.System.Observations",
+            "RTDB.System.Adapter: forbidden import RTDB.Contract",
+            "RTDB.System.Adapter: forbidden import RTDB.Contract.Production",
             "RTDB.System.Run: forbidden import RTDB.Contract",
         ])
+
+    def test_the_contract_cannot_reach_production_through_observations(self):
+        sources = {
+            "RTDB.Contract": "import RTDB.System.Observations",
+            "RTDB.System.Observations": "import RTDB.Core.History",
+        }
+        self.assertEqual(fence_errors(sources), ["RTDB.Contract: forbidden import RTDB.Core.History"])
 
     def test_the_contract_names_nothing_internal(self):
         source = """

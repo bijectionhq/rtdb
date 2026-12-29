@@ -2332,7 +2332,7 @@ The table says what is registered. A run record says what passed.
 
 ## The contract for proofs outside this repository
 
-[`RTDB.Contract`](RTDB/Contract.lean) is the one module that a proof outside this repository should import and name.
+For proofs about observable behavior, import only [`RTDB.Contract`](RTDB/Contract.lean).
 It imports only [the public observations](RTDB/System/Observations.lean), which have no imports.
 The contract uses one logical history for transaction decisions, read cuts, change pages, restore markers, acknowledgements and recovery.
 A linked fork shares family erasure decisions, while a declared loss ends the old identity.
@@ -2343,7 +2343,11 @@ Theorems derive stable acknowledged records, retry uniqueness, disjoint successi
 [ObservationProofs](RTDB/System/ObservationProofs.lean) projects the public reader, retry decisions, retained history and time line from storage models.
 It also keeps the proofs about birth, holds, retired scopes, failover, cursors and attestation internal.
 These projections do not establish that one production run satisfies all the obligations together.
-`audit_axioms.py` checks the root contract's names and proof dependencies.
+`audit_axioms.py` checks the abstract contract's names and proof dependencies.
+
+For adapter proofs that relate production models to the contract, import [`RTDB.Contract.Production`](RTDB/Contract/Production.lean).
+This is the sole public production bridge and includes the abstract contract.
+It preserves the declarations' namespaces so adapters can use the same names without depending on the internal module layout.
 
 ## System guarantees
 

@@ -13841,3 +13841,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - [ ] fix(storage-encoding): scope Clippy allowances to the verified keyed oracle (unverified)
   - [ ] Run `cargo clippy --locked -p rtdb-storage-encoding --lib` and `cargo test --locked -p rtdb-storage-encoding keyed::tests`.
   - [ ] Replay the `keyed_index` and in-place oracle controls, including `record_increment`.
+
+- [ ] feat(verification): expose RTDB.Contract.Production as the public Lean production bridge (unverified)
+  - [ ] In `verification/rtdb`, run `lake build RTDB.Contract.Production`.
+  - [ ] In the same directory, run `python3 audit_axioms.py --selftest` and `python3 audit_axioms.py --module RTDB.Contract.Production`.
+  - [ ] Confirm that the downstream adapter proofs elaborate after switching to the public bridge.
