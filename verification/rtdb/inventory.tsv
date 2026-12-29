@@ -5626,6 +5626,7 @@ rust/crates/keys/src/keyrings/ggm/apart.rs	puncture_cover	verus	keep	r-w7-erase	
 rust/crates/keys/src/keyrings/ggm/apart.rs	tree_tiles	verus	keep	r-w1-core	A withdrawal punctures every ordinal without a name and no other (tree_tiles)	design	active
 rust/crates/keys/src/keyrings/ggm/cut.rs	puncture_cover	verus	keep	r-w7-erase	RTDB.Erase.PunctureCover: a puncture takes the leaves of its subtree and no other	design	active
 rust/crates/keys/src/keyrings/ggm/path.rs	puncture_cover	verus	keep	r-w7-erase	RTDB.Erase.PunctureCover InSpan/Derives: a node derives the leaves of its range, and a puncture keeps every other leaf	design	active
+rust/crates/keys/src/keyrings/ggm/path.rs	tree_tiles	verus	keep	r-w1-core	A withdrawal punctures every ordinal without a name and no other (tree_tiles)	design	active
 rust/crates/keys/src/keyrings/ggm/tiles.rs	tree_tiles	verus	keep	r-w1-core	A withdrawal punctures every ordinal without a name and no other (tree_tiles)	design	active
 rust/crates/keys/src/keyrings/ggm_step.rs	w20_c18_steps	verus	keep	r-w1-core	W20-C18: Login headers, flat join chains, spatial arguments, query CPU windows, read-token widths and seed-tree partitioning. (w20_c18_steps)	design	active
 rust/crates/keys/src/keyrings/keyring.rs	keyring_commit	verus	keep	r-w7-erase	Keyring compare-and-swap loop against RTDB.Erase.PageSuccessors: closure, base decision, readback and retry wait (swap_closed, base_step, unanswered, wait_before_retry) (keyring_commit, Link keyring_edit)	inferred	active
