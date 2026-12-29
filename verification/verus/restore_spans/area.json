@@ -1408,8 +1408,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
-          "find": "None => if after < upper { after + 1 } else { upper },",
-          "replace": "None => if after < upper { after } else { upper },"
+          "find": "            link.marker.0\n",
+          "replace": "            after\n"
         }
       ],
       "expect": [
