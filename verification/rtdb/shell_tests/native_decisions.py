@@ -117,11 +117,31 @@ class NativeDecisions(ShellCase):
         ):
             self.check_rejected_replacements("multi-replay", law, before, (after,))
 
-    def test_opening_and_reservation(self):
-        self.check_rejected_replacements(
-            "boundary-basis", "the applied prefix selects the segment opening",
-            "SegmentStart::of(&stand.segment.genesis).opening(rtdb_storage_encoding::coord::Lsn(head.0))",
-            ("SegmentStart::of(&stand.segment.genesis).opening(rtdb_storage_encoding::coord::Lsn(stand.segment.genesis.base.0))",))
+    def test_writer_opening_and_rolls(self):
+        startup = "genesis precedes settlement and startup failure withdraws the installed writer"
+        birth = "the applied prefix selects genesis only at the installed opening root"
+        serving = "the current seat opens expiry only after starting on the replayed tip"
+        serial = "a serial roll adopts the generation and reseals the returned batch before admission"
+        burst = "a burst drains the outstanding appends and admits retry before adopting a roll"
+        for law, original, mutant in (
+            (startup, "self.writes().append_genesis(writer_epoch, genesis).await?;", ""),
+            (startup, "self.settle_last_restore(writer_epoch).await?;", ""),
+            (startup, "if started.is_err() {", "if started.is_ok() {"),
+            (birth, "if !unwritten {", "if unwritten {"),
+            (birth, "seat_step::at_opening_root(self.database.require_prefix()?.head.0, lease.root.through.0)", "true"),
+            (serving, "lease.seat.require_current().await.map_err(StorageRefusal::anomaly)?;", ""),
+            (serving, "lease.through.0).opens(opened.0)", "lease.through.0).opens(lease.through.0)"),
+            (serving, "self.database.start_writer(writer_epoch, serving, restore_time_fence, first).await?;", ""),
+            (serial, "self.seat.adopt_generation();", ""),
+            (serial, "if batch.generation != generation {", "if false {"),
+            (burst, "retry_step(&ends, rolled, *resent, stage.is_stopped())", "Some(false)"),
+            (burst, "if rolled && let Some(seat) = database.db_log.seat()", "if let Some(seat) = database.db_log.seat()"),
+            (burst, "unclaimed.push_front((waiters, *batch));", "unclaimed.push_back((waiters, *batch));"),
+        ):
+            with self.subTest(law=law, original=original):
+                self.check_rejected_replacements("boundary-basis", law, original, (mutant,))
+
+    def test_reservation(self):
         self.check_rejected_replacements(
             "staged-publication", "a settled epoch checks the live serving opening and the entire reservation frontier",
             "writer.next, writer.pipeline.in_flight()).then_some(epoch)",
@@ -205,12 +225,25 @@ class NativeDecisions(ShellCase):
             ("opened", "root.0.checked_add(1) == Some(position.0)"))
         self.check_rejected_replacements(
             "boundary-basis", opening, " && cut.through_tx().is_some()", ("",))
-        fence = "boundary evidence comes from the newest segment holding the first record"
+        fence = "a prepared boundary root uses the matching pending tip and its consumed cursor"
         self.check_rejected_replacements(
-            "boundary-basis", fence, "stand.segment_holding(first)", ("stand.segment_holding(end)",))
+            "boundary-basis", fence, "Arc::ptr_eq(&cut.meta, &self.meta)", ("true",))
         self.check_rejected_replacements(
-            "boundary-basis", fence, 'boundary_matches(continuing.genesis.base.0, first.0, sealed.0, end.0)',
-            ('boundary_matches(first.0, first.0, sealed.0, end.0)', 'boundary_matches(continuing.genesis.base.0, first.0, end.0, end.0)'))
+            "boundary-basis", fence, ".cut.as_ref().and_then(|cut| cut.consumed.clone())", (".consumed()",))
+        self.check_rejected_replacements(
+            "boundary-basis", fence, "CertifiedRoot::of(root, &self.cut)?", ("CertifiedRoot::of(root, &other)?",))
+        self.check_rejected_replacements(
+            "boundary-basis", fence, "basis.pending_tip(state) == Some(tip)", ("true",))
+        self.check_rejected_replacements(
+            "boundary-basis", fence, "Standing::Stale => return Ok(None),", ("Standing::Stale => {}",))
+        self.check_rejected_replacements(
+            "boundary-basis", "the writer freezes the live boundary version",
+            ".boundary().section(state.head)", (".boundary().section(state.floor)",))
+        checkpoint = "every head checkpoint opens before selecting its cut"
+        self.check_rejected_replacements(
+            "boundary-basis", checkpoint, "self.open_for_checkpoint(writer_epoch).await?;", ("",))
+        self.check_rejected_replacements(
+            "boundary-basis", checkpoint, "self.stand_on_a_proof(writer_epoch).await\n", ("Ok(())\n",))
         self.check_rejected_replacements(
             "boundary-basis", "a boundary cut supersedes any pending cut and freezes every row not yet in files",
             "live.boundary().replay(through_tx)", ("Some(live.latest_completed_tx())",))
@@ -253,23 +286,28 @@ class NativeDecisions(ShellCase):
              "Self::withdraw_on_failure(claim.still_owned(self.database), &mut occupant)?", "claim.still_owned(self.database)?"),
             ("the sending writer and packet authority survive application",
              "authorized.confirmed(self.still_owned(database)?)", "authorized.confirmed(previous)"),
-            ("boundary checks both ends before appending",
-             "let applied = rtdb_storage_encoding::coord::Lsn(state.head.0);", "let applied = rtdb_storage_encoding::coord::Lsn(end.0);"),
-            ("boundary checks both ends before appending",
-             "segment.boundary(applied, promised, live.boundary())", "segment.boundary(applied, applied, live.boundary())"),
+            ("the boundary section keeps the physical end and the frozen transaction version",
+             "FlushCut::Boundary { end, through_tx }", "FlushCut::Boundary { end: Lsn(0), through_tx }"),
+            ("the boundary section keeps the physical end and the frozen transaction version",
+             "Some(key) => key.version(),", "Some(_) => None,"),
             ("unsettled cuts defer policy and refuse park",
              "if !self.database.flush_read().settled_for_flush(writer_epoch)? {", "if false {"),
-            ("pending precedes the fresh due decision",
-             "if state.cut.is_some() {", "if state.cut.as_ref().is_some_and(|cut| cut.hi.is_some()) {"),
-            ("only fresh cuts sample a seal",
+            ("a pending cut resumes only with its consumed cursor before policy is sampled",
+             "if cut.consumed.is_some() { FlushStart::Resume }", "if cut.hi.is_some() { FlushStart::Resume }"),
+            ("a pending cut resumes only with its consumed cursor before policy is sampled",
+             "if let Some(cut) = &state.cut {", "if let Some(cut) = state.cut.as_ref().filter(|cut| cut.hi.is_some()) {"),
+            ("only a fresh start appends a cut and it proves the head before sampling",
              "if let FlushStart::Fresh = start {", "if let FlushStart::Resume = start {"),
-            ("own seal and completed version share the sampled prefix",
-             "seat.writer.committed_seal(head).await", "seat.writer.committed_seal(next(head)?).await"),
-            ("own seal and completed version share the sampled prefix",
-             "segment.own_tip(rtdb_storage_encoding::coord::Lsn(head.0), through_tx)",
-             "segment.own_tip(rtdb_storage_encoding::coord::Lsn(through_tx.0), through_tx)"),
-            ("own seal and completed version share the sampled prefix",
-             "tip.with_seal(&seal)", "tip.with_seal(&another)"),
+            ("only a fresh start appends a cut and it proves the head before sampling",
+             "self.stand_on_a_proof(writer_epoch).await?;", ""),
+            ("only a fresh start appends a cut and it proves the head before sampling",
+             "if self.database.require_prefix()?.consumed().is_some()", "if true"),
+            ("the sampled prefix supplies the superseding boundary or the completed own version",
+             "if state.cut.is_some() {", "if false {"),
+            ("the sampled prefix supplies the superseding boundary or the completed own version",
+             ".boundary().section(state.head)", ".boundary().section(state.floor)"),
+            ("the sampled prefix supplies the superseding boundary or the completed own version",
+             "let through_tx = hi.version()", "let through_tx = Some(Version(state.head.0))"),
             ("section append rechecks the supplied authority",
              "RecordSections::root(admitted, ready, next,", "RecordSections::root(admitted, ready, at,"),
             ("a record that names stored objects is made only from their evidence",

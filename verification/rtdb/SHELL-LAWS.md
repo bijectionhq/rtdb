@@ -680,6 +680,19 @@ Recovery settles outstanding claims, checks the tip against the protected ends a
 `image-chain` checks that the fold consumes the verified append before installation.
 `native-decisions` requires ownership after application and again before acknowledgement, with the packet retained at installation.
 
+## Writer opening and flush cuts after backend-managed rolls
+
+The log backend owns segment rolls, so opening a writer no longer requires a boundary record at each new segment.
+`boundary-basis` checks genesis against the installed root and requires the current seat to serve the replayed tip before automatic expiry starts.
+Serial appends adopt the new generation and reseal the returned batch.
+A burst drains its outstanding appends and checks retry admission before adopting a roll.
+
+`native-decisions` checks that a pending cut resumes only with its consumed cursor.
+For a fresh cut the writer proves the applied head, appending a beacon if needed.
+When superseding a pending cut it records that head as the physical boundary and the live index supplies the frozen transaction version.
+`boundary-basis` checks adjacency on replay and follows the pending cut's cursor into root certification.
+The writer checks the prepared tip again before placing the root.
+
 ## Frame authentication after the opaque payload cutover
 
 In 0981922318 the seal began authenticating the appended payload.
