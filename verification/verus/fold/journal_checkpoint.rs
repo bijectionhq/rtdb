@@ -13,12 +13,14 @@ verus! {
 type Row = (u64, Result<[u8; 32], u64>);
 type Response = (u64, Vec<Row>);
 
+#[verifier::opaque]
 spec fn rows(pages: Seq<Response>, n: int) -> Seq<Row>
     decreases n,
 {
     if n <= 0 { Seq::empty() } else { rows(pages, n - 1) + pages[n - 1].1@ }
 }
 
+#[verifier::opaque]
 spec fn valid(previous: u64, last: u64, pages: Seq<Response>, n: int) -> bool
     decreases n,
 {
@@ -46,6 +48,8 @@ proof fn page_prefix(previous: u64, last: u64, pages: Seq<Response>, n: int, m: 
     ensures valid(previous, last, pages, m), rows(pages, m).len() <= rows(pages, n).len(),
     decreases n - m,
 {
+    reveal(valid);
+    reveal(rows);
     if m < n { page_prefix(previous, last, pages, n - 1, m); }
 }
 
@@ -83,6 +87,7 @@ fn birth_identity(database: u128, child: u128, epoch: u64, empty: bool) {
 }
 
 /// The chain at `base` linked over the next `count` frames.
+#[verifier::opaque]
 // lean-link: root_chain = RTDB.Multi.RootChain.linkN
 spec fn counted<C>(seed: C, step: spec_fn(C, Seq<u8>) -> C, log: spec_fn(int) -> Seq<u8>, base: int, count: nat) -> C
     decreases count,
@@ -95,6 +100,7 @@ proof fn linked_is_counted<C>(seed: C, step: Step<C>, log: spec_fn(int) -> Seq<u
     ensures linked(seed, step, log, base, base + count) == counted(seed, step, log, base, count),
     decreases count
 {
+    reveal(counted);
     if count > 0 {
         linked_is_counted(seed, step, log, base, (count - 1) as nat);
         assert(base + count - 1 == base + (count - 1) as nat);

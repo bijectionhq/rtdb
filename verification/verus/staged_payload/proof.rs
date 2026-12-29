@@ -334,6 +334,7 @@ struct Edit {
     limit: u64,
 }
 
+#[verifier::opaque]
 spec fn replay(start: Seq<u64>, edits: Seq<Edit>) -> Seq<u64>
     decreases edits.len(),
 {
@@ -371,6 +372,7 @@ fn settlement(parts: usize, edits: &[Edit]) -> (out: (u64, Vec<u64>))
     }
     let ghost empty = Seq::new(parts as nat, |_: int| 0u64);
     assert(charges@ =~= empty);
+    assert(replay(empty, edits@.take(0)) == empty) by { reveal(replay); }
     let mut used = 0u64;
     let mut i = 0;
     while i < edits.len()
@@ -385,7 +387,10 @@ fn settlement(parts: usize, edits: &[Edit]) -> (out: (u64, Vec<u64>))
         let held = charges[edit.slot];
         assert(edits@.take(i + 1).drop_last() =~= edits@.take(i as int));
         assert(edits@.take(i + 1).last() == edit);
-        proof { contribution(charges@, edit.slot as int, edit.charge); }
+        proof {
+            reveal(replay);
+            contribution(charges@, edit.slot as int, edit.charge);
+        }
         let result = balance::revise(used, held, edit.charge, edit.limit);
         assert(result is Ok <==> edit.charge - held <= balance::available(used, edit.limit));
         if let Ok(next) = result {

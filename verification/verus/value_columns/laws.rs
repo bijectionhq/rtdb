@@ -31,6 +31,7 @@ fn finished_leg_counts_its_tags<V>(
 }
 
 /// The cells a union's writer handed `leg` from the first `count` rows, in order.
+#[verifier::opaque]
 pub open spec fn child<V>(legs: Seq<int>, values: Seq<V>, leg: int, count: int) -> Seq<V>
     decreases count,
 {
@@ -46,6 +47,7 @@ proof fn a_child_holds_its_ranks<V>(legs: Seq<int>, values: Seq<V>, row: int, co
         child(legs, values, legs[row], count)[rank(legs, legs[row], row) as int] == values[row],
     decreases count,
 {
+    reveal(child);
     a_child_is_as_long_as_its_rank(legs, values, legs[row], count - 1);
     if row < count - 1 { a_child_holds_its_ranks(legs, values, row, count - 1); }
 }
@@ -55,6 +57,7 @@ proof fn a_child_is_as_long_as_its_rank<V>(legs: Seq<int>, values: Seq<V>, leg: 
     ensures child(legs, values, leg, count).len() == rank(legs, leg, count),
     decreases count,
 {
+    reveal(child);
     if count > 0 { a_child_is_as_long_as_its_rank(legs, values, leg, count - 1); }
 }
 

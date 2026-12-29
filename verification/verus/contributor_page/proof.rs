@@ -190,6 +190,7 @@ fn same_charge(pieces: &[&[u8]]) -> (out: Option<(u64, Vec<u8>)>)
     Some((counted.charge(), kept.into_bytes()))
 }
 
+#[verifier::opaque]
 spec fn spent<T, E>(rows: Seq<T>, cost: Measure<T, E>, from: int, to: int) -> int
     decreases to - from,
 {
@@ -208,6 +209,7 @@ proof fn prefix_charge<T, E>(rows: Seq<T>, cost: Measure<T, E>, limit: u64, rema
     },
     decreases rows.len() - i,
 {
+    reveal(spent);
     if i < rows.len() && i < PAGE_OCCURRENCES {
         if let Ok(bytes) = cost(rows[i as int]) {
             if bytes <= remaining {

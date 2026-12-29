@@ -44,6 +44,7 @@ fn a_new_component_consumes_one_place(held: usize, prefix: usize, limit: usize, 
 }
 
 /// One canonical leaf across row edits. A refused operation leaves its multiplicity unchanged.
+#[verifier::opaque]
 spec fn contributors(edits: Seq<bool>, n: nat) -> int
     recommends n <= edits.len(),
     decreases n,
@@ -62,6 +63,7 @@ spec fn contributors(edits: Seq<bool>, n: nat) -> int
 fn leaf_history(edits: &[bool]) {
     let mut at = 0usize;
     let mut held: Option<Contributions> = None;
+    assert(contributors(edits@, 0) == 0) by { reveal(contributors); }
     while at < edits.len()
         invariant
             at <= edits@.len(),
@@ -70,6 +72,7 @@ fn leaf_history(edits: &[bool]) {
             held matches Some(total) ==> total.count() == contributors(edits@, at as nat),
         decreases edits@.len() - at,
     {
+        proof { reveal(contributors); }
         let ghost prior = contributors(edits@, at as nat);
         if edits[at] {
             let mut growth = 0usize;

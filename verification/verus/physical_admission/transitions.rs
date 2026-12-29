@@ -203,6 +203,7 @@ spec fn rank(raw: Value) -> int {
     }
 }
 
+#[verifier::opaque]
 spec fn cost(writes: Installs, start: int, end: int) -> int
     recommends 0 <= start <= end <= writes.len(),
     decreases end - start,
@@ -237,6 +238,7 @@ proof fn interval<T>(rows: Seq<Sample<T>>, writes: Installs, start: int, end: in
         start == 0 ==> decodes(value(rows[end])),
     decreases end - start,
 {
+    reveal(cost);
     if start < end {
         interval(rows, writes, start, end - 1);
         progress(rows, writes, end - 1);
@@ -337,6 +339,7 @@ proof fn consecutive(writes: Installs, end: int)
     ensures cost(writes, 0, end) == end,
     decreases end,
 {
+    reveal(cost);
     if end > 0 { consecutive(writes, end - 1); }
 }
 

@@ -54,6 +54,7 @@ pub proof fn a_written_tie_is_one_form(a: Value, b: Value)
 }
 
 /// What MIN (`minimum`) or MAX holds after these values, one after the other.
+#[verifier::opaque]
 pub open spec fn kept(rows: Seq<Value>, minimum: bool) -> Option<Value>
     decreases rows.len(),
 {
@@ -95,6 +96,7 @@ proof fn a_fold_holds_the_end(rows: Seq<Value>, minimum: bool)
     ensures kept(rows, minimum) is Some, is_end(rows, kept(rows, minimum)->Some_0, minimum),
     decreases rows.len(),
 {
+    reveal(kept);
     let (rest, last) = (rows.drop_last(), rows.last());
     let held = kept(rest, minimum);
     let end = if over(last, held, minimum) { last } else { held->Some_0 };
@@ -159,6 +161,9 @@ pub proof fn what_is_shown_depends_on_the_rows_alone(a: Seq<Value>, b: Seq<Value
     } else if b.len() > 0 {
         assert(b.contains(b[0]));
         assert(a.contains(b[0]));
+    } else {
+        reveal(kept);
+        assert(kept(a, minimum) is None && kept(b, minimum) is None);
     }
 }
 

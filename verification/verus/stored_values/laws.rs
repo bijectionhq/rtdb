@@ -11,6 +11,7 @@ use vstd::prelude::*;
 verus! {
 
 /// Two values that a program cannot tell apart: the same bits, bytes and texts, down to the fields under one name.
+#[verifier::opaque]
 pub open spec fn alike(a: Value, b: Value) -> bool
     decreases a,
 {
@@ -40,6 +41,7 @@ pub(crate) proof fn a_stored_value_means_one(message: TypedValue, a: Value, b: V
     ensures alike(a, b),
     decreases message,
 {
+    reveal(alike);
     match (message.kind, a, b) {
         (Some(Kind::Decimal(_)), Value::Decimal { scale: _, unscaled: x }, Value::Decimal { scale: _, unscaled: y }) => {
             one_number(x, y);

@@ -59,6 +59,7 @@ impl<Table, Rows, Meta, Event, Notice, Rest, Record> Folds<Table, Rows, Meta, Ev
         )
     }
 
+    #[verifier::opaque]
     pub(crate) open spec fn replayed(self, state: State<Table, Meta, Rest>, log: Seq<Record>, bounds: Seq<int>) -> State<Table, Meta, Rest>
         decreases log.len(),
     {
@@ -112,6 +113,7 @@ impl<Table, Rows, Meta, Event, Notice, Rest, Record> Folds<Table, Rows, Meta, Ev
     }
 }
 
+#[verifier::opaque]
 pub(crate) open spec fn newest(from: int, bounds: Seq<int>) -> int
     decreases bounds.len(),
 {
@@ -143,6 +145,8 @@ proof fn a_plain_replay<Table, Rows, Meta, Event, Notice, Rest, Record>(
         ),
     decreases log.len(),
 {
+    reveal(Folds::replayed);
+    reveal(newest);
     let n = log.len() - 1;
     let earlier = newest(known, bounds.drop_last());
     let over = folds.decided_over(state, changes, n);

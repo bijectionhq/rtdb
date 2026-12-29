@@ -29,6 +29,7 @@ pub open spec fn found(keys: Seq<Key>, limit: nat, held: Seq<u64>) -> Seq<u64>
 }
 
 /// The keys that the reader may see.
+#[verifier::opaque]
 pub open spec fn readable(keys: Seq<Key>) -> Seq<Key>
     decreases keys.len(),
 {
@@ -52,6 +53,7 @@ pub proof fn hidden_rows_find_nothing(keys: Seq<Key>, limit: nat, held: Seq<u64>
     ensures found(keys, limit, held) == found(readable(keys), limit, held),
     decreases keys.len(),
 {
+    reveal(readable);
     if keys.len() > 0 {
         let rest = keys.drop_first();
         let next = if keys[0].readable && keys[0].matches { held.push(keys[0].id) } else { held };
