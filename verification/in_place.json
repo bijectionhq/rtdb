@@ -124483,8 +124483,8 @@
         "unpublished_root_is_not_held": {
           "function": "rtdb_reclaim_ledger::collection::register::RootRegister::hold",
           "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
-          "find": "&mut inspected).is_some() { return; }",
-          "replace": "&mut inspected).is_none() { return; }",
+          "find": "if self.publication(root).is_some() { return; }",
+          "replace": "if self.publication(root).is_none() { return; }",
           "defect": "Leaves the files of an unpublished root without a hold."
         },
         "resumed_seals_end_at_a_catalog": {
