@@ -44,6 +44,7 @@ pub(crate) open spec fn met(ranges: Seq<(Vec<u8>, Vec<u8>)>, written: Seq<Writte
 }
 
 /// What the first `len` entries add to the sum over `ranges`, each of them once.
+#[verifier::opaque]
 pub(crate) open spec fn moved(ranges: Seq<(Vec<u8>, Vec<u8>)>, written: Seq<Written<'_>>, by: Measure, len: int) -> int
     decreases len,
 {
@@ -87,6 +88,8 @@ pub(crate) fn meets(ranges: &[Range], written: &[Written<'_>]) -> bool {
 pub(crate) fn totalled(total: i128, ranges: &[Range], written: &[Written<'_>], by: Measure) -> Option<i128> {
     let mut sum = total;
     let mut next = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(moved(ranges@, written@, by, 0) == 0) by { reveal(moved); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             next <= written@.len(),
@@ -98,6 +101,7 @@ pub(crate) fn totalled(total: i128, ranges: &[Range], written: &[Written<'_>], b
         let rows = match by { Measure::Rows => entry.rows, Measure::Length => entry.length };
         #[cfg(verus_keep_ghost)]
         proof! {
+            reveal(moved);
             assert(rows == amount(entry, by));
             assert(moved(ranges@, written@, by, next + 1)
                 == moved(ranges@, written@, by, next as int) + counted(ranges@, entry.key@, entry.new, rows));

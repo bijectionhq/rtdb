@@ -23,6 +23,7 @@ proof fn a_joined_commit_moves_by_both(ranges: Seq<Range>, one: Seq<Written<'_>>
             == moved(ranges, one, by, one.len() as int) + moved(ranges, other, by, len),
     decreases len,
 {
+    reveal(moved);
     if len == 0 {
         a_later_entry_changes_no_earlier_sum(ranges, one, other, by, one.len() as int);
     } else {
@@ -38,6 +39,7 @@ proof fn a_later_entry_changes_no_earlier_sum(
     ensures moved(ranges, one + other, by, len) == moved(ranges, one, by, len),
     decreases len,
 {
+    reveal(moved);
     if len > 0 {
         a_later_entry_changes_no_earlier_sum(ranges, one, other, by, len - 1);
         assert((one + other)[len - 1] == one[len - 1]);
@@ -67,6 +69,7 @@ fn an_entry_that_comes_back_moves_nothing(total: i128, ranges: &[Range], written
 {
     if let Some(sum) = totalled(total, ranges, written, by) {
         proof {
+            reveal(moved);
             assert(moved(ranges@, written@, by, 0) == 0);
             assert(moved(ranges@, written@, by, 1)
                 == counted(ranges@, written@[0].key@, written@[0].new, amount(written@[0], by)));

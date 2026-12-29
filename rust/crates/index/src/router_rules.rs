@@ -60,6 +60,7 @@ pub open spec fn significand(bits: u64) -> int { 0x10_0000_0000_0000 + bits as i
 pub open spec fn behind(bits: u64) -> int { 1075 - bits as int / 0x10_0000_0000_0000 }
 
 /// How many neighbours a probe finds in the first `cells` cells, where each number names the cell of one neighbour.
+#[verifier::opaque]
 pub open spec fn found(trial: Seq<u16>, cells: int) -> int
     decreases trial.len(),
 {
@@ -81,6 +82,7 @@ proof fn more_cells_find_more(trial: Seq<u16>, few: int, many: int)
     ensures 0 <= found(trial, few) <= found(trial, many) <= trial.len(),
     decreases trial.len(),
 {
+    reveal(found);
     if trial.len() > 0 { more_cells_find_more(trial.drop_last(), few, many); }
 }
 
@@ -88,6 +90,7 @@ proof fn all_cells_find_all(trial: Seq<u16>)
     ensures found(trial, u16::MAX as int) == trial.len(),
     decreases trial.len(),
 {
+    reveal(found);
     if trial.len() > 0 { all_cells_find_all(trial.drop_last()); }
 }
 
@@ -240,6 +243,8 @@ pub fn hits(limit: usize, bits: u64) -> usize {
 fn found_in(trial: &[u16], cells: u16) -> usize {
     let mut count = 0;
     let mut at = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(found(trial@.subrange(0, 0), cells as int) == 0) by { reveal(found); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant at <= trial@.len(), count <= at, count == found(trial@.subrange(0, at as int), cells as int),
         decreases trial@.len() - at,
@@ -248,7 +253,10 @@ fn found_in(trial: &[u16], cells: u16) -> usize {
         if trial[at] <= cells { count += 1; }
         at += 1;
         #[cfg(verus_keep_ghost)]
-        proof! { assert(trial@.subrange(0, at as int).drop_last() =~= trial@.subrange(0, at - 1)); }
+        proof! {
+            reveal(found);
+            assert(trial@.subrange(0, at as int).drop_last() =~= trial@.subrange(0, at - 1));
+        }
     }
     #[cfg(verus_keep_ghost)]
     proof! { assert(trial@.subrange(0, at as int) =~= trial@); }

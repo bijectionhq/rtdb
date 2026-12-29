@@ -74,6 +74,7 @@ pub open spec fn met(span: (i64, i64), edits: Seq<Change>, count: int) -> bool {
 
 /// After the first `count` edits the instant shows the row of `source`: the newest edit that covers it decides, and the
 /// basis where none does.
+#[verifier::opaque]
 pub open spec fn shows(basis: Seq<(i64, i64)>, edits: Seq<Change>, count: int, at: int, source: Source) -> bool
     decreases count,
 {
@@ -200,6 +201,7 @@ pub proof fn unmet_shows(basis: Seq<(i64, i64)>, edits: Seq<Change>, count: int,
     ensures shows(basis, edits, count, at, Source::Basis(i as usize)),
     decreases count,
 {
+    reveal(shows);
     if count > 0 {
         if edits[count - 1].covers(at) { assert(meets(basis[i].0, basis[i].1, edits[count - 1])); }
         assert(!met(basis[i], edits, count - 1)) by {
@@ -218,6 +220,7 @@ pub proof fn shows_inside(basis: Seq<(i64, i64)>, edits: Seq<Change>, count: int
     ensures i < basis.len(), basis[i as int].0 <= at < basis[i as int].1,
     decreases count,
 {
+    reveal(shows);
     if count > 0 { shows_inside(basis, edits, count - 1, at, i); }
 }
 
@@ -562,6 +565,7 @@ pub fn moved(basis: &[(i64, i64)], edits: &[Change]) -> Vec<Moved> {
             assert(basis@[j].0 < basis@[j].1);
         }
         assert forall|at: int, source: Source| #[trigger] finds(view@, at, source) == shows(basis@, edits@, 0, at, source) by {
+            reveal(shows);
             if shows(basis@, edits@, 0, at, source) {
                 let j = match source { Source::Basis(j) => j as int, Source::Put(_) => 0 };
                 assert(found(view@[j], at, source));
@@ -596,6 +600,7 @@ pub fn moved(basis: &[(i64, i64)], edits: &[Change]) -> Vec<Moved> {
         apply(&mut view, edit, k, &mut out, #[cfg(verus_keep_ghost)] verus_exec_expr! { Ghost(basis@) });
         #[cfg(verus_keep_ghost)]
         proof! {
+            reveal(shows);
             kept(had, out@, basis@, k as int, k + 1);
             assert forall|j: int| 0 <= j < out@.len() implies (#[trigger] out@[j]).edit < k + 1 by {
                 if j < had.len() { assert(out@[j] == had[j]); }

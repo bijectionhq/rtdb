@@ -184,6 +184,7 @@ proof fn a_put_shows_where_it_is_on_top(
     ensures shows(spans, changes, count, at, Source::Put(k)) == on_top(history, basis + count, basis + k, at),
     decreases count,
 {
+    reveal(shows);
     if count > 0 {
         a_put_shows_where_it_is_on_top(history, basis, spans, changes, count - 1, k, at);
         let last = basis + count - 1;
@@ -219,6 +220,7 @@ proof fn a_slice_shows_where_its_version_is_on_top(
             == (inside(spans[i as int], at) && on_top(history, basis + count, owners[i as int] as int, at)),
     decreases count,
 {
+    reveal(shows);
     let owner = owners[i as int];
     assert(has(spans, owners, spans[i as int], owner));
     let first = Span { lo: spans[i as int].0, hi: spans[i as int].1, version: owner };

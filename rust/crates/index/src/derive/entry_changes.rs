@@ -44,6 +44,7 @@ pub(super) struct Change {
 verus! {
 
 /// How many of the spans hold the instant.
+#[verifier::opaque]
 pub(super) open spec fn count(spans: Seq<(i64, i64)>, at: int) -> int
     decreases spans.len(),
 {
@@ -60,6 +61,7 @@ pub(super) open spec fn stands(holding: Holding, slices: Seq<(i64, i64)>, now: i
 }
 
 /// What the changes add up to at the instant.
+#[verifier::opaque]
 pub(super) open spec fn net(changes: Seq<Change>, at: int) -> int
     decreases changes.len(),
 {
@@ -87,6 +89,7 @@ pub(super) proof fn count_joined(first: Seq<(i64, i64)>, then: Seq<(i64, i64)>, 
     ensures count(first + then, at) == count(first, at) + count(then, at),
     decreases then.len(),
 {
+    reveal(count);
     if then.len() == 0 {
         assert(first + then =~= first);
     } else {
@@ -101,6 +104,7 @@ pub(super) proof fn count_is_held(spans: Seq<(i64, i64)>, at: int)
     ensures count(spans, at) == (if held(spans, at) { 1int } else { 0 }),
     decreases spans.len(),
 {
+    reveal(count);
     if spans.len() > 0 {
         let rest = spans.drop_last();
         let last = spans.len() - 1;
@@ -125,6 +129,7 @@ pub(super) proof fn count_is_held(spans: Seq<(i64, i64)>, at: int)
 proof fn one_counts(slice: Option<(i64, i64)>, at: int)
     ensures count(one(slice), at) == (match slice { Some(slice) => if inside(slice, at) { 1int } else { 0 }, None => 0 }),
 {
+    reveal(count);
     if let Some(slice) = slice {
         assert(one(Some(slice)).drop_last() =~= Seq::empty());
         assert(count(Seq::<(i64, i64)>::empty(), at) == 0);
@@ -189,6 +194,7 @@ proof fn one_more_change(changes: Seq<Change>, change: Change)
         forall|at: int| #[trigger] net(changes.push(change), at)
             == net(changes, at) + if !inside(change.slice, at) { 0int } else if change.asserts { 1 } else { -1 },
 {
+    reveal(net);
     assert(changes.push(change).drop_last() =~= changes);
 }
 
@@ -204,6 +210,10 @@ proof fn one_more_change(changes: Seq<Change>, change: Change)
 ))]
 pub(super) fn edited(holding: Holding, slices: &[(i64, i64)], part: Ended, lo: i64, hi: i64, now: i64) -> Vec<Change> {
     let mut changes: Vec<Change> = Vec::new();
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(forall|at: int| #[trigger] net(changes@, at) == 0) by { reveal(net); }
+    }
     match holding {
         Holding::Whole => {
             if part.whole(slices.len()) {
@@ -219,7 +229,10 @@ pub(super) fn edited(holding: Holding, slices: &[(i64, i64)], part: Ended, lo: i
         Holding::Slices => {
             let mut next = part.start;
             #[cfg(verus_keep_ghost)]
-            proof! { assert(slices@.subrange(part.start as int, part.start as int) =~= Seq::empty()); }
+            proof! {
+                reveal(count);
+                assert(slices@.subrange(part.start as int, part.start as int) =~= Seq::empty());
+            }
             #[cfg_attr(verus_keep_ghost, verus_spec(
                 invariant
                     part.start <= next <= part.end <= slices@.len(),
@@ -230,6 +243,7 @@ pub(super) fn edited(holding: Holding, slices: &[(i64, i64)], part: Ended, lo: i
                 let ends = Change { asserts: false, slice: slices[next] };
                 #[cfg(verus_keep_ghost)]
                 proof! {
+                    reveal(count);
                     one_more_change(changes@, ends);
                     assert(slices@.subrange(part.start as int, next + 1).drop_last() =~= slices@.subrange(part.start as int, next as int));
                 }
@@ -287,6 +301,7 @@ pub(super) fn put(holding: Holding, slice: (i64, i64)) -> Change {
     let out = Change { asserts: true, slice: match holding { Holding::Slices => slice, _ => ALL_TIME } };
     #[cfg(verus_keep_ghost)]
     proof! {
+        assert(forall|at: int| #[trigger] net(Seq::empty(), at) == 0) by { reveal(net); }
         assert(seq![out] =~= Seq::<Change>::empty().push(out));
         one_more_change(Seq::empty(), out);
         assert forall|at: int| #[trigger] count(seq![slice], at) == (if inside(slice, at) { 1int } else { 0 }) by {
