@@ -315,6 +315,32 @@ pub(super) fn deliver_touch(owed: bool, inside: bool, withheld: bool, visible: b
     owed && inside && tellable(withheld, visible, images)
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum TouchProjection {
+    Skip,
+    ClearBefore,
+    Keep,
+}
+
+/// A drop ends even rows written earlier in its commit.
+/// Surviving schema and erasure events cannot use images from the old definition.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Skip <==> !deliverable || (!defined && needs_definition),
+    out is ClearBefore <==> deliverable && !defined && !needs_definition,
+    out is Keep <==> deliverable && defined,
+))]
+pub(super) fn project_touch(deliverable: bool, defined: bool, needs_definition: bool) -> TouchProjection {
+    if !deliverable || (needs_definition && !defined) {
+        TouchProjection::Skip
+    } else if defined {
+        TouchProjection::Keep
+    } else {
+        TouchProjection::ClearBefore
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (empty_key && unplaced_erase),
 ))]

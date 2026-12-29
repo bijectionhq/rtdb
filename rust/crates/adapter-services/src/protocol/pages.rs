@@ -244,16 +244,20 @@ async fn project_change_window<A>(
         let mut defaults = memory.projection().map_err(|error| crate::protocol::lifecycle::refusal(&error))?;
         let def = tables.get(name);
         for mut touch in touches {
-            if !pages_step::deliver_touch(
+            let deliverable = pages_step::deliver_touch(
                 owes_event(touch.at), within_scan(touch.at, touch.event_key),
                 touch.withheld, touch.visible, !touch.before.is_empty(),
-            ) {
-                continue;
-            }
-            if def.is_none() {
-                // A row that the commit of the drop wrote before it is gone when that commit ends.
-                if matches!(touch.change, AdapterChange::Put { .. } | AdapterChange::Delete | AdapterChange::InstantSeries(_) | AdapterChange::ErasedSample) { continue; }
-                touch.before.clear();
+            );
+            let needs_definition = match &touch.change {
+                AdapterChange::Put { .. } | AdapterChange::Delete | AdapterChange::InstantSeries(_)
+                | AdapterChange::ErasedSample => true,
+                AdapterChange::Schema | AdapterChange::Erase { .. } | AdapterChange::ErasedImage
+                | AdapterChange::ErasedRemoval | AdapterChange::ErasedUnnamed => false,
+            };
+            match pages_step::project_touch(deliverable, def.is_some(), needs_definition) {
+                pages_step::TouchProjection::Skip => continue,
+                pages_step::TouchProjection::ClearBefore => touch.before.clear(),
+                pages_step::TouchProjection::Keep => {}
             }
             let touch = &touch;
             // The lower bound of a whole table is the empty key, below every stored one. The least key a place can have names it.
@@ -881,6 +885,20 @@ mod tests {
     use std::sync::Arc;
     use crate::protocol::interests::Admission;
     use rtdb_domain::scope::{ScopeFilter};
+
+    #[test]
+    fn a_drop_suppresses_row_edits_and_strips_surviving_events_of_prior_images() {
+        use pages_step::{TouchProjection::{ClearBefore, Keep, Skip}, project_touch};
+
+        assert_eq!(project_touch(true, false, true), Skip);
+        assert_eq!(project_touch(true, false, false), ClearBefore);
+        assert_eq!(project_touch(true, true, true), Keep);
+        assert_eq!(project_touch(true, true, false), Keep);
+        assert_eq!(project_touch(false, false, false), Skip);
+        assert_eq!(project_touch(false, false, true), Skip);
+        assert_eq!(project_touch(false, true, false), Skip);
+        assert_eq!(project_touch(false, true, true), Skip);
+    }
 
     #[test]
     fn final_read_charge_includes_every_recipe_and_protobuf_length_prefix() {

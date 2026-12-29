@@ -65,6 +65,7 @@
     "proof::pages_step::scan_cursor": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
     "proof::pages_step::in_window": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
     "proof::pages_step::deliver_touch": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::project_touch": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
     "proof::pages_step::any_place": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
     "proof::pages_step::deliver_marker": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
     "proof::pages_step::deliver_interest": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
@@ -783,6 +784,40 @@
         {
           "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
           "function": "deliver_touch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pages_drop_replays_row": {
+      "defect": "A dropped table still delivers a row edit from the drop commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "if !deliverable || (needs_definition && !defined) {",
+          "replace": "if !deliverable || (!needs_definition && !defined) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "function": "project_touch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pages_drop_keeps_images": {
+      "defect": "An erasure after a drop carries images from the old definition.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "        TouchProjection::ClearBefore\n",
+          "replace": "        TouchProjection::Keep\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "function": "project_touch",
           "category": "postcondition not satisfied"
         }
       ]

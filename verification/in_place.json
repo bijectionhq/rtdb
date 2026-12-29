@@ -5884,6 +5884,7 @@
         "rtdb_adapter_services::protocol::pages::pages_step::scan_advances": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_services::protocol::pages::pages_step::in_window": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_services::protocol::pages::pages_step::deliver_touch": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+        "rtdb_adapter_services::protocol::pages::pages_step::project_touch": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_services::protocol::pages::pages_step::any_place": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_services::protocol::pages::pages_step::deliver_marker": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_services::protocol::pages::pages_step::deliver_interest": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
@@ -6661,6 +6662,20 @@
           "find": "    owed && inside && tellable(withheld, visible, images)\n}",
           "replace": "    owed && inside && (visible || images)\n}",
           "defect": "A withheld change reaches the reader."
+        },
+        "pages_drop_replays_row": {
+          "function": "rtdb_adapter_services::protocol::pages::pages_step::project_touch",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "if !deliverable || (needs_definition && !defined) {",
+          "replace": "if !deliverable || (!needs_definition && !defined) {",
+          "defect": "A dropped table still delivers a row edit from the drop commit."
+        },
+        "pages_drop_keeps_images": {
+          "function": "rtdb_adapter_services::protocol::pages::pages_step::project_touch",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "        TouchProjection::ClearBefore\n",
+          "replace": "        TouchProjection::Keep\n",
+          "defect": "An erasure after a drop carries images from the old definition."
         },
         "any_place_drift": {
           "function": "rtdb_adapter_services::protocol::pages::pages_step::any_place",
