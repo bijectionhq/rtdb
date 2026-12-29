@@ -1634,12 +1634,15 @@
       "test": "rust/crates/erasure/src/storage.rs::the_page_cache_of_a_pass_ages_until_the_pass_drops_it"
     },
     "rust/crates/served/src/served.rs::open": {
+      "model": "ServedTurn",
       "test": "rust/crates/sim/tests/served_journal.rs::openings_at_once_share_one_writer_until_a_later_process_takes_the_journal"
     },
     "rust/crates/served/src/served.rs::keep": {
+      "model": "ServedTurn",
       "test": "rust/crates/sim/tests/served_journal.rs::a_claim_cut_off_in_its_append_serves_nothing_until_the_journal_was_replayed"
     },
     "rust/crates/served/src/served.rs::settle_owed": {
+      "model": "ServedTurn",
       "test": "rust/crates/sim/tests/served_journal.rs::a_settlement_and_a_claim_at_once_leave_one_history_that_replays"
     }
   },
