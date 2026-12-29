@@ -894,3 +894,126 @@ pub(super) fn leave_and_check_empty<T, S: Members<T> + EmptyGroup<T>>(set: &mut 
 pub(super) fn kept_sentinel(model: &[u32], item: u32, observed: bool) -> bool {
     observed && contains(model, item)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.2 == map.held(key), out.0 == (out.2 == out.1),
+        match out.1 {
+            None => forall|i: int| 0 <= i < entries@.len() ==> (#[trigger] entries@[i]).0 != key,
+            Some(v) => exists|i: int| 0 <= i < entries@.len() && entries@[i] == (key, v)
+                && (forall|j: int| 0 <= j < i ==> (#[trigger] entries@[j]).0 != key),
+        },
+))]
+pub(super) fn check_lookup<M: Tables<u32, u32>>(
+    map: &M, entries: &[(u32, u32)], key: u32,
+) -> (bool, Option<u32>, Option<u32>) {
+    let (actual, expected) = lookup_pair(map, entries, key);
+    (actual == expected, expected, actual)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures minimum(entries@, entries@.len() as int, after, through, odd, out.1),
+        out.0 == (found == out.1),
+))]
+pub(super) fn check_range(
+    entries: &[(u32, u32)], found: Option<(u32, u32)>, after: Option<u32>, through: Option<u32>, odd: bool,
+) -> (bool, Option<(u32, u32)>) {
+    let best = first(entries, after, through, odd);
+    (agrees_range(found, best, after, through, odd), best)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires 0 <= lo <= 4, 0 <= hi <= 4,
+    ensures out == (opened == (if lo < hi { 1int } else { 0int })
+        && hit == (if lo < 3 && hi >= 3 { Some((3i32, 30i32)) }
+            else if lo == 3 && hi == 4 { Some((4i32, 40i32)) } else { None })),
+))]
+pub(super) fn check_scan(lo: i32, hi: i32, opened: usize, hit: Option<(i32, i32)>) -> bool {
+    opened == range_opens(lo, hi) && hit == threshold_hit(lo, hi)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires 0 <= lo <= 4, 0 <= hi <= 4,
+    ensures out == (visits@.len() == (if lo >= hi { 0int } else if lo < 3 && hi >= 3 { 3 - lo } else { hi - lo })
+        && forall|i: int| 0 <= i < visits@.len() ==> #[trigger] visits@[i] == lo + i + 1),
+))]
+pub(super) fn check_visits(lo: i32, hi: i32, visits: &[i32]) -> bool {
+    visits.len() == visit_count(lo, hi) && consecutive_visits(lo, visits)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (time == (if after is None { Some(i64::MIN) }
+        else if after->Some_0 < 0 && through >= 0 { Some(0i64) }
+        else if after->Some_0 < i64::MAX && through == i64::MAX { Some(i64::MAX) }
+        else { None })),
+))]
+pub(super) fn check_time(time: Option<i64>, after: Option<i64>, through: i64) -> bool {
+    valid_time(time, after, through) && time == first_time(after, through)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (prior == displaced && map.held(key) == Some(value)),
+))]
+pub(super) fn check_replace<M: Tables<u32, u32>>(
+    map: &M, key: u32, prior: Option<u32>, displaced: Option<u32>, value: u32,
+) -> bool {
+    agrees_replace(prior, displaced, read_value(map, key), value)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match prior {
+        Some(v) => result == Err(v) && map.held(key) == Some(v),
+        None => result == Ok(()) && map.held(key) == Some(value),
+    },
+))]
+pub(super) fn check_insert<M: Tables<u32, u32>>(
+    map: &M, key: u32, prior: Option<u32>, result: Result<(), u32>, value: u32,
+) -> bool {
+    agrees_insert(prior, result, read_value(map, key), value)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (prior == old(map).held(key)), only(*old(map), *final(map), key, None::<u32>),
+))]
+pub(super) fn check_take<M: Rows<u32, u32>>(map: &mut M, key: u32, prior: Option<u32>) -> bool {
+    agrees_take(prior, take_and_read(map, key))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (before == (Some(value), None::<u32>)
+        && map.held(*selected) == Some(value) && map.held(*other) is None),
+))]
+pub(super) fn check_refusal<K, M: Tables<K, u32>>(
+    map: &M, selected: &K, other: &K, before: (Option<u32>, Option<u32>), value: u32,
+) -> bool {
+    preserves_selected(before, borrowed_pair(map, selected, other), value)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (observed == model@.contains(probe)
+        && observed == (if probe == item { !removing } else { prior@.contains(probe) })),
+))]
+pub(super) fn check_item(prior: &[u32], model: &[u32], probe: u32, item: u32, removing: bool, observed: bool) -> bool {
+    agrees_at_item(probe, item, contains(prior, probe), removing, contains(model, probe), observed)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 == (!old(set).has(item), false),
+        out.1.0,
+        out.1.1 == (forall|other: T| other != item ==> !#[trigger] old(set).has(other)),
+        forall|other: T| #[trigger] final(set).has(other) == (old(set).has(other) && other != item),
+))]
+pub(super) fn group_cycle<T: Copy, S: Members<T> + EmptyGroup<T>>(set: &mut S, item: T) -> ((bool, bool), (bool, bool)) {
+    let entered = enter_and_check_empty(set, item);
+    (entered, leave_and_check_empty(set, &item))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (Some(second), if probe == key { Some(second) } else { old(map).held(probe) }),
+        only(*old(map), *final(map), key, Some(second)),
+))]
+pub(super) fn overwrite_twice<M: Edited<u32, u32>>(
+    map: &mut M, key: u32, first: u32, second: u32, probe: u32,
+) -> (Option<u32>, Option<u32>) {
+    write_pair(map, (key, first), (key, second));
+    read_pair(map, key, probe)
+}
