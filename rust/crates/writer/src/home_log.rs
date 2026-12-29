@@ -37,15 +37,30 @@ pub struct HomeLog {
     codec: RecordCodec,
     fence: CellFence,
     seat: Option<Arc<LogSeat>>,
+    #[cfg(test)]
+    gate: Option<Arc<crate::pipeline::test_support::gated::Gate>>,
 }
 
 impl HomeLog {
-    pub(crate) fn new(log: Arc<dyn RtdbLog>, codec: RecordCodec, fence: CellFence) -> Self { Self { log, codec, fence, seat: None } }
+    pub(crate) fn new(log: Arc<dyn RtdbLog>, codec: RecordCodec, fence: CellFence) -> Self {
+        Self {
+            log, codec, fence, seat: None,
+            #[cfg(test)]
+            gate: None,
+        }
+    }
 
     pub fn log(&self) -> &Arc<dyn RtdbLog> { &self.log }
     pub fn codec(&self) -> &RecordCodec { &self.codec }
     pub fn database(&self) -> uuid::Uuid { self.codec.database() }
     pub fn database_id(&self) -> DatabaseId { self.codec.database_id() }
+    /// Has the seats of this log hold back the outcomes of their appends until `gate` releases them.
+    #[cfg(test)]
+    pub(crate) fn gate_appends(&mut self, gate: Arc<crate::pipeline::test_support::gated::Gate>) { self.gate = Some(gate); }
+
+    #[cfg(test)]
+    pub(crate) fn set_fence(&mut self, fence: CellFence) { self.fence = fence; }
+
     pub(crate) fn fence(&self) -> &CellFence { &self.fence }
     pub(crate) fn seat(&self) -> Option<&Arc<LogSeat>> { self.seat.as_ref() }
 
@@ -99,6 +114,8 @@ pub struct LogSeat {
     held: Mutex<Held>,
     /// A send answered.
     answered: Notify,
+    #[cfg(test)]
+    gate: Option<Arc<crate::pipeline::test_support::gated::Gate>>,
 }
 
 struct Held {
@@ -176,7 +193,11 @@ impl LogSeat {
         let generation = writer.generation();
         let held = Mutex::new(Held { generation, sending: 0, unsettled: Vec::new(), withheld: None, closed: false, key_refused: false, last: None });
         let (log, fence) = (Arc::clone(home.log()), home.fence().clone());
-        Self { writer, won: generation, log, fence, witnessed, held, answered: Notify::new() }
+        Self {
+            writer, won: generation, log, fence, witnessed, held, answered: Notify::new(),
+            #[cfg(test)]
+            gate: home.gate.clone(),
+        }
     }
 
     fn held(&self) -> MutexGuard<'_, Held> { self.held.lock().unwrap_or_else(PoisonError::into_inner) }
@@ -226,6 +247,10 @@ impl LogSeat {
 
     pub(crate) fn closed(&self) -> bool { self.held().closed }
 
+    /// Tells the gate of a test how many records the next batch holds.
+    #[cfg(test)]
+    pub(crate) fn note_group(&self, records: usize) { if let Some(gate) = &self.gate { gate.note(records); } }
+
     /// Asks whether the cell may send a batch now.
     pub(crate) async fn admits(&self) -> std::result::Result<(), WriteRefusal> { self.fence.admits().await }
 
@@ -247,9 +272,13 @@ impl LogSeat {
             held.sending += 1;
         }
         let mut sending = Sending { seat: Arc::clone(self), observed: false };
+        #[cfg(test)]
+        let gated = self.gate.as_ref().and_then(|gate| gate.hold());
         let (tell, told) = oneshot::channel();
         let mut work = async move {
             let outcome = sending.seat.writer.append_on(generation, batch).await;
+            #[cfg(test)]
+            if let Some(released) = gated { let _ = released.await; }
             let landing = sending.seat.observe(outcome);
             sending.observed = true;
             drop(sending);

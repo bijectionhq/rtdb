@@ -3,6 +3,9 @@
 //! The log decides every fact here that a frame can state: a floor, a restore, an end. The record is a projection of it, so an
 //! edit follows the acknowledgement of its frame, and a repeat of an edit that stands changes nothing.
 
+#[cfg(any(test, feature = "test-support"))]
+pub mod memory;
+
 use rtdb_domain::time::TimeWindow;
 use rtdb_log::{CommitProof, MutationError, StorageRefusal};
 use rtdb_storage_encoding::coord::{Lsn, SuspensionFence, TerminalCut, Version};

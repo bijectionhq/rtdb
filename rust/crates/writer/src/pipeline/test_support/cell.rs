@@ -20,14 +20,16 @@ use uuid::Uuid;
 use rtdb_fold_persisted::durable_roots::ForkCut;
 use crate::{DatabaseOpener, DatabaseSettings, OpenerParts, PoolPorts, pipeline::WriterCore};
 
-use crate::cell_logs::CellLogs;
+use rtdb_fold_persisted::domain_reclaim::EndedDatabase;
+use rtdb_log::{DurableRoot, RtdbLog};
+use rtdb_writer_retention::standing::{Standings, memory::MemoryStandings};
+
+use crate::cell_logs::{CellKeepers, CellLogs};
 
 pub const DATABASE: Uuid = Uuid::from_u128(0x123456789abcdef0123456789abcdef0);
 pub const CHILD: Uuid = Uuid::from_u128(0x223456789abcdef0123456789abcdef0);
 pub const SIBLING: Uuid = Uuid::from_u128(0x623456789abcdef0123456789abcdef0);
 pub const OTHER: Uuid = Uuid::from_u128(0x323456789abcdef0123456789abcdef0);
-
-const LIMITS: rtdb_log::CellLimits = rtdb_log::CellLimits::from_quiet_ms(100, 64 << 20, 1 << 20);
 
 /// The directory's conditional store as a decorator of its provider leaf: its writes fail while `failing` is set, and it
 /// counts the reads of masking marks.
@@ -305,6 +307,14 @@ impl Cell {
         let (domain_units, faulty_units) = (shipping(domain_units), shipping(faulty_units));
         let store: Arc<UnitStore> = Arc::new(domain_units.clone());
         let time = Arc::new(AtomicI64::new(10));
+        let keepers = CellKeepers::new();
+        // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
+        keepers.set_interval(time.load(Ordering::SeqCst), time.load(Ordering::SeqCst));
+        let standings = Arc::new(MemoryStandings::default());
+        let place = || crate::opener::PoolPlace {
+            cell: rtdb_domain::names::CellName::try_from("cell".to_owned()).unwrap(),
+            pool: rtdb_domain::placement::PoolId::new("test".to_owned().try_into().unwrap(), "pool".to_owned().try_into().unwrap()),
+        };
         let memory = rtdb_budget::memory::MemoryBudget::new((64 << 20).max(limits.unpublished_bytes as usize));
         let settings = DatabaseSettings {
             staging_stock_bytes: 64 << 20,
@@ -334,7 +344,9 @@ impl Cell {
         );
         let registers = rtdb_store::register::RegisterStore::new(spaces.registers);
         let passes_opener = DatabaseOpener::new(OpenerParts {
-            replication: rtdb_log::physical::Replication::Standard,
+            log: keepers.log(0),
+            place: place(),
+            standings: Arc::clone(&standings) as Arc<dyn Standings>,
             interpreters: crate::OpenerInterpreters::aligned(),
             domain: domain.clone(),
             units: domain_units.clone(),
@@ -343,6 +355,7 @@ impl Cell {
             parent_roots: Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()),
             incidents: incidents.clone(),
             reclaim: Arc::new(rtdb_erasure::DomainCollection::new(ByReachability::new(key_retirement()), rtdb_erasure::CollectionParts {
+                cell: rtdb_store::register::Cell::new("cell"),
                 domain: domain.clone(),
                 units: domain_units.clone(),
                 keys: keys.clone(),
@@ -351,12 +364,15 @@ impl Cell {
                 incidents: incidents.clone(),
                 terminals: None,
                 objects: objects.clone(),
+                standings: Arc::clone(&standings) as Arc<dyn Standings>,
             }).unwrap()),
             ports: PoolPorts { masking_marks: Some(masking_marks()), ..PoolPorts::isolated() },
         }).expect("fresh root cache");
-        let passes = erasure_storage(&passes_opener.parked_floor(), registers, objects.clone());
+        let passes = erasure_storage(&passes_opener.parked_floor(), registers, objects.clone(), standings.clone());
         let storage = DatabaseOpener::new(OpenerParts {
-            replication: rtdb_log::physical::Replication::Standard,
+            log: keepers.log(0),
+            place: place(),
+            standings: Arc::clone(&standings) as Arc<dyn Standings>,
             interpreters: crate::OpenerInterpreters::aligned(),
             domain: domain.clone(),
             units: faulty_units,
@@ -371,7 +387,7 @@ impl Cell {
             },
         }).expect("fresh root cache");
         let faulted_passes = erasure_storage(
-            &storage.parked_floor(), rtdb_store::register::RegisterStore::new(faulted_spaces.registers), faulted_objects,
+            &storage.parked_floor(), rtdb_store::register::RegisterStore::new(faulted_spaces.registers), faulted_objects, standings.clone(),
         );
         let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
             rtdb_maintenance::MergeConfig::new(std::env::temp_dir()),
@@ -382,14 +398,12 @@ impl Cell {
             Arc::clone(&storage.settings().monotonic), Arc::new(rtdb_erasure::ProgressCoverage),
             rtdb_fold_core::erasure::ErasurePolicy::new(rtdb_fold_core::erasure::EraseInflight::DEFAULT), storage.masking_marks().cloned(),
         ).with_cold_tier_policy(Some(rtdb_maintenance::ColdTierPolicy::default())));
-        let logs = CellLogs::new(storage.clone(), Arc::clone(&jobs), store.clone()).with_limits(LIMITS);
-        // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
-        logs.set_time(time.load(Ordering::SeqCst));
+        let logs = CellLogs::new(keepers, storage.clone(), Arc::clone(&jobs), store.clone(), standings);
         Self { logs, store, domain: domain_units, leaf, faults, reads, time, keyrings, storage, incidents, jobs, marks, marks_space, lease, key_retirement: key_retirement(), passes, faulted_passes, keys }
     }
 
     /// Ends `db_id`'s log as a drop does: the witness its disposal takes.
-    pub async fn end(&self, db_id: Uuid) -> rtdb_log::ended::LogEnded {
+    pub async fn end(&self, db_id: Uuid) -> EndedDatabase {
         self.logs.end(db_id).await.unwrap()
     }
 
@@ -430,7 +444,7 @@ impl Cell {
         self.logs.committed(db_id).await.unwrap()
     }
 
-    pub fn observer_log(&self) -> Arc<dyn rtdb_log::RtdbLog> {
+    pub fn observer_log(&self) -> Arc<dyn RtdbLog> {
         self.logs.observer_log()
     }
 
@@ -479,7 +493,7 @@ impl Cell {
     /// Moves the clock to `micros` unless it already stands past it, so a write requested then lies within no lead.
     pub fn reach(&self, micros: i64) {
         let previous = self.time.fetch_max(micros, Ordering::SeqCst);
-        self.logs.reach_time(micros.max(previous));
+        self.logs.set_time(micros.max(previous));
     }
 }
 
@@ -488,12 +502,9 @@ struct WriterParkedFloor(rtdb_writer_retention::parked_floor::ParkedFloor);
 #[async_trait::async_trait]
 impl ParkedFloorReader for WriterParkedFloor {
     async fn retention_floor(
-        &self,
-        log: &rtdb_log::DatabaseLog,
-        head: &rtdb_log::physical::Versioned<rtdb_log::physical::Head>,
-        witnessed: rtdb_domain::lapse::WitnessedLower,
-    ) -> Result<rtdb_log::restorable_floor::RestorableFloor> {
-        self.0.retention_floor(log, head, witnessed).await
+        &self, _: &dyn RtdbLog, database: Uuid, root: &DurableRoot, witnessed: rtdb_domain::lapse::WitnessedLower,
+    ) -> Result<rtdb_fold_persisted::restorable_floor::RestorableFloor> {
+        self.0.retention_floor(database, root, witnessed).await
     }
 
     async fn retains_terminal_root(&self, _: Uuid, _: u64) -> Result<bool> {
@@ -501,7 +512,7 @@ impl ParkedFloorReader for WriterParkedFloor {
     }
 }
 
-pub(crate) fn erasure_storage(floor: &rtdb_writer_retention::parked_floor::ParkedFloor, registers: rtdb_store::register::RegisterStore, objects: ObjectRetirement) -> ErasureStorage {
+pub(crate) fn erasure_storage(floor: &rtdb_writer_retention::parked_floor::ParkedFloor, registers: rtdb_store::register::RegisterStore, objects: ObjectRetirement, standings: Arc<dyn Standings>) -> ErasureStorage {
     ErasureStorage::new(
         floor.domain(),
         Arc::clone(floor.store()),
@@ -524,6 +535,7 @@ pub(crate) fn erasure_storage(floor: &rtdb_writer_retention::parked_floor::Parke
         Arc::clone(floor.incidents()),
         Arc::new(WriterParkedFloor(floor.clone())),
         objects,
+        standings,
     ).with_masking_marks(floor.masking_marks().cloned())
 }
 
@@ -547,15 +559,11 @@ impl DomainReclaim for FixtureCollection {
         self.reach.admit_pending(&self.passes, db, through, digest).await
     }
 
-    async fn collect(
-        &self, _: &Arc<dyn DomainFloor>, log: &rtdb_log::DatabaseLog,
-        head: &rtdb_log::physical::Versioned<rtdb_log::physical::Head>,
-    ) -> Result<()> {
-        self.reach.collect(&self.passes, log, head).await
+    async fn collect(&self, _: &Arc<dyn DomainFloor>, log: &Arc<dyn RtdbLog>, database: Uuid) -> Result<()> {
+        self.reach.collect(&self.passes, log, database).await
     }
 
-
-    async fn run_erasures(&self, _: &Arc<dyn DomainFloor>, time: &std::sync::Arc<dyn rtdb_log::RtdbLog>, issuer: Uuid) -> Result<()> {
+    async fn run_erasures(&self, _: &Arc<dyn DomainFloor>, time: &Arc<dyn RtdbLog>, issuer: Uuid) -> Result<()> {
         self.reach.run_erasures(&self.passes, time, issuer).await
     }
 
@@ -566,15 +574,15 @@ impl DomainReclaim for FixtureCollection {
     }
 
     async fn page_kept_suspension(
-        &self, _: &Arc<dyn DomainFloor>, time: &std::sync::Arc<dyn rtdb_log::RtdbLog>, database: Uuid, end: u64, erase_by: Timestamp,
+        &self, _: &Arc<dyn DomainFloor>, time: &Arc<dyn RtdbLog>, database: Uuid, end: u64, erase_by: Timestamp,
     ) {
         self.reach.page_kept_suspension(&self.passes, time, database, end, erase_by).await;
     }
 
     async fn dispose_ended(
-        &self, _: &Arc<dyn DomainFloor>, pool: &rtdb_log::PoolLog, ended: rtdb_log::ended::LogEnded,
+        &self, _: &Arc<dyn DomainFloor>, log: &Arc<dyn RtdbLog>, ended: EndedDatabase,
     ) -> Result<DisposalProgress> {
-        Ok(disposal_progress(self.reach.dispose(&self.passes, pool, ended).await?))
+        Ok(disposal_progress(self.reach.dispose(&self.passes, log, ended).await?))
     }
     fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows> { None }
     fn erasure_behind(&self, _: Uuid) -> Arc<rtdb_catalog::ErasureBehind> { Arc::default() }
@@ -594,7 +602,7 @@ impl rtdb_fold_persisted::catalog::roots::SuccessorSource for FixtureCollection 
 pub async fn collect_all(cell: &Cell) -> Collected {
     let mut collected = Collected::default();
     for db in [DATABASE, CHILD, SIBLING, OTHER] {
-        let pass = Reclamation::over(&cell.passes, cell.observer_log()).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(db)).await.unwrap();
+        let pass = Reclamation::over(&cell.passes, cell.observer_log()).with_retirement(&cell.key_retirement).collect_db(db).await.unwrap();
         collected.deleted += pass.deleted;
         collected.pending += pass.pending;
     }

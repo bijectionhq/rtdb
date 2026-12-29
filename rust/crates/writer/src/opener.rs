@@ -438,6 +438,10 @@ impl DatabaseOpener {
     /// The log that the databases of the domain are on.
     pub fn log(&self) -> &Arc<dyn RtdbLog> { &self.log }
 
+    /// This opener as another process of the cell has it, over its own client of the same logs.
+    #[cfg(test)]
+    pub(crate) fn over_log(&self, log: Arc<dyn RtdbLog>) -> Self { Self { log, ..self.clone() } }
+
     /// A database of `db_id` that writes once [`crate::pipeline::seat::SeatLifecycle::open_writer_with_grant`] seats it on the
     /// hold of a takeover.
     pub async fn writer_core(&self, db_id: Uuid) -> Result<WriterCore> {

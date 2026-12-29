@@ -79,6 +79,7 @@ rtdb-recovery-proof.workspace = true
 zeroize.workspace = true
 rtdb-cow-tree.workspace = true
 rtdb-writer-index = { workspace = true, features = ["test-support"] }
+rtdb-writer-retention = { workspace = true, features = ["test-support"] }
 rtdb-served.workspace = true
 rtdb-erase-ledger = { workspace = true, features = ["test-support"] }
 rtdb-catalog = { workspace = true, features = ["test-support"] }

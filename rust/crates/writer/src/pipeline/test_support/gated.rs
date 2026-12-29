@@ -1,26 +1,16 @@
-//! A segment writer whose appends land when a test says so.
+//! Appends whose outcomes a test holds back.
 
-use std::{collections::VecDeque, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}}};
+use std::{collections::VecDeque, sync::{Arc, Mutex, atomic::{AtomicBool, AtomicUsize, Ordering}}};
 
-use futures::future::BoxFuture;
-use rtdb_log::physical::{
-    BatchSeal, Checkpoint, Digest32, Lsn, Record, LeaseStart, Pending, ReadResult, Cause, ResealFailed, SegmentRef,
-    Stamps, WriteFailure, WriteResult, Writer,
-};
 use tokio::sync::{oneshot, watch};
 
-/// Holds the outcome of each append group that a [`GatedWriter`] sent, so a test decides when the group lands.
+/// Holds the outcome of each append group that a seat sent, so a test decides when the writer learns of it.
 pub(crate) struct Gate {
     armed: AtomicBool,
     pub(crate) group_sizes: Mutex<Vec<usize>>,
     pub(crate) releases: Mutex<VecDeque<oneshot::Sender<()>>>,
     pub(crate) sent: watch::Sender<usize>,
-    /// Whether the node has no room for another append.
-    full: watch::Sender<bool>,
-    /// Whether the next append takes the last room.
-    fills: AtomicBool,
-    /// The appends that were refused for want of room.
-    pub(crate) busy: watch::Sender<usize>,
+    next: AtomicUsize,
 }
 
 impl Gate {
@@ -28,19 +18,13 @@ impl Gate {
     pub(crate) fn new() -> Arc<Self> {
         Arc::new(Self {
             armed: AtomicBool::new(false), group_sizes: Mutex::default(), releases: Mutex::default(), sent: watch::channel(0).0,
-            full: watch::channel(false).0, fills: AtomicBool::new(false), busy: watch::channel(0).0,
+            next: AtomicUsize::new(0),
         })
     }
 
     pub(crate) fn arm(&self) { self.armed.store(true, Ordering::Release); }
 
-    /// Whether the node's shared memory is full from now on.
-    pub(crate) fn fill(&self, full: bool) { self.full.send_replace(full); }
-
-    /// The next append takes the last room of the node.
-    pub(crate) fn fill_after_next(&self) { self.fills.store(true, Ordering::Release); }
-
-    /// Holds no later group, and lets those it holds land.
+    /// Holds no later group, and lets those it holds go.
     pub(crate) fn open(&self) {
         self.armed.store(false, Ordering::Release);
         for release in self.releases.lock().unwrap().drain(..) { let _ = release.send(()); }
@@ -49,61 +33,22 @@ impl Gate {
     pub(crate) fn release_oldest(&self) {
         self.releases.lock().unwrap().pop_front().expect("a pending group to release").send(()).unwrap();
     }
-}
 
-/// Passive: a segment writer whose append outcomes wait at a [`Gate`].
-pub(crate) struct GatedWriter {
-    pub(crate) inner: Box<dyn Writer>,
-    pub(crate) gate: Arc<Gate>,
-}
+    /// The next group that is sent has `records`.
+    pub(crate) fn note(&self, records: usize) { self.next.store(records, Ordering::Release); }
 
-impl Writer for GatedWriter {
-    fn segment(&self) -> &SegmentRef { self.inner.segment() }
-    fn installed_head(&self) -> &rtdb_log::physical::Versioned<rtdb_log::physical::Head> { self.inner.installed_head() }
-    fn ready(&self) -> BoxFuture<'_, ()> {
-        Box::pin(async move {
-            let _ = self.gate.full.subscribe().wait_for(|full| !full).await;
-            self.inner.ready().await;
-        })
-    }
-    fn append(&self, at: Lsn, records: Vec<Record>, start: LeaseStart) -> WriteResult<Pending> {
-        if *self.gate.full.borrow() {
-            self.gate.busy.send_modify(|busy| *busy += 1);
-            return Err(WriteFailure::Definite(Cause::Busy));
-        }
-        let len = records.len();
-        let pending = self.inner.append(at, records, start)?;
-        if self.gate.fills.swap(false, Ordering::AcqRel) { self.gate.fill(true); }
-        if !self.gate.armed.load(Ordering::Acquire) {
-            return Ok(pending);
-        }
-        let (release_tx, release_rx) = oneshot::channel();
+    /// Counts the group that is being sent, and answers what its outcome waits for.
+    pub(crate) fn hold(&self) -> Option<oneshot::Receiver<()>> {
+        if !self.armed.load(Ordering::Acquire) { return None; }
+        let (release, released) = oneshot::channel();
         let count = {
-            let mut sizes = self.gate.group_sizes.lock().unwrap();
-            sizes.push(len);
-            self.gate.releases.lock().unwrap().push_back(release_tx);
+            let mut sizes = self.group_sizes.lock().unwrap();
+            sizes.push(self.next.load(Ordering::Acquire));
+            self.releases.lock().unwrap().push_back(release);
             sizes.len()
         };
-        self.gate.sent.send_replace(count);
-        Ok(pending.map_outcome(|outcome| Box::pin(async move {
-            let _ = release_rx.await;
-            outcome.await
-        })))
-    }
-    fn checkpoint(&self, through: Lsn, root: Digest32) -> ReadResult<Checkpoint> {
-        self.inner.checkpoint(through, root)
-    }
-    fn stamps(&self) -> BoxFuture<'_, ReadResult<Stamps>> { self.inner.stamps() }
-    fn settle_live(&self) -> BoxFuture<'_, rtdb_log::physical::WriteResult<rtdb_log::physical::LiveSettlement>> {
-        self.inner.settle_live()
-    }
-    fn drained(&self) -> BoxFuture<'_, ()> { self.inner.drained() }
-    fn committed_seal(&self, through: Lsn) -> ReadResult<BatchSeal> { self.inner.committed_seal(through) }
-    fn committed_seal_holding(&self, at: Lsn) -> ReadResult<BatchSeal> { self.inner.committed_seal_holding(at) }
-    fn crowded(&self) -> bool { self.inner.crowded() }
-    fn needs_reseal(&self) -> bool { self.inner.needs_reseal() }
-    fn reseal(self: Box<Self>, checkpoint: Option<Checkpoint>) -> BoxFuture<'static, std::result::Result<Box<dyn Writer>, ResealFailed>> {
-        self.inner.reseal(checkpoint)
+        self.sent.send_replace(count);
+        Some(released)
     }
 }
 

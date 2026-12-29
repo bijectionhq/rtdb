@@ -19,6 +19,8 @@ standing = [
     "dep:rtdb-storage-encoding",
     "dep:uuid",
 ]
+# Standing records in memory, for the tests of the crates over this one.
+test-support = ["standing"]
 storage = [
     "standing",
     "dep:bijection-effects",

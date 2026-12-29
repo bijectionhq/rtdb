@@ -1,8 +1,8 @@
-//! The log and the standing records under the tests of this crate.
+//! The log under the tests of this crate.
 //!
 //! The log is the real client over a Logkeeper cluster in this process. A test sets only the time that a round proves.
 
-use std::{collections::BTreeMap, sync::{Arc, Mutex, atomic::{AtomicU64, Ordering}}, time::Duration};
+use std::{sync::{Arc, atomic::{AtomicU64, Ordering}}, time::Duration};
 
 use futures::future::BoxFuture;
 use logkeeper::{
@@ -12,11 +12,8 @@ use logkeeper::{
 use logkeeper_contract::Signer;
 use logkeeper_proto::{HeadReads, StoreDestroyed};
 use logkeeper_testkit::{Node, TestCluster};
-use rtdb_log::{Adapter, AppendBatch, AppendOutcome, DurableRoot, Frame, LogCursor, LostCut, MutationError, RtdbLog, StorageRefusal, Writer};
-use rtdb_storage_encoding::coord::{Cut, DatabaseId, Lsn, Version};
-use rtdb_writer_retention::standing::{
-    CollectionPass, CommittedRestore, DatabaseStanding, End, LastRestore, Phase, RaisedFloor, StandingRevision, Standings,
-};
+use rtdb_log::{Adapter, AppendBatch, AppendOutcome, DurableRoot, Frame, LogCursor, LostCut, RtdbLog, Writer};
+use rtdb_storage_encoding::coord::{Cut, DatabaseId, Lsn};
 use uuid::Uuid;
 
 /// How much later than the proven time it can be when a round starts.
@@ -123,88 +120,5 @@ impl TestLog {
             if !self.cluster.is_up(replica) { self.cluster.wipe(replica); }
         }
         lost
-    }
-}
-
-/// The standing records of a cell, in memory.
-#[derive(Default)]
-pub(crate) struct MemoryStandings(Mutex<BTreeMap<Uuid, DatabaseStanding>>);
-
-impl MemoryStandings {
-    pub(crate) fn found(&self, db: Uuid) {
-        self.0.lock().unwrap().insert(db, DatabaseStanding {
-            revision: StandingRevision(1),
-            phase: Phase::Live { suspended_at: None, moving: None },
-            floor: None,
-            collected_before: Version(0),
-            restore: LastRestore::default(),
-        });
-    }
-
-    pub(crate) fn end(&self, db: Uuid, end: End) {
-        let mut standings = self.0.lock().unwrap();
-        let standing = standings.get_mut(&db).expect("only a recorded database ends");
-        standing.phase = Phase::Ended(end);
-        standing.revision.0 += 1;
-    }
-
-    /// Applies an edit that was decided on `prior`, unless the record already states it.
-    fn edit(
-        &self, db: Uuid, prior: StandingRevision, stated: impl FnOnce(&DatabaseStanding) -> bool, apply: impl FnOnce(&mut DatabaseStanding),
-    ) -> Result<DatabaseStanding, MutationError> {
-        let mut standings = self.0.lock().unwrap();
-        let standing = standings.get_mut(&db).ok_or(MutationError::Refused(StorageRefusal::NotFound))?;
-        if stated(standing) { return Ok(standing.clone()); }
-        if standing.revision != prior { return Err(MutationError::Refused(StorageRefusal::Changed)); }
-        apply(standing);
-        standing.revision.0 += 1;
-        Ok(standing.clone())
-    }
-}
-
-#[async_trait::async_trait]
-impl Standings for MemoryStandings {
-    async fn read(&self, database: Uuid) -> Result<Option<DatabaseStanding>, StorageRefusal> {
-        Ok(self.0.lock().unwrap().get(&database).cloned())
-    }
-
-    async fn raise_floor(
-        &self, database: Uuid, prior: StandingRevision, floor: RaisedFloor, _image_through: Option<Lsn>,
-    ) -> Result<DatabaseStanding, MutationError> {
-        self.edit(
-            database, prior,
-            |standing| standing.floor.is_some_and(|recorded| recorded.position >= floor.position),
-            |standing| standing.floor = Some(floor),
-        )
-    }
-
-    async fn record_collection(
-        &self, database: Uuid, prior: StandingRevision, pass: CollectionPass,
-    ) -> Result<DatabaseStanding, MutationError> {
-        self.edit(
-            database, prior,
-            |standing| standing.collected_before >= pass.before,
-            |standing| standing.collected_before = pass.before,
-        )
-    }
-
-    async fn record_restore(
-        &self, database: Uuid, prior: StandingRevision, restore: CommittedRestore,
-    ) -> Result<DatabaseStanding, MutationError> {
-        self.edit(
-            database, prior,
-            |standing| standing.restore.committed.is_some_and(|recorded| recorded.frame >= restore.frame),
-            |standing| standing.restore.committed = Some(restore),
-        )
-    }
-
-    async fn give_up_restore(
-        &self, database: Uuid, prior: StandingRevision, retry: [u8; 32],
-    ) -> Result<DatabaseStanding, MutationError> {
-        self.edit(
-            database, prior,
-            |standing| standing.restore.given_up == Some(retry),
-            |standing| standing.restore.given_up = Some(retry),
-        )
     }
 }

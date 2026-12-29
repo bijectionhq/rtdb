@@ -53,13 +53,12 @@ macro_rules! writer_case_helpers {
         }
 
         pub(super) async fn capped_fork_as(cell: &Cell, parent: &mut WriterCore, time: Timestamp, child: Uuid) -> WriterCore {
-            use rtdb_fold_persisted::{durable_roots::put_birth_root, meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom};
+            use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom};
 
             let origin = parent.forks().fork_root(child, ForkFrom::AsOf(time)).await.unwrap();
             assert_eq!(origin.point.cap, Some(time), "a time below the head caps the fork");
             let birth = parent.forks().shared_birth(child, &origin, DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
-            put_birth_root(cell.store.as_ref(), child, &birth, None).await.unwrap();
-            cell.logs.observer(child).create(birth.root).await.unwrap();
+            cell.logs.bear(child, &birth).await.unwrap();
             cell.writer(child, 1).await
         }
 

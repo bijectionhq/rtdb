@@ -554,6 +554,8 @@ impl Authority {
             };
             return Sending::Refused(error, Some(Box::new(batch)));
         }
+        #[cfg(test)]
+        self.seat.note_group(batch.frames.len());
         let sent = batch.append_batch().and_then(|records| self.seat.send(generation, records));
         match sent {
             Ok(flight) => {

@@ -8,7 +8,7 @@ pub(crate) fn assert_replay_agrees(writer: &WriterCore) -> impl Future<Output = 
     let caller = std::panic::Location::caller();
     async move {
         let differences = writer.state().served()
-            .differences(&writer.db_log, writer.catalogs(), writer.options.adapter_receipt_retention).await
+            .differences(writer.db_log.log().as_ref(), writer.db_log.codec(), writer.catalogs(), writer.options.adapter_receipt_retention).await
             .unwrap_or_else(|refused| panic!("{caller}: a replay refuses the log of its writer: {refused}"));
         assert!(differences.is_empty(), "{caller}: the writer and a replay of its log differ in {differences:#?}");
     }
