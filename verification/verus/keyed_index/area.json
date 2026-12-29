@@ -28,6 +28,20 @@
     "proof::keyed::oracle::union_rank": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::pop_interval": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::scan_above_target": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::cursor_interior": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::page_after_three": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::duplicate_compaction": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::scan_exact_suffix": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::interval_filter_rank": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::detached_gap": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::time_clipped_rank": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::write_neighbors": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::alias_take_frame": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::tag_alias_frame": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::borrowed_union_size": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::removal_predecessor": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::singleton_union_members": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::pop_frame": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::page_clip_size": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::shared_displacement": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::standard_extremes": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -652,6 +666,76 @@
       "defect": "A strict successor scan accepts the target itself.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "key > lo && key <= hi && key > target", "replace": "key > lo && key <= hi && key >= target"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "scan_above_target", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_cursor_interior": {
+      "defect": "Allows the reverse cursor to retain an extra item.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn cursor_interior(size: usize, skip: usize, forward: usize, reverse: usize) -> bool {\n    skip <= size && forward == reverse && if skip < size - skip {\n        forward == size - skip - skip\n    } else { forward == 0 }\n}", "replace": "pub(super) fn cursor_interior(size: usize, skip: usize, forward: usize, reverse: usize) -> bool {\n    skip <= size && forward <= reverse && if skip < size - skip {\n        forward == size - skip - skip\n    } else { forward == 0 }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "cursor_interior", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_page_after_three": {
+      "defect": "Counts the third hit again after resuming.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn page_after_three(total: usize, remaining: usize, fourth: bool) -> bool {\n    fourth == (remaining != 0) && if total <= 3 { remaining == 0 } else { remaining == total - 3 }\n}", "replace": "pub(super) fn page_after_three(total: usize, remaining: usize, fourth: bool) -> bool {\n    fourth == (remaining != 0) && if total <= 3 { remaining == 0 } else { remaining == total - 2 }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "page_after_three", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_duplicate_compaction": {
+      "defect": "Leaves one copy of the erased key.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn duplicate_compaction(before: usize, replaced: usize, erased: usize, prefix_preserved: bool) -> bool {\n    prefix_preserved && before >= 2 && replaced == before - 1 && erased == before - 2\n}", "replace": "pub(super) fn duplicate_compaction(before: usize, replaced: usize, erased: usize, prefix_preserved: bool) -> bool {\n    prefix_preserved && before >= 2 && replaced == before - 1 && erased == before - 1\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "duplicate_compaction", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_scan_exact_suffix": {
+      "defect": "Allows a failed exact search to stop early.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn scan_exact_suffix(total: usize, visited: usize, found: bool, above: usize) -> bool {\n    visited <= total && if found {\n        visited != 0 && total - visited == above\n    } else { above <= total && total == visited }\n}", "replace": "pub(super) fn scan_exact_suffix(total: usize, visited: usize, found: bool, above: usize) -> bool {\n    visited <= total && if found {\n        visited != 0 && total - visited == above\n    } else { above <= total && total >= visited }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "scan_exact_suffix", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_interval_filter_rank": {
+      "defect": "Reports a match after rejecting the entire interval.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn interval_filter_rank(count: usize, rejected: usize, found: bool) -> bool {\n    if found { rejected < count } else { rejected == count }\n}", "replace": "pub(super) fn interval_filter_rank(count: usize, rejected: usize, found: bool) -> bool {\n    if found { rejected <= count } else { rejected == count }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "interval_filter_rank", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_detached_gap": {
+      "defect": "Admits the removed key as its own successor.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn detached_gap(\n    key: u32, held: bool, source: Option<u32>, detached: Option<u32>, successor: Option<u32>,\n) -> bool {\n    source == (if held { Some(key) } else { detached }) && detached == successor\n        && match detached { Some(k) => k > key, None => true }\n}", "replace": "pub(super) fn detached_gap(\n    key: u32, held: bool, source: Option<u32>, detached: Option<u32>, successor: Option<u32>,\n) -> bool {\n    source == (if held { Some(key) } else { detached }) && detached == successor\n        && match detached { Some(k) => k >= key, None => true }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "detached_gap", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_time_clipped_rank": {
+      "defect": "Allows a clipped search to skip its first hit.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn time_clipped_rank(excluded: usize, included: usize, clipped: usize, hit: bool) -> bool {\n    if hit { clipped > 0 && clipped - 1 == excluded && clipped <= included }\n    else { clipped == included && included <= excluded }\n}", "replace": "pub(super) fn time_clipped_rank(excluded: usize, included: usize, clipped: usize, hit: bool) -> bool {\n    if hit { clipped > 0 && clipped - 1 >= excluded && clipped <= included }\n    else { clipped == included && included <= excluded }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "time_clipped_rank", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_write_neighbors": {
+      "defect": "Includes the written row in its strict suffix.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn write_neighbors(\n    below: usize, above: usize, size: usize, previous: Option<u32>, next: Option<u32>, key: u32,\n) -> bool {\n    below < size && size - below - 1 == above\n        && (match previous { Some(k) => below > 0 && k < key, None => below == 0 })\n        && (match next { Some(k) => above > 0 && key < k, None => above == 0 })\n}", "replace": "pub(super) fn write_neighbors(\n    below: usize, above: usize, size: usize, previous: Option<u32>, next: Option<u32>, key: u32,\n) -> bool {\n    below < size && size - below - 1 == above\n        && (match previous { Some(k) => below > 0 && k < key, None => below == 0 })\n        && (match next { Some(k) => above > 0 && key <= k, None => above == 0 })\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "write_neighbors", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_alias_take_frame": {
+      "defect": "Accepts divergent endpoints after removing the alias.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn alias_take_frame(\n    taken: Option<u32>, snapshot: Option<u32>, first: Option<u32>, last: Option<u32>,\n) -> bool {\n    taken == snapshot && snapshot == Some(1) && first == last && last == Some(3)\n}", "replace": "pub(super) fn alias_take_frame(\n    taken: Option<u32>, snapshot: Option<u32>, first: Option<u32>, last: Option<u32>,\n) -> bool {\n    taken == snapshot && snapshot == Some(1) && first != last && last == Some(3)\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "alias_take_frame", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_tag_alias_frame": {
+      "defect": "Reads the first tag when checking the second alias.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn tag_alias_frame(\n    first: bool, second: bool, original_first: bool, original_second: bool, unknown: bool,\n) -> bool {\n    !unknown && original_first == first && original_second == second\n}", "replace": "pub(super) fn tag_alias_frame(\n    first: bool, second: bool, original_first: bool, original_second: bool, unknown: bool,\n) -> bool {\n    !unknown && original_first == first && original_second == first\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "tag_alias_frame", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_borrowed_union_size": {
+      "defect": "Collapses distinct singleton groups.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn borrowed_union_size(same: bool, saved: usize, live: usize, union: usize) -> bool {\n    saved == live && live == 1 && if same { union == live } else { union == 2 }\n}", "replace": "pub(super) fn borrowed_union_size(same: bool, saved: usize, live: usize, union: usize) -> bool {\n    saved == live && live == 1 && if same { union == live } else { union == 1 }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "borrowed_union_size", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_removal_predecessor": {
+      "defect": "Accepts the removed item as its predecessor.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn removal_predecessor(item: u32, rank: usize, saved: Option<u32>, live: Option<u32>) -> bool {\n    saved == live && match saved { None => rank == 0, Some(k) => rank != 0 && k < item }\n}", "replace": "pub(super) fn removal_predecessor(item: u32, rank: usize, saved: Option<u32>, live: Option<u32>) -> bool {\n    saved == live && match saved { None => rank == 0, Some(k) => rank != 0 && k <= item }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "removal_predecessor", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_singleton_union_members": {
+      "defect": "Drops members present in only one singleton.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn singleton_union_members(same: bool, left: bool, right: bool, joined: bool) -> bool {\n    joined == (left || right) && if same { left == right } else { !left || !right }\n}", "replace": "pub(super) fn singleton_union_members(same: bool, left: bool, right: bool, joined: bool) -> bool {\n    joined == (left && right) && if same { left == right } else { !left || !right }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "singleton_union_members", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_pop_frame": {
+      "defect": "Allows the popped maximum to remain in the set.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn pop_frame(low: Option<u32>, high: Option<u32>, first: Option<u32>, last: Option<u32>) -> bool {\n    match (low, first, high) {\n        (Some(a), Some(b), Some(c)) => last == Some(b) && a < b && b < c,\n        _ => false,\n    }\n}", "replace": "pub(super) fn pop_frame(low: Option<u32>, high: Option<u32>, first: Option<u32>, last: Option<u32>) -> bool {\n    match (low, first, high) {\n        (Some(a), Some(b), Some(c)) => last == Some(b) && a < b && b <= c,\n        _ => false,\n    }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "pop_frame", "category": "postcondition not satisfied"}]
     },
     "incorrect_page_clip_size": {
       "defect": "Clipping a page can leave an extra row in the tail.",

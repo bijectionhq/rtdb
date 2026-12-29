@@ -6782,3 +6782,123 @@ pub(super) fn scan_above_target(lo: i32, hi: i32, key: i32, target: i32) -> bool
 pub(super) fn page_clip_size(found: bool, clipped: usize, tail: usize) -> bool {
     tail == 0 && clipped == if found { 1 } else { 0 }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (skip <= size && reverse == forward && forward == (if 2 * skip < size { size - 2 * skip } else { 0int })),
+))]
+pub(super) fn cursor_interior(size: usize, skip: usize, forward: usize, reverse: usize) -> bool {
+    skip <= size && forward == reverse && if skip < size - skip {
+        forward == size - skip - skip
+    } else { forward == 0 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (remaining == (if total > 3 { total - 3 } else { 0int }) && fourth == (total >= 4)),
+))]
+pub(super) fn page_after_three(total: usize, remaining: usize, fourth: bool) -> bool {
+    fourth == (remaining != 0) && if total <= 3 { remaining == 0 } else { remaining == total - 3 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (before == erased + 2 && replaced == erased + 1 && prefix_preserved),
+))]
+pub(super) fn duplicate_compaction(before: usize, replaced: usize, erased: usize, prefix_preserved: bool) -> bool {
+    prefix_preserved && before >= 2 && replaced == before - 1 && erased == before - 2
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (visited <= total && (if found { visited > 0 && visited + above == total } else { visited == total && above <= total })),
+))]
+pub(super) fn scan_exact_suffix(total: usize, visited: usize, found: bool, above: usize) -> bool {
+    visited <= total && if found {
+        visited != 0 && total - visited == above
+    } else { above <= total && total == visited }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (rejected <= count && found == (rejected < count)),
+))]
+pub(super) fn interval_filter_rank(count: usize, rejected: usize, found: bool) -> bool {
+    if found { rejected < count } else { rejected == count }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (detached == successor && source == (if held { Some(key) } else { successor })
+        && (successor is Some ==> key < successor->Some_0)),
+))]
+pub(super) fn detached_gap(
+    key: u32, held: bool, source: Option<u32>, detached: Option<u32>, successor: Option<u32>,
+) -> bool {
+    source == (if held { Some(key) } else { detached }) && detached == successor
+        && match detached { Some(k) => k > key, None => true }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (hit == (excluded < included) && clipped == (if hit { excluded + 1 } else { included as int })),
+))]
+pub(super) fn time_clipped_rank(excluded: usize, included: usize, clipped: usize, hit: bool) -> bool {
+    if hit { clipped > 0 && clipped - 1 == excluded && clipped <= included }
+    else { clipped == included && included <= excluded }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (below + above + 1 == size && (previous is Some) == (below > 0) && (next is Some) == (above > 0)
+        && (previous is Some ==> previous->Some_0 < key) && (next is Some ==> key < next->Some_0)),
+))]
+pub(super) fn write_neighbors(
+    below: usize, above: usize, size: usize, previous: Option<u32>, next: Option<u32>, key: u32,
+) -> bool {
+    below < size && size - below - 1 == above
+        && (match previous { Some(k) => below > 0 && k < key, None => below == 0 })
+        && (match next { Some(k) => above > 0 && key < k, None => above == 0 })
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (taken == Some(1u32) && snapshot == taken && first == Some(3u32) && last == first),
+))]
+pub(super) fn alias_take_frame(
+    taken: Option<u32>, snapshot: Option<u32>, first: Option<u32>, last: Option<u32>,
+) -> bool {
+    taken == snapshot && snapshot == Some(1) && first == last && last == Some(3)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (first == original_first && second == original_second && !unknown),
+))]
+pub(super) fn tag_alias_frame(
+    first: bool, second: bool, original_first: bool, original_second: bool, unknown: bool,
+) -> bool {
+    !unknown && original_first == first && original_second == second
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (saved == 1 && live == 1 && union == (if same { 1int } else { 2int })),
+))]
+pub(super) fn borrowed_union_size(same: bool, saved: usize, live: usize, union: usize) -> bool {
+    saved == live && live == 1 && if same { union == live } else { union == 2 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (saved == live && (live is Some) == (rank > 0) && (live is Some ==> live->Some_0 < item)),
+))]
+pub(super) fn removal_predecessor(item: u32, rank: usize, saved: Option<u32>, live: Option<u32>) -> bool {
+    saved == live && match saved { None => rank == 0, Some(k) => rank != 0 && k < item }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (joined == (left || right) && (same ==> left == right) && (!same ==> !(left && right))),
+))]
+pub(super) fn singleton_union_members(same: bool, left: bool, right: bool, joined: bool) -> bool {
+    joined == (left || right) && if same { left == right } else { !left || !right }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((low is Some) && (high is Some) && (first is Some) && last == first
+        && low->Some_0 < first->Some_0 < high->Some_0),
+))]
+pub(super) fn pop_frame(low: Option<u32>, high: Option<u32>, first: Option<u32>, last: Option<u32>) -> bool {
+    match (low, first, high) {
+        (Some(a), Some(b), Some(c)) => last == Some(b) && a < b && b < c,
+        _ => false,
+    }
+}
