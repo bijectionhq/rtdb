@@ -191718,7 +191718,6 @@
         "rtdb_writer::pipeline::seat::phase::Phase::depart": "rust/crates/writer/src/pipeline/seat/view.rs",
         "rtdb_writer::pipeline::seat::phase::Phase::end_parking": "rust/crates/writer/src/pipeline/seat/view.rs",
         "rtdb_writer::pipeline::seat::phase::Phase::handed_off": "rust/crates/writer/src/pipeline/seat/view.rs",
-        "rtdb_writer::pipeline::seat::phase::Phase::pure_reader": "rust/crates/writer/src/pipeline/seat/view.rs",
         "rtdb_writer::pipeline::seat::phase::Phase::hold": "rust/crates/writer/src/pipeline/seat/view.rs",
         "rtdb_writer::pipeline::seat::phase::Phase::hold_batches": "rust/crates/writer/src/pipeline/seat/view.rs",
         "rtdb_writer::pipeline::seat::phase::Phase::install": "rust/crates/writer/src/pipeline/seat/view.rs",
@@ -198106,13 +198105,6 @@
           "find": "Phase::Vacant { .. } => SeatOccupancy::Vacated,",
           "replace": "Phase::Vacant { .. } => SeatOccupancy::HandedOff,",
           "defect": "Sends the requests of a vacant seat to a successor that is not there."
-        },
-        "a_former_writer_reads_as_pure": {
-          "function": "rtdb_writer::pipeline::seat::phase::Phase::pure_reader",
-          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
-          "find": "Phase::Unseated { .. } => epochs.served.is_none(),",
-          "replace": "Phase::Unseated { .. } => true,",
-          "defect": "Treats an unseated former writer as a pure reader despite its served epoch."
         },
         "a_parked_seat_reads_as_handed_off": {
           "function": "rtdb_writer::pipeline::seat::phase::Phase::handed_off",
