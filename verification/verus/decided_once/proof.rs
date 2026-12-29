@@ -794,6 +794,7 @@ proof fn a_recovered_log_rises(times: Times, cut: TimedCut, end: nat)
 }
 
 /// The rows that the first `n` effects stage.
+#[verifier::opaque]
 spec fn rows_before(writes: Seq<bool>, n: nat) -> nat
     decreases n,
 {
@@ -813,6 +814,7 @@ fn stages_each_row(first: u64, writes: &Vec<bool>, staged: &Vec<u64>, ends: &Vec
             &&& forall|j: int| 0 <= j < ends@.len() && writes@[j] ==> #[trigger] ends@[j] == Some(staged@[j])
         },
 {
+    assert(rows_before(writes@, 0) == 0) by { reveal(rows_before); }
     let mut step = RowStep::at(first);
     let mut i: usize = 0;
     while i < writes.len()
@@ -828,7 +830,9 @@ fn stages_each_row(first: u64, writes: &Vec<bool>, staged: &Vec<u64>, ends: &Vec
     {
         let Some(next) = step.after(writes[i], staged[i], ends[i]) else { return None };
         assert(rows_before(writes@, (i + 1) as nat)
-            == rows_before(writes@, i as nat) + row_step::rows(writes@[i as int]));
+            == rows_before(writes@, i as nat) + row_step::rows(writes@[i as int])) by {
+            reveal(rows_before);
+        }
         step = next;
         i += 1;
     }

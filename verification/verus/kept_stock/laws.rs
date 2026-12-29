@@ -27,6 +27,7 @@ pub enum Event {
     Measured { floor: u64, bytes: u64 },
 }
 
+#[verifier::opaque]
 pub open spec fn run(stock: Stock, events: Seq<Event>) -> Stock
     decreases events.len(),
 {
@@ -42,6 +43,7 @@ pub open spec fn run(stock: Stock, events: Seq<Event>) -> Stock
 }
 
 /// The last measure: its floor and what it counted.
+#[verifier::opaque]
 pub open spec fn last_measure(events: Seq<Event>) -> Option<(u64, u64)>
     decreases events.len(),
 {
@@ -62,6 +64,8 @@ proof fn a_current_stock_was_counted_at_the_floor_in_force(stock: Stock, events:
         run(stock, events).current ==> last_measure(events) == Some((run(stock, events).floor, run(stock, events).bytes)),
     decreases events.len(),
 {
+    reveal(run);
+    reveal(last_measure);
     if events.len() > 0 {
         a_current_stock_was_counted_at_the_floor_in_force(stock, events.drop_last());
     }
@@ -73,6 +77,7 @@ proof fn the_stock_knows_every_raise(stock: Stock, events: Seq<Event>, i: int, f
     ensures floor <= run(stock, events).floor,
     decreases events.len(),
 {
+    reveal(run);
     if i < events.len() - 1 {
         assert(events.drop_last()[i] == events[i]);
         the_stock_knows_every_raise(stock, events.drop_last(), i, floor);

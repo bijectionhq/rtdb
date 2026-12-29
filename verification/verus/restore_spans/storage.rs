@@ -80,6 +80,7 @@ spec fn width(timed: bool) -> nat { if timed { 24 } else { 16 } }
 proof fn capacity_gap(timed: bool)
     ensures 0 < shorter(width(timed)) < population(timed),
 {
+    reveal(shorter);
     assert(0 < shorter(16) < population(false)) by (compute);
     assert(0 < shorter(24) < population(true)) by (compute);
 }

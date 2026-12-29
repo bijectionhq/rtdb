@@ -8,12 +8,14 @@ verus! {
 
 // Rank every byte string, including the empty string. No prefix
 // condition is needed in this argument.
+#[verifier::opaque]
 spec fn rank(raw: Seq<u8>) -> int
     decreases raw.len(),
 {
     if raw.len() == 0 { 0 } else { 1 + raw[0] + 256 * rank(raw.drop_first()) }
 }
 
+#[verifier::opaque]
 pub(super) open spec fn shorter(n: nat) -> int
     decreases n,
 {
@@ -25,6 +27,8 @@ proof fn rank_bound(raw: Seq<u8>, n: nat)
     ensures 0 <= rank(raw) < shorter(n),
     decreases n,
 {
+    reveal(rank);
+    reveal(shorter);
     if raw.len() > 0 {
         rank_bound(raw.drop_first(), (n - 1) as nat);
     } else if n > 1 {
@@ -39,6 +43,7 @@ proof fn faithful(a: Seq<u8>, b: Seq<u8>, n: nat)
     ensures a == b,
     decreases n,
 {
+    reveal(rank);
     if a.len() > 0 { rank_bound(a.drop_first(), (n - 1) as nat); }
     if b.len() > 0 { rank_bound(b.drop_first(), (n - 1) as nat); }
     if a.len() > 0 {

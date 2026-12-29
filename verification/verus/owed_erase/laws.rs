@@ -13,6 +13,7 @@ pub struct Recorded<T> {
 }
 
 /// What is held once all of `records` are folded over `held`, in their order.
+#[verifier::opaque]
 pub open spec fn run<T>(held: Option<Erase<T>>, records: Seq<Recorded<T>>) -> Option<Erase<T>>
     decreases records.len(),
 {
@@ -30,10 +31,12 @@ proof fn two_parts_are_the_whole<T>(held: Option<Erase<T>>, first: Seq<Recorded<
     ensures run(held, first + rest) == run(run(held, first), rest),
     decreases rest.len(),
 {
+    reveal(run);
     if rest.len() == 0 {
         assert(first + rest =~= first);
     } else {
         assert((first + rest).drop_last() =~= first + rest.drop_last());
+        assert((first + rest).last() == rest.last());
         two_parts_are_the_whole(held, first, rest.drop_last());
     }
 }

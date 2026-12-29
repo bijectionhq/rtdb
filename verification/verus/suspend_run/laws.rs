@@ -30,6 +30,7 @@ spec fn taken(head: Head, write: Reaches) -> Head {
     }
 }
 
+#[verifier::opaque]
 spec fn history(head: Head, writes: Seq<Reaches>) -> Head
     decreases writes.len(),
 {
@@ -43,6 +44,7 @@ proof fn a_version_holds_one_standing(head: Head, writes: Seq<Reaches>)
         history(head, writes).version == head.version ==> history(head, writes) == head,
     decreases writes.len(),
 {
+    reveal(history);
     if writes.len() > 0 {
         a_version_holds_one_standing(head, writes.drop_last());
     }

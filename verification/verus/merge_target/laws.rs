@@ -4,6 +4,7 @@ use vstd::prelude::*;
 
 verus! {
 
+#[verifier::opaque]
 spec fn total(sizes: Seq<u64>) -> int
     decreases sizes.len(),
 {
@@ -15,6 +16,7 @@ proof fn total_below(sizes: Seq<u64>, target: u64)
     ensures total(sizes) < sizes.len() * target,
     decreases sizes.len(),
 {
+    reveal(total);
     let rest = sizes.drop_last();
     assert(sizes[sizes.len() - 1] < target);
     if rest.len() > 0 {

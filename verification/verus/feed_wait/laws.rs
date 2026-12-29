@@ -54,6 +54,7 @@ fn every_new_version_is_looked_at(
 }
 
 /// The registrations of a posting that no withdrawal has answered yet.
+#[verifier::opaque]
 pub open spec fn standing(changes: Seq<WatchChange>) -> int
     decreases changes.len(),
 {
@@ -67,6 +68,7 @@ pub open spec fn standing(changes: Seq<WatchChange>) -> int
 fn a_posting_stands_while_a_registration_does(changes: &Vec<WatchChange>) -> (out: Option<usize>)
     ensures out matches Some(count) ==> count == standing(changes@),
 {
+    assert(standing(changes@.take(0)) == 0) by { reveal(standing); }
     let mut count: usize = 0;
     let mut i: usize = 0;
     while i < changes.len()
@@ -77,6 +79,10 @@ fn a_posting_stands_while_a_registration_does(changes: &Vec<WatchChange>) -> (ou
             let next = changes@.take(i + 1);
             assert(next.drop_last() =~= changes@.take(i as int));
             assert(next.last() == changes@[i as int]);
+            assert(standing(next) == standing(changes@.take(i as int))
+                + if changes@[i as int] is Register { 1int } else { -1int }) by {
+                reveal(standing);
+            }
         }
         match changes[i].counted(count) {
             Some(next) => { count = next; }

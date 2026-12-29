@@ -50,6 +50,7 @@ spec fn step(rows: History, edge: Named) -> History {
     if attempt(rows, edge) { rows.push(edge.1) } else { rows }
 }
 
+#[verifier::opaque]
 spec fn replies(rows: History, future: Seq<Named>) -> Seq<bool>
     decreases future.len(),
 {
@@ -146,6 +147,7 @@ proof fn suffix(a: History, b: History, future: Seq<Named>)
     ensures replies(a, future) == replies(b, future),
     decreases future.len(),
 {
+    reveal(replies);
     if future.len() > 0 {
         congruent(a, b, future[0]);
         suffix(step(a, future[0]), step(b, future[0]), future.drop_first());
@@ -171,6 +173,7 @@ proof fn exact_state(a: History, b: History)
         }
         let edge = choose|edge: Named| #[trigger] attempt(a, edge) != attempt(b, edge);
         let one = seq![edge];
+        reveal(replies);
         assert(replies(a, one)[0] == attempt(a, edge));
         assert(replies(b, one)[0] == attempt(b, edge));
     }

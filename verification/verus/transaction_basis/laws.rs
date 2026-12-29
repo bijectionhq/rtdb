@@ -98,6 +98,7 @@ pub(crate) open spec fn after(txn: Txn, auto_commit: bool, statement: Statement)
     }
 }
 
+#[verifier::opaque]
 pub(crate) open spec fn run(txn: Txn, auto_commit: bool, statements: Seq<Statement>) -> Txn
     decreases statements.len(),
 {
@@ -137,6 +138,7 @@ proof fn every_read_answers_at_the_basis_that_was_shown(txn: Txn, auto_commit: b
         read(run(txn, auto_commit, statements), auto_commit, fresh).1 matches Some(at) ==> at == txn.at,
     decreases statements.len(),
 {
+    reveal(run);
     if statements.len() > 0 {
         let before = run(txn, auto_commit, statements.drop_last());
         every_read_answers_at_the_basis_that_was_shown(txn, auto_commit, statements.drop_last(), fresh);

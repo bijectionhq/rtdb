@@ -13,6 +13,7 @@ pub open spec fn takes(member: Member, placement: bool, now: int) -> bool {
     charged_spec(now < member.expires, placement, member.releases && now < member.fence)
 }
 
+#[verifier::opaque]
 pub open spec fn count(members: Seq<Member>, placement: bool, now: int) -> int
     decreases members.len(),
 {
@@ -31,6 +32,7 @@ pub proof fn a_later_witness_below_every_fence_never_raises_the_count(
     ensures count(members, placement, carried) <= count(members, placement, judged),
     decreases members.len(),
 {
+    reveal(count);
     if members.len() > 0 {
         let rest = members.drop_last();
         assert forall|i: int| 0 <= i < rest.len() && (#[trigger] rest[i]).releases implies carried < rest[i].fence by {

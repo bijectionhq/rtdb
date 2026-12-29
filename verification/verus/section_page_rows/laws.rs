@@ -16,6 +16,7 @@ pub(crate) fn a_front_stops_with_a_full_page(page: PageRows, kept: usize, Ghost(
     page.leaves(kept)
 }
 
+#[verifier::opaque]
 pub(crate) open spec fn signs(asserts: Seq<bool>) -> int
     decreases asserts.len(),
 {
@@ -27,6 +28,7 @@ pub(crate) open spec fn signs(asserts: Seq<bool>) -> int
 pub(crate) fn a_front_counts_what_it_met(kept: &mut Vec<bool>, next: bool)
     ensures signs(final(kept)@) == signs(old(kept)@) + if next { 1int } else { -1 },
 {
+    proof { reveal(signs); }
     let ends = kept.len() > 0 && cancels(true, kept[kept.len() - 1], next);
     if ends {
         kept.pop();

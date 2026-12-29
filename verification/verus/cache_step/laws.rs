@@ -70,6 +70,7 @@ pub open spec fn next(cache: Cache, event: Event) -> Cache {
     }
 }
 
+#[verifier::opaque]
 pub open spec fn ran(events: Seq<Event>) -> Cache
     decreases events.len()
 {
@@ -93,6 +94,7 @@ proof fn every_run_is_sound(events: Seq<Event>)
     ensures sound(ran(events))
     decreases events.len()
 {
+    reveal(ran);
     if events.len() > 0 {
         every_run_is_sound(events.drop_last());
         every_event_keeps_the_cache_sound(ran(events.drop_last()), events.last());

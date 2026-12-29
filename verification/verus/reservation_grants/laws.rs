@@ -18,6 +18,7 @@ ghost struct Step<K, P, F> {
 }
 
 /// The book that `records`, folded in log order, make of `book`.
+#[verifier::opaque]
 spec fn after<K: Placed, P, F>(book: Grants<K, P, F>, records: Seq<Step<K, P, F>>) -> Grants<K, P, F>
     decreases records.len(),
 {
@@ -52,6 +53,7 @@ proof fn every_step<K: Placed, P, F>(a: Grants<K, P, F>, b: Grants<K, P, F>, rec
     ensures alike(after(a, records), after(b, records)),
     decreases records.len(),
 {
+    reveal(after);
     if records.len() > 0 {
         every_step(a, b, records.drop_last());
         one_step(after(a, records.drop_last()), after(b, records.drop_last()), records.last());
@@ -62,6 +64,7 @@ proof fn in_two_parts<K: Placed, P, F>(book: Grants<K, P, F>, earlier: Seq<Step<
     ensures after(book, earlier + later) == after(after(book, earlier), later),
     decreases later.len(),
 {
+    reveal(after);
     if later.len() == 0 {
         assert(earlier + later =~= earlier);
     } else {

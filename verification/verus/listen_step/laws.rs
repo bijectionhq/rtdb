@@ -123,6 +123,7 @@ proof fn a_free_place_serves(serving: u64, refusing: u64, places: u64)
 }
 
 /// The wait after tries at these instants, at each of which the peer let the listener wait.
+#[verifier::opaque]
 spec fn waited(before: Option<u64>, tries: Seq<u64>) -> Option<u64>
     decreases tries.len(),
 {
@@ -134,6 +135,7 @@ proof fn a_wait_keeps_its_start(start: u64, tries: Seq<u64>)
     ensures waited(Some(start), tries) == Some(start),
     decreases tries.len(),
 {
+    reveal(waited);
     if tries.len() > 0 { a_wait_keeps_its_start(start, tries.drop_last()); }
 }
 
