@@ -90,6 +90,10 @@ fn batch_ipc_framing_and_bounds_invariants_hold(a: usize, b: usize, cols: usize,
     assert(!is_nn);
     let external_registry = ipc_step::inline_schema_needed(None);
     assert(!external_registry);
+    let rollback = ipc_step::frame_rollback(a, true);
+    assert(rollback == Some(a));
+    let committed = ipc_step::frame_rollback(a, false);
+    assert(committed is None);
     let copied = ipc_step::retained_slice_body(Some(a), false);
     assert(copied is None);
     let retained = ipc_step::retained_slice_body(Some(a), true);

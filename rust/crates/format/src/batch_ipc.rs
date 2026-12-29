@@ -376,7 +376,7 @@ fn encode_batch_with_registered_schema_inner(
         let record = clear_record(record, &mut slice_bodies, &mut reservations, memory)?;
         write_compact_record(&record, &slice_bodies, registered, inline_schema, memory, out)
     })();
-    if result.is_err() { out.truncate(prefix); }
+    if let Some(length) = ipc_step::frame_rollback(prefix, result.is_err()) { out.truncate(length); }
     result
 }
 
@@ -445,7 +445,7 @@ fn for_each_frame_range(
 fn append_frame(batch: &ColumnBatch, rows: Range<usize>, memory: &Arc<MemoryBudget>, out: &mut FragmentBytes) -> Result<()> {
     let prefix = out.as_slice().len();
     let result = encode_frame(batch, rows, memory, out);
-    if result.is_err() { out.truncate(prefix); }
+    if let Some(length) = ipc_step::frame_rollback(prefix, result.is_err()) { out.truncate(length); }
     result
 }
 
@@ -590,7 +590,7 @@ fn append_compact_frame(
 ) -> Result<SchemaId> {
     let prefix = out.as_slice().len();
     let result = encode_compact_frame(batch, rows, registry, emitted, memory, out);
-    if result.is_err() { out.truncate(prefix); }
+    if let Some(length) = ipc_step::frame_rollback(prefix, result.is_err()) { out.truncate(length); }
     result
 }
 
@@ -971,6 +971,18 @@ mod tests {
         for (row, expected) in values.iter().enumerate() {
             assert_eq!(serde_json::to_vec(&frame.columns[0].value(row).unwrap()).unwrap(), serde_json::to_vec(expected).unwrap());
         }
+    }
+
+    #[test]
+    fn encoded_buffer_releases_the_partial_write_on_admission_failure() {
+        let memory = MemoryBudget::new(32 + 64);
+        let error = encode_buffer(&memory, |out| {
+            out.write_all(&[1; 32]).unwrap();
+            out.write_all(&[2; 16]).unwrap();
+            out.write_all(&[3; 17]).map_err(fragment_io)
+        }).unwrap_err();
+        assert!(error.is(&Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)));
+        assert_eq!(memory.used_bytes(), 0);
     }
 
     fn received(bytes: &[u8], memory: &Arc<MemoryBudget>) -> Buffer {

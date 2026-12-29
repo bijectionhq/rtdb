@@ -106,6 +106,16 @@ pub fn scratch_bound_step(bound: usize, column_bytes: usize) -> Option<usize> {
     bound.checked_add(scaled)
 }
 
+/// Only a failed append truncates the output, preserving every completed frame.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        failed ==> out == Some(prefix),
+        !failed ==> out is None,
+))]
+pub fn frame_rollback(prefix: usize, failed: bool) -> Option<usize> {
+    if failed { Some(prefix) } else { None }
+}
+
 /// A copied array no longer has the original slice's encoded body size.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

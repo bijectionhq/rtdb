@@ -68634,6 +68634,7 @@
         "rtdb_format::batch_ipc::ipc_step::compact_stream_has_pages": "rust/crates/format/src/batch_ipc/ipc_step.rs",
         "rtdb_format::batch_ipc::ipc_step::fragment_dispatch": "rust/crates/format/src/batch_ipc/ipc_step.rs",
         "rtdb_format::batch_ipc::ipc_step::frame_range_mode": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+        "rtdb_format::batch_ipc::ipc_step::frame_rollback": "rust/crates/format/src/batch_ipc/ipc_step.rs",
         "rtdb_format::batch_ipc::ipc_step::inline_schema_needed": "rust/crates/format/src/batch_ipc/ipc_step.rs",
         "rtdb_format::batch_ipc::ipc_step::narrow_frame_limit": "rust/crates/format/src/batch_ipc/ipc_step.rs",
         "rtdb_format::batch_ipc::ipc_step::retained_slice_body": "rust/crates/format/src/batch_ipc/ipc_step.rs",
@@ -75918,6 +75919,18 @@
           "file": "rust/crates/format/src/batch_ipc/ipc_step.rs",
           "find": "    if batch_len == 0 || !has_selected {\n        FrameRangeMode::SingleFrame",
           "replace": "    if !has_selected {\n        FrameRangeMode::SingleFrame"
+        },
+        "w8_ipc_frame_rollback_drops_prefix": {
+          "function": "rtdb_format::batch_ipc::ipc_step::frame_rollback",
+          "file": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+          "find": "    if failed { Some(prefix) } else { None }",
+          "replace": "    if failed { Some(0) } else { None }"
+        },
+        "w8_ipc_frame_rollback_truncates_success": {
+          "function": "rtdb_format::batch_ipc::ipc_step::frame_rollback",
+          "file": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+          "find": "    if failed { Some(prefix) } else { None }",
+          "replace": "    if failed { Some(prefix) } else { Some(prefix) }"
         },
         "w8_ipc_inline_schema_always_false": {
           "function": "rtdb_format::batch_ipc::ipc_step::inline_schema_needed",

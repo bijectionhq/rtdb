@@ -61,6 +61,7 @@
     "proof::ipc_step::compact_stream_has_pages": "rust/crates/format/src/batch_ipc/ipc_step.rs",
     "proof::ipc_step::fragment_dispatch": "rust/crates/format/src/batch_ipc/ipc_step.rs",
     "proof::ipc_step::frame_range_mode": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+    "proof::ipc_step::frame_rollback": "rust/crates/format/src/batch_ipc/ipc_step.rs",
     "proof::ipc_step::inline_schema_needed": "rust/crates/format/src/batch_ipc/ipc_step.rs",
     "proof::ipc_step::narrow_frame_limit": "rust/crates/format/src/batch_ipc/ipc_step.rs",
     "proof::ipc_step::retained_slice_body": "rust/crates/format/src/batch_ipc/ipc_step.rs",
@@ -941,6 +942,40 @@
         {
           "file": "rust/crates/format/src/batch_ipc/ipc_step.rs",
           "function": "frame_range_mode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_ipc_frame_rollback_drops_prefix": {
+      "defect": "Discards completed frames when an append fails.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+          "find": "    if failed { Some(prefix) } else { None }",
+          "replace": "    if failed { Some(0) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+          "function": "frame_rollback",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_ipc_frame_rollback_truncates_success": {
+      "defect": "Discards the newly completed frame after a successful append.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+          "find": "    if failed { Some(prefix) } else { None }",
+          "replace": "    if failed { Some(prefix) } else { Some(prefix) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+          "function": "frame_rollback",
           "category": "postcondition not satisfied"
         }
       ]
