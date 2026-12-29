@@ -50,6 +50,69 @@
     "proof::laws::written_numbers_are_read": "verification/verus/byte_fields/laws.rs"
   },
   "controls": {
+    "word_uses_four_bytes": {
+      "defect": "Assign the width of a 32-bit number to a 16-bit field.",
+      "mutate": [
+        {"file": "rust/crates/storage-encoding/src/field.rs", "find": "len() == 2 && number16(bytes16(n)) == n,", "replace": "len() == 4 && number16(bytes16(n)) == n,"}
+      ],
+      "expect": [{"file": "rust/crates/storage-encoding/src/field.rs", "function": "numbers_have_one_form", "category": "postcondition not satisfied"}]
+    },
+    "skip_the_remainder_width": {
+      "defect": "Advance by the length of the suffix when recovering the bytes behind a field.",
+      "mutate": [
+        {"file": "rust/crates/storage-encoding/src/field.rs", "find": "assert((part + rest).skip(part.len() as int) =~= rest);", "replace": "assert((part + rest).skip(rest.len() as int) =~= rest);"}
+      ],
+      "expect": [{"file": "rust/crates/storage-encoding/src/field.rs", "function": "a_part_is_taken", "category": "assertion failed"}]
+    },
+    "reverse_the_split": {
+      "defect": "Reassemble the consumed prefix after the unread suffix.",
+      "mutate": [
+        {"file": "rust/crates/storage-encoding/src/field.rs", "find": "assert(input.take(width) + input.skip(width) =~= input);", "replace": "assert(input.skip(width) + input.take(width) =~= input);"}
+      ],
+      "expect": [{"file": "rust/crates/storage-encoding/src/field.rs", "function": "a_take_splits", "category": "assertion failed"}]
+    },
+    "prepend_the_last_entry": {
+      "defect": "Place the appended entry before all previous entries in the joined bytes.",
+      "mutate": [
+        {"file": "rust/crates/storage-encoding/src/field.rs", "find": "ensures joined(entries.push(next)) == joined(entries) + next,", "replace": "ensures joined(entries.push(next)) == next + joined(entries),"}
+      ],
+      "expect": [{"file": "rust/crates/storage-encoding/src/field.rs", "function": "one_more_entry", "category": "postcondition not satisfied"}]
+    },
+    "charge_a_sentinel_entry": {
+      "defect": "Count a sentinel field after the last fixed-width entry.",
+      "mutate": [
+        {"file": "rust/crates/storage-encoding/src/field.rs", "find": "assert(width * count == width * (count - 1) + width) by (nonlinear_arith);", "replace": "assert(width * count == width * (count - 1) + 2 * width) by (nonlinear_arith);"}
+      ],
+      "expect": [{"file": "rust/crates/storage-encoding/src/field.rs", "function": "joined_length", "category": "assertion failed"}]
+    },
+    "exclude_empty_entry_lists": {
+      "defect": "Require equal fixed-width encodings to contain at least one entry.",
+      "mutate": [
+        {"file": "rust/crates/storage-encoding/src/field.rs", "find": "ensures a == b,", "replace": "ensures a == b && a.len() > 0,"}
+      ],
+      "expect": [{"file": "rust/crates/storage-encoding/src/field.rs", "function": "same_entries", "category": "postcondition not satisfied"}]
+    },
+    "restart_before_second_field": {
+      "defect": "Decode the second number from the start of the record.",
+      "mutate": [
+        {"file": "verification/verus/byte_fields/laws.rs", "find": "let next = u64_le(&mut cursor);", "replace": "cursor = input;\n    let next = u64_le(&mut cursor);"}
+      ],
+      "expect": [{"file": "verification/verus/byte_fields/laws.rs", "function": "numbers_read_back", "category": "assertion failed"}]
+    },
+    "write_first_field_twice": {
+      "defect": "Widen the first number and write it into the second field.",
+      "mutate": [
+        {"file": "verification/verus/byte_fields/laws.rs", "find": "put_u64(&mut out, second);", "replace": "put_u64(&mut out, first as u64);"}
+      ],
+      "expect": [{"file": "verification/verus/byte_fields/laws.rs", "function": "written_numbers_are_read", "category": "assertion failed"}]
+    },
+    "prefix_counts_the_suffix": {
+      "defect": "Include the following record in the length-prefixed payload.",
+      "mutate": [
+        {"file": "verification/verus/byte_fields/laws.rs", "find": "prefixed_field(big_endian::bytes32(length) + field + rest) == Some((field, rest)),", "replace": "prefixed_field(big_endian::bytes32(length) + field + rest) == Some((field + rest, Seq::empty())),"}
+      ],
+      "expect": [{"file": "verification/verus/byte_fields/laws.rs", "function": "a_prefixed_field_reads_back", "category": "postcondition not satisfied"}]
+    },
     "a_home_entry_uses_the_cell_tag": {
       "defect": "The reader expects endpoints before a Home part name.",
       "mutate": [{"file":"rust/crates/domain/src/publication/header.rs","find":"Scope::Home([0xfe])","replace":"Scope::Home([0xff])"}],
