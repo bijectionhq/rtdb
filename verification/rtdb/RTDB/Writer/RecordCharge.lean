@@ -3,14 +3,12 @@ import RTDB.Writer.LogHeadroom
 /-!
 # The native byte charge of one log record
 
-`LogBudget::admit` (rust/crates/writer/src/pipeline.rs) charges each sealed record of a group
-`retained_charge(record.bytes.len())` (`Frame::new`, rust/crates/writer/src/acknowledged.rs), and
-`retained_charge` (rust/crates/log/src/segment_log/charge.rs) is the length, or 1 for an empty record.
-The record is the stored form `charge::pack(RECORD, opening, sealed)`, read back by `charge::stored`, so its length is
-fixed by four encoders,
-transcribed here for a continuing frame that is neither an idle beacon, a genesis frame nor an extension:
+`PreparedFrame::charge` in `rust/crates/tx-derive/src/record_codec.rs` charges the frame body.
+`retained_charge` in `rust/crates/tx-derive/src/record_codec/codec_step.rs` returns its length or one for an empty body.
+The scoped adapter adds its own header in `rust/crates/log/src/frame.rs`.
+The model below counts the following encoding components for a continuing frame.
 
-* the stored record (`charge::pack`, read by `charge::stored`): the 12-byte `RTDB-RECORD` mark, a 4-byte opening
+* the modeled stored record: the 12-byte `RTDB-RECORD` mark, a 4-byte opening
   length, the opening and the sealed unit;
 * the opening (`FrameOpening::encode`, rust/crates/frame-evidence/src/frame_header/opening.rs): the 32-byte record leaf, then
   `FrameHeader::encode`: version, variant, segment (16), hiding digest (32) and tag byte, 51 bytes, then 8 for a
@@ -20,7 +18,7 @@ transcribed here for a continuing frame that is neither an idle beacon, a genesi
   fixed frame header, 7 bytes and a 16-byte GCM tag per chunk, and the payload wire.
   The wire is the 32-byte salt and the entry in one chunk, or, when the entry is 64 bytes to 16 MiB and its LZ4 block
   is more than 36 bytes smaller, the salt in one chunk and a 4-byte size and the block in another;
-* the entry (`record_frame::encode`, rust/crates/log/src/segment_log/record_frame.rs): a 4-byte codec tag, one
+* the entry (`record_frame::encode`, rust/crates/tx-derive/src/record_codec/record_frame.rs): a 4-byte codec tag, one
   masking byte, the 8-byte writer epoch, a 4-byte witness count and 24 bytes per folded witness, then the record body: raw, or, when the
   record is at least `APPEND_BYTES / 2` and its zstd block is more than 4 bytes smaller, a 4-byte length and the block.
 

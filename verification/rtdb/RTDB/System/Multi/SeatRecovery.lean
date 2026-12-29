@@ -4,17 +4,12 @@ import RTDB.Writer.Sequencer
 /-!
 # Seat submission and recovery correspondence
 
-The writer's acknowledged end moves in exactly two places, and both are bound here to the native source.
-
-Submission and poll, `rust/crates/log/src/seat.rs`:
-- `Seat::send_on` claims `AppendExpectation::for_records(segment, at, records, _)` on the capability's segment after
-  its pre-send refusals (`Malformed` on an empty batch, `Fenced` on a moved stand, a seen fence or a withdrawal, an
-  unknown outcome while `Stand::unknown_seen`); every refusal claims nothing.
-- the `VerifiedPending` future verifies the reply against the exact sending segment and claim
-  (`appended.verify(&sent_segment, &bound, verifier)`), then rechecks the cell write fence;
-  a rejected, wrong-end, unbound, unauthorized or unknown outcome marks the stand unknown
-  (`Stand::mark_unknown_claim`, `Stand::mark_unknown`), so `Stand::is_current_authority` is false.
-- `writer/src/pipeline/writer/append.rs` then sets `writer.acknowledged = through` from the verified end.
+The model separates submission from recovery.
+In `rust/crates/writer/src/home_log.rs`, `LogSeat::send` submits a generation-bound batch and
+`LogSeat::observe` records the outcome.
+`Writer::append_on` in `rust/crates/log/src/writer.rs` delegates an admitted batch to Logkeeper.
+An unknown claim remains outstanding until settlement.
+The model's packet and authority checks are premises at that boundary.
 
 Recovery and restart, `rust/crates/writer/src/pipeline/writer/recovery.rs::recover_prefix`:
 - before `catch_up(head)`: `head < protected` withdraws, `protected = installed.map_or(acknowledged, max)`

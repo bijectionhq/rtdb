@@ -1,6 +1,6 @@
 import Std
 
-/-! The presence tag in `rust/crates/log/src/head_annex_step.rs` accepts only the byte values 0 and 1. -/
+/-! The model accepts only 0 and 1 as presence tags. Logkeeper now owns the annex codec. -/
 
 set_option autoImplicit false
 

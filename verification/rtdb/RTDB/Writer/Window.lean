@@ -41,7 +41,7 @@ The assignment `assign` is `system_time::assign` over the witnessed upper bound 
 
 namespace RTDB.Writer.Window
 
-/-- `rtdb_log::Witnessed`: the keepers' witnessed interval. -/
+/-- `rtdb_domain::time::TimeWindow`: the keepers' witnessed interval. -/
 structure Witness where
   lo : Int
   hi : Int

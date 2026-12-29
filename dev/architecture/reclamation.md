@@ -438,7 +438,7 @@ The admission names the writer epoch that asked, and a park compares it before i
 It is one read of the register, so it can go stale when a writer of a later epoch covers a later cut.
 `RootRegister::edited` decides again on the register it changes and then refuses the edit.
 `CollectionRecords::store_parked` writes the root object under the writer's own claim and returns the `ParkedObject` that `park_checkpoint` also takes, so an entry never precedes its object and a collection cannot take the object in between.
-A caller names its writer epoch with `rtdb_log::AppendAuthority`, which other crates obtain only from an observed head or from the head a seal replaces.
+The writer obtains `rtdb_writer::AppendAuthority` from the generation its seat won.
 A fenced writer still holds the lower epoch it installed, so the register compares the epoch on every pass.
 `WriterRoots` carries the history, newest root, proposed upload and required positions of one opened writer, so an edit cannot combine two openings.
 Collection and disposal refuse `rtdb.erasure/owner-reference` when a stored entry remains in the retired owner-reference directory.
@@ -633,17 +633,11 @@ A collection due that finds outstanding retirement records stays armed for anoth
 A due is armed before the row of a log retirement is stored and again after it, as [below](#the-retirement-of-a-log).
 Maintenance flushes under current tenure even without a new transaction.
 With no rolled tail, a log that is owed still leads to a seated pass that can use a verified parked predecessor whose exact sealed object the root register selects.
-One decision, `CollectionRecords::trim_basis`, admits every writer puncture and every trim of a live log, that of a park included.
-Its result is the only value those steps accept.
-It requires the root register to select the checkpoint, by published catalog or by a park's exact seal, and its object to open as this database's root.
-Then `DatabaseLog::name_checkpoint` asks Logkeeper to verify the evidence and the stored root and to find the cut on the chain of the public head.
-The `TrimBasis` holds the `NamedCheckpoint` that this returns, so one value carries both decisions into every puncture and trim.
-A trim also needs the archive's account of every record through its cut (`AccountedHistory`), and a puncture that of its segment (`KeptRecords`), as [the table](#what-a-deletion-on-a-live-database-must-leave) says.
-Lean `System.PublishedPoint` carries the register's decision into the log's execution: when the key of an installed segment goes, a covered root that was never released still answers for every record the segment had acknowledged.
-It lives in the log crate, whose `puncture_frame`, `shred_through` and `trim_through` take it and refuse a position it does not cover.
-`puncture_frame` turns the covered position into a `ReleasedRecord`, which `RecordProtection::puncture` takes by value.
-Only `ReleasedRecord::of` makes one, it is not `Clone`, and no other crate can call that function, so the compiler keeps every other caller from a record's key.
-The crate-graph check keeps both to the ledger: `held` is a function of `rtdb_log::release_evidence`, which no crate but the ledger may name, and `DatabaseLog::confirm_trim` takes the `TrimCut` that it makes.
+[CollectionRecords::trim_basis](../../rust/crates/reclaim-ledger/src/collection/trim.rs) selects the registered checkpoint, reads the root back from storage and checks its digest.
+The installed durable root returned by Logkeeper must equal that checkpoint.
+Only this module constructs `TrimBasis`, which carries the cursor and digest.
+[CollectionRecords::retire_through](../../rust/crates/reclaim-ledger/src/collection/log_retirement.rs) checks archive coverage and records the request before asking Logkeeper to trim.
+It confirms the position only after the returned cursor and digest match the request.
 After a crash, a segment between the head and the checkpoint can be gone, and the head then cannot name the checkpoint again.
 Its records stay, and the writer owes one new root (`WriterCore::unnamed_root`), which lies in the head's own segment and so is always nameable.
 A park that meets this, or whose root a newer one replaced, leaves its segment, which goes under the newer root.
@@ -673,11 +667,12 @@ The bound also requires complete-table pruning, retired-object settlement and du
 
 A failover or re-seating takes the same database over, so one head covers every writer seat.
 
-
-
+The following collection replay model describes the former in-tree head and annex protocol.
+Logkeeper now owns those register transitions.
+RTDB tracks the requested and confirmed positions in `LogRetirement`.
 
 A clean pass proposes a candidate on the head.
-The [release step](../../rust/crates/log/src/restorable_floor/release.rs) requires the candidate to exceed `collected_before` without crossing the committed floor.
+The historical release model requires the candidate to exceed `collected_before` without crossing the committed floor.
 It uses a fresh keeper round after reading the row of the log retirement and rereading the root register.
 The first pass starts a wait from that round’s upper bound, covering the slowest allowed key reader and timer precision.
 A later clean pass must reach the same position or a higher one, with a new lower bound at least the stored deadline.
@@ -700,7 +695,7 @@ Every nonzero collected position then has two distinct successful comparisons.
 The first installed that claim with its exact deadline.
 The second read a state after that installation, reached the position again and used a lower bound at least the deadline.
 The same second comparison may arm the next claim.
-The [register checks](../../rust/crates/log/src/scoped_head/annex_step.rs) enforce preservation of both fields across seals and floor raises.
+Preservation of both fields across seals and floor raises is a premise of that model.
 The proof still requires each change of the pair to come from an authorized collection pass.
 Authentic clock and row inputs and the provider comparison remain separate obligations.
 

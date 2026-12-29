@@ -2209,8 +2209,6 @@
    "erases-closed/",
    "family/",
    "final-retirement/",
-   "head-annex/",
-   "head/",
    "held-answer-floor/",
    "held-answers/",
    "keys/",
@@ -24536,6 +24534,13 @@
     "serde.variant Unfinishable::unreadable_receipt"
    ],
    "reason": "The scoped log cutover replaced the former move fence, restore work, lifecycle read, parked seal and unfinishable replay forms. Deployments reset at the cutover."
+  },
+  {
+   "names": [
+    "key.prefix head-annex/",
+    "key.prefix head/"
+   ],
+   "reason": "ec338e4a9ad moved the head/ and head-annex/ register grants into Logkeeper client_policies. Logkeeper owns both key prefixes."
   }
  ]
 }

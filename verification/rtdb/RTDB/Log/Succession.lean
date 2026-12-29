@@ -3,23 +3,19 @@ import Std
 /-!
 # The databases that continue one that ended
 
-`rust/crates/log/src/succession.rs` and `rust/crates/log/src/head_annex/succession.rs`.
-Logkeeper ends a log and names no other.
-The closing write of the head carries the succession in its annex, so the end and its successors become visible together, and
-an ended head takes no later write.
+This model describes the former succession annex.
+The scoped backend now owns the head and reports a close or loss through `RtdbLog::state`.
+RTDB checks the successor named by a history release in `CollectionRecords::retire_ended_log`
+(`rust/crates/reclaim-ledger/src/collection/log_retirement.rs`).
 A split names two to sixteen children, each once and each with the digest of the filter that selects its rows.
 A declared loss names at most one successor.
 
 The segment keys of the ended log drop only once each successor that its end names is settled: it has a published root of its
-own register, or its disposal is admitted (`rtdb_log::settled_children`).
+own register, or its disposal is admitted.
 An ordinary fork never holds them, because it begins on a stored root and reads its parent's patches and not its log.
 A dropped log names no successor, so its keys wait for none.
 
-| Model | Rust |
-| --- | --- |
-| `Successor`, `SplitChild`, `Succession` | `succession::{Successor, SplitChild, Succession}` |
-| `admissible`, `encode`, `read` | `head_annex::succession::{admissible, put, read}` |
-| `Standing`, `settled` | `settled_children::ChildStanding` and the admission of `SettledChildren` |
+The model's multi-child encoding is separate from the current release check.
 
 A name enters the codec as one part here. Its length prefix and its grammar are not modelled.
 -/

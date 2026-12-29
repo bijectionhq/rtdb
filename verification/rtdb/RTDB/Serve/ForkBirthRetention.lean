@@ -10,16 +10,12 @@ Fork birth evidence survives disposal and pool moves (RTDB 681517affd).
 One database whose head says forked or SucceedsLoss keeps its signed birth in its genesis segment until a durable
 copy exists: the scoped head's birth slot when its heads are scoped, the seal Archive's birth pack otherwise.
 
-Production correspondence (`shells/inherited-restore.json`, `shells/terminal-successor.json`):
-- `rust/crates/writer/src/pipeline/cut_evidence.rs`: `keep_segment_evidence` runs `ensure_durable_birth`
-  (`keepBirth`), and `puncture_segment_records` runs `require_durable_birth` before any prefix disposal
-  (`Step.dispose`), covering `drop_covered_segments`, `drop_parked_segment` and the cold restore's undropped
-  segments.
-- `rust/crates/log/src/scoped_head.rs`: the matching-tag CAS keeps the scoped envelope's birth slot in the single head register (`Step.move`).
-  `HeadObservation::verify_move_evidence` checks the same parked source and the seal's move scope binds its version.
-- `rust/crates/writer/src/pipeline/restore.rs`: `ForkHistory::fork_birth_proof -> Result<SealedBirth>` (`floor`): the
-  observed slot, else a refusal when scoped, else the Archive's birth, else the genesis batch on the log, else a
-  refusal with `rtdb/birth-evidence-missing`.
+The model predates the scoped backend.
+`Step.move` assumes that moving a head preserves its birth evidence.
+Logkeeper owns the register comparison.
+RTDB reads birth packets through `rust/crates/writer/src/pipeline/cut_evidence.rs` and
+checks the parent basis in `rust/crates/fold-persisted/src/durable_roots.rs`.
+These checks alone do not prove the model's move premise.
 
 `Guards.code` holds every guard; each control drops one and breaks the law named beside it.
 -/

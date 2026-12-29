@@ -1,7 +1,7 @@
 // FAMILY-END-1..5: the lineage key of a family goes only after everything that could still need it.
 //
 // The times are true times. A keeper round that began at `asked` and had answered at `answered` gives bounds with
-// `asked <= upper` and `lower <= answered` (`rtdb_log::Witnessed`). That premise is Logkeeper's law about its rounds.
+// `asked <= upper` and `lower <= answered` (`rtdb_domain::time::TimeWindow`). That premise is Logkeeper's law about its rounds.
 use crate::{Observed, ReadSince, coord::DatabaseId, family_end::*, timestamp::Timestamp};
 use vstd::{array::array_as_slice, prelude::*};
 

@@ -2,7 +2,7 @@
 How many acknowledged commits the loss of a region costs. A replacement starts from the newest certified cut, so every
 acknowledged commit above that cut is gone. A cell that states a limit refuses the user write that would exceed it.
 
-The shipped decision is `rust/crates/log/src/uncovered.rs`; `WriteView::require_covered` asks it before a write is ordered.
+The shipped decision is `rust/crates/writer/src/pipeline/writer/decisions/uncovered.rs`; `WriteView::require_covered` asks it before a write is ordered.
 What the model takes as given, and who discharges it:
 
 * A cut that a node observed is certified, and a later cut covers at least as much (`certify`). The witness lets the

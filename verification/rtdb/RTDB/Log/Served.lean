@@ -7,7 +7,7 @@ import Datum.Settlement
 
 A process that reads a segment before its end is recorded keeps, for that
 segment, the written record of its highest claim (`Settlement.Frontier.served`,
-Rust `rtdb_log::served::ledger::ServedTail`). Since Phase 21 the claims live in a
+Rust `rtdb_served::served::ledger::rows::ServedTail`). Since Phase 21 the claims live in a
 log of the reader's own (`rtdb_served::served::Revocations`), whose records
 are `Claim p`, `Kept e` and `Revoked f` (Rust `ServedRecord`). The reader's
 state and incident feed come from replaying those records with `List.foldl step`.

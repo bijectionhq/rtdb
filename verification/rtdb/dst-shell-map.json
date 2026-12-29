@@ -4,7 +4,7 @@
   {"name": "sim",
    "files": ["rust/crates/host/tests/sim.rs"],
    "roots": ["full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_monotonicity", "full_cluster_pinned_wave1_to_3_regression_seeds", "full_cluster_chaos_seed_replays_bit_for_bit_identically"],
-   "support": ["rust/crates/host/tests/support/mod.rs", "rust/crates/host/tests/support/shrink.rs", "rust/crates/host/tests/support/seed.rs", "rust/crates/host/tests/support/backoff.rs", "rust/crates/host/tests/support/history_law.rs", "rust/crates/identity/src/faulty.rs", "rust/crates/keys/src/faulty.rs", "rust/crates/log/src/keeper/faulty.rs", "rust/crates/net/src/faulty.rs", "rust/crates/log/src/memory/simulated.rs", "rust/crates/effects/src/deterministic.rs"],
+   "support": ["rust/crates/host/tests/support/mod.rs", "rust/crates/host/tests/support/shrink.rs", "rust/crates/host/tests/support/seed.rs", "rust/crates/host/tests/support/backoff.rs", "rust/crates/host/tests/support/history_law.rs", "rust/crates/identity/src/faulty.rs", "rust/crates/keys/src/faulty.rs", "rust/crates/host/src/memory/logs.rs", "rust/crates/net/src/faulty.rs", "rust/crates/effects/src/deterministic.rs"],
    "run": "python3 dev/run-dst-fleet.py --buggify --sim-seeds 8 --model-seeds 0 --wire-seeds 0",
    "note": "Whole nodes, a follower, a worker and Control over six simulated keepers. No statement of it erases a row."},
   {"name": "sim_corrupt_objects",
@@ -75,12 +75,7 @@
    "roots": ["a_seeded_run_of_batches_keeps_the_judge_the_check_and_the_replay_together"],
    "support": ["rust/crates/tx/src/transact/tests/pairs/batches.rs"],
    "run": "cargo test --locked -p rtdb-tx a_seeded_run_of_batches",
-   "note": "Seeded batches that the judge writes and a follower replays. It injects no fault."},
-  {"name": "log_loss",
-   "files": ["rust/crates/log/tests/r88.rs"],
-   "roots": ["a_returning_quorum_cannot_serve_above_a_recorded_loss_after_restart"],
-   "run": "cargo test --locked -p rtdb-log --test r88",
-   "note": "One fixed history over the keepers of logkeeper-testkit: lost and restarted keepers on a paused clock."}
+   "note": "Seeded batches that the judge writes and a follower replays. It injects no fault."}
  ],
  "injectors": [
   {"class": "crash_disk", "pattern": "\\bSimDiskFaults\\s*\\{", "what": "failed, partial and misdirected writes, failed syncs and reads, torn tails"},

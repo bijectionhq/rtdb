@@ -73,7 +73,7 @@ structure Authorization (Principal Capability Request : Type) where
   presented : Capability → Request → Prop
   issuedFor : Capability → Principal → Request → Prop
 
-/-- One keeper time round the execution verified through `rtdb_log::Witnessed` (Logkeeper `DurableTime`): its selected
+/-- One keeper time round the execution verified through `rtdb_domain::time::TimeWindow` (Logkeeper `DurableTime`): its selected
 answers under one nonce and fault budget, the policy floor and measured duration it was derived under, and the witnessed
 interval derived from them. `signedAt`, `bad`, `origin` and `finished` are the ghost truth the X-7 premise speaks of:
 each answer's true signing instant, which members are faulty, and the true span of the caller's round. `members` are the

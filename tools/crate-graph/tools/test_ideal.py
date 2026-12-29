@@ -140,6 +140,7 @@ class Architecture(unittest.TestCase):
         })
         self.assertEqual(ideal.inversions(packages), {
             ('normal', 'rtdb-adapter-services', 'rtdb-native-api'),
+            ('normal', 'rtdb-adapter-services', 'rtdb-plan'),
             ('build', 'rtdb-adapter-services', 'rtdb-writer'),
             ('normal', 'rtdb-erasure', 'rtdb-writer'),
             ('normal', 'rtdb-query', 'rtdb-sql'),
@@ -202,7 +203,7 @@ class Architecture(unittest.TestCase):
         self.assertTrue(ideal.permits('rtdb-database', 'rtdb-query', 'normal'))
         self.assertFalse(ideal.permits('rtdb-identity-aws', 'rtdb-s3', 'normal'))
         self.assertFalse(ideal.permits('rtdb-s3', 'rtdb-identity', 'normal'))
-        self.assertTrue(ideal.permits('rtdb-s3', 'rtdb-identity-records', 'normal'))
+        self.assertFalse(ideal.permits('rtdb-s3', 'rtdb-identity-records', 'normal'))
         self.assertFalse(ideal.permits('rtdb-trust', 'rtdb-net', 'normal'))
         self.assertTrue(ideal.permits(feeds, 'rtdb-query', 'normal'))
         for consumer in ('database', 'session', 'cell', 'adapter-services', 'native-api'):
@@ -294,9 +295,9 @@ class Architecture(unittest.TestCase):
         self.assertFalse(ideal.permits('rtdb-pg-codec', 'rtdb-eval', 'normal'))
         self.assertTrue(ideal.permits('rtdb-pgwire', 'rtdb-pg-codec', 'normal'))
 
-    def test_log_owns_terminal_registers_without_identity(self):
-        self.assertTrue(ideal.permits('rtdb-log', 'rtdb-store', 'normal'))
-        self.assertTrue(ideal.permits('rtdb-log', 'rtdb-blob', 'normal'))
+    def test_scoped_log_adapter_needs_no_register_store_or_identity(self):
+        self.assertFalse(ideal.permits('rtdb-log', 'rtdb-store', 'normal'))
+        self.assertFalse(ideal.permits('rtdb-log', 'rtdb-blob', 'normal'))
         self.assertFalse(ideal.permits('rtdb-store', 'rtdb-log', 'normal'))
         self.assertFalse(ideal.permits('rtdb-log', 'rtdb-identity', 'normal'))
         self.assertFalse(ideal.permits('rtdb-identity', 'rtdb-log', 'normal'))
@@ -370,7 +371,10 @@ class Architecture(unittest.TestCase):
         packages['rtdb-cli'] = package([('embedded', None)])
         packages['rtdb-host'] = package([('embedded', 'dev'), ('embedded', 'build')])
         self.assertEqual(ideal.inversions(packages), {
-            ('normal', 'rtdb-embedded', 'rtdb-log'),
+            ('normal', 'rtdb-local-log', 'rtdb-frame-evidence'),
+            ('normal', 'rtdb-local-log', 'logkeeper-contract'),
+            ('normal', 'rtdb-local-log', 'logkeeper-durable'),
+            ('normal', 'rtdb-local-log', 'logkeeper-primitives'),
             ('dev', 'rtdb-embedded', 'rtdb-tx'),
             ('normal', 'rtdb-embedded', 'logkeeper-local'),
             ('normal', 'rtdb-local-log', 'rtdb-tx'),
@@ -417,7 +421,7 @@ class Architecture(unittest.TestCase):
         for kind in ('normal', 'dev', 'build'):
             for name in sorted(ideal.MAP):
                 self.assertEqual(ideal.permits(harness, name, kind),
-                                 kind == 'normal' and name in {'rtdb-client-api', 'rtdb-value'}, (name, kind))
+                                 kind == 'normal' and name in {'rtdb-client-api', 'rtdb-schema', 'rtdb-value'}, (name, kind))
                 self.assertEqual(ideal.permits(name, harness, kind),
                                  kind == 'dev' and name in {'rtdb-acceptance', 'rtdb-embedded', 'rtdb-testkit'}, (name, kind))
             self.assertEqual(ideal.permits('rtdb-acceptance', 'rtdb-client-api', kind), kind == 'dev')
@@ -453,18 +457,17 @@ class Architecture(unittest.TestCase):
         for name in ('adapter-feeds', 'erasure', 'fold-persisted', 'maintenance', 'query', 'tx', 'writer'):
             self.assertTrue(ideal.permits(f'rtdb-{name}', 'rtdb-typed-index', 'normal'), name)
 
-    def test_physical_imports_and_old_release_module_are_forbidden(self):
+    def test_physical_log_facade_is_forbidden_in_production_and_tests(self):
         with tempfile.TemporaryDirectory() as directory:
             repo = Path(directory)
             packages = {}
             for name, text in {
                 'log': 'pub mod physical;',
                 'cell': 'use rtdb_log::{Admin, physical as raw};',
+                'writer': '// rtdb_log::physical\nconst NAME: &str = "rtdb_log::physical";',
+                'host': 'use rtdb_log::physical as raw;',
+                'erasure': 'mod release_evidence;',
                 'history': 'use rtdb_log::physical::Lsn;',
-                'reclaim-ledger': 'use rtdb_log::release_evidence::trim_cut;',
-                'writer': '// `release_evidence` is gone.\nconst NAME: &str = "release_evidence";',
-                'erasure': 'use rtdb_log::{TrimCut, release_evidence as made};',
-                'host': 'use rtdb_log as log;\nfn f() { log::release_evidence::keeper_journaled(()); }',
             }.items():
                 source = repo / name / ('tests/held.rs' if name == 'host' else 'src/lib.rs')
                 source.parent.mkdir(parents=True)
@@ -474,10 +477,8 @@ class Architecture(unittest.TestCase):
         self.assertEqual(found, {
             ('module', 'log/src/lib.rs', 'rtdb-log::physical'),
             ('module', 'cell/src/lib.rs', 'rtdb-log::physical'),
+            ('module', 'host/tests/held.rs', 'rtdb-log::physical'),
             ('module', 'history/src/lib.rs', 'rtdb-log::physical'),
-            ('module', 'reclaim-ledger/src/lib.rs', 'rtdb-log::release_evidence'),
-            ('module', 'erasure/src/lib.rs', 'rtdb-log::release_evidence'),
-            ('module', 'host/tests/held.rs', 'rtdb-log::release_evidence'),
         })
         self.assertEqual({ideal.outright_reason(entry) for entry in found}, {ideal.MODULE_REASON})
 
@@ -900,7 +901,8 @@ class Architecture(unittest.TestCase):
 
     def test_the_document_names_every_quarantined_crate(self):
         text = ideal.TARGET.read_text()
-        mutated = text.replace('`rtdb-tx`, `rtdb-writer`', '`rtdb-writer`')
+        before, marker, quarantine = text.partition('**Quarantined crates.**')
+        mutated = before + marker + quarantine.replace('`rtdb-tx`, ', '', 1)
         self.assertNotEqual(mutated, text)
         self.assertEqual(ideal.check_doc(mutated, {}), [
             'the Logkeeper quarantine of rtdb-tx differs between README.md and ideal.py',

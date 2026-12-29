@@ -184,9 +184,9 @@ These observations do not enter the replicated log.
 ### Releasing retained log
 
 `pipeline/log_pressure.rs` decides how a writer releases log bytes.
-The keepers release a log by whole sealed segments, and client appends stop at three quarters of the quota, so a segment ends when it alone holds a quarter (`rtdb_log::roll_bytes`).
-A quota refusal, an append every keeper refused and `Seat::crowded` set one state, `LogPressure`.
-`LogLoad::relief` picks one step from the applied prefix: `Publish`, `Cut`, `Roll`, `Drop` or `Probe`.
+The [relief decision](../../rust/crates/writer/src/pipeline/log_pressure/relief_step.rs) sets the threshold for a new root at a quarter of the quota, with a minimum of one byte.
+Logkeeper controls segment rotation and reports capacity pressure through the append outcome.
+`LogLoad::relief` selects `Publish`, `Cut`, `Root` or `Trim` from the applied prefix.
 The writer runs that step ahead of its submission queue (`Turns::rank`) and asks again.
 `ReliefSchedule` repeats a step at once only if the segment, the log floor or the newest root moved, and backs off to 32 s otherwise.
 The keepers say that they are full only when they answer an append, so a database that writes nothing would never hear it.

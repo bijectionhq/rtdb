@@ -34,11 +34,11 @@ A process that counts keepers' answers for the lost segment without having verif
 `LossCertificate` may count a named member's store that returned with its old disk. No premise says this does not
 happen. RTDB's readers of an unended tail are the writer, installing what a quorum acknowledged, and the followed
 database's replica (`rtdb_database::replica::Replica`): before either serves a position, its claim is a record of the
-node's served log (Rust `rtdb_log::served::ledger::ServedRecord`, held by
+node's served log (Rust `rtdb_served::served::ledger::rows::ServedRecord`, held by
 `rtdb_served::served::Revocations` for the node across restarts). The node's claims are the Fold of that log
-(`RTDB.Log.Served.servedRun`), each one `Settlement.Frontier.served segment (p, ())`. Every checked head read of the
-database (`rtdb_log::checked_head`), a restart's replay and the settler's head reads settle it by the segment's
-`TailEnd`, walking the head's lineage back to the served segment's end. By `Settlement.Frontier.served_settles` and
+(`RTDB.Log.Served.servedRun`), each one `Settlement.Frontier.served segment (p, ())`. The node replays its own journal on restart.
+`Revocations::settle_owed` derives a `TailEnd` from `RtdbLog::state` and, for a writing database, its durable root.
+By `Settlement.Frontier.served_settles` and
 `RTDB.Log.Served.served_run_once` the record is never retracted and a revoked claim raises exactly one incident, none
 at or below the frontier, and none again after a restart (`Served.served_restart`) or a second `Revoked`
 (`Served.revoked_stays`).

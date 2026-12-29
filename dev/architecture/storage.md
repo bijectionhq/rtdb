@@ -605,7 +605,7 @@ That works after the source writer is fenced, and no caller is told of it.
 The import of a database takes the fence, certificate and exact source-to-replacement database mapping.
 The reader grants only exact object reads under the manifest prefix in the partner bucket.
 Reader admission is a keeper judgement, never a host-clock one (Phase 20 G20).
-The designated recovery node takes a fresh cell-clock round of its own pool's keepers (`rtdb_cell` `PoolKeeperClock` over `rtdb_log::KeeperTime::scope_round`).
+The designated recovery node samples the configured clock through `rtdb_domain::time::TimeOracle::time_window`, which the scoped log adapter implements using Logkeeper's bounded time.
 `ReaderGrant::admit_reader` (`rtdb-dr-recovery` `reader_live`) then judges the grant's expiry with Logkeeper's `judge_witness`, and only `NotYet` admits: the round's ceiling lies strictly before the expiry.
 It judges at opening, at exposure (`RecoveryExposure.now`), at the lineage hand-off (`inherited_lineage`), and before and after every object read (`ScopedReader`).
 The judgement that admits each act is the one on a round begun after the act completed, and the act's result is discarded on refusal: the regional opening, the exposure's image, the lineage key and each object read (Logkeeper `Lease.use_precedes_end` covers only an act at or before the admitting round's start).

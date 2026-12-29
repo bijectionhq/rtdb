@@ -7,19 +7,10 @@ import Logkeeper.Catalog
 
 One head key of a database, under the assumption that a conditional put is a linearizable compare-and-set and that a GET
 returns the latest value.
-Logkeeper writes heads there, and RTDB writes the tombstone of a database that is never born
-(`rust/crates/log/src/unborn.rs`, `rust/crates/frame-evidence/src/unborn.rs`).
-Logkeeper knows nothing of tombstones: RTDB's registers refuse every read of one, so no caller of Logkeeper takes it for a
-head or learns its tag.
-
-| Model | Rust |
-| --- | --- |
-| `Write.birth` | Logkeeper's `Heads::birth`, a put under `Condition::Absent` |
-| `Write.retire` | `ScopedHeadRegisters::retire_unborn`, a put of `UnbornFenceReceipt::bytes` under `Condition::Absent` |
-| `Write.replace` | every seal, park, end and annex write, under the tag of the head that it read |
-| `stored`, `readHead` | `load_head`, and the refusal of a tombstone |
-| `retireOutcome`, `settleRetire` | the reply of `retire_unborn` and its second read |
-| `decodeSlot`, `decodeReceipt` | the head codec after `UnbornFenceReceipt::decode` |
+The modeled retirement writes a tombstone under the same absence condition as birth.
+The receipt codec remains in `rust/crates/frame-evidence/src/unborn.rs`.
+The scoped adapter delegates birth to Logkeeper and no longer implements the register race locally.
+The model assumes that a tombstone cannot be read as a head or used to obtain a replacement tag.
 
 The ghost fields `headTags`, `born` and `retired` record every tag issued to a head write, whether a birth landed, and which
 receipt a retirement landed.
@@ -45,7 +36,7 @@ structure Receipt where
   decision : Nat
 deriving DecidableEq
 
-/-- `rtdb_log::unborn::RetireUnborn`. -/
+/-- The modeled outcome of retiring a database before birth. -/
 structure Order where
   child : Nat
   feedKey : Nat

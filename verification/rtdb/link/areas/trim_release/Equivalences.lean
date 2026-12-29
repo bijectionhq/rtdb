@@ -1,11 +1,11 @@
 import RTDB.Link.Generated
 import RTDB.System.Compose.TrimRelease
 
-/-! The trim basis lets a record go only up to `TrimCut::limit` (`rust/crates/log/src/release_evidence/trim_cut.rs`, spec `trim_limit`),
-which is `RTDB.System.Compose.TrimRelease.limit`: the floor it releases is covered by the checkpoint it names
+/-! The model's `RTDB.System.Compose.TrimRelease.limit` bounds release by the named checkpoint
 (`TrimRelease.released_covered`).
-The six postconditions in `database_scope/retirement_step.rs` connect the public head, segment selection, disposal and
-the attested key lease to the same model. -/
+The ledger checks the registered root in `rust/crates/reclaim-ledger/src/collection/trim.rs`.
+Logkeeper owns segment selection and physical release.
+The equivalences below describe the modeled decisions. -/
 
 namespace RTDB.Link.trim_release
 

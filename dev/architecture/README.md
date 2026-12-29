@@ -378,12 +378,10 @@ It knows no table and no authority.
 `rtdb-embedded` composes it with the transaction fold.
 No server links it.
 `rtdb-served` owns the node's journal of served positions, loss settlements and revocation incidents.
-`rtdb-log` owns ordered database log operations, the scope that a call to a served database names (`ScopeRef`), fencing, witnessed time, checked log-end witnesses and both halves of TERM-v1.
-It also owns sealed log wire records and verifies their evidence, using the frame headers of `rtdb-frame-evidence` and the lineage values of `rtdb-history`.
-Its module `release_evidence` carries the ledger's evidence for log reclamation in `TrimCut`, `AccountedHistory`, `HistoryGivenUp`, `RetiredParkedPrefix` and `KeeperJournaled`.
-What makes one is a free function of that module, and the crate root re-exports the types alone.
-Only `rtdb-reclaim-ledger` may name the module, in tests either: `EXCLUSIVE_MODULES` in `ideal.py` reads the sources of every other crate for it, and no entry under [Known violations](#known-violations) can exempt one.
-Its `Adapter` binds a Logkeeper client to one scope, and the other crates read and write a log through the port `RtdbLog` and the `Writer` that it opens.
+`rtdb-log` binds a scoped Logkeeper backend to `RtdbLog` and its `Writer`.
+It encodes frames, verifies evidence through the backend and projects time bounds and log state.
+`rtdb-reclaim-ledger` owns `TrimBasis` and the durable retirement intent.
+Only its trim module can construct the basis after reading back the registered root and matching it against the installed root.
 `rtdb-keys` declares the injected `Keystore` port, which wraps and unwraps one 32-byte key under a key of the host, and `rtdb-aws-dr` implements it over KMS.
 `rtdb-keys` owns `KeyService` (`GenerationState::{Live, Destroyed, Absent}`), `KeyRetirement`, the test-support fault decorator `FaultyKeyService` (`KeyRetirement::faulty`), dense per-database `DatabaseKeys` (`destroy_series` requires a `CondemnedSeries`), publication `UnitKeyrings`, `SecretVault`, the physical storage key of shared pages, the key generations that a pool signs and seals session state under, and protected-read token key custody.
 `rtdb-dr-recovery` owns what a Cell does about the loss of its region: the witnessed head of each fork family, the shipping of certified images to the partner region, the settlement of their keys and the succession of the lost writer.
@@ -1121,10 +1119,8 @@ The remaining `logkeeper-testkit` ports are `rtdb-testkit`, `rtdb-sim` and `rtdb
 
 **Quarantined crates.** `rtdb-adapter-api`, `rtdb-adapter-feeds`, `rtdb-adapter-server`, `rtdb-adapter-services`, `rtdb-auth`, `rtdb-catalog`, `rtdb-cell-membership`, `rtdb-client`, `rtdb-client-api`, `rtdb-database`, `rtdb-embedded`, `rtdb-erase-ledger`, `rtdb-erasure`, `rtdb-eval`, `rtdb-file-rewrite`, `rtdb-flight-sql`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-gc`, `rtdb-grpc`, `rtdb-grpc-flight`, `rtdb-grpc-transport`, `rtdb-history`, `rtdb-lang`, `rtdb-maintenance`, `rtdb-native-api`, `rtdb-operator-client`, `rtdb-pgwire`, `rtdb-plan`, `rtdb-pool-feed`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-restore-plan`, `rtdb-session`, `rtdb-sql`, `rtdb-sql-indexes`, `rtdb-trust`, `rtdb-tx`, `rtdb-tx-derive`, `rtdb-typed-index`, `rtdb-writer`, `rtdb-writer-index`, `rtdb-writer-retention`, `rtdb-dr-export`, `rtdb-flush-cut`, `rtdb-xtql`.
 
-`rtdb_log::physical` is the one list of contract types that these crates may still name.
-They are Logkeeper's own types under RTDB's path, so the rule cuts the dependency and does not yet hide the types: a change of Logkeeper's `Lsn`, `Head`, `Checkpoint` or `Refusal` still reaches the crates that name it.
-Take a name off the list when an RTDB type replaces it, and add none that an RTDB type can say.
-The crate does not hold the log either: it reads and moves the head through the port `HeadSnapshots`, which has three acts.
+The scoped log adapter exposes RTDB operations through `RtdbLog` and translates the backend's results into RTDB evidence and refusals.
+The crate graph check rejects a public `physical` module in the adapter and imports of that former facade in consumers, including tests.
 
 ## Cross-cutting rules
 

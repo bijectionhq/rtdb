@@ -116,7 +116,7 @@ The definition reads every row of the table, as the first write did before. A ta
 
 | Limit | Where | What the caller sees |
 |---|---|---|
-| 4 MiB for one append, after compression | `rtdb_log::segment_log::record_excess` | `rtdb/log-record-too-large` on the definition, or on every write in the state above |
+| 4 MiB for one append, after compression | `rtdb_tx_derive::record_codec::record_excess` | `rtdb/log-record-too-large` on the definition, or on every write in the state above |
 
 A row with 100 different terms needs about 4 KiB of counts, and most of that is digests, which do not compress.
 About 750 such rows reach the first limit at a definition.

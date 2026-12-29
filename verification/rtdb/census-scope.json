@@ -1767,21 +1767,6 @@
       "reason": "compiled only under a test feature (rust/crates/dr-recovery/src/family_head/recovery/witness.rs:44)"
     },
     {
-      "prefix": "rust/crates/log/src/keeper/faulty.rs",
-      "tier": "out-of-scope",
-      "reason": "compiled only under a test feature (rust/crates/log/src/keeper/mod.rs:11)"
-    },
-    {
-      "prefix": "rust/crates/log/src/memory.rs",
-      "tier": "out-of-scope",
-      "reason": "compiled only under a test feature (rust/crates/log/src/lib.rs:56)"
-    },
-    {
-      "prefix": "rust/crates/log/src/memory/",
-      "tier": "out-of-scope",
-      "reason": "compiled only under a test feature (rust/crates/log/src/lib.rs:56)"
-    },
-    {
       "prefix": "rust/crates/net/src/faulty.rs",
       "tier": "out-of-scope",
       "reason": "compiled only under a test feature (rust/crates/net/src/lib.rs:12)"

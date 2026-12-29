@@ -10,18 +10,11 @@ Logkeeper's `SuccessorCut.ConsumerContract` asks two clauses of its consumer whe
 `onlySeal`, every replacement goes through `Heads::seal`, and `heldBound`, a recovery seal passed
 to `Heads::seal` ends at or after the highest end RTDB recorded as acknowledged.
 
-**Routes.** RTDB constructs no cut. Logkeeper's fence, recovery and repair are
-`pub(in crate::log)`. RTDB replaces a head in two ways. `HeadActs::replace`
-(`rust/crates/log/src/database_scope/head_acts.rs`) is the only call that reaches `ScopedHeads::seal`
-(`scoped_head.rs`) and so Logkeeper's `Heads::seal`: `HeadActs` keeps the handle private, and its
-argument is a Rust `Route` with one case for each constructor below except `reseal`.
-`Writer::reseal` runs the body of the same seal for its own writer (`onlySeal`).
-So a new way to replace a head needs a new case there and here. The shell rules of `seal-evidence`
-bind the call and forbid another holder of the handle. A node's served log is another database, which
-Logkeeper opens and seals itself (`served.rs`).
-
-`DatabaseLog::certify_unreadable` (`database_scope/retirement.rs`) asks Logkeeper to prove that a range is unreadable.
-It is a read. It changes no head and chooses no cut.
+**Routes.** The scoped backend owns replacement, fencing and sealing.
+RTDB requests a writer through `RtdbLog::open_writer` or `RtdbLog::adopt` in `rust/crates/log/src/lib.rs`.
+The writer delegates parking to Logkeeper in `rust/crates/log/src/writer.rs`.
+The routes below describe the earlier protocol and its proof obligations.
+Their correspondence to the backend's internal seal calls remains a premise.
 
 **The held seal.** Two routes pass a recovery seal. `recover_hot_at` is called only by the
 quarantine path (`cell/src/lifecycle/seats/quarantine.rs`, `install_quarantine_successor`), whose

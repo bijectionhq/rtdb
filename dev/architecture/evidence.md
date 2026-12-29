@@ -22,7 +22,7 @@ A step that needs the bytes to be there still must rest on the rule that keeps t
 Its name is a participle or a noun, such as `Settled`, `Released` or `TrimBasis`.
 It may be `Clone` or `Copy`, except where it permits a deletion.
 A stored fact that is read from a register is permanent only when a law shows that later register writes keep it.
-`rtdb_log::TrimBasis` is the model: `basis::stands` in `rtdb-reclaim-ledger` is that law.
+The [ledger's trim basis](../../rust/crates/reclaim-ledger/src/collection/trim.rs) records the durable root selected by the register and checked against storage and Logkeeper.
 
 **Perishable** evidence was true when it was taken, and another party can end it: a seat owns the group, an epoch is current, a lease has time left.
 Its name ends in `Now`.
@@ -57,7 +57,7 @@ A fact that a database decides about itself, such as an acknowledged group or a 
 | --- | --- | --- | --- |
 | `acknowledged::Acknowledged` | `acknowledged::bind`, through `submitted::bind_settled` | permanent, consumed by apply | the fold and `Acknowledged::settled` |
 | `acknowledged::Settled` | `Acknowledged::settled` | permanent: a quorum acknowledged the group | `publish_order::owned` |
-| `rtdb_log::seat::PacketsHeldNow` | `SeatedLog::require_settlement` | perishable | `publish_order::owned` |
+| `publish_order::HeldNow` | `HeldNow::of`, from the acknowledged cursor and epoch | perishable | `publish_order::owned` |
 | `publish_order::OwnedNow` | `publish_order::owned` | perishable | `OwnedNow::installed`, `PacksKept::confirmed` |
 | `publish_order::Installed` | `OwnedNow::installed` | permanent | `Installed::authorized` |
 | `publish_order::AuthorizedNow` | `Installed::authorized` | perishable | `AuthorizedNow::due` |
@@ -82,18 +82,16 @@ The pack evidence names the segment it was kept for, and `Due` names the segment
 
 | Type | Made by | Kind | Taken by |
 | --- | --- | --- | --- |
-| `rtdb_log::ends::FreshEnd` | `FreshEnd::answered`, by one register round | permanent | `cursor::claimed`, `ReceiptsNow::of_log` |
-| `rtdb_log::ends::SettledEnd` | `SettledEnd::settled`, by a quorum round or a roll | permanent | `cursor::kept` |
+| `log_end::LogEnd` | `LogEnd::answered`, from a tip observation | permanent | `ReceiptsNow::of_log` |
 | `cursor::Opening` | `cursor::opening`, from the image and the oldest kept segment | permanent | `Claim::opens` |
 | `cursor::Claim` | `cursor::claimed` | permanent | `Claim::opens`, `cursor::kept` |
 | `cursor::Kept` | `Claim::opens`, `cursor::kept` | permanent | `Kept::serving` |
 | `rtdb_tx::replay::Replayed` | `Visited::replayed` | permanent | `Kept::serving` |
 | `cursor::Serving` | `Kept::serving` | permanent, held only by the seat's serving mode | `Serving::starts`, `WriterMode::serves_now` |
 | `seat::ServesNow` | `WriterMode::serves_now`, from the seat's mode | perishable: it borrows the mode, so it ends before the writer recovers or leaves the seat | `ReceiptsNow::of_owner` |
-| `rtdb_log::seat::HeadOwnedNow` | `HeadOwnedNow::judged`, by the lease or one register read | perishable | `ReceiptsNow::of_owner`, `confirm_step::leased` |
-| `rtdb_log::seat::NoneOwedNow` | `OwedRows::lend` | perishable | `ReceiptsNow::of_owner` |
+| `log_end::LedNow` | `HomeLog::led_now`, by lease or a fresh leadership check | perishable | `ReceiptsNow::of_owner` |
 | `confirm_step::ReadThrough` | `confirm_step::confirm`, `confirm_step::leased` | permanent, not copied: the head was at this position or below at one instant after the request | `ReceiptsNow::of_read`, `SeatLifecycle::confirmed_head` and `read_index_at`, which ask it of the prefix that they read |
-| `receipt_evidence::ReceiptsNow` | `of_log`, `of_read`, `of_settled`, `of_owner` | perishable | `Recorded::open`, which compares the whole prefix |
+| `receipt_evidence::ReceiptsNow` | `of_log`, `of_read`, `of_owner` | perishable | `Recorded::open`, which compares the whole prefix |
 | `receipt_evidence::Recorded` | `Recorded::at` | permanent; it names what was read and proves nothing alone | `Recorded::open` |
 
 `Serving` says that one round answered a head at an epoch and that a replay reached it.

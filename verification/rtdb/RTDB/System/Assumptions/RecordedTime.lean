@@ -67,7 +67,7 @@ theorem keeper_round_bounds
   Discharge.online_bounds sample.selected (shared.aKeeperTime sample verified) sample.derived
 
 open Datum.WitnessedTime in
-/-- A schedule `rtdb_log::KeeperTime` can produce: every fresh witness is a verified round, consumed after it finished.
+/-- A schedule assumed for `rtdb_domain::time::TimeOracle`: every fresh witness is a verified round, consumed after it finished.
 Rounds may overlap, finish out of order and share one retained floor across clones; host clock ticks carry any reading. -/
 def KeeperSchedule (env : Environment) : Int → List (Int × Event Witness) → Prop
   | _, [] => True
@@ -107,9 +107,10 @@ theorem keeper_time_lapse_sound
   passed_true_at_decision canon_laws sched t₀ deadline (keeperSchedule_honest shared t₀ sched schedule) passed
 
 open Datum.WitnessedTime in
-/-- **An armed wait lapses no earlier than its length after its first round began.** `rtdb_log::seat`'s
-`UNDECIDED_WAIT`: the deadline is armed on the first `Undecided` round's ceiling (`WitnessedDeadline::after`,
-`arm_deadline`) and a fence waits for `judge_witness` to say `Past` on a later round. By `ArmSound` and
+/-- **An armed wait lapses no earlier than its length after its first round began.** The modeled wait
+starts at the first undecided round's ceiling and ends when a later round answers `Past`.
+Logkeeper owns the settlement rounds.
+By `ArmSound` and
 `judge_past_sound` over both rounds' X-7 `Bounds`, the later round ended at least `wait` after the first began, for
 every value of `wait`: the constant decides when the fence comes (liveness), never whether it is sound. Countermodel:
 `Datum.WitnessedTime.Independence.independent_armSound` (`earlyArm`, armed one microsecond early). -/
@@ -150,10 +151,9 @@ theorem refusingAdvance_refuses_honest_overlap :
   refine ⟨?_, ?_, ?_, ?_⟩ <;> decide
 
 open Datum.WitnessedTime in
-/-- `rtdb_log::time::advance_retained`, total (linked by `RTDB.Link.keeper_advance`): the retained floor survives drift and meets the fresh round's directional
-interval `[lo, hi]`; when the merged floor passes `hi` the ceiling rises to it, keeping `Witnessed`'s `lower ≤ upper`
-(which the writer's witnessed grant, `check_not_before`, fork birth times and the decision frame rely on). It replaces the
-refusing rule, `refusingAdvance`. -/
+/-- The modeled retained floor meets a fresh directional interval.
+If the retained floor passes the upper endpoint, the ceiling rises to the floor.
+The adapter receives an already bounded `TimeWindow` from the backend. -/
 def keeperAdvance (retained : Option Int) (lo hi : Int) : Int × Int :=
   let merged := match retained with | some r => max r lo | none => lo
   (merged, max hi merged)
@@ -261,8 +261,7 @@ theorem relay_width_consumes_the_entire_window :
 open Datum.WitnessedTime in
 /-- **The false clock-fault alarm is gone.** `refusingAdvance_refuses_honest_overlap`'s rounds: `A` spans `[0, 10]`
 witnessed `(9, 1)` and is retained; `B` spans `[1, 12]` witnessed `(2, 2)`. The refusing rule refused `B`; the total
-rule answers `(9, 9)`, true of the hull `[0, 12]` (`rust/crates/log/src/time.rs`
-`an_honest_overlapping_round_is_answered_on_the_retained_floor`). -/
+rule answers `(9, 9)`, true of the hull `[0, 12]`. -/
 theorem keeperAdvance_answers_honest_overlap :
     keeperAdvance none 9 1 = (9, 9) ∧
     (keeperAdvance none 1 9).1 < 8 ∧

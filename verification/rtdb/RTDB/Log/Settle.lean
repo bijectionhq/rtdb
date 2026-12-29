@@ -9,8 +9,11 @@ set_option linter.unusedSimpArgs false
 /-!
 # RTDB's settlements as instances of `Datum.Settlement`
 
-`spec/log.allium` `UnknownAppendSettlesLive`; `rust/crates/log/src/seat.rs` `Seat::recover_append`, `Seat::settle_live`,
-`Seat::require_live_authority`, `settlement_agrees`; `rust/crates/writer/src/pipeline/seat.rs` `Roll::Resumed`;
+`spec/log.allium` `UnknownAppendSettlesLive`.
+The writer retains claims in `rust/crates/writer/src/home_log.rs` and `LogSeat::settle_claims` asks
+`Writer::settle` in `rust/crates/log/src/writer.rs` for Logkeeper's verdict.
+The correspondence of that verdict with the packet judgment below is a backend obligation.
+Other settlement sites include
 `rust/crates/history/src/settle.rs` (`logkeeper_law::record_at`); `rust/crates/erase-ledger/src/purge.rs`
 `PurgeEvidence::record_at`; `rust/crates/erasure/src/passes/collection.rs` `prune_settled_disposing_children` and
 `rust/crates/reclaim-ledger/src/collection.rs` `finish_disposal`.

@@ -8,17 +8,13 @@ The writer's native log stock is `Committed::retained_bytes` (rust/crates/tx/src
 `RTDB.Writer.RecordCharge.retained` of its stored length, summed by `RecordCharge.total`. `LogBudget::admit`
 (`RTDB.Writer.LogHeadroom`) adds a group's charges to this stock.
 
-The stock falls in exactly one place, `Committed::trim_to`, by `Charges::trim(removed)` with
-`removed = min (φ - floor) rows`: the exact sum of the discarded front rows. `trim_to` runs only when a replay read
-reports a floor `φ` above the state's floor (`read_prefix`, replay.rs). A continuing seat's read reports
-`Stand::floor`, the base of the oldest segment still in its stand (rust/crates/log/src/seat.rs). That base rises only
-by `Seat::forget` of the oldest-first prefix of fenced tail segments whose drop answered `DropDisposition::Dropped`
-(`SegmentLog::drop_covered`, rust/crates/log/src/segment_log.rs), after which the flush pass refreshes
-(rust/crates/writer/src/pipeline/flush.rs). The one other way in is a verify read at the applied head that finds the
-keepers trimmed through exactly that head (`replay_order::after_trim` answers `RetainPrefix` only when the reported
-floor is the head plus one): the floor then moves inside a retained segment and every row is discarded. A seat
-further behind restarts, which is a boot. A boot reads the retained prefix from the keeper's own trimmed base
-(`SegmentLog::read_retained_prefix`, rust/crates/log/src/segment_log/retained.rs) and charges every record it reads.
+`Committed::trim_to` drops the front `min (φ - floor) rows` entries and calls `Charges::trim` for the same count.
+`Committed::retain_after_trim` uses `rust/crates/tx/src/replay/replay_order.rs` to choose between retaining,
+reopening and refusing a prefix.
+Logkeeper owns physical segment release.
+The ledger compares the installed cursor and digest before confirming a trim in
+`rust/crates/reclaim-ledger/src/collection/log_retirement.rs`.
+The segment acknowledgements below model the earlier protocol.
 
 `Ack` names the answers a seat can see and `Prefix.observe` what each does to the stock:
 

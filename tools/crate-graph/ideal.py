@@ -164,12 +164,7 @@ USES = {crate: set(deps.split()) for crate, deps in USES.items()}
 EXCLUSIVE = {
     'client-api': {'client', 'embedded', 'ffi-core', 'sim'},
 }
-# A public module that only these crates may name, in tests either. It holds functions that make a value which its own crate
-# trusts and cannot check. Cargo sees no module, so the sources are read: the name of the module stands in no other crate.
-EXCLUSIVE_MODULES = {
-    ('log', 'release_evidence'): set(),
-}
-MODULE_REASON = 'What this module makes is trusted unchecked, so only the crate that holds the evidence names it.'
+MODULE_REASON = 'The log adapter must not expose a physical module or let callers name it.'
 # What the `rtdb` binary takes: the process that a document names, the acts of an operator and the policies, each behind the crate
 # that owns it. Deployment handles Control's wire contract and produces the operator report.
 CLI_USES = {'deploy', 'deploy-config', 'effects', 'host', 'iam', 'storage-encoding', 'value'}
@@ -761,20 +756,17 @@ def quarantined_edges(packages):
 
 
 def module_uses(packages, repo):
-    """The crates that name an exclusive module of another crate and are not its users."""
+    """Reject the old physical log facade in the adapter and its consumers, including tests."""
     found = set()
+    declaration = re.compile(r'\bpub\s+mod\s+physical\b')
+    reference = re.compile(r'\brtdb_log\s*::\s*(?:\{[^;]*?\b)?physical\b')
     for name, package in packages.items():
         crate = Path(package['manifest_path']).parent.resolve()
-        guarded = {(owner, module): re.compile(rf'\b{module}\b') for (owner, module), users in EXCLUSIVE_MODULES.items()
-                   if name.removeprefix('rtdb-') not in users | {owner}}
-        guarded['log', 'physical'] = re.compile(r'\brtdb_log\s*::\s*(?:\{[^;]*?\b)?physical\b')
-        if name == 'rtdb-log':
-            guarded['log', 'physical'] = re.compile(r'\bpub\s+mod\s+physical\b')
-        for source in crate.rglob('*.rs') if guarded else ():
+        pattern = declaration if name == 'rtdb-log' else reference
+        for source in crate.rglob('*.rs'):
             raw = source.read_text(encoding='utf-8')
-            for (owner, module), pattern in guarded.items():
-                if pattern.search(raw) and pattern.search(cg.blank(raw)):
-                    found.add(('module', source.resolve().relative_to(repo.resolve()).as_posix(), f'rtdb-{owner}::{module}'))
+            if pattern.search(raw) and pattern.search(cg.blank(raw)):
+                found.add(('module', source.resolve().relative_to(repo.resolve()).as_posix(), 'rtdb-log::physical'))
     return found
 
 

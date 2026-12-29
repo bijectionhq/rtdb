@@ -1075,14 +1075,14 @@ The marks only say where to look first: they come from the known wrong rows, so 
 
 | Prior law of `restorable-floor` | What enforces it now |
 | --- | --- |
-| `only the log's covered puncture reaches the record protection` | `RecordProtection::puncture` takes a `ReleasedRecord` by value, and only `ReleasedRecord::of`, private to the log crate, makes one. |
+| `only the log's covered puncture reaches the record protection` | `RecordProtection::puncture` takes a `ReleasedRecord` by value, and only `ReleasedRecord::under` in `rtdb-tx-derive` constructs one. |
 | `the puncture behind the basis stays private` | The functions behind `puncture_frame` take the same value. |
-| `a frame is punctured only at a position its trim basis covers` | The Verus contract of `ReleasedRecord::of`. The law on `trim_basis.rs` still binds the segment's own check. |
+| `a frame is punctured only at a position its trim basis covers` | `ReleasedRecord::under` calls `codec_step::releases_record` with the database match, position and installed root’s cursor. The ledger checks the registered root separately in `collection/trim.rs`. |
 | `a puncture without a basis exists in tests alone` | `puncture_fixture` needs `ReleasedRecord::fixture`, whose test gate is the one law left. |
-| `only the ledger's register decision forms a trim cut` | `held` is a function of `rtdb_log::release_evidence`, which only `rtdb-reclaim-ledger` may name (`EXCLUSIVE_MODULES` in `tools/crate-graph/ideal.py`). The check reads the sources of every other crate for the name. |
+| `only the ledger's register decision forms a trim cut` | `CollectionRecords::trim_basis` selects the registered checkpoint, checks storage readback and requires the same installed root in `rust/crates/reclaim-ledger/src/collection/trim.rs`. |
 | `only the archive's index accounts for a history` | The same, for `account::by_archive`. |
 | `only the ledger's stored ending gives up a history` | The same, for `ending::recorded`. |
-| `only the ledger's trim decision forms a trim basis` | `DatabaseLog::confirm_trim` takes a `TrimCut` by value. The ledger gives one to `CollectionRecords::trim_basis` alone. |
+| `only the ledger's trim decision forms a trim basis` | The tuple field of `TrimBasis` is private to the ledger's trim module. |
 | `only the archive's index accounts for kept records` | `KeptRecords::of` is `pub(super)` and its field is private, so only `seal_archive` can make one. |
 
 | Prior law of `recovery-certificate` | What enforces it now |
@@ -2047,8 +2047,7 @@ No shared descriptor source changed in S3E.
 - `fold-subfolds` · fork carries shared state at its selected cut and starts local state fresh · `rust/crates/fold-persisted/src/history/fork_child.rs`
 - `hold-close-due` · A hold-close visit reparks a transient seat and retries only an unreachable Home · `rust/crates/cell/src/maintenance/executor.rs`
 - `hold-close-due` · a one-log hold close leaves no placed fence work · `rust/crates/cell/src/maintenance/executor.rs`
-- `inherited-restore` · a scoped head encodes birth and restore evidence slots · `rust/crates/log/src/scoped_head.rs`
-- `inherited-restore` · the scoped codec writes evidence in the same birth then restores order · `rust/crates/log/src/scoped_head.rs`
+- `inherited-restore` · the former birth and restore slots and their ordering belonged to the retired RTDB head codec. Logkeeper owns the scoped head.
 - `lifecycle-receipts` · the due runner uses the named Cell code when its extension is missing · `rust/crates/cell/src/maintenance/due_runner/firing.rs`
 - `lost-roots` · a fresh lost head waits on the release marker · `rust/crates/erasure/src/passes/collection.rs`
 - `owner-mask-fence` · the pass publishes landed work before the separate settlement and audit (SHARD-v2 R53) · `rust/crates/erasure/src/passes/erasure.rs`
@@ -2064,7 +2063,7 @@ No shared descriptor source changed in S3E.
 - `restorable-floor` · collection gets its database from the log whose head it used · `rust/crates/erasure/src/passes/collection.rs`
 - `restorable-floor` · the collection receipt is bounded by the settled segment frontier · `rust/crates/erasure/src/passes/collection/history_floor.rs`
 - `restorable-floor` · the signed floor uses the aligned stream position for its version · `rust/crates/tx/src/replay.rs`
-- `restorable-floor` · the readback takes the head and annex from the requested database key · `rust/crates/log/src/scoped_head.rs`
+- `restorable-floor` · Logkeeper owns head and annex readback. The adapter requests the durable root by database in `rust/crates/log/src/lib.rs`.
 - `restore-receipt-coordinates` · the ordinary cold receipt requires successor epoch, exact source and signed marker · `rust/crates/adapter-services/src/verbs/lifecycle.rs`
 - `shard-lifecycle-guard` · a loss successor of a Fork or Empty durable point passes the lost log through the unplaced proof before its successor root is written (SHARD-v2 R60 H3) · `rust/crates/cell/src/lifecycle/seats.rs`
 - `shard-records` · replay refuses a shard record one stream never appends before its witness folds · `rust/crates/tx/src/replay.rs`
@@ -3286,7 +3285,7 @@ These bindings and their mutation controls are unexecuted.
 
 | Binding | Evidence carried | Limit |
 | --- | --- | --- |
-| `logkeeper-checkpoint-made` | `Checkpoint::verify` admits a checkpoint only when it names a root and its evidence holds, including the quorum of a loss. It reads no root. | RTDB reads the stored root back before it names it (`rtdb_log::ProvenRoot`). The root still needs publication, application decoding and custody. |
+| `logkeeper-checkpoint-made` | `Checkpoint::verify` admits a checkpoint only when it names a root and its evidence holds, including the quorum of a loss. It reads no root. | The ledger reads the stored root back before it issues a trim basis (`CollectionRecords::trim_basis`). The root still needs publication, application decoding and custody. |
 | `floor-raise` | A retained checkpoint selector survives through `object_at` and the registered catalog identity check. | An unrelated publisher at the same physical position cannot supply that reference. |
 | `logkeeper-restorable-floor` | A guarded replacement carries one generation, preserves the floor and compares the original primary tag. Closure consumes the current revision and follows the selected result. | A closed generation may have landed earlier. Ambiguous results require reconciliation. |
 | `keyring-lease` | Prepared, range and comparison reads acquire their lease after ciphertext I/O. Cache hits preserve the original deadline and require the active ring. Chunk derivation and return check the lease. Retirement uses the effective rate, post-settlement upper bound and later lower bound. | Reader clock coverage, synchronous process custody and witnessed time remain X-5, X-6 and X-7. |

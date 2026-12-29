@@ -3,21 +3,12 @@ import RTDB.Writer.RecordCharge
 /-!
 # How many witnesses a sealed frame folds
 
-A frame charges 24 bytes per witness it folds (`RTDB.Writer.RecordCharge.charge_whole`). The witnesses are the seat's
-pending list, `WitnessedTime` (rust/crates/log/src/signed_time.rs):
-
-* `carry n`: a frame sealed at `n` folds every pending witness and marks `n` on each (`unfolded_under`). It clears
-  none, so each member of a group folds the same list again (`counts_eq`);
-* `bare n`: a frame that folds none, a `RootPublish`, clears stale marks at `n` (`uncarry`);
-* `ack first last`: an observed append first clears the witnesses carried in `first..=last`, then adds its own
-  (`VerifiedGroupObservation::observe`, rust/crates/log/src/segment_log.rs: `committed`, then `observe_verified`);
-* `discard head`: a refused or withdrawn preparation drops marks above `head` and keeps every witness
-  (`discard_carried_above`).
-
-The link area `carried_marks` binds `covers` to `signed_time/carried_marks.rs`.
-
-A new seat starts with an empty list (rust/crates/writer/src/pipeline/seat.rs). An unknown append adds nothing here,
-since only a verified acknowledgement does; recovery's `settle_recovered` only removes witnesses.
+The model counts a list of pending witnesses at 24 bytes each (`RTDB.Writer.RecordCharge.charge_whole`).
+It models the earlier protocol in which an acknowledgement contributed a witness.
+The scoped backend returns append evidence separately from time.
+`WitnessedTime` in `rust/crates/writer/src/witnessed_time.rs` retains only the newest pending reading.
+`unfolded` marks the carrying entry, `committed` settles its mark and `discard_carried_above` releases a withdrawn mark.
+The list counts below concern the model alone.
 
 After a frame sealed behind every earlier acknowledgement is itself acknowledged, exactly one witness is pending
 (`settle_one`), so the third row of a seat whose first two were sent in turn folds one (`third`). Pipelining the second
