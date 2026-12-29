@@ -14724,6 +14724,7 @@ rust/crates/fold-persisted/src/history/text_sample.rs	publish	shell	advances the
 rust/crates/fold-persisted/src/history/text_sample.rs	published_digest	shell	one SHA-256 of the encoded history
 rust/crates/fold-persisted/src/history/text_sample.rs	try_decode	shell	one protobuf read of the frame, handed to decode_frame
 rust/crates/fold-persisted/src/index.rs	add	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
+rust/crates/fold-persisted/src/index.rs	build_live_sections	shell	Collects one slot per sections_at source, calling live_section only for missing entries and passing the ordered slots to with_live_sections.
 rust/crates/fold-persisted/src/index.rs	cached_run	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
 rust/crates/fold-persisted/src/index.rs	cap_run	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
 rust/crates/fold-persisted/src/index.rs	capped	shell	thin physical index read/repair/masking wrapper delegating pure coverage, caching, occupancy fork-cap, and front-ordering decisions to section_step/section_status
@@ -14940,6 +14941,7 @@ rust/crates/fold-persisted/src/live/state/index.rs	schema_only_through	shell	thi
 rust/crates/fold-persisted/src/live/state/index.rs	seal	shell	thin live-index wrapper delegating pure row accounting, history eviction, section completeness, seal/clear, and cut/time decisions to index_step/cut_step/time_step/section_mark
 rust/crates/fold-persisted/src/live/state/index.rs	seal_merged	shell	thin live-index wrapper delegating pure row accounting, history eviction, section completeness, seal/clear, and cut/time decisions to index_step/cut_step/time_step/section_mark
 rust/crates/fold-persisted/src/live/state/index.rs	section_coverage	shell	thin live-index wrapper delegating pure row accounting, history eviction, section completeness, seal/clear, and cut/time decisions to index_step/cut_step/time_step/section_mark
+rust/crates/fold-persisted/src/live/state/index.rs	section_read	shell	Maps the complete section and any table rows into LiveSectionRead for section_source.
 rust/crates/fold-persisted/src/live/state/index.rs	section_sources_at	shell	thin live-index wrapper delegating pure row accounting, history eviction, section completeness, seal/clear, and cut/time decisions to index_step/cut_step/time_step/section_mark
 rust/crates/fold-persisted/src/live/state/index.rs	sections	shell	thin live-index wrapper delegating pure row accounting, history eviction, section completeness, seal/clear, and cut/time decisions to index_step/cut_step/time_step/section_mark
 rust/crates/fold-persisted/src/live/state/index.rs	sections_at	shell	thin live-index wrapper delegating pure row accounting, history eviction, section completeness, seal/clear, and cut/time decisions to index_step/cut_step/time_step/section_mark
@@ -14947,6 +14949,7 @@ rust/crates/fold-persisted/src/live/state/index.rs	segments	shell	thin live-inde
 rust/crates/fold-persisted/src/live/state/index.rs	table_names	shell	thin live-index wrapper delegating pure row accounting, history eviction, section completeness, seal/clear, and cut/time decisions to index_step/cut_step/time_step/section_mark
 rust/crates/fold-persisted/src/live/state/index.rs	table_segments	shell	thin live-index wrapper delegating pure row accounting, history eviction, section completeness, seal/clear, and cut/time decisions to index_step/cut_step/time_step/section_mark
 rust/crates/fold-persisted/src/live/state/index.rs	tail_tables	shell	thin live-index wrapper delegating pure row accounting, history eviction, section completeness, seal/clear, and cut/time decisions to index_step/cut_step/time_step/section_mark
+rust/crates/fold-persisted/src/live/state/index.rs	with_sections	shell	Walks sealed segments then the active segment, consuming one result per source selected by asked and section_read.
 rust/crates/fold-persisted/src/live/state/index.rs	with_writes	shell	thin live-index wrapper delegating pure row accounting, history eviction, section completeness, seal/clear, and cut/time decisions to index_step/cut_step/time_step/section_mark
 rust/crates/fold-persisted/src/live/state/index.rs	without	shell	thin live-index wrapper delegating pure row accounting, history eviction, section completeness, seal/clear, and cut/time decisions to index_step/cut_step/time_step/section_mark
 rust/crates/fold-persisted/src/live/state/index.rs	without_batch_history	shell	thin live-index wrapper delegating pure row accounting, history eviction, section completeness, seal/clear, and cut/time decisions to index_step/cut_step/time_step/section_mark
@@ -16414,6 +16417,7 @@ rust/crates/fold-persisted/src/snapshot/snapshot.rs	with_erase_history	shell	thi
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	with_index_changes	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	with_index_declaration	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	with_lineage_erasures	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
+rust/crates/fold-persisted/src/snapshot/snapshot.rs	with_live_sections	shell	Clones the snapshot and installs the durable index returned by with_sections via mutate_visible.
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	with_masks	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	with_position_cap	shell	ReadCaps::lowered decides
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	with_read_floor	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps

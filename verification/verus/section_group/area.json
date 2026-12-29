@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::section_mark::section_source": "rust/crates/fold-persisted/src/live/section_mark.rs",
     "proof::section_mark::after": "rust/crates/fold-persisted/src/live/section_mark.rs",
     "proof::section_mark::over": "rust/crates/fold-persisted/src/live/section_mark.rs",
     "proof::laws::a_run_splits_anywhere": "verification/verus/section_group/laws.rs",
@@ -22,6 +23,23 @@
     "proof::laws::a_segment_not_asked_has_no_row": "verification/verus/section_group/laws.rs"
   },
   "controls": {
+    "fold_section_source": {
+      "defect": "A segment with a complete section rebuilds it or loses its slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/section_mark.rs",
+          "find": "Some(section) => Some(section),",
+          "replace": "Some(section) => rebuild,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/section_mark.rs",
+          "function": "section_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_run_over_writes_sees_none": {
       "defect": "The run of the law keeps the mark that it started from.",
       "mutate": [

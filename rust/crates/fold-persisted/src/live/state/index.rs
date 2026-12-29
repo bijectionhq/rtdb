@@ -113,6 +113,15 @@ impl LiveSegment {
         section_status::segment_covers(mark.last_rows_at, mark.complete, key.generation)
     }
 
+    fn section_read(&self, key: &rtdb_index::section::SectionKey) -> Option<crate::live::LiveSectionRead<'_>> {
+        use crate::live::LiveSectionRead;
+
+        section_mark::section_source(
+            self.complete_section(key).map(LiveSectionRead::Held),
+            self.tables.get(&key.table).map(|rows| LiveSectionRead::Missing(rows)),
+        )
+    }
+
     fn mark(&self, key: &rtdb_index::section::SectionKey) -> Mark {
         Mark { complete: self.complete_section(key).is_some(), last_rows_at: self.last_rows_at.get(&key.table).copied() }
     }
@@ -293,12 +302,7 @@ impl LiveIndex {
     pub(crate) fn sections_at<'a>(
         &'a self, key: &'a rtdb_index::section::SectionKey, cut: u64,
     ) -> impl Iterator<Item = crate::live::LiveSectionRead<'a>> + 'a {
-        self.section_sources_at(key, cut).filter_map(move |segment| {
-            if let Some(section) = segment.complete_section(key) {
-                return Some(crate::live::LiveSectionRead::Held(section));
-            }
-            segment.tables.get(&key.table).map(|rows| crate::live::LiveSectionRead::Missing(rows))
-        })
+        self.section_sources_at(key, cut).filter_map(move |segment| segment.section_read(key))
     }
 
     /// This index with each given section as the complete one of its segment. `built` has one place for each segment that
@@ -311,7 +315,7 @@ impl LiveIndex {
         let place = |segment: &mut LiveSegment| {
             let first = segment.positions().map(|(first, _)| first);
             if !section_mark::asked(first, segment.mark(key), key.generation, cut) { return; }
-            if segment.complete_section(key).is_none() && !segment.tables.contains_key(&key.table) { return; }
+            if segment.section_read(key).is_none() { return; }
             if let Some(entries) = built.next().flatten() {
                 segment.sections.insert(key.clone(), LiveSection { entries, complete: true });
             }

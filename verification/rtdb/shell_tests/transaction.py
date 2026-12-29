@@ -2072,6 +2072,8 @@ class TransactionShellTests(ShellCase):
              "self.sections.get(key).filter(|section| section.complete).map(|section| &section.entries)",
              ("self.sections.get(key).map(|section| &section.entries)",)),
             ("repair and coverage enumerate live sources at the same cut with the same completeness check",
+             "if segment.section_read(key).is_none() { return; }", ("",)),
+            ("repair and coverage enumerate live sources at the same cut with the same completeness check",
              "for segment in self.section_sources_at(key, cut)", ("for segment in self.segments()",)),
             ("repair and coverage examine the same overlays and preserve missing projection evidence",
              "snapshot_step::staged_write_applies_to_section(rows, position, key.generation)",

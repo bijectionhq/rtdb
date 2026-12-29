@@ -132,9 +132,31 @@ pub(super) fn asked(first: Option<u64>, mark: Mark, generation: u64, cut: u64) -
     }
 }
 
+/// Reading and installing a section consume one slot for the same segment.
+/// A complete section wins even when the segment also holds rows for a rebuild.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    held is Some ==> out == held,
+    held is None ==> out == rebuild,
+    out is None <==> held is None && rebuild is None,
+))]
+pub(super) fn section_source<T>(held: Option<T>, rebuild: Option<T>) -> Option<T> {
+    match held {
+        Some(section) => Some(section),
+        None => rebuild,
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reading_and_placing_skip_only_a_segment_without_either_source() {
+        assert_eq!(section_source(Some(1), Some(2)), Some(1));
+        assert_eq!(section_source(Some(1), None), Some(1));
+        assert_eq!(section_source(None, Some(2)), Some(2));
+        assert_eq!(section_source::<u8>(None, None), None);
+    }
 
     #[test]
     fn a_joined_section_is_complete_only_without_a_gap_in_either() {
