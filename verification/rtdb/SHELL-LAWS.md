@@ -80,7 +80,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`certified-read-index`](shells/certified-read-index.json) | 25 | 0 | - | `adapter-services`, `cell-membership`, `cell`, `database`, `host`, `writer` |
 | [`change-feed`](shells/change-feed.json) | 99 | 0 | - | `adapter-api`, `adapter-feeds`, `adapter-services`, `changes`, `database`, `fold-persisted`, `format`, `history`, `index-witness`, `native-api`, `query`, `session`, `writer` |
 | [`change-scan`](shells/change-scan.json) | 2 | 2 | - | `query` |
-| [`checkpoint-made`](shells/checkpoint-made.json) | 16 | 7 | - | `cell`, `fold-persisted`, `writer`, every crate |
+| [`checkpoint-made`](shells/checkpoint-made.json) | 19 | 7 | - | `cell`, `fold-persisted`, `log`, `writer`, every crate |
 | [`child-floor-is-birth`](shells/child-floor-is-birth.json) | 2 | 0 | - | `fold-persisted` |
 | [`child-places`](shells/child-places.json) | 3 | 0 | - | `format` |
 | [`claim-reads`](shells/claim-reads.json) | 11 | 0 | - | `domain` |
@@ -112,7 +112,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`domain-rendezvous`](shells/domain-rendezvous.json) | 4 | 0 | - | `domain` |
 | [`drop-deadline`](shells/drop-deadline.json) | 52 | 8 | - | `adapter-services`, `cell-membership`, `cell-registers`, `cell`, `deploy-config`, `deploy`, `erasure`, `file-rewrite`, `fold-persisted`, `gc`, `host`, `maintenance`, `restore-plan`, `tx`, `writer` |
 | [`due-report`](shells/due-report.json) | 55 | 1 | - | `cell`, `erasure`, `fold-persisted`, `history`, `writer` |
-| [`durable-writes`](shells/durable-writes.json) | 12 | 12 | - | `catalog`, `fold-persisted`, `reclaim-ledger`, `tx`, `writer`, every crate |
+| [`durable-writes`](shells/durable-writes.json) | 14 | 12 | - | `catalog`, `fold-persisted`, `reclaim-ledger`, `tx`, `writer`, every crate |
 | [`embedded-reservation`](shells/embedded-reservation.json) | 3 | 0 | - | `tx-contract`, `tx` |
 | [`embedded-wal`](shells/embedded-wal.json) | 7 | 0 | - | `embedded` |
 | [`erase-follow-up-dues`](shells/erase-follow-up-dues.json) | 19 | 2 | - | `cell`, `erasure`, `history`, `writer` |
@@ -310,7 +310,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`recovery-certificate`](shells/recovery-certificate.json) | 103 | 3 | - | `adapter-api`, `adapter-services`, `aws-dr`, `cell`, `dr-export`, `dr-recovery`, `fold-persisted`, `recovery-proof`, `writer` |
 | [`region-answer`](shells/region-answer.json) | 4 | 4 | - | `cell`, `database`, `host`, `writer`, every crate |
 | [`region-exposure`](shells/region-exposure.json) | 6 | 0 | - | `cell`, `writer` |
-| [`registered-retained-roots`](shells/registered-retained-roots.json) | 68 | 3 | - | `cell`, `erasure`, `fold-persisted`, `reclaim-ledger`, `tx`, `writer`, every crate |
+| [`registered-retained-roots`](shells/registered-retained-roots.json) | 71 | 3 | - | `cell`, `erasure`, `fold-persisted`, `reclaim-ledger`, `tx`, `writer`, every crate |
 | [`remote-port`](shells/remote-port.json) | 2 | 4 | - | `cell`, `writer` |
 | [`request-facts`](shells/request-facts.json) | 4 | 0 | - | `query`, `read` |
 | [`reservation-order`](shells/reservation-order.json) | 87 | 2 | - | `adapter-services`, `cell-bridge`, `cell-records`, `cell-registers`, `cell`, `database`, `fold-persisted`, `format-keys`, `index-witness`, `tx-contract`, `tx`, `writer` |
@@ -406,7 +406,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`terminal-disposal`](shells/terminal-disposal.json) | 23 | 0 | - | `cell`, `erasure`, `keys`, `reclaim`, `unit-store`, `writer` |
 | [`terminal-principal-revocations`](shells/terminal-principal-revocations.json) | 21 | 0 | - | `cell-bridge`, `cell-registers`, `domain`, `fold-persisted`, `iam`, `identity` |
 | [`terminal-split`](shells/terminal-split.json) | 8 | 0 | - | `cell-registers`, `cell`, `fold-persisted` |
-| [`terminal-successor`](shells/terminal-successor.json) | 53 | 3 | - | `cell-registers`, `cell`, `erase-ledger`, `erasure`, `fold-persisted`, `history`, `unit-store`, `writer`, every crate |
+| [`terminal-successor`](shells/terminal-successor.json) | 56 | 3 | - | `cell-registers`, `cell`, `erase-ledger`, `erasure`, `fold-persisted`, `history`, `unit-store`, `writer`, every crate |
 | [`terraform-outputs`](shells/terraform-outputs.json) | 0 | 0 | `terraform_outputs` | `**/terraform` |
 | [`text-labels`](shells/text-labels.json) | 5 | 0 | - | `tx` |
 | [`text-scoring`](shells/text-scoring.json) | 23 | 0 | - | `text` |
