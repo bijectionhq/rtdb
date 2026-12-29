@@ -794,7 +794,7 @@
     },
     "rust/crates/database/src/serving.rs::changes_with_storage": {
       "model": "DatabaseAndSessionConcurrency",
-      "test": "rust/crates/host/tests/session_serving.rs::a_change_page_pending_before_the_write_wakes_at_its_applied_basis"
+      "test": "rust/crates/host/tests/session_serving.rs::cancelling_one_pending_change_page_leaves_the_other_to_wake_at_the_written_basis"
     },
     "rust/crates/database/src/view_cache.rs::run": {
       "model": "DatabaseAndSessionConcurrency",
@@ -1500,7 +1500,7 @@
     },
     "rust/crates/read/src/read/series.rs::resident": {
       "model": "StorageAndEffectsConcurrency",
-      "test": "rust/crates/read/src/read/series.rs::a_resident_scan_polls_once_even_if_the_next_poll_would_succeed"
+      "test": "rust/crates/read/src/read/series.rs::a_resident_scan_releases_its_borrow_after_one_poll_even_if_the_next_would_succeed"
     },
     "rust/crates/query/src/sections/query_witness.rs::capture_erasure": {
       "model": "DatabaseAndSessionConcurrency",

@@ -316,7 +316,7 @@ async fn multi_serving_uses_the_settled_cut_for_queries_and_change_pages() {
 }
 
 #[tokio::test]
-async fn a_change_page_pending_before_the_write_wakes_at_its_applied_basis() {
+async fn cancelling_one_pending_change_page_leaves_the_other_to_wake_at_the_written_basis() {
     let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(1);
     cell.create(id).await;
@@ -331,6 +331,7 @@ async fn a_change_page_pending_before_the_write_wakes_at_its_applied_basis() {
     let (pending, started) = tokio::sync::oneshot::channel();
     let waiting = tokio::spawn({
         let (driver, cancel) = (Arc::clone(&driver), cancel.clone());
+        let request = request.clone();
         async move {
             let feed = driver.feed();
             let mut page = std::pin::pin!(feed.changes(request, &cancel));
@@ -340,6 +341,17 @@ async fn a_change_page_pending_before_the_write_wakes_at_its_applied_basis() {
         }
     });
     started.await.unwrap();
+    {
+        let feed = driver.feed();
+        let abandoned = cancel.child_token();
+        let mut page = Box::pin(feed.changes(request, &abandoned));
+        assert!(futures::poll!(&mut page).is_pending());
+        abandoned.cancel();
+        let error = tokio::time::timeout(Duration::from_secs(10), page).await
+            .expect("cancellation must end the wait without a write").err().expect("the page was cancelled");
+        assert_eq!(error.code, rtdb_database::errors::REQUEST_CANCELLED);
+    }
+    assert!(!waiting.is_finished());
     let second = driver.write().transact(write(2, "two", None).into(), &cancel).await.unwrap();
     let page = tokio::time::timeout(Duration::from_secs(10), waiting).await
         .expect("the page answers when the write applies, not when the wait runs out").unwrap().unwrap();

@@ -724,14 +724,15 @@ mod tests {
     use rtdb_value::error::LimitKind;
 
     #[test]
-    fn a_resident_scan_polls_once_even_if_the_next_poll_would_succeed() {
+    fn a_resident_scan_releases_its_borrow_after_one_poll_even_if_the_next_would_succeed() {
         use std::task::Poll;
 
         assert_eq!(resident(std::future::ready(Ok(7))).unwrap(), 7);
-        let mut polls = 0;
-        let scan = std::future::poll_fn(|cx| {
-            polls += 1;
-            if polls == 1 {
+        let polls = std::cell::RefCell::new(0);
+        let mut held = polls.borrow_mut();
+        let scan = std::future::poll_fn(move |cx| {
+            *held += 1;
+            if *held == 1 {
                 cx.waker().wake_by_ref();
                 Poll::Pending
             } else {
@@ -739,7 +740,7 @@ mod tests {
             }
         });
         let error = resident(scan).unwrap_err();
-        assert_eq!(polls, 1);
+        assert_eq!(*polls.try_borrow().expect("the pending scan must be dropped before returning"), 1);
         assert_eq!(error.code, rtdb_schema::errors::INVALID_PREDICATE);
     }
 
