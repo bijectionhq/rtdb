@@ -19105,6 +19105,8 @@ rust/crates/grpc-transport/src/request_body.rs	poll_frame	shell	Settles the part
 rust/crates/grpc-transport/src/request_body.rs	release	shell	drops the held decode reservation under the lock
 rust/crates/grpc-transport/src/request_body.rs	size_hint	shell	forwards the size hint of the inner body
 rust/crates/grpc-transport/src/request_body.rs	stalled	shell	Installs or reuses the stall timer only when needs_timer requests it and returns its poll readiness.
+rust/crates/grpc-transport/src/router.rs	register	shell	Inserts the named service and asserts fresh_registration on the displaced value.
+rust/crates/grpc-transport/src/router.rs	route	shell	Slices the path at service_bounds and looks up the resulting key in the service map.
 rust/crates/grpc/src/router.rs	admit	shell	Checks missing_ingress before reading headers, then applies cross_pool_path_refused to the certified origin and path feature before dispatch.
 rust/crates/grpc/src/router.rs	call	shell	merges the connection extensions; RelayedCall::takes decides on a relayed session; then admit
 rust/crates/grpc/src/router.rs	dispatch	shell	looks up the service at router_step::service_end and wraps its response in watch_response or returns the missing-service refusal

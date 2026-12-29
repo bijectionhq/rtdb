@@ -30,6 +30,8 @@
     "proof::deadline_step::frame_action": "rust/crates/grpc/src/deadline_step.rs",
     "proof::deadline_step::frame_passes": "rust/crates/grpc/src/deadline_step.rs",
     "proof::deadline_step::stream_ended": "rust/crates/grpc/src/deadline_step.rs",
+    "proof::path_step::fresh_registration": "rust/crates/grpc-transport/src/router/path_step.rs",
+    "proof::path_step::service_bounds": "rust/crates/grpc-transport/src/router/path_step.rs",
     "proof::path_step::service_end": "rust/crates/grpc-transport/src/router/path_step.rs",
     "proof::router_step::method_start": "rust/crates/grpc/src/router_step.rs",
     "proof::router_step::same_name": "rust/crates/grpc/src/router_step.rs",
@@ -315,6 +317,40 @@
         {
           "file": "rust/crates/grpc/src/deadline_step.rs",
           "function": "stream_ended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_router_fresh_registration": {
+      "defect": "Accepts a registration only when it replaces an existing service.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc-transport/src/router/path_step.rs",
+          "find": "    previous.is_none()",
+          "replace": "    previous.is_some()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc-transport/src/router/path_step.rs",
+          "function": "fresh_registration",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_router_service_bounds": {
+      "defect": "Includes the leading slash in the service lookup key.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc-transport/src/router/path_step.rs",
+          "find": "Some(end) => Some((1, end)),",
+          "replace": "Some(end) => Some((0, end)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc-transport/src/router/path_step.rs",
+          "function": "service_bounds",
           "category": "postcondition not satisfied"
         }
       ]

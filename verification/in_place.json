@@ -88753,6 +88753,8 @@
     },
     "rust/crates/grpc-transport": {
       "required": {
+        "rtdb_grpc_transport::router::path_step::fresh_registration": "rust/crates/grpc-transport/src/router/path_step.rs",
+        "rtdb_grpc_transport::router::path_step::service_bounds": "rust/crates/grpc-transport/src/router/path_step.rs",
         "rtdb_grpc_transport::router::path_step::service_end": "rust/crates/grpc-transport/src/router/path_step.rs",
         "rtdb_grpc_transport::request_body::request_body_step::Framing::empty": "rust/crates/grpc-transport/src/request_body_step.rs",
         "rtdb_grpc_transport::request_body::request_body_step::payload_length": "rust/crates/grpc-transport/src/request_body_step.rs",
@@ -88774,6 +88776,20 @@
         "rtdb_grpc_transport::request_body::request_body_step::with_frame": "rust/crates/grpc-transport/src/request_body_step.rs"
       },
       "controls": {
+        "w22_c07_router_fresh_registration": {
+          "function": "rtdb_grpc_transport::router::path_step::fresh_registration",
+          "file": "rust/crates/grpc-transport/src/router/path_step.rs",
+          "find": "    previous.is_none()",
+          "replace": "    previous.is_some()",
+          "defect": "Accepts a registration only when it replaces an existing service."
+        },
+        "w22_c07_router_service_bounds": {
+          "function": "rtdb_grpc_transport::router::path_step::service_bounds",
+          "file": "rust/crates/grpc-transport/src/router/path_step.rs",
+          "find": "Some(end) => Some((1, end)),",
+          "replace": "Some(end) => Some((0, end)),",
+          "defect": "Includes the leading slash in the service lookup key."
+        },
         "w22_c07_router_service_end": {
           "function": "rtdb_grpc_transport::router::path_step::service_end",
           "file": "rust/crates/grpc-transport/src/router/path_step.rs",

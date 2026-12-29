@@ -43,3 +43,23 @@ pub(crate) fn service_end(path: &[u8]) -> Option<usize> {
     }
     None
 }
+
+/// Only an insertion that displaced no service is a fresh registration.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (*previous) is None,
+))]
+pub(crate) fn fresh_registration<S>(previous: &Option<S>) -> bool {
+    previous.is_none()
+}
+
+/// The half-open byte range used as the lookup key excludes both slashes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Some(bounds) ==> (bounds.0 == 1 && ends_service(path@, bounds.1 as int)),
+    out is None ==> forall|end: int| !ends_service(path@, end),
+))]
+pub(crate) fn service_bounds(path: &[u8]) -> Option<(usize, usize)> {
+    match service_end(path) {
+        Some(end) => Some((1, end)),
+        None => None,
+    }
+}
