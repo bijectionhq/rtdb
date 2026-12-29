@@ -26,12 +26,37 @@ pub type SharedMap<K, V> = imbl::OrdMap<K, V>;
 
 #[cfg(not(verus_keep_ghost))]
 mod erased {
+    /// A tree map shows values under its own key type.
+    /// ```compile_fail,E0277
+    /// use rtdb_storage_encoding::keyed::Shown;
+    /// fn table<M: Shown<u32, bool>>() {}
+    /// table::<std::collections::BTreeMap<u64, bool>>();
+    /// ```
     pub trait Shown<K, V> {}
-    impl<K, V, M> Shown<K, V> for M {}
+    impl<K: Ord, V> Shown<K, V> for super::BTreeMap<K, V> {}
+    impl<S, K, V> Shown<K, V> for imbl::OrdMap<S, V> {}
+
+    /// A tree set accepts only names for its stored item.
+    /// ```compile_fail,E0277
+    /// use rtdb_storage_encoding::keyed::Contained;
+    /// fn group<G: Contained<u32>>() {}
+    /// group::<std::collections::BTreeSet<u64>>();
+    /// ```
     pub trait Contained<T> {}
-    impl<T, S> Contained<T> for S {}
+    impl<S: Ord, T: Stored<S>> Contained<T> for super::BTreeSet<S> {}
+    impl<S, T> Contained<T> for imbl::OrdSet<S> {}
+
+    /// Each component of a range key needs a modeled order.
+    /// ```compile_fail,E0277
+    /// use rtdb_storage_encoding::keyed::Ordered;
+    /// fn range<K: Ordered>() {}
+    /// range::<(rtdb_storage_encoding::id::Iid, String)>();
+    /// ```
     pub trait Ordered {}
-    impl<K> Ordered for K {}
+    impl Ordered for rtdb_value::timestamp::Timestamp {}
+    impl Ordered for crate::id::Iid {}
+    impl<A: Ordered, B: Ordered> Ordered for (A, B) {}
+
     // Keep the erased marker closed over exactly the forms that prove coverage and injectivity.
     pub trait StoredForm<S> {}
     impl<T> StoredForm<T> for T {}
@@ -39,8 +64,18 @@ mod erased {
     impl<A, T> StoredForm<(A, T)> for (A, &T) {}
     pub trait Stored<S>: StoredForm<S> {}
     impl<S, T: StoredForm<S>> Stored<S> for T {}
+
+    /// Borrowing a name for insertion requires a clone of its borrowed component.
+    /// ```compile_fail,E0277
+    /// use rtdb_storage_encoding::keyed::Lent;
+    /// struct Key;
+    /// fn insert<T: Lent<Key>>() {}
+    /// insert::<&Key>();
+    /// ```
     pub trait Lent<S>: Stored<S> {}
-    impl<S, T: Stored<S>> Lent<S> for T {}
+    impl<T> Lent<T> for T {}
+    impl<T: Clone> Lent<T> for &T {}
+    impl<A, T: Clone> Lent<(A, T)> for (A, &T) {}
 }
 #[cfg(not(verus_keep_ghost))]
 pub use erased::{Contained, Lent, Ordered, Shown, Stored};
@@ -626,6 +661,10 @@ mod oracle;
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    impl Ordered for i32 {}
+    impl Ordered for u32 {}
+    impl Ordered for i64 {}
 
     fn agrees_table<'a, M, I>(map: &'a M, plain: &[(u32, u32)])
     where

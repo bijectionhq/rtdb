@@ -7,10 +7,10 @@
 //! Verus area `named_versions`. That the map is a map is its premise, as [`rtdb_storage_encoding::keyed`] says.
 #![allow(unexpected_cfgs)]
 
-use rtdb_storage_encoding::{id::Iid, keyed::Ascending};
+use rtdb_storage_encoding::{id::Iid, keyed::{Ascending, Ordered}};
 use rtdb_value::timestamp::Timestamp;
 #[cfg(verus_keep_ghost)]
-use {rtdb_storage_encoding::keyed::{Ordered, Shown, between}, rtdb_scalar::byte_order_keys::two_byte_strings};
+use {rtdb_storage_encoding::keyed::{Shown, between}, rtdb_scalar::byte_order_keys::two_byte_strings};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -18,6 +18,9 @@ use super::mark_step::EraseMark;
 
 /// A named version: its row and its place.
 pub(super) type NamedKey = (Iid, EraseMark);
+
+#[cfg(not(verus_keep_ghost))]
+impl Ordered for EraseMark {}
 
 #[cfg(verus_keep_ghost)]
 verus! {
