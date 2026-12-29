@@ -26,6 +26,7 @@ pub struct LedgerMark(pub Vec<([u8; 16], Option<u64>)>);
 verus! {
 
 /// What the first line of `issuer` says.
+#[verifier::opaque]
 pub open spec fn line(rows: Seq<([u8; 16], Option<u64>)>, issuer: [u8; 16]) -> Option<Option<u64>>
     decreases rows.len(),
 {
@@ -53,6 +54,7 @@ proof fn a_line_stands(rows: Seq<([u8; 16], Option<u64>)>, issuer: [u8; 16])
     },
     decreases rows.len(),
 {
+    reveal(line);
     if rows.len() > 0 {
         if rows[0].0 == issuer {
             assert(rows[0] == (issuer, rows[0].1));
@@ -151,6 +153,8 @@ impl LedgerMark {
     /// A mark covering no issuers (only for empty/unplanned chains).
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures forall|issuer: [u8; 16]| #[trigger] out.at(issuer) is None))]
     pub fn empty() -> Self {
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal(line); }
         Self(Vec::new())
     }
 
@@ -199,6 +203,7 @@ impl LedgerMark {
             let (db, newest) = self.0[at];
             #[cfg(verus_keep_ghost)]
             proof! {
+                reveal(line);
                 assert(self.0@.skip(at as int)[0] == self.0@[at as int]);
                 assert(self.0@.skip(at as int).skip(1) =~= self.0@.skip(at as int + 1));
             }
@@ -209,6 +214,8 @@ impl LedgerMark {
             }
             at += 1;
         }
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(line(self.0@.skip(at as int), issuer) is None) by { reveal(line); } }
         None
     }
 

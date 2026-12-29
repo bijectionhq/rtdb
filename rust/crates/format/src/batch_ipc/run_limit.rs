@@ -17,6 +17,7 @@ pub open spec fn largest(width: EndWidth) -> usize {
 
 /// Whether a column of `rows` rows can state the end of each of its runs, and of the runs below it that go row for row with
 /// it. The items of a list are counted by the list.
+#[verifier::opaque]
 pub open spec fn counts(column: ColumnTree<'_>, rows: usize) -> bool
     decreases column,
 {
@@ -45,6 +46,8 @@ fn largest_end(width: EndWidth) -> usize {
     decreases *column,
 ))]
 pub fn most_rows(column: &ColumnTree<'_>) -> usize {
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal(counts); }
     match column.kind {
         ColumnKind::RunEnds(width) => {
             let own = largest_end(width);

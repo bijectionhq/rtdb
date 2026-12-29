@@ -54348,8 +54348,8 @@
         "an_empty_ledger_mark_names_an_issuer": {
           "function": "rtdb_fold_core::erasure::ledger_mark::LedgerMark::empty",
           "file": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
-          "find": "    pub fn empty() -> Self {\n        Self(Vec::new())\n    }",
-          "replace": "    pub fn empty() -> Self {\n        let mut entries = Vec::new();\n        entries.push(([0u8; 16], Some(0)));\n        Self(entries)\n    }"
+          "find": "        Self(Vec::new())\n",
+          "replace": "        let mut entries = Vec::new();\n        entries.push(([0u8; 16], Some(0)));\n        Self(entries)\n"
         },
         "an_entry_changes_the_time_but_loses_its_position": {
           "function": "rtdb_fold_core::erasure::left_walk::LeftOut::record_entry",

@@ -47,6 +47,7 @@ spec fn step(v: Version, cut: Recorded, op: Action) -> (Version, Recorded, Reply
     }
 }
 
+#[verifier::opaque]
 spec fn run(v: Version, c: Recorded, ops: Seq<Action>) -> Seq<Reply>
     decreases ops.len(),
 {
@@ -97,11 +98,15 @@ fn replay(version: Version, cut: Recorded, mut actions: VecDeque<Action>) -> (ou
             let (next, retained, expected) = step(v, record, action);
             assert(reply == expected);
             assert(basis == applied(next, retained));
-            assert(run(v, record, prior) == seq![expected] + run(next, retained, actions@));
+            assert(run(v, record, prior) == seq![expected] + run(next, retained, actions@)) by {
+                reveal(run);
+                assert(prior.skip(1) =~= actions@);
+            }
             v = next;
             record = retained;
         }
     }
+    proof { assert(run(v, record, actions@) == Seq::<Reply>::empty()) by { reveal(run); } }
     answer
 }
 
@@ -117,6 +122,7 @@ proof fn quotient(v: Version, a: Recorded, w: Version, b: Recorded)
         same(v, a, w, b) == (applied(v, a) == applied(w, b)),
 {
     if same(v, a, w, b) {
+        reveal(run);
         let p = seq![Action::Position];
         assert(run(v, a, p)[0] == run(w, b, p)[0]);
         assert(v == w);
