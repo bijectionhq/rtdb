@@ -461,6 +461,14 @@ After `cd2ecd5a1fa`, `exact-replica-admission` checks tenant membership before e
 The controls bypass each decision, conflate refusal with cancellation and release a receipt without checking its attachment.
 Separate controls target submission and lookup so that either path can fail independently.
 
+## Retired objects in purge receipts
+
+After `0081c82e4cb`, the final refusal in `Collector::superseded` no longer covers every retired key.
+`purge-receipt` follows the final retirement and earlier records through the kept-root check.
+Only a row object still present in the store and read by another live family member takes the shared path.
+A missing object still needs a settled retirement, even if a relative names it.
+The controls drop either source of retired keys, admit the retiring member as its own reader and mistake a missing retirement record for settlement.
+
 ## Erase searches and declared-loss predecessors
 
 After `0081c82e4cb`, `erase-retirement` distinguishes a key lease from an open upload when deciding whether to search an ended issuer's relatives.

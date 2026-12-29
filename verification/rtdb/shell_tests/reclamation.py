@@ -1159,6 +1159,32 @@ class ReclamationShellTests(ShellCase):
             ("while let Some(page) = pages.next().await {",),
         )
 
+    def test_retired_images_require_settlement_or_a_stored_key_with_a_live_relative(self):
+        review = "the image review checks final and older retirements against the kept roots and propagates every hold"
+        shared = "only a stored row object read by a live relative can bypass settled removal"
+        reader = "shared retirement requires a live reader other than the retiring member for each key"
+        missing = "a page that is gone passes the review only where its removal is settled"
+        for law, original, mutants in (
+            (review, "ended.into_iter().flat_map(FinalRetirement::retired_keys).collect()", ("Vec::new()",)),
+            (review, "if !bounds.follows(record.at) {", ("if bounds.follows(record.at) {",)),
+            (review, "retired_keys.extend(record.retired_keys());", ("", "superseded.extend(record.retired_keys());")),
+            (review, "self.superseded(member, &kept.bounds, ended.as_ref())", ("self.superseded(member, &kept.bounds, None)",)),
+            (review, "Err(held) => Ok(Err(held)),", ("Err(_) => self.kept_images(asked, &stored, &kept, &BTreeSet::new()).await,",)),
+            (shared, "KeyFamily::Object | KeyFamily::CatalogPage | KeyFamily::ErasurePatch",
+             ("KeyFamily::Object | KeyFamily::CatalogPage", "KeyFamily::Object | KeyFamily::ErasurePatch")),
+            (shared, "shared.contains(&key) && self.stores(&key).await?", ("shared.contains(&key)", "self.stores(&key).await?")),
+            (shared, "self.stores(&key).await? || !self.removal_settled(&key).await?",
+             ("self.stores(&key).await?", "!self.removal_settled(&key).await?")),
+            (shared, "self.storage.store().head_fresh(key).await", ("self.storage.store().head(key).await",)),
+            (reader, "family.reader(member, key, ReachReaders::Live)", ("family.reader(member, key, ReachReaders::Any)",)),
+            (reader, ".is_some_and(|reader| reader != member)", (".is_some()", ".is_some_and(|reader| reader == member)")),
+            (missing, "state == rtdb_unit_store::retirement::RetirementState::Settled", ("true",)),
+            (missing, "// Nobody ever closed the name.\n            Err(rtdb_blob::error::Error::MissingObject(_)) => Ok(false),",
+             ("Err(rtdb_blob::error::Error::MissingObject(_)) => Ok(true),",)),
+            (missing, "return self.removal_settled(key).await,", ("return Ok(true),",)),
+        ):
+            self.check_rejected_replacements("purge-receipt", law, original, mutants)
+
     def test_a_purge_receipt_settles_from_durable_records_alone_and_attributes_a_rewrite_once_per_covered_erase(self):
         shell = "purge-receipt"
         attributed = "a receipt is attributed the erase's own position and each later one whose erase closes every unit it closes (SHARD-v2 R53)"
