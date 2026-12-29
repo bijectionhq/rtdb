@@ -1,11 +1,7 @@
-//! End-to-end laws over the pure Verus state-machine modules carved out of
-//! `adapter-api` (`evidence/recovery_certificate`), `auth` (`oidc`), `identity` (`subject`),
-//! `geometry` (`topology/relation`, `planar`), `blob` (`memory`), `cell-due` (`fired_dues`),
-//! `keys` (`family_head/recovery`), and `writer` (`publication/directory`).
+//! Recovery certificates, OIDC, identity, geometry, blob reads and publication accounting.
 
 use crate::directory_step::*;
-use crate::fired_dues_step::*;
-
+use crate::memory_step::readable;
 use crate::oidc_step::*;
 use crate::planar_step::*;
 use crate::recovery_certificate_step::*;
@@ -143,23 +139,14 @@ proof fn planar_ring_and_space_sound(
 {
 }
 
-/// Fired-due page clamping never exceeds either caller limit or `max_page`, table-head truncation
-/// never exceeds `max_head`, and odd-length family hex prefixes are always rejected.
-proof fn fired_dues_bounds_and_prefix_sound(
-    name_len: usize,
-    max_head: usize,
-    limit: usize,
-    max_page: usize,
-    odd_len: usize,
-    all_hex: bool,
-)
-    requires
-        odd_len % 2usize == 1usize,
-    ensures
-        (if name_len > max_head { max_head } else { name_len }) <= max_head,
-        (if limit < max_page { limit } else { max_page }) <= max_page,
-        !(odd_len > 0usize && odd_len % 2usize == 0usize && all_hex),
+/// Splitting a blob read anywhere inside its range preserves admission, including empty pieces.
+fn split_read_preserves_admission(start: u64, split: u64, end: u64, size: u64)
+    requires start <= split <= end,
 {
+    let whole = readable(start, end, size);
+    let left = readable(start, split, size);
+    let right = readable(split, end, size);
+    assert(whole <==> (left && right));
 }
 
 /// Family recovery rejects non-advancing closure links, open erases beyond `through_version`,

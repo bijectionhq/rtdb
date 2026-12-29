@@ -1,5 +1,5 @@
 {
-  "summary": "Pure Verus-verified state machines and decision steps carved out of adapter-api (evidence/recovery_certificate), auth (oidc), identity (subject), geometry (topology/relation, planar), blob (memory), cell-due (fired_dues), keys (family_head/recovery), and writer (publication/directory).",
+  "summary": "Recovery certificates, OIDC, identity, geometry, blob reads and uploads, family recovery and publication accounting.",
   "caller_sources": [
     "rust/crates/adapter-api/src/evidence/recovery_certificate.rs",
     "rust/crates/auth/src/oidc.rs",
@@ -148,7 +148,7 @@
     "proof::laws::subject_pool_and_placement_sound": "verification/verus/w12_aigabw_steps/laws.rs",
     "proof::laws::relation_budget_and_coverage_sound": "verification/verus/w12_aigabw_steps/laws.rs",
     "proof::laws::planar_ring_and_space_sound": "verification/verus/w12_aigabw_steps/laws.rs",
-    "proof::laws::fired_dues_bounds_and_prefix_sound": "verification/verus/w12_aigabw_steps/laws.rs",
+    "proof::laws::split_read_preserves_admission": "verification/verus/w12_aigabw_steps/laws.rs",
     "proof::laws::recovery_continuity_and_tenure_sound": "verification/verus/w12_aigabw_steps/laws.rs",
     "proof::laws::directory_naming_slots_and_balance_sound": "verification/verus/w12_aigabw_steps/laws.rs"
   },
@@ -1564,65 +1564,209 @@
         }
       ]
     },
-    "w12_fired_dues_step_table_head_len_no_clamp": {
-      "defect": "table_head_len fails to clamp to max_head.",
-      "mutate": [],
-      "expect": []
+    "lost_create_becomes_success": {
+      "defect": "Reports a successful create after reading a winner despite a lost reply.",
+      "mutate": [
+        {
+          "file": "verification/verus/w12_aigabw_steps/laws.rs",
+          "find": "assert(result == Ok((seal, Err(error))));",
+          "replace": "assert(result == Ok((seal, Ok(()))));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w12_aigabw_steps/laws.rs",
+          "function": "a_lost_create_reply_preserves_the_read",
+          "category": "assertion failed"
+        }
+      ]
     },
-    "w12_fired_dues_step_row_page_effective_limit_no_clamp": {
-      "defect": "row_page_effective_limit ignores max_page cap.",
-      "mutate": [],
-      "expect": []
+    "read_error_supplants_create_error": {
+      "defect": "Expects the later read failure to displace the original create failure.",
+      "mutate": [
+        {
+          "file": "verification/verus/w12_aigabw_steps/laws.rs",
+          "find": "assert(result == Err(original));",
+          "replace": "assert(result == Err(later));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w12_aigabw_steps/laws.rs",
+          "function": "a_failed_read_keeps_the_create_error",
+          "category": "assertion failed"
+        }
+      ]
     },
-    "w12_fired_dues_step_of_database_page_limit_ignores_max_page": {
-      "defect": "of_database_page_limit returns remaining without capping at max_page.",
-      "mutate": [],
-      "expect": []
+    "exchanged_coordinates_always_match": {
+      "defect": "Accepts a swap of unequal keeper positions and logical versions.",
+      "mutate": [
+        {
+          "file": "verification/verus/w12_aigabw_steps/laws.rs",
+          "find": "assert(exchanged <==> position == version);",
+          "replace": "assert(exchanged);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w12_aigabw_steps/laws.rs",
+          "function": "coverage_round_trip",
+          "category": "assertion failed"
+        }
+      ]
     },
-    "w12_fired_dues_step_of_database_more_needed_allows_equal": {
-      "defect": "of_database_more_needed continues when collected == limit.",
-      "mutate": [],
-      "expect": []
+    "reissue_swaps_digests": {
+      "defect": "Reissues the certificate digest as the manifest and vice versa.",
+      "mutate": [
+        {
+          "file": "verification/verus/w12_aigabw_steps/laws.rs",
+          "find": "let again = coverage_fields(manifest, certificate, position, version, census);",
+          "replace": "let again = coverage_fields(certificate, manifest, position, version, census);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w12_aigabw_steps/laws.rs",
+          "function": "coverage_reissues",
+          "category": "assertion failed"
+        }
+      ]
     },
-    "w12_fired_dues_step_selection_admits_entry_ignores_purpose": {
-      "defect": "selection_admits_entry ignores purpose_matches.",
-      "mutate": [],
-      "expect": []
+    "nil_uuid_accepted_by_length": {
+      "defect": "Treats the UUID width alone as sufficient to exclude a nil identifier.",
+      "mutate": [
+        {
+          "file": "verification/verus/w12_aigabw_steps/laws.rs",
+          "find": "!(uuid_len == UUID_BYTES && !is_nil),",
+          "replace": "!(uuid_len == UUID_BYTES),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w12_aigabw_steps/laws.rs",
+          "function": "recovery_certificate_wire_bounds_sound",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
-    "w12_fired_dues_step_family_hex_prefix_valid_allows_odd": {
-      "defect": "family_hex_prefix_valid accepts odd-length hex prefixes.",
-      "mutate": [],
-      "expect": []
+    "slow_down_always_increases": {
+      "defect": "Requires a strict increase even at the maximum interval.",
+      "mutate": [
+        {
+          "file": "verification/verus/w12_aigabw_steps/laws.rs",
+          "find": "sat_add_u64(normalized, SLOW_DOWN_STEP_SECS) >= normalized",
+          "replace": "sat_add_u64(normalized, SLOW_DOWN_STEP_SECS) > normalized"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w12_aigabw_steps/laws.rs",
+          "function": "oidc_status_bounds_and_device_sound",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
-    "w12_fired_dues_step_entry_component_valid_ignores_component": {
-      "defect": "entry_component_valid ignores check_component.",
-      "mutate": [],
-      "expect": []
+    "missing_pool_uri_ignored": {
+      "defect": "Claims every incomplete subject lacks a node or cell URI.",
+      "mutate": [
+        {
+          "file": "verification/verus/w12_aigabw_steps/laws.rs",
+          "find": "!(has_node && has_cell && has_pool),",
+          "replace": "!(has_node && has_cell),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w12_aigabw_steps/laws.rs",
+          "function": "subject_pool_and_placement_sound",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
-    "w12_fired_dues_step_database_position_is_past_inverts": {
-      "defect": "database_position_is_past swaps Past and Within.",
-      "mutate": [],
-      "expect": []
+    "release_always_reduces_peak": {
+      "defect": "Requires even a zero-byte release to lower the reservation.",
+      "mutate": [
+        {
+          "file": "verification/verus/w12_aigabw_steps/laws.rs",
+          "find": "sat_sub_usize(peak, bytes) <= peak,",
+          "replace": "sat_sub_usize(peak, bytes) < peak,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w12_aigabw_steps/laws.rs",
+          "function": "relation_budget_and_coverage_sound",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
-    "w12_fired_dues_step_listed_has_writes_always_true": {
-      "defect": "listed_has_writes reports empty write list as stored.",
-      "mutate": [],
-      "expect": []
+    "three_vertices_close_a_ring": {
+      "defect": "Lowers the minimum closed ring length to three.",
+      "mutate": [
+        {
+          "file": "verification/verus/w12_aigabw_steps/laws.rs",
+          "find": "!(short_ring_len >= 4usize && closed),",
+          "replace": "!(short_ring_len >= 3usize && closed),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w12_aigabw_steps/laws.rs",
+          "function": "planar_ring_and_space_sound",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
-    "w12_fired_dues_step_family_projection_needed_inverts": {
-      "defect": "family_projection_needed skips typed tables.",
-      "mutate": [],
-      "expect": []
+    "split_read_ignores_tail": {
+      "defect": "Admits a read extending past the object when its first piece fits.",
+      "mutate": [
+        {
+          "file": "verification/verus/w12_aigabw_steps/laws.rs",
+          "find": "assert(whole <==> (left && right));",
+          "replace": "assert(whole <==> left);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w12_aigabw_steps/laws.rs",
+          "function": "split_read_preserves_admission",
+          "category": "assertion failed"
+        }
+      ]
     },
-    "w12_fired_dues_step_move_entry_needs_forget_inverts": {
-      "defect": "move_entry_needs_forget forgets pending entries.",
-      "mutate": [],
-      "expect": []
+    "tenure_end_inclusive": {
+      "defect": "Counts a cut at the exclusive end as covered.",
+      "mutate": [
+        {
+          "file": "verification/verus/w12_aigabw_steps/laws.rs",
+          "find": "!(start <= through && through < tenure_end),",
+          "replace": "!(start <= through && through <= tenure_end),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w12_aigabw_steps/laws.rs",
+          "function": "recovery_continuity_and_tenure_sound",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
-    "w12_fired_dues_step_canonical_db_name_valid_ignores_canonical": {
-      "defect": "canonical_db_name_valid admits non-canonical DB names.",
-      "mutate": [],
-      "expect": []
+    "restore_accepts_shortfall": {
+      "defect": "Allows a restore settlement to release fewer bytes than charged.",
+      "mutate": [
+        {
+          "file": "verification/verus/w12_aigabw_steps/laws.rs",
+          "find": "!(released_total == charged_bytes),",
+          "replace": "!(released_total <= charged_bytes),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w12_aigabw_steps/laws.rs",
+          "function": "directory_naming_slots_and_balance_sound",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w12_recovery_step_bucket_fields_valid_allows_end": {
       "defect": "bucket_fields_valid admits at_micros == term_end.",
