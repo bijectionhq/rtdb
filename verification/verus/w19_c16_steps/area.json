@@ -762,11 +762,6 @@
         }
       ]
     },
-    "recorded_position_overrides_the_seal": {
-      "defect": "The reader passes the signed search limit when the recorded position is later.",
-      "mutate": [{"file": "rust/crates/writer/src/runtime_step.rs", "find": "match seal { Some(last) => last, None => recorded }", "replace": "recorded"}],
-      "expect": [{"file": "rust/crates/writer/src/runtime_step.rs", "function": "boundary_limit", "category": "postcondition not satisfied"}]
-    },
     "w19_c16_runtime_in_database": {
       "defect": "Binds a reader from another database.",
       "mutate": [

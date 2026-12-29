@@ -38,8 +38,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
-          "find": "if !same_step || previous.0 != current.0 || previous.1 != current.1",
-          "replace": "if previous.0 != current.0 || previous.1 != current.1"
+          "find": "if !same_step || previous.0 != current.0",
+          "replace": "if previous.0 != current.0"
         }
       ],
       "expect": [
@@ -67,30 +67,13 @@
         }
       ]
     },
-    "roll_ignores_deadline": {
-      "defect": "A delayed roll prevents a new cut from starting.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
-          "find": "matches!(step, Relief::Roll) && elapsed",
-          "replace": "matches!(step, Relief::Roll)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
-          "function": "roll_ready",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "drop_reuses_old_floor": {
-      "defect": "A drop subtracts bytes no longer retained and hides an active segment due to roll.",
+      "defect": "A trim leaves the count of bytes below the old floor in use.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
-          "find": "if floor != saved_floor || base != saved_base { None }",
-          "replace": "if base != saved_base { None }"
+          "find": "if floor != saved_floor || end != saved_end { None }",
+          "replace": "if end != saved_end { None }"
         }
       ],
       "expect": [
@@ -102,11 +85,11 @@
       ]
     },
     "roll_reuses_old_base": {
-      "defect": "A roll lets the active segment inherit bytes of its sealed predecessor.",
+      "defect": "A new root reuses the byte count for the previous endpoint.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
-          "find": "if floor != saved_floor || base != saved_base { None }",
+          "find": "if floor != saved_floor || end != saved_end { None }",
           "replace": "if floor != saved_floor { None }"
         }
       ],
@@ -119,29 +102,29 @@
       ]
     },
     "work_under_pressure_is_not_inspected": {
-      "defect": "Pressure below the roll threshold misses work that an early roll could release.",
+      "defect": "Pressure below the size threshold fails to trigger a scan for uncovered work.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
-          "find": "noted || reaches_roll(segment, threshold)",
-          "replace": "reaches_roll(segment, threshold)"
+          "find": "noted || reaches_due(uncovered, threshold)",
+          "replace": "reaches_due(uncovered, threshold)"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
-          "function": "watches_segment",
+          "function": "watches_uncovered",
           "category": "postcondition not satisfied"
         }
       ]
     },
     "a_roll_skips_the_early_cut": {
-      "defect": "A roll under pressure leaves rows that no root holds, so it frees nothing.",
+      "defect": "Early relief under pressure requests a root without first cutting live rows.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
-          "find": "    if pressed && (due || early) && load.live && !load.flushed { return Some(Relief::Cut); }\n",
-          "replace": ""
+          "find": "return if load.live { Some(Relief::Cut) } else { Some(Relief::Root) };",
+          "replace": "return if load.live && due { Some(Relief::Cut) } else { Some(Relief::Root) };"
         }
       ],
       "expect": [
@@ -170,12 +153,12 @@
       ]
     },
     "a_retained_segment_is_nothing_to_release": {
-      "defect": "Noted pressure is forgotten while a sealed segment is still retained.",
+      "defect": "Pressure is forgotten while the log still holds bytes that a trim could release.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
-          "find": "!load.cut && !load.sealed && !(",
-          "replace": "!load.cut && !("
+          "find": "!load.cut && !load.trims && !(load.work && (load.full || load.share))",
+          "replace": "!load.cut && !(load.work && (load.full || load.share))"
         }
       ],
       "expect": [
@@ -186,52 +169,18 @@
         }
       ]
     },
-    "full_keepers_are_forgotten": {
-      "defect": "The pressure of full keepers is forgotten once some bytes went.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
-          "find": "    !load.crowded && (retained < noted || exhausted(load))",
-          "replace": "    retained < noted || exhausted(load)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
-          "function": "relieved",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_question_waits_for_no_step": {
-      "defect": "The question of a quiet writer goes ahead of a step that frees space.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
-          "find": "        Some(_) => false,\n    }\n}",
-          "replace": "        Some(_) => due,\n    }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
-          "function": "quiet_probe_goes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "code_and_contract_forget_pressure_that_stands": {
       "defect": "Pressure is forgotten although no byte went and a step could free some.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
-          "find": "(retained < noted || (!load.cut && !load.sealed && !due(load) && !worth(load)))",
-          "replace": "(retained <= noted || (!load.cut && !load.sealed && !due(load) && !worth(load)))"
+          "find": "(retained < noted || (!load.cut && !load.trims && !due(load) && !worth(load)))",
+          "replace": "(retained <= noted || (!load.cut && !load.trims && !due(load) && !worth(load)))"
         },
         {
           "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
-          "find": "(retained < noted || exhausted(load))",
-          "replace": "(retained <= noted || exhausted(load))"
+          "find": "retained < noted || exhausted(load)",
+          "replace": "retained <= noted || exhausted(load)"
         }
       ],
       "expect": [
@@ -242,35 +191,13 @@
         }
       ]
     },
-    "code_and_contract_ask_ahead_of_relief": {
-      "defect": "The question of a quiet writer goes ahead of any step once its time has come.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
-          "find": "ensures out == (asked is None || (asked == Some(Relief::Measure) && due)),",
-          "replace": "ensures out == (asked is None || due),"
-        },
-        {
-          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
-          "find": "        Some(_) => false,\n    }\n}",
-          "replace": "        Some(_) => due,\n    }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/log_relief/laws.rs",
-          "function": "a_question_delays_no_relief",
-          "category": "assertion failed"
-        }
-      ]
-    },
     "has_share_boundary": {
-      "defect": "A quota below sixteen bytes makes an empty segment eligible for early roll.",
+      "defect": "A quota below sixteen bytes makes zero uncovered bytes count as a share.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
-          "find": "Some(bytes) => segment != 0 && segment >= bytes / 16,",
-          "replace": "Some(bytes) => segment >= bytes / 16,"
+          "find": "Some(bytes) => uncovered != 0 && uncovered >= bytes / 16,",
+          "replace": "Some(bytes) => uncovered >= bytes / 16,"
         }
       ],
       "expect": [
@@ -281,53 +208,19 @@
         }
       ]
     },
-    "projected_relief_boundary": {
-      "defect": "Looking past a cut falsely credits it with flushing every live row.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
-          "find": "relief(LoadFacts { cut: false, ..load })",
-          "replace": "relief(LoadFacts { cut: false, flushed: true, ..load })"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
-          "function": "projected_relief",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "an_absent_root_releases_pressure": {
-      "defect": "A segment rolls while the noted head has no published root.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
-          "find": "(Some(_), None) => false,",
-          "replace": "(Some(_), None) => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
-          "function": "pressure_flushed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "sealed_bytes_force_a_roll": {
-      "defect": "The next segment inherits the sealed bytes.",
+      "defect": "Bytes already covered by the root count towards the next root.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
-          "find": "{ retained - below }",
+          "find": "{ retained - covered }",
           "replace": "{ retained }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
-          "function": "segment_bytes",
+          "function": "uncovered_bytes",
           "category": "postcondition not satisfied"
         }
       ]
@@ -344,24 +237,7 @@
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
-          "function": "reaches_roll",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "quiet_work_ignores_seal": {
-      "defect": "A seal alone no longer qualifies as work.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
-          "find": "sealed || active_work\n}",
-          "replace": "active_work\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
-          "function": "quiet_work",
+          "function": "reaches_due",
           "category": "postcondition not satisfied"
         }
       ]

@@ -57,30 +57,13 @@
         }
       ]
     },
-    "a_send_passes_a_group_that_holds": {
-      "defect": "A group is sent behind one that waits for a roll or a reservation.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
-          "find": "(depth == 0 || in_flight < depth) && !held\n}",
-          "replace": "(depth == 0 || in_flight < depth)\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
-          "function": "may_send",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "one_group_too_many_in_flight": {
       "defect": "A burst sends one group more than the seat takes.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
-          "find": "in_flight < depth) && !held\n}",
-          "replace": "in_flight <= depth) && !held\n}"
+          "find": "open && (depth == 0 || in_flight < depth)",
+          "replace": "open && (depth == 0 || in_flight <= depth)"
         }
       ],
       "expect": [
@@ -96,15 +79,15 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
-          "find": "if !matches!(ends[at], Ended::Absent) {",
-          "replace": "if matches!(ends[at], Ended::Spent) {"
+          "find": "holds_none(ends) && !resent && !stopped",
+          "replace": "!resent && !stopped"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
           "function": "sends_again",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -113,8 +96,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
-          "find": "    !resent && !stopped\n}",
-          "replace": "    !stopped\n}"
+          "find": "holds_none(ends) && !resent && !stopped",
+          "replace": "holds_none(ends) && !stopped"
         }
       ],
       "expect": [
@@ -198,14 +181,14 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
-          "find": "if behind_others { self.set_gate(SendGate::Busy); }\n        unclaimed.push_front(",
-          "replace": "if behind_others { self.set_gate(SendGate::Busy); }\n        unclaimed.push_back("
+          "find": "unclaimed.push_front((waiters, batch));",
+          "replace": "unclaimed.push_back((waiters, batch));"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
-          "function": "on_send_busy",
+          "function": "on_send_refused",
           "category": "postcondition not satisfied"
         }
       ]

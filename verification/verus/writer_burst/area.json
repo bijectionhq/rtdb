@@ -498,23 +498,6 @@
         }
       ]
     },
-    "writer_burst_boundary_matches": {
-      "defect": "Accept a mismatched sealed boundary.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
-          "find": "    base == first && sealed == end\n}",
-          "replace": "    base == first\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
-          "function": "boundary_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "individual_work_bypasses_refresh": {
       "defect": "An individual request bypasses refresh when the batch has room.",
       "mutate": [

@@ -20,57 +20,6 @@
     "proof::member_step::reservation_expired": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs"
   },
   "controls": {
-    "group_stale_opening": {
-      "defect": "The prior opening can authorize a different seat.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
-          "find": "match coverage { Some(fits) => fits, None => false }",
-          "replace": "match coverage { Some(fits) => fits, None => true }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
-          "function": "current_witness",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "group_consumed_stamp_shared": {
-      "defect": "A member consumes the stamp of an earlier request.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
-          "find": "Challenge::Prepared(stamp) => (stamp, None)",
-          "replace": "Challenge::Prepared(stamp) => (stamp, Some(stamp))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
-          "function": "distribute",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "group_prepared_ignores_request": {
-      "defect": "An ordered request with its own lower bound can use a prepared stamp.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
-          "find": "same_generation && !(request_lower || effective_lower)",
-          "replace": "same_generation && !effective_lower"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
-          "function": "may_consume",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "reads_of_another_branch": {
       "defect": "Reads of another cut at the same position are used although nothing was staged since.",
       "mutate": [

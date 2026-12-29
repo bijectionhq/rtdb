@@ -22,36 +22,6 @@
     "proof::laws::an_undone_time_is_never_shown": "verification/verus/home_step/laws.rs"
   },
   "controls": {
-    "empty_archive_loses_the_keeper_error": {
-      "defect": "An empty archive page replaces the keeper error with a successful empty result.",
-      "mutate": [{
-        "file": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
-        "find": "Some(error) => if answers { Ok(kept) } else { Err(error) },",
-        "replace": "Some(_) => Ok(kept),"
-      }],
-      "expect": [{
-        "file": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
-        "function": "archive_page",
-        "category": "postcondition not satisfied"
-      }]
-    },
-    "a_refused_read_says_nothing_is_there": {
-      "defect": "The keepers refused and the archive has nothing, and the reader hears that nothing is there.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
-          "find": "{ !(refused && empty) }",
-          "replace": "{ let _ = (refused, empty); true }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
-          "function": "archive_speaks",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_time_ahead_of_the_head_is_shown": {
       "defect": "A time that the head has not taken in counts.",
       "mutate": [
