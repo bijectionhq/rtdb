@@ -35,10 +35,10 @@ proof fn a_link_and_an_unlink_part_only_when_withdrawn(applied: bool, withdrawn:
 {
 }
 
-/// An exact replica refuses the proofs that a primary would refuse, and no others.
-proof fn a_query_is_refused_a_proof_exactly_when_it_asks_for_one(clear_input: bool, artefacts: bool, ivf: bool)
-    ensures query_w29_step::first_refusal(clear_input, artefacts, ivf) is Some
-        <==> query_w29_step::asks(clear_input, artefacts, ivf),
+/// When clear input is unavailable, every requested ranked proof triggers a refusal.
+proof fn a_query_is_refused_a_proof_exactly_when_it_asks_for_one(clear_input: bool, artefacts: bool)
+    ensures query_w29_step::first_refusal(clear_input, artefacts) is Some
+        <==> query_w29_step::asks(clear_input, artefacts),
 {
 }
 

@@ -29,6 +29,26 @@
     "proof::laws::a_query_is_refused_a_proof_exactly_when_it_asks_for_one": "verification/verus/w29_c03_steps/laws.rs"
   },
   "controls": {
+    "ignore_artefact_request": {
+      "defect": "Check refusal without the requested artefacts.",
+      "mutate": [{"file": "verification/verus/w29_c03_steps/laws.rs", "find": "query_w29_step::first_refusal(clear_input, artefacts)", "replace": "query_w29_step::first_refusal(clear_input, false)"}],
+      "expect": [{"file": "verification/verus/w29_c03_steps/laws.rs", "function": "a_query_is_refused_a_proof_exactly_when_it_asks_for_one", "category": "postcondition not satisfied"}]
+    },
+    "reverse_ordinal_order": {
+      "defect": "Extend receipt ordinals past the last representable operation.",
+      "mutate": [{"file": "verification/verus/w29_c03_steps/laws.rs", "find": "before <= ordinal,", "replace": "ordinal <= before,"}],
+      "expect": [{"file": "verification/verus/w29_c03_steps/laws.rs", "function": "every_operation_before_a_nameable_one_is_nameable", "category": "postcondition not satisfied"}]
+    },
+    "ignore_parent_on_link": {
+      "defect": "Assume the child belongs to this parent without checking its birth record.",
+      "mutate": [{"file": "verification/verus/w29_c03_steps/laws.rs", "find": "lineage_w29_step::joining(same_parent, joins)", "replace": "lineage_w29_step::joining(true, joins)"}],
+      "expect": [{"file": "verification/verus/w29_c03_steps/laws.rs", "function": "a_linked_child_can_be_unlinked", "category": "postcondition not satisfied"}]
+    },
+    "refuse_withdrawn_unlink": {
+      "defect": "Answer a withdrawn unlink as a refused link.",
+      "mutate": [{"file": "verification/verus/w29_c03_steps/laws.rs", "find": "== ChangeEnd::Held", "replace": "== ChangeEnd::Refused"}],
+      "expect": [{"file": "verification/verus/w29_c03_steps/laws.rs", "function": "a_link_and_an_unlink_part_only_when_withdrawn", "category": "postcondition not satisfied"}]
+    },
     "w29_c03_judge_w29_step_operation_ordinal": {
       "defect": "A receipt names every operation as the first one.",
       "mutate": [
