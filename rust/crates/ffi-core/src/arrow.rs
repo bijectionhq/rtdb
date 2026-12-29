@@ -435,45 +435,74 @@ unsafe extern "C" fn release_schema(pointer: *mut FFI_ArrowSchema) {
     }));
 }
 
-/// # Safety
-/// The producer keeps the C strings, metadata and child pointers of a valid C Data schema readable.
+mod foreign {
+    use super::{FFI_ArrowSchema, Result, schema_header};
+    use super::super::invalid;
+
+    /// Only a producer borrow or a descendant of that borrow can supply this view.
+    #[derive(Clone, Copy)]
+    pub(super) struct ForeignSchema<'a>(&'a FFI_ArrowSchema);
+
+    impl<'a> ForeignSchema<'a> {
+        /// # Safety
+        /// The producer keeps the entire valid C Data schema tree immutable and readable for
+        /// `'a`, including NUL-terminated strings, length-prefixed metadata, child
+        /// pointer arrays and dictionaries. Each non-null pointer must be valid for
+        /// its declared extent, including every length in the metadata.
+        #[allow(unsafe_code)]
+        pub(super) unsafe fn borrow(schema: &'a FFI_ArrowSchema) -> Self {
+            Self(schema)
+        }
+
+        pub(super) fn as_ffi(&self) -> &'a FFI_ArrowSchema { self.0 }
+
+        pub(super) fn dictionary(self) -> Option<Self> { self.0.dictionary().map(Self) }
+
+        #[allow(unsafe_code)]
+        pub(super) fn children(self) -> Result<impl Iterator<Item = Result<Self>> + 'a> {
+            let header = schema_header(self.0);
+            let count = usize::try_from(header.n_children)
+                .map_err(|_| invalid("Arrow schema nesting or child count is invalid"))?;
+            if count > 0 && header.children.is_null() {
+                return Err(invalid("Arrow schema children pointer is null"));
+            }
+            Ok((0..count).map(move |index| {
+                // SAFETY: the producer lends exactly this range of child pointers for 'a.
+                let child = unsafe { *header.children.add(index) };
+                // SAFETY: non-null children share the immutable tree borrow for 'a.
+                unsafe { child.as_ref() }.map(Self).ok_or_else(|| invalid("Arrow schema child is null"))
+            }))
+        }
+    }
+}
+
+use foreign::ForeignSchema;
+
 #[allow(unsafe_code)]
-unsafe fn foreign_schema_bound(schema: &FFI_ArrowSchema, depth: usize) -> Result<usize> {
-    let header = schema_header(schema);
+fn foreign_schema_bound(schema: ForeignSchema<'_>, depth: usize) -> Result<usize> {
+    let header = schema_header(schema.as_ffi());
     if depth > 64 || header.n_children < 0 { return Err(super::invalid("Arrow schema nesting or child count is invalid")); }
     let mut bytes = 4096;
     for pointer in [header.format, header.name] {
         // SAFETY: the producer's strings end in NUL.
         if !pointer.is_null() { bytes = super::add(bytes, super::mul(unsafe { CStr::from_ptr(pointer) }.to_bytes().len(), 8)?)?; }
     }
-    // SAFETY: the caller's contract.
-    unsafe {
-        visit_foreign_metadata(schema, |text, _| {
-            bytes = super::add(bytes, super::add(super::mul(text.len(), 8)?, 256)?)?;
-            Ok(())
-        })?;
-    }
-    if header.n_children > 0 && header.children.is_null() { return Err(super::invalid("Arrow schema children pointer is null")); }
-    for index in 0..header.n_children as usize {
-        // SAFETY: the producer has `n_children` readable child pointers.
-        let child = unsafe { *header.children.add(index) };
-        // SAFETY: each is null or a valid header.
-        let child = unsafe { child.as_ref() }.ok_or_else(|| super::invalid("Arrow schema child is null"))?;
-        // SAFETY: a child has the contract of its parent.
-        bytes = super::add(bytes, unsafe { foreign_schema_bound(child, depth + 1) }?)?;
+    visit_foreign_metadata(schema, |text, _| {
+        bytes = super::add(bytes, super::add(super::mul(text.len(), 8)?, 256)?)?;
+        Ok(())
+    })?;
+    for child in schema.children()? {
+        bytes = super::add(bytes, foreign_schema_bound(child?, depth + 1)?)?;
     }
     if let Some(dictionary) = schema.dictionary() {
-        // SAFETY: a dictionary has the contract of its header.
-        bytes = super::add(bytes, unsafe { foreign_schema_bound(dictionary, depth + 1) }?)?;
+        bytes = super::add(bytes, foreign_schema_bound(dictionary, depth + 1)?)?;
     }
     Ok(bytes)
 }
 
-/// # Safety
-/// The schema's metadata is null or encoded as the C Data Interface says. The counts and lengths in it are trusted.
 #[allow(unsafe_code)]
-unsafe fn visit_foreign_metadata(schema: &FFI_ArrowSchema, mut visit: impl FnMut(&[u8], bool) -> Result<()>) -> Result<()> {
-    let mut pointer = schema_header(schema).metadata.cast::<u8>();
+fn visit_foreign_metadata(schema: ForeignSchema<'_>, mut visit: impl FnMut(&[u8], bool) -> Result<()>) -> Result<()> {
+    let mut pointer = schema_header(schema.as_ffi()).metadata.cast::<u8>();
     if pointer.is_null() { return Ok(()); }
     // SAFETY: the encoding starts with its number of entries.
     let count = unsafe { pointer.cast::<i32>().read_unaligned() };
@@ -498,36 +527,28 @@ unsafe fn visit_foreign_metadata(schema: &FFI_ArrowSchema, mut visit: impl FnMut
 }
 
 /// Arrow's schema parser can skip metadata on dictionary value nodes.
-///
-/// # Safety
-/// As for [`foreign_schema_bound`].
-#[allow(unsafe_code)]
-unsafe fn foreign_schema_needs_carrier(schema: &FFI_ArrowSchema, dictionary_order: &mut Vec<bool>) -> Result<bool> {
-    // SAFETY: the caller's contract.
-    unsafe {
-        visit_foreign_metadata(schema, |text, is_key| {
-            let text = std::str::from_utf8(text).map_err(|error| arrow_error(error.into()))?;
-            if is_key && reserved_decimal_key(text) {
-                return Err(super::invalid("External Arrow metadata uses a reserved decimal key"));
-            }
-            Ok(())
-        })?;
-    }
-    let _ = schema.name();
-    let format = schema.format();
+fn foreign_schema_needs_carrier(schema: ForeignSchema<'_>, dictionary_order: &mut Vec<bool>) -> Result<bool> {
+    visit_foreign_metadata(schema, |text, is_key| {
+        let text = std::str::from_utf8(text).map_err(|error| arrow_error(error.into()))?;
+        if is_key && reserved_decimal_key(text) {
+            return Err(super::invalid("External Arrow metadata uses a reserved decimal key"));
+        }
+        Ok(())
+    })?;
+    let _ = schema.as_ffi().name();
+    let format = schema.as_ffi().format();
     let mut needs_carrier = decimal_format(format)?.is_some_and(|decimal| {
         u8::try_from(decimal.precision).is_err()
             || i8::try_from(decimal.scale).is_err()
             || format.split(',').nth(2).is_some_and(|width| !matches!(width, "32" | "64" | "128" | "256"))
     });
-    for child in schema.children() {
-        // SAFETY: a child has the contract of its parent.
-        needs_carrier |= unsafe { foreign_schema_needs_carrier(child, dictionary_order) }?;
-        if child.dictionary().is_some() { dictionary_order.push(child.dictionary_ordered()); }
+    for child in schema.children()? {
+        let child = child?;
+        needs_carrier |= foreign_schema_needs_carrier(child, dictionary_order)?;
+        if child.dictionary().is_some() { dictionary_order.push(child.as_ffi().dictionary_ordered()); }
     }
     if let Some(dictionary) = schema.dictionary() {
-        // SAFETY: a dictionary has the contract of its schema.
-        needs_carrier |= unsafe { foreign_schema_needs_carrier(dictionary, dictionary_order) }?;
+        needs_carrier |= foreign_schema_needs_carrier(dictionary, dictionary_order)?;
     }
     Ok(needs_carrier)
 }
@@ -545,15 +566,15 @@ pub(crate) struct ParameterTypes {
 }
 
 /// # Safety
-/// As for [`foreign_schema_bound`].
+/// The producer must uphold [`ForeignSchema::borrow`] through the call.
 #[cfg(feature = "ephemeral")]
 #[allow(unsafe_code)]
 pub(crate) unsafe fn read_parameter_types(schema: &FFI_ArrowSchema, memory: &Arc<MemoryBudget>) -> Result<ParameterTypes> {
     if schema.release().is_none() { return Err(super::invalid("Arrow parameter schema has already been released")); }
     // SAFETY: the caller's contract, and the schema is not released.
-    let _import = memory.reserve(unsafe { foreign_schema_bound(schema, 0) }?)?;
-    // SAFETY: as above.
-    let schema = unsafe { import_foreign_schema(schema) }?;
+    let schema = unsafe { ForeignSchema::borrow(schema) };
+    let _import = memory.reserve(foreign_schema_bound(schema, 0)?)?;
+    let schema = import_foreign_schema(schema)?;
     let reservation = memory.reserve(rtdb_columnar::ipc::schema_translation_bound(&schema)?)?;
     let types = schema.fields().iter().map(|field| rtdb_columnar::from_field(field)).collect::<Result<_>>()?;
     Ok(ParameterTypes { types, _reservation: reservation })
@@ -650,7 +671,8 @@ unsafe fn take_rows(array: &mut FFI_ArrowArray, schema: &mut FFI_ArrowSchema, me
 unsafe fn charge_schema(array: &FFI_ArrowArray, schema: &FFI_ArrowSchema, memory: &Arc<MemoryBudget>) -> Result<Arc<MemoryReservation>> {
     if array.release().is_none() || schema.release().is_none() { return Err(super::invalid("Arrow bind inputs have already been released")); }
     // SAFETY: the caller's contract, and the schema is not released.
-    memory.reserve(unsafe { foreign_schema_bound(schema, 0) }?)
+    let schema = unsafe { ForeignSchema::borrow(schema) };
+    memory.reserve(foreign_schema_bound(schema, 0)?)
 }
 
 /// # Safety
@@ -658,7 +680,8 @@ unsafe fn charge_schema(array: &FFI_ArrowArray, schema: &FFI_ArrowSchema, memory
 #[allow(unsafe_code)]
 unsafe fn checked_rows(array: FFI_ArrowArray, schema: &FFI_ArrowSchema, charge: Arc<MemoryReservation>) -> Result<ImportedRows> {
     // SAFETY: the caller's contract.
-    let native_schema = Arc::new(unsafe { import_foreign_schema(schema) }?);
+    let schema = unsafe { ForeignSchema::borrow(schema) };
+    let native_schema = Arc::new(import_foreign_schema(schema)?);
     // SAFETY: the caller's contract. The schema describes the array.
     let imported = unsafe { from_ffi_and_data_type(array, DataType::Struct(native_schema.fields().clone())) }.map_err(arrow_error)?;
     let imported = normalize_foreign_rows(imported)?;
@@ -712,13 +735,10 @@ fn select_foreign_rows(data: ArrayData, start: usize, len: usize) -> Result<Arra
     ArrayData::builder(ty).len(len).nulls(nulls).buffers(buffers).offset(offset).child_data(children).build().map_err(arrow_error)
 }
 
-/// # Safety
-/// As for [`foreign_schema_bound`].
-#[allow(unsafe_code)]
-unsafe fn import_foreign_schema(schema: &FFI_ArrowSchema) -> Result<Schema> {
+fn import_foreign_schema(schema: ForeignSchema<'_>) -> Result<Schema> {
     let mut dictionary_order = Vec::new();
-    // SAFETY: the caller's contract.
-    let needs_carrier = unsafe { foreign_schema_needs_carrier(schema, &mut dictionary_order) }?;
+    let needs_carrier = foreign_schema_needs_carrier(schema, &mut dictionary_order)?;
+    let schema = schema.as_ffi();
     let mut decimals = Vec::new();
     let imported = if needs_carrier {
         let carrier = foreign_carrier(schema, &mut decimals)?;
@@ -853,6 +873,21 @@ pub(crate) fn arrow_error(error: arrow_schema::ArrowError) -> Anomaly { Anomaly:
 #[cfg(test)]
 #[test]
 #[allow(unsafe_code)]
+fn c_schema_depth_counts_both_the_child_and_its_dictionary() {
+    let memory = MemoryBudget::new(1 << 20);
+    let field = arrow_schema::Field::new_dictionary("key", DataType::Int8, DataType::Utf8, false);
+    let schema = Schema::new(vec![field]);
+    let exported = export_schema(&schema, &memory).unwrap();
+    // SAFETY: the live export owns the child and its dictionary through both traversals.
+    let root = unsafe { ForeignSchema::borrow(&exported) };
+    assert!(foreign_schema_bound(root, 62).is_ok());
+    assert!(foreign_schema_bound(root, 63).is_err());
+    assert_eq!(import_foreign_schema(root).unwrap(), schema);
+}
+
+#[cfg(test)]
+#[test]
+#[allow(unsafe_code)]
 fn c_schema_bound_counts_empty_and_unaligned_metadata_across_entries() {
     let memory = MemoryBudget::new(1 << 20);
     let plain = export_schema(&Schema::empty(), &memory).unwrap();
@@ -860,9 +895,9 @@ fn c_schema_bound_counts_empty_and_unaligned_metadata_across_entries() {
     let exported = export_schema(&schema, &memory).unwrap();
 
     // SAFETY: both exported schemas own their metadata for the duration of the reads.
-    let baseline = unsafe { foreign_schema_bound(&plain, 0) }.unwrap();
+    let baseline = foreign_schema_bound(unsafe { ForeignSchema::borrow(&plain) }, 0).unwrap();
     // SAFETY: the export is still live and immutable.
-    let bound = unsafe { foreign_schema_bound(&exported, 0) }.unwrap();
+    let bound = foreign_schema_bound(unsafe { ForeignSchema::borrow(&exported) }, 0).unwrap();
     assert_eq!(bound - baseline, 4 * 256 + (1 + 3 + 5) * 8);
 }
 
@@ -927,7 +962,8 @@ fn c_schema_import_preserves_dictionary_ordering() {
         let schema = Schema::new(vec![Field::new_struct("record", vec![unordered.clone(), ordered], false)]);
         let exported = export_schema(&schema, &memory).unwrap();
 
-        let imported = unsafe { import_foreign_schema(&exported) }.unwrap();
+        // SAFETY: the export owns the complete schema tree throughout import.
+        let imported = import_foreign_schema(unsafe { ForeignSchema::borrow(&exported) }).unwrap();
 
         assert_eq!(imported, schema);
         let DataType::Struct(fields) = imported.field(0).data_type() else { panic!("Expected imported record"); };
@@ -964,7 +1000,8 @@ fn c_schema_preserves_nested_map_key_ordering() {
     assert!(inner.map_keys_sorted());
     assert!(inner.nullable());
     assert_eq!(inner.child(0).child(1).format(), "d:300,-129");
-    assert_eq!(unsafe { import_foreign_schema(&exported) }.unwrap(), schema);
+    // SAFETY: the export owns the complete schema tree throughout import.
+    assert_eq!(import_foreign_schema(unsafe { ForeignSchema::borrow(&exported) }).unwrap(), schema);
     drop(exported);
     assert_eq!(memory.used_bytes(), 0);
 }
