@@ -13,7 +13,7 @@ use vstd::prelude::*;
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: kept_arm
-pub(crate) enum Answered {
+pub enum Answered {
     /// It applied this arm.
     Applied,
     /// A bound had no room for this arm, whose closed units were judged first.

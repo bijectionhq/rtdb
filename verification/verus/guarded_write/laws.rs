@@ -2,9 +2,11 @@
 use crate::{
     adapter::AppendMark, effects::{CatalogEffect, Effects, RowEffect}, id::{EntityId, TableRef},
     looked_up::OwnAnswers, model::Declaration,
-    reservation::Turn, submission::GuardedWrite, submit::{SubmitWork, decision::Binding}, timestamp::Timestamp,
+    reservation::Turn, submit::{SubmitWork, decision::Binding}, timestamp::Timestamp,
 };
 use std::sync::Arc;
+
+type GuardedWrite = crate::submission::GuardedWrite<SubmitWork, crate::query_witness::QueryReplay>;
 use vstd::prelude::*;
 
 verus! {

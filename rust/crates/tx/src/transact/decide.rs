@@ -283,7 +283,7 @@ pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: Ops
 /// Refuses a request with a requirement that does not hold before its writes.
 fn check_requirements(request: &GuardedWrite, evaluate: impl Fn(&Guard) -> Result<bool>) -> Result<()> {
     for (i, requirement) in request.requires.iter().enumerate() {
-        if requirement.after() {
+        if after(requirement) {
             return Err(Anomaly::from_code(crate::errors::INVALID_REQUIREMENT, "A count requirement must use the Before phase"));
         }
         if !evaluate(requirement)? {
@@ -299,10 +299,10 @@ fn judge_before(
 ) -> Result<(WrittenRows, Vec<usize>)> {
     let OpsDecisionInput { request, time, visibility, .. } = input;
     let written = WrittenRows::of(request, visibility);
-    let evaluate = |guard: &Guard| guard.evaluate(view, time, claims, visibility, &written);
+    let evaluate = |guard: &Guard| evaluate_guard(guard, view, time, claims, visibility, &written);
     check_requirements(request, evaluate)?;
     let mut failed = Vec::new();
-    for (i, guard) in request.guards.iter().enumerate().filter(|(_, guard)| !guard.after()) {
+    for (i, guard) in request.guards.iter().enumerate().filter(|(_, guard)| !after(guard)) {
         let holds = if let Guard::Unchanged(token) = guard && session_resolution(request) {
             let claim = claims.verify(token)?;
             match claim_unchanged(view, &claim, time, visibility, &written) {
@@ -329,8 +329,8 @@ fn decide_then(
     let OpsDecisionInput { request, cut, time, visibility, .. } = input;
     let mut then = Candidate::new(view, cut)?;
     then.execute(arm, visibility)?;
-    for (i, guard) in request.guards.iter().enumerate().filter(|(_, guard)| guard.after()) {
-        if !guard.evaluate(&then, time, claims, visibility, written)? { failed.push(i); }
+    for (i, guard) in request.guards.iter().enumerate().filter(|(_, guard)| after(guard)) {
+        if !evaluate_guard(guard, &then, time, claims, visibility, written)? { failed.push(i); }
     }
     if !judge_step::takes_then(failed.len()) { return Ok(None); }
     if !request.then.is_empty() { then.check_constraints(visibility)?; }
@@ -345,33 +345,31 @@ fn decide_otherwise(view: &View<'_>, input: OpsDecisionInput<'_>, arm: &ClearedA
     Ok(otherwise.into_decided())
 }
 
-impl Guard {
-    pub(super) fn after(&self) -> bool {
-        matches!(self, Self::CountAtMost { when: When::After, .. })
-    }
+fn after(guard: &Guard) -> bool {
+    matches!(guard, Guard::CountAtMost { when: When::After, .. })
+}
 
-    pub(super) fn evaluate(
-        &self, rows: &dyn Rows, time: Timestamp, claims: &dyn ClaimVerifier, visibility: &DecisionScope, written: &WrittenRows,
-    ) -> Result<bool> {
-        match self {
-            Self::Unchanged(claim) => claim_unchanged(rows, &claims.verify(claim)?, time, visibility, written),
-            Self::Version { table, id, valid_at, expect } => {
-                require_written(rows.head(), expect)?;
-                let support = if written.names(table, id) { DecisionSupport::Written } else { DecisionSupport::Open };
-                visibility.clear(support)?;
-                let row = rows.row(table, id, valid_at.unwrap_or(time))?;
-                if let Some(version) = &row {
-                    require_version(visibility, version)?;
-                }
-                Ok(match expect {
-                    Version::Absent | Version::Present => guard_step::version_stands(expected(expect), row.is_some(), false),
-                    Version::Written(basis) => guard_step::version_stands(
-                        expected(expect), row.is_some(), row.as_ref().and_then(|version| version.written()) == Some(*basis),
-                    ),
-                })
+fn evaluate_guard(
+    guard: &Guard, rows: &dyn Rows, time: Timestamp, claims: &dyn ClaimVerifier, visibility: &DecisionScope, written: &WrittenRows,
+) -> Result<bool> {
+    match guard {
+        Guard::Unchanged(claim) => claim_unchanged(rows, &claims.verify(claim)?, time, visibility, written),
+        Guard::Version { table, id, valid_at, expect } => {
+            require_written(rows.head(), expect)?;
+            let support = if written.names(table, id) { DecisionSupport::Written } else { DecisionSupport::Open };
+            visibility.clear(support)?;
+            let row = rows.row(table, id, valid_at.unwrap_or(time))?;
+            if let Some(version) = &row {
+                require_version(visibility, version)?;
             }
-            Self::CountAtMost { range, .. } => count_at_most(rows, range, time, visibility),
+            Ok(match expect {
+                Version::Absent | Version::Present => guard_step::version_stands(expected(expect), row.is_some(), false),
+                Version::Written(basis) => guard_step::version_stands(
+                    expected(expect), row.is_some(), row.as_ref().and_then(|version| version.written()) == Some(*basis),
+                ),
+            })
         }
+        Guard::CountAtMost { range, .. } => count_at_most(rows, range, time, visibility),
     }
 }
 

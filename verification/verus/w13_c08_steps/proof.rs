@@ -1,8 +1,8 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/tx/src/family/request/request_step.rs"]
+#[path = "../../../rust/crates/tx-derive/src/family/request/request_step.rs"]
 mod request_step;
-#[path = "../../../rust/crates/tx/src/publication/publication_step.rs"]
+#[path = "../../../rust/crates/tx-derive/src/publication/publication_step.rs"]
 mod publication_step;
 #[path = "../../../rust/crates/tx/src/transact/receipts/receipts_step.rs"]
 mod receipts_step;

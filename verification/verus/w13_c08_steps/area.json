@@ -1,8 +1,8 @@
 {
   "summary": "Pure transaction request, publication, retained receipt, row selection, writer append and due reporting decisions.",
   "caller_sources": [
-    "rust/crates/tx/src/family/request.rs",
-    "rust/crates/tx/src/publication.rs",
+    "rust/crates/tx-derive/src/family/request.rs",
+    "rust/crates/tx-derive/src/publication.rs",
     "rust/crates/tx/src/transact/receipts.rs",
     "rust/crates/tx/src/transact/adapter_resolve/rows.rs",
     "rust/crates/writer/src/pipeline/writer/append.rs",
@@ -17,15 +17,15 @@
     "silent"
   ],
   "required_functions": {
-    "proof::request_step::payload_start": "rust/crates/tx/src/family/request/request_step.rs",
-    "proof::request_step::canonical_bytes": "rust/crates/tx/src/family/request/request_step.rs",
-    "proof::request_step::valid_publication": "rust/crates/tx/src/family/request/request_step.rs",
-    "proof::request_step::wire_choice": "rust/crates/tx/src/family/request/request_step.rs",
-    "proof::request_step::read_choice": "rust/crates/tx/src/family/request/request_step.rs",
-    "proof::publication_step::single_cell": "rust/crates/tx/src/publication/publication_step.rs",
-    "proof::publication_step::writer_control": "rust/crates/tx/src/publication/publication_step.rs",
-    "proof::publication_step::use_catalog": "rust/crates/tx/src/publication/publication_step.rs",
-    "proof::publication_step::placement": "rust/crates/tx/src/publication/publication_step.rs",
+    "proof::request_step::payload_start": "rust/crates/tx-derive/src/family/request/request_step.rs",
+    "proof::request_step::canonical_bytes": "rust/crates/tx-derive/src/family/request/request_step.rs",
+    "proof::request_step::valid_publication": "rust/crates/tx-derive/src/family/request/request_step.rs",
+    "proof::request_step::wire_choice": "rust/crates/tx-derive/src/family/request/request_step.rs",
+    "proof::request_step::read_choice": "rust/crates/tx-derive/src/family/request/request_step.rs",
+    "proof::publication_step::single_cell": "rust/crates/tx-derive/src/publication/publication_step.rs",
+    "proof::publication_step::writer_control": "rust/crates/tx-derive/src/publication/publication_step.rs",
+    "proof::publication_step::use_catalog": "rust/crates/tx-derive/src/publication/publication_step.rs",
+    "proof::publication_step::placement": "rust/crates/tx-derive/src/publication/publication_step.rs",
     "proof::receipts_step::disclose": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
     "proof::receipts_step::can_spend": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
     "proof::receipts_step::occupied": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
@@ -133,14 +133,14 @@
       "defect": "A second anchor prefix can enter the protobuf decoder.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "file": "rust/crates/tx-derive/src/family/request/request_step.rs",
           "find": "    !matches!(first, Some(0 | 0xff))",
           "replace": "    !matches!(first, Some(0))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "file": "rust/crates/tx-derive/src/family/request/request_step.rs",
           "function": "payload_start",
           "category": "postcondition not satisfied"
         }
@@ -150,14 +150,14 @@
       "defect": "A different encoding of the same length is accepted.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "file": "rust/crates/tx-derive/src/family/request/request_step.rs",
           "find": "    encoded == logged",
           "replace": "    encoded.len() == logged.len()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "file": "rust/crates/tx-derive/src/family/request/request_step.rs",
           "function": "canonical_bytes",
           "category": "postcondition not satisfied"
         }
@@ -167,14 +167,14 @@
       "defect": "Rejects an intent backed by a manifest.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "file": "rust/crates/tx-derive/src/family/request/request_step.rs",
           "find": "    !intent || manifest\n}",
           "replace": "    !intent && manifest\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "file": "rust/crates/tx-derive/src/family/request/request_step.rs",
           "function": "valid_publication",
           "category": "postcondition not satisfied"
         }
@@ -184,14 +184,14 @@
       "defect": "Exchanges the two non-default protobuf variants.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "file": "rust/crates/tx-derive/src/family/request/request_step.rs",
           "find": "    if second { second_tag } else { first_tag }\n}",
           "replace": "    if second { first_tag } else { second_tag }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "file": "rust/crates/tx-derive/src/family/request/request_step.rs",
           "function": "wire_choice",
           "category": "postcondition not satisfied"
         }
@@ -201,14 +201,14 @@
       "defect": "Accepts an unknown variant as the first one.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "file": "rust/crates/tx-derive/src/family/request/request_step.rs",
           "find": "    if tag == first_tag { Some(false) }\n    else if tag == second_tag { Some(true) }\n    else { None }\n}",
           "replace": "    if tag == first_tag { Some(false) }\n    else if tag == second_tag { Some(true) }\n    else { Some(false) }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "file": "rust/crates/tx-derive/src/family/request/request_step.rs",
           "function": "read_choice",
           "category": "postcondition not satisfied"
         }
@@ -218,14 +218,14 @@
       "defect": "Extends a singleton to the first cell.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/publication/publication_step.rs",
+          "file": "rust/crates/tx-derive/src/publication/publication_step.rs",
           "find": "    match number {\n        Some(n) => Some((n, n)),\n        None => None,\n    }\n}",
           "replace": "    match number {\n        Some(n) => Some((0, n)),\n        None => None,\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/publication/publication_step.rs",
+          "file": "rust/crates/tx-derive/src/publication/publication_step.rs",
           "function": "single_cell",
           "category": "postcondition not satisfied"
         }
@@ -235,14 +235,14 @@
       "defect": "An expiry passes through publication as ordinary work.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/publication/publication_step.rs",
+          "file": "rust/crates/tx-derive/src/publication/publication_step.rs",
           "find": "sweep || reclaim || seed || expire\n}",
           "replace": "sweep || reclaim || seed\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/publication/publication_step.rs",
+          "file": "rust/crates/tx-derive/src/publication/publication_step.rs",
           "function": "writer_control",
           "category": "postcondition not satisfied"
         }
@@ -252,14 +252,14 @@
       "defect": "Forgets a known table outside Home.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/publication/publication_step.rs",
+          "file": "rust/crates/tx-derive/src/publication/publication_step.rs",
           "find": "    known || home\n}",
           "replace": "    known && home\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/publication/publication_step.rs",
+          "file": "rust/crates/tx-derive/src/publication/publication_step.rs",
           "function": "use_catalog",
           "category": "postcondition not satisfied"
         }
@@ -269,14 +269,14 @@
       "defect": "Ignores placement declared by the selected arm.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/publication/publication_step.rs",
+          "file": "rust/crates/tx-derive/src/publication/publication_step.rs",
           "find": "    match declared {\n        Some(class) => class,\n        None => catalog,\n    }\n}",
           "replace": "    match declared {\n        Some(_) => catalog,\n        None => catalog,\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/publication/publication_step.rs",
+          "file": "rust/crates/tx-derive/src/publication/publication_step.rs",
           "function": "placement",
           "category": "postcondition not satisfied"
         }
@@ -1085,14 +1085,14 @@
       "defect": "A zero tag is accepted at the start of a payload.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "file": "rust/crates/tx-derive/src/family/request/request_step.rs",
           "find": "!matches!(first, Some(0 | 0xff))",
           "replace": "!matches!(first, Some(0xff))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "file": "rust/crates/tx-derive/src/family/request/request_step.rs",
           "function": "payload_start",
           "category": "postcondition not satisfied"
         }
@@ -1102,14 +1102,14 @@
       "defect": "A matching prefix conceals extra bytes at the end of the logged request.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "file": "rust/crates/tx-derive/src/family/request/request_step.rs",
           "find": "    encoded == logged\n}",
           "replace": "    logged.starts_with(encoded)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "file": "rust/crates/tx-derive/src/family/request/request_step.rs",
           "function": "canonical_bytes",
           "category": "postcondition not satisfied"
         }

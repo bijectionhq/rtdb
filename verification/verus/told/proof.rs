@@ -50,7 +50,7 @@ mod total_frame;
 mod native_fields;
 #[path = "../../../rust/crates/fold-persisted/src/said_limits.rs"]
 pub mod said_limits;
-#[path = "../../../rust/crates/tx/src/family/kept_fields.rs"]
+#[path = "../../../rust/crates/tx-derive/src/family/kept_fields.rs"]
 mod kept_fields;
 #[path = "../../../rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs"]
 mod checkpoint;

@@ -55,3 +55,5 @@ pub const MULTI_REPLAY: Code = Code::new("rtdb/multi-replay", Kind::Fault(FaultK
 pub const INVALID_SYSTEM_TIME: Code = Code::new("invalid-system-time", Kind::Incorrect(IncorrectKind::Invalid));
 pub const SYSTEM_TIME_LEAD: Code = Code::new("rtdb/system-time-lead", Kind::Incorrect(IncorrectKind::Invalid));
 pub const TIME_OVERFLOW: Code = rtdb_value::errors::TIME_OVERFLOW;
+
+pub const IDEMPOTENCY_KEY: Code = public::KEY_CONFLICT.named("rtdb/idempotency-key");

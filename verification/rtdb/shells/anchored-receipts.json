@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/family/request.rs"
+        "rust/crates/tx-derive/src/family/request.rs"
       ],
       "require": {
         "a home request's canonical bytes are its encoding and an anchored one's are the tag, its place and its encoding": "fn\\s+bind_place\\(payload:\\s+Vec<u8>,\\s+anchor:\\s+Place\\)\\s+->\\s+Vec<u8>\\s+\\{\\s+match\\s+anchor\\s+\\{\\s*Place::Home\\s+=>\\s+payload,\\s+Place::At\\(place\\)\\s+=>\\s+placed::bind\\(ANCHOR_CANONICAL,\\s+place,\\s+&payload\\),[\\s\\S]*?fn canonical_request\\(&self\\) -> Result<CanonicalRequest> \\{ self\\.canonical_request_at\\(self\\.anchor\\) \\}[\\s\\S]*?Ok\\(CanonicalRequest\\(bind_place\\(payload,\\s+anchor\\)\\)\\)",
@@ -21,7 +21,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/family/request/recorded.rs"
+        "rust/crates/tx-derive/src/family/request/recorded.rs"
       ],
       "require": {
         "a recorded request's anchor is read from its bytes": "pub\\s+fn\\s+anchor\\(\\&self\\)\\s+\\->\\s+Place\\s+\\{\\s+split_anchor\\(\\&self\\.0\\)\\.0\\s+\\}",
@@ -181,7 +181,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/family/request.rs"
+        "rust/crates/tx-derive/src/family/request.rs"
       ],
       "require": {
         "a request is asked for by the fingerprint that its own retry compares": "pub fn recorded_fingerprint\\(&self, anchor: Place\\) -> Result<\\[u8; 32\\]> \\{\\s*Ok\\(self\\.retry_fingerprint\\(&self\\.canonical_request_at\\(anchor\\)\\?\\)\\)\\s*\\}\\s*pub fn canonical_request\\(&self\\) -> Result<CanonicalRequest> \\{ self\\.canonical_request_at\\(self\\.anchor\\) \\}"

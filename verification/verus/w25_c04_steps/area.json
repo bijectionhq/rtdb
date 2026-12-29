@@ -4,7 +4,7 @@
     "rust/crates/text/src/score/mod.rs",
     "rust/crates/erasure/src/passes/collection/root_objects.rs",
     "rust/crates/fold-persisted/src/live/transaction/placement.rs",
-    "rust/crates/tx/src/family/refusal.rs",
+    "rust/crates/tx-derive/src/family/refusal.rs",
     "rust/crates/cell-registers/src/records/pool_kek.rs"
   ],
   "flags": [
@@ -23,11 +23,11 @@
     "proof::placement_step::locality_key": "rust/crates/fold-persisted/src/live/transaction/placement/placement_step.rs",
     "proof::placement_step::placed_or_home": "rust/crates/fold-persisted/src/live/transaction/placement/placement_step.rs",
     "proof::placement_step::stated": "rust/crates/fold-persisted/src/live/transaction/placement/placement_step.rs",
-    "proof::refusal_step::ordinal": "rust/crates/tx/src/family/refusal/refusal_step.rs",
-    "proof::refusal_step::optional_ordinal": "rust/crates/tx/src/family/refusal/refusal_step.rs",
-    "proof::refusal_step::owner_fits": "rust/crates/tx/src/family/refusal/refusal_step.rs",
-    "proof::refusal_step::indices_rise": "rust/crates/tx/src/family/refusal/refusal_step.rs",
-    "proof::refusal_step::disclosure": "rust/crates/tx/src/family/refusal/refusal_step.rs",
+    "proof::refusal_step::ordinal": "rust/crates/tx-derive/src/family/refusal/refusal_step.rs",
+    "proof::refusal_step::optional_ordinal": "rust/crates/tx-derive/src/family/refusal/refusal_step.rs",
+    "proof::refusal_step::owner_fits": "rust/crates/tx-derive/src/family/refusal/refusal_step.rs",
+    "proof::refusal_step::indices_rise": "rust/crates/tx-derive/src/family/refusal/refusal_step.rs",
+    "proof::refusal_step::disclosure": "rust/crates/tx-derive/src/family/refusal/refusal_step.rs",
     "proof::kek_order_step::successor": "rust/crates/cell-registers/src/records/kek_order_step.rs",
     "proof::kek_order_step::ordering": "rust/crates/cell-registers/src/records/kek_order_step.rs",
     "proof::kek_order_step::telling": "rust/crates/cell-registers/src/records/kek_order_step.rs",
@@ -264,14 +264,14 @@
       "defect": "Stores every ordinal as the first.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/refusal/refusal_step.rs",
+          "file": "rust/crates/tx-derive/src/family/refusal/refusal_step.rs",
           "find": "    index as u64\n",
           "replace": "    0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/refusal/refusal_step.rs",
+          "file": "rust/crates/tx-derive/src/family/refusal/refusal_step.rs",
           "function": "ordinal",
           "category": "postcondition not satisfied"
         }
@@ -281,14 +281,14 @@
       "defect": "Drops the mutation of a duplicate.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/refusal/refusal_step.rs",
+          "file": "rust/crates/tx-derive/src/family/refusal/refusal_step.rs",
           "find": "Some(index) => Some(ordinal(index)),",
           "replace": "Some(_) => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/refusal/refusal_step.rs",
+          "file": "rust/crates/tx-derive/src/family/refusal/refusal_step.rs",
           "function": "optional_ordinal",
           "category": "postcondition not satisfied"
         }
@@ -298,14 +298,14 @@
       "defect": "Refuses an owner of the greatest length.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/refusal/refusal_step.rs",
+          "file": "rust/crates/tx-derive/src/family/refusal/refusal_step.rs",
           "find": "    bytes <= limit\n}",
           "replace": "    bytes < limit\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/refusal/refusal_step.rs",
+          "file": "rust/crates/tx-derive/src/family/refusal/refusal_step.rs",
           "function": "owner_fits",
           "category": "postcondition not satisfied"
         }
@@ -315,14 +315,14 @@
       "defect": "Accepts contributors that are out of order.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/refusal/refusal_step.rs",
+          "file": "rust/crates/tx-derive/src/family/refusal/refusal_step.rs",
           "find": "            return false;\n",
           "replace": "            return true;\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/refusal/refusal_step.rs",
+          "file": "rust/crates/tx-derive/src/family/refusal/refusal_step.rs",
           "function": "indices_rise",
           "category": "postcondition not satisfied"
         }
@@ -332,14 +332,14 @@
       "defect": "Takes a bound with parts left out for one withheld.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/refusal/refusal_step.rs",
+          "file": "rust/crates/tx-derive/src/family/refusal/refusal_step.rs",
           "find": "        None => if bare { Disclosure::Withheld } else { Disclosure::Malformed },\n        Some(full)",
           "replace": "        None => Disclosure::Withheld,\n        Some(full)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/refusal/refusal_step.rs",
+          "file": "rust/crates/tx-derive/src/family/refusal/refusal_step.rs",
           "function": "disclosure",
           "category": "postcondition not satisfied"
         }

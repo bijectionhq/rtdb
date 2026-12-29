@@ -3,7 +3,6 @@ use rtdb_storage_encoding::{coord::{LogCut, LogId, Version}, hash::Digest};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 use rtdb_submit::submit::BatchOutcome;
-use rtdb_query::judge::PreparedBatch;
 use rtdb_submit::submit::{
     AddResult, Evidence, Head, Refusal, RetainedReceipt, WindowSide, Write,
 };
@@ -17,7 +16,7 @@ mod frame_step;
 impl OrderFields {
     /// Removing the exact nine order fields also gives the reusable
     /// immutable middle of a split SubmitFrame.
-    pub(crate) fn take(frame: &mut proto::SubmitFrame) -> Self {
+    pub fn take(frame: &mut proto::SubmitFrame) -> Self {
         Self {
             predecessor_position: frame.predecessor_position.take(),
             predecessor_time: frame.predecessor_time.take(),
@@ -31,7 +30,7 @@ impl OrderFields {
         }
     }
 
-    pub(crate) fn write_head(&self, frame: &mut proto::SubmitFrame) {
+    pub fn write_head(&self, frame: &mut proto::SubmitFrame) {
         frame.predecessor_position = self.predecessor_position;
         frame.predecessor_time = self.predecessor_time;
         frame.position = self.position;
@@ -39,7 +38,7 @@ impl OrderFields {
         frame.observed = self.observed;
     }
 
-    pub(crate) fn write_tail(&self, frame: &mut proto::SubmitFrame) {
+    pub fn write_tail(&self, frame: &mut proto::SubmitFrame) {
         frame.effective_observed = self.effective_observed;
         frame.system_time_hint = self.system_time_hint;
         frame.system_time_lead = self.system_time_lead;
@@ -63,30 +62,29 @@ pub struct SubmitFrame {
 }
 
 impl SubmitFrame {
-    pub(crate) fn from_batch(batch: PreparedBatch) -> Self {
-        let predecessor = batch.predecessor();
+    #[allow(clippy::too_many_arguments)]
+    pub fn ordered(
+        predecessor: Head, position: Version, time: Timestamp, observed: Timestamp, principal: Digest,
+        retry_key: rtdb_domain::retry_identity::RetryIdentity, fingerprint: Digest,
+        reclaimed_bounds: Vec<Write>, outcome: BatchOutcome,
+    ) -> Self {
         Self {
             log: predecessor.cut.log,
             order: FrameOrder {
                 predecessor_position: predecessor.cut.through, predecessor_time: predecessor.time,
-                position: batch.position(), time: batch.time(), observed: batch.observed(), assignment: None,
+                position, time, observed, assignment: None,
             },
-            principal: *batch.principal(),
-            retry_key: batch.retry_key().clone(),
-            fingerprint: *batch.fingerprint(),
-            publication_manifest: None,
-            metadata_digest: None,
-            reclaimed_bounds: batch.reclaimed_bounds().to_vec(),
-            outcome: batch.into_outcome(),
+            principal, retry_key, fingerprint, publication_manifest: None, metadata_digest: None,
+            reclaimed_bounds, outcome,
         }
     }
 
-    pub(crate) fn with_publication_manifest(mut self, manifest: Option<Digest>) -> Self {
+    pub fn with_publication_manifest(mut self, manifest: Option<Digest>) -> Self {
         self.publication_manifest = manifest;
         self
     }
 
-    pub(crate) fn set_metadata_digest(&mut self, digest: Option<Digest>) {
+    pub fn set_metadata_digest(&mut self, digest: Option<Digest>) {
         self.metadata_digest = digest;
     }
 
@@ -99,13 +97,13 @@ impl SubmitFrame {
         frame_step::needs_order(effectless, self.publication_manifest.is_some(), self.metadata_digest.is_some())
     }
 
-    pub(crate) fn set_time_assignment(&mut self, assigned: crate::model::AssignedTime) -> Result<()> {
+    pub fn set_time_assignment(&mut self, assigned: crate::model::AssignedTime) -> Result<()> {
         if self.order.time != assigned.time() { return Err(invalid_frame()); }
         self.order.assignment = Some(assigned.grant());
         Ok(())
     }
 
-    pub(crate) fn check_metadata_digest(&self, expected: Option<Digest>) -> Result<()> {
+    pub fn check_metadata_digest(&self, expected: Option<Digest>) -> Result<()> {
         if self.metadata_digest != expected {
             return Err(invalid_frame());
         }
@@ -113,9 +111,9 @@ impl SubmitFrame {
     }
 
     /// Records a publication whose selected branch validated without row effects.
-    pub(crate) fn validated_publication(
+    pub fn validated_publication<Work, Replay>(
         predecessor: Head, position: Version, time: Timestamp, observed: Timestamp,
-        submission: &crate::model::AdapterSubmission,
+        submission: &crate::model::AdapterSubmission<Work, Replay>,
     ) -> Result<Self> {
         if !frame_step::may_publish(position.0, predecessor.cut.through.0, submission.publication_settlement.is_some()) {
             return Err(invalid_frame());
@@ -152,7 +150,7 @@ impl SubmitFrame {
     }
 
     /// Encode the payload for one ordered Submit record: its `rtdb.tx.SubmitFrame` message.
-    pub(crate) fn encode(&self) -> Result<Vec<u8>> {
+    pub fn encode(&self) -> Result<Vec<u8>> {
         let mut frame = proto::SubmitFrame {
             database_id: Some(self.log.bytes().to_vec()),
             principal: Some(self.principal.to_vec()),
@@ -271,7 +269,7 @@ fn applied_of(applied: proto::submit_frame::Writes) -> Result<BatchOutcome> {
 }
 
 impl SubmitFrame {
-    pub(crate) fn matches_order(&self, order: &crate::model::RecordOrder) -> bool {
+    pub fn matches_order(&self, order: &crate::model::RecordOrder) -> bool {
         self.log == LogId::of(order.head().basis.database) && order.accepts(self.order)
     }
 
@@ -289,7 +287,7 @@ impl SubmitFrame {
         }
     }
 
-    pub(crate) fn time(&self) -> Timestamp {
+    pub fn time(&self) -> Timestamp {
         self.order.time
     }
 
@@ -301,9 +299,9 @@ impl SubmitFrame {
         &self.fingerprint
     }
 
-    pub(crate) fn publication_manifest(&self) -> Option<Digest> { self.publication_manifest }
+    pub fn publication_manifest(&self) -> Option<Digest> { self.publication_manifest }
 
-    pub(crate) fn reclaimed_bounds(&self) -> &[Write] { &self.reclaimed_bounds }
+    pub fn reclaimed_bounds(&self) -> &[Write] { &self.reclaimed_bounds }
 
     /// The receipt evidence this frame's record carries, its batch named by `frame_digest`.
     pub fn evidence(&self, frame_digest: Digest) -> Evidence {

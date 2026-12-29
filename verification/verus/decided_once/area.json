@@ -60,7 +60,7 @@
     "proof::held::Held::replaced": "rust/crates/tx/src/transact/held.rs",
     "proof::held::Held::appended": "rust/crates/tx/src/transact/held.rs",
     "proof::held::Held::succeeding": "rust/crates/tx/src/transact/held.rs",
-    "proof::granted::RecordOrder::cuts": "rust/crates/tx/src/model/granted.rs",
+    "proof::granted::RecordOrder::cuts": "rust/crates/tx-derive/src/model/granted.rs",
     "proof::judged_is_unseen": "verification/verus/decided_once/proof.rs",
     "proof::keeping": "verification/verus/decided_once/proof.rs",
     "proof::takes_the_place": "verification/verus/decided_once/proof.rs",

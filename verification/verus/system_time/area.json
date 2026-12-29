@@ -8,14 +8,15 @@
     "rust/crates/writer/src/speculation.rs",
     "rust/crates/frame-evidence/src/frame_header.rs",
     "rust/crates/tx/src/transact/decide.rs",
-    "rust/crates/tx/src/adapter/frame.rs",
+    "rust/crates/tx-derive/src/adapter/frame.rs",
     "rust/crates/tx/src/transact/state.rs",
     "rust/crates/tx/src/transact/checked.rs",
     "rust/crates/tx-contract/proto/outcome.proto",
-    "rust/crates/tx/src/model.rs",
+    "rust/crates/tx-derive/src/model.rs",
     "rust/crates/tx-contract/src/receipt.rs",
     "rust/crates/tx/src/transact/adapter_resolve/replay.rs",
     "rust/crates/tx/src/transact/adapter_resolve/judgment.rs",
+    "rust/crates/tx-derive/src/adapter.rs",
     "rust/crates/tx/src/adapter.rs",
     "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs",
     "rust/crates/storage-encoding/src/coord.rs",
@@ -95,20 +96,20 @@
     "proof::laws::mapped_batch": "verification/verus/system_time/laws.rs",
     "proof::laws::resumed_batch": "verification/verus/system_time/laws.rs",
     "proof::laws::before_bound": "verification/verus/system_time/laws.rs",
-    "proof::transact::GrantedTime::assigned": "rust/crates/tx/src/model/granted.rs",
-    "proof::transact::GrantedTime::follows": "rust/crates/tx/src/model/granted.rs",
-    "proof::transact::GrantedTime::for_cut": "rust/crates/tx/src/model/granted.rs",
-    "proof::transact::GrantedTime::at_head": "rust/crates/tx/src/model/granted.rs",
-    "proof::transact::AssignedTime::time": "rust/crates/tx/src/model/granted.rs",
-    "proof::transact::AssignedTime::grant": "rust/crates/tx/src/model/granted.rs",
+    "proof::transact::GrantedTime::assigned": "rust/crates/tx-derive/src/model/granted.rs",
+    "proof::transact::GrantedTime::follows": "rust/crates/tx-derive/src/model/granted.rs",
+    "proof::transact::GrantedTime::for_cut": "rust/crates/tx-derive/src/model/granted.rs",
+    "proof::transact::GrantedTime::at_head": "rust/crates/tx-derive/src/model/granted.rs",
+    "proof::transact::AssignedTime::time": "rust/crates/tx-derive/src/model/granted.rs",
+    "proof::transact::AssignedTime::grant": "rust/crates/tx-derive/src/model/granted.rs",
     "proof::laws::given": "verification/verus/system_time/laws.rs",
     "proof::laws::retirement_replay": "verification/verus/system_time/laws.rs",
-    "proof::transact::GrantedTime::rebound": "rust/crates/tx/src/model/granted.rs",
-    "proof::transact::FrameOrder::fields": "rust/crates/tx/src/model/granted.rs",
-    "proof::transact::OrderFields::open": "rust/crates/tx/src/model/granted.rs",
-    "proof::transact::RecordOrder::check": "rust/crates/tx/src/model/granted.rs",
-    "proof::transact::RecordOrder::head": "rust/crates/tx/src/model/granted.rs",
-    "proof::transact::RecordOrder::accepts": "rust/crates/tx/src/model/granted.rs",
+    "proof::transact::GrantedTime::rebound": "rust/crates/tx-derive/src/model/granted.rs",
+    "proof::transact::FrameOrder::fields": "rust/crates/tx-derive/src/model/granted.rs",
+    "proof::transact::OrderFields::open": "rust/crates/tx-derive/src/model/granted.rs",
+    "proof::transact::RecordOrder::check": "rust/crates/tx-derive/src/model/granted.rs",
+    "proof::transact::RecordOrder::head": "rust/crates/tx-derive/src/model/granted.rs",
+    "proof::transact::RecordOrder::accepts": "rust/crates/tx-derive/src/model/granted.rs",
     "proof::laws::record_replay": "verification/verus/system_time/laws.rs",
     "proof::laws::order_inverse": "verification/verus/system_time/laws.rs",
     "proof::laws::rebound_order": "verification/verus/system_time/laws.rs",
@@ -175,7 +176,7 @@
     "proof::visit::Replayed::epoch": "rust/crates/tx/src/replay/visit.rs",
     "proof::visit::Replayed::floor": "rust/crates/tx/src/replay/visit.rs",
     "proof::visit::Replayed::covered": "rust/crates/tx/src/replay/visit.rs",
-    "proof::transact::RecordOrder::cuts": "rust/crates/tx/src/model/granted.rs"
+    "proof::transact::RecordOrder::cuts": "rust/crates/tx-derive/src/model/granted.rs"
   },
   "controls": {
     "cursor_ignores_decisions": {
@@ -546,14 +547,14 @@
       "defect": "A grant below the applied decision survives selection.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "find": "Some(g) if g.follows(prior) => Some(g)",
           "replace": "Some(g) if true => Some(g)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "function": "for_cut",
           "category": "postcondition not satisfied"
         }
@@ -563,14 +564,14 @@
       "defect": "The ungranted path ignores the observation.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "find": "None => Some(Self { predecessor: prior, request: TimeReq::Observed(now.0), lead: None }),\n        }",
           "replace": "None => Some(Self { predecessor: prior, request: TimeReq::Observed(0), lead: None }),\n        }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "function": "for_cut",
           "category": "postcondition not satisfied"
         }
@@ -580,14 +581,14 @@
       "defect": "A clock refusal is reported as a grant that does not cover the head.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "find": "Err(refusal) => Err(Ungranted::Refused(refusal)),",
           "replace": "Err(_) => Err(Ungranted::Uncovered),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "function": "at_head",
           "category": "postcondition not satisfied"
         }
@@ -597,14 +598,14 @@
       "defect": "A decision takes the time of a grant that its head has passed.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "find": "let grant = match Self::for_cut(head, now, supplied) {",
           "replace": "let grant = match supplied {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "function": "at_head",
           "category": "postcondition not satisfied"
         }
@@ -962,14 +963,14 @@
       "defect": "A prior answer occupies another commit slot.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "find": "if request_only || position <= head.basis.position()",
           "replace": "if position <= head.basis.position()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "function": "check",
           "category": "postcondition not satisfied"
         }
@@ -979,14 +980,14 @@
       "defect": "A record can follow its own version.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "find": "if request_only || position <= head.basis.position()",
           "replace": "if request_only || position < head.basis.position()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "function": "check",
           "category": "constructed value may fail to meet its declared type invariant"
         }
@@ -996,14 +997,14 @@
       "defect": "Intervening nondecision controls incorrectly prevent replay.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "find": "if request_only || position <= head.basis.position()",
           "replace": "if request_only || head.basis.position().checked_add(1) != Some(position)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "function": "check",
           "category": "postcondition not satisfied"
         }
@@ -1013,14 +1014,14 @@
       "defect": "The receipt compares its database with itself.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "find": "!receipt.basis.is_at(head.basis.database_id(), position)",
           "replace": "!receipt.basis.is_at(receipt.basis.database_id(), position)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "function": "check",
           "category": "constructed value may fail to meet its declared type invariant"
         }
@@ -1030,14 +1031,14 @@
       "defect": "A legal tie between batch times is rejected.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "find": "if receipt.system_time.0 < t.0",
           "replace": "if receipt.system_time.0 <= t.0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "function": "check",
           "category": "postcondition not satisfied"
         }
@@ -1047,14 +1048,14 @@
       "defect": "The inclusive census floor becomes exclusive.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "find": "census.0 < floor.0",
           "replace": "census.0 <= floor.0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "function": "check",
           "category": "postcondition not satisfied"
         }
@@ -1064,14 +1065,14 @@
       "defect": "A census from before the prefix is allowed.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "find": " || census.0 < floor.0",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "function": "check",
           "category": "postcondition not satisfied"
         }
@@ -1081,14 +1082,14 @@
       "defect": "A replay caller validates slot ownership at the applied cut.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "find": "fn head(&self) -> TimedCut { self.head }",
           "replace": "fn head(&self) -> TimedCut { self.receipt }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "function": "head",
           "category": "postcondition not satisfied"
         }
@@ -1098,14 +1099,14 @@
       "defect": "Replay ignores a wrong predecessor time.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "find": "(Some(a), Some(b)) => a.0 == b.0,",
           "replace": "(Some(_), Some(_)) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "function": "accepts",
           "category": "postcondition not satisfied"
         }
@@ -1115,14 +1116,14 @@
       "defect": "The frame's application version need not match its receipt.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "find": "frame.position.0 != self.receipt.basis.position() || ",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "function": "accepts",
           "category": "postcondition not satisfied"
         }
@@ -1132,14 +1133,14 @@
       "defect": "The receipt can carry an arbitrary applied time.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "find": " || frame.time.0 != self.receipt.system_time.0",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "function": "accepts",
           "category": "postcondition not satisfied"
         }
@@ -1149,14 +1150,14 @@
       "defect": "An absent grant carries an unrelated hint.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "find": "self.system_time_hint.is_some() || self.system_time_lead.is_some()",
           "replace": "self.system_time_lead.is_some()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "function": "open",
           "category": "postcondition not satisfied"
         }
@@ -1166,14 +1167,14 @@
       "defect": "An encoded assignment silently loses its ordering predecessor.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "find": "(Some(observed), hint, g.lead, prior)",
           "replace": "(Some(observed), hint, g.lead, None)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "function": "fields",
           "category": "postcondition not satisfied"
         }
@@ -1183,14 +1184,14 @@
       "defect": "A hinted assignment records the requested time as the observation.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "find": "=> (observed, Some(hint)),",
           "replace": "=> (hint, Some(hint)),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "function": "fields",
           "category": "postcondition not satisfied"
         }
@@ -1200,14 +1201,14 @@
       "defect": "The replayed observation replaces its hint.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "find": "TimeReq::Hint { hint, observed: sample },",
           "replace": "TimeReq::Hint { hint: sample, observed: sample },"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "function": "open",
           "category": "postcondition not satisfied"
         }
@@ -1217,14 +1218,14 @@
       "defect": "Readback allows a version gap.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "find": "if previous.checked_add(1) != Some(position)",
           "replace": "if previous >= position"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "function": "open",
           "category": "postcondition not satisfied"
         }
@@ -1234,14 +1235,14 @@
       "defect": "Replay accepts a granted timestamp different from its clock decision.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "find": "if !g.follows(prior) || g.assigned().ok()?.0 != time",
           "replace": "if !g.follows(prior)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "function": "open",
           "category": "postcondition not satisfied"
         }
@@ -1251,14 +1252,14 @@
       "defect": "Replay accepts assignments from before the application cut.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "find": "if !g.follows(prior) || g.assigned().ok()?.0 != time",
           "replace": "if g.assigned().ok()?.0 != time"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "function": "open",
           "category": "postcondition not satisfied"
         }
@@ -1268,14 +1269,14 @@
       "defect": "A write without a grant incorrectly requires strict progress.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "find": "if time < last { return None; }",
           "replace": "if time <= last { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "function": "open",
           "category": "postcondition not satisfied"
         }
@@ -1285,14 +1286,14 @@
       "defect": "An ungranted time refusal is allowed the same tie as a write.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "find": "if timed_refusal {",
           "replace": "if false {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "function": "open",
           "category": "postcondition not satisfied"
         }
@@ -1302,14 +1303,14 @@
       "defect": "A missing observed field is interpreted as zero.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "find": "let observed = self.observed?;",
           "replace": "let observed = self.observed.unwrap_or(0);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "function": "open",
           "category": "postcondition not satisfied"
         }
@@ -1319,14 +1320,14 @@
       "defect": "A genesis placeholder becomes an actual predecessor.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "find": "let previous = head.basis.version();\n        let prior = head.predecessor_time();",
           "replace": "let previous = head.basis.version();\n        let prior = Some(head.system_time);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "function": "rebound",
           "category": "postcondition not satisfied"
         }
@@ -1336,14 +1337,14 @@
       "defect": "The last possible position is allowed to follow itself.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "find": "if previous.0.checked_add(1) != Some(position.0)",
           "replace": "if previous.0.checked_add(1).unwrap_or(u64::MAX) != position.0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "function": "rebound",
           "category": "postcondition not satisfied"
         }
@@ -1353,14 +1354,14 @@
       "defect": "An exhausted assignment takes precedence over a stale grant.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "find": "if previous.0.checked_add(1) != Some(position.0)",
           "replace": "let _ = self.assigned()?;\n        if previous.0.checked_add(1) != Some(position.0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "function": "rebound",
           "category": "postcondition not satisfied"
         }
@@ -1370,14 +1371,14 @@
       "defect": "Rebinding admits an assignment below the prepared snapshot.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "find": "if time.0 < snapshot.0",
           "replace": "if false"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "function": "rebound",
           "category": "postcondition not satisfied"
         }
@@ -1387,14 +1388,14 @@
       "defect": "Rebinding admits a deadline tie.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "find": "if time.0 >= end.0",
           "replace": "if time.0 > end.0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "function": "rebound",
           "category": "postcondition not satisfied"
         }
@@ -1404,14 +1405,14 @@
       "defect": "A missing grant predecessor can follow any cut.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "find": "(Some(_), None) => false,",
           "replace": "(Some(_), None) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "function": "follows",
           "category": "postcondition not satisfied"
         }
@@ -1737,14 +1738,14 @@
       "defect": "A typed assignment silently steps over the pipeline predecessor.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "find": "assign(self.lead, previous, self.request)?",
           "replace": "assign(self.lead, None, self.request)?"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "function": "assigned",
           "category": "postcondition not satisfied"
         }
@@ -1754,14 +1755,14 @@
       "defect": "A hint escapes its supplied lead bound.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "find": "assign(self.lead, previous, self.request)?",
           "replace": "assign(None, previous, self.request)?"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "function": "assigned",
           "category": "postcondition not satisfied"
         }
@@ -2219,14 +2220,14 @@
       "defect": "`AssignedTime::time` answers time zero.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
-          "find": "    pub(crate) fn time(self) -> Timestamp { self.time }",
-          "replace": "    pub(crate) fn time(self) -> Timestamp { Timestamp(0) }"
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
+          "find": "    pub fn time(self) -> Timestamp { self.time }",
+          "replace": "    pub fn time(self) -> Timestamp { Timestamp(0) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "function": "time",
           "category": "postcondition not satisfied"
         }
@@ -2236,14 +2237,14 @@
       "defect": "`AssignedTime::grant` answers a grant without its lead.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
-          "find": "    pub(crate) fn grant(self) -> GrantedTime { self.grant }",
-          "replace": "    pub(crate) fn grant(self) -> GrantedTime { GrantedTime { lead: None, ..self.grant } }"
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
+          "find": "    pub fn grant(self) -> GrantedTime { self.grant }",
+          "replace": "    pub fn grant(self) -> GrantedTime { GrantedTime { lead: None, ..self.grant } }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "function": "grant",
           "category": "postcondition not satisfied"
         }
@@ -2253,14 +2254,14 @@
       "defect": "`RecordOrder::cuts` answers the two cuts in the wrong order.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "find": "        (self.head, self.receipt)",
           "replace": "        (self.receipt, self.head)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/granted.rs",
+          "file": "rust/crates/tx-derive/src/model/granted.rs",
           "function": "cuts",
           "category": "postcondition not satisfied"
         }

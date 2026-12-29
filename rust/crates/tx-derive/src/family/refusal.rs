@@ -15,7 +15,7 @@ mod refusal_step;
 
 use refusal_step::{Disclosure, disclosure, indices_rise, optional_ordinal, ordinal};
 
-pub(crate) fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal> {
+pub fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal> {
     Ok(proto::AdapterRefusal { kind: Some(cause_kind(refusal)?) })
 }
 
@@ -134,7 +134,7 @@ fn index_kind(cause: &Refusal) -> Result<Kind> {
     })
 }
 
-pub(crate) fn adapter_refusal_of(refusal: proto::AdapterRefusal) -> Result<Refusal> {
+pub fn adapter_refusal_of(refusal: proto::AdapterRefusal) -> Result<Refusal> {
     let cause = cause_of(required(refusal.kind, "a refusal's kind")?)?;
     Ok(cause)
 }

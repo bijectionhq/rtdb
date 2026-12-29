@@ -92,9 +92,8 @@ pub(crate) mod frame;
 mod publication;
 pub(crate) mod receipts;
 use receipts::{Slot, StoredReceipt, Vacant, unknown_receipt};
-use crate::ledger::admit_key as _;
 use rtdb_tx_contract::receipt::ReceiptMatch;
-pub use receipts::{Lookup, RetryVerdict, read_until, require_retained_staging_release};
+pub use receipts::{Lookup, RetryVerdict, read_until};
 #[cfg(test)]
 pub(crate) use adapter_resolve::check_decision;
 mod checked;
@@ -117,9 +116,7 @@ mod one_step;
 pub(crate) mod state;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod state_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod transact_step;
-use transact_step as step;
+use rtdb_tx_derive::transact_step as step;
 pub use state::{
     Applied, MovedAppend, PreparedAppend, RebindableAppend, ReboundAppend, Resolved, TransactState, read_keys_for_write,
 };
@@ -197,132 +194,15 @@ async fn open_adapter_guards(
     }
 }
 
-impl GuardedWrite {
-    pub fn with_publication_premises<'a>(mut self, parts: impl IntoIterator<Item = &'a crate::publication::Part>) -> Result<Self> {
-        let adapter = self.adapter.as_mut().filter(|adapter| adapter.publication_manifest.is_some()).ok_or_else(invalid_record)?;
-        for part in parts {
-            if let Some(expected) = part.expected_incarnation() {
-                if adapter.expected_incarnation.is_some_and(|existing| existing != expected) {
-                    return Err(rtdb_value::error::Anomaly::from_code(
-                        rtdb_schema::errors::INCARNATION_CHANGED, "Publication parts name different database incarnations",
-                    ));
-                }
-                adapter.expected_incarnation = Some(expected);
-            }
-        }
-        Ok(self)
+pub async fn open_adapter_witnesses(
+    mut request: GuardedWrite, database: uuid::Uuid, keys: &dyn rtdb_keys::tokens::TokenKeyRing,
+    answers: &dyn AnswerHolds, floor: &AnswerFloor, is_writer_bound: bool,
+) -> GuardedWrite {
+    if let Some(adapter) = &mut request.adapter {
+        adapter.answer_floor = floor.clone();
+        open_adapter_guards(adapter, database, keys, answers, is_writer_bound).await;
     }
-
-    /// The publication intent retained in a typed Publish receipt.
-    pub(crate) fn retained_publication_intent(&self) -> Option<[u8; 32]> {
-        let adapter = self.adapter.as_ref()?;
-        adapter.publication_intent
-    }
-
-    /// The transaction an adapter submission by `principal` resolves as, under its principal-scoped receipt key.
-    pub fn adapter(principal: [u8; 32], submit: rtdb_submit::submit::Submit) -> Self {
-        Self::adapter_admitted(principal, submit, rtdb_domain::scope::DecisionScope::unrestricted())
-    }
-
-    pub fn adapter_admitted(
-        principal: [u8; 32], submit: rtdb_submit::submit::Submit, visibility: rtdb_domain::scope::DecisionScope,
-    ) -> Self {
-        Self::typed_request(principal, submit, None, visibility)
-    }
-
-    pub fn publication_admitted(
-        principal: [u8; 32], submit: rtdb_submit::submit::Submit, manifest: [u8; 32],
-        tail: Option<&crate::publication::Part>, visibility: DecisionScope,
-    ) -> Self {
-        let intent = crate::publication::publish_intent(manifest, tail, submit.within);
-        Self::typed_request(principal, submit, Some((manifest, intent)), visibility)
-    }
-
-    pub fn reuse_staged_guards<'a>(
-        mut self, entries: impl IntoIterator<Item = (&'a crate::publication::Part, &'a rtdb_fold_persisted::history::StagedUnchangedPrefix)>,
-    ) -> Result<Self> {
-        let submission = self.adapter.as_mut().filter(|submission| submission.publication_manifest.is_some())
-            .ok_or_else(invalid_record)?;
-        for (part, prefix) in entries {
-            let guards: Vec<_> = part.guards().collect();
-            Self::reuse_unchanged(submission, &guards, prefix)?;
-            Self::reuse_absent(submission, &guards, prefix)?;
-        }
-        Ok(self)
-    }
-
-    fn reuse_unchanged(
-        submission: &mut AdapterSubmission, guards: &[&rtdb_submit::submit::Guard],
-        prefix: &rtdb_fold_persisted::history::StagedUnchangedPrefix,
-    ) -> Result<()> {
-        for &index in &prefix.guards {
-            let Some(rtdb_submit::submit::Guard::Unchanged { predicate, since }) = guards.get(index as usize).copied()
-                else { return Err(invalid_record()); };
-            if !step::proves_since(*since, prefix.through) { return Err(invalid_record()); }
-            let cached = submission.staged_unchanged.entry((predicate.clone(), *since)).or_insert((prefix.through, prefix.mask));
-            if step::proves_more(prefix.through, cached.0) { *cached = (prefix.through, prefix.mask); }
-        }
-        Ok(())
-    }
-
-    fn reuse_absent(
-        submission: &mut AdapterSubmission, guards: &[&rtdb_submit::submit::Guard],
-        prefix: &rtdb_fold_persisted::history::StagedUnchangedPrefix,
-    ) -> Result<()> {
-        for &index in &prefix.absent_guards {
-            let Some(rtdb_submit::submit::Guard::Absent { predicate }) = guards.get(index as usize).copied()
-                else { return Err(invalid_record()); };
-            if predicate.pinned_keys().is_some() { return Err(invalid_record()); }
-            let cached = submission.staged_absent.entry(predicate.clone()).or_insert((prefix.through, prefix.mask));
-            if step::proves_more(prefix.through, cached.0) { *cached = (prefix.through, prefix.mask); }
-        }
-        Ok(())
-    }
-
-    fn typed_request(
-        principal: [u8; 32], mut submit: rtdb_submit::submit::Submit,
-        publication: Option<([u8; 32], [u8; 32])>, visibility: DecisionScope,
-    ) -> Self {
-        submit.resolve_literal_unions();
-        let (publication_manifest, publication_intent) = publication.unzip();
-        Self {
-            key: rtdb_submit::submit::receipt_key(&principal, &submit.retry_key),
-            require: Vec::new(),
-            window: Window::default(),
-            guards: Vec::new(),
-            then: Effects::default(),
-            otherwise: Effects::default(),
-            requires: Vec::new(),
-            adapter: Some(AdapterSubmission {
-                principal, span: None, submit, decision: None, work: None, append: Default::default(), publication_manifest, publication_intent, publication_settlement: None,
-                expected_incarnation: None, counter_actor: None,
-                publication_live_until: None,
-                staged_unchanged: Default::default(), staged_absent: Default::default(), visibility,
-                witnesses: Default::default(), answers: Default::default(), answer_floor: Default::default(),
-                turn: Default::default(), closed_ancestors: false, looked_up: None,
-            }),
-            request_digest: None,
-            request_memory: None, anchor: Default::default(),
-        }
-    }
-
-    pub async fn open_adapter_witnesses(
-        mut self, database: uuid::Uuid, keys: &dyn rtdb_keys::tokens::TokenKeyRing,
-        answers: &dyn AnswerHolds, floor: &AnswerFloor, is_writer_bound: bool,
-    ) -> Self {
-        if let Some(adapter) = &mut self.adapter {
-            adapter.answer_floor = floor.clone();
-            open_adapter_guards(adapter, database, keys, answers, is_writer_bound).await;
-        }
-        self
-    }
-
-    /// Judges its key as one no receipt answers ([`crate::ledger::admit_key`]).
-    pub fn admit_key(
-        &self, witnessed_lower: Timestamp, meta: &DbHead,
-    ) -> std::result::Result<(), crate::ledger::SubmitRefusal> {
-        crate::ledger::admit_key(&self.key, witnessed_lower, meta.effective_retry_floor(), meta.readable_window())
-    }
+    request
 }
 
 pub const LINEARIZABLE: &str = "linearizable";

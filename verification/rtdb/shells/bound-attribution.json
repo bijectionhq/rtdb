@@ -35,7 +35,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/adapter/frame.rs"
+        "rust/crates/tx-derive/src/adapter/frame.rs"
       ],
       "require": {
         "capacity denials round trip through the ordered submit frame": "Outcome::CapacityRefused\\(crate::family::refusal::adapter_refusal\\(cause\\)\\?\\)"

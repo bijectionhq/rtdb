@@ -95,9 +95,9 @@ impl StageUnits {
     /// The same units, asked with the answers that their Stage keeps.
     pub fn asking(self, own: Option<&Arc<rtdb_erase_ledger::looked_up::OwnAnswers>>) -> Self { Self { looked_up: own.cloned(), ..self } }
 
-    pub(crate) fn looked_up(&self) -> Option<&Arc<rtdb_erase_ledger::looked_up::OwnAnswers>> { self.looked_up.as_ref() }
+    pub fn looked_up(&self) -> Option<&Arc<rtdb_erase_ledger::looked_up::OwnAnswers>> { self.looked_up.as_ref() }
 
-    pub(crate) fn units(&self) -> impl Iterator<Item = &Vec<u8>> { self.units.iter() }
+    pub fn units(&self) -> impl Iterator<Item = &Vec<u8>> { self.units.iter() }
 
 }
 

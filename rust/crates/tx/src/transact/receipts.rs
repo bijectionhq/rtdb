@@ -291,23 +291,10 @@ pub(crate) fn lookup_view<T>(
     lookup(set, head, |reads| read(&super::state::View { head, cut: head.cut(), reads }))
 }
 
-pub fn require_retained_staging_release(
-    release: rtdb_fold_persisted::history::StagingRelease, retention: std::time::Duration, witnessed: Option<rtdb_domain::lapse::WitnessedLower>,
-) -> Result<()> {
-    if super::adapter_resolve::expired_deadline(release.decided_at, retention, witnessed).is_some() { return Err(expired_publication()); }
-    Ok(())
-}
-
 /// Carry the very receipt compared by the judge into replay. Only a
 /// completed lookup can expose Proceed. Missing reads take precedence in lookup.
 pub(super) fn publication_step(row: Option<Retained<StoredReceipt>>, intent: [u8; 32]) -> ReceiptStep<Receipt> {
     retained::publication(row, intent, |stored| (stored.publication_intent, stored.receipt))
-}
-
-fn expired_publication() -> Anomaly {
-    let kind = rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::KeyExpired);
-    Anomaly::from_code(kind.code(), "The answer of this publication key is no longer kept, and no repeat settles whether it was published. Read the rows \
-        that it adds before you publish them under a new key")
 }
 
 fn project_write(lookup: Lookup<Option<RetryVerdict>>) -> Result<Lookup<Option<Receipt>>> {
@@ -361,7 +348,7 @@ impl TransactState {
             });
             match receipts_step::abandon(expiry) {
                 Publication::Release => Ok(()),
-                Publication::Expired => Err(expired_publication()),
+                Publication::Expired => Err(rtdb_tx_contract::ledger::expired_publication()),
                 Publication::Conflict => Err(conflicting_key()),
             }
         })

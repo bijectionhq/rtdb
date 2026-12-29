@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/tx/src/model/model_step.rs"]
+#[path = "../../../rust/crates/tx-derive/src/model/model_step.rs"]
 pub mod model_step;
 
 #[path = "../../../rust/crates/tx-contract/src/reservation/reservation_step.rs"]

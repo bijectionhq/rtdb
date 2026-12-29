@@ -11,7 +11,7 @@ use rtdb_fold_persisted::{
     snapshot::Snapshot,
 };
 use rtdb_cow_tree::cow_page::{RootRef, Row};
-use rtdb_tx::{publication::{self, Part, PartKey, PublicationId, PublicationPlacements, StoredPartBody}, transact::GuardedWrite};
+use rtdb_tx_derive::{publication::{self, Part, PartKey, PublicationId, PublicationPlacements, StoredPartBody}, model::GuardedWrite};
 use rtdb_submit::submit::HistoryWindow;
 use {rtdb_storage_encoding::{hash::Digest, key_id::KeyId}, rtdb_value::{error::{Anomaly, ConflictKind, ForbiddenKind, Kind, PublicationMoveCause, Result}, timestamp::Timestamp}, rtdb_domain::{scope::{DecisionScope, RowAnswers}, retry_identity::split_derived}};
 
@@ -134,7 +134,7 @@ impl<'a> Directory<'a> {
         check_part_name(&address)?;
         let mut parts = self.entries(root, id).await?;
         let previous = parts.get(&address);
-        use rtdb_tx::publication::StageLease;
+        use rtdb_tx_derive::publication::StageLease;
         let until = match body.stage_lease() {
             Some(StageLease::Admitted { until, witnessed_upper }) if witnessed_upper < until => until,
             _ => return Err(invalid("The part's lease was not admitted")),
@@ -226,16 +226,16 @@ impl<'a> Directory<'a> {
             let position = !u64::from_be_bytes(suffix);
             if !release_stands(by_caller, head.undone_restore(position).is_some()) { return Ok(true); }
             let release = StagingRelease::decode(&row.value)
-                .map_err(|_| rtdb_tx::ledger::retry_unverifiable(position))?;
+                .map_err(|_| rtdb_tx_contract::ledger::retry_unverifiable(position))?;
             if row.key != release_key(key.as_bytes(), release) {
-                return Err(rtdb_tx::ledger::retry_unverifiable(position));
+                return Err(rtdb_tx_contract::ledger::retry_unverifiable(position));
             }
             if found.is_none_or(|newest| newest.position < release.position) { found = Some(release); }
             // The rows of a slot without a manifest in its key come newest first.
             Ok(named != 0)
         }).await?;
         if let Some(release) = found {
-            rtdb_tx::transact::require_retained_staging_release(release, retention, head.witnessed_lower())?;
+            rtdb_tx_contract::ledger::require_retained_staging_release(release.decided_at, retention, head.witnessed_lower())?;
         }
         Ok(found)
     }
@@ -277,7 +277,7 @@ impl<'a> Directory<'a> {
         let mut retired_keys = Vec::new();
         for row in candidates {
             let (primary, release) = self.retirement_release(ledger, &row).await?;
-            match rtdb_tx::transact::require_retained_staging_release(release, retention, head.witnessed_lower()) {
+            match rtdb_tx_contract::ledger::require_retained_staging_release(release.decided_at, retention, head.witnessed_lower()) {
                 Ok(()) => break,
                 Err(error) if error.kind == Kind::NotFound(rtdb_value::error::NotFoundKind::KeyExpired) => {}
                 Err(error) => return Err(error),
@@ -388,10 +388,10 @@ impl<'a> Directory<'a> {
 
     /// Reads the exact authenticated cell-keyed bodies, ready to be judged as one publication.
     #[allow(clippy::too_many_arguments)]
-    pub async fn prepare_publish(
+    pub async fn prepare_publish<Work, Replay>(
         &self, root: &StagingRoot, id: &PublicationId, expected: Digest, tail: Option<&Part>,
         within: Option<HistoryWindow>, visibility: DecisionScope, snapshot: &Snapshot, predecessor_position: u64,
-    ) -> Result<GuardedWrite> {
+    ) -> Result<GuardedWrite<Work, Replay>> {
         let entries = self.require_manifest(root, id, expected).await?;
         let live_until = manifest_lease(&entries)?;
         let memory = self.reserve_publish_memory(&entries)?;
@@ -424,12 +424,12 @@ impl<'a> Directory<'a> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn finish_publish_request(
+    async fn finish_publish_request<Work, Replay>(
         &self, root: &StagingRoot, id: &PublicationId, expected: Digest, tail: Option<&Part>,
         visibility: DecisionScope, snapshot: &Snapshot, submit: rtdb_submit::submit::Submit,
         entries: &BTreeMap<PartKey, StagingPartRef>, parts: Vec<Part>, live_until: Option<Timestamp>,
         memory: Arc<MemoryReservation>,
-    ) -> Result<GuardedWrite> {
+    ) -> Result<GuardedWrite<Work, Replay>> {
         let placements = PublicationPlacements::new(&submit);
         for (address, part) in entries.keys().zip(&parts) {
             part.validate_publish_cell(snapshot, address.cell, &placements).map_err(|_| moved(PublicationMoveCause::Placement))?;
@@ -717,7 +717,7 @@ mod tests {
     use rtdb_blob::key::ObjectKey;
     use rtdb_cow_tree::PackedPageStore;
     use rtdb_storage_encoding::{coord::{DatabaseId, LogId}};
-    use rtdb_tx::publication::PartCell;
+    use rtdb_tx_derive::publication::PartCell;
     use rtdb_domain::cell::Cell;
     use rtdb_domain::retry_identity::RetryIdentity;
 
@@ -843,7 +843,7 @@ mod tests {
 
     #[tokio::test]
     async fn lease_cutoff_uses_the_earlier_held_and_proposed_deadline() {
-        use rtdb_tx::publication::StageLease;
+        use rtdb_tx_derive::publication::StageLease;
 
         let pages = PackedPageStore::default();
         let memory = MemoryBudget::new(1 << 20);
@@ -1082,7 +1082,7 @@ mod tests {
             rtdb_keys::memory::lineage_keys(),
         );
         let tail = Part::new(vec![observe(4)], Vec::new()).unwrap();
-        let write = directory.prepare_publish(&root, &id, last_manifest, Some(&tail), None,
+        let write = directory.prepare_publish::<(), ()>(&root, &id, last_manifest, Some(&tail), None,
             DecisionScope::unrestricted(), head.snapshot(), 1).await.unwrap();
         let (principal, submit) = write.adapter_submit().unwrap();
         assert_eq!(*principal, id.principal);
@@ -1110,9 +1110,9 @@ mod tests {
             let key = PartKey { cell: PartCell::HOME, name: vec![1] };
             let (staged, edit) = directory.stage(&StagingRoot::EMPTY, &id, key, None, part, 8192).await.unwrap();
             let root = edit.unwrap().next;
-            let refused = directory.prepare_publish(&root, &id, staged.manifest, None, None, write_only(), head.snapshot(), 1).await.err();
+            let refused = directory.prepare_publish::<(), ()>(&root, &id, staged.manifest, None, None, write_only(), head.snapshot(), 1).await.err();
             assert_eq!(refused.is_some_and(|error| error.is(&Kind::Forbidden(ForbiddenKind::PermissionDenied))), reads);
-            assert!(directory.prepare_publish(&root, &id, staged.manifest, None, None,
+            assert!(directory.prepare_publish::<(), ()>(&root, &id, staged.manifest, None, None,
                 DecisionScope::unrestricted(), head.snapshot(), 1).await.is_ok());
         }
     }
@@ -1160,7 +1160,7 @@ mod tests {
         assert!(abandoned_bodies.is_subset(&reachable));
         assert!(retained_bodies.is_subset(&reachable));
         assert!(recovered.abandon(&root, &id, first.manifest, 5, Timestamp(1)).await.is_err());
-        let write = recovered.prepare_publish(&root, &id, second.manifest, None, None, DecisionScope::unrestricted(), head.snapshot(), 1).await.unwrap();
+        let write = recovered.prepare_publish::<(), ()>(&root, &id, second.manifest, None, None, DecisionScope::unrestricted(), head.snapshot(), 1).await.unwrap();
         assert_eq!(write.key, id.receipt_key());
         let (released, abandon) = recovered.abandon(&root, &id, second.manifest, 5, Timestamp(1)).await.unwrap();
         let reachable = abandon.next.reachable_objects(&pages).await.unwrap();
@@ -1170,7 +1170,7 @@ mod tests {
         assert!(retained_bodies.is_subset(&reachable));
         assert_eq!(released, 38);
         assert_eq!(abandon.next.charged_bytes(), 11);
-        assert!(recovered.prepare_publish(&abandon.next, &other, unrelated.manifest, None, None, DecisionScope::unrestricted(), head.snapshot(), 1).await.is_ok());
+        assert!(recovered.prepare_publish::<(), ()>(&abandon.next, &other, unrelated.manifest, None, None, DecisionScope::unrestricted(), head.snapshot(), 1).await.is_ok());
         let retention = std::time::Duration::from_micros(4);
         let head = with_staging(&abandon.next);
         let retained = recovered.release_for(&head.witnessed(Timestamp(4)), &id, ReleaseSlot::Abandon, retention)

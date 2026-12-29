@@ -288,7 +288,7 @@ The receipt carries the optional publication and the terminal answer together.
 A progress notice must advance the supplied floor in the requested generation.
 The terminal position must agree, except for a definite withdrawal or end of generation.
 A refusal can settle a prior send only with a positive, timed cut of the same database, a recordable reason and the evidence envelope.
-The [retry fingerprint](../../rust/crates/tx/src/adapter/fingerprint.rs) binds the window, so a replay compares its recorded time with the original request bounds, even long after that window has closed.
+The [retry fingerprint](../../rust/crates/tx-derive/src/adapter/fingerprint.rs) binds the window, so a replay compares its recorded time with the original request bounds, even long after that window has closed.
 A recorded late refusal must be at or beyond the exclusive upper bound.
 An in-process caller can leave a refusal without a signed commitment.
 If a hosted reply carries that refusal, the missing opening leaves the hosted outcome unknown.

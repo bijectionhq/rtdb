@@ -563,10 +563,10 @@ fn an_anchored_request_carries_its_anchor_in_its_canonical_encoding_and_a_home_r
     assert_ne!(canonical, bytes, "the anchor is part of what the request's digest covers");
     assert_ne!(anchored.logical_sha256().unwrap(), home.logical_sha256().unwrap());
     assert_eq!(RecordedRequest::refused(&anchored).unwrap().anchor(), anchored.anchor);
-    let decoded = canonical.decode().unwrap();
+    let decoded: GuardedWrite = canonical.decode().unwrap();
     assert_eq!(decoded.anchor, anchored.anchor);
     assert_eq!(decoded.key, anchored.key);
-    assert_eq!(bytes.decode().unwrap().anchor, Place::Home);
+    assert_eq!(bytes.decode::<(), ()>().unwrap().anchor, Place::Home);
 
     let truncated = &canonical.as_bytes()[..canonical.as_bytes().len() - bytes.as_bytes().len() - 1];
     assert!(GuardedWrite::decode_canonical_request(truncated).is_err());
@@ -618,19 +618,12 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
         },
         otherwise: Effects::rows(vec![RowEffect::Delete { table, ids: vec![EntityId::String("b".into())], valid: Some(Interval::new(Timestamp(1), Timestamp(2)).unwrap().into()) }]),
         requires: Vec::new(),
-        adapter: Some(AdapterSubmission { principal: [6; 32], span: None, decision: None, visibility: rtdb_domain::scope::DecisionScope::unrestricted(),
-            expected_incarnation: None, counter_actor: None,
-            work: None,
-            append: Default::default(),
-            publication_manifest: None, publication_intent: None, publication_settlement: None, publication_live_until: None,
-            staged_unchanged: Default::default(),
-            staged_absent: Default::default(),
-            witnesses: Default::default(), answers: Default::default(), answer_floor: Default::default(), turn: Default::default(), closed_ancestors: false, looked_up: None, submit: Submit {
+        adapter: GuardedWrite::adapter([6; 32], Submit {
             blinding: None,
             database_id: [3; 32], retry_key: test_key(&[5; 16]), guards: Vec::new(),
             ops: vec![Mutation::Delete { table: TableName::new("app", "notes").unwrap(), key: rtdb_schema::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"a".to_vec() }, units: Default::default() }],
             within: None,
-        } }),
+        }).adapter,
         request_digest: None, request_memory: None, anchor: Place::Home,
     }
 }
@@ -639,7 +632,7 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
 fn a_canonical_request_decodes_to_the_request_it_encodes_and_has_one_encoding() {
     let request = request_value(vec![4; 16]);
     let canonical = request.canonical_request().unwrap();
-    let decoded = canonical.decode().unwrap();
+    let decoded: GuardedWrite = canonical.decode().unwrap();
     assert_eq!(decoded.canonical_request().unwrap(), canonical);
     assert_eq!(decoded.require, vec![LINEARIZABLE.to_owned(), RELATIVE_VALID_TIME.to_owned()], "features ascending and distinct");
     let RowEffect::Put { rows, .. } = &decoded.then.rows[0] else { panic!("a put") };
@@ -680,7 +673,7 @@ fn an_attempt_has_one_receipt_key_inline_and_staged_and_a_publication_binds_the_
     assert_eq!(ordinary.key, first.key);
     assert_eq!(first.key, changed.key);
     for (write, manifest) in [(first, [1; 32]), (changed, [2; 32])] {
-        let decoded = write.canonical_request().unwrap().decode().unwrap();
+        let decoded: GuardedWrite = write.canonical_request().unwrap().decode().unwrap();
         assert_eq!(decoded.key, write.key);
         let submission = decoded.adapter.unwrap();
         assert_eq!(submission.publication_manifest, Some(manifest));
@@ -718,7 +711,7 @@ fn publication_scope_is_request_local_and_the_retired_part_token_is_refused() {
         crate::adapter::ordered_fingerprint(adapter, &adapter.submit).unwrap()
     };
     assert_eq!(fingerprint(&scoped), fingerprint(&unrestricted));
-    let reopened = canonical.decode().unwrap();
+    let reopened: GuardedWrite = canonical.decode().unwrap();
     assert_eq!(fingerprint(&reopened), fingerprint(&scoped));
     assert_eq!(reopened.adapter.unwrap().publication_intent, scoped.adapter.unwrap().publication_intent);
 }
@@ -1731,7 +1724,7 @@ fn the_expected_incarnation_binds_the_retry_and_the_publication_part() {
     let claimed = empty.clone().with_expected_incarnation(expected).unwrap();
     assert_eq!(Part::decode(&claimed.encode()).unwrap().expected_incarnation(), expected);
     let request = request_value(vec![4; 16]).with_expected_incarnation(expected).unwrap();
-    let decoded = request.canonical_request().unwrap().decode().unwrap();
+    let decoded: GuardedWrite = request.canonical_request().unwrap().decode().unwrap();
     let adapter = decoded.adapter.as_ref().unwrap();
     assert_eq!(adapter.expected_incarnation, expected);
     let fingerprint = |value| crate::adapter::submit_fingerprint(&adapter.submit, value).unwrap();

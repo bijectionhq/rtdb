@@ -11,12 +11,11 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ledger_step;
 
-use std::{sync::Arc, time::Duration};
+use std::time::Duration;
 
-use rtdb_fold_persisted::head::HeadState;
-use {rtdb_storage_encoding::coord::Cut, rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::{retry_identity::{RetryIdentity, RetryWindow}}};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::{retry_identity::{RetryIdentity, RetryWindow}}};
 
-use rtdb_tx_contract::receipt::Receipt;
+use crate::receipt::Receipt;
 use rtdb_domain::retry_key::{DEFAULT_MAX_RETRY_WINDOW, key_expired, key_window_too_long};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -49,7 +48,7 @@ impl From<SubmitRefusal> for Anomaly {
 /// Builds a `KeyConflict` anomaly carrying the durable receipt's decided position, system time,
 /// and outcome (Pass N §3.1, N-5a).
 pub fn conflicting_key_with(receipt: &Receipt) -> Anomaly {
-    use rtdb_tx_contract::transaction_api::settlement::Outcome;
+    use crate::transaction_api::settlement::Outcome;
     let decision = match &receipt.outcome {
         Outcome::Then => Ok(true),
         Outcome::Otherwise { .. } => Ok(false),
@@ -97,9 +96,20 @@ pub fn admit_key(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_tx_contract::transaction_api::settlement::Outcome;
+
+    use crate::transaction_api::settlement::Outcome;
     use rtdb_storage_encoding::coord::Cut as Basis;
     use rtdb_value::error::AnomalyCategory;
+
+    #[test]
+    fn staging_release_expires_at_the_witnessed_retention_boundary() {
+        let check = |lower| require_retained_staging_release(
+            Timestamp(10), Duration::from_micros(5),
+            Some(rtdb_domain::lapse::WitnessedLower::from_persisted_widened(Timestamp(lower))),
+        );
+        assert!(check(14).is_ok());
+        assert_eq!(check(15).unwrap_err().code, expired_publication().code);
+    }
 
     fn sample_receipt(key: RetryIdentity) -> Receipt {
         Receipt {
@@ -182,4 +192,18 @@ mod tests {
             Some(9_000)
         );
     }
+}
+
+/// A staged release is answerable only while its decision is retained.
+pub fn require_retained_staging_release(
+    decided_at: Timestamp, retention: std::time::Duration, witnessed: Option<rtdb_domain::lapse::WitnessedLower>,
+) -> Result<()> {
+    if rtdb_domain::lapse::expired_deadline(decided_at, retention, witnessed).is_some() { return Err(expired_publication()); }
+    Ok(())
+}
+
+pub fn expired_publication() -> Anomaly {
+    let kind = rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::KeyExpired);
+    Anomaly::from_code(kind.code(), "The answer of this publication key is no longer kept, and no repeat settles whether it was published. Read the rows \
+        that it adds before you publish them under a new key")
 }

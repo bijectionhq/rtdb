@@ -4,7 +4,7 @@
 mod window_step;
 #[path = "../../../rust/crates/columnar/src/hash/vector_step.rs"]
 mod vector_step;
-#[path = "../../../rust/crates/tx/src/transact/transact_step.rs"]
+#[path = "../../../rust/crates/tx-derive/src/transact_step.rs"]
 mod transact_step;
 #[path = "../../../rust/crates/catalog/src/unit_segments/segment_step.rs"]
 mod segment_step;

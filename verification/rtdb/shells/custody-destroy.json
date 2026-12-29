@@ -20,8 +20,8 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/model.rs",
-        "rust/crates/tx/src/model/effects.rs",
+        "rust/crates/tx-derive/src/model.rs",
+        "rust/crates/tx-derive/src/model/effects.rs",
         "rust/crates/submit/src/submit.rs", "rust/crates/query/src/submit.rs"
       ],
       "require": {

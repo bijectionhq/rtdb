@@ -16,7 +16,7 @@ pub(crate) const DEEPEST: u32 = 100;
 /// A message at a level the decoder still reads.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) struct Room {
+pub struct Room {
     left: u32,
 }
 
@@ -37,7 +37,7 @@ impl Room {
             out is Some <==> level <= DEEPEST,
             out matches Some(room) ==> room.level() == level,
     ))]
-    pub(crate) const fn at(level: u32) -> Option<Self> {
+    pub const fn at(level: u32) -> Option<Self> {
         if level <= DEEPEST { Some(Self { left: DEEPEST - level }) } else { None }
     }
 

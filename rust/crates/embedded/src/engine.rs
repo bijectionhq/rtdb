@@ -206,8 +206,8 @@ impl Engine {
     ) -> Result<Decision> {
         let floor = AnswerFloor::default();
         floor.raise(self.retained_floor().0);
-        let write = GuardedWrite::adapter_admitted(principal, submit.clone(), scope.clone())
-            .open_adapter_witnesses(self.id().uuid(), self.storage.keys.as_ref(), &self.storage.answers, &floor, true).await;
+        let write = GuardedWrite::adapter_admitted(principal, submit.clone(), scope.clone());
+        let write = rtdb_tx::transact::open_adapter_witnesses(write, self.id().uuid(), self.storage.keys.as_ref(), &self.storage.answers, &floor, true).await;
         let request = Request::Write(Box::new(write));
         let position = Version(fold_step::successor(self.cut().basis.position()).ok_or_else(invalid)?);
         let frame = Frame::at(position).granted(GrantedTime {

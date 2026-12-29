@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/storage-encoding/src/schema.rs",
     "rust/crates/history/src/entry.rs",
+    "rust/crates/tx-derive/src/log_entry.rs",
     "rust/crates/tx/src/log_entry.rs",
     "rust/crates/fold-persisted/src/catalog/pages/root.rs",
     "rust/crates/fold-persisted/src/catalog/pages.rs",

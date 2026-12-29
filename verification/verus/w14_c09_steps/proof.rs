@@ -10,7 +10,7 @@ mod civil_date;
 mod physical;
 #[path = "../../../rust/crates/session/src/admission/admission_step.rs"]
 mod admission_step;
-#[path = "../../../rust/crates/tx/src/family/family_step.rs"]
+#[path = "../../../rust/crates/tx-derive/src/family/family_step.rs"]
 mod family_step;
 #[path = "../../../rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs"]
 mod transaction_sql_step;

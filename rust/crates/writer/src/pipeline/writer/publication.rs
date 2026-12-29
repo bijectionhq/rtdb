@@ -598,9 +598,9 @@ impl WriterCore {
             self.buffers.object_store().ephemeral_custody(), self.options.database, self.options.lineage_keys.object_names().clone(),
         );
         let request = directory.prepare_publish(current.meta.staging_root(), id, manifest, tail, within, visibility, current.snapshot(), predecessor_position).await?
-            .with_decision(crate::pipeline::bind_decision(self.buffers.object_store().keys().entropy().as_ref(), admission.request)?)
-            // Publish always binds the writer epoch, including a terminal-only publication.
-            .open_adapter_witnesses(self.options.database, self.tokens.as_ref(), &holds, &self.answer_floor, true).await
+            .with_decision(crate::pipeline::bind_decision(self.buffers.object_store().keys().entropy().as_ref(), admission.request)?);
+        // Publish always binds the writer epoch, including a terminal-only publication.
+        let request = rtdb_tx::transact::open_adapter_witnesses(request, self.options.database, self.tokens.as_ref(), &holds, &self.answer_floor, true).await
             .with_turn(turn);
         Ok(match looked_up {
             Some(own) => request.with_looked_up(own),

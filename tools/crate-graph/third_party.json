@@ -29,7 +29,7 @@
   "flatbuffers": ["arrow-ipc", "format", "ipc"],
   "lz4_flex": ["arrow-ipc", "record-payload"],
   "parquet": ["format"],
-  "prost": ["adapter-api", "adapter-server", "adapter-services", "catalog", "cell-registers", "client", "flight-sql", "fold-persisted", "format", "grpc", "history", "native-api", "tx", "tx-contract", "wire"],
+  "prost": ["adapter-api", "adapter-server", "adapter-services", "catalog", "cell-registers", "client", "flight-sql", "fold-persisted", "format", "grpc", "history", "native-api", "tx", "tx-contract", "tx-derive", "wire"],
   "prost-types": ["fold-persisted", "format", "history", "wire"],
   "serde": "*",
   "serde_json": "*",

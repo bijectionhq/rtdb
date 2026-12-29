@@ -25,7 +25,7 @@ pub mod submit {
 extern crate self as rtdb_tx_contract;
 pub use messages::proto;
 
-#[path = "../../../rust/crates/tx/src/family/words.rs"]
+#[path = "../../../rust/crates/tx-derive/src/family/words.rs"]
 mod words;
 
 mod laws;

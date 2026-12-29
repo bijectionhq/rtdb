@@ -19,10 +19,10 @@ mod ledger;
 
 use ledger as retry_identity;
 
-#[path = "../../../rust/crates/tx/src/ledger/key_admission.rs"]
+#[path = "../../../rust/crates/tx-contract/src/ledger/key_admission.rs"]
 mod key_admission;
 
-#[path = "../../../rust/crates/tx/src/publication/address.rs"]
+#[path = "../../../rust/crates/tx-derive/src/publication/address.rs"]
 mod address;
 
 use address as publication;

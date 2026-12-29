@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/tx/src/publication/gathered.rs"]
+#[path = "../../../rust/crates/tx-derive/src/publication/gathered.rs"]
 mod gathered;
 
 mod laws;

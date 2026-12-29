@@ -18,15 +18,15 @@ pub const FORK_DEPTH_MISMATCH: Code = rtdb_fold_persisted::errors::FORK_DEPTH_MI
 pub const FORK_HEADER: Code = Code::new("rtdb.log/fork-header", Kind::Fault(FaultKind::Internal));
 pub const FORWARDED_TRANSACTION: Code =
     Code::new("rtdb/forwarded-transaction", Kind::Incorrect(IncorrectKind::Invalid));
-pub const IDEMPOTENCY_KEY: Code = public::KEY_CONFLICT.named("rtdb/idempotency-key");
+pub use rtdb_tx_contract::errors::IDEMPOTENCY_KEY;
 pub const INDEX_EXISTS: Code = Code::new("rtdb/index-exists", Kind::Conflict(ConflictKind::Conflict));
 pub const INDEX_IN_USE: Code = Code::new("rtdb/index-in-use", Kind::Conflict(ConflictKind::Conflict));
 pub const INDEX_KEY: Code = Code::new("rtdb/index-key", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_CONSTRAINT: Code = Code::new("rtdb/invalid-constraint", Kind::Incorrect(IncorrectKind::Invalid));
-pub const INVALID_FAMILY_RECORD: Code = Code::new("rtdb.tx/invalid-family-record", Kind::Fault(FaultKind::Internal));
+pub use rtdb_tx_derive::errors::INVALID_FAMILY_RECORD;
 pub const INVALID_INDEX: Code = Code::new("rtdb/invalid-index", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_REQUIREMENT: Code = Code::new("rtdb/invalid-requirement", Kind::Incorrect(IncorrectKind::Invalid));
-pub const INVALID_SUBMIT_FRAME: Code = Code::new("rtdb.adapter/invalid-submit-frame", Kind::Fault(FaultKind::Internal));
+pub use rtdb_tx_derive::errors::INVALID_SUBMIT_FRAME;
 pub const INVALID_TABLE: Code = Code::new("rtdb/invalid-table", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_TTL: Code = Code::new("rtdb/invalid-ttl", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_VALID_TIME: Code = Code::new("rtdb/invalid-valid-time", Kind::Incorrect(IncorrectKind::Invalid));
@@ -40,7 +40,7 @@ pub const MIXED_WRITE_SCOPES: Code =
     Code::new("rtdb/mixed-write-scopes", Kind::Incorrect(IncorrectKind::Invalid));
 pub const PLACEMENT_DECLARATION: Code = Code::new("rtdb/placement-declaration", Kind::Fault(FaultKind::Internal));
 pub const RECEIPT_ROW: Code = Code::new("rtdb.tx/receipt-row", Kind::Fault(FaultKind::Internal));
-pub const RECORD_ENCODING: Code = Code::new("rtdb.tx/record-encoding", Kind::Fault(FaultKind::Internal));
+pub use rtdb_tx_derive::errors::RECORD_ENCODING;
 pub const REPLAY: Code = Code::new("rtdb.adapter/replay", Kind::Fault(FaultKind::Internal));
 /// A redemption that found more ended turns than one redemption records. It recorded some of them and granted nothing. Retryable.
 pub const RESERVATION_LAPSES: Code = Code::new("rtdb.tx/reservation-lapses", Kind::Busy(BusyKind::Busy));
@@ -57,7 +57,7 @@ pub const CARRIED_INVALID: Code = Code::new("rtdb.shard/share-invalid", Kind::In
 pub const EVIDENCE_NOT_READ: Code =
     public::INCOMPLETE_HISTORY.named("rtdb.tx/evidence-not-read");
 pub const SYSTEM_TABLE: Code = Code::new("rtdb/system-table", Kind::Forbidden(ForbiddenKind::PermissionDenied));
-pub const TRANSACTION_ENCODING: Code = Code::new("rtdb/transaction-encoding", Kind::Incorrect(IncorrectKind::Invalid));
+pub use rtdb_tx_derive::errors::TRANSACTION_ENCODING;
 pub const TRANSACTION_ROW: Code = Code::new("rtdb/transaction-row", Kind::Incorrect(IncorrectKind::Invalid));
 pub const UNKNOWN_INDEX: Code = Code::new("rtdb/unknown-index", Kind::NotFound(NotFoundKind::NotFound));
 pub const UNKNOWN_TABLE: Code = rtdb_schema::errors::UNKNOWN_TABLE;

@@ -28,12 +28,12 @@ use rtdb_tx_contract::proto;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod family_step;
-pub(crate) mod request;
-pub(crate) mod kept_fields;
+pub mod request;
+pub mod kept_fields;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(crate) mod nesting;
-pub(crate) mod refusal;
-pub(crate) mod typed;
+pub mod nesting;
+pub mod refusal;
+pub mod typed;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod typed_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -41,21 +41,21 @@ mod column_types;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod stored_values;
 mod words;
-pub(crate) use words::{placement, table_ref};
+pub use words::{placement, table_ref};
 use words::time_unit;
 
-pub(crate) fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
+pub fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_FAMILY_RECORD, message)
 }
 
 /// `field`'s value, refusing its absence.
 /// The list whose entries the record counted. One that got lost is refused: read as empty, it would leave versions, units or
 /// readers out of an erase.
-pub(crate) fn listed<T>(count: Option<u64>, list: Vec<T>, name: &'static str) -> Result<Vec<T>> {
+pub fn listed<T>(count: Option<u64>, list: Vec<T>, name: &'static str) -> Result<Vec<T>> {
     rtdb_storage_encoding::needed::whole(name, count, list).map_err(|refused| invalid(format!("A tx outcome record's {refused}")))
 }
 
-pub(crate) fn required<T>(field: Option<T>, name: &str) -> Result<T> {
+pub fn required<T>(field: Option<T>, name: &str) -> Result<T> {
     field.ok_or_else(|| left_out(name))
 }
 
@@ -88,7 +88,7 @@ pub(crate) fn each_once<I, T, C: FromIterator<T>>(
 }
 
 /// `bytes` as an array of exactly `N` bytes.
-pub(crate) fn array<const N: usize>(bytes: Vec<u8>, name: &str) -> Result<[u8; N]> {
+pub fn array<const N: usize>(bytes: Vec<u8>, name: &str) -> Result<[u8; N]> {
     rtdb_value::record_field::fixed(&bytes).ok_or_else(|| invalid(format!("A tx outcome record's {name} is not {N} bytes")))
 }
 
@@ -97,16 +97,16 @@ pub(crate) fn index(value: u64, name: &str) -> Result<usize> {
     family_step::index_of(value).ok_or_else(|| invalid(format!("A tx outcome record's {name} exceeds this platform's range")))
 }
 
-pub(crate) fn decode<M: prost::Message + Default>(bytes: &[u8]) -> Result<M> {
+pub fn decode<M: prost::Message + Default>(bytes: &[u8]) -> Result<M> {
     M::decode(bytes).map_err(|error| invalid(error.to_string()))
 }
 
-pub(crate) fn table_of(table: Option<proto::TableRef>) -> Result<TableRef> {
+pub fn table_of(table: Option<proto::TableRef>) -> Result<TableRef> {
     let table = required(table, "a table")?;
     Ok(TableRef::new(required(table.schema, "a table's schema")?, required(table.table, "a table's name")?))
 }
 
-pub(crate) fn entity_id(id: &EntityId) -> proto::EntityId {
+pub fn entity_id(id: &EntityId) -> proto::EntityId {
     use proto::entity_id::Kind;
     proto::EntityId {
         kind: Some(match id {
@@ -119,7 +119,7 @@ pub(crate) fn entity_id(id: &EntityId) -> proto::EntityId {
     }
 }
 
-pub(crate) fn entity_id_of(id: Option<proto::EntityId>) -> Result<EntityId> {
+pub fn entity_id_of(id: Option<proto::EntityId>) -> Result<EntityId> {
     use proto::entity_id::Kind;
     Ok(match required(required(id, "an entity id")?.kind, "an entity id's kind")? {
         Kind::String(value) => EntityId::String(value),
@@ -130,25 +130,25 @@ pub(crate) fn entity_id_of(id: Option<proto::EntityId>) -> Result<EntityId> {
     })
 }
 
-pub(crate) fn iid_of(iid: Option<Vec<u8>>) -> Result<Iid> {
+pub fn iid_of(iid: Option<Vec<u8>>) -> Result<Iid> {
     Ok(Iid(array(required(iid, "an iid")?, "iid")?))
 }
 
-pub(crate) fn interval(valid: Interval) -> proto::ValidInterval {
+pub fn interval(valid: Interval) -> proto::ValidInterval {
     proto::ValidInterval { lower: Some(valid.lower().0), upper: Some(valid.upper().0) }
 }
 
-pub(crate) fn interval_of(valid: Option<proto::ValidInterval>) -> Result<Interval> {
+pub fn interval_of(valid: Option<proto::ValidInterval>) -> Result<Interval> {
     let valid = required(valid, "a valid-time interval")?;
     let (lower, upper) = bounds(valid.lower, valid.upper, "an interval")?;
     Interval::new(Timestamp(lower), Timestamp(upper)).map_err(|error| invalid(error.message.unwrap_or_default()))
 }
 
-pub(crate) fn cut(basis: Cut) -> proto::Cut {
+pub fn cut(basis: Cut) -> proto::Cut {
     proto::Cut { database: Some(basis.database.0.to_vec()), version: Some(basis.version.0) }
 }
 
-pub(crate) fn cut_of(basis: Option<proto::Cut>) -> Result<Cut> {
+pub fn cut_of(basis: Option<proto::Cut>) -> Result<Cut> {
     let basis = required(basis, "a basis")?;
     Ok(Cut {
         database: DatabaseId(array(required(basis.database, "a basis's database")?, "basis database")?),
@@ -156,7 +156,7 @@ pub(crate) fn cut_of(basis: Option<proto::Cut>) -> Result<Cut> {
     })
 }
 
-pub(crate) fn placement_of(class: Option<proto::PlacementClass>) -> Result<PlacementClass> {
+pub fn placement_of(class: Option<proto::PlacementClass>) -> Result<PlacementClass> {
     let kind = required(required(class, "a placement class")?.kind, "a placement class's kind")?;
     words::placement_said(kind, |group: proto::PlacementGroup| -> Result<PlacementClass> {
         Ok(PlacementClass::Group {
@@ -177,13 +177,13 @@ fn narrow<T>(held: Option<T>, name: &str) -> Result<T> {
     held.ok_or_else(|| invalid(format!("A tx outcome record's {name} is out of its type's range")))
 }
 
-pub(crate) fn fields(cells: &StructFields<Value>) -> proto::Fields {
+pub fn fields(cells: &StructFields<Value>) -> proto::Fields {
     proto::Fields {
         fields: cells.iter().map(|(name, value)| proto::Field { name: Some(name.clone()), value: Some(value_of(value)) }).collect(),
     }
 }
 
-pub(crate) fn fields_of(cells: Option<proto::Fields>) -> Result<StructFields<Value>> {
+pub fn fields_of(cells: Option<proto::Fields>) -> Result<StructFields<Value>> {
     let cells = required(cells, "a struct's fields")?;
     each_once(
         cells.fields, |field| Ok((required(field.name, "a field's name")?, value(field.value)?)),
@@ -307,7 +307,7 @@ pub(crate) fn value_of(value: &Value) -> proto::Value {
 
 /// Whether a decoder reads back the message [`value_of`] writes of `value` at `room`. Each step counts the messages
 /// between a value and the ones it holds.
-pub(crate) fn nests_within(value: &Value, room: nesting::Room) -> bool {
+pub fn nests_within(value: &Value, room: nesting::Room) -> bool {
     use family_step::Shape;
     match value {
         Value::List(items) | Value::FixedSizeList(items) => each_nests(items.iter(), Shape::Items, room),
@@ -390,7 +390,7 @@ pub(crate) fn value(value: Option<proto::Value>) -> Result<Value> {
     }))
 }
 
-pub(crate) fn timestamp_of(time: Option<i64>, name: &str) -> Result<Timestamp> {
+pub fn timestamp_of(time: Option<i64>, name: &str) -> Result<Timestamp> {
     Ok(Timestamp(required(time, name)?))
 }
 

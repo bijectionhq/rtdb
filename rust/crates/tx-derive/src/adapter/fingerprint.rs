@@ -11,13 +11,13 @@ use {rtdb_storage_encoding::hash::Digest, rtdb_value::error::Result as Checked};
 use sha2::{Digest as _, Sha256};
 
 use rtdb_tx_contract::proto;
-pub(crate) use crate::family::request::recorded::commitments;
+pub use crate::family::request::recorded::commitments;
 use crate::family::{request::RecordedSubmission, typed};
 use crate::model::AdapterSubmission;
 use rtdb_submit::submit::DatabaseIncarnation;
 
 /// SHA-256 of the submission's `rtdb.tx.SubmitCommitments` message, which has one encoding, under its domain tag.
-pub(crate) fn fingerprint(submit: &Submit) -> Result<Digest, Refusal> {
+pub fn fingerprint(submit: &Submit) -> Result<Digest, Refusal> {
     Ok(committed(submit, &commitments(submit)))
 }
 
@@ -35,7 +35,7 @@ fn committed(submit: &Submit, parts: &Commitments) -> Digest {
     Sha256::new_with_prefix(b"rtdb.data.v2/submit\0").chain_update(message.encode_to_vec()).finalize().into()
 }
 
-pub(crate) fn submission_fingerprint(
+pub fn submission_fingerprint(
     submit: &Submit, publication_manifest: Option<Digest>, publication_intent: Option<Digest>,
 ) -> Result<Digest, Refusal> {
     Ok(bind_publication(fingerprint(submit)?, publication_manifest, publication_intent))
@@ -51,15 +51,15 @@ fn bind_publication(submit: Digest, manifest: Option<Digest>, intent: Option<Dig
 }
 
 /// [`ordered_fingerprint`] of the submission a record was made of, from what the record keeps of it.
-pub(crate) fn recorded_fingerprint(submission: &RecordedSubmission) -> Checked<Digest> {
+pub fn recorded_fingerprint(submission: &RecordedSubmission) -> Checked<Digest> {
     let submit = &submission.submit;
     let base = committed(submit, &submission.commitments()?);
     let base = bind_publication(base, submission.publication_manifest, submission.publication_intent);
     Ok(bind_submit_premises(base, submission.expected_incarnation))
 }
 
-pub(crate) fn ordered_fingerprint(
-    submission: &AdapterSubmission, submit: &Submit,
+pub fn ordered_fingerprint<Work, Replay>(
+    submission: &AdapterSubmission<Work, Replay>, submit: &Submit,
 ) -> Result<Digest, Refusal> {
     let base = submission_fingerprint(submit, submission.publication_manifest, submission.publication_intent)?;
     Ok(bind_submit_premises(base, submission.expected_incarnation))

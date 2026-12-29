@@ -19,49 +19,50 @@ use rtdb_submit::submit::DatabaseIncarnation;
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum Span {
+pub enum Span {
     Requested,
     Admitted(u64),
 }
 
+/// Work and Replay are supplied by the judge and excluded from the canonical request.
 /// An `rtdb.v1.tables` typed-table submission carried as its own typed arm on [`GuardedWrite`],
 /// separate from ordinary row/catalog operations.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub struct AdapterSubmission {
+pub struct AdapterSubmission<Work, Replay> {
     pub principal: [u8; 32],
-    pub(crate) span: Option<Span>,
+    pub span: Option<Span>,
     pub submit: rtdb_submit::submit::Submit,
     /// What the commitment this submission's recorded decision signs binds besides the outcome. The writer draws its salt and
     /// the request digest covers the wire request, so the canonical bytes and every comparison of two requests leave it out.
-    pub(crate) decision: Option<rtdb_submit::submit::decision::Binding>,
-    pub(crate) expected_incarnation: Option<DatabaseIncarnation>,
-    pub(crate) counter_actor: Option<rtdb_bounds::owner_counter::CounterActor>,
-    pub(crate) work: Option<rtdb_query::submit::SubmitWork>,
+    pub decision: Option<rtdb_submit::submit::decision::Binding>,
+    pub expected_incarnation: Option<DatabaseIncarnation>,
+    pub counter_actor: Option<rtdb_bounds::owner_counter::CounterActor>,
+    pub work: Option<Work>,
     pub(crate) append: rtdb_tx_contract::adapter::AppendMark,
     /// The exact ordered parts of a publication, when it is this submission's source.
-    pub(crate) publication_manifest: Option<[u8; 32]>,
+    pub publication_manifest: Option<[u8; 32]>,
     /// The caller's exact terminal operation, comparable after the staged bytes are released.
-    pub(crate) publication_intent: Option<[u8; 32]>,
+    pub publication_intent: Option<[u8; 32]>,
     /// Ordered storage transition prepared by the writer for publication. Its acknowledged value is transaction metadata.
-    pub(crate) publication_settlement: Option<rtdb_fold_persisted::history::StagingRootEdit>,
+    pub publication_settlement: Option<rtdb_fold_persisted::history::StagingRootEdit>,
     /// Earliest authenticated deadline of the staged legs, separate from the caller's history window.
-    pub(crate) publication_live_until: Option<Timestamp>,
+    pub publication_live_until: Option<Timestamp>,
     /// Validated prefixes opened from the manifest's authenticated staged-part leaves.
-    pub(crate) staged_unchanged: std::collections::BTreeMap<(rtdb_read::filter::Predicate, u64), (u64, [u8; 32])>,
-    pub(crate) staged_absent: std::collections::BTreeMap<rtdb_read::filter::Predicate, (u64, [u8; 32])>,
+    pub staged_unchanged: std::collections::BTreeMap<(rtdb_read::filter::Predicate, u64), (u64, [u8; 32])>,
+    pub staged_absent: std::collections::BTreeMap<rtdb_read::filter::Predicate, (u64, [u8; 32])>,
     /// Request-local authority, excluded from its canonical bytes.
-    pub(crate) visibility: DecisionScope,
+    pub visibility: DecisionScope,
     /// Opened by the writer's token key port. Canonical request bytes contain
     /// the received seals and exclude this request-local evidence.
-    pub(crate) witnesses: std::collections::BTreeMap<Vec<u8>, Result<OpenedWitness>>,
-    pub(crate) answers: std::collections::BTreeMap<(Vec<u8>, [u8; 32]), Result<rtdb_query::sections::query_witness::QueryReplay>>,
-    pub(crate) answer_floor: AnswerFloor,
+    pub witnesses: std::collections::BTreeMap<Vec<u8>, Result<OpenedWitness>>,
+    pub answers: std::collections::BTreeMap<(Vec<u8>, [u8; 32]), Result<Replay>>,
+    pub answer_floor: AnswerFloor,
     /// The caller's optional attempt and standing at the ordering authority.
     /// This request-local admission is outside the canonical transaction bytes. The default denotes a public writer.
-    pub(crate) turn: rtdb_tx_contract::reservation::Turn,
+    pub turn: rtdb_tx_contract::reservation::Turn,
     /// Monotone lifecycle evidence observed by the writer, excluded from canonical request bytes.
-    pub(crate) closed_ancestors: bool,
+    pub closed_ancestors: bool,
     /// The configured and durable policy extrema read by the deciding database, outside canonical request bytes.
     /// The closed units that this write looked up, kept over all of its rounds. The canonical bytes leave them out.
     pub(crate) looked_up: Option<Arc<rtdb_erase_ledger::looked_up::OwnAnswers>>,
@@ -72,7 +73,7 @@ pub struct AdapterSubmission {
 /// Its canonical bytes are the tx outcome family's `rtdb.tx.GuardedWrite` message, key first.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub struct GuardedWrite {
+pub struct GuardedWrite<Work, Replay> {
     pub key: RetryIdentity,
     /// Its canonical bytes carry these ascending and distinct.
     pub require: Vec<String>,
@@ -83,7 +84,7 @@ pub struct GuardedWrite {
     /// What the write applies when a guard fails.
     pub otherwise: Effects,
     pub requires: Vec<Guard>,
-    pub adapter: Option<AdapterSubmission>,
+    pub adapter: Option<AdapterSubmission<Work, Replay>>,
     /// The fingerprint a session write is decided under, which its canonical bytes leave out.
     pub request_digest: Option<[u8; 32]>,
     /// What admitting it reserved, which its canonical bytes leave out.
@@ -101,7 +102,7 @@ pub struct Untyped;
 #[cfg(verus_keep_ghost)]
 verus! {
 
-impl AdapterSubmission {
+impl<Work, Replay> AdapterSubmission<Work, Replay> {
     /// What its caller submitted.
     pub closed spec fn asked(self) -> rtdb_submit::submit::Submit { self.submit }
 
@@ -117,7 +118,7 @@ impl AdapterSubmission {
     /// Every ancestor of the database has ended or is disposed of.
     pub closed spec fn orphaned(self) -> Self { Self { closed_ancestors: true, ..self } }
 
-    pub closed spec fn worked(self, work: Option<rtdb_query::submit::SubmitWork>) -> Self { Self { work, ..self } }
+    pub closed spec fn worked(self, work: Option<Work>) -> Self { Self { work, ..self } }
 
     pub closed spec fn marked(self, append: rtdb_tx_contract::adapter::AppendMark) -> Self { Self { append, ..self } }
 
@@ -142,15 +143,15 @@ impl AdapterSubmission {
 
 }
 
-impl GuardedWrite {
+impl<Work, Replay> GuardedWrite<Work, Replay> {
     /// This request with `adapter` as its typed submission, and every other part as it is.
-    pub open spec fn submitting(self, adapter: Option<AdapterSubmission>) -> Self { GuardedWrite { adapter, ..self } }
+    pub open spec fn submitting(self, adapter: Option<AdapterSubmission<Work, Replay>>) -> Self { GuardedWrite { adapter, ..self } }
 }
 
 }
 #[allow(clippy::manual_map)] // The contracts need the explicit match.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl GuardedWrite {
+impl<Work, Replay> GuardedWrite<Work, Replay> {
 
     /// Binds the commitment of this submission's recorded decision ([`AdapterSubmission::decision`]).
     /// A caller that names no wire request gets no commitment, so its decision answers without evidence.
@@ -213,7 +214,7 @@ impl GuardedWrite {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == self.submitting(match self.adapter { Some(held) => Some(held.worked(work)), None => None }),
     ))]
-    pub fn with_submit_work(mut self, work: Option<rtdb_query::submit::SubmitWork>) -> Self {
+    pub fn with_submit_work(mut self, work: Option<Work>) -> Self {
         self.adapter = match self.adapter {
             Some(held) => Some(AdapterSubmission { work, ..held }),
             None => None,

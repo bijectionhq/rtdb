@@ -4,7 +4,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_tx::publication::PartKey;
+use rtdb_tx_derive::publication::PartKey;
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;

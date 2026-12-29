@@ -89,7 +89,7 @@ fn adopt_frame(receipt: &mut Receipt, frame: Option<&[u8]>) -> Result<()> {
         return Err(invalid_record());
     }
     if let Some(frame) = frame {
-        let evidence = crate::adapter::SubmitFrame::decode(frame)?.evidence(rtdb_submit::submit::batch_digest(frame));
+        let evidence = rtdb_tx_derive::log_entry::adapter_evidence(frame)?;
         receipt.adapter = Some(evidence);
         check_adapter_receipt(receipt)?;
     }

@@ -26,7 +26,7 @@ pub mod model {
 extern crate self as rtdb_tx_contract;
 pub use messages::proto;
 
-#[path = "../../../rust/crates/tx/src/family/stored_values.rs"]
+#[path = "../../../rust/crates/tx-derive/src/family/stored_values.rs"]
 mod stored_values;
 
 mod laws;

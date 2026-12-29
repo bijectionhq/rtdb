@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/model.rs"
+        "rust/crates/tx-derive/src/model.rs"
       ],
       "require": {
         "deciding an append marks the exchange that carries the request": "pub fn decide_append\\(&self\\) \\{\\s*if let Some\\(adapter\\) = &self\\.adapter \\{\\s*adapter\\.append\\.decide\\(\\);\\s*\\}\\s*\\}"

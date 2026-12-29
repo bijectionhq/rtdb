@@ -5,7 +5,6 @@ extern crate self as rtdb_erase_ledger;
 extern crate self as rtdb_fold_persisted;
 extern crate self as rtdb_format;
 extern crate self as rtdb_tx_contract;
-extern crate self as rtdb_query;
 extern crate self as rtdb_read;
 extern crate self as rtdb_bounds;
 extern crate self as rtdb_submit;
@@ -46,11 +45,11 @@ pub mod valid_time { pub type ValidTime = crate::Payload<21>; }
 
 #[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 pub mod timestamp;
-#[path = "../../../rust/crates/tx/src/model/effect_use.rs"]
+#[path = "../../../rust/crates/tx-derive/src/model/effect_use.rs"]
 pub mod effect_use;
-#[path = "../../../rust/crates/tx/src/model/effects.rs"]
+#[path = "../../../rust/crates/tx-derive/src/model/effects.rs"]
 pub mod effects;
-#[path = "../../../rust/crates/tx/src/model/submission.rs"]
+#[path = "../../../rust/crates/tx-derive/src/model/submission.rs"]
 pub mod submission;
 
 pub mod model {

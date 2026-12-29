@@ -15,7 +15,7 @@ pub mod model {
 extern crate self as rtdb_tx_contract;
 pub use messages::proto;
 
-#[path = "../../../rust/crates/tx/src/family/column_types.rs"]
+#[path = "../../../rust/crates/tx-derive/src/family/column_types.rs"]
 mod column_types;
 
 mod laws;

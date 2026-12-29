@@ -434,7 +434,13 @@ impl Authority {
             let facts = self.db_log.codec().record_facts();
             let (record, sections) = (&write.entry.record, write.sections());
             Box::pin(async {
-                rtdb_writer_index::index_stages::arm_index_stages(reporter.as_ref(), db, record, sections, facts).await
+                let projection = rtdb_format_keys::log_record::record_projection(record, facts)?;
+                if let Some(tx) = rtdb_tx::log_entry::frame_transaction(&projection, sections)?
+                    && let Some(frame) = tx.submit_frame()?
+                {
+                    rtdb_writer_index::index_stages::arm_index_stages(reporter.as_ref(), db, frame).await?;
+                }
+                Ok(())
             })
             .await
             .map_err(AttemptError::Local)?;

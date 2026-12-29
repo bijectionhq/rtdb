@@ -9,10 +9,10 @@
     "rust/crates/frame-evidence/src/frame_header.rs",
     "rust/crates/writer/src/pipeline/writer/decisions.rs",
     "rust/crates/writer/src/pipeline/writer.rs",
-    "rust/crates/tx/src/family/request.rs",
+    "rust/crates/tx-derive/src/family/request.rs",
     "rust/crates/domain/src/retry_identity.rs",
     "rust/crates/writer/src/speculation.rs",
-    "rust/crates/tx/src/model.rs",
+    "rust/crates/tx-derive/src/model.rs",
     "rust/crates/tx/src/transact/state.rs",
     "rust/crates/tx/src/transact/db_writer.rs",
     "rust/crates/tx/src/transact/outcome.rs",
@@ -169,9 +169,9 @@
     "proof::binding::same_bytes": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
     "proof::acknowledged::Acknowledged::for_waiters": "rust/crates/writer/src/acknowledged.rs",
     "proof::binding::matches": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
-    "proof::canonical::CanonicalRequest::as_bytes": "rust/crates/tx/src/family/request/canonical.rs",
-    "proof::canonical::RecordedRequest::as_bytes": "rust/crates/tx/src/family/request/canonical.rs",
-    "proof::canonical::RecordedRequest::from_log": "rust/crates/tx/src/family/request/canonical.rs",
+    "proof::canonical::CanonicalRequest::as_bytes": "rust/crates/tx-derive/src/family/request/canonical.rs",
+    "proof::canonical::RecordedRequest::as_bytes": "rust/crates/tx-derive/src/family/request/canonical.rs",
+    "proof::canonical::RecordedRequest::from_log": "rust/crates/tx-derive/src/family/request/canonical.rs",
     "proof::cut::Cut::is_at": "rust/crates/storage-encoding/src/coord/cut.rs",
     "proof::bound_waiters": "verification/verus/retained_watch_ack/proof.rs",
     "proof::slot::same_slot": "rust/crates/domain/src/retry_identity/slot.rs",
@@ -1762,7 +1762,7 @@
     },
     "drop_canonical_bytes": {
       "mutate": [{
-        "file": "rust/crates/tx/src/family/request/canonical.rs",
+        "file": "rust/crates/tx-derive/src/family/request/canonical.rs",
         "find": "impl RecordedRequest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]",
         "replace": "impl RecordedRequest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@.len() == self.wire().len()))]"
       }],
@@ -5593,14 +5593,14 @@
       "defect": "`CanonicalRequest::as_bytes` answers no bytes.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/request/canonical.rs",
+          "file": "rust/crates/tx-derive/src/family/request/canonical.rs",
           "find": "impl CanonicalRequest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] { &self.0 }",
           "replace": "impl CanonicalRequest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] { &[] }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/request/canonical.rs",
+          "file": "rust/crates/tx-derive/src/family/request/canonical.rs",
           "function": "as_bytes",
           "category": "postcondition not satisfied"
         }
@@ -5610,14 +5610,14 @@
       "defect": "`RecordedRequest::as_bytes` answers no bytes.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/request/canonical.rs",
+          "file": "rust/crates/tx-derive/src/family/request/canonical.rs",
           "find": "impl RecordedRequest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] { &self.0 }",
           "replace": "impl RecordedRequest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] { &[] }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/request/canonical.rs",
+          "file": "rust/crates/tx-derive/src/family/request/canonical.rs",
           "function": "as_bytes",
           "category": "postcondition not satisfied"
         }
@@ -5627,14 +5627,14 @@
       "defect": "`RecordedRequest::from_log` discards the request stored in the log.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/request/canonical.rs",
-          "find": "pub(crate) fn from_log(bytes: Vec<u8>) -> Self { Self(bytes) }",
-          "replace": "pub(crate) fn from_log(bytes: Vec<u8>) -> Self { Self(Vec::new()) }"
+          "file": "rust/crates/tx-derive/src/family/request/canonical.rs",
+          "find": "pub fn from_log(bytes: Vec<u8>) -> Self { Self(bytes) }",
+          "replace": "pub fn from_log(bytes: Vec<u8>) -> Self { Self(Vec::new()) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/request/canonical.rs",
+          "file": "rust/crates/tx-derive/src/family/request/canonical.rs",
           "function": "from_log",
           "category": "postcondition not satisfied"
         }

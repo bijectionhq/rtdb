@@ -158,7 +158,7 @@ fn a_zero_maximum_survives_the_ordered_definition_and_catalog() {
     let def = bounded(0, "amount");
     let request = submit(vec![Mutation::Define(def.clone())]);
     let Resolution::Append(batch) = decide(&View::default(), &request).unwrap() else { panic!("appended definition") };
-    let frame = crate::adapter::SubmitFrame::from_batch(batch);
+    let frame = crate::adapter::from_batch(batch);
     let replayed = crate::adapter::SubmitFrame::decode(&frame.encode().unwrap()).unwrap();
     let BatchOutcome::Writes { writes, .. } = replayed.outcome() else { panic!("replayed definition") };
     let [Write::Define { def: recorded, .. }] = writes.as_slice() else { panic!("one ordered definition") };
@@ -366,7 +366,7 @@ fn a_failed_reclaim_records_only_escrow_and_the_next_denial_reads_only_the_paren
     let key = key(10, "");
     let request = submit((0..5).map(|id| put_seat(&[b'a' + id], 1)).collect());
     let Resolution::Append(batch) = decide(&view, &request).unwrap() else { panic!("a recorded refusal") };
-    let frame = crate::adapter::SubmitFrame::from_batch(batch);
+    let frame = crate::adapter::from_batch(batch);
     let frame = crate::adapter::SubmitFrame::decode(&frame.encode().unwrap()).unwrap();
     let (parent, blocks) = moved(frame.reclaimed_bounds());
     let parent = parent.unwrap();
@@ -447,7 +447,7 @@ fn a_zero_member_keeps_its_position_and_only_an_earlier_credit_can_fund_the_debi
     let credit = put_seat(b"credit", -1);
     let request = submit(vec![zero.clone(), debit.clone(), credit.clone()]);
     let Resolution::Append(batch) = decide(&empty, &request).unwrap() else { panic!("recorded refusal") };
-    let bytes = crate::adapter::SubmitFrame::from_batch(batch).encode().unwrap();
+    let bytes = crate::adapter::from_batch(batch).encode().unwrap();
     let frame = crate::adapter::SubmitFrame::decode(&bytes).unwrap();
     let cause = capacity(false, &[1], (1, 5));
     assert_eq!(frame.outcome(), &BatchOutcome::Refused(cause.clone()));
@@ -953,7 +953,7 @@ fn negative_stock_survives_frame_replay_and_only_funds_its_own_group() {
     let empty = view(0, "amount", &[]);
     let request = submit(vec![put_seat(b"credit", -3)]);
     let Resolution::Append(batch) = decide(&empty, &request).unwrap() else { panic!("ordered credit") };
-    let bytes = crate::adapter::SubmitFrame::from_batch(batch).encode().unwrap();
+    let bytes = crate::adapter::from_batch(batch).encode().unwrap();
     let frame = crate::adapter::SubmitFrame::decode(&bytes).unwrap();
     let BatchOutcome::Writes { writes: recorded, .. } = frame.outcome() else { panic!("credit rows") };
     let mut next = view(0, "amount", &[]);

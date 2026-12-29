@@ -1,14 +1,14 @@
 {
   "summary": "Pure Verus-verified state machines and decision steps carved out of tx (model) and adapter-services (protocol/seal_evidence).",
   "caller_sources": [
-    "rust/crates/tx/src/model.rs",
+    "rust/crates/tx-derive/src/model.rs",
     "rust/crates/tx-contract/src/reservation.rs",
     "rust/crates/adapter-services/src/cell/service.rs",
     "rust/crates/adapter-services/src/protocol/seal_evidence.rs",
     "rust/crates/adapter-services/src/cell/heads.rs",
     "rust/crates/adapter-services/src/verbs/directory.rs",
-    "rust/crates/tx/src/family/request.rs",
-    "rust/crates/tx/src/family/request/recorded.rs"
+    "rust/crates/tx-derive/src/family/request.rs",
+    "rust/crates/tx-derive/src/family/request/recorded.rs"
   ],
   "flags": [
     "--edition",
@@ -18,13 +18,13 @@
     "silent"
   ],
   "required_functions": {
-    "proof::model_step::answer_floor_passed": "rust/crates/tx/src/model/model_step.rs",
+    "proof::model_step::answer_floor_passed": "rust/crates/tx-derive/src/model/model_step.rs",
     "proof::reservation_step::reservation_refusal_form": "rust/crates/tx-contract/src/reservation/reservation_step.rs",
-    "proof::model_step::should_bind_fingerprint": "rust/crates/tx/src/model/model_step.rs",
-    "proof::model_step::adapter_reads_for_decision": "rust/crates/tx/src/model/model_step.rs",
-    "proof::model_step::write_reads_for_decision": "rust/crates/tx/src/model/model_step.rs",
-    "proof::model_step::ungranted_is_uncovered": "rust/crates/tx/src/model/model_step.rs",
-    "proof::model_step::cell_resolution_kind": "rust/crates/tx/src/model/model_step.rs",
+    "proof::model_step::should_bind_fingerprint": "rust/crates/tx-derive/src/model/model_step.rs",
+    "proof::model_step::adapter_reads_for_decision": "rust/crates/tx-derive/src/model/model_step.rs",
+    "proof::model_step::write_reads_for_decision": "rust/crates/tx-derive/src/model/model_step.rs",
+    "proof::model_step::ungranted_is_uncovered": "rust/crates/tx-derive/src/model/model_step.rs",
+    "proof::model_step::cell_resolution_kind": "rust/crates/tx-derive/src/model/model_step.rs",
     "proof::seal_evidence_step::created_birth_identity_valid": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
     "proof::seal_evidence_step::exact_floor_position_valid": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
     "proof::seal_evidence_step::fork_floor_matches": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
@@ -34,8 +34,8 @@
     "proof::seal_evidence_step::read_floor": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
     "proof::laws::floor_round_trip": "verification/verus/w12_ta_steps/laws.rs",
     "proof::laws::admitted_floor_is_canonical": "verification/verus/w12_ta_steps/laws.rs",
-    "proof::model_step::counter_actor_for": "rust/crates/tx/src/model/model_step.rs",
-    "proof::model_step::counter_actor_matches": "rust/crates/tx/src/model/model_step.rs",
+    "proof::model_step::counter_actor_for": "rust/crates/tx-derive/src/model/model_step.rs",
+    "proof::model_step::counter_actor_matches": "rust/crates/tx-derive/src/model/model_step.rs",
     "proof::seal_evidence_step::restored_opening_placed": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
     "proof::seal_evidence_step::genesis_floor_valid": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
     "proof::seal_evidence_step::version_candidate": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
@@ -66,14 +66,14 @@
       "defect": "answer_floor_passed uses <= instead of <.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/model_step.rs",
+          "file": "rust/crates/tx-derive/src/model/model_step.rs",
           "find": "pub fn answer_floor_passed(position: u64, floor: u64) -> bool {\n    position < floor\n}",
           "replace": "pub fn answer_floor_passed(position: u64, floor: u64) -> bool {\n    position <= floor\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/model_step.rs",
+          "file": "rust/crates/tx-derive/src/model/model_step.rs",
           "function": "answer_floor_passed",
           "category": "postcondition not satisfied"
         }
@@ -100,14 +100,14 @@
       "defect": "should_bind_fingerprint binds even when input is absent.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/model_step.rs",
+          "file": "rust/crates/tx-derive/src/model/model_step.rs",
           "find": "pub fn should_bind_fingerprint(has_input: bool) -> bool {\n    has_input\n}",
           "replace": "pub fn should_bind_fingerprint(has_input: bool) -> bool {\n    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/model_step.rs",
+          "file": "rust/crates/tx-derive/src/model/model_step.rs",
           "function": "should_bind_fingerprint",
           "category": "postcondition not satisfied"
         }
@@ -117,14 +117,14 @@
       "defect": "adapter_reads_for_decision ignores has_require_unique_op.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/model_step.rs",
+          "file": "rust/crates/tx-derive/src/model/model_step.rs",
           "find": "    has_unique_conditions || has_require_unique_op\n}",
           "replace": "    has_unique_conditions\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/model_step.rs",
+          "file": "rust/crates/tx-derive/src/model/model_step.rs",
           "function": "adapter_reads_for_decision",
           "category": "postcondition not satisfied"
         }
@@ -134,14 +134,14 @@
       "defect": "write_reads_for_decision ignores has_if_absent_put.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/model_step.rs",
+          "file": "rust/crates/tx-derive/src/model/model_step.rs",
           "find": "    has_guards || has_requires || adapter_reads || has_if_absent_put",
           "replace": "    has_guards || has_requires || adapter_reads"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/model_step.rs",
+          "file": "rust/crates/tx-derive/src/model/model_step.rs",
           "function": "write_reads_for_decision",
           "category": "postcondition not satisfied"
         }
@@ -151,14 +151,14 @@
       "defect": "ungranted_is_uncovered inverts Uncovered vs Refused.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/model_step.rs",
+          "file": "rust/crates/tx-derive/src/model/model_step.rs",
           "find": "pub fn ungranted_is_uncovered(is_uncovered: bool) -> bool {\n    is_uncovered\n}",
           "replace": "pub fn ungranted_is_uncovered(is_uncovered: bool) -> bool {\n    !is_uncovered\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/model_step.rs",
+          "file": "rust/crates/tx-derive/src/model/model_step.rs",
           "function": "ungranted_is_uncovered",
           "category": "postcondition not satisfied"
         }
@@ -168,14 +168,14 @@
       "defect": "cell_resolution_kind returns TxBasis when is_tx_time is true.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/model_step.rs",
+          "file": "rust/crates/tx-derive/src/model/model_step.rs",
           "find": "    } else if is_tx_time {\n        CellKind::TxTime\n    } else {\n        CellKind::TxBasis",
           "replace": "    } else if is_tx_time {\n        CellKind::TxBasis\n    } else {\n        CellKind::TxTime"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/model_step.rs",
+          "file": "rust/crates/tx-derive/src/model/model_step.rs",
           "function": "cell_resolution_kind",
           "category": "postcondition not satisfied"
         }
@@ -287,14 +287,14 @@
       "defect": "A withheld counter add retains the authenticated actor.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/model_step.rs",
+          "file": "rust/crates/tx-derive/src/model/model_step.rs",
           "find": "    if adds_counters { actor } else { None }",
           "replace": "    actor"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/model_step.rs",
+          "file": "rust/crates/tx-derive/src/model/model_step.rs",
           "function": "counter_actor_for",
           "category": "postcondition not satisfied"
         }
@@ -304,14 +304,14 @@
       "defect": "A counter add without an authenticated actor is accepted.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/model_step.rs",
+          "file": "rust/crates/tx-derive/src/model/model_step.rs",
           "find": "    adds_counters == has_actor",
           "replace": "    adds_counters || !has_actor"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/model_step.rs",
+          "file": "rust/crates/tx-derive/src/model/model_step.rs",
           "function": "counter_actor_matches",
           "category": "postcondition not satisfied"
         }

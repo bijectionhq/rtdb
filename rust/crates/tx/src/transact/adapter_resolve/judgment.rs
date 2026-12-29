@@ -244,7 +244,7 @@ fn ordered_frame(
         Resolution::Append(batch) => {
             let batch = batch.at_log_position(Version(position)).ok_or_else(||
                 Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The adapter batch must follow the applied prefix"))?;
-            SubmitFrame::from_batch(batch).with_publication_manifest(adapter.publication_manifest)
+            crate::adapter::from_batch(batch).with_publication_manifest(adapter.publication_manifest)
         }
     };
     Ok(Judged::Continue(batch))

@@ -8,8 +8,8 @@
 pub mod floor;
 pub(crate) mod model;
 pub mod decide;
-pub mod family;
-pub mod ledger;
+pub use rtdb_tx_contract::ledger;
+pub use rtdb_tx_derive::{family, publication};
 pub mod transact;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ended_label_step;
@@ -24,7 +24,6 @@ pub mod reservation;
 pub mod resolution;
 pub mod restore_proof;
 pub mod adapter;
-pub mod publication;
 
 pub use rtdb_tx_contract::{system_time, unexplained};
 pub use rtdb_tx_derive::{erased_units, record_codec, record_effect};

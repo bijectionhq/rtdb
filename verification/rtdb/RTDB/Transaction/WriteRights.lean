@@ -1,7 +1,7 @@
 /-!
 # The rights that a write needs
 
-These are the decisions of `rust/crates/trust/src/rights/set.rs`, and of `rust/crates/tx/src/model/effect_use.rs`,
+These are the decisions of `rust/crates/trust/src/rights/set.rs`, and of `rust/crates/tx-derive/src/model/effect_use.rs`,
 which counts what the effects of a write do.
 The link area `write_rights` compares them with the contracts of those files.
 -/

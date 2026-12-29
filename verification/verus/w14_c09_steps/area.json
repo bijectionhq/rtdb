@@ -5,7 +5,7 @@
     "rust/crates/storage-encoding/src/value.rs",
     "rust/crates/storage-encoding/src/calendar_value.rs",
     "rust/crates/session/src/admission.rs",
-    "rust/crates/tx/src/family.rs",
+    "rust/crates/tx-derive/src/family.rs",
     "rust/crates/resolve/src/resolver/transaction_sql.rs"
   ],
   "flags": [
@@ -53,16 +53,16 @@
     "proof::admission_step::told_refusal": "rust/crates/session/src/admission/admission_step.rs",
     "proof::admission_step::attached_scope": "rust/crates/session/src/admission/admission_step.rs",
     "proof::admission_step::uncancelled": "rust/crates/session/src/admission/admission_step.rs",
-    "proof::family_step::named_once": "rust/crates/tx/src/family/family_step.rs",
-    "proof::family_step::i8_of": "rust/crates/tx/src/family/family_step.rs",
-    "proof::family_step::i16_of": "rust/crates/tx/src/family/family_step.rs",
-    "proof::family_step::u8_of": "rust/crates/tx/src/family/family_step.rs",
-    "proof::family_step::u16_of": "rust/crates/tx/src/family/family_step.rs",
-    "proof::family_step::index_of": "rust/crates/tx/src/family/family_step.rs",
-    "proof::family_step::date_code": "rust/crates/tx/src/family/family_step.rs",
-    "proof::family_step::date_said": "rust/crates/tx/src/family/family_step.rs",
-    "proof::family_step::bounds": "rust/crates/tx/src/family/family_step.rs",
-    "proof::family_step::levels": "rust/crates/tx/src/family/family_step.rs",
+    "proof::family_step::named_once": "rust/crates/tx-derive/src/family/family_step.rs",
+    "proof::family_step::i8_of": "rust/crates/tx-derive/src/family/family_step.rs",
+    "proof::family_step::i16_of": "rust/crates/tx-derive/src/family/family_step.rs",
+    "proof::family_step::u8_of": "rust/crates/tx-derive/src/family/family_step.rs",
+    "proof::family_step::u16_of": "rust/crates/tx-derive/src/family/family_step.rs",
+    "proof::family_step::index_of": "rust/crates/tx-derive/src/family/family_step.rs",
+    "proof::family_step::date_code": "rust/crates/tx-derive/src/family/family_step.rs",
+    "proof::family_step::date_said": "rust/crates/tx-derive/src/family/family_step.rs",
+    "proof::family_step::bounds": "rust/crates/tx-derive/src/family/family_step.rs",
+    "proof::family_step::levels": "rust/crates/tx-derive/src/family/family_step.rs",
     "proof::transaction_sql_step::extends_snapshot": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs",
     "proof::transaction_sql_step::argument_count": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs",
     "proof::transaction_sql_step::unmarked_nulls": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs",
@@ -736,14 +736,14 @@
       "defect": "Accepts a record that names a member twice.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/family_step.rs",
+          "file": "rust/crates/tx-derive/src/family/family_step.rs",
           "find": "    held == listed\n}",
           "replace": "    held <= listed\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/family_step.rs",
+          "file": "rust/crates/tx-derive/src/family/family_step.rs",
           "function": "named_once",
           "category": "postcondition not satisfied"
         }
@@ -753,14 +753,14 @@
       "defect": "Refuses the greatest signed byte.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/family_step.rs",
+          "file": "rust/crates/tx-derive/src/family/family_step.rs",
           "find": "value <= 127 {",
           "replace": "value <= 126 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/family_step.rs",
+          "file": "rust/crates/tx-derive/src/family/family_step.rs",
           "function": "i8_of",
           "category": "postcondition not satisfied"
         }
@@ -770,14 +770,14 @@
       "defect": "Refuses the greatest signed 16-bit number.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/family_step.rs",
+          "file": "rust/crates/tx-derive/src/family/family_step.rs",
           "find": "value <= 32767 {",
           "replace": "value <= 32766 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/family_step.rs",
+          "file": "rust/crates/tx-derive/src/family/family_step.rs",
           "function": "i16_of",
           "category": "postcondition not satisfied"
         }
@@ -787,14 +787,14 @@
       "defect": "Refuses the greatest byte.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/family_step.rs",
+          "file": "rust/crates/tx-derive/src/family/family_step.rs",
           "find": "    if value <= 255 {",
           "replace": "    if value <= 254 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/family_step.rs",
+          "file": "rust/crates/tx-derive/src/family/family_step.rs",
           "function": "u8_of",
           "category": "postcondition not satisfied"
         }
@@ -804,14 +804,14 @@
       "defect": "Refuses the greatest 16-bit number.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/family_step.rs",
+          "file": "rust/crates/tx-derive/src/family/family_step.rs",
           "find": "    if value <= 65535 {",
           "replace": "    if value <= 65534 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/family_step.rs",
+          "file": "rust/crates/tx-derive/src/family/family_step.rs",
           "function": "u16_of",
           "category": "postcondition not satisfied"
         }
@@ -821,14 +821,14 @@
       "defect": "Refuses the greatest index.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/family_step.rs",
+          "file": "rust/crates/tx-derive/src/family/family_step.rs",
           "find": "    if value <= usize::MAX as u64 {",
           "replace": "    if value < usize::MAX as u64 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/family_step.rs",
+          "file": "rust/crates/tx-derive/src/family/family_step.rs",
           "function": "index_of",
           "category": "postcondition not satisfied"
         }
@@ -838,14 +838,14 @@
       "defect": "Stores a day under the code of the millisecond.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/family_step.rs",
+          "file": "rust/crates/tx-derive/src/family/family_step.rs",
           "find": "pub(crate) fn date_code(millisecond: bool, day_code: i32, millisecond_code: i32) -> i32 {\n    if millisecond {",
           "replace": "pub(crate) fn date_code(millisecond: bool, day_code: i32, millisecond_code: i32) -> i32 {\n    if !millisecond {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/family_step.rs",
+          "file": "rust/crates/tx-derive/src/family/family_step.rs",
           "function": "date_code",
           "category": "postcondition not satisfied"
         }
@@ -855,14 +855,14 @@
       "defect": "Reads the code of the day as the millisecond.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/family_step.rs",
+          "file": "rust/crates/tx-derive/src/family/family_step.rs",
           "find": "        Some(false)\n",
           "replace": "        Some(true)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/family_step.rs",
+          "file": "rust/crates/tx-derive/src/family/family_step.rs",
           "function": "date_said",
           "category": "postcondition not satisfied"
         }
@@ -872,14 +872,14 @@
       "defect": "Names the upper bound where the lower one is missing.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/family_step.rs",
+          "file": "rust/crates/tx-derive/src/family/family_step.rs",
           "find": "        (None, _) => Err(MissingBound::Lower),",
           "replace": "        (None, _) => Err(MissingBound::Upper),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/family_step.rs",
+          "file": "rust/crates/tx-derive/src/family/family_step.rs",
           "function": "bounds",
           "category": "postcondition not satisfied"
         }
@@ -889,14 +889,14 @@
       "defect": "Counts a message below a leaf.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/family_step.rs",
+          "file": "rust/crates/tx-derive/src/family/family_step.rs",
           "find": "pub(crate) fn levels(shape: Shape) -> u32 {\n    match shape {\n        Shape::Leaf => 1,",
           "replace": "pub(crate) fn levels(shape: Shape) -> u32 {\n    match shape {\n        Shape::Leaf => 2,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/family_step.rs",
+          "file": "rust/crates/tx-derive/src/family/family_step.rs",
           "function": "levels",
           "category": "postcondition not satisfied"
         }
@@ -1127,14 +1127,14 @@
       "defect": "The empty set of names fails the uniqueness check.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/family_step.rs",
+          "file": "rust/crates/tx-derive/src/family/family_step.rs",
           "find": "    held == listed\n}",
           "replace": "    held == listed && listed > 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/family_step.rs",
+          "file": "rust/crates/tx-derive/src/family/family_step.rs",
           "function": "named_once",
           "category": "postcondition not satisfied"
         }

@@ -4,7 +4,7 @@
     "rust/crates/tx-contract/src/write_intent.rs",
     "rust/crates/cell-registers/src/records/routes/appender.rs",
     "rust/crates/unit-store/src/lineage/unread.rs",
-    "rust/crates/tx/src/adapter/fingerprint.rs",
+    "rust/crates/tx-derive/src/adapter/fingerprint.rs",
     "rust/crates/blob/src/key.rs",
     "rust/crates/fold-persisted/src/history/scoped_hold.rs"
   ],
@@ -43,12 +43,12 @@
     "proof::unread_step::carries_loss": "rust/crates/unit-store/src/lineage/unread_step.rs",
     "proof::unread_step::write_needed": "rust/crates/unit-store/src/lineage/unread_step.rs",
     "proof::unread_step::checked_record": "rust/crates/unit-store/src/lineage/unread_step.rs",
-    "proof::fingerprint_step::field_bytes": "rust/crates/tx/src/adapter/fingerprint_step.rs",
-    "proof::fingerprint_step::required_field": "rust/crates/tx/src/adapter/fingerprint_step.rs",
-    "proof::fingerprint_step::digest_field": "rust/crates/tx/src/adapter/fingerprint_step.rs",
-    "proof::fingerprint_step::optional_digest": "rust/crates/tx/src/adapter/fingerprint_step.rs",
-    "proof::fingerprint_step::identity_fields": "rust/crates/tx/src/adapter/fingerprint_step.rs",
-    "proof::fingerprint_step::part_fields": "rust/crates/tx/src/adapter/fingerprint_step.rs",
+    "proof::fingerprint_step::field_bytes": "rust/crates/tx-derive/src/adapter/fingerprint_step.rs",
+    "proof::fingerprint_step::required_field": "rust/crates/tx-derive/src/adapter/fingerprint_step.rs",
+    "proof::fingerprint_step::digest_field": "rust/crates/tx-derive/src/adapter/fingerprint_step.rs",
+    "proof::fingerprint_step::optional_digest": "rust/crates/tx-derive/src/adapter/fingerprint_step.rs",
+    "proof::fingerprint_step::identity_fields": "rust/crates/tx-derive/src/adapter/fingerprint_step.rs",
+    "proof::fingerprint_step::part_fields": "rust/crates/tx-derive/src/adapter/fingerprint_step.rs",
     "proof::key_step::add_extent": "rust/crates/blob/src/key_step.rs",
     "proof::key_step::directory_extent": "rust/crates/blob/src/key_step.rs",
     "proof::key_step::join_extent": "rust/crates/blob/src/key_step.rs",
@@ -523,14 +523,14 @@
       "defect": "Replaces the payload with a zero byte.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/adapter/fingerprint_step.rs",
+          "file": "rust/crates/tx-derive/src/adapter/fingerprint_step.rs",
           "find": "    field.extend_from_slice(bytes);\n",
           "replace": "    field.push(0);\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/adapter/fingerprint_step.rs",
+          "file": "rust/crates/tx-derive/src/adapter/fingerprint_step.rs",
           "function": "field_bytes",
           "category": "postcondition not satisfied"
         }
@@ -540,14 +540,14 @@
       "defect": "Omits a required field.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/adapter/fingerprint_step.rs",
+          "file": "rust/crates/tx-derive/src/adapter/fingerprint_step.rs",
           "find": "    Some(field_bytes(bytes))\n",
           "replace": "    None\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/adapter/fingerprint_step.rs",
+          "file": "rust/crates/tx-derive/src/adapter/fingerprint_step.rs",
           "function": "required_field",
           "category": "postcondition not satisfied"
         }
@@ -557,14 +557,14 @@
       "defect": "Emits an empty digest.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/adapter/fingerprint_step.rs",
+          "file": "rust/crates/tx-derive/src/adapter/fingerprint_step.rs",
           "find": "    required_field(&digest)\n",
           "replace": "    required_field(&[])\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/adapter/fingerprint_step.rs",
+          "file": "rust/crates/tx-derive/src/adapter/fingerprint_step.rs",
           "function": "digest_field",
           "category": "postcondition not satisfied"
         }
@@ -574,14 +574,14 @@
       "defect": "Drops a supplied commitment.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/adapter/fingerprint_step.rs",
+          "file": "rust/crates/tx-derive/src/adapter/fingerprint_step.rs",
           "find": "        Some(value) => digest_field(value),\n",
           "replace": "        Some(value) => None,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/adapter/fingerprint_step.rs",
+          "file": "rust/crates/tx-derive/src/adapter/fingerprint_step.rs",
           "function": "optional_digest",
           "category": "postcondition not satisfied"
         }
@@ -591,14 +591,14 @@
       "defect": "Transposes the database and retry key.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/adapter/fingerprint_step.rs",
+          "file": "rust/crates/tx-derive/src/adapter/fingerprint_step.rs",
           "find": "    (required_field(database), required_field(retry))\n",
           "replace": "    (required_field(retry), required_field(database))\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/adapter/fingerprint_step.rs",
+          "file": "rust/crates/tx-derive/src/adapter/fingerprint_step.rs",
           "function": "identity_fields",
           "category": "postcondition not satisfied"
         }
@@ -608,14 +608,14 @@
       "defect": "Puts premises in the mutation slot.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/adapter/fingerprint_step.rs",
+          "file": "rust/crates/tx-derive/src/adapter/fingerprint_step.rs",
           "find": "    (optional_digest(premises), digest_field(primary))\n",
           "replace": "    (digest_field(primary), optional_digest(premises))\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/adapter/fingerprint_step.rs",
+          "file": "rust/crates/tx-derive/src/adapter/fingerprint_step.rs",
           "function": "part_fields",
           "category": "postcondition not satisfied"
         }
@@ -897,14 +897,14 @@
       "defect": "A missing digest is encoded as an explicit zero digest.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/adapter/fingerprint_step.rs",
+          "file": "rust/crates/tx-derive/src/adapter/fingerprint_step.rs",
           "find": "Some(value) => digest_field(value),\n        None => None,",
           "replace": "Some(value) => digest_field(value),\n        None => digest_field([0; 32]),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/adapter/fingerprint_step.rs",
+          "file": "rust/crates/tx-derive/src/adapter/fingerprint_step.rs",
           "function": "optional_digest",
           "category": "postcondition not satisfied"
         }

@@ -35,7 +35,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/adapter/fingerprint.rs"
+        "rust/crates/tx-derive/src/adapter/fingerprint.rs"
       ],
       "require": {
         "recovery checks the retained commitments before binding publication and submission premises": "let submit = &submission\\.submit;\\s*let base = committed\\(submit, &submission\\.commitments\\(\\)\\?\\);\\s*let base = bind_publication\\(base, submission\\.publication_manifest, submission\\.publication_intent\\);\\s*Ok\\(bind_submit_premises\\(base, submission\\.expected_incarnation\\)\\)",
@@ -65,7 +65,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/family/request/recorded.rs"
+        "rust/crates/tx-derive/src/family/request/recorded.rs"
       ],
       "require": {
         "every commitment of a request is taken under the blinding of its own part": "let blinding = \\|part\\| submit\\.blinding\\.map\\(\\|blinding\\| blinding\\.of_part\\(part\\)\\);[\\s\\S]*?blinding\\(Part::Premises\\)\\.as_ref\\(\\), &premises[\\s\\S]*?blinding\\(Part::Primary\\)\\.as_ref\\(\\), &typed::primary_arm\\(submit\\)",
@@ -74,7 +74,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/family/request/recorded.rs"
+        "rust/crates/tx-derive/src/family/request/recorded.rs"
       ],
       "require": {
         "only applied or capacity-denied batches retain mutations": "BatchOutcome::Writes \\{ \\.\\. \\} => Self::Applied,\\s+BatchOutcome::Refused\\(cause\\) => cause\\.bound_denial\\(\\)\\.map_or\\(Self::Refused, \\|_\\| Self::Full\\),",

@@ -96,7 +96,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/family/refusal.rs"
+        "rust/crates/tx-derive/src/family/refusal.rs"
       ],
       "require": {
         "the stored capacity disclosure validates both contributor lists and withholds only the empty message": "Kind::CapacityExceeded\\(capacity\\) => Refusal::CapacityExceeded\\(Box::new\\(Capacity \\{ disclosure: capacity_disclosure_of\\(capacity\\)\\? \\}\\)\\)[\\s\\S]*?let ordered = indices_rise\\(&capacity\\.contributing_mutation_indices\\);\\s*match disclosure\\(capacity\\.full, ordered, capacity == proto::adapter_refusal::CapacityExceeded::default\\(\\)\\) \\{\\s*Disclosure::Stated \\{ full \\} => stated_bound_of\\(capacity, full\\)\\.map\\(Some\\),\\s*Disclosure::Withheld => Ok\\(None\\),\\s*Disclosure::Malformed => Err\\(invalid\\(\"Invalid capacity disclosure\"\\)\\),",

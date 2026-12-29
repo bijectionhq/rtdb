@@ -5,7 +5,7 @@
     "rust/crates/writer/src/pipeline/writer.rs",
     "rust/crates/adapter-services/src/data/adapter.rs",
     "rust/crates/adapter-services/src/protocol/native.rs",
-    "rust/crates/tx/src/family/request/recorded.rs"
+    "rust/crates/tx-derive/src/family/request/recorded.rs"
   ],
   "flags": [
     "--cfg",

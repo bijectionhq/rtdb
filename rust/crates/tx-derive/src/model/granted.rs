@@ -36,7 +36,7 @@ impl GrantedTime {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) struct AssignedTime {
+pub struct AssignedTime {
     grant: GrantedTime,
     time: Timestamp,
 }
@@ -44,7 +44,7 @@ pub(crate) struct AssignedTime {
 /// Why a grant gives a decision no time.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum Ungranted {
+pub enum Ungranted {
     /// The head already holds a decision later than the grant's predecessor.
     Uncovered,
     Refused(TimeRefusal),
@@ -54,11 +54,11 @@ pub(crate) enum Ungranted {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) struct FrameOrder {
+pub struct FrameOrder {
     pub(crate) predecessor_position: Version,
     pub(crate) predecessor_time: Option<Timestamp>,
-    pub(crate) position: Version,
-    pub(crate) time: Timestamp,
+    pub position: Version,
+    pub time: Timestamp,
     pub(crate) observed: Timestamp,
     pub(crate) assignment: Option<GrantedTime>,
 }
@@ -66,7 +66,7 @@ pub(crate) struct FrameOrder {
 /// SubmitFrame fields 2–6 and the four optional clock inputs. Absence of
 /// a grant is distinct from an observed grant without a predecessor.
 #[derive(Clone, Copy)]
-pub(crate) struct OrderFields {
+pub struct OrderFields {
     pub(crate) predecessor_position: Option<u64>,
     pub(crate) predecessor_time: Option<i64>,
     pub(crate) position: Option<u64>,
@@ -205,7 +205,7 @@ impl GrantedTime {
             },
         },
     ))]
-    pub(crate) fn at_head(head: TimedCut, now: Timestamp, supplied: Option<Self>) -> Result<AssignedTime, Ungranted> {
+    pub fn at_head(head: TimedCut, now: Timestamp, supplied: Option<Self>) -> Result<AssignedTime, Ungranted> {
         let grant = match Self::for_cut(head, now, supplied) {
             Some(grant) => grant,
             None => return Err(Ungranted::Uncovered),
@@ -236,7 +236,7 @@ impl GrantedTime {
             }
         },
     ))]
-    pub(crate) fn rebound(self, head: TimedCut, position: Version,
+    pub fn rebound(self, head: TimedCut, position: Version,
         observed: Timestamp, snapshot: Timestamp, before: Option<Timestamp>,
     ) -> Result<Option<FrameOrder>, TimeRefusal> {
         let previous = head.basis.version();
@@ -259,15 +259,15 @@ impl GrantedTime {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl AssignedTime {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.at()))]
-    pub(crate) fn time(self) -> Timestamp { self.time }
+    pub fn time(self) -> Timestamp { self.time }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.from()))]
-    pub(crate) fn grant(self) -> GrantedTime { self.grant }
+    pub fn grant(self) -> GrantedTime { self.grant }
 }
 
 impl FrameOrder {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.wire()))]
-    pub(crate) fn fields(self) -> OrderFields {
+    pub fn fields(self) -> OrderFields {
         let (effective_observed, system_time_hint, system_time_lead, ordering_predecessor_time) =
             match self.assignment {
                 Some(g) => {
@@ -346,7 +346,7 @@ impl OrderFields {
 /// A record follows the database's current cut. The intervening versions
 /// may be control records. Only the decision, not a replayed answer, can
 /// occupy this position.
-pub(crate) struct RecordOrder {
+pub struct RecordOrder {
     head: TimedCut,
     receipt: TimedCut,
 }
@@ -354,7 +354,7 @@ pub(crate) struct RecordOrder {
 #[cfg(verus_keep_ghost)]
 verus! {
     impl RecordOrder {
-        pub(crate) closed spec fn pair(&self) -> (TimedCut, TimedCut) { (self.head, self.receipt) }
+        pub closed spec fn pair(&self) -> (TimedCut, TimedCut) { (self.head, self.receipt) }
 
         #[verifier::type_invariant]
         closed spec fn ordered(&self) -> bool {
@@ -378,7 +378,7 @@ impl RecordOrder {
                 && (head.basis.version.0 == 0 || head.system_time.0 <= receipt.system_time.0)),
             out matches Some(o) ==> o.pair() == (head, receipt),
     ))]
-    pub(crate) fn check(head: TimedCut, position: u64, receipt: TimedCut, request_only: bool,
+    pub fn check(head: TimedCut, position: u64, receipt: TimedCut, request_only: bool,
         floor: Timestamp, census: Timestamp,
     ) -> Option<Self> {
         if request_only || position <= head.basis.position()
@@ -394,7 +394,7 @@ impl RecordOrder {
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.pair().0))]
-    pub(crate) fn head(&self) -> TimedCut { self.head }
+    pub fn head(&self) -> TimedCut { self.head }
 
     /// The cut the record follows and the record's own.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -403,7 +403,7 @@ impl RecordOrder {
         out.0.basis.version.0 < out.1.basis.version.0,
         out.1.after(out.0),
     ))]
-    pub(crate) fn cuts(&self) -> (TimedCut, TimedCut) {
+    pub fn cuts(&self) -> (TimedCut, TimedCut) {
         #[cfg(verus_keep_ghost)]
         proof! { use_type_invariant(self); }
         (self.head, self.receipt)

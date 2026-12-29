@@ -1,7 +1,7 @@
 {
   "summary": "Pure Verus-verified decision steps and state machines carved out of tx (family/typed, log_entry, transact/candidate, typed/derive, transact/state).",
   "caller_sources": [
-    "rust/crates/tx/src/family/typed.rs",
+    "rust/crates/tx-derive/src/family/typed.rs",
     "rust/crates/tx/src/log_entry.rs",
     "rust/crates/tx/src/transact/candidate.rs",
     "rust/crates/tx-derive/src/typed/derive.rs",
@@ -16,17 +16,17 @@
     "silent"
   ],
   "required_functions": {
-    "proof::family_typed_step::index_options_consistent": "rust/crates/tx/src/family/typed_step.rs",
-    "proof::family_typed_step::membership_group_conflicts_ordered": "rust/crates/tx/src/family/typed_step.rs",
-    "proof::family_typed_step::global_key_len_valid": "rust/crates/tx/src/family/typed_step.rs",
-    "proof::family_typed_step::bounded_wkb": "rust/crates/tx/src/family/typed_step.rs",
-    "proof::family_typed_step::define_mutation_kind": "rust/crates/tx/src/family/typed_step.rs",
-    "proof::family_typed_step::staged_indexes_unique": "rust/crates/tx/src/family/typed_step.rs",
-    "proof::family_typed_step::kept_group_valid": "rust/crates/tx/src/family/typed_step.rs",
-    "proof::family_typed_step::folded_expiry_header_valid": "rust/crates/tx/src/family/typed_step.rs",
-    "proof::family_typed_step::folded_expiry_key_valid": "rust/crates/tx/src/family/typed_step.rs",
-    "proof::family_typed_step::retract_interval_nonempty": "rust/crates/tx/src/family/typed_step.rs",
-    "proof::family_typed_step::end_expiries_nonempty": "rust/crates/tx/src/family/typed_step.rs",
+    "proof::family_typed_step::index_options_consistent": "rust/crates/tx-derive/src/family/typed_step.rs",
+    "proof::family_typed_step::membership_group_conflicts_ordered": "rust/crates/tx-derive/src/family/typed_step.rs",
+    "proof::family_typed_step::global_key_len_valid": "rust/crates/tx-derive/src/family/typed_step.rs",
+    "proof::family_typed_step::bounded_wkb": "rust/crates/tx-derive/src/family/typed_step.rs",
+    "proof::family_typed_step::define_mutation_kind": "rust/crates/tx-derive/src/family/typed_step.rs",
+    "proof::family_typed_step::staged_indexes_unique": "rust/crates/tx-derive/src/family/typed_step.rs",
+    "proof::family_typed_step::kept_group_valid": "rust/crates/tx-derive/src/family/typed_step.rs",
+    "proof::family_typed_step::folded_expiry_header_valid": "rust/crates/tx-derive/src/family/typed_step.rs",
+    "proof::family_typed_step::folded_expiry_key_valid": "rust/crates/tx-derive/src/family/typed_step.rs",
+    "proof::family_typed_step::retract_interval_nonempty": "rust/crates/tx-derive/src/family/typed_step.rs",
+    "proof::family_typed_step::end_expiries_nonempty": "rust/crates/tx-derive/src/family/typed_step.rs",
     "proof::log_entry_step::empty_loss_origin": "rust/crates/tx/src/log_entry_step.rs",
     "proof::log_entry_step::header_agreement": "rust/crates/tx/src/log_entry_step.rs",
     "proof::log_entry_step::erasure_write": "rust/crates/tx/src/log_entry_step.rs",
@@ -121,7 +121,7 @@
     "proof::state_step::range_time": "rust/crates/tx/src/transact/state_step.rs",
     "proof::state_step::range_fits": "rust/crates/tx/src/transact/state_step.rs",
     "proof::state_step::plain_adapter_options": "rust/crates/tx/src/transact/state_step.rs",
-    "proof::family_typed_step::interval_registry_valid": "rust/crates/tx/src/family/typed_step.rs",
+    "proof::family_typed_step::interval_registry_valid": "rust/crates/tx-derive/src/family/typed_step.rs",
     "proof::log_entry_step::fork_origin": "rust/crates/tx/src/log_entry_step.rs",
     "proof::log_entry_step::genesis_admission": "rust/crates/tx/src/log_entry_step.rs",
     "proof::log_entry_step::genesis_census": "rust/crates/tx/src/log_entry_step.rs",
@@ -336,14 +336,14 @@
       "defect": "Spatial options are accepted on non-spatial indexes.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/typed_step.rs",
+          "file": "rust/crates/tx-derive/src/family/typed_step.rs",
           "find": "    } else if !is_spatial && !spatial_opts_empty {\n        IndexOptionsVerdict::RequiresSpatial\n    } else {",
           "replace": "    } else if !is_spatial && !spatial_opts_empty {\n        IndexOptionsVerdict::Valid\n    } else {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/typed_step.rs",
+          "file": "rust/crates/tx-derive/src/family/typed_step.rs",
           "function": "index_options_consistent",
           "category": "postcondition not satisfied"
         }
@@ -353,14 +353,14 @@
       "defect": "Ordered selector conflict ignores non-empty membership group.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/typed_step.rs",
+          "file": "rust/crates/tx-derive/src/family/typed_step.rs",
           "find": "    has_ordered_selector && !group_empty\n}",
           "replace": "    has_ordered_selector && group_empty\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/typed_step.rs",
+          "file": "rust/crates/tx-derive/src/family/typed_step.rs",
           "function": "membership_group_conflicts_ordered",
           "category": "postcondition not satisfied"
         }
@@ -370,14 +370,14 @@
       "defect": "Global key length check permits empty keys.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/typed_step.rs",
+          "file": "rust/crates/tx-derive/src/family/typed_step.rs",
           "find": "    key_len >= 1 && key_len <= max_key_bytes\n}",
           "replace": "    key_len <= max_key_bytes\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/typed_step.rs",
+          "file": "rust/crates/tx-derive/src/family/typed_step.rs",
           "function": "global_key_len_valid",
           "category": "postcondition not satisfied"
         }
@@ -387,14 +387,14 @@
       "defect": "Define mutation ignores visibility when coverage is empty.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/typed_step.rs",
+          "file": "rust/crates/tx-derive/src/family/typed_step.rs",
           "find": "    } else if has_visibility {\n        DefineMutationKind::Governed\n    } else {",
           "replace": "    } else if has_visibility {\n        DefineMutationKind::Plain\n    } else {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/typed_step.rs",
+          "file": "rust/crates/tx-derive/src/family/typed_step.rs",
           "function": "define_mutation_kind",
           "category": "postcondition not satisfied"
         }
@@ -404,14 +404,14 @@
       "defect": "Staged index uniqueness admits duplicate entries.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/typed_step.rs",
+          "file": "rust/crates/tx-derive/src/family/typed_step.rs",
           "find": "    unique_staged_len == raw_staged_len\n}",
           "replace": "    unique_staged_len <= raw_staged_len\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/typed_step.rs",
+          "file": "rust/crates/tx-derive/src/family/typed_step.rs",
           "function": "staged_indexes_unique",
           "category": "postcondition not satisfied"
         }
@@ -421,14 +421,14 @@
       "defect": "Kept group check ignores mismatched place.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/typed_step.rs",
+          "file": "rust/crates/tx-derive/src/family/typed_step.rs",
           "find": "    place_matches && sums_len <= max_columns\n}",
           "replace": "    sums_len <= max_columns\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/typed_step.rs",
+          "file": "rust/crates/tx-derive/src/family/typed_step.rs",
           "function": "kept_group_valid",
           "category": "postcondition not satisfied"
         }
@@ -438,14 +438,14 @@
       "defect": "Folded expiry header permits empty event list.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/typed_step.rs",
+          "file": "rust/crates/tx-derive/src/family/typed_step.rs",
           "find": "    place_len >= 1 && place_len <= max_key_bytes && !events_empty\n}",
           "replace": "    place_len >= 1 && place_len <= max_key_bytes\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/typed_step.rs",
+          "file": "rust/crates/tx-derive/src/family/typed_step.rs",
           "function": "folded_expiry_header_valid",
           "category": "postcondition not satisfied"
         }
@@ -455,14 +455,14 @@
       "defect": "Folded expiry key check ignores strict ascending order.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/typed_step.rs",
+          "file": "rust/crates/tx-derive/src/family/typed_step.rs",
           "find": "    place_matches && id_len >= 1 && id_len <= max_key_bytes && strictly_ascending\n}",
           "replace": "    place_matches && id_len >= 1 && id_len <= max_key_bytes\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/typed_step.rs",
+          "file": "rust/crates/tx-derive/src/family/typed_step.rs",
           "function": "folded_expiry_key_valid",
           "category": "postcondition not satisfied"
         }
@@ -472,14 +472,14 @@
       "defect": "Retract interval admits empty from == to interval.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/typed_step.rs",
+          "file": "rust/crates/tx-derive/src/family/typed_step.rs",
           "find": "    from < to\n}",
           "replace": "    from <= to\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/typed_step.rs",
+          "file": "rust/crates/tx-derive/src/family/typed_step.rs",
           "function": "retract_interval_nonempty",
           "category": "postcondition not satisfied"
         }
@@ -489,14 +489,14 @@
       "defect": "EndExpiries check admits empty expiry set.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/typed_step.rs",
+          "file": "rust/crates/tx-derive/src/family/typed_step.rs",
           "find": "    expiries_len >= 1\n}",
           "replace": "    expiries_len >= 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/typed_step.rs",
+          "file": "rust/crates/tx-derive/src/family/typed_step.rs",
           "function": "end_expiries_nonempty",
           "category": "postcondition not satisfied"
         }
@@ -1764,14 +1764,14 @@
       "defect": "A geometry exactly at the byte limit is refused.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/typed_step.rs",
+          "file": "rust/crates/tx-derive/src/family/typed_step.rs",
           "find": "if bytes.len() <= limit { Some(bytes) } else { None }",
           "replace": "if bytes.len() < limit { Some(bytes) } else { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/typed_step.rs",
+          "file": "rust/crates/tx-derive/src/family/typed_step.rs",
           "function": "bounded_wkb",
           "category": "postcondition not satisfied"
         }
@@ -1866,14 +1866,14 @@
       "defect": "A scan supplies a second ordered selector beside its intervals.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/typed_step.rs",
+          "file": "rust/crates/tx-derive/src/family/typed_step.rs",
           "find": "    !ordered && group_len == 0",
           "replace": "    group_len == 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/typed_step.rs",
+          "file": "rust/crates/tx-derive/src/family/typed_step.rs",
           "function": "interval_registry_valid",
           "category": "postcondition not satisfied"
         }

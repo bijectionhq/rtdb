@@ -18,7 +18,7 @@ mod kept_arm;
 mod placed;
 pub(crate) mod recorded;
 pub use canonical::CanonicalRequest;
-pub(crate) use kept_arm::Answered;
+pub use kept_arm::Answered;
 pub use kept_arm::SubmissionKind;
 pub use recorded::{Recorded, RecordedRequest, RecordedSubmission};
 
@@ -46,7 +46,7 @@ use rtdb_tx_contract::valid_time::{ValidTime, ValidTimeBound};
 
 /// `request`'s message: everything but what its canonical bytes leave out (its anchor, which precedes the message,
 /// and the fingerprint and memory a session attaches).
-pub(crate) fn guarded_write(request: &GuardedWrite) -> proto::GuardedWrite {
+pub fn guarded_write<Work, Replay>(request: &GuardedWrite<Work, Replay>) -> proto::GuardedWrite {
     let require = if request.require.is_sorted_by(|left, right| left < right) {
         request.require.clone()
     } else {
@@ -72,7 +72,7 @@ pub(crate) fn guarded_write(request: &GuardedWrite) -> proto::GuardedWrite {
 }
 
 /// The request `message` encodes, anchored at `Home` and carrying no fingerprint or memory of its own.
-pub(crate) fn guarded_write_of(message: proto::GuardedWrite) -> Result<GuardedWrite> {
+pub(crate) fn guarded_write_of<Work, Replay>(message: proto::GuardedWrite) -> Result<GuardedWrite<Work, Replay>> {
     let WriteFields { key, require, window, guards, then, otherwise, requires, adapter } = kept_fields::write(message);
     Ok(GuardedWrite {
         key: rtdb_domain::retry_identity::RetryIdentity::decode_ledger_bytes(&required(key, "a request's key")?)
@@ -501,7 +501,7 @@ fn effects_of(branch: proto::Effects) -> Result<Effects> {
 
 /// Precedes an anchored request's canonical encoding, followed by its anchor place's 4 bytes. Its first byte, `0xff`,
 /// names wire type 7, which no protobuf key takes, so no `rtdb.tx.GuardedWrite` encoding begins with it.
-pub(crate) const ANCHOR_CANONICAL: &[u8] = b"\xffrtdb.place.anchor.v1\0";
+pub const ANCHOR_CANONICAL: &[u8] = b"\xffrtdb.place.anchor.v1\0";
 
 /// A canonical request's anchor place and the encoding that follows it: `Home` and the whole encoding unless it
 /// begins with [`ANCHOR_CANONICAL`].
@@ -520,15 +520,15 @@ fn bind_place(payload: Vec<u8>, anchor: Place) -> Vec<u8> {
 }
 
 impl CanonicalRequest {
-    pub fn decode(&self) -> Result<GuardedWrite> { GuardedWrite::decode_canonical_request(&self.0) }
+    pub fn decode<Work, Replay>(&self) -> Result<GuardedWrite<Work, Replay>> { GuardedWrite::decode_canonical_request(&self.0) }
 }
 
-impl GuardedWrite {
+impl<Work, Replay> GuardedWrite<Work, Replay> {
     pub fn logical_sha256(&self) -> Result<[u8; 32]> {
         Ok(Sha256::digest(self.canonical_request()?.as_bytes()).into())
     }
 
-    pub(crate) fn retry_fingerprint(&self, canonical: &CanonicalRequest) -> [u8; 32] {
+    pub fn retry_fingerprint(&self, canonical: &CanonicalRequest) -> [u8; 32] {
         match self.request_digest {
             Some(intent) => intent,
             None => Sha256::digest(canonical.as_bytes()).into(),
@@ -598,6 +598,7 @@ impl GuardedWrite {
 #[cfg(test)]
 mod tests {
     use super::*;
+    type GuardedWrite = crate::model::GuardedWrite<(), ()>;
     use rtdb_tx_contract::{receipt::Receipt, transaction_api::settlement::Outcome};
     use {rtdb_domain::{retry_identity::RetryIdentity}, rtdb_storage_encoding::coord::Cut, rtdb_storage_encoding::{id::{EntityId, TableRef}, value::Value}};
 
@@ -615,7 +616,7 @@ mod tests {
                 anchor: Place::Home,
             }
         };
-        assert!(nested(47).canonical_request().unwrap().decode().is_ok());
+        assert!(nested(47).canonical_request().unwrap().decode::<(), ()>().is_ok());
         assert_eq!(nested(48).canonical_request().unwrap_err().code, crate::errors::TRANSACTION_ENCODING);
         assert!(proto::GuardedWrite::decode(guarded_write(&nested(48)).encode_to_vec().as_slice()).is_err());
     }
@@ -659,7 +660,7 @@ mod tests {
         let canonical = request.canonical_request()?;
         let recorded = RecordedRequest::refused(&request)?;
         assert_eq!(recorded.anchor(), Place::At([1, 2, 3, 4]));
-        let decoded = canonical.decode()?;
+        let decoded = canonical.decode::<(), ()>()?;
         assert_eq!(decoded.anchor, Place::At([1, 2, 3, 4]));
         assert_eq!(decoded.require, vec!["a".to_owned(), "b".to_owned()]);
         assert_eq!(decoded.canonical_request()?, canonical);

@@ -269,52 +269,52 @@ pub(crate) fn write_message(row: WriteRow) -> GuardedWrite {
 }
 
 /// A hold that a transaction takes, every field as it was stored.
-pub(crate) struct RetainFields {
-    pub(crate) id: Option<Vec<u8>>,
-    pub(crate) owner: Option<Vec<u8>>,
+pub struct RetainFields {
+    pub id: Option<Vec<u8>>,
+    pub owner: Option<Vec<u8>>,
     /// What the hold keeps.
-    pub(crate) basis: Option<Cut>,
-    pub(crate) valid_at: Option<i64>,
-    pub(crate) expires_at: Option<i64>,
-    pub(crate) table: Option<TableRef>,
-    pub(crate) row: Option<EntityId>,
+    pub basis: Option<Cut>,
+    pub valid_at: Option<i64>,
+    pub expires_at: Option<i64>,
+    pub table: Option<TableRef>,
+    pub row: Option<EntityId>,
     /// The version that wrote the publication row.
-    pub(crate) publication_written: Option<Cut>,
+    pub publication_written: Option<Cut>,
 }
 
 /// The same as its writer has it.
-pub(crate) struct RetainRow {
-    pub(crate) id: Vec<u8>,
-    pub(crate) owner: Vec<u8>,
-    pub(crate) basis: Cut,
-    pub(crate) valid_at: i64,
-    pub(crate) expires_at: i64,
-    pub(crate) table: TableRef,
-    pub(crate) row: EntityId,
-    pub(crate) publication_written: Cut,
+pub struct RetainRow {
+    pub id: Vec<u8>,
+    pub owner: Vec<u8>,
+    pub basis: Cut,
+    pub valid_at: i64,
+    pub expires_at: i64,
+    pub table: TableRef,
+    pub row: EntityId,
+    pub publication_written: Cut,
 }
 
-pub(crate) struct ReleaseFields {
-    pub(crate) id: Option<Vec<u8>>,
-    pub(crate) owner: Option<Vec<u8>>,
+pub struct ReleaseFields {
+    pub id: Option<Vec<u8>>,
+    pub owner: Option<Vec<u8>>,
 }
 
-pub(crate) struct ReleaseRow {
-    pub(crate) id: Vec<u8>,
-    pub(crate) owner: Vec<u8>,
+pub struct ReleaseRow {
+    pub id: Vec<u8>,
+    pub owner: Vec<u8>,
 }
 
-pub(crate) struct StepFields {
-    pub(crate) observed_at: Option<i64>,
+pub struct StepFields {
+    pub observed_at: Option<i64>,
     /// The floor of the history when it was observed.
-    pub(crate) floor: Option<i64>,
-    pub(crate) command: Option<HoldCommand>,
+    pub floor: Option<i64>,
+    pub command: Option<HoldCommand>,
 }
 
-pub(crate) struct StepRow {
-    pub(crate) observed_at: i64,
-    pub(crate) floor: i64,
-    pub(crate) command: HoldCommand,
+pub struct StepRow {
+    pub observed_at: i64,
+    pub floor: i64,
+    pub command: HoldCommand,
 }
 
 #[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out => ensures
@@ -322,7 +322,7 @@ pub(crate) struct StepRow {
     out.expires_at == wire.expires_at, out.table == wire.table, out.row == wire.row,
     out.publication_written == wire.publication_written,
 ))]
-pub(crate) fn hold_retain(wire: HoldRetain) -> RetainFields {
+pub fn hold_retain(wire: HoldRetain) -> RetainFields {
     let HoldRetain { id, owner, basis, valid_at, expires_at, table, row, publication_written } = wire;
     RetainFields { id, owner, basis, valid_at, expires_at, table, row, publication_written }
 }
@@ -332,7 +332,7 @@ pub(crate) fn hold_retain(wire: HoldRetain) -> RetainFields {
     out.expires_at == Some(hold.expires_at), out.table == Some(hold.table), out.row == Some(hold.row),
     out.publication_written == Some(hold.publication_written),
 ))]
-pub(crate) fn hold_retain_message(hold: RetainRow) -> HoldRetain {
+pub fn hold_retain_message(hold: RetainRow) -> HoldRetain {
     let RetainRow { id, owner, basis, valid_at, expires_at, table, row, publication_written } = hold;
     HoldRetain {
         id: Some(id), owner: Some(owner), basis: Some(basis), valid_at: Some(valid_at), expires_at: Some(expires_at),
@@ -341,13 +341,13 @@ pub(crate) fn hold_retain_message(hold: RetainRow) -> HoldRetain {
 }
 
 #[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out => ensures out.id == wire.id, out.owner == wire.owner))]
-pub(crate) fn hold_release(wire: HoldRelease) -> ReleaseFields {
+pub fn hold_release(wire: HoldRelease) -> ReleaseFields {
     let HoldRelease { id, owner } = wire;
     ReleaseFields { id, owner }
 }
 
 #[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out => ensures out.id == Some(hold.id), out.owner == Some(hold.owner)))]
-pub(crate) fn hold_release_message(hold: ReleaseRow) -> HoldRelease {
+pub fn hold_release_message(hold: ReleaseRow) -> HoldRelease {
     let ReleaseRow { id, owner } = hold;
     HoldRelease { id: Some(id), owner: Some(owner) }
 }
@@ -355,7 +355,7 @@ pub(crate) fn hold_release_message(hold: ReleaseRow) -> HoldRelease {
 #[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out => ensures
     out.observed_at == wire.observed_at, out.floor == wire.floor, out.command == wire.command,
 ))]
-pub(crate) fn hold_step(wire: HoldStep) -> StepFields {
+pub fn hold_step(wire: HoldStep) -> StepFields {
     let HoldStep { observed_at, floor, command } = wire;
     StepFields { observed_at, floor, command }
 }
@@ -363,7 +363,7 @@ pub(crate) fn hold_step(wire: HoldStep) -> StepFields {
 #[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out => ensures
     out.observed_at == Some(step.observed_at), out.floor == Some(step.floor), out.command == Some(step.command),
 ))]
-pub(crate) fn hold_step_message(step: StepRow) -> HoldStep {
+pub fn hold_step_message(step: StepRow) -> HoldStep {
     let StepRow { observed_at, floor, command } = step;
     HoldStep { observed_at: Some(observed_at), floor: Some(floor), command: Some(command) }
 }

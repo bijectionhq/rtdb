@@ -1,14 +1,14 @@
 {
   "summary": "An anchored request's bytes are the anchor tag, the place's four bytes and the request's encoding (layout). split_place reads the place and the encoding back, and reads no place from bytes that do not begin with the whole tag and four more bytes. Link area anchored_request proves both equal to Lean RTDB.Writer.AnchoredReceipts.",
   "caller_sources": [
-    "rust/crates/tx/src/family/request.rs"
+    "rust/crates/tx-derive/src/family/request.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::placed::bind": "rust/crates/tx/src/family/request/placed.rs",
-    "proof::placed::split_place": "rust/crates/tx/src/family/request/placed.rs",
+    "proof::placed::bind": "rust/crates/tx-derive/src/family/request/placed.rs",
+    "proof::placed::split_place": "rust/crates/tx-derive/src/family/request/placed.rs",
     "proof::laws::a_bound_request_names_its_place": "verification/verus/anchored_request/laws.rs",
     "proof::laws::another_first_byte_is_at_home": "verification/verus/anchored_request/laws.rs"
   },
@@ -17,14 +17,14 @@
       "defect": "The place follows the encoding, so a reader takes the encoding's first bytes as the place.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/request/placed.rs",
+          "file": "rust/crates/tx-derive/src/family/request/placed.rs",
           "find": "    bytes.extend_from_slice(&place);\n    bytes.extend_from_slice(payload);",
           "replace": "    bytes.extend_from_slice(payload);\n    bytes.extend_from_slice(&place);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/request/placed.rs",
+          "file": "rust/crates/tx-derive/src/family/request/placed.rs",
           "function": "bind",
           "category": "postcondition not satisfied"
         }
@@ -34,14 +34,14 @@
       "defect": "Any request with enough bytes is read as an anchored one.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/request/placed.rs",
+          "file": "rust/crates/tx-derive/src/family/request/placed.rs",
           "find": "    if prefix != tag {",
           "replace": "    if false {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/request/placed.rs",
+          "file": "rust/crates/tx-derive/src/family/request/placed.rs",
           "function": "split_place",
           "category": "assertion failed"
         }
@@ -51,19 +51,19 @@
       "defect": "Three bytes after the tag are read as a place.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/request/placed.rs",
+          "file": "rust/crates/tx-derive/src/family/request/placed.rs",
           "find": "bytes.len() - tag.len() < 4 {",
           "replace": "bytes.len() - tag.len() < 3 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/request/placed.rs",
+          "file": "rust/crates/tx-derive/src/family/request/placed.rs",
           "function": "split_place",
           "category": "precondition not met: index in bounds for this access"
         },
         {
-          "file": "rust/crates/tx/src/family/request/placed.rs",
+          "file": "rust/crates/tx-derive/src/family/request/placed.rs",
           "function": "split_place",
           "category": "precondition not satisfied"
         }

@@ -2,7 +2,7 @@
   "summary": "Pure decisions for the frame and retirement of a derivation checkpoint, the bounds of a file and the stored body of a staged part.",
   "caller_sources": [
     "rust/crates/query-scan/src/iid_path.rs",
-    "rust/crates/tx/src/publication/stored_body.rs"
+    "rust/crates/tx-derive/src/publication/stored_body.rs"
   ],
   "flags": [
     "--edition",
@@ -13,7 +13,7 @@
   ],
   "required_functions": {
     "proof::iid_path_step::recorded_or": "rust/crates/query-scan/src/iid_path/iid_path_step.rs",
-    "proof::stored_body_step::read_back": "rust/crates/tx/src/publication/stored_body/stored_body_step.rs",
+    "proof::stored_body_step::read_back": "rust/crates/tx-derive/src/publication/stored_body/stored_body_step.rs",
     "proof::laws::recorded_bounds_ignore_the_partition": "verification/verus/w36_c04_steps/laws.rs",
     "proof::laws::an_ambiguous_part_has_no_body": "verification/verus/w36_c04_steps/laws.rs"
   },
@@ -39,14 +39,14 @@
       "defect": "Stores a body whose bytes answer another part.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/publication/stored_body/stored_body_step.rs",
+          "file": "rust/crates/tx-derive/src/publication/stored_body/stored_body_step.rs",
           "find": "fn read_back<B>(same: bool, body: B) -> Option<B> {\n    if same { Some(body) } else { None }",
           "replace": "fn read_back<B>(same: bool, body: B) -> Option<B> {\n    if same { Some(body) } else { Some(body) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/publication/stored_body/stored_body_step.rs",
+          "file": "rust/crates/tx-derive/src/publication/stored_body/stored_body_step.rs",
           "function": "read_back",
           "category": "postcondition not satisfied"
         }

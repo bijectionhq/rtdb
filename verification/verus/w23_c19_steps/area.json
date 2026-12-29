@@ -2,7 +2,7 @@
   "summary": "Pure steps for point page caching, retry receipts, loss declarations, recovery claims, log scans and Arrow scalars.",
   "caller_sources": [
     "rust/crates/query-scan/src/source.rs",
-    "rust/crates/tx/src/ledger.rs",
+    "rust/crates/tx-contract/src/ledger.rs",
     "rust/crates/domain/src/retry_key.rs",
     "rust/crates/cell/src/lifecycle/desk/loss.rs",
     "rust/crates/erasure/src/passes/collection/family_points.rs",
@@ -26,13 +26,13 @@
     "proof::source_step::on_path": "rust/crates/query-scan/src/source_step.rs",
     "proof::source_step::in_order": "rust/crates/query-scan/src/source_step.rs",
     "proof::retry_key_step::decoded": "rust/crates/domain/src/retry_key/retry_key_step.rs",
-    "proof::ledger_step::visible_position": "rust/crates/tx/src/ledger_step.rs",
-    "proof::ledger_step::receipt_basis": "rust/crates/tx/src/ledger_step.rs",
-    "proof::ledger_step::window_fits": "rust/crates/tx/src/ledger_step.rs",
-    "proof::ledger_step::window_micros": "rust/crates/tx/src/ledger_step.rs",
-    "proof::ledger_step::outcome_label": "rust/crates/tx/src/ledger_step.rs",
-    "proof::ledger_step::refusal_code": "rust/crates/tx/src/ledger_step.rs",
-    "proof::ledger_step::conflict_details": "rust/crates/tx/src/ledger_step.rs",
+    "proof::ledger_step::visible_position": "rust/crates/tx-contract/src/ledger_step.rs",
+    "proof::ledger_step::receipt_basis": "rust/crates/tx-contract/src/ledger_step.rs",
+    "proof::ledger_step::window_fits": "rust/crates/tx-contract/src/ledger_step.rs",
+    "proof::ledger_step::window_micros": "rust/crates/tx-contract/src/ledger_step.rs",
+    "proof::ledger_step::outcome_label": "rust/crates/tx-contract/src/ledger_step.rs",
+    "proof::ledger_step::refusal_code": "rust/crates/tx-contract/src/ledger_step.rs",
+    "proof::ledger_step::conflict_details": "rust/crates/tx-contract/src/ledger_step.rs",
     "proof::loss_step::frame_length": "rust/crates/cell/src/lifecycle/desk/loss_step.rs",
     "proof::loss_step::keeper_high": "rust/crates/cell/src/lifecycle/desk/loss_step.rs",
     "proof::loss_step::keeper_low": "rust/crates/cell/src/lifecycle/desk/loss_step.rs",
@@ -231,14 +231,14 @@
       "defect": "Exposes the original position to a scoped caller.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/ledger_step.rs",
+          "file": "rust/crates/tx-contract/src/ledger_step.rs",
           "find": "    match projected { Some(at) => at, None => position }\n",
           "replace": "    match projected { Some(_) => position, None => position }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/ledger_step.rs",
+          "file": "rust/crates/tx-contract/src/ledger_step.rs",
           "function": "visible_position",
           "category": "postcondition not satisfied"
         }
@@ -248,14 +248,14 @@
       "defect": "Drops the projected cut when rebuilding the basis.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/ledger_step.rs",
+          "file": "rust/crates/tx-contract/src/ledger_step.rs",
           "find": "    (database, visible_position(position, projected))\n",
           "replace": "    (database, visible_position(position, None))\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/ledger_step.rs",
+          "file": "rust/crates/tx-contract/src/ledger_step.rs",
           "function": "receipt_basis",
           "category": "postcondition not satisfied"
         }
@@ -265,14 +265,14 @@
       "defect": "Treats the largest signed duration as unrepresentable.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/ledger_step.rs",
+          "file": "rust/crates/tx-contract/src/ledger_step.rs",
           "find": "    micros <= i64::MAX as u128\n",
           "replace": "    micros < i64::MAX as u128\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/ledger_step.rs",
+          "file": "rust/crates/tx-contract/src/ledger_step.rs",
           "function": "window_fits",
           "category": "postcondition not satisfied"
         }
@@ -282,14 +282,14 @@
       "defect": "Reports overflow as a zero window.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/ledger_step.rs",
+          "file": "rust/crates/tx-contract/src/ledger_step.rs",
           "find": "    if window_fits(micros) { micros as i64 } else { i64::MAX }\n",
           "replace": "    if window_fits(micros) { micros as i64 } else { 0 }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/ledger_step.rs",
+          "file": "rust/crates/tx-contract/src/ledger_step.rs",
           "function": "window_micros",
           "category": "postcondition not satisfied"
         }
@@ -299,14 +299,14 @@
       "defect": "Reverses the two settled outcomes.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/ledger_step.rs",
+          "file": "rust/crates/tx-contract/src/ledger_step.rs",
           "find": "    match decision { Ok(true) => yes, Ok(false) => no, Err(_) => refused }\n",
           "replace": "    match decision { Ok(true) => no, Ok(false) => yes, Err(_) => refused }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/ledger_step.rs",
+          "file": "rust/crates/tx-contract/src/ledger_step.rs",
           "function": "outcome_label",
           "category": "postcondition not satisfied"
         }
@@ -316,14 +316,14 @@
       "defect": "Omits the refusal code of a refused transaction.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/ledger_step.rs",
+          "file": "rust/crates/tx-contract/src/ledger_step.rs",
           "find": "    match decision { Err(reason) => Some(reason), Ok(_) => None }\n",
           "replace": "    match decision { Err(_) => None, Ok(_) => None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/ledger_step.rs",
+          "file": "rust/crates/tx-contract/src/ledger_step.rs",
           "function": "refusal_code",
           "category": "postcondition not satisfied"
         }
@@ -333,14 +333,14 @@
       "defect": "Strips refusal evidence from the conflict context.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/ledger_step.rs",
+          "file": "rust/crates/tx-contract/src/ledger_step.rs",
           "find": "    (outcome_label(decision, yes, no, refused), refusal_code(decision))\n",
           "replace": "    (outcome_label(decision, yes, no, refused), None)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/ledger_step.rs",
+          "file": "rust/crates/tx-contract/src/ledger_step.rs",
           "function": "conflict_details",
           "category": "postcondition not satisfied"
         }

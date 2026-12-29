@@ -814,14 +814,14 @@ impl WriterHandle {
         let holds: &dyn rtdb_tx::transact::AnswerHolds = plan_step::select_answer_holds(self.answer_holds.get().map(Arc::as_ref), &local);
         let mut options = options;
         let looked_up = Arc::new(OwnAnswers::new(&self.memory));
-        let request = Box::pin(GuardedWrite::adapter_admitted(principal, submit, visibility).with_turn(turn).with_submit_work(work)
+        let request = GuardedWrite::adapter_admitted(principal, submit, visibility).with_turn(turn).with_submit_work(work)
             .with_looked_up(Arc::clone(&looked_up))
             .with_span(options.span)
             .with_expected_incarnation(expected_incarnation).map_err(|lack| Anomaly::from(lack).with_prior_use_unknown())?
             .with_decision(super::bind_decision(self.buffers.object_store().keys().entropy().as_ref(), options.request).map_err(Anomaly::with_prior_use_unknown)?)
             .with_counter_actor(options.counter_actor.take())
-            .with_append_mark(options.append.clone())
-            .open_adapter_witnesses(database, self.tokens.as_ref(), holds, &self.answer_floor, options.is_writer_bound)).await;
+            .with_append_mark(options.append.clone());
+        let request = Box::pin(rtdb_tx::transact::open_adapter_witnesses(request, database, self.tokens.as_ref(), holds, &self.answer_floor, options.is_writer_bound)).await;
         self.order_adapter(epoch, request, grant, options, looked_up).await
     }
 

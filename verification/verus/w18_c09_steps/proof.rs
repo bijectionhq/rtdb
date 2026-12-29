@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/cell/src/agent/admission/slots_step.rs"]
 mod slots_step;
-#[path = "../../../rust/crates/tx/src/adapter/frame/frame_step.rs"]
+#[path = "../../../rust/crates/tx-derive/src/adapter/frame/frame_step.rs"]
 mod frame_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs"]
 mod seating_step;

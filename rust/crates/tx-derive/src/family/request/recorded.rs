@@ -34,7 +34,7 @@ use recorded_step as step;
 
 const NATIVE_COMMITMENT: &[u8] = b"rtdb.tx/native-request/v1\0";
 
-pub(crate) fn commitments(submit: &Submit) -> Commitments {
+pub fn commitments(submit: &Submit) -> Commitments {
     let blinding = |part| submit.blinding.map(|blinding| blinding.of_part(part));
     Commitments {
         premises: typed::request_premises(submit)
@@ -53,7 +53,7 @@ fn commitment(part: Part, key: &RetryIdentity, blinding: Option<&PartBlinding>, 
 }
 
 impl Answered {
-    pub(crate) fn of(outcome: &BatchOutcome) -> Self {
+    pub fn of(outcome: &BatchOutcome) -> Self {
         match outcome {
             BatchOutcome::Writes { .. } => Self::Applied,
             BatchOutcome::Refused(cause) => cause.bound_denial().map_or(Self::Refused, |_| Self::Full),
@@ -64,7 +64,7 @@ impl Answered {
 /// A record's request, opened.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Recorded {
-    pub(crate) key: RetryIdentity,
+    pub key: RetryIdentity,
     anchor: Place,
     body: Body,
 }
@@ -79,12 +79,12 @@ enum Body {
 /// What a record keeps of a typed submission.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RecordedSubmission {
-    pub(crate) principal: [u8; 32],
-    pub(crate) expected_incarnation: Option<DatabaseIncarnation>,
-    pub(crate) counter_actor: Option<CounterActor>,
-    pub(crate) publication_manifest: Option<Digest>,
-    pub(crate) publication_intent: Option<Digest>,
-    pub(crate) answered: Answered,
+    pub principal: [u8; 32],
+    pub expected_incarnation: Option<DatabaseIncarnation>,
+    pub counter_actor: Option<CounterActor>,
+    pub publication_manifest: Option<Digest>,
+    pub publication_intent: Option<Digest>,
+    pub answered: Answered,
     /// The commitment to its guards, `None` when unguarded.
     premises: Option<Digest>,
     /// The commitment to the mutations, `None` where the record keeps them.
@@ -92,7 +92,7 @@ pub struct RecordedSubmission {
     /// Blinding for retained mutations, if supplied. It opens no other commitment.
     blinding: Option<PartBlinding>,
     /// The submitted metadata and any retained mutations.
-    pub(crate) submit: Submit,
+    pub submit: Submit,
 }
 
 impl RecordedSubmission {
@@ -128,11 +128,6 @@ impl RecordedSubmission {
             premises: self.premises,
             primary: self.primary.or_else(kept).ok_or_else(invalid_record)?,
         })
-    }
-
-    /// Whether everything the submission applied is erasure ([`rtdb_query::submit::erases_only`]).
-    pub(crate) fn erased_only(&self) -> bool {
-        self.answered == Answered::Applied && rtdb_query::submit::erases_only(&self.submit.ops)
     }
 
     fn arm(&self) -> proto::RequestArm {
@@ -217,22 +212,22 @@ impl Recorded {
         }
     }
 
-    pub(crate) fn anchor(&self) -> Place { self.anchor }
+    pub fn anchor(&self) -> Place { self.anchor }
 
-    pub(crate) fn retained_publication_intent(&self) -> Option<Digest> {
+    pub fn retained_publication_intent(&self) -> Option<Digest> {
         self.submission()?.publication_intent
     }
 
     /// What a record of `request` keeps under `answered`. An ordinary request keeps no part, whatever its answer: `canonical`
     /// is committed to, and the record holds the effects it had.
-    fn of(request: &GuardedWrite, canonical: &CanonicalRequest, answered: Answered) -> Result<Self> {
+    fn of<Work, Replay>(request: &GuardedWrite<Work, Replay>, canonical: &CanonicalRequest, answered: Answered) -> Result<Self> {
         Ok(Self {
             key: request.key.clone(), anchor: request.anchor,
             body: Self::body_of(request, canonical, answered)?,
         })
     }
 
-    fn body_of(request: &GuardedWrite, canonical: &CanonicalRequest, answered: Answered) -> Result<Body> {
+    fn body_of<Work, Replay>(request: &GuardedWrite<Work, Replay>, canonical: &CanonicalRequest, answered: Answered) -> Result<Body> {
         Ok(match &request.adapter {
             None => Body::Native(Sha256::new_with_prefix(NATIVE_COMMITMENT).chain_update(canonical.as_bytes()).finalize().into()),
             Some(adapter) => {
@@ -302,25 +297,25 @@ fn kept_actor(actor: Option<CounterActor>, ops: &[Mutation]) -> Option<CounterAc
 
 impl RecordedRequest {
     /// What a record of `request` keeps once it is answered as `answered`.
-    pub(crate) fn of(request: &GuardedWrite, answered: Answered) -> Result<Self> {
+    pub fn of<Work, Replay>(request: &GuardedWrite<Work, Replay>, answered: Answered) -> Result<Self> {
         Self::of_canonical(request, &request.canonical_request()?, answered)
     }
 
     /// What a record of `request` keeps once it is refused, and what one of an ordinary request always keeps.
-    pub fn refused(request: &GuardedWrite) -> Result<Self> { Self::of(request, Answered::Refused) }
+    pub fn refused<Work, Replay>(request: &GuardedWrite<Work, Replay>) -> Result<Self> { Self::of(request, Answered::Refused) }
 
     /// [`RecordedRequest::of`] for a caller that holds the canonical encoding.
-    pub(crate) fn of_canonical(request: &GuardedWrite, canonical: &CanonicalRequest, answered: Answered) -> Result<Self> {
+    pub fn of_canonical<Work, Replay>(request: &GuardedWrite<Work, Replay>, canonical: &CanonicalRequest, answered: Answered) -> Result<Self> {
         Ok(Recorded::of(request, canonical, answered)?.encode())
     }
 
     /// An order of the database's own, which names its subject and carries nothing a client wrote.
-    pub(crate) fn order(payload: Vec<u8>) -> Self { Self(payload) }
+    pub fn order(payload: Vec<u8>) -> Self { Self(payload) }
 
     /// The place the request anchored its receipt at.
     pub fn anchor(&self) -> Place { split_anchor(&self.0).0 }
 
-    pub(crate) fn payload(&self) -> Result<&[u8]> {
+    pub fn payload(&self) -> Result<&[u8]> {
         let payload = split_anchor(&self.0).1;
         Ok(payload)
     }
@@ -331,6 +326,7 @@ impl RecordedRequest {
 #[cfg(test)]
 mod tests {
     use super::*;
+    type GuardedWrite = crate::model::GuardedWrite<(), ()>;
     use crate::model::Effects;
     use rtdb_schema::model::TableName;
     use rtdb_submit::submit::{Guard, GlobalRef};

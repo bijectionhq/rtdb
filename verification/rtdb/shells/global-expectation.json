@@ -32,7 +32,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/publication.rs"
+        "rust/crates/tx-derive/src/publication.rs"
       ],
       "require": {
         "a staged global mutation is restricted to the Home part (R94)": "(?s)if scope != PartCell::HOME && ops\\.iter\\(\\)\\.any\\(\\|op\\| matches!\\(op,.*?Mutation::Erase\\(_\\) \\| Mutation::SetGlobal \\{ \\.\\. \\}\\)\\) \\{\\s*return Err\\(PartError::CellMismatch\\);",
@@ -41,7 +41,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/publication.rs"
+        "rust/crates/tx-derive/src/publication.rs"
       ],
       "require": {
         "the canonical part authenticates its required incarnation (R94)": "(?s)expected_incarnation: part\\.expected_incarnation\\(\\)\\.map\\(\\|incarnation\\| incarnation\\.bytes\\(\\)\\.to_vec\\(\\)\\),.*?wire\\.expected_incarnation\\.map.*?\\.with_expected_incarnation\\(incarnation\\)"
@@ -49,7 +49,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact.rs"
+        "rust/crates/tx-derive/src/model.rs"
       ],
       "require": {
         "publication assembly carries one agreed incarnation to the deciding owner (R94)": "(?s)if let Some\\(expected\\) = part\\.expected_incarnation\\(\\) \\{\\s*if adapter\\.expected_incarnation\\.is_some_and\\(\\|existing\\| existing != expected\\).*?INCARNATION_CHANGED.*?adapter\\.expected_incarnation = Some\\(expected\\);"

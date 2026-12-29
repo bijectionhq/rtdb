@@ -154,7 +154,7 @@ pub(crate) fn table(named: &TableName) -> proto::TypedTable {
 }
 
 #[cfg_attr(all(verus_keep_ghost, stored_words_model), verus_spec(out => ensures out.schema == Some(named.schema), out.table == Some(named.table)))]
-pub(crate) fn table_ref(named: &TableRef) -> proto::TableRef {
+pub fn table_ref(named: &TableRef) -> proto::TableRef {
     proto::TableRef { schema: Some(named.schema.clone()), table: Some(named.table.clone()) }
 }
 
@@ -396,7 +396,7 @@ pub(super) fn valid_select_said<E, F: FnOnce(proto::TypedValidTime) -> Result<Va
 }
 
 #[cfg_attr(all(verus_keep_ghost, stored_words_model), verus_spec(out => ensures out.kind is Some, placement_says(out.kind->0, *class)))]
-pub(crate) fn placement(class: &PlacementClass) -> proto::PlacementClass {
+pub fn placement(class: &PlacementClass) -> proto::PlacementClass {
     proto::PlacementClass {
         kind: Some(match class {
             PlacementClass::Home => PlacementKind::Home(Empty {}),

@@ -2,7 +2,7 @@
   "summary": "What the answer to an arm tells of rows that its request does not give. submit::reads_rows asks tells_of_rows, and an arm that tells of a row needs Read. An arm that needs no right has one answer whatever is stored, and one that needs it does tell of a row.",
   "caller_sources": [
     "rust/crates/submit/src/submit.rs",
-    "rust/crates/tx/src/publication.rs",
+    "rust/crates/tx-derive/src/publication.rs",
     "rust/crates/adapter-services/src/protocol/native.rs"
   ],
   "flags": [

@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/fold-persisted/src/persisted/read_set/seek.rs",
     "rust/crates/columnar/src/hash.rs",
+    "rust/crates/tx-derive/src/model.rs",
     "rust/crates/tx/src/transact.rs",
     "rust/crates/catalog/src/unit_segments.rs",
     "rust/crates/recovery-proof/src/replaced.rs"
@@ -43,21 +44,21 @@
     "proof::vector_step::cell_stands": "rust/crates/columnar/src/hash/vector_step.rs",
     "proof::vector_step::needs_decoding": "rust/crates/columnar/src/hash/vector_step.rs",
     "proof::vector_step::is_unordered": "rust/crates/columnar/src/hash/vector_step.rs",
-    "proof::transact_step::guard_answer": "rust/crates/tx/src/transact/transact_step.rs",
-    "proof::transact_step::asks_rows_only": "rust/crates/tx/src/transact/transact_step.rs",
-    "proof::transact_step::answers_rows_only": "rust/crates/tx/src/transact/transact_step.rs",
-    "proof::transact_step::records_rows_only": "rust/crates/tx/src/transact/transact_step.rs",
-    "proof::transact_step::one_effect_each": "rust/crates/tx/src/transact/transact_step.rs",
-    "proof::transact_step::is_rebindable_guard": "rust/crates/tx/src/transact/transact_step.rs",
-    "proof::transact_step::capped_sum": "rust/crates/tx/src/transact/transact_step.rs",
-    "proof::transact_step::capped_size": "rust/crates/tx/src/transact/transact_step.rs",
-    "proof::transact_step::recorded_size": "rust/crates/tx/src/transact/transact_step.rs",
-    "proof::transact_step::proves_since": "rust/crates/tx/src/transact/transact_step.rs",
-    "proof::transact_step::proves_more": "rust/crates/tx/src/transact/transact_step.rs",
-    "proof::transact_step::version_subjects": "rust/crates/tx/src/transact/transact_step.rs",
-    "proof::transact_step::entry_count": "rust/crates/tx/src/transact/transact_step.rs",
-    "proof::transact_step::resolution_count": "rust/crates/tx/src/transact/transact_step.rs",
-    "proof::transact_step::part_count": "rust/crates/tx/src/transact/transact_step.rs",
+    "proof::transact_step::guard_answer": "rust/crates/tx-derive/src/transact_step.rs",
+    "proof::transact_step::asks_rows_only": "rust/crates/tx-derive/src/transact_step.rs",
+    "proof::transact_step::answers_rows_only": "rust/crates/tx-derive/src/transact_step.rs",
+    "proof::transact_step::records_rows_only": "rust/crates/tx-derive/src/transact_step.rs",
+    "proof::transact_step::one_effect_each": "rust/crates/tx-derive/src/transact_step.rs",
+    "proof::transact_step::is_rebindable_guard": "rust/crates/tx-derive/src/transact_step.rs",
+    "proof::transact_step::capped_sum": "rust/crates/tx-derive/src/transact_step.rs",
+    "proof::transact_step::capped_size": "rust/crates/tx-derive/src/transact_step.rs",
+    "proof::transact_step::recorded_size": "rust/crates/tx-derive/src/transact_step.rs",
+    "proof::transact_step::proves_since": "rust/crates/tx-derive/src/transact_step.rs",
+    "proof::transact_step::proves_more": "rust/crates/tx-derive/src/transact_step.rs",
+    "proof::transact_step::version_subjects": "rust/crates/tx-derive/src/transact_step.rs",
+    "proof::transact_step::entry_count": "rust/crates/tx-derive/src/transact_step.rs",
+    "proof::transact_step::resolution_count": "rust/crates/tx-derive/src/transact_step.rs",
+    "proof::transact_step::part_count": "rust/crates/tx-derive/src/transact_step.rs",
     "proof::segment_step::gap_after": "rust/crates/catalog/src/unit_segments/segment_step.rs",
     "proof::segment_step::number_after": "rust/crates/catalog/src/unit_segments/segment_step.rs",
     "proof::segment_step::space_ascends": "rust/crates/catalog/src/unit_segments/segment_step.rs",
@@ -86,14 +87,14 @@
       "defect": "Accept an all-place series without a writer binding.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transact/transact_step.rs",
+          "file": "rust/crates/tx-derive/src/transact_step.rs",
           "find": "if all_places && !writer_bound { None } else { Some(answer) }",
           "replace": "if all_places && writer_bound { None } else { Some(answer) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transact/transact_step.rs",
+          "file": "rust/crates/tx-derive/src/transact_step.rs",
           "function": "guard_answer",
           "category": "postcondition not satisfied"
         }
@@ -647,14 +648,14 @@
       "defect": "Takes a request with a catalog change for one of rows.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transact/transact_step.rs",
+          "file": "rust/crates/tx-derive/src/transact_step.rs",
           "find": " || request.otherwise || request.catalog)",
           "replace": " || request.otherwise)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transact/transact_step.rs",
+          "file": "rust/crates/tx-derive/src/transact_step.rs",
           "function": "asks_rows_only",
           "category": "postcondition not satisfied"
         }
@@ -664,14 +665,14 @@
       "defect": "Takes a replayed answer for a first one.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transact/transact_step.rs",
+          "file": "rust/crates/tx-derive/src/transact_step.rs",
           "find": "        && !(answer.replayed || answer.erases",
           "replace": "        && !(answer.erases"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transact/transact_step.rs",
+          "file": "rust/crates/tx-derive/src/transact_step.rs",
           "function": "answers_rows_only",
           "category": "postcondition not satisfied"
         }
@@ -681,14 +682,14 @@
       "defect": "Takes a record that was read from an entry for a bare one.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transact/transact_step.rs",
+          "file": "rust/crates/tx-derive/src/transact_step.rs",
           "find": " || record.framed || record.appended)",
           "replace": " || record.framed)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transact/transact_step.rs",
+          "file": "rust/crates/tx-derive/src/transact_step.rs",
           "function": "records_rows_only",
           "category": "postcondition not satisfied"
         }
@@ -698,14 +699,14 @@
       "defect": "Accepts a batch of no rows.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transact/transact_step.rs",
+          "file": "rust/crates/tx-derive/src/transact_step.rs",
           "find": "    rows != 0 && effects == rows\n",
           "replace": "    effects == rows\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transact/transact_step.rs",
+          "file": "rust/crates/tx-derive/src/transact_step.rs",
           "function": "one_effect_each",
           "category": "postcondition not satisfied"
         }
@@ -715,14 +716,14 @@
       "defect": "Accepts every guard.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transact/transact_step.rs",
+          "file": "rust/crates/tx-derive/src/transact_step.rs",
           "find": "    unchanged || of_table\n",
           "replace": "    unchanged || !of_table\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transact/transact_step.rs",
+          "file": "rust/crates/tx-derive/src/transact_step.rs",
           "function": "is_rebindable_guard",
           "category": "postcondition not satisfied"
         }
@@ -732,14 +733,14 @@
       "defect": "Loses the right size.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transact/transact_step.rs",
+          "file": "rust/crates/tx-derive/src/transact_step.rs",
           "find": "{ left + right }",
           "replace": "{ left }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transact/transact_step.rs",
+          "file": "rust/crates/tx-derive/src/transact_step.rs",
           "function": "capped_sum",
           "category": "postcondition not satisfied"
         }
@@ -749,14 +750,14 @@
       "defect": "Counts nothing where the size is past every size.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transact/transact_step.rs",
+          "file": "rust/crates/tx-derive/src/transact_step.rs",
           "find": "{ usize::MAX } else { bytes as usize }",
           "replace": "{ 0 } else { bytes as usize }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transact/transact_step.rs",
+          "file": "rust/crates/tx-derive/src/transact_step.rs",
           "function": "capped_size",
           "category": "postcondition not satisfied"
         }
@@ -766,14 +767,14 @@
       "defect": "Leaves the names out.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transact/transact_step.rs",
+          "file": "rust/crates/tx-derive/src/transact_step.rs",
           "find": "    capped_sum(capped_sum(capped_sum(request, frame), capped_size(rows)), named)\n",
           "replace": "    capped_sum(capped_sum(request, frame), capped_size(rows))\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transact/transact_step.rs",
+          "file": "rust/crates/tx-derive/src/transact_step.rs",
           "function": "recorded_size",
           "category": "postcondition not satisfied"
         }
@@ -783,14 +784,14 @@
       "defect": "Refuses a guard that looks back to the end of the prefix.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transact/transact_step.rs",
+          "file": "rust/crates/tx-derive/src/transact_step.rs",
           "find": "    since <= through\n",
           "replace": "    since < through\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transact/transact_step.rs",
+          "file": "rust/crates/tx-derive/src/transact_step.rs",
           "function": "proves_since",
           "category": "postcondition not satisfied"
         }
@@ -800,14 +801,14 @@
       "defect": "Replaces a prefix by one that proves as much.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transact/transact_step.rs",
+          "file": "rust/crates/tx-derive/src/transact_step.rs",
           "find": "    through > held\n",
           "replace": "    through >= held\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transact/transact_step.rs",
+          "file": "rust/crates/tx-derive/src/transact_step.rs",
           "function": "proves_more",
           "category": "postcondition not satisfied"
         }
@@ -817,14 +818,14 @@
       "defect": "Counts each version once.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transact/transact_step.rs",
+          "file": "rust/crates/tx-derive/src/transact_step.rs",
           "find": "    capped_sum(1, capped_sum(versions, versions))\n",
           "replace": "    capped_sum(1, versions)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transact/transact_step.rs",
+          "file": "rust/crates/tx-derive/src/transact_step.rs",
           "function": "version_subjects",
           "category": "postcondition not satisfied"
         }
@@ -834,14 +835,14 @@
       "defect": "Leaves out the entry that names the last rows.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transact/transact_step.rs",
+          "file": "rust/crates/tx-derive/src/transact_step.rs",
           "find": "{ 2 } else { 1 }\n}",
           "replace": "{ 1 } else { 1 }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transact/transact_step.rs",
+          "file": "rust/crates/tx-derive/src/transact_step.rs",
           "function": "entry_count",
           "category": "postcondition not satisfied"
         }
@@ -851,14 +852,14 @@
       "defect": "Leaves out the last resolution.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transact/transact_step.rs",
+          "file": "rust/crates/tx-derive/src/transact_step.rs",
           "find": "{ capped_sum(resolved, 1) }",
           "replace": "{ resolved }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transact/transact_step.rs",
+          "file": "rust/crates/tx-derive/src/transact_step.rs",
           "function": "resolution_count",
           "category": "postcondition not satisfied"
         }
@@ -868,14 +869,14 @@
       "defect": "Counts one of the two records of an erase in parts.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transact/transact_step.rs",
+          "file": "rust/crates/tx-derive/src/transact_step.rs",
           "find": "{ capped_sum(resolved, 2) }",
           "replace": "{ capped_sum(resolved, 1) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transact/transact_step.rs",
+          "file": "rust/crates/tx-derive/src/transact_step.rs",
           "function": "part_count",
           "category": "postcondition not satisfied"
         }
@@ -1140,14 +1141,14 @@
       "defect": "A row entry is lost when no other entry was resolved.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transact/transact_step.rs",
+          "file": "rust/crates/tx-derive/src/transact_step.rs",
           "find": "if owes_rows { capped_sum(resolved, 1) } else { resolved }",
           "replace": "if owes_rows && resolved > 0 { capped_sum(resolved, 1) } else { resolved }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transact/transact_step.rs",
+          "file": "rust/crates/tx-derive/src/transact_step.rs",
           "function": "resolution_count",
           "category": "postcondition not satisfied"
         }

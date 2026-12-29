@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/adapter-api/src/typed/changes/keyed.rs",
     "rust/crates/cell/src/agent/admission.rs",
-    "rust/crates/tx/src/adapter/frame.rs",
+    "rust/crates/tx-derive/src/adapter/frame.rs",
     "rust/crates/cell/src/lifecycle/seats/wake.rs",
     "rust/crates/database/src/attached.rs"
   ],
@@ -24,13 +24,13 @@
     "proof::slots_step::passes_turn": "rust/crates/cell/src/agent/admission/slots_step.rs",
     "proof::slots_step::part_used": "rust/crates/cell/src/agent/admission/slots_step.rs",
     "proof::slots_step::memory_left": "rust/crates/cell/src/agent/admission/slots_step.rs",
-    "proof::frame_step::rises": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-    "proof::frame_step::applied_lists": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-    "proof::frame_step::is_effectless": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-    "proof::frame_step::needs_order": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-    "proof::frame_step::companions_stand": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-    "proof::frame_step::bounds_stand": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-    "proof::frame_step::may_publish": "rust/crates/tx/src/adapter/frame/frame_step.rs",
+    "proof::frame_step::rises": "rust/crates/tx-derive/src/adapter/frame/frame_step.rs",
+    "proof::frame_step::applied_lists": "rust/crates/tx-derive/src/adapter/frame/frame_step.rs",
+    "proof::frame_step::is_effectless": "rust/crates/tx-derive/src/adapter/frame/frame_step.rs",
+    "proof::frame_step::needs_order": "rust/crates/tx-derive/src/adapter/frame/frame_step.rs",
+    "proof::frame_step::companions_stand": "rust/crates/tx-derive/src/adapter/frame/frame_step.rs",
+    "proof::frame_step::bounds_stand": "rust/crates/tx-derive/src/adapter/frame/frame_step.rs",
+    "proof::frame_step::may_publish": "rust/crates/tx-derive/src/adapter/frame/frame_step.rs",
     "proof::seating_step::has_tail": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
     "proof::seating_step::after_write": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
     "proof::seating_step::arms_next": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
@@ -209,14 +209,14 @@
       "defect": "Accept a repeated or descending key at the first ordering failure.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
+          "file": "rust/crates/tx-derive/src/adapter/frame/frame_step.rs",
           "find": "return false;\n        }",
           "replace": "return true;\n        }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
+          "file": "rust/crates/tx-derive/src/adapter/frame/frame_step.rs",
           "function": "rises",
           "category": "postcondition not satisfied"
         }
@@ -226,14 +226,14 @@
       "defect": "Accept more atomic add results than row puts.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
+          "file": "rust/crates/tx-derive/src/adapter/frame/frame_step.rs",
           "find": "puts >= adds && ordered_adds && ordered_erasures",
           "replace": "ordered_adds && ordered_erasures"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
+          "file": "rust/crates/tx-derive/src/adapter/frame/frame_step.rs",
           "function": "applied_lists",
           "category": "postcondition not satisfied"
         }
@@ -243,14 +243,14 @@
       "defect": "An erase-only frame is treated as effectless.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
+          "file": "rust/crates/tx-derive/src/adapter/frame/frame_step.rs",
           "find": "fn is_effectless(writes: usize, adds: usize, erasures: usize) -> bool {\n    writes == 0 && adds == 0 && erasures == 0",
           "replace": "fn is_effectless(writes: usize, adds: usize, erasures: usize) -> bool {\n    writes == 0 && adds == 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
+          "file": "rust/crates/tx-derive/src/adapter/frame/frame_step.rs",
           "function": "is_effectless",
           "category": "postcondition not satisfied"
         }
@@ -260,14 +260,14 @@
       "defect": "An effectless frame with metadata asks for a separate order.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
+          "file": "rust/crates/tx-derive/src/adapter/frame/frame_step.rs",
           "find": "effectless && !manifest && !metadata\n}",
           "replace": "effectless && !manifest\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
+          "file": "rust/crates/tx-derive/src/adapter/frame/frame_step.rs",
           "function": "needs_order",
           "category": "postcondition not satisfied"
         }
@@ -277,14 +277,14 @@
       "defect": "A rejected frame may carry transaction metadata.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
+          "file": "rust/crates/tx-derive/src/adapter/frame/frame_step.rs",
           "find": "!metadata || applied\n}",
           "replace": "!metadata || !applied\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
+          "file": "rust/crates/tx-derive/src/adapter/frame/frame_step.rs",
           "function": "companions_stand",
           "category": "postcondition not satisfied"
         }
@@ -294,14 +294,14 @@
       "defect": "Takes bounds that no denial reports.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
+          "file": "rust/crates/tx-derive/src/adapter/frame/frame_step.rs",
           "find": "    bounds == 0 || denied\n",
           "replace": "    true\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
+          "file": "rust/crates/tx-derive/src/adapter/frame/frame_step.rs",
           "function": "bounds_stand",
           "category": "postcondition not satisfied"
         }
@@ -311,14 +311,14 @@
       "defect": "Records a publication at its predecessor.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
+          "file": "rust/crates/tx-derive/src/adapter/frame/frame_step.rs",
           "find": "    settles && through < position\n",
           "replace": "    settles && through <= position\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
+          "file": "rust/crates/tx-derive/src/adapter/frame/frame_step.rs",
           "function": "may_publish",
           "category": "postcondition not satisfied"
         }

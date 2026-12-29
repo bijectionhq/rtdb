@@ -263,7 +263,8 @@ It opens no storage and takes no `async-trait`, lock or Arrow kernel.
 Its `transit` module owns the passive Transit codec of the XTDB drivers, which only pgwire uses.
 Both read a period or a duration through `rtdb_storage_encoding::temporal_text::iso_interval`, and each gives its refusal a kind of its own wire.
 `rtdb-tx-contract` owns what a caller states of a transaction and what it is told: requests and submissions, valid time, adapter submit options, the premises of a fresh decision, retry keys, receipts, outcomes, refusals, writer admission grants (`WriterAdmission`, `SeatGrant`, `Narrowing`), and the control-plane read ports a writer opens with (`RestoreTimeFenceReader`, `ReservationLimitsReader`, `PrincipalRevocationReader`).
-It reads no stored row and decides nothing. `rtdb-tx` decides over its values, and session and the protocol servers take them without the write path.
+It checks retry horizons and release deadlines from supplied timestamps and reads no stored row.
+`rtdb-tx` decides over its values, and session and the protocol servers take them without the write path.
 `rtdb-wire` generates message bindings for `rtdb.error.v1`, `rtdb.session.v1`, `rtdb.gateway.v1`, `rtdb.v1.Basis`, `rtdb.admin.v1` and `rtdb.peer.v1`.
 It owns the canonical `rtdb.error.v1.Error` codec, which carries an anomaly by its kind alone (field 2 `code` is reserved) and decodes it holding its kind's own code.
 A refusal that its caller can cure carries a typed `rtdb_value::error::Remedy`, which this codec and `InvalidRequest` of `rtdb.v1` both send.
@@ -543,6 +544,9 @@ The writer takes a transaction that is already resolved.
 **Allowed dependencies.** Foundation, Storage and log, and Index, plus these Write path edges.
 
 - `rtdb-maintenance` and `rtdb-erasure` use `rtdb-file-rewrite` for their shared rewrite executor.
+- `rtdb-writer-index -> rtdb-tx-derive` supplies the staged publication model, guarded writes, submit frames and registry derivation.
+  The writer opens the transaction and checks its owner sections before handing its submit frame to index staging.
+  Only tests in `rtdb-writer-index` take `rtdb-tx` for the empty head fixture.
 - `rtdb-maintenance -> rtdb-tx-derive` and `rtdb-tx -> rtdb-tx-derive` share typed section derivation, stored cells and record effects.
   Derivation and replay diagnostics share the invalid record code from `rtdb-tx-contract`.
   Only tests in `rtdb-tx-derive` use `rtdb-query` to read derived sections.
@@ -911,6 +915,7 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-cell-ingress` | `rtdb-cell` | The ingress takes routed members and authenticated channels without control authority. |
 | `rtdb-cell-custody` | `rtdb-cell` | Custody implements pool contracts without depending on the lifecycle executor. |
 | `rtdb-cell-custody` | `rtdb-cell-ingress` | Custody implements pool ports and has no client listener. |
+| `rtdb-writer-index` | `rtdb-tx` | Index staging takes validated submit frames and prepares publications through tx-derive. Only tests use the transaction head fixture. |
 | `rtdb-writer-index` | `rtdb-writer` | The staging directory acts on supplied pages and owns no writer seat. |
 | `rtdb-writer-retention` | `rtdb-writer` | Floor projection reads a captured prefix and cannot reach a live writer. |
 | `rtdb-dr-export` | `rtdb-writer` | Exports read durable history through a private replay seat and cannot reach the serving writer. |

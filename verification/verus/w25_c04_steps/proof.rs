@@ -17,7 +17,7 @@ mod operand_step;
 mod root_objects_step;
 #[path = "../../../rust/crates/fold-persisted/src/live/transaction/placement/placement_step.rs"]
 mod placement_step;
-#[path = "../../../rust/crates/tx/src/family/refusal/refusal_step.rs"]
+#[path = "../../../rust/crates/tx-derive/src/family/refusal/refusal_step.rs"]
 mod refusal_step;
 
 mod laws;

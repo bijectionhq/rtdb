@@ -4,7 +4,7 @@
     "rust/crates/cell/src/followers.rs",
     "rust/crates/unit-store/src/plaintext_cache.rs",
     "rust/crates/adapter-services/src/protocol/fields.rs",
-    "rust/crates/tx/src/family/request/recorded.rs",
+    "rust/crates/tx-derive/src/family/request/recorded.rs",
     "rust/crates/submit/src/submit/columnar.rs"
   ],
   "flags": [
@@ -53,8 +53,8 @@
     "proof::fields_step::longest_key": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
     "proof::fields_step::interval_fits": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
     "proof::fields_step::feed_name": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
-    "proof::recorded_step::arm_fields": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-    "proof::recorded_step::intent_stands": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
+    "proof::recorded_step::arm_fields": "rust/crates/tx-derive/src/family/request/recorded/recorded_step.rs",
+    "proof::recorded_step::intent_stands": "rust/crates/tx-derive/src/family/request/recorded/recorded_step.rs",
     "proof::columnar_step::rows_after": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
     "proof::columnar_step::next_row": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
     "proof::columnar_step::rows_held": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
@@ -73,14 +73,14 @@
       "defect": "A withheld arm accepts blinding alongside its digest.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
+          "file": "rust/crates/tx-derive/src/family/request/recorded/recorded_step.rs",
           "find": "if kept { !primary } else { primary && !blinded }",
           "replace": "if kept { !primary } else { primary }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
+          "file": "rust/crates/tx-derive/src/family/request/recorded/recorded_step.rs",
           "function": "arm_fields",
           "category": "postcondition not satisfied"
         }
@@ -719,14 +719,14 @@
       "defect": "Refuses an intent beside its manifest.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
+          "file": "rust/crates/tx-derive/src/family/request/recorded/recorded_step.rs",
           "find": "    manifest || !intent\n",
           "replace": "    !intent\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
+          "file": "rust/crates/tx-derive/src/family/request/recorded/recorded_step.rs",
           "function": "intent_stands",
           "category": "postcondition not satisfied"
         }
@@ -940,14 +940,14 @@
       "defect": "A retained arm also accepts a digest reserved for withheld operations.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
+          "file": "rust/crates/tx-derive/src/family/request/recorded/recorded_step.rs",
           "find": "if kept { !primary } else { primary && !blinded }",
           "replace": "if kept { true } else { primary && !blinded }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
+          "file": "rust/crates/tx-derive/src/family/request/recorded/recorded_step.rs",
           "function": "arm_fields",
           "category": "postcondition not satisfied"
         }

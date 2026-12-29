@@ -32,7 +32,7 @@ use production as system_time;
 #[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 mod timestamp;
 
-#[path = "../../../rust/crates/tx/src/model/granted.rs"]
+#[path = "../../../rust/crates/tx-derive/src/model/granted.rs"]
 mod transact;
 
 #[path = "../../../rust/crates/tx-contract/src/transaction_api/settlement.rs"]

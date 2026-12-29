@@ -613,7 +613,7 @@ pub fn mixed_entry() -> Anomaly {
 pub(crate) fn erasure_derived_tables(
     submission: &crate::transact::RecordedSubmission, effects: &[Effect],
 ) -> Option<std::collections::BTreeSet<rtdb_storage_encoding::id::TableRef>> {
-    if !submission.erased_only() { return None; }
+    if !submission.applied_ops().is_some_and(rtdb_query::submit::erases_only) { return None; }
     let mut tables = posted_changes(effects);
     tables.insert(crate::erased_units::marker_table());
     Some(tables)
@@ -1220,12 +1220,14 @@ mod tests {
 pub fn frame_transaction(
     projection: &RecordProjection, sections: &rtdb_history::Entry,
 ) -> Result<Option<crate::transact::ResolvedTransact>> {
-    if let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections)? {
-        return Ok(Some(tx));
-    }
-    let Some(carried) = projection.local_transaction()? else { return Ok(None); };
-    let TransactionRecord::Tx(tx) = TransactionRecord::from_carried(carried)?;
-    Ok(Some(tx))
+    let application = match EntryBatch::read(sections)? {
+        Some(EntryBatch::Application(tx)) => Some(tx),
+        Some(EntryBatch::Trust(_)) | None => None,
+    };
+    rtdb_tx_derive::log_entry::frame_transaction(projection, application, |carried| {
+        let TransactionRecord::Tx(tx) = TransactionRecord::from_carried(carried)?;
+        Ok(tx)
+    })
 }
 
 /// Passive WAL batch framing codec backed by a shared [`rtdb_format::batch_ipc::SchemaRegistry`]

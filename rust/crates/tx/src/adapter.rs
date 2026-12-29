@@ -1,23 +1,16 @@
 //! Durable adapter frame encoding.
 
-use rtdb_submit::submit::SUBMIT_ENVELOPE;
+pub use rtdb_tx_derive::adapter::{SubmitFrame, submit_fingerprint};
+pub(crate) use rtdb_tx_derive::adapter::{ordered_fingerprint, recorded_fingerprint};
+#[cfg(test)]
+pub(crate) use rtdb_tx_derive::adapter::{fingerprint, submission_fingerprint};
 
-mod fingerprint;
-mod frame;
-pub use fingerprint::submit_fingerprint;
-#[cfg(test)]
-pub(crate) use fingerprint::fingerprint;
-#[cfg(test)]
-pub(crate) use fingerprint::submission_fingerprint;
-#[cfg(test)]
-pub(crate) use fingerprint::commitments;
-pub(crate) use fingerprint::{ordered_fingerprint, recorded_fingerprint};
-pub use frame::SubmitFrame;
-
-const _: () = assert!(
-    (SUBMIT_ENVELOPE.max_guards + SUBMIT_ENVELOPE.max_mutations) as usize
-        == rtdb_log::MAX_APPEND_RECORDS
-);
+pub(crate) fn from_batch(batch: rtdb_query::judge::PreparedBatch) -> SubmitFrame {
+    SubmitFrame::ordered(
+        batch.predecessor(), batch.position(), batch.time(), batch.observed(), *batch.principal(),
+        batch.retry_key().clone(), *batch.fingerprint(), batch.reclaimed_bounds().to_vec(), batch.into_outcome(),
+    )
+}
 
 #[cfg(test)]
 mod tests;

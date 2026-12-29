@@ -1,15 +1,15 @@
 {
   "summary": "Classify recorded submissions by outcome, principal and publication manifest.",
   "caller_sources": [
-    "rust/crates/tx/src/family/request/recorded.rs"
+    "rust/crates/tx-derive/src/family/request/recorded.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::kept_arm::Answered::kept": "rust/crates/tx/src/family/request/kept_arm.rs",
-    "proof::kept_arm::applied": "rust/crates/tx/src/family/request/kept_arm.rs",
-    "proof::kept_arm::kind_of": "rust/crates/tx/src/family/request/kept_arm.rs",
+    "proof::kept_arm::Answered::kept": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
+    "proof::kept_arm::applied": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
+    "proof::kept_arm::kind_of": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
     "proof::laws::only_an_applied_client_submission_is_an_append": "verification/verus/kept_arm/laws.rs"
   },
   "controls": {
@@ -17,14 +17,14 @@
       "defect": "An applied batch loses every operation on replay.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/request/kept_arm.rs",
+          "file": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
           "find": "        Answered::Applied => Some(ops),",
           "replace": "        Answered::Applied => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/request/kept_arm.rs",
+          "file": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
           "function": "applied",
           "category": "postcondition not satisfied"
         }
@@ -34,14 +34,14 @@
       "defect": "A capacity denial loses the operations it must retain.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/request/kept_arm.rs",
+          "file": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
           "find": "!matches!(self, Self::Refused)",
           "replace": "matches!(self, Self::Applied)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/request/kept_arm.rs",
+          "file": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
           "function": "kept",
           "category": "postcondition not satisfied"
         }
@@ -51,14 +51,14 @@
       "defect": "The record of a publication reads as a caller's own append.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/request/kept_arm.rs",
+          "file": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
           "find": "Answered::Applied if publishes => SubmissionKind::Publication,",
           "replace": "Answered::Applied if publishes => SubmissionKind::Append,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/request/kept_arm.rs",
+          "file": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
           "function": "kind_of",
           "category": "postcondition not satisfied"
         }

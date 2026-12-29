@@ -1,46 +1,46 @@
 {
   "summary": "What the writer binds to an admitted request, and what the effects of a request do. Each binding changes its own part of the typed submission and leaves every other part of the request as it was; a request without a typed submission takes none, or is refused where the writer relies on the binding. A request only validates where it has no submission and neither branch has an effect. A branch erases exactly where one of its row effects is an erase, of a placed table too, and writes where it has any other effect.",
   "caller_sources": [
-    "rust/crates/tx/src/model.rs"
+    "rust/crates/tx-derive/src/model.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::effects::RowEffect::table": "rust/crates/tx/src/model/effects.rs",
-    "proof::effects::RowEffect::does": "rust/crates/tx/src/model/effects.rs",
-    "proof::effects::RowEffect::is_erase": "rust/crates/tx/src/model/effects.rs",
-    "proof::effects::CatalogEffect::table": "rust/crates/tx/src/model/effects.rs",
-    "proof::effects::Effects::default": "rust/crates/tx/src/model/effects.rs",
-    "proof::effects::Effects::rows": "rust/crates/tx/src/model/effects.rs",
-    "proof::effects::Effects::catalog": "rust/crates/tx/src/model/effects.rs",
-    "proof::effects::Effects::is_empty": "rust/crates/tx/src/model/effects.rs",
-    "proof::effects::Effects::used": "rust/crates/tx/src/model/effects.rs",
-    "proof::submission::GuardedWrite::with_decision": "rust/crates/tx/src/model/submission.rs",
-    "proof::submission::GuardedWrite::adapter_submit": "rust/crates/tx/src/model/submission.rs",
-    "proof::submission::GuardedWrite::with_span": "rust/crates/tx/src/model/submission.rs",
-    "proof::submission::GuardedWrite::publication_live_until": "rust/crates/tx/src/model/submission.rs",
-    "proof::submission::GuardedWrite::with_closed_ancestors": "rust/crates/tx/src/model/submission.rs",
-    "proof::submission::GuardedWrite::with_submit_work": "rust/crates/tx/src/model/submission.rs",
-    "proof::submission::GuardedWrite::with_append_mark": "rust/crates/tx/src/model/submission.rs",
-    "proof::submission::GuardedWrite::with_turn": "rust/crates/tx/src/model/submission.rs",
-    "proof::submission::GuardedWrite::validates_only": "rust/crates/tx/src/model/submission.rs",
+    "proof::effects::RowEffect::table": "rust/crates/tx-derive/src/model/effects.rs",
+    "proof::effects::RowEffect::does": "rust/crates/tx-derive/src/model/effects.rs",
+    "proof::effects::RowEffect::is_erase": "rust/crates/tx-derive/src/model/effects.rs",
+    "proof::effects::CatalogEffect::table": "rust/crates/tx-derive/src/model/effects.rs",
+    "proof::effects::Effects::default": "rust/crates/tx-derive/src/model/effects.rs",
+    "proof::effects::Effects::rows": "rust/crates/tx-derive/src/model/effects.rs",
+    "proof::effects::Effects::catalog": "rust/crates/tx-derive/src/model/effects.rs",
+    "proof::effects::Effects::is_empty": "rust/crates/tx-derive/src/model/effects.rs",
+    "proof::effects::Effects::used": "rust/crates/tx-derive/src/model/effects.rs",
+    "proof::submission::GuardedWrite::with_decision": "rust/crates/tx-derive/src/model/submission.rs",
+    "proof::submission::GuardedWrite::adapter_submit": "rust/crates/tx-derive/src/model/submission.rs",
+    "proof::submission::GuardedWrite::with_span": "rust/crates/tx-derive/src/model/submission.rs",
+    "proof::submission::GuardedWrite::publication_live_until": "rust/crates/tx-derive/src/model/submission.rs",
+    "proof::submission::GuardedWrite::with_closed_ancestors": "rust/crates/tx-derive/src/model/submission.rs",
+    "proof::submission::GuardedWrite::with_submit_work": "rust/crates/tx-derive/src/model/submission.rs",
+    "proof::submission::GuardedWrite::with_append_mark": "rust/crates/tx-derive/src/model/submission.rs",
+    "proof::submission::GuardedWrite::with_turn": "rust/crates/tx-derive/src/model/submission.rs",
+    "proof::submission::GuardedWrite::validates_only": "rust/crates/tx-derive/src/model/submission.rs",
     "proof::laws::the_default_branch_needs_no_write_or_erase_rights": "verification/verus/guarded_write/laws.rs",
     "proof::laws::a_request_without_a_submission_takes_nothing": "verification/verus/guarded_write/laws.rs",
     "proof::laws::a_request_that_only_validates_changes_nothing": "verification/verus/guarded_write/laws.rs",
     "proof::laws::an_erase_is_told_wherever_it_stands": "verification/verus/guarded_write/laws.rs",
     "proof::laws::an_erase_tells_the_table_that_it_names": "verification/verus/guarded_write/laws.rs",
     "proof::laws::a_declaration_tells_the_table_that_it_names": "verification/verus/guarded_write/laws.rs",
-    "proof::submission::GuardedWrite::with_publication_lease": "rust/crates/tx/src/model/submission.rs",
-    "proof::submission::GuardedWrite::with_looked_up": "rust/crates/tx/src/model/submission.rs",
-    "proof::submission::GuardedWrite::releasing": "rust/crates/tx/src/model/submission.rs",
-    "proof::submission::GuardedWrite::with_expected_incarnation": "rust/crates/tx/src/model/submission.rs"
+    "proof::submission::GuardedWrite::with_publication_lease": "rust/crates/tx-derive/src/model/submission.rs",
+    "proof::submission::GuardedWrite::with_looked_up": "rust/crates/tx-derive/src/model/submission.rs",
+    "proof::submission::GuardedWrite::releasing": "rust/crates/tx-derive/src/model/submission.rs",
+    "proof::submission::GuardedWrite::with_expected_incarnation": "rust/crates/tx-derive/src/model/submission.rs"
   },
   "controls": {
     "default_branch_may_change_the_catalog": {
       "defect": "The default branch excludes row effects but still permits declarations.",
       "mutate": [{
-        "file": "rust/crates/tx/src/model/effects.rs",
+        "file": "rust/crates/tx-derive/src/model/effects.rs",
         "find": "ensures out.applies_nothing()",
         "replace": "ensures out.rows@.len() == 0"
       }],
@@ -49,7 +49,7 @@
     "default_branch_may_change_rows": {
       "defect": "The default branch excludes declarations but still permits row writes and erases.",
       "mutate": [{
-        "file": "rust/crates/tx/src/model/effects.rs",
+        "file": "rust/crates/tx-derive/src/model/effects.rs",
         "find": "ensures out.applies_nothing()",
         "replace": "ensures out.catalog@.len() == 0"
       }],
@@ -59,14 +59,14 @@
       "defect": "An erase of a placed table asks for the right to write.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/effects.rs",
+          "file": "rust/crates/tx-derive/src/model/effects.rs",
           "find": "Self::Erase { .. } | Self::ErasePlaced { .. } => Does::Erases,\n            Self::Put",
           "replace": "Self::Erase { .. } => Does::Erases,\n            Self::ErasePlaced { .. } | Self::Put"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/effects.rs",
+          "file": "rust/crates/tx-derive/src/model/effects.rs",
           "function": "does",
           "category": "postcondition not satisfied"
         }
@@ -76,14 +76,14 @@
       "defect": "A branch that erases asks for no right to erase.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/effects.rs",
+          "file": "rust/crates/tx-derive/src/model/effects.rs",
           "find": "used.with(self.rows[read].does())",
           "replace": "used.with(Does::Writes)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/effects.rs",
+          "file": "rust/crates/tx-derive/src/model/effects.rs",
           "function": "used",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -93,14 +93,14 @@
       "defect": "The decision is ordered without the turn that its caller holds.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/submission.rs",
+          "file": "rust/crates/tx-derive/src/model/submission.rs",
           "find": "Some(held) => Some(AdapterSubmission { turn, ..held }),",
           "replace": "Some(held) => Some(held),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/submission.rs",
+          "file": "rust/crates/tx-derive/src/model/submission.rs",
           "function": "with_turn",
           "category": "postcondition not satisfied"
         }
@@ -110,14 +110,14 @@
       "defect": "A request whose failure branch writes is answered as a validation.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/submission.rs",
+          "file": "rust/crates/tx-derive/src/model/submission.rs",
           "find": "self.adapter.is_none() && self.otherwise.is_empty() && self.then.is_empty()",
           "replace": "self.adapter.is_none() && self.then.is_empty()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/submission.rs",
+          "file": "rust/crates/tx-derive/src/model/submission.rs",
           "function": "validates_only",
           "category": "postcondition not satisfied"
         }
@@ -127,7 +127,7 @@
       "defect": "The contract lets a request without a submission leave with one.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/submission.rs",
+          "file": "rust/crates/tx-derive/src/model/submission.rs",
           "find": "out == self.submitting(match self.adapter { Some(held) => Some(held.orphaned()), None => None }),",
           "replace": "out == self.submitting(match self.adapter { Some(held) => Some(held.orphaned()), None => out.adapter }),"
         }
@@ -144,7 +144,7 @@
       "defect": "The contract of a validation says nothing of the branch for a failed guard.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/submission.rs",
+          "file": "rust/crates/tx-derive/src/model/submission.rs",
           "find": "out == (self.adapter is None && self.then.applies_nothing() && self.otherwise.applies_nothing()),",
           "replace": "out ==> self.adapter is None && self.then.applies_nothing(),"
         }
@@ -161,7 +161,7 @@
       "defect": "The contract lets a branch that erases be told as one that does not.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/effects.rs",
+          "file": "rust/crates/tx-derive/src/model/effects.rs",
           "find": "        out.erases == (exists|i: int| 0 <= i < self.rows@.len()",
           "replace": "        out.erases ==> (exists|i: int| 0 <= i < self.rows@.len()"
         }
@@ -178,7 +178,7 @@
       "defect": "Only a put is known to tell the table that it writes, so an erase could be judged at another one.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/effects.rs",
+          "file": "rust/crates/tx-derive/src/model/effects.rs",
           "find": "ensures *out == self.written()",
           "replace": "ensures self is Put ==> *out == self.written()"
         }
@@ -195,7 +195,7 @@
       "defect": "Nothing says that a declaration is judged at the table that it declares.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/effects.rs",
+          "file": "rust/crates/tx-derive/src/model/effects.rs",
           "find": "ensures match *self { Self::Declare { table, .. } => *out == table }",
           "replace": "ensures match *self { Self::Declare { table, .. } => *out == table || *out != table }"
         }
@@ -212,14 +212,14 @@
       "defect": "An erase is taken for a write, and a write for an erase.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/effects.rs",
+          "file": "rust/crates/tx-derive/src/model/effects.rs",
           "find": "matches!(self.does(), Does::Erases)",
           "replace": "matches!(self.does(), Does::Writes)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/effects.rs",
+          "file": "rust/crates/tx-derive/src/model/effects.rs",
           "function": "is_erase",
           "category": "postcondition not satisfied"
         }
@@ -229,14 +229,14 @@
       "defect": "The row effects of a branch are lost as it is built.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/effects.rs",
+          "file": "rust/crates/tx-derive/src/model/effects.rs",
           "find": "Self { catalog: Vec::new(), rows }",
           "replace": "Self { catalog: Vec::new(), rows: Vec::new() }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/effects.rs",
+          "file": "rust/crates/tx-derive/src/model/effects.rs",
           "function": "rows",
           "category": "postcondition not satisfied"
         }
@@ -246,14 +246,14 @@
       "defect": "The declarations of a branch are lost as it is built.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/effects.rs",
+          "file": "rust/crates/tx-derive/src/model/effects.rs",
           "find": "Self { catalog, rows: Vec::new() }",
           "replace": "Self { catalog: Vec::new(), rows: Vec::new() }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/effects.rs",
+          "file": "rust/crates/tx-derive/src/model/effects.rs",
           "function": "catalog",
           "category": "postcondition not satisfied"
         }
@@ -263,14 +263,14 @@
       "defect": "A branch that declares a table and writes no row counts as one without effects.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/effects.rs",
+          "file": "rust/crates/tx-derive/src/model/effects.rs",
           "find": "self.catalog.is_empty() && self.rows.is_empty()",
           "replace": "self.rows.is_empty()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/effects.rs",
+          "file": "rust/crates/tx-derive/src/model/effects.rs",
           "function": "is_empty",
           "category": "postcondition not satisfied"
         }
@@ -280,14 +280,14 @@
       "defect": "The recorded decision answers without its evidence.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/submission.rs",
+          "file": "rust/crates/tx-derive/src/model/submission.rs",
           "find": "Some(AdapterSubmission { decision, ..held })",
           "replace": "Some(held)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/submission.rs",
+          "file": "rust/crates/tx-derive/src/model/submission.rs",
           "function": "with_decision",
           "category": "postcondition not satisfied"
         }
@@ -297,14 +297,14 @@
       "defect": "The work of a submission is dropped.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/submission.rs",
+          "file": "rust/crates/tx-derive/src/model/submission.rs",
           "find": "Some(AdapterSubmission { work, ..held })",
           "replace": "Some(held)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/submission.rs",
+          "file": "rust/crates/tx-derive/src/model/submission.rs",
           "function": "with_submit_work",
           "category": "postcondition not satisfied"
         }
@@ -314,14 +314,14 @@
       "defect": "The mark of the append is dropped.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/submission.rs",
+          "file": "rust/crates/tx-derive/src/model/submission.rs",
           "find": "Some(AdapterSubmission { append, ..held })",
           "replace": "Some(held)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/submission.rs",
+          "file": "rust/crates/tx-derive/src/model/submission.rs",
           "function": "with_append_mark",
           "category": "postcondition not satisfied"
         }
@@ -331,14 +331,14 @@
       "defect": "A submission asks for a SPAN turn that its caller did not authorize.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/submission.rs",
+          "file": "rust/crates/tx-derive/src/model/submission.rs",
           "find": "span: if span { Some(Span::Requested) } else { None }, ..held",
           "replace": "span: Some(Span::Requested), ..held"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/submission.rs",
+          "file": "rust/crates/tx-derive/src/model/submission.rs",
           "function": "with_span",
           "category": "postcondition not satisfied"
         }
@@ -348,14 +348,14 @@
       "defect": "A typed submission reads as a request without one.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/submission.rs",
+          "file": "rust/crates/tx-derive/src/model/submission.rs",
           "find": "Some(submission) => Some((&submission.principal, &submission.submit))",
           "replace": "Some(_) => None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/submission.rs",
+          "file": "rust/crates/tx-derive/src/model/submission.rs",
           "function": "adapter_submit",
           "category": "postcondition not satisfied"
         }
@@ -365,14 +365,14 @@
       "defect": "A publication that ends reads as one without an end.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/submission.rs",
+          "file": "rust/crates/tx-derive/src/model/submission.rs",
           "find": "Some(adapter) => adapter.publication_live_until",
           "replace": "Some(_) => None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/submission.rs",
+          "file": "rust/crates/tx-derive/src/model/submission.rs",
           "function": "publication_live_until",
           "category": "postcondition not satisfied"
         }
@@ -382,14 +382,14 @@
       "defect": "A write forgets which closed units it looked up.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/submission.rs",
+          "file": "rust/crates/tx-derive/src/model/submission.rs",
           "find": "Some(held) => Some(AdapterSubmission { looked_up: Some(own), ..held }),",
           "replace": "Some(held) => Some(held),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/submission.rs",
+          "file": "rust/crates/tx-derive/src/model/submission.rs",
           "function": "with_looked_up",
           "category": "postcondition not satisfied"
         }
@@ -399,14 +399,14 @@
       "defect": "A write that publishes nothing takes the deadline of staged parts.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/submission.rs",
+          "file": "rust/crates/tx-derive/src/model/submission.rs",
           "find": "                if held.publication_manifest.is_none() { return Err(Untyped); }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/submission.rs",
+          "file": "rust/crates/tx-derive/src/model/submission.rs",
           "function": "with_publication_lease",
           "category": "postcondition not satisfied"
         }
@@ -416,14 +416,14 @@
       "defect": "A publication goes on that releases none of its staged bytes.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/submission.rs",
+          "file": "rust/crates/tx-derive/src/model/submission.rs",
           "find": "next >= held {",
           "replace": "next > held {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/submission.rs",
+          "file": "rust/crates/tx-derive/src/model/submission.rs",
           "function": "releasing",
           "category": "postcondition not satisfied"
         }
@@ -433,14 +433,14 @@
       "defect": "Leaves adapter ancestry open after closure.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/submission.rs",
+          "file": "rust/crates/tx-derive/src/model/submission.rs",
           "find": "Some(AdapterSubmission { closed_ancestors: true, ..held })",
           "replace": "Some(AdapterSubmission { closed_ancestors: false, ..held })"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/submission.rs",
+          "file": "rust/crates/tx-derive/src/model/submission.rs",
           "function": "with_closed_ancestors",
           "category": "postcondition not satisfied"
         }
@@ -450,14 +450,14 @@
       "defect": "The contract excludes the table written by a row effect.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/effects.rs",
+          "file": "rust/crates/tx-derive/src/model/effects.rs",
           "find": "*out == self.written()",
           "replace": "*out != self.written()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/effects.rs",
+          "file": "rust/crates/tx-derive/src/model/effects.rs",
           "function": "table",
           "category": "postcondition not satisfied"
         }
@@ -467,14 +467,14 @@
       "defect": "The contract excludes the table named by a declaration.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/effects.rs",
+          "file": "rust/crates/tx-derive/src/model/effects.rs",
           "find": "Self::Declare { table, .. } => *out == table",
           "replace": "Self::Declare { table, .. } => *out != table"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/effects.rs",
+          "file": "rust/crates/tx-derive/src/model/effects.rs",
           "function": "table",
           "category": "postcondition not satisfied"
         }
@@ -484,14 +484,14 @@
       "defect": "A typed write silently drops the database incarnation supplied by its caller.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/submission.rs",
+          "file": "rust/crates/tx-derive/src/model/submission.rs",
           "find": "Some(held) => Some(AdapterSubmission { expected_incarnation, ..held }),",
           "replace": "Some(held) => Some(AdapterSubmission { expected_incarnation: None, ..held }),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/submission.rs",
+          "file": "rust/crates/tx-derive/src/model/submission.rs",
           "function": "with_expected_incarnation",
           "category": "postcondition not satisfied"
         }

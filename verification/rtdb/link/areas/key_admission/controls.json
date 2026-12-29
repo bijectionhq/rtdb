@@ -1,7 +1,7 @@
 [
   {
     "name": "the_history_window_is_forgotten",
-    "file": "rust/crates/tx/src/ledger/key_admission.rs",
+    "file": "rust/crates/tx-contract/src/ledger/key_admission.rs",
     "find": "    window(horizon, sample, folded, if history < longest { history } else { longest })",
     "replace": "    window(horizon, sample, folded, longest)",
     "theorem": "link_admission"

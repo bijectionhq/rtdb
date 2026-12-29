@@ -6,7 +6,7 @@
     "rust/crates/session/src/connection/attached_connection.rs",
     "rust/crates/adapter-services/src/protocol/native.rs",
     "rust/crates/auth/src/lib.rs",
-    "rust/crates/tx/src/model.rs",
+    "rust/crates/tx-derive/src/model.rs",
     "rust/crates/database/src/transaction.rs"
   ],
   "flags": [
@@ -24,8 +24,8 @@
     "proof::set::RightSet::contains": "rust/crates/trust/src/rights/set.rs",
     "proof::set::RightSet::is_subset_of": "rust/crates/trust/src/rights/set.rs",
     "proof::set::Right::ordinal": "rust/crates/trust/src/rights/set.rs",
-    "proof::effect_use::EffectUse::with": "rust/crates/tx/src/model/effect_use.rs",
-    "proof::effect_use::EffectUse::and": "rust/crates/tx/src/model/effect_use.rs",
+    "proof::effect_use::EffectUse::with": "rust/crates/tx-derive/src/model/effect_use.rs",
+    "proof::effect_use::EffectUse::and": "rust/crates/tx-derive/src/model/effect_use.rs",
     "proof::laws::a_write_needs_the_right_of_all_that_it_does": "verification/verus/write_rights/laws.rs",
     "proof::laws::no_effect_goes_without_a_right": "verification/verus/write_rights/laws.rs",
     "proof::laws::the_paths_agree_on_an_ordinary_write": "verification/verus/write_rights/laws.rs",
@@ -344,14 +344,14 @@
       "defect": "An erase after a put makes the write one that only erases, so whoever may only erase may also put.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/effect_use.rs",
+          "file": "rust/crates/tx-derive/src/model/effect_use.rs",
           "find": "Self { erases: true, writes: self.writes }",
           "replace": "Self { erases: true, writes: false }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/effect_use.rs",
+          "file": "rust/crates/tx-derive/src/model/effect_use.rs",
           "function": "with",
           "category": "postcondition not satisfied"
         }
@@ -361,14 +361,14 @@
       "defect": "Only the first branch counts, so an erase in the other one asks for no right to erase.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/effect_use.rs",
+          "file": "rust/crates/tx-derive/src/model/effect_use.rs",
           "find": "erases: self.erases || other.erases, writes: self.writes || other.writes",
           "replace": "erases: self.erases, writes: self.writes || other.writes"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/effect_use.rs",
+          "file": "rust/crates/tx-derive/src/model/effect_use.rs",
           "function": "and",
           "category": "postcondition not satisfied"
         }

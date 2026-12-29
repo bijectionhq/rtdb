@@ -9,7 +9,7 @@
     "rust/crates/xtql/src/literal.rs",
     "rust/crates/storage-encoding/src/value.rs",
     "rust/crates/columnar/src/values.rs",
-    "rust/crates/tx/src/family.rs"
+    "rust/crates/tx-derive/src/family.rs"
   ],
   "flags": [
     "--no-external-by-default",

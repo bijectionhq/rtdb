@@ -2,7 +2,7 @@ import RTDB.Link.Generated
 import RTDB.Transaction.WriteRights
 
 /-! The projection in `verification/verus/write_rights/laws.rs` characterizes coverage of `RightSet::of_write`.
-The effect counts come from `rust/crates/tx/src/model/effect_use.rs`. -/
+The effect counts come from `rust/crates/tx-derive/src/model/effect_use.rs`. -/
 
 namespace RTDB.Link.write_rights
 

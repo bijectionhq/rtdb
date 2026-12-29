@@ -21,7 +21,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/family/typed.rs"
+        "rust/crates/tx-derive/src/family/typed.rs"
       ],
       "require": {
         "a decoded mutation without an admitted kind is refused": "fn mutation_of\\(mutation: proto::Mutation\\) -> Result<Mutation> \\{\\s*use proto::mutation::Kind;\\s*let kind = required\\(mutation\\.kind, \"a mutation's kind\"\\)\\?;"

@@ -1049,8 +1049,8 @@ fn a_sweep_decides_and_replays_alike() {
     };
     let first = decide(page.clone());
     let second = decide(page.iter().cloned().rev().collect());
-    let frame = SubmitFrame::from_batch(first.clone()).encode().unwrap();
-    assert_eq!(frame, SubmitFrame::from_batch(second.clone()).encode().unwrap());
+    let frame = crate::adapter::from_batch(first.clone()).encode().unwrap();
+    assert_eq!(frame, crate::adapter::from_batch(second.clone()).encode().unwrap());
     assert_eq!(SubmitFrame::decode(&frame).unwrap().outcome(), first.outcome());
 }
 
@@ -1103,7 +1103,7 @@ fn a_retract_tombstones_only_live_intersections() {
     assert_eq!(writes, &[(100, 110), (135, 150)].map(|(from, to)| Write::Delete {
         table: table(), key: key.clone(), valid: DeleteValidTime::Interval(ValidTime { from, to: Some(to) }), units: Default::default(),
     }));
-    assert_eq!(SubmitFrame::decode(&SubmitFrame::from_batch(batch.clone()).encode().unwrap()).unwrap().outcome(), batch.outcome());
+    assert_eq!(SubmitFrame::decode(&crate::adapter::from_batch(batch.clone()).encode().unwrap()).unwrap().outcome(), batch.outcome());
     let only_gap = submit(vec![Mutation::Retract {
         table: table(), key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() },
         from: Some(Instant::At(110)), to: Some(Instant::At(135)), units: Default::default(),
@@ -1162,7 +1162,7 @@ fn a_delete_has_a_deterministic_decision_and_replay() {
     let batch = submit(vec![delete]);
     let (Ok(Resolution::Append(first)), Ok(Resolution::Append(second))) = (decide(&view, &batch), decide(&view, &batch)) else { panic!("appended") };
     assert_eq!(first, second);
-    let frame = SubmitFrame::from_batch(first.at_log_position(Version(6)).unwrap()).encode().unwrap();
+    let frame = crate::adapter::from_batch(first.at_log_position(Version(6)).unwrap()).encode().unwrap();
     let decoded = SubmitFrame::decode(&frame).unwrap();
     assert!(matches!(decoded.evidence(rtdb_submit::submit::batch_digest(&frame)), rtdb_submit::submit::Evidence::Applied { .. }));
 }

@@ -1,7 +1,7 @@
 {
   "summary": "The type of a declared column in a stored submission, down to the types within it. One table says what a stored type means. The writer writes what means the type that it was given, and the reader answers with a type that the stored one means. It refuses only what means no type that a column may have, and it never refuses a type whose decimals have 1 to 38 digits.",
   "caller_sources": [
-    "rust/crates/tx/src/family/typed.rs",
+    "rust/crates/tx-derive/src/family/typed.rs",
     "rust/crates/schema/src/model.rs"
   ],
   "flags": [
@@ -10,11 +10,11 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::column_types::column_type": "rust/crates/tx/src/family/column_types.rs",
-    "proof::column_types::field_types": "rust/crates/tx/src/family/column_types.rs",
-    "proof::column_types::column_type_said": "rust/crates/tx/src/family/column_types.rs",
-    "proof::column_types::field_types_said": "rust/crates/tx/src/family/column_types.rs",
-    "proof::column_types::field_type_said": "rust/crates/tx/src/family/column_types.rs",
+    "proof::column_types::column_type": "rust/crates/tx-derive/src/family/column_types.rs",
+    "proof::column_types::field_types": "rust/crates/tx-derive/src/family/column_types.rs",
+    "proof::column_types::column_type_said": "rust/crates/tx-derive/src/family/column_types.rs",
+    "proof::column_types::field_types_said": "rust/crates/tx-derive/src/family/column_types.rs",
+    "proof::column_types::field_type_said": "rust/crates/tx-derive/src/family/column_types.rs",
     "proof::decimal_type::decimal_digits": "rust/crates/value/src/model/decimal_type.rs",
     "proof::laws::a_stored_type_means_one": "verification/verus/stored_column_types/laws.rs",
     "proof::laws::a_column_type_comes_back": "verification/verus/stored_column_types/laws.rs"
@@ -24,14 +24,14 @@
       "defect": "A column of floats is stored as one of integers.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/column_types.rs",
+          "file": "rust/crates/tx-derive/src/family/column_types.rs",
           "find": "ColumnType::Float64 => Kind::Float64(Empty {}),",
           "replace": "ColumnType::Float64 => Kind::Int64(Empty {}),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/column_types.rs",
+          "file": "rust/crates/tx-derive/src/family/column_types.rs",
           "function": "column_type",
           "category": "postcondition not satisfied"
         }
@@ -41,14 +41,14 @@
       "defect": "A decimal is stored with its scale for its precision.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/column_types.rs",
+          "file": "rust/crates/tx-derive/src/family/column_types.rs",
           "find": "Decimal { precision: *precision as u32, scale: Some(*scale as u32) }",
           "replace": "Decimal { precision: *scale as u32, scale: Some(*scale as u32) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/column_types.rs",
+          "file": "rust/crates/tx-derive/src/family/column_types.rs",
           "function": "column_type",
           "category": "postcondition not satisfied"
         }
@@ -58,14 +58,14 @@
       "defect": "A field that must have a value is stored as one that may be null.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/column_types.rs",
+          "file": "rust/crates/tx-derive/src/family/column_types.rs",
           "find": "nullable: Some(field.nullable),",
           "replace": "nullable: Some(true),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/column_types.rs",
+          "file": "rust/crates/tx-derive/src/family/column_types.rs",
           "function": "field_types",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -75,14 +75,14 @@
       "defect": "A column of texts is read as one of bytes.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/column_types.rs",
+          "file": "rust/crates/tx-derive/src/family/column_types.rs",
           "find": "Kind::Utf8(_) => Ok(ColumnType::Utf8),",
           "replace": "Kind::Utf8(_) => Ok(ColumnType::Binary),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/column_types.rs",
+          "file": "rust/crates/tx-derive/src/family/column_types.rs",
           "function": "column_type_said",
           "category": "postcondition not satisfied"
         }
@@ -92,14 +92,14 @@
       "defect": "A width that no vector has is read as its last 16 bits.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/column_types.rs",
+          "file": "rust/crates/tx-derive/src/family/column_types.rs",
           "find": "            if *width > u16::MAX as u32 { return Err(NO_WIDTH); }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/column_types.rs",
+          "file": "rust/crates/tx-derive/src/family/column_types.rs",
           "function": "column_type_said",
           "category": "postcondition not satisfied"
         }
@@ -109,14 +109,14 @@
       "defect": "A decimal whose scale was lost is read as one without places.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/column_types.rs",
+          "file": "rust/crates/tx-derive/src/family/column_types.rs",
           "find": "            None => Err(NO_SCALE),\n",
           "replace": "            None => Ok(ColumnType::Decimal { precision: 1, scale: 0 }),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/column_types.rs",
+          "file": "rust/crates/tx-derive/src/family/column_types.rs",
           "function": "column_type_said",
           "category": "postcondition not satisfied"
         }
@@ -126,19 +126,19 @@
       "defect": "Each field of a struct is read as its first one.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/column_types.rs",
+          "file": "rust/crates/tx-derive/src/family/column_types.rs",
           "find": "let field = &fields[at];",
           "replace": "let field = &fields[0];"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/column_types.rs",
+          "file": "rust/crates/tx-derive/src/family/column_types.rs",
           "function": "field_types_said",
           "category": "invariant not satisfied at end of loop body"
         },
         {
-          "file": "rust/crates/tx/src/family/column_types.rs",
+          "file": "rust/crates/tx-derive/src/family/column_types.rs",
           "function": "field_types_said",
           "category": "assertion failed"
         }
@@ -148,14 +148,14 @@
       "defect": "A field that says nothing of nulls is read as one that may be null.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/column_types.rs",
+          "file": "rust/crates/tx-derive/src/family/column_types.rs",
           "find": "None => Err(NO_NULLABILITY),",
           "replace": "None => Ok(FieldType { name, ty, nullable: true }),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/column_types.rs",
+          "file": "rust/crates/tx-derive/src/family/column_types.rs",
           "function": "field_type_said",
           "category": "postcondition not satisfied"
         }

@@ -96,7 +96,7 @@ USES = {
     'flush-cut': '',
     'dr-export': '',
     'writer-retention': '',
-    'writer-index': 'tx',
+    'writer-index': 'tx-derive',
     'cell-custody': 'pool-feed cell-membership cell-registers',
     'changes': 'read',  # Change pages and interest selections filter typed predicates and rows.
     'client-api': 'changes domain frame-evidence history index read schema series storage-encoding submit value',  # Database requests, answers and evidence.
@@ -183,13 +183,18 @@ INTERNAL = {
 }
 PROTOCOL_SERVERS = set(BANDS['Protocols'].split()) - PROTOCOL_CONTRACTS - PROTOCOL_CLIENTS
 
-# Edges forbidden under every dependency kind (normal, build and dev), to workspace and external crates alike.
+# A storage feature may use these crates only in tests. Check its entire normal closure.
+PRODUCTION_ONLY_BANS = {
+    ('rtdb-writer-index', 'rtdb-tx'): 'Index staging takes validated submit frames and prepares publications through tx-derive. Only tests use the transaction head fixture.',
+}
+# Other edges forbidden under every dependency kind (normal, build and dev), to workspace and external crates alike.
 # The layer rules alone would admit some of them (a dev edge, a named port, an external crate), so each is a rule of its
 # own, listed under "Forbidden edges" in the target, and no allowlist entry exempts one.
 FORBIDDEN = {
     ('rtdb-aws-dr', 'rtdb-keys'): 'The KMS provider implements the domain keystore port without linking key custody.',
     ('rtdb-iam', 'rtdb-keys'): 'Policy and custody share the domain key directories, purposes and wrapping contexts.',
     ('rtdb-typed-index', 'rtdb-read'): 'Query evaluates covered predicates over the postings that typed indexes produce.',
+    **PRODUCTION_ONLY_BANS,
     ('rtdb-maintenance', 'rtdb-tx'): 'Maintenance derives typed sections through tx-derive without linking transaction admission or the query engine.',
     ('rtdb-deploy', 'rtdb-adapter-services'): 'Deployment dials Control through the operator client without linking server dispatch.',
     ('rtdb-unit-store', 'rtdb-index'): 'The decoded cache stores section runs and outlines without linking projection or routing.',
@@ -661,10 +666,11 @@ def owned_external_paths(src):
 def forbidden_edges(packages, meta=None):
     found = {(dep['kind'] or 'normal', src, dep['name'])
              for src, package in packages.items()
-             for dep in package['dependencies'] if (src, dep['name']) in FORBIDDEN}
+             for dep in package['dependencies'] if (src, dep['name']) in FORBIDDEN
+             if dep['kind'] != 'dev' or (src, dep['name']) not in PRODUCTION_ONLY_BANS}
     # All external bans follow production links through the workspace. Embedded artifacts and the client API
-    # also prohibit transitive workspace crates. Direct bans above still cover every dependency kind.
-    transitive = {*EMBEDDED_ARTIFACTS, 'rtdb-client-api'}
+    # also prohibit transitive workspace crates, as do the production-only bans.
+    transitive = {*EMBEDDED_ARTIFACTS, 'rtdb-client-api', *(src for src, _ in PRODUCTION_ONLY_BANS)}
     roots = transitive | {src for src, dst in FORBIDDEN if dst not in MAP}
     linked = {src: production_features.closure(packages, src).reached for src in roots & packages.keys()}
     found |= {('normal', src, dst) for src, reached in linked.items() for dst in reached

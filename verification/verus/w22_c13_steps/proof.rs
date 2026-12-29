@@ -6,7 +6,7 @@ mod write_intent_step;
 mod appender_step;
 #[path = "../../../rust/crates/unit-store/src/lineage/unread_step.rs"]
 mod unread_step;
-#[path = "../../../rust/crates/tx/src/adapter/fingerprint_step.rs"]
+#[path = "../../../rust/crates/tx-derive/src/adapter/fingerprint_step.rs"]
 mod fingerprint_step;
 #[path = "../../../rust/crates/blob/src/key_step.rs"]
 mod key_step;

@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/query-scan/src/source_step.rs"]
 mod source_step;
-#[path = "../../../rust/crates/tx/src/ledger_step.rs"]
+#[path = "../../../rust/crates/tx-contract/src/ledger_step.rs"]
 mod ledger_step;
 #[path = "../../../rust/crates/domain/src/retry_key/retry_key_step.rs"]
 mod retry_key_step;

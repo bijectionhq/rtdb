@@ -13935,3 +13935,9 @@ Verify directory create and restart, independent wall and monotonic clock overri
     Exercise per-opener replay deduplication, bounded counters and incident exports.
   - [ ] Replay filter_meaning, w13_c06_steps, w22_c01_steps, w22_c04_steps and w24_c19_steps, their in-place proofs and mutation controls, and the keyring lease shell.
     Refresh the verification census after proof replay.
+
+- [ ] Pass 30A, query-free writer index staging (unverified)
+  Run locked, targeted checks for tx-contract retention boundaries, tx-derive frame selection, guarded requests, publication codecs and tx replay, including carried transactions and owner-section refusals.
+  Exercise writer-index storage and publication tests, writer append staging and embedded witness opening.
+  Check the lockfile and feature resolution against Cargo, including the test-only transaction head dependency.
+  Replay moved Verus areas, in-place proofs and mutation controls, including generic guarded writes, frame order, the receipt ledger and publication.

@@ -20,7 +20,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/ledger.rs"
+        "rust/crates/tx-contract/src/ledger.rs"
       ],
       "require": {
         "a fresh retry must be above the effective floor and within the smaller window": "(?s)pub fn admit_key\\(.*?let max_window = DEFAULT_MAX_RETRY_WINDOW\\.min\\(history_window\\);\\s*match key_admission::judge_key\\(\\s*key, witnessed_lower, folded, DEFAULT_MAX_RETRY_WINDOW\\.as_micros\\(\\), history_window\\.as_micros\\(\\),\\s*\\) \\{\\s*RetryWindow::Open => Ok\\(\\(\\)\\),\\s*RetryWindow::Expired\\(not_after\\) => Err\\(SubmitRefusal::KeyExpired \\{ not_after \\}\\),\\s*RetryWindow::TooLong\\(not_after\\) => Err\\(SubmitRefusal::KeyWindowTooLong \\{ not_after, max_window \\}\\),\\s*\\}"
@@ -49,11 +49,11 @@
     {
       "paths": [
         "rust/crates/tx/src/transact.rs",
-        "rust/crates/tx/src/family/request.rs"
+        "rust/crates/tx-derive/src/family/request.rs"
       ],
       "require": {
-        "the retry fingerprint uses the explicit digest or the canonical request": "pub\\(crate\\) fn retry_fingerprint\\(\\&self, canonical: \\&CanonicalRequest\\) \\-> \\[u8; 32\\] \\{\\s+match self\\.request_digest \\{\\s+Some\\(intent\\) => intent,\\s+None => Sha256::digest\\(canonical\\.as_bytes\\(\\)\\)\\.into\\(\\),\\s+\\}\\s+\\}[\\s\\S]*?fn canonical_request_at\\(\\&self, anchor: Place\\) \\-> Result<CanonicalRequest> \\{\\s+if !self\\.cells_open\\(\\) \\{[\\s\\S]*?\\}\\s*if let Some\\(adapter\\) = &self\\.adapter\\s*&& !crate::model::counter_actor_matches\\(adapter\\.submit\\.adds_owner_counters\\(\\), adapter\\.counter_actor\\.is_some\\(\\)\\)\\s*\\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::TRANSACTION_ENCODING, \"Only a counter add requires its authenticated actor\"\\)\\);\\s*\\}\\s*let payload = guarded_write\\(self\\)\\.encode_to_vec\\(\\);",
-        "the selected window enters the canonical transaction bytes": "pub\\(crate\\) fn guarded_write\\(request: \\&GuardedWrite\\) \\-> proto::GuardedWrite \\{\\s+let require = if request\\.require\\.is_sorted_by\\(\\|left, right\\| left < right\\) \\{\\s+request\\.require\\.clone\\(\\)\\s+\\} else \\{\\s+request\\.require\\.iter\\(\\)\\.collect::<BTreeSet<_>>\\(\\)\\.into_iter\\(\\)\\.cloned\\(\\)\\.collect\\(\\)\\s+\\};\\s+kept_fields::write_message\\(WriteRow \\{\\s+key: request\\.key\\.as_bytes\\(\\)\\.to_vec\\(\\),\\s+require,\\s+window: window\\(\\&request\\.window\\),\\s+guards: request\\.guards\\.iter\\(\\)\\.map\\(guard\\)\\.collect\\(\\),\\s+then: effects\\(\\&request\\.then\\),\\s+otherwise: effects\\(\\&request\\.otherwise\\),\\s+requires: request\\.requires\\.iter\\(\\)\\.map\\(guard\\)\\.collect\\(\\),"
+        "the retry fingerprint uses the explicit digest or the canonical request": "pub fn retry_fingerprint\\(\\&self, canonical: \\&CanonicalRequest\\) \\-> \\[u8; 32\\] \\{\\s+match self\\.request_digest \\{\\s+Some\\(intent\\) => intent,\\s+None => Sha256::digest\\(canonical\\.as_bytes\\(\\)\\)\\.into\\(\\),\\s+\\}\\s+\\}[\\s\\S]*?fn canonical_request_at\\(\\&self, anchor: Place\\) \\-> Result<CanonicalRequest> \\{\\s+if !self\\.cells_open\\(\\) \\{[\\s\\S]*?\\}\\s*if let Some\\(adapter\\) = &self\\.adapter\\s*&& !crate::model::counter_actor_matches\\(adapter\\.submit\\.adds_owner_counters\\(\\), adapter\\.counter_actor\\.is_some\\(\\)\\)\\s*\\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::TRANSACTION_ENCODING, \"Only a counter add requires its authenticated actor\"\\)\\);\\s*\\}\\s*let payload = guarded_write\\(self\\)\\.encode_to_vec\\(\\);",
+        "the selected window enters the canonical transaction bytes": "pub fn guarded_write<Work, Replay>\\(request: \\&GuardedWrite<Work, Replay>\\) \\-> proto::GuardedWrite \\{\\s+let require = if request\\.require\\.is_sorted_by\\(\\|left, right\\| left < right\\) \\{\\s+request\\.require\\.clone\\(\\)\\s+\\} else \\{\\s+request\\.require\\.iter\\(\\)\\.collect::<BTreeSet<_>>\\(\\)\\.into_iter\\(\\)\\.cloned\\(\\)\\.collect\\(\\)\\s+\\};\\s+kept_fields::write_message\\(WriteRow \\{\\s+key: request\\.key\\.as_bytes\\(\\)\\.to_vec\\(\\),\\s+require,\\s+window: window\\(\\&request\\.window\\),\\s+guards: request\\.guards\\.iter\\(\\)\\.map\\(guard\\)\\.collect\\(\\),\\s+then: effects\\(\\&request\\.then\\),\\s+otherwise: effects\\(\\&request\\.otherwise\\),\\s+requires: request\\.requires\\.iter\\(\\)\\.map\\(guard\\)\\.collect\\(\\),"
       }
     },
     {

@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/tx/src/family/typed_step.rs"]
+#[path = "../../../rust/crates/tx-derive/src/family/typed_step.rs"]
 pub mod family_typed_step;
 
 #[path = "../../../rust/crates/tx/src/log_entry_step.rs"]

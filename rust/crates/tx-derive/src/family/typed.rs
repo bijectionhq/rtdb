@@ -42,10 +42,10 @@ pub(crate) fn table_name_of(table: Option<proto::TypedTable>) -> Result<TableNam
 }
 
 /// `members` as the family carries a set: ascending, each once.
-pub(crate) fn set(members: &BTreeSet<Vec<u8>>) -> Vec<Vec<u8>> { members.iter().cloned().collect() }
+pub fn set(members: &BTreeSet<Vec<u8>>) -> Vec<Vec<u8>> { members.iter().cloned().collect() }
 
 /// The set `members` carries, refusing a member carried twice.
-pub(crate) fn set_of(members: Vec<Vec<u8>>, name: &str) -> Result<BTreeSet<Vec<u8>>> {
+pub fn set_of(members: Vec<Vec<u8>>, name: &str) -> Result<BTreeSet<Vec<u8>>> {
     each_once(members, Ok, BTreeSet::len, name)
 }
 
@@ -904,11 +904,11 @@ pub(crate) fn request_premises(submit: &Submit) -> Option<proto::RequestPremises
     })
 }
 
-pub(crate) fn add_result(add: &AddResult) -> proto::AddResult {
+pub fn add_result(add: &AddResult) -> proto::AddResult {
     proto::AddResult { mutation_ordinal: Some(add.mutation_ordinal), effective_delta: Some(add.effective_delta) }
 }
 
-pub(crate) fn add_result_of(add: proto::AddResult) -> Result<AddResult> {
+pub fn add_result_of(add: proto::AddResult) -> Result<AddResult> {
     Ok(AddResult {
         mutation_ordinal: required(add.mutation_ordinal, "an add's mutation ordinal")?,
         effective_delta: required(add.effective_delta, "an add's effective delta")?,
@@ -1002,14 +1002,14 @@ fn version_at_of(version: proto::VersionAt) -> Result<VersionAt> {
     })
 }
 
-pub(crate) fn kept_group(group: &rtdb_index::kept_total::KeptGroup) -> proto::folded_expiry::Group {
+pub fn kept_group(group: &rtdb_index::kept_total::KeptGroup) -> proto::folded_expiry::Group {
     proto::folded_expiry::Group {
         ordered_group: Some(group.key().to_vec()),
         sums_i128: group.sums().iter().map(|sum| sum.to_be_bytes().to_vec()).collect(),
     }
 }
 
-pub(crate) fn kept_group_of(group: proto::folded_expiry::Group, place: &[u8]) -> Result<rtdb_index::kept_total::KeptGroup> {
+pub fn kept_group_of(group: proto::folded_expiry::Group, place: &[u8]) -> Result<rtdb_index::kept_total::KeptGroup> {
     let ordered_group = required(group.ordered_group, "a kept carry's ordered group")?;
     let place_matches = rtdb_storage_encoding::index_key::split_ordered_component(&ordered_group).is_some_and(|(name, _)| name == place);
     if !typed_step::kept_group_valid(place_matches, group.sums_i128.len(), rtdb_schema::model::MAX_COLUMNS) {
@@ -1020,7 +1020,7 @@ pub(crate) fn kept_group_of(group: proto::folded_expiry::Group, place: &[u8]) ->
     rtdb_index::kept_total::KeptGroup::new(ordered_group, sums).ok_or_else(|| invalid("A kept carry needs an ordered group or sum"))
 }
 
-pub(crate) fn folded_expiry(name: &TableName, place: &[u8], projection: &[u8; 32], events: &BTreeSet<ExpiredEvent>) -> proto::FoldedExpiry {
+pub fn folded_expiry(name: &TableName, place: &[u8], projection: &[u8; 32], events: &BTreeSet<ExpiredEvent>) -> proto::FoldedExpiry {
     proto::FoldedExpiry {
         table: Some(table(name)), place: Some(place.to_vec()), projection: Some(projection.to_vec()),
         events: events.iter().map(|event| proto::folded_expiry::Event {
@@ -1050,7 +1050,7 @@ fn decode_expired_event(
     Ok(ExpiredEvent { key, version, deadline: required(event.deadline_micros, "an expired event's deadline")?, group })
 }
 
-pub(crate) fn folded_expiry_of(fold: proto::FoldedExpiry) -> Result<(TableName, Vec<u8>, [u8; 32], BTreeSet<ExpiredEvent>)> {
+pub fn folded_expiry_of(fold: proto::FoldedExpiry) -> Result<(TableName, Vec<u8>, [u8; 32], BTreeSet<ExpiredEvent>)> {
     let place = required(fold.place, "an expiry fold's place")?;
     if !typed_step::folded_expiry_header_valid(place.len(), rtdb_schema::model::MAX_KEY_BYTES, fold.events.is_empty()) {
         return Err(invalid("An expiry fold needs a place and at least one event"));
@@ -1101,7 +1101,7 @@ fn encode_meta_write(write: &Write) -> Option<proto::write::Kind> {
 }
 
 /// `write` as a submit frame carries it.
-pub(crate) fn write(write: &Write) -> proto::Write {
+pub fn write(write: &Write) -> proto::Write {
     use proto::write::{Define, Kind, Put};
     let kind = match write {
         Write::Define { def, lineage: stands, visibility, uncovered_fields } => Some(Kind::Define(Define {

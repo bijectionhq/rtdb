@@ -53,7 +53,7 @@ mod reply_cut;
 #[path = "../../../rust/crates/tx-contract/src/receipt.rs"]
 mod receipt;
 
-#[path = "../../../rust/crates/tx/src/family/request/canonical.rs"]
+#[path = "../../../rust/crates/tx-derive/src/family/request/canonical.rs"]
 mod canonical;
 mod transact {
     pub use crate::{canonical::RecordedRequest, judged, receipt::Receipt};

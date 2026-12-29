@@ -51,7 +51,7 @@ fn once<T>(slot: &OnceLock<Arc<T>>, read: impl FnOnce() -> Result<T>) -> Result<
 
 impl ResolvedTransact {
     /// The submit frame the record carries, `None` for one without.
-    pub(super) fn submit_frame(&self) -> Result<Option<&SubmitFrame>> {
+    pub fn submit_frame(&self) -> Result<Option<&SubmitFrame>> {
         opened_step::frame_result(self.adapter_frame.as_deref().map(|bytes| {
             once(&self.opened.frame, || SubmitFrame::decode(bytes))
         }))

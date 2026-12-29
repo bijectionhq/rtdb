@@ -22,7 +22,7 @@
   },
   {
     "name": "a_grant_may_precede_the_last_batch",
-    "file": "rust/crates/tx/src/model/granted.rs",
+    "file": "rust/crates/tx-derive/src/model/granted.rs",
     "find": "Some(above) => last <= above,",
     "replace": "Some(above) => true,",
     "theorem": "link_covers_time"

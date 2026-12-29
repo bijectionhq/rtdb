@@ -71,7 +71,7 @@ pub mod coord {
 #[path = "../../../rust/crates/tx-contract/src/system_time.rs"]
 mod system_time;
 
-#[path = "../../../rust/crates/tx/src/model/granted.rs"]
+#[path = "../../../rust/crates/tx-derive/src/model/granted.rs"]
 mod granted;
 
 mod model {

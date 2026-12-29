@@ -23,8 +23,8 @@
     "rust/crates/history/src/identity/restore.rs",
     "rust/crates/native-api/src/grpc/changes.rs",
     "rust/crates/native-api/src/transact.rs",
-    "rust/crates/tx/src/family/request.rs",
-    "rust/crates/tx/src/family/typed.rs",
+    "rust/crates/tx-derive/src/family/request.rs",
+    "rust/crates/tx-derive/src/family/typed.rs",
     "rust/crates/tx/src/transact/entry.rs",
     "rust/crates/tx/src/transact/outcome.rs",
     "rust/crates/wire/src/fields.rs"
@@ -120,28 +120,28 @@
     "proof::carried::selected_message": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::footprint": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::footprint_message": "rust/crates/adapter-api/src/carried.rs",
-    "proof::kept_fields::bound": "rust/crates/tx/src/family/kept_fields.rs",
-    "proof::kept_fields::bound_message": "rust/crates/tx/src/family/kept_fields.rs",
-    "proof::kept_fields::retract": "rust/crates/tx/src/family/kept_fields.rs",
-    "proof::kept_fields::valid_ends": "rust/crates/tx/src/family/kept_fields.rs",
-    "proof::kept_fields::valid_message": "rust/crates/tx/src/family/kept_fields.rs",
-    "proof::kept_fields::total": "rust/crates/tx/src/family/kept_fields.rs",
-    "proof::kept_fields::put_times": "rust/crates/tx/src/family/kept_fields.rs",
-    "proof::kept_fields::delta": "rust/crates/tx/src/family/kept_fields.rs",
-    "proof::kept_fields::count": "rust/crates/tx/src/family/kept_fields.rs",
-    "proof::kept_fields::count_message": "rust/crates/tx/src/family/kept_fields.rs",
-    "proof::kept_fields::window": "rust/crates/tx/src/family/kept_fields.rs",
-    "proof::kept_fields::window_message": "rust/crates/tx/src/family/kept_fields.rs",
-    "proof::kept_fields::write": "rust/crates/tx/src/family/kept_fields.rs",
-    "proof::kept_fields::write_message": "rust/crates/tx/src/family/kept_fields.rs",
-    "proof::kept_fields::hold_retain": "rust/crates/tx/src/family/kept_fields.rs",
-    "proof::kept_fields::hold_retain_message": "rust/crates/tx/src/family/kept_fields.rs",
-    "proof::kept_fields::hold_release": "rust/crates/tx/src/family/kept_fields.rs",
-    "proof::kept_fields::hold_release_message": "rust/crates/tx/src/family/kept_fields.rs",
-    "proof::kept_fields::hold_step": "rust/crates/tx/src/family/kept_fields.rs",
-    "proof::kept_fields::hold_step_message": "rust/crates/tx/src/family/kept_fields.rs",
-    "proof::kept_fields::guarded": "rust/crates/tx/src/family/kept_fields.rs",
-    "proof::kept_fields::guarded_message": "rust/crates/tx/src/family/kept_fields.rs",
+    "proof::kept_fields::bound": "rust/crates/tx-derive/src/family/kept_fields.rs",
+    "proof::kept_fields::bound_message": "rust/crates/tx-derive/src/family/kept_fields.rs",
+    "proof::kept_fields::retract": "rust/crates/tx-derive/src/family/kept_fields.rs",
+    "proof::kept_fields::valid_ends": "rust/crates/tx-derive/src/family/kept_fields.rs",
+    "proof::kept_fields::valid_message": "rust/crates/tx-derive/src/family/kept_fields.rs",
+    "proof::kept_fields::total": "rust/crates/tx-derive/src/family/kept_fields.rs",
+    "proof::kept_fields::put_times": "rust/crates/tx-derive/src/family/kept_fields.rs",
+    "proof::kept_fields::delta": "rust/crates/tx-derive/src/family/kept_fields.rs",
+    "proof::kept_fields::count": "rust/crates/tx-derive/src/family/kept_fields.rs",
+    "proof::kept_fields::count_message": "rust/crates/tx-derive/src/family/kept_fields.rs",
+    "proof::kept_fields::window": "rust/crates/tx-derive/src/family/kept_fields.rs",
+    "proof::kept_fields::window_message": "rust/crates/tx-derive/src/family/kept_fields.rs",
+    "proof::kept_fields::write": "rust/crates/tx-derive/src/family/kept_fields.rs",
+    "proof::kept_fields::write_message": "rust/crates/tx-derive/src/family/kept_fields.rs",
+    "proof::kept_fields::hold_retain": "rust/crates/tx-derive/src/family/kept_fields.rs",
+    "proof::kept_fields::hold_retain_message": "rust/crates/tx-derive/src/family/kept_fields.rs",
+    "proof::kept_fields::hold_release": "rust/crates/tx-derive/src/family/kept_fields.rs",
+    "proof::kept_fields::hold_release_message": "rust/crates/tx-derive/src/family/kept_fields.rs",
+    "proof::kept_fields::hold_step": "rust/crates/tx-derive/src/family/kept_fields.rs",
+    "proof::kept_fields::hold_step_message": "rust/crates/tx-derive/src/family/kept_fields.rs",
+    "proof::kept_fields::guarded": "rust/crates/tx-derive/src/family/kept_fields.rs",
+    "proof::kept_fields::guarded_message": "rust/crates/tx-derive/src/family/kept_fields.rs",
     "proof::checkpoint::write_coefficient": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
     "proof::checkpoint::coefficient": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
     "proof::folded_fields::settled": "rust/crates/fold-persisted/src/folded_fields.rs",
@@ -921,14 +921,14 @@
       "defect": "An offset from the commit in a record is read as an instant of 1970.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "find": "Some(retract_bound::Kind::CommitTimePlusMicros(plus_micros)) => Some(Reach::To(Instant::CommitTime { plus_micros })),",
           "replace": "Some(retract_bound::Kind::CommitTimePlusMicros(plus_micros)) => Some(Reach::To(Instant::At(plus_micros))),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "function": "bound",
           "category": "postcondition not satisfied"
         }
@@ -938,14 +938,14 @@
       "defect": "A bound that a record lost is read as none, so a replay removes the whole history.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "find": "let Some(RetractBound { kind }) = wire else { return None };",
           "replace": "let Some(RetractBound { kind }) = wire else { return Some(Reach::Everything) };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "function": "bound",
           "category": "postcondition not satisfied"
         }
@@ -955,14 +955,14 @@
       "defect": "The record of a removal tells an offset as an instant.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "find": "=> retract_bound::Kind::CommitTimePlusMicros(plus_micros),\n",
           "replace": "=> retract_bound::Kind::At(plus_micros),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "function": "bound_message",
           "category": "postcondition not satisfied"
         }
@@ -972,14 +972,14 @@
       "defect": "A replayed removal takes the history outside of its two ends.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "find": "from: bound(*from), to: bound(*to)",
           "replace": "from: bound(*to), to: bound(*from)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "function": "retract",
           "category": "postcondition not satisfied"
         }
@@ -989,14 +989,14 @@
       "defect": "The end of a kept row is read as its expiry.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "find": "valid_to: *valid_to, expires: *expires }",
           "replace": "valid_to: *expires, expires: *valid_to }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "function": "put_times",
           "category": "postcondition not satisfied"
         }
@@ -1006,14 +1006,14 @@
       "defect": "The lower bound of a kept delta is taken for the upper one.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "find": "min: *min, max: *max }",
           "replace": "min: *max, max: *min }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "function": "delta",
           "category": "postcondition not satisfied"
         }
@@ -1079,7 +1079,7 @@
       "defect": "The reader of a kept removal does not say that it reads both ends.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "find": "#[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out => ensures out.from == bound_says(wire.from), out.to == bound_says(wire.to)))]\n",
           "replace": ""
         }
@@ -1130,14 +1130,14 @@
       "defect": "A stored valid time that lost its end holds for ever.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "find": "            Some(typed_valid_time::End::To(to)) => Some(Reach::To(*to)),\n            None => None,",
           "replace": "            Some(typed_valid_time::End::To(to)) => Some(Reach::To(*to)),\n            None => Some(Reach::Everything),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "function": "valid_ends",
           "category": "postcondition not satisfied"
         }
@@ -1147,14 +1147,14 @@
       "defect": "The record of a valid time tells its end as none.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "find": "            Reach::To(to) => typed_valid_time::End::To(to),",
           "replace": "            Reach::To(_) => typed_valid_time::End::Unbounded(Empty {}),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "function": "valid_message",
           "category": "postcondition not satisfied"
         }
@@ -1232,7 +1232,7 @@
       "defect": "The reader of a stored valid time does not say which end it reads.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "find": "        Some(typed_valid_time::End::Unbounded(_)) => Some(Reach::Everything),\n        Some(typed_valid_time::End::To(to)) => Some(Reach::To(to)),\n        None => None,\n    }),\n",
           "replace": "        _ => out.to,\n    }),\n"
         }
@@ -1300,14 +1300,14 @@
       "defect": "A stored total that lost its bound lets every spend through at a replay.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "find": "            Some(Limit::Bound(bound)) => Some(Reach::To(bound)),\n            None => None,",
           "replace": "            Some(Limit::Bound(bound)) => Some(Reach::To(bound)),\n            None => Some(Reach::Everything),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "function": "total",
           "category": "postcondition not satisfied"
         }
@@ -1334,14 +1334,14 @@
       "defect": "The stored policy of a total at an overflow is read from the field of its expiry.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "find": "overflow: *overflow, on_expire: *on_expire,",
           "replace": "overflow: *on_expire, on_expire: *overflow,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "function": "total",
           "category": "postcondition not satisfied"
         }
@@ -1810,14 +1810,14 @@
       "defect": "The record of a count says that it has no upper end.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "find": "upper: Some(key_bound_message(upper)), valid_at: Some(valid_at_message(time)),",
           "replace": "upper: None, valid_at: Some(valid_at_message(time)),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "function": "count_message",
           "category": "postcondition not satisfied"
         }
@@ -1827,14 +1827,14 @@
       "defect": "A replay counts from the upper end of a range to its lower one.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "find": "EndsTold { lower: key_bound(lower), upper: key_bound(upper),",
           "replace": "EndsTold { lower: key_bound(upper), upper: key_bound(lower),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "function": "count",
           "category": "postcondition not satisfied"
         }
@@ -1929,7 +1929,7 @@
       "defect": "The reader of a stored count does not say which end it reads.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "find": "    out.ends.lower == key_says(wire.lower), out.ends.upper == key_says(wire.upper), out.ends.valid_at == time_says(wire.valid_at),\n",
           "replace": ""
         }
@@ -2422,14 +2422,14 @@
       "defect": "A replay takes the deadline of a write for its first moment.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "find": "    WindowEnds { not_before, before }\n}",
           "replace": "    WindowEnds { not_before: before, before: not_before }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "function": "window",
           "category": "postcondition not satisfied"
         }
@@ -2439,14 +2439,14 @@
       "defect": "The record of a write says that it has no deadline.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "find": "    Window { not_before, before }\n}",
           "replace": "    Window { not_before, before: None }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "function": "window_message",
           "category": "postcondition not satisfied"
         }
@@ -2456,14 +2456,14 @@
       "defect": "A replay writes the arm that was not decided.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "find": "window, guards, then, otherwise, requires, adapter }\n}",
           "replace": "window, guards, then: otherwise, otherwise: then, requires, adapter }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "function": "write",
           "category": "postcondition not satisfied"
         }
@@ -2473,14 +2473,14 @@
       "defect": "The record of a write names what must hold as what chooses the arm.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "find": "window: Some(window), guards, then: Some(then), otherwise: Some(otherwise), requires, adapter,",
           "replace": "window: Some(window), guards: requires, then: Some(then), otherwise: Some(otherwise), requires: guards, adapter,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "function": "write_message",
           "category": "postcondition not satisfied"
         }
@@ -2490,14 +2490,14 @@
       "defect": "A hold is taken on the version that wrote its publication.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "find": "    RetainFields { id, owner, basis, valid_at, expires_at, table, row, publication_written }",
           "replace": "    RetainFields { id, owner, basis: publication_written, valid_at, expires_at, table, row, publication_written: basis }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "function": "hold_retain",
           "category": "postcondition not satisfied"
         }
@@ -2507,14 +2507,14 @@
       "defect": "The record of a hold names the time that it reads as its end.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "find": "valid_at: Some(valid_at), expires_at: Some(expires_at),",
           "replace": "valid_at: Some(valid_at), expires_at: Some(valid_at),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "function": "hold_retain_message",
           "category": "postcondition not satisfied"
         }
@@ -2524,14 +2524,14 @@
       "defect": "The hold that is released is read from its owner.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "find": "    ReleaseFields { id, owner }",
           "replace": "    ReleaseFields { id: owner, owner: id }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "function": "hold_release",
           "category": "postcondition not satisfied"
         }
@@ -2541,14 +2541,14 @@
       "defect": "The record of a release names the owner as the hold, in a share of a commit.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "find": "HoldRelease { id: Some(id), owner: Some(owner) }",
           "replace": "HoldRelease { id: Some(owner), owner: Some(id) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "function": "hold_release_message",
           "category": "postcondition not satisfied"
         }
@@ -2558,14 +2558,14 @@
       "defect": "A replay judges a hold at the floor of the history.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "find": "    StepFields { observed_at, floor, command }",
           "replace": "    StepFields { observed_at: floor, floor: observed_at, command }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "function": "hold_step",
           "category": "postcondition not satisfied"
         }
@@ -2575,14 +2575,14 @@
       "defect": "The record of a hold in a share names its observation as the floor.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "find": "HoldStep { observed_at: Some(observed_at), floor: Some(floor),",
           "replace": "HoldStep { observed_at: Some(observed_at), floor: Some(observed_at),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "function": "hold_step_message",
           "category": "postcondition not satisfied"
         }
@@ -2750,7 +2750,7 @@
       "defect": "The reader of a stored write does not say which arm it read.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "find": "    out.then == wire.then, out.otherwise == wire.otherwise,",
           "replace": "   "
         }
@@ -3192,14 +3192,14 @@
       "defect": "A stored guard takes the partition_prefixes for its partition_in.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "find": "    SelectorFields { table, partition_in, partition_prefixes, valid, filter }",
           "replace": "    SelectorFields { table, partition_in: partition_prefixes, partition_prefixes: partition_in, valid, filter }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "function": "guarded",
           "category": "postcondition not satisfied"
         }
@@ -3209,14 +3209,14 @@
       "defect": "A stored guard loses the condition that its rows have to satisfy.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "find": "    Predicate { table: Some(table), partition_in, partition_prefixes, valid: Some(valid), filter }",
           "replace": "    Predicate { table: Some(table), partition_in, partition_prefixes, valid: Some(valid), filter: None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
           "function": "guarded_message",
           "category": "postcondition not satisfied"
         }
