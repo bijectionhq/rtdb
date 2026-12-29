@@ -75,16 +75,15 @@ fn conflict(standing: Option<Standing>) -> Reason {
 }
 
 fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
-    if let Some(early) = early_refusal(error) {
-        return Some(early);
+    use refusal_step::NonBusy;
+    match refusal_step::non_busy_step(early_refusal(error), &error.kind) {
+        NonBusy::Early(reason) => Some(reason),
+        NonBusy::Conflict(kind) => conflict_refusal(error, kind),
+        NonBusy::Incorrect(kind) => Some(incorrect_refusal(error, kind)),
+        NonBusy::Forbidden(kind) => forbidden_refusal(error, kind),
+        NonBusy::NotFound(missing) => missing_refusal(error, missing),
+        NonBusy::Service => service_refusal(error),
     }
-    Some(match error.kind {
-        Kind::Conflict(ref kind) => return conflict_refusal(error, kind),
-        Kind::Incorrect(kind) => incorrect_refusal(error, kind),
-        Kind::Forbidden(kind) => return forbidden_refusal(error, kind),
-        Kind::NotFound(missing) => return missing_refusal(error, missing),
-        _ => return service_refusal(error),
-    })
 }
 
 fn conflict_refusal(error: &Anomaly, kind: &ConflictKind) -> Option<Reason> {

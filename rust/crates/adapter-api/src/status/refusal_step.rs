@@ -225,6 +225,44 @@ pub(super) fn conflict_leaf(kind: &ConflictKind, detail: Option<public::Detail>)
 }
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum NonBusy<'a, T> {
+    Early(T),
+    Conflict(&'a ConflictKind),
+    Incorrect(IncorrectKind),
+    Forbidden(ForbiddenKind),
+    NotFound(NotFoundKind),
+    Service,
+}
+
+/// A route or feature refusal takes precedence over every request family.
+/// The selected renderer receives the original kind, including any conflict evidence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match early {
+        Some(reason) => out == NonBusy::Early(reason),
+        None => match *kind {
+            Kind::Conflict(conflict) => out matches NonBusy::Conflict(original) && *original == conflict,
+            Kind::Incorrect(incorrect) => out == NonBusy::Incorrect(incorrect),
+            Kind::Forbidden(forbidden) => out == NonBusy::Forbidden(forbidden),
+            Kind::NotFound(missing) => out == NonBusy::NotFound(missing),
+            _ => out is Service,
+        },
+    },
+))]
+pub(super) fn non_busy_step<T>(early: Option<T>, kind: &Kind) -> NonBusy<'_, T> {
+    if let Some(reason) = early {
+        return NonBusy::Early(reason);
+    }
+    match kind {
+        Kind::Conflict(conflict) => NonBusy::Conflict(conflict),
+        Kind::Incorrect(incorrect) => NonBusy::Incorrect(*incorrect),
+        Kind::Forbidden(forbidden) => NonBusy::Forbidden(*forbidden),
+        Kind::NotFound(missing) => NonBusy::NotFound(*missing),
+        Kind::Unsupported(_) | Kind::Busy(_) | Kind::Unavailable(_) | Kind::Interrupted(_)
+        | Kind::Fault(_) | Kind::Route(_) => NonBusy::Service,
+    }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum RequestFallback {
     Conflict,
     Incorrect,
@@ -515,6 +553,12 @@ mod tests {
 
     #[test]
     fn public_details_and_family_facts_keep_their_precedence() {
+        let conflict = Kind::Conflict(ConflictKind::RetryUnverifiable { position: 17 });
+        assert!(matches!(non_busy_step(Some(41), &conflict), NonBusy::Early(41)));
+        assert!(matches!(non_busy_step::<u8>(None, &conflict),
+            NonBusy::Conflict(ConflictKind::RetryUnverifiable { position: 17 })));
+        assert!(matches!(non_busy_step::<u8>(None, &Kind::NotFound(NotFoundKind::KeyExpired)),
+            NonBusy::NotFound(NotFoundKind::KeyExpired)));
         assert_eq!(specific_step(Some(7), 3), 7);
         assert_eq!(specific_step(None, 3), 3);
         assert!(matches!(query_leaf(Some(public::INVALID_PREDICATE), IncorrectKind::RowPageUnbounded), QueryLeaf::Predicate));

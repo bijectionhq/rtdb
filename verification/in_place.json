@@ -241,6 +241,7 @@
         "rtdb_adapter_api::status::received::received_w42_step::resolve": "rust/crates/adapter-api/src/status/received/received_w42_step.rs",
         "rtdb_adapter_api::status::refusal_step::absence": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::refusal_step::absent_database": "rust/crates/adapter-api/src/status/refusal_step.rs",
+        "rtdb_adapter_api::status::refusal_step::non_busy_step": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::refusal_step::specific_step": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::refusal_step::service_leaf": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::refusal_step::conflict_leaf": "rust/crates/adapter-api/src/status/refusal_step.rs",
@@ -785,6 +786,20 @@
           "find": "Some(public::OUT_OF_SCOPE | public::ID_TAKEN) => ForbiddenLeaf::Forbidden,",
           "replace": "Some(public::OUT_OF_SCOPE | public::ID_TAKEN) => ForbiddenLeaf::Unauthorized,",
           "defect": "Expose grant root information on a concealed target."
+        },
+        "adapter_lost_early_refusal": {
+          "function": "rtdb_adapter_api::status::refusal_step::non_busy_step",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "return NonBusy::Early(reason);",
+          "replace": "return NonBusy::Service;",
+          "defect": "Discard a route refusal in favor of a service diagnosis."
+        },
+        "adapter_lost_missing_kind": {
+          "function": "rtdb_adapter_api::status::refusal_step::non_busy_step",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "Kind::NotFound(missing) => NonBusy::NotFound(*missing),",
+          "replace": "Kind::NotFound(missing) => NonBusy::NotFound(NotFoundKind::Database),",
+          "defect": "Report every missing item as an absent database."
         },
         "adapter_founder_as_query": {
           "function": "rtdb_adapter_api::status::refusal_step::incorrect_leaf",

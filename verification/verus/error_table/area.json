@@ -70,6 +70,7 @@
     "proof::laws::limit_reencodes_exactly": "verification/verus/error_table/laws.rs",
     "proof::laws::refused_limit_reencodes_exactly": "verification/verus/error_table/laws.rs",
     "proof::laws::overload_reencodes_exactly": "verification/verus/error_table/laws.rs",
+    "proof::refusal_step::non_busy_step": "rust/crates/adapter-api/src/status/refusal_step.rs",
     "proof::refusal_step::specific_step": "rust/crates/adapter-api/src/status/refusal_step.rs",
     "proof::refusal_step::query_leaf": "rust/crates/adapter-api/src/status/refusal_step.rs",
     "proof::refusal_step::absence": "rust/crates/adapter-api/src/status/refusal_step.rs",
@@ -158,6 +159,40 @@
         {
           "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
           "function": "forbidden_leaf",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_lost_early_refusal": {
+      "defect": "Discard a route refusal in favor of a service diagnosis.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "return NonBusy::Early(reason);",
+          "replace": "return NonBusy::Service;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "function": "non_busy_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_lost_missing_kind": {
+      "defect": "Report every missing item as an absent database.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "Kind::NotFound(missing) => NonBusy::NotFound(*missing),",
+          "replace": "Kind::NotFound(missing) => NonBusy::NotFound(NotFoundKind::Database),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "function": "non_busy_step",
           "category": "postcondition not satisfied"
         }
       ]

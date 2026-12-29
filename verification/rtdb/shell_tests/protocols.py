@@ -2790,6 +2790,8 @@ class ProtocolsShellTests(ShellCase):
             ("adapter status details project every Busy through the typed renderer",
              "refusal_step::specific_step(non_busy_anomaly_refusal(error), fallback)", ("fallback",)),
             ("the route wins before the leaf and a specialized limit needs its own diagnostic",
+             "non_busy_step(early_refusal(error), &error.kind)", ("non_busy_step(None, &error.kind)",)),
+            ("the route wins before the leaf and a specialized limit needs its own diagnostic",
              "has_code(error, rtdb_index::errors::VECTOR_WORK.name)", ("true", "false")),
             ("an unread evidence refusal preserves transport metadata and leaves the effect open",
              "Refusal::new(reason, RefusalEffect::MayHaveApplied)", ("Refusal::new(reason, RefusalEffect::NotApplied)",)),

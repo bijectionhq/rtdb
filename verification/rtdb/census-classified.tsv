@@ -359,7 +359,7 @@ rust/crates/adapter-api/src/status/anomaly.rs	invalid_request	shell	renders the 
 rust/crates/adapter-api/src/status/anomaly.rs	limit_reason	shell	Renders limit_step and reads the numeric context only for the selected row or series class.
 rust/crates/adapter-api/src/status/anomaly.rs	missing_refusal	shell	Renders the missing_leaf decision and recovers the table payload only for Missing::Table.
 rust/crates/adapter-api/src/status/anomaly.rs	names_pins	shell	names_pins of anomaly_step decides
-rust/crates/adapter-api/src/status/anomaly.rs	non_busy_anomaly_refusal	shell	Renders the early route verdict before dispatching to the typed leaf renderer.
+rust/crates/adapter-api/src/status/anomaly.rs	non_busy_anomaly_refusal	shell	Renders the early verdict or the original request family selected by non_busy_step.
 rust/crates/adapter-api/src/status/anomaly.rs	publication_conflict	shell	Renders the publication payload selected by refusal_step::conflict_leaf.
 rust/crates/adapter-api/src/status/anomaly.rs	query_conflict	shell	Renders the query payload selected by refusal_step::conflict_leaf.
 rust/crates/adapter-api/src/status/anomaly.rs	query_refusal	shell	Renders query_leaf, copies window bounds and passes the selected resource class to limit_reason.
