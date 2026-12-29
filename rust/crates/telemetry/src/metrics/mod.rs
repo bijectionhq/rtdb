@@ -1,15 +1,23 @@
 //! Runtime metrics and trace recordings.
 
+#[forbid(unsafe_code)]
 pub(crate) mod histogram;
+#[forbid(unsafe_code)]
 mod accept;
+#[forbid(unsafe_code)]
 mod incidents;
+#[forbid(unsafe_code)]
 mod meter;
+#[forbid(unsafe_code)]
 pub(crate) mod trace;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod registry_step;
+#[forbid(unsafe_code)]
 pub(crate) mod step;
 mod processor;
+#[forbid(unsafe_code)]
 mod observed;
+#[forbid(unsafe_code)]
 pub(crate) mod errors;
 pub(crate) use incidents::UNREGISTERED_INCIDENT_TOTAL;
 pub use step::ObservedCounter;

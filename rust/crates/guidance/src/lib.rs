@@ -26,8 +26,10 @@ use std::{
 #[cfg(feature = "sancov")]
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 
+#[forbid(unsafe_code)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod guidance_step;
+#[forbid(unsafe_code)]
 pub mod replay;
 
 use crate::guidance_step::{
