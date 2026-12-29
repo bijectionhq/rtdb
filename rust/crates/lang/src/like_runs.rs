@@ -175,6 +175,7 @@ pub open spec fn one_length<R>() -> bool {
 pub open spec fn fit_at<R>(run: R, s: Seq<char>, from: int, to: int) -> bool { fits(run, s.subrange(from, to)) }
 
 /// The runs stand in `s` between `from` and `to`, in order and apart.
+#[verifier::opaque]
 pub open spec fn inside<R>(s: Seq<char>, from: int, to: int, runs: Seq<R>) -> bool
     decreases runs.len(),
 {
@@ -278,6 +279,7 @@ proof fn shifted<R>(s: Seq<char>, a: int, b: int, from: int, to: int, runs: Seq<
     ensures inside(s.subrange(a, b), from, to, runs) == inside(s, a + from, a + to, runs),
     decreases runs.len(),
 {
+    reveal(inside);
     if runs.len() > 0 {
         let part = s.subrange(a, b);
         let later = runs.drop_first();
@@ -301,6 +303,7 @@ proof fn earlier<R>(s: Seq<char>, from: int, later: int, to: int, runs: Seq<R>)
     requires from <= later, inside(s, later, to, runs),
     ensures inside(s, from, to, runs),
 {
+    reveal(inside);
     if runs.len() > 0 {
         let (n, m) = choose|n: int, m: int| later <= n <= m <= to && #[trigger] fit_at(runs[0], s, n, m) && inside(s, m, to, runs.drop_first());
         assert(from <= n && fit_at(runs[0], s, n, m));
@@ -312,6 +315,7 @@ proof fn first_fit_is_enough<R>(s: Seq<char>, rest: Seq<char>, n: int, m: int, r
     requires runs.len() > 0, first_fit(runs[0], s, rest, n, m),
     ensures inside(s, 0, s.len() as int, runs) == inside(rest, 0, rest.len() as int, runs.drop_first()),
 {
+    reveal(inside);
     let end = s.len() as int;
     let later = runs.drop_first();
     shifted(s, m, end, 0, end - m, later);
@@ -506,6 +510,7 @@ fn in_order<R, T: Copy, F: Fn(&R, T) -> Option<T>>(text: T, runs: &[R], through:
     while next < runs.len() {
         #[cfg(verus_keep_ghost)]
         proof! {
+            reveal(inside);
             let left = runs@.subrange(next as int, runs@.len() as int);
             assert(left[0] == runs@[next as int]);
             assert(left.drop_first() =~= runs@.subrange(next + 1, runs@.len() as int));
@@ -524,6 +529,8 @@ fn in_order<R, T: Copy, F: Fn(&R, T) -> Option<T>>(text: T, runs: &[R], through:
         }
         next += 1;
     }
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal(inside); }
     true
 }
 

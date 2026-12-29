@@ -50,6 +50,7 @@ pub open spec fn end_pos(end: int) -> int { end }
 
 /// A percent owns an arbitrary prefix, possibly empty. Each other token owns exactly one byte.
 /// This definition recurses only on the pattern, independently of the checkpoint search.
+#[verifier::opaque]
 pub open spec fn matches_from(input: Seq<u8>, pattern: Seq<u8>, at: int, next: int) -> bool
     decreases pattern.len() - next,
 {
@@ -70,6 +71,7 @@ proof fn percent_unfold(input: Seq<u8>, pattern: Seq<u8>, at: int, next: int)
     requires 0 <= next < pattern.len(), percent_spec(pattern[next]),
     ensures matches_from(input, pattern, at, next) == starts_from(input, pattern, at, next + 1),
 {
+    reveal(matches_from);
     if matches_from(input, pattern, at, next) {
         let end = choose|end: int| at <= #[trigger] end_pos(end) <= input.len() && matches_from(input, pattern, end, next + 1);
         assert(matches_from(input, pattern, end, next + 1));
@@ -111,6 +113,7 @@ proof fn exhausted(input: Seq<u8>, pattern: Seq<u8>, next: int)
         (forall|i: int| next <= i < pattern.len() ==> percent_spec(#[trigger] pattern[i])),
     decreases pattern.len() - next,
 {
+    reveal(matches_from);
     if next < pattern.len() && percent_spec(pattern[next]) {
         exhausted(input, pattern, next + 1);
         split_starts(input, pattern, input.len() as int, next + 1);
@@ -135,13 +138,16 @@ proof fn later_match(input: Seq<u8>, pattern: Seq<u8>, at: int, next: int)
         assert(at <= end && matches_from(input, pattern, end, next + 1));
         percent_unfold(input, pattern, at, next);
     } else {
-        assert(later < input.len() && matches_from(input, pattern, later + 1, next + 1));
+        assert(later < input.len() && matches_from(input, pattern, later + 1, next + 1)) by {
+            reveal(matches_from);
+        }
         assert(at + 2 <= later + 1 <= input.len());
     }
 }
 
 /// The shortest expansion of the most recent percent is tried first.
 /// A retry increases its end. Between retries the pattern advances.
+#[verifier::opaque]
 pub open spec fn accepts(input: Seq<u8>, pattern: Seq<u8>, at: usize, next: usize, open: Checkpoint) -> bool
     decreases usize::MAX - reached(open), usize::MAX - next,
 {
@@ -176,6 +182,8 @@ proof fn search_agrees(input: Seq<u8>, pattern: Seq<u8>, at: usize, next: usize,
             (matches_from(input, pattern, at as int, next as int) || remaining(input, pattern, open)),
     decreases usize::MAX - reached(open), usize::MAX - next,
 {
+    reveal(accepts);
+    reveal(matches_from);
     if at == input.len() {
         assert(!starts_from(input, pattern, at + 1, next as int));
         exhausted(input, pattern, next as int);
@@ -278,6 +286,8 @@ pub fn bytes_like(input: &[u8], pattern: &[u8]) -> bool {
         decreases input@.len() - reached(open), pattern@.len() - next,
     ))]
     while at < input.len() {
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal(accepts); }
         let token = if next < pattern.len() { Some(pattern[next]) } else { None };
         match like_transition(token, input[at]) {
             LikeAction::Open => {
@@ -299,6 +309,8 @@ pub fn bytes_like(input: &[u8], pattern: &[u8]) -> bool {
             }
         }
     }
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal(accepts); }
     empty_suffix(pattern, next)
 }
 
