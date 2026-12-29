@@ -621,18 +621,9 @@ mod foreign {
     use std::ffi::CStr;
     use super::{FFI_ArrowSchema, Result, schema_header};
     use super::{Arc, DataType, FFI_ArrowArray, ImportedRows, MemoryBudget, Producer};
-    use crate::boundary::{Headers, Rows};
+    use crate::boundary::{Headers, Rows, check_extent};
     use super::{arrow_error, borrowed_header, charge_schema, checked_rows, from_ffi_and_data_type, import_foreign_schema};
     use super::super::{add, invalid};
-
-    /// A valid layout alone does not ensure the end address fits at this base.
-    /// The producer still guarantees the allocation and its contents.
-    #[forbid(unsafe_code)]
-    fn check_extent<T>(base: *const T, count: usize, message: &'static str) -> Result<()> {
-        let layout = std::alloc::Layout::array::<T>(count).map_err(|_| invalid(message))?;
-        base.addr().checked_add(layout.size()).ok_or_else(|| invalid(message))?;
-        Ok(())
-    }
 
     /// Only a producer borrow or a descendant of that borrow can supply this view.
     ///

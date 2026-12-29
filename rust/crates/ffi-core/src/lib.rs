@@ -300,6 +300,15 @@ mod boundary {
     use super::{FFI_ArrowArray, FFI_ArrowSchema};
     use super::{Answer, Handles, Library, MaybeUninit, Result, RtdbSlice, errors, fault::Fault, invalid, keystore};
 
+    /// A valid layout alone does not ensure the end address fits at this base.
+    /// The producer still guarantees the allocation and its contents.
+    #[forbid(unsafe_code)]
+    pub(super) fn check_extent<T>(base: *const T, count: usize, message: &'static str) -> Result<()> {
+        let layout = std::alloc::Layout::array::<T>(count).map_err(|_| invalid(message))?;
+        base.addr().checked_add(layout.size()).ok_or_else(|| invalid(message))?;
+        Ok(())
+    }
+
     /// The slot callback must work for any lifetime chosen by `call`.
     /// Its borrows of caller storage therefore cannot escape into the static registry.
     #[derive(Clone, Copy)]
