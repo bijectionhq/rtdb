@@ -5306,3 +5306,118 @@ pub(super) fn shared_set_exchange(
 pub(super) fn maximum_split(lower: Option<u32>, upper: Option<u32>, below: usize, above: usize) -> bool {
     below == 2 && above == 1 && lower == Some(11) && upper == Some(u32::MAX)
 }
+
+// Compare adapter observations with an independent collection after each edit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (left.held(key) == expected && right.held(key) == expected),
+))]
+pub(super) fn same_lookup<L: Tables<u32, u32>, R: Tables<u32, u32>>(
+    left: &L, right: &R, key: u32, expected: Option<u32>,
+) -> bool {
+    read_value(left, key) == expected && read_value(right, key) == expected
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures only(*old(map), *final(map), key, Some(value)),
+        out == (old(map).held(key) == displaced && final(map).held(probe) == expected),
+))]
+pub(super) fn compare_write<M: Edited<u32, u32>>(
+    map: &mut M, key: u32, value: u32, displaced: Option<u32>, probe: u32, expected: Option<u32>,
+) -> bool {
+    let prior = read_value(map, key);
+    map.set(key, value);
+    prior == displaced && read_value(map, probe) == expected
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures only(*old(map), *final(map), key, None),
+        out == (old(map).held(key) == removed && final(map).held(probe) == expected),
+))]
+pub(super) fn compare_take<M: Rows<u32, u32>>(
+    map: &mut M, key: u32, removed: Option<u32>, probe: u32, expected: Option<u32>,
+) -> bool {
+    let taken = map.take(&key);
+    taken == removed && read_value(map, key).is_none() && read_value(map, probe) == expected
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (found == expected && (found matches Some((k, _)) ==> low < k && k <= high)),
+))]
+pub(super) fn same_interval(
+    low: u32, high: u32, found: Option<(u32, u32)>, expected: Option<(u32, u32)>,
+) -> bool {
+    match found {
+        Some((k, v)) => match expected {
+            Some((other, value)) => low < k && k <= high && other == k && value == v,
+            None => false,
+        },
+        None => expected.is_none(),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (set.has(item) == present && set.has(probe) == retained),
+))]
+pub(super) fn same_members<S: super::Asked<u32>>(
+    set: &S, item: u32, probe: u32, present: bool, retained: bool,
+) -> bool {
+    set.holds(&item) == present && set.holds(&probe) == retained
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (added == !old(set).has(item)),
+        forall|other: u32| #[trigger] final(set).has(other) == (old(set).has(other) || other == item),
+))]
+pub(super) fn compare_enter<S: Members<u32> + super::Asked<u32>>(set: &mut S, item: u32, added: bool) -> bool {
+    let changed = set.enter(item);
+    changed == added && set.holds(&item)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (removed == old(set).has(item)),
+        forall|other: u32| #[trigger] final(set).has(other) == (old(set).has(other) && other != item),
+))]
+pub(super) fn compare_leave<S: Members<u32> + super::Asked<u32>>(set: &mut S, item: u32, removed: bool) -> bool {
+    let changed = set.leave(&item);
+    changed == removed && !set.holds(&item)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((displaced is None) == !old(set).has(item) && (displaced is Some ==> displaced == Some(item))),
+        forall|other: u32| #[trigger] final(set).has(other) == (old(set).has(other) || other == item),
+))]
+pub(super) fn compare_displaced<S: Members<u32>>(set: &mut S, item: u32, displaced: Option<u32>) -> bool {
+    let added = set.enter(item);
+    if added { displaced.is_none() } else { displaced == Some(item) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (removed == (if old(set).has(item) { Some(item) } else { None })),
+        forall|other: u32| #[trigger] final(set).has(other) == (old(set).has(other) && other != item),
+))]
+pub(super) fn compare_removed<S: Members<u32>>(set: &mut S, item: u32, removed: Option<u32>) -> bool {
+    if set.leave(&item) { removed == Some(item) } else { removed.is_none() }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (initial && size == 0 && first is None && last is None),
+))]
+pub(super) fn vacant_group(initial: bool, size: usize, first: Option<u32>, last: Option<u32>) -> bool {
+    initial && first.is_none() && last.is_none() && size == 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((size == 0) == (forall|item: u32| !#[trigger] set.has(item))),
+))]
+pub(super) fn compare_empty<S: EmptyGroup<u32>>(set: &S, size: usize) -> bool {
+    set.is_none() == (size == 0)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (before == saved && live == expected && saved_size == prior_size),
+))]
+pub(super) fn isolated_member(
+    before: bool, saved: bool, live: bool, expected: bool, prior_size: usize, saved_size: usize,
+) -> bool {
+    saved_size == prior_size && saved == before && live == expected
+}

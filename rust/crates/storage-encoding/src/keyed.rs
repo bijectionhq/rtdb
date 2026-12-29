@@ -1042,6 +1042,32 @@ mod tests {
     }
 
     #[test]
+    fn map_adapters_agree_at_unsigned_endpoints() {
+        use std::ops::Bound::{Excluded, Included};
+
+        let mut tree = BTreeMap::<u32, u32>::new();
+        let mut shared = imbl::OrdMap::<u32, u32>::new();
+        for (key, value, probe) in [(0, 7, 0), (u32::MAX, 9, 0), (1, 8, u32::MAX), (0, 10, 1)] {
+            let displaced = tree.insert(key, value);
+            assert!(oracle::compare_write(&mut shared, key, value, displaced, probe, tree.get(&probe).copied()));
+            assert!(oracle::same_lookup(&tree, &shared, key, tree.get(&key).copied()));
+            for (low, high) in [(0, 1), (1, u32::MAX), (0, u32::MAX)] {
+                let native = tree.range((Excluded(low), Included(high))).find(|(_, v)| **v != 8);
+                let found = tree.first_where(Some(&low), Some(&high), |_, v| *v != 8);
+                assert!(oracle::same_interval(low, high, oracle::copy_hit(found), oracle::copy_hit(native)));
+            }
+        }
+        let saved = shared.clone();
+        let original = tree.clone();
+        for key in [u32::MAX, u32::MAX, 0, 1] {
+            let removed = tree.remove(&key);
+            assert!(oracle::compare_take(&mut shared, key, removed, 1, tree.get(&1).copied()));
+            assert!(oracle::same_lookup(&tree, &shared, key, None));
+            assert!(oracle::same_lookup(&original, &saved, key, original.get(&key).copied()));
+        }
+    }
+
+    #[test]
     fn a_shared_map_is_a_map() {
         let (mut map, mut plain) = (imbl::OrdMap::<u32, u32>::default(), Vec::new());
         assert_eq!(oracle::shared_history_failure(&map, 1), Some(0));
@@ -1753,6 +1779,35 @@ mod tests {
         assert!(oracle::complete_cycle(oracle::fresh_group_cycle::<&String, BTreeSet<String>>(&one)));
         assert!(oracle::complete_cycle(oracle::fresh_group_cycle::<&String, BTreeSet<&String>>(&one)));
         assert!(oracle::complete_cycle(oracle::fresh_group_cycle::<(u32, &String), BTreeSet<(u32, String)>>((7, &one))));
+    }
+
+    #[test]
+    fn set_adapters_agree_on_displacement_and_repeated_removal() {
+        let mut tree = BTreeSet::<u32>::new();
+        let mut native = imbl::OrdSet::<u32>::new();
+        let (mut shared, empty) = oracle::new_group::<u32, imbl::OrdSet<u32>>();
+        assert!(oracle::vacant_group(empty, shared.len(), shared.iter().next().copied(), shared.iter().next_back().copied()));
+        for item in [0, u32::MAX, 0, 1, u32::MAX] {
+            let displaced = native.insert(item);
+            assert!(oracle::compare_enter(&mut tree, item, displaced.is_none()));
+            assert!(oracle::compare_displaced(&mut shared, item, displaced));
+            assert!(oracle::same_members(&tree, item, 0, shared.contains(&item), shared.contains(&0)));
+            assert!(oracle::compare_empty(&shared, tree.len()));
+            assert_eq!(native, shared);
+        }
+        for item in [0, 0, u32::MAX, 1, 1] {
+            let saved = shared.clone();
+            let size = native.len();
+            let removed = native.remove(&item);
+            assert!(oracle::compare_leave(&mut tree, item, removed.is_some()));
+            assert!(oracle::compare_removed(&mut shared, item, removed));
+            assert!(oracle::same_members(&tree, item, 1, shared.contains(&item), shared.contains(&1)));
+            assert!(oracle::isolated_member(
+                removed.is_some(), saved.contains(&item), shared.contains(&item), native.contains(&item), size, saved.len(),
+            ));
+            assert!(oracle::compare_empty(&shared, tree.len()));
+            assert_eq!(native, shared);
+        }
     }
 
     #[test]

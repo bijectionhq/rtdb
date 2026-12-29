@@ -151456,6 +151456,18 @@
         "rtdb_storage_encoding::keyed::oracle::map_turn": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::map_walk": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::maximum_split": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::compare_displaced": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::compare_empty": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::compare_enter": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::compare_leave": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::compare_removed": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::compare_take": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::compare_write": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::isolated_member": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::same_interval": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::same_lookup": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::same_members": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::vacant_group": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::meet_in_middle": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::meets_threshold": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::member_after": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -159057,6 +159069,90 @@
           "find": "pub(super) fn shared_set_exchange(\n    inserted: Option<u32>, removed: Option<u32>, equal: bool, size: usize,\n) -> bool {\n    size == 1 && equal && inserted.is_none() && removed == Some(1)\n}",
           "replace": "pub(super) fn shared_set_exchange(\n    inserted: Option<u32>, removed: Option<u32>, equal: bool, size: usize,\n) -> bool {\n    size == 1 && equal && inserted.is_none() && removed == Some(0)\n}",
           "defect": "Removes the original member instead of the replacement."
+        },
+        "keyed_oracle_same_lookup": {
+          "function": "rtdb_storage_encoding::keyed::oracle::same_lookup",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn same_lookup<L: Tables<u32, u32>, R: Tables<u32, u32>>(\n    left: &L, right: &R, key: u32, expected: Option<u32>,\n) -> bool {\n    read_value(left, key) == expected && read_value(right, key) == expected\n}",
+          "replace": "pub(super) fn same_lookup<L: Tables<u32, u32>, R: Tables<u32, u32>>(\n    left: &L, right: &R, key: u32, expected: Option<u32>,\n) -> bool {\n    read_value(left, key) == expected && read_value(left, key) == expected\n}",
+          "defect": "Checks the first map twice and misses disagreement in the second."
+        },
+        "keyed_oracle_compare_write": {
+          "function": "rtdb_storage_encoding::keyed::oracle::compare_write",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn compare_write<M: Edited<u32, u32>>(\n    map: &mut M, key: u32, value: u32, displaced: Option<u32>, probe: u32, expected: Option<u32>,\n) -> bool {\n    let prior = read_value(map, key);\n    map.set(key, value);\n    prior == displaced && read_value(map, probe) == expected\n}",
+          "replace": "pub(super) fn compare_write<M: Edited<u32, u32>>(\n    map: &mut M, key: u32, value: u32, displaced: Option<u32>, probe: u32, expected: Option<u32>,\n) -> bool {\n    let prior = read_value(map, key);\n    map.set(key, value);\n    read_value(map, probe) == expected\n}",
+          "defect": "Ignores the value displaced by a write."
+        },
+        "keyed_oracle_compare_take": {
+          "function": "rtdb_storage_encoding::keyed::oracle::compare_take",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn compare_take<M: Rows<u32, u32>>(\n    map: &mut M, key: u32, removed: Option<u32>, probe: u32, expected: Option<u32>,\n) -> bool {\n    let taken = map.take(&key);\n    taken == removed && read_value(map, key).is_none() && read_value(map, probe) == expected\n}",
+          "replace": "pub(super) fn compare_take<M: Rows<u32, u32>>(\n    map: &mut M, key: u32, removed: Option<u32>, probe: u32, expected: Option<u32>,\n) -> bool {\n    let taken = map.take(&key);\n    read_value(map, key).is_none() && read_value(map, probe) == expected\n}",
+          "defect": "Accepts a removal returning the wrong value."
+        },
+        "keyed_oracle_same_interval": {
+          "function": "rtdb_storage_encoding::keyed::oracle::same_interval",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn same_interval(\n    low: u32, high: u32, found: Option<(u32, u32)>, expected: Option<(u32, u32)>,\n) -> bool {\n    match found {\n        Some((k, v)) => match expected {\n            Some((other, value)) => low < k && k <= high && other == k && value == v,\n            None => false,\n        },\n        None => expected.is_none(),\n    }\n}",
+          "replace": "pub(super) fn same_interval(\n    low: u32, high: u32, found: Option<(u32, u32)>, expected: Option<(u32, u32)>,\n) -> bool {\n    match found {\n        Some((k, v)) => match expected {\n            Some((other, value)) => low <= k && k <= high && other == k && value == v,\n            None => false,\n        },\n        None => expected.is_none(),\n    }\n}",
+          "defect": "Admits a hit at the exclusive lower bound."
+        },
+        "keyed_oracle_same_members": {
+          "function": "rtdb_storage_encoding::keyed::oracle::same_members",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn same_members<S: super::Asked<u32>>(\n    set: &S, item: u32, probe: u32, present: bool, retained: bool,\n) -> bool {\n    set.holds(&item) == present && set.holds(&probe) == retained\n}",
+          "replace": "pub(super) fn same_members<S: super::Asked<u32>>(\n    set: &S, item: u32, probe: u32, present: bool, retained: bool,\n) -> bool {\n    set.holds(&item) == present && set.holds(&item) == retained\n}",
+          "defect": "Checks the edited member twice instead of the sibling."
+        },
+        "keyed_oracle_compare_enter": {
+          "function": "rtdb_storage_encoding::keyed::oracle::compare_enter",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn compare_enter<S: Members<u32> + super::Asked<u32>>(set: &mut S, item: u32, added: bool) -> bool {\n    let changed = set.enter(item);\n    changed == added && set.holds(&item)\n}",
+          "replace": "pub(super) fn compare_enter<S: Members<u32> + super::Asked<u32>>(set: &mut S, item: u32, added: bool) -> bool {\n    let changed = set.enter(item);\n    changed != added && set.holds(&item)\n}",
+          "defect": "Reverses the reported insertion effect."
+        },
+        "keyed_oracle_compare_leave": {
+          "function": "rtdb_storage_encoding::keyed::oracle::compare_leave",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn compare_leave<S: Members<u32> + super::Asked<u32>>(set: &mut S, item: u32, removed: bool) -> bool {\n    let changed = set.leave(&item);\n    changed == removed && !set.holds(&item)\n}",
+          "replace": "pub(super) fn compare_leave<S: Members<u32> + super::Asked<u32>>(set: &mut S, item: u32, removed: bool) -> bool {\n    let changed = set.leave(&item);\n    changed != removed && !set.holds(&item)\n}",
+          "defect": "Reverses the reported removal effect."
+        },
+        "keyed_oracle_compare_displaced": {
+          "function": "rtdb_storage_encoding::keyed::oracle::compare_displaced",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn compare_displaced<S: Members<u32>>(set: &mut S, item: u32, displaced: Option<u32>) -> bool {\n    let added = set.enter(item);\n    if added { displaced.is_none() } else { displaced == Some(item) }\n}",
+          "replace": "pub(super) fn compare_displaced<S: Members<u32>>(set: &mut S, item: u32, displaced: Option<u32>) -> bool {\n    let added = set.enter(item);\n    if added { displaced.is_none() } else { displaced.is_some() }\n}",
+          "defect": "Accepts replacement of a different member."
+        },
+        "keyed_oracle_compare_removed": {
+          "function": "rtdb_storage_encoding::keyed::oracle::compare_removed",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn compare_removed<S: Members<u32>>(set: &mut S, item: u32, removed: Option<u32>) -> bool {\n    if set.leave(&item) { removed == Some(item) } else { removed.is_none() }\n}",
+          "replace": "pub(super) fn compare_removed<S: Members<u32>>(set: &mut S, item: u32, removed: Option<u32>) -> bool {\n    if set.leave(&item) { removed.is_some() } else { removed.is_none() }\n}",
+          "defect": "Accepts removal of a different member."
+        },
+        "keyed_oracle_vacant_group": {
+          "function": "rtdb_storage_encoding::keyed::oracle::vacant_group",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn vacant_group(initial: bool, size: usize, first: Option<u32>, last: Option<u32>) -> bool {\n    initial && first.is_none() && last.is_none() && size == 0\n}",
+          "replace": "pub(super) fn vacant_group(initial: bool, size: usize, first: Option<u32>, last: Option<u32>) -> bool {\n    initial && first.is_none() && last.is_none() && size == 1\n}",
+          "defect": "Accepts a singleton size for a fresh group."
+        },
+        "keyed_oracle_compare_empty": {
+          "function": "rtdb_storage_encoding::keyed::oracle::compare_empty",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn compare_empty<S: EmptyGroup<u32>>(set: &S, size: usize) -> bool {\n    set.is_none() == (size == 0)\n}",
+          "replace": "pub(super) fn compare_empty<S: EmptyGroup<u32>>(set: &S, size: usize) -> bool {\n    set.is_none() == (size != 0)\n}",
+          "defect": "Reverses the relationship between cardinality and emptiness."
+        },
+        "keyed_oracle_isolated_member": {
+          "function": "rtdb_storage_encoding::keyed::oracle::isolated_member",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn isolated_member(\n    before: bool, saved: bool, live: bool, expected: bool, prior_size: usize, saved_size: usize,\n) -> bool {\n    saved_size == prior_size && saved == before && live == expected\n}",
+          "replace": "pub(super) fn isolated_member(\n    before: bool, saved: bool, live: bool, expected: bool, prior_size: usize, saved_size: usize,\n) -> bool {\n    saved_size == prior_size && saved == live && live == expected\n}",
+          "defect": "Checks the snapshot against the edited group."
         },
         "keyed_oracle_maximum_split": {
           "function": "rtdb_storage_encoding::keyed::oracle::maximum_split",
