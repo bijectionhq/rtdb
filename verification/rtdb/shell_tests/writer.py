@@ -3262,11 +3262,11 @@ class WriterShellTests(ShellCase):
             ("uncovered frames check the imported origin before replay",
              "opening.check_import(at, self)", "opening.check_import(Lsn(2), self)"),
             ("incremental replay checks the opened origin before applying the entry",
-             "opening.check_import(lsn, state)", "opening.check_import(Lsn(2), state)"),
+             "opening.check_import(at, self)", "opening.check_import(Lsn(2), self)"),
             ("incremental replay checks the opened origin before applying the entry",
-             "state.read_back(stored, opening.digest)", "state.read_back(stored, stored)"),
+             "self.read_back(stored, opening.digest)", "self.read_back(stored, stored)"),
             ("replay refuses until the applied position reaches the selected end",
-             "let DecodedEntry { entry, charge, .. } = opening;", "let DecodedEntry { entry, .. } = opening; let charge = 1;"),
+             "state.resume(log, codec, end, &mut verify)", "state.resume(log, codec, state.head, &mut verify)"),
             (origin, "digest: state.imported_digest,", "digest: Some(self.digest),"),
             (origin, "lost: meta.succeeds_loss(),", "lost: None,"),
             (origin, "time: root.root_publish.t_through.0,", "time: 0,"),
@@ -3347,29 +3347,29 @@ class WriterShellTests(ShellCase):
             ("multi-replay", "a warmed reader uses the resume decision for its exact cut and held record",
              "resume(state.head.0, end.0, !state.records.is_empty())", "resume(state.head.0, end.0, false)"),
             ("multi-replay", "a warmed reader uses the resume decision for its exact cut and held record",
-             "Resume::Verify => None", "Resume::Verify => Some(state.head.0)"),
+             "let verify = Some(state.head);", "let verify = None;"),
             ("multi-replay", "a warmed reader uses the resume decision for its exact cut and held record",
-             "Resume::Advance(from) => Some(from)", "Resume::Advance(from) => Some(state.head.0)"),
+             "Resume::Advance(_) => state.read_on(log, codec, catalogs, receipt_retention, end, None).await", "Resume::Advance(_) => Ok(state)"),
             ("multi-replay", "resuming rechecks the applied record before extending the prefix",
              "if let Some(at) = verify.take() {", "if let None = verify.take() {"),
             ("multi-replay", "resuming rechecks the applied record before extending the prefix",
-             "self.tail = Some(digest);", "self.tail = None;"),
+             "self.tail = Some(digest),", "self.tail = None,"),
             ("multi-replay", "replay uses the applied-record comparison",
-             "anchor::readback(self.head.0, lsn.0", "anchor::readback(self.head.0, self.head.0"),
+             "anchor::readback(self.head.0, at.0", "anchor::readback(self.head.0, self.head.0"),
             ("multi-replay", "replay uses the applied-record comparison",
              "self.entry_sections.last() == Some(&entry.sections)", "true"),
             ("multi-replay", "unchanged head validation requires a matching digest",
-             "if self.replayed_anchor(db_log, self.head, &bytes)?.is_none()", "if false"),
+             "if self.replayed_anchor(codec, self.head, &frame).await?.is_none()", "if false"),
             ("multi-replay", "unchanged head validation requires a matching digest",
              "resume(self.head.0, head.0, false)", "resume(self.head.0, self.head.0, false)"),
             ("multi-replay", "unchanged head validation requires a matching digest",
-             "db_log.unchanged_tail(self.head, self.log_floor)", "db_log.unchanged_tail(self.head, self.floor)"),
+             "log.tip(codec.database_id()).await.map_err(StorageRefusal::anomaly)?", "self.head"),
             ("multi-replay", "only a serving writer refreshing the latest head can reuse the checked tip",
              "if end.is_none()", "if true"),
             ("multi-replay", "only a serving writer refreshing the latest head can reuse the checked tip",
              "Ok(None) => (),", "Ok(None) => return Ok(None),"),
             ("multi-replay", "branch reuse requires matching the observed position and digest",
-             "self.replayed_anchor(db_log, lsn, &bytes).map(|digest| digest.is_some())", "Ok(true)"),
+             "self.replayed_anchor(codec, self.head, &frame).await.map(|digest| digest.is_some())", "Ok(true)"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -3462,11 +3462,11 @@ class WriterShellTests(ShellCase):
     def test_multi_replay_resume_checks_digest_epoch_and_payload(self):
         law = "replay uses the applied-record comparison"
         for original, mutant in (
-            ("self.epoch.0, self.tail, Sha256::digest(bytes).into()", "self.epoch.0, None, Sha256::digest(bytes).into()"),
-            ("Sha256::digest(bytes).into()", "[0; 32]"),
+            ("self.epoch.0, self.tail, Sha256::digest(&frame.body).into()", "self.epoch.0, None, Sha256::digest(&frame.body).into()"),
+            ("Sha256::digest(&frame.body).into()", "[0; 32]"),
             ("                entry.epoch.0,\n", "                self.epoch.0,\n"),
             ("self.records.last() == Some(&entry.record)", "true"),
-            ("db_log.decode(lsn, bytes)?", "db_log.decode(self.head, bytes)?"),
+            ("codec.decode(at, frame, OpeningPurpose::OrderedReplay).await?", "codec.decode(self.head, frame, OpeningPurpose::OrderedReplay).await?"),
         ):
             self.check_rejected_replacements("multi-replay", law, original, (mutant,))
 
@@ -4558,32 +4558,31 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def test_retained_lookahead_and_exact_replay_release(self):
-        lookahead = "open chooses a root only after reading the bounded retained frames"
+    def test_bounded_replay_and_exact_release(self):
+        reopen = "trimmed replay reopens only on a newer bounded root of the same stream"
         release = "replay refuses until the applied position reaches the selected end"
+        scan = "continued replay checks its next position before decoding"
         for law, original, mutant in (
-            (lookahead, "RetainedEnd::Extension { at, .. } => Some(at.0)", "RetainedEnd::Extension { .. } => None"),
-            (lookahead, "checkpoint::prepare(decoded, predecessor.0, end.0, extension, |frame|",
-             "checkpoint::prepare(decoded, predecessor.0, end.0, None, |frame|"),
-            (lookahead, "if opened.interrupted { retained_end } else { RetainedEnd::Complete }", "RetainedEnd::Complete"),
-            (release, "Ok(()) => state.finish_read(end, verify.is_some()),", "Ok(()) => state.finish_read(end, false),"),
-            (release, "let anchor = checkpoint.as_ref().map(|(_, _, _, publication)| publication.0);",
-             "let anchor = None;"),
-            (release, "if let RetainedEnd::Extension { at, kind } = retained_end {\n"
-             "            return Err(ReplayError::extension(state, at, end, kind, anchor));",
-             "if let RetainedEnd::Extension { at, kind } = retained_end {\n"
-             "            return Err(ReplayError::extension(state, at, end, kind, None));"),
-            (release, "state.finish_read(end, false)", "Ok(state)"),
+            (reopen, "state.stream_fixed.then_some(state.stream)", "None"),
+            (reopen, "replay_step::opening_advances(state.opened.0, newer.opened.0)", "true"),
+            (reopen, "replay_order::admits_checkpoint(through.0, end.0)", "true"),
+            (reopen, "after_trim(unread.0, verify.map(|at| at.0), end.0, floor.0)", "after_trim(unread.0, None, end.0, floor.0)"),
+            (release, "state.finish_read(end, verify.is_some())", "state.finish_read(end, false)"),
+            (release, "ReplayError::extension(state, at, end, kind)", "ReplayError::extension(state, end, end, kind)"),
+            (release, "replay_order::resume(self.head.0, end.0, pending_anchor)", "replay_order::Resume::Current"),
+            (scan, "replay_step::read_position(next.0, at.0)", "true"),
+            (scan, "next_frame(&mut frames, next, StorageRefusal::Transient)", "next_frame(&mut frames, end, StorageRefusal::Transient)"),
+            (scan, "self.apply_frame(LogView { log, codec }, next, &frame)", "self.apply_frame(LogView { log, codec }, end, &frame)"),
         ):
             self.check_rejected_replacements("multi-replay", law, original, (mutant,))
 
-    def test_a_trimmed_replay_requires_a_root_and_only_a_first_record_names_a_fork_basis(self):
-        law = "a trimmed prefix needs a published root, and only the first record of a log can name its fork basis"
+    def test_installed_fork_basis(self):
+        law = "the installed root supplies the fork basis and the first frame checks it"
         for original, mutants in (
-            ("at: Lsn(image.anchor)", ("at: end",)),
-            ("first.at == floor && floor == Lsn(1)", ("first.at == floor", "floor == Lsn(1)", "true")),
-            ("if replay_w50_step::missing_basis(root.is_some(), forked, floor.0) {",
-             ("if replay_w50_step::missing_basis(root.is_some(), false, floor.0) {", "if false {")),
+            ("RegisteredForkBirth::require(", ("RegisteredForkBirth::unchecked(",)),
+            ("state.pending_fork = Some(ForkedBirth::new(database.into(), origin, fork.terms)?);", ("state.pending_fork = None;",)),
+            ("if entry.fork != self.pending_fork", ("if false",)),
+            ("control_order::opens_fork(self.root.is_some(), self.head.0, lsn.0)", ("true", "false")),
         ):
             self.check_rejected_replacements("multi-replay", law, original, mutants)
 
