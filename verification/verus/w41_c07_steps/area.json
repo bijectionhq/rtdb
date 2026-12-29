@@ -48,6 +48,66 @@
     "proof::principal_w41_step::charge_table": "rust/crates/trust/src/principal/principal_w41_step.rs"
   },
   "controls": {
+    "double_count_first_group": {
+      "defect": "Count the first group again when measuring the second.",
+      "mutate": [{"file": "verification/verus/w41_c07_steps/laws.rs", "find": "growth(second, third)", "replace": "growth(first, third)"}],
+      "expect": [{"file": "verification/verus/w41_c07_steps/laws.rs", "function": "growth_adds_up", "category": "postcondition not satisfied"}]
+    },
+    "sample_idle_queue": {
+      "defect": "Count an unchanged queue as a write sample.",
+      "mutate": [{"file": "verification/verus/w41_c07_steps/laws.rs", "find": "<==> after > before", "replace": "<==> after >= before"}],
+      "expect": [{"file": "verification/verus/w41_c07_steps/laws.rs", "function": "an_idle_group_is_no_sample", "category": "postcondition not satisfied"}]
+    },
+    "refuse_repeated_order": {
+      "defect": "Refuse the original suspension order on retry.",
+      "mutate": [{"file": "verification/verus/w41_c07_steps/laws.rs", "find": "is Refused <==> !same", "replace": "is Refused <==> same"}],
+      "expect": [{"file": "verification/verus/w41_c07_steps/laws.rs", "function": "one_order_suspends", "category": "postcondition not satisfied"}]
+    },
+    "omit_second_overhead": {
+      "defect": "Omit the second entry overhead in the reverse order.",
+      "mutate": [{"file": "verification/verus/w41_c07_steps/laws.rs", "find": "charge(bytes, other, 32), one, 32)", "replace": "charge(bytes, other, 32), one, 0)"}],
+      "expect": [{"file": "verification/verus/w41_c07_steps/laws.rs", "function": "a_charge_has_no_order", "category": "postcondition not satisfied"}]
+    },
+    "require_growth_at_capacity": {
+      "defect": "Require even a saturated charge to increase.",
+      "mutate": [{"file": "verification/verus/w41_c07_steps/laws.rs", "find": "bytes <= principal_w41_step::charge", "replace": "bytes < principal_w41_step::charge"}],
+      "expect": [{"file": "verification/verus/w41_c07_steps/laws.rs", "function": "a_charge_only_grows", "category": "postcondition not satisfied"}]
+    },
+    "reserve_last_byte": {
+      "defect": "Cap an overflowing table one byte short.",
+      "mutate": [{"file": "verification/verus/w41_c07_steps/laws.rs", "find": "schema + table, 96) == usize::MAX", "replace": "schema + table, 96) == usize::MAX - 1"}],
+      "expect": [{"file": "verification/verus/w41_c07_steps/laws.rs", "function": "an_overflowing_table_saturates", "category": "postcondition not satisfied"}]
+    },
+    "restore_on_distinct_heads": {
+      "defect": "Require different head versions for the same restore order.",
+      "mutate": [{"file": "verification/verus/w41_c07_steps/laws.rs", "find": "stands(other, expected),\n    ensures one == other", "replace": "stands(other, expected),\n    ensures one != other"}],
+      "expect": [{"file": "verification/verus/w41_c07_steps/laws.rs", "function": "a_restore_stands_on_one_version", "category": "postcondition not satisfied"}]
+    },
+    "strict_mutual_prefix": {
+      "defect": "Make one mutual prefix strictly shorter.",
+      "mutate": [{"file": "verification/verus/w41_c07_steps/laws.rs", "find": "fits(other, one),\n    ensures one == other", "replace": "fits(other, one),\n    ensures one < other"}],
+      "expect": [{"file": "verification/verus/w41_c07_steps/laws.rs", "function": "names_that_begin_each_other_are_as_long", "category": "postcondition not satisfied"}]
+    },
+    "share_name_terminator": {
+      "defect": "Give raw and envelope names the same terminator rule.",
+      "mutate": [{"file": "verification/verus/w41_c07_steps/laws.rs", "find": "ends(true, last) != signing_domain_w41_step", "replace": "ends(true, last) == signing_domain_w41_step"}],
+      "expect": [{"file": "verification/verus/w41_c07_steps/laws.rs", "function": "a_last_byte_tells_the_kind", "category": "postcondition not satisfied"}]
+    },
+    "live_key_destroyed": {
+      "defect": "Classify a live key as destroyed.",
+      "mutate": [{"file": "verification/verus/w41_c07_steps/laws.rs", "find": "!(state is Destroyed)", "replace": "state is Destroyed"}],
+      "expect": [{"file": "verification/verus/w41_c07_steps/laws.rs", "function": "only_one_state_is_live", "category": "postcondition not satisfied"}]
+    },
+    "restart_held_node": {
+      "defect": "Allow a second start after the node is held.",
+      "mutate": [{"file": "verification/verus/w41_c07_steps/laws.rs", "find": "!operators_w41_step::starts(true, reports, evidence)", "replace": "operators_w41_step::starts(true, reports, evidence)"}],
+      "expect": [{"file": "verification/verus/w41_c07_steps/laws.rs", "function": "a_node_starts_once", "category": "postcondition not satisfied"}]
+    },
+    "reverse_cut_and_creation": {
+      "defect": "Use the later cut as the creation version and the creation version as the cutoff.",
+      "mutate": [{"file": "verification/verus/w41_c07_steps/laws.rs", "find": "asked(created, later, overlaps)", "replace": "asked(later, created, overlaps)"}],
+      "expect": [{"file": "verification/verus/w41_c07_steps/laws.rs", "function": "a_later_cut_asks_no_less", "category": "postcondition not satisfied"}]
+    },
     "w41-c07-submission-grown": {
       "defect": "Adds the bytes of a landing to what a group is told to have grown by.",
       "mutate": [

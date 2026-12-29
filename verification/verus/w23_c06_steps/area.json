@@ -105,6 +105,71 @@
     "proof::laws::a_published_coordinate_ignores_the_listing": "verification/verus/w23_c06_steps/laws.rs"
   },
   "controls": {
+    "exclude_equal_holder_counts": {
+      "defect": "Require strictly fewer holders at the high corner even for a fixed count.",
+      "mutate": [{"file": "verification/verus/w23_c06_steps/laws.rs", "find": "highest(most, held).1 <= low.1", "replace": "highest(most, held).1 < low.1"}],
+      "expect": [{"file": "verification/verus/w23_c06_steps/laws.rs", "function": "a_weight_is_bounded_from_opposite_corners", "category": "postcondition not satisfied"}]
+    },
+    "reverse_corpus_bounds": {
+      "defect": "Require the low average to use the longer corpus.",
+      "mutate": [{"file": "verification/verus/w23_c06_steps/laws.rs", "find": "documents).0.0 <= stability::corners", "replace": "documents).0.0 >= stability::corners"}],
+      "expect": [{"file": "verification/verus/w23_c06_steps/laws.rs", "function": "an_average_is_bounded_from_opposite_corners", "category": "postcondition not satisfied"}]
+    },
+    "raise_climb_bound": {
+      "defect": "Increase the certified bound by one on a climb.",
+      "mutate": [{"file": "verification/verus/w23_c06_steps/laws.rs", "find": "!tied && above && next == bound", "replace": "!tied && above && next == bound + 1"}],
+      "expect": [{"file": "verification/verus/w23_c06_steps/laws.rs", "function": "a_climb_needs_what_an_outsider_needs", "category": "postcondition not satisfied"}]
+    },
+    "split_at_distinct_slashes": {
+      "defect": "Require two searches for the first slash to disagree.",
+      "mutate": [{"file": "verification/verus/w23_c06_steps/laws.rs", "find": "ensures one == other", "replace": "ensures one != other"}],
+      "expect": [{"file": "verification/verus/w23_c06_steps/laws.rs", "function": "a_key_splits_in_one_place", "category": "postcondition not satisfied"}]
+    },
+    "split_unbroken_key": {
+      "defect": "Report a split in a key without a separator.",
+      "mutate": [{"file": "verification/verus/w23_c06_steps/laws.rs", "find": "!object::slash_at(key, 9, Some(at))", "replace": "object::slash_at(key, 9, Some(at))"}],
+      "expect": [{"file": "verification/verus/w23_c06_steps/laws.rs", "function": "an_unbroken_key_has_no_split", "category": "postcondition not satisfied"}]
+    },
+    "hold_stage_changes": {
+      "defect": "Suppress a notification precisely when the stage changes.",
+      "mutate": [{"file": "verification/verus/w23_c06_steps/laws.rs", "find": "is Held <==> before == after", "replace": "is Held <==> before != after"}],
+      "expect": [{"file": "verification/verus/w23_c06_steps/laws.rs", "function": "only_a_change_is_told", "category": "postcondition not satisfied"}]
+    },
+    "ease_from_on_track": {
+      "defect": "Report easing when leaving the on-track stage.",
+      "mutate": [{"file": "verification/verus/w23_c06_steps/laws.rs", "find": "!(behind::verdict(ErasureStage::OnTrack, after) is Eased)", "replace": "behind::verdict(ErasureStage::OnTrack, after) is Eased"}],
+      "expect": [{"file": "verification/verus/w23_c06_steps/laws.rs", "function": "a_database_on_track_only_alerts_or_throttles", "category": "postcondition not satisfied"}]
+    },
+    "truncate_lower_interval": {
+      "defect": "End the lower interval at the first probe instead of the second.",
+      "mutate": [{"file": "verification/verus/w23_c06_steps/laws.rs", "find": "== (cuts.0, cuts.2)", "replace": "== (cuts.0, cuts.1)"}],
+      "expect": [{"file": "verification/verus/w23_c06_steps/laws.rs", "function": "a_narrowed_interval_keeps_one_end", "category": "postcondition not satisfied"}]
+    },
+    "ignore_first_roll": {
+      "defect": "Require a repeated roll to restore the original minute.",
+      "mutate": [{"file": "verification/verus/w23_c06_steps/laws.rs", "find": "now), now) == demand::rolled(held, now)", "replace": "now), now) == held"}],
+      "expect": [{"file": "verification/verus/w23_c06_steps/laws.rs", "function": "a_minute_rolls_once", "category": "postcondition not satisfied"}]
+    },
+    "retain_previous_reads": {
+      "defect": "Keep the original current count as the previous count after two rolls.",
+      "mutate": [{"file": "verification/verus/w23_c06_steps/laws.rs", "find": "next), later).1 == 0", "replace": "next), later).1 == held.2"}],
+      "expect": [{"file": "verification/verus/w23_c06_steps/laws.rs", "function": "a_quiet_database_is_forgotten_in_two_minutes", "category": "postcondition not satisfied"}]
+    },
+    "remove_idle_follower": {
+      "defect": "Assign no follower to a database with zero reads.",
+      "mutate": [{"file": "verification/verus/w23_c06_steps/laws.rs", "find": "width(0, each) == 1", "replace": "width(0, each) == 0"}],
+      "expect": [{"file": "verification/verus/w23_c06_steps/laws.rs", "function": "an_idle_database_has_one_follower", "category": "postcondition not satisfied"}]
+    },
+    "reverse_root_order": {
+      "defect": "Place the later position before the root end.",
+      "mutate": [{"file": "verification/verus/w23_c06_steps/laws.rs", "find": "before(owned, through, later)", "replace": "before(owned, later, through)"}],
+      "expect": [{"file": "verification/verus/w23_c06_steps/laws.rs", "function": "an_earlier_root_stays_earlier", "category": "postcondition not satisfied"}]
+    },
+    "prefer_listed_coordinate": {
+      "defect": "Ignore the published version when reading the second listing.",
+      "mutate": [{"file": "verification/verus/w23_c06_steps/laws.rs", "find": "through(Some(published), other)", "replace": "through(None, other)"}],
+      "expect": [{"file": "verification/verus/w23_c06_steps/laws.rs", "function": "a_published_coordinate_ignores_the_listing", "category": "postcondition not satisfied"}]
+    },
     "certified_demand_repeats_ticket": {
       "defect": "Keeps the issued ticket for the next certified read.",
       "mutate": [

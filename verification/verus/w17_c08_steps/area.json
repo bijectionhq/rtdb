@@ -95,6 +95,71 @@
     "proof::laws::an_analyzer_adds_one_argument": "verification/verus/w17_c08_steps/laws.rs"
   },
   "controls": {
+    "reverse_image_distance": {
+      "defect": "Reverse the signed distance between the placed images.",
+      "mutate": [{"file": "verification/verus/w17_c08_steps/laws.rs", "find": "placed(other, offset) == one - other", "replace": "placed(other, offset) == other - one"}],
+      "expect": [{"file": "verification/verus/w17_c08_steps/laws.rs", "function": "placing_keeps_images_apart", "category": "postcondition not satisfied"}]
+    },
+    "overlap_stream_boundary": {
+      "defect": "Start the next stream on the last image of the first.",
+      "mutate": [{"file": "verification/verus/w17_c08_steps/laws.rs", "find": "placed(next, length)", "replace": "placed(next, length - 1)"}],
+      "expect": [{"file": "verification/verus/w17_c08_steps/laws.rs", "function": "streams_of_a_table_never_overlap", "category": "postcondition not satisfied"}]
+    },
+    "retain_last_reference": {
+      "defect": "Keep one reference after taking the last image.",
+      "mutate": [{"file": "verification/verus/w17_c08_steps/laws.rs", "find": "left_after(Taken::Last) == 0", "replace": "left_after(Taken::Last) == 1"}],
+      "expect": [{"file": "verification/verus/w17_c08_steps/laws.rs", "function": "only_a_copy_leaves_references", "category": "postcondition not satisfied"}]
+    },
+    "confuse_silence_with_denial": {
+      "defect": "Treat silence as a denial of every shown image.",
+      "mutate": [{"file": "verification/verus/w17_c08_steps/laws.rs", "find": "agrees(Statement::Nothing, shown)", "replace": "agrees(Statement::Silent, shown)"}],
+      "expect": [{"file": "verification/verus/w17_c08_steps/laws.rs", "function": "nothing_and_shown_never_agree", "category": "postcondition not satisfied"}]
+    },
+    "delete_without_match": {
+      "defect": "Accept delete evidence with zero matched rows.",
+      "mutate": [{"file": "verification/verus/w17_c08_steps/laws.rs", "find": "!changes_step::matches_rows(Kind::Delete, 0)", "replace": "changes_step::matches_rows(Kind::Delete, 0)"}],
+      "expect": [{"file": "verification/verus/w17_c08_steps/laws.rs", "function": "a_delete_without_a_match_has_no_evidence", "category": "postcondition not satisfied"}]
+    },
+    "allow_four_digit_plus": {
+      "defect": "Accept a plus sign before a four-digit year.",
+      "mutate": [{"file": "verification/verus/w17_c08_steps/laws.rs", "find": "!calendar_step::year_form(calendar_step::Sign::Plus, 4, zero)", "replace": "calendar_step::year_form(calendar_step::Sign::Plus, 4, zero)"}],
+      "expect": [{"file": "verification/verus/w17_c08_steps/laws.rs", "function": "four_digits_have_no_plus", "category": "postcondition not satisfied"}]
+    },
+    "count_minutes_as_seconds": {
+      "defect": "Count each minute as one second.",
+      "mutate": [{"file": "verification/verus/w17_c08_steps/laws.rs", "find": "hour * 3600 + minute * 60 + second", "replace": "hour * 3600 + minute + second"}],
+      "expect": [{"file": "verification/verus/w17_c08_steps/laws.rs", "function": "a_clock_is_read_back", "category": "postcondition not satisfied"}]
+    },
+    "append_in_base_sixteen": {
+      "defect": "Shift the decimal prefix by a hexadecimal place.",
+      "mutate": [{"file": "verification/verus/w17_c08_steps/laws.rs", "find": "written(digits) * 10", "replace": "written(digits) * 16"}],
+      "expect": [{"file": "verification/verus/w17_c08_steps/laws.rs", "function": "a_digit_more_is_a_place_more", "category": "postcondition not satisfied"}]
+    },
+    "drop_last_joined_row": {
+      "defect": "Shorten the union of adjacent ranges by one row.",
+      "mutate": [{"file": "verification/verus/w17_c08_steps/laws.rs", "find": "in_range(row, start, count + more)", "replace": "in_range(row, start, count + more - 1)"}],
+      "expect": [{"file": "verification/verus/w17_c08_steps/laws.rs", "function": "ranges_that_meet_share_no_row", "category": "postcondition not satisfied"}]
+    },
+    "accept_one_digit_half": {
+      "defect": "Accept a text when only one half contains exclusively digits.",
+      "mutate": [{"file": "verification/verus/w17_c08_steps/laws.rs", "find": "digits_only(bytes.subrange(0, at)) && calendar_step", "replace": "digits_only(bytes.subrange(0, at)) || calendar_step"}],
+      "expect": [{"file": "verification/verus/w17_c08_steps/laws.rs", "function": "digits_split_at_any_place", "category": "postcondition not satisfied"}]
+    },
+    "collapse_mask_outcomes": {
+      "defect": "Give opposite mask settings the same marks on nonempty input.",
+      "mutate": [{"file": "verification/verus/w17_c08_steps/laws.rs", "find": "marks(true, rows) != cells_step", "replace": "marks(true, rows) == cells_step"}],
+      "expect": [{"file": "verification/verus/w17_c08_steps/laws.rs", "function": "a_mask_with_rows_settles_one_way", "category": "postcondition not satisfied"}]
+    },
+    "refuse_null_document": {
+      "defect": "Return a refusal for a null document.",
+      "mutate": [{"file": "verification/verus/w17_c08_steps/laws.rs", "find": "answered(Held::Null, query) is Null", "replace": "answered(Held::Null, query) is Refused"}],
+      "expect": [{"file": "verification/verus/w17_c08_steps/laws.rs", "function": "a_null_document_hides_a_refusal", "category": "postcondition not satisfied"}]
+    },
+    "omit_analyzer_argument": {
+      "defect": "Give analyzed calls the same arity as bare calls.",
+      "mutate": [{"file": "verification/verus/w17_c08_steps/laws.rs", "find": "arity(search_step::Shape::Bare, operands) + 1", "replace": "arity(search_step::Shape::Bare, operands)"}],
+      "expect": [{"file": "verification/verus/w17_c08_steps/laws.rs", "function": "an_analyzer_adds_one_argument", "category": "postcondition not satisfied"}]
+    },
     "adapter_event_key_mode": {
       "defect": "Decodes a row key on a redacted address.",
       "mutate": [
