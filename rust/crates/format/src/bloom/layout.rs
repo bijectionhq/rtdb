@@ -164,6 +164,7 @@ impl Body<'_> {
 }
 
 /// The bits that are set in the first `words` words of eight bytes.
+#[verifier::opaque]
 pub open spec fn ones_in(bits: Seq<u8>, words: nat) -> int
     decreases words,
 {
@@ -285,6 +286,8 @@ pub fn take_body<'a>(input: &mut &'a [u8], next: &Described) -> Option<Body<'a>>
 pub fn ones(bits: &[u8; 8192]) -> usize {
     let mut word = 0usize;
     let mut count = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(ones_in(bits@, 0) == 0) by { reveal(ones_in); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant word <= 1024, count == ones_in(bits@, word as nat), count <= 64 * word,
         decreases 1024 - word,
@@ -299,6 +302,7 @@ pub fn ones(bits: &[u8; 8192]) -> usize {
         proof! {
             assert(bytes@ =~= bits@.subrange(8 * (word + 1) - 8, 8 * (word + 1)));
             axiom_u64_count_ones(value);
+            assert(ones_in(bits@, (word + 1) as nat) == count + value.count_ones()) by { reveal(ones_in); }
         }
         count += value.count_ones() as usize;
         word += 1;

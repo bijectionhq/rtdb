@@ -32,6 +32,7 @@ pub open spec fn apart(runs: Seq<[u8; 4]>) -> bool {
 }
 
 /// How many values the runs hold.
+#[verifier::opaque]
 pub open spec fn total(runs: Seq<[u8; 4]>) -> int
     decreases runs.len(),
 {
@@ -73,7 +74,10 @@ fn are_apart(runs: &[[u8; 4]], cardinality: usize) -> bool {
     // The least value that the next run may start with.
     let mut free: u32 = 0;
     #[cfg(verus_keep_ghost)]
-    proof! { assert(runs@.take(0) =~= Seq::<[u8; 4]>::empty()); }
+    proof! {
+        assert(runs@.take(0) =~= Seq::<[u8; 4]>::empty());
+        assert(total(runs@.take(0)) == 0) by { reveal(total); }
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= runs@.len(),
@@ -100,6 +104,7 @@ fn are_apart(runs: &[[u8; 4]], cardinality: usize) -> bool {
             let through = runs@.take(at + 1);
             assert(through.drop_last() =~= before);
             assert(through.last() == runs@[at as int]);
+            assert(total(through) == held + end - start + 1) by { reveal(total); }
             assert forall|i: int| 0 <= i < through.len() implies last(#[trigger] through[i]) <= 0xffff by {
                 if i < at { assert(through[i] == before[i]); }
             }
