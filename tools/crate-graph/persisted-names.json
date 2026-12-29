@@ -3,13 +3,13 @@
   "rtdb.fold.CatalogHeadSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "CatalogHead",
-   "schema_id": "proto:db67f22e7fd47b69eb35ee62b85f3d5ac0799452012ef85c21cefdbca60b2437",
+   "schema_id": "proto:f78c9f60853bdc3c237348943c12a2371b32f48cf193463bc7296b6065054de7",
    "proto_scope": "rtdb.fold.CatalogHeadSnapshot"
   },
   "rtdb.fold.CatalogPublish": {
    "crate": "rtdb-fold-persisted",
    "type": "CatalogPublish",
-   "schema_id": "proto:94ace24ea6a0d2a78a163d2234e02c14a53590a47fd60474b1f47d0dce381c2e",
+   "schema_id": "proto:1820ff48b6f68fe9b5274fa6234d82e4a92142906c41b60c42503e6fdb4c97a2",
    "proto_scope": "rtdb.fold.CatalogPublish"
   },
   "rtdb.fold.CensusFoldSnapshot": {
@@ -50,19 +50,19 @@
   "rtdb.fold.DefinitionsSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Definitions",
-   "schema_id": "proto:db67f22e7fd47b69eb35ee62b85f3d5ac0799452012ef85c21cefdbca60b2437",
+   "schema_id": "proto:f78c9f60853bdc3c237348943c12a2371b32f48cf193463bc7296b6065054de7",
    "proto_scope": "rtdb.fold.DefinitionsSnapshot"
   },
   "rtdb.fold.ErasureSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Erasure",
-   "schema_id": "proto:db67f22e7fd47b69eb35ee62b85f3d5ac0799452012ef85c21cefdbca60b2437",
+   "schema_id": "proto:f78c9f60853bdc3c237348943c12a2371b32f48cf193463bc7296b6065054de7",
    "proto_scope": "rtdb.fold.ErasureSnapshot"
   },
   "rtdb.fold.FlushCut": {
    "crate": "rtdb-fold-persisted",
    "type": "FlushCut",
-   "schema_id": "proto:94ace24ea6a0d2a78a163d2234e02c14a53590a47fd60474b1f47d0dce381c2e",
+   "schema_id": "proto:1820ff48b6f68fe9b5274fa6234d82e4a92142906c41b60c42503e6fdb4c97a2",
    "proto_scope": "rtdb.fold.FlushCut"
   },
   "rtdb.fold.GlobalGenerations": {
@@ -80,13 +80,13 @@
   "rtdb.fold.HeadCutSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "HeadCut",
-   "schema_id": "proto:db67f22e7fd47b69eb35ee62b85f3d5ac0799452012ef85c21cefdbca60b2437",
+   "schema_id": "proto:f78c9f60853bdc3c237348943c12a2371b32f48cf193463bc7296b6065054de7",
    "proto_scope": "rtdb.fold.HeadCutSnapshot"
   },
   "rtdb.fold.HeadWitnessSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "HeadWitness",
-   "schema_id": "proto:db67f22e7fd47b69eb35ee62b85f3d5ac0799452012ef85c21cefdbca60b2437",
+   "schema_id": "proto:f78c9f60853bdc3c237348943c12a2371b32f48cf193463bc7296b6065054de7",
    "proto_scope": "rtdb.fold.HeadWitnessSnapshot"
   },
   "rtdb.fold.HistoryFloorRaised": {
@@ -152,7 +152,7 @@
   "rtdb.fold.LineageSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Lineage",
-   "schema_id": "proto:db67f22e7fd47b69eb35ee62b85f3d5ac0799452012ef85c21cefdbca60b2437",
+   "schema_id": "proto:f78c9f60853bdc3c237348943c12a2371b32f48cf193463bc7296b6065054de7",
    "proto_scope": "rtdb.fold.LineageSnapshot"
   },
   "rtdb.fold.LiveRowsSnapshot": {
@@ -188,25 +188,25 @@
   "rtdb.fold.Removed": {
    "crate": "rtdb-fold-persisted",
    "type": "Removed",
-   "schema_id": "proto:94ace24ea6a0d2a78a163d2234e02c14a53590a47fd60474b1f47d0dce381c2e",
+   "schema_id": "proto:1820ff48b6f68fe9b5274fa6234d82e4a92142906c41b60c42503e6fdb4c97a2",
    "proto_scope": "rtdb.fold.Removed"
   },
   "rtdb.fold.RetentionSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Retention",
-   "schema_id": "proto:db67f22e7fd47b69eb35ee62b85f3d5ac0799452012ef85c21cefdbca60b2437",
+   "schema_id": "proto:f78c9f60853bdc3c237348943c12a2371b32f48cf193463bc7296b6065054de7",
    "proto_scope": "rtdb.fold.RetentionSnapshot"
   },
   "rtdb.fold.RootCovered": {
    "crate": "rtdb-fold-persisted",
    "type": "RootCovered",
-   "schema_id": "proto:94ace24ea6a0d2a78a163d2234e02c14a53590a47fd60474b1f47d0dce381c2e",
+   "schema_id": "proto:1820ff48b6f68fe9b5274fa6234d82e4a92142906c41b60c42503e6fdb4c97a2",
    "proto_scope": "rtdb.fold.RootCovered"
   },
   "rtdb.fold.RootPublish": {
    "crate": "rtdb-fold-persisted",
    "type": "RootPublish",
-   "schema_id": "proto:94ace24ea6a0d2a78a163d2234e02c14a53590a47fd60474b1f47d0dce381c2e",
+   "schema_id": "proto:1820ff48b6f68fe9b5274fa6234d82e4a92142906c41b60c42503e6fdb4c97a2",
    "proto_scope": "rtdb.fold.RootPublish"
   },
   "rtdb.fold.RowAddressHistory": {
@@ -224,7 +224,7 @@
   "rtdb.fold.ScopedHoldEdit": {
    "crate": "rtdb-fold-persisted",
    "type": "ScopedHoldEdit",
-   "schema_id": "proto:d5937fd39caeb20e07ec7b307c635fa8f1604590fd1c632d0ba2c7bdda1be2d3",
+   "schema_id": "proto:03d335fbb8d64615311cf76f38db556fdc2e8acfe87f8993ef6e1e7ef701e432",
    "proto_scope": "rtdb.fold.ScopedHoldEdit"
   },
   "rtdb.fold.SetGlobals": {
@@ -236,7 +236,7 @@
   "rtdb.fold.SketchesDropped": {
    "crate": "rtdb-fold-persisted",
    "type": "SketchesDropped",
-   "schema_id": "proto:94ace24ea6a0d2a78a163d2234e02c14a53590a47fd60474b1f47d0dce381c2e",
+   "schema_id": "proto:1820ff48b6f68fe9b5274fa6234d82e4a92142906c41b60c42503e6fdb4c97a2",
    "proto_scope": "rtdb.fold.SketchesDropped"
   },
   "rtdb.fold.StagingRoot": {
@@ -254,7 +254,7 @@
   "rtdb.fold.TableDefinitions": {
    "crate": "rtdb-fold-persisted",
    "type": "TableDefinitions",
-   "schema_id": "proto:d5937fd39caeb20e07ec7b307c635fa8f1604590fd1c632d0ba2c7bdda1be2d3",
+   "schema_id": "proto:03d335fbb8d64615311cf76f38db556fdc2e8acfe87f8993ef6e1e7ef701e432",
    "proto_scope": "rtdb.fold.TableDefinitions"
   },
   "rtdb.fold.TableVersionHistory": {
@@ -971,6 +971,7 @@
    "rtdb.log/record-key-lease",
    "rtdb.log/record-opening",
    "rtdb.log/record-payload",
+   "rtdb.log/stored-frame",
    "rtdb.log/unknown-keeper",
    "rtdb.logging/format",
    "rtdb.logging/installed",
@@ -1013,7 +1014,6 @@
    "rtdb.multi/control-unseen",
    "rtdb.multi/create-scope",
    "rtdb.multi/created-database-id",
-   "rtdb.multi/custody-seal",
    "rtdb.multi/database-forbidden",
    "rtdb.multi/database-gone",
    "rtdb.multi/database-id",
@@ -1159,7 +1159,6 @@
    "rtdb.multi/witness-unchecked",
    "rtdb.multi/writer-key-mismatch",
    "rtdb.multi/writer-moving",
-   "rtdb.multi/writer-not-silent",
    "rtdb.multi/writer-unlisted",
    "rtdb.native-api/receipt-frame",
    "rtdb.native-api/service-absent",
@@ -1502,7 +1501,6 @@
    "rtdb.resolve/names-moved",
    "rtdb.resolve/transaction-cancelled",
    "rtdb.resolve/unbound-sql",
-   "rtdb.restore-cold/time",
    "rtdb.s3/domain-key-answer",
    "rtdb.s3/key-bucket-answer",
    "rtdb.s3/witness",
@@ -1798,8 +1796,6 @@
    "rtdb.xtdb-wire/unknown-tag",
    "rtdb.xtdb-wire/unsupported-map-key",
    "rtdb.xtql/end-of-time",
-   "rtdb/abandoned-birth-decision",
-   "rtdb/abandoned-birth-reservation",
    "rtdb/allocation-bound",
    "rtdb/allocation-failed",
    "rtdb/allocation-overflow",
@@ -1876,7 +1872,6 @@
    "rtdb/flush-unsettled",
    "rtdb/fold-encoder",
    "rtdb/fold-meta-full",
-   "rtdb/follower-progress-unavailable",
    "rtdb/follower-source",
    "rtdb/follower-unavailable",
    "rtdb/foreign-basis",
@@ -2848,7 +2843,6 @@
    "rtdb.fold.ErasureSnapshot.settled_corrections=6",
    "rtdb.fold.ErasureSnapshot.settled_events=5",
    "rtdb.fold.FlushCut.boundary_end=3",
-   "rtdb.fold.FlushCut.seal=2",
    "rtdb.fold.FlushCut.through_tx=1",
    "rtdb.fold.ForkCapEntry.at=1",
    "rtdb.fold.ForkCapEntry.position=2",
@@ -3572,8 +3566,6 @@
    "rtdb.operator.v1.AcceptQuarantineRequest.database_id=2",
    "rtdb.operator.v1.AcceptQuarantineRequest.name=1",
    "rtdb.operator.v1.AcceptQuarantineRequest.seal=3",
-   "rtdb.operator.v1.Accepted.bound=1",
-   "rtdb.operator.v1.Accepted.successor=2",
    "rtdb.operator.v1.Account.account=1",
    "rtdb.operator.v1.Account.open=3",
    "rtdb.operator.v1.Account.revision=2",
@@ -3599,8 +3591,7 @@
    "rtdb.operator.v1.CutSeal.sealed=2",
    "rtdb.operator.v1.DeclareLossRequest.loss=2",
    "rtdb.operator.v1.DeclareLossRequest.name=1",
-   "rtdb.operator.v1.DeclareLossRequest.replaced=3",
-   "rtdb.operator.v1.DeclareLossRequest.retry_key=4",
+   "rtdb.operator.v1.DeclareLossRequest.retry_key=3",
    "rtdb.operator.v1.DisposedUnread.database_id=1",
    "rtdb.operator.v1.DisposedUnread.end=2",
    "rtdb.operator.v1.DisposedUnread.erased_through=7",
@@ -3631,12 +3622,9 @@
    "rtdb.operator.v1.FounderRequest.founder=1",
    "rtdb.operator.v1.HistoryResult.done=1",
    "rtdb.operator.v1.HistoryResult.gone=2",
-   "rtdb.operator.v1.Incident.accepted=6",
-   "rtdb.operator.v1.Incident.genesis=1",
-   "rtdb.operator.v1.Incident.held=2",
-   "rtdb.operator.v1.Incident.pending=4",
-   "rtdb.operator.v1.Incident.sent=3",
-   "rtdb.operator.v1.Incident.verified=5",
+   "rtdb.operator.v1.Incident.fault=2",
+   "rtdb.operator.v1.Incident.verified_through=3",
+   "rtdb.operator.v1.Incident.writer_epoch=1",
    "rtdb.operator.v1.Interval.start=1",
    "rtdb.operator.v1.Interval.through=2",
    "rtdb.operator.v1.KekOrder.ordered=4",
@@ -3720,8 +3708,6 @@
    "rtdb.operator.v1.Quarantine.head_version=5",
    "rtdb.operator.v1.Quarantine.incident=4",
    "rtdb.operator.v1.Quarantine.writer_epoch=2",
-   "rtdb.operator.v1.QuarantineBound.seal=2",
-   "rtdb.operator.v1.QuarantineBound.through=1",
    "rtdb.operator.v1.QuarantineResult.gone=2",
    "rtdb.operator.v1.QuarantineResult.quarantine=1",
    "rtdb.operator.v1.RaiseBoundRequest.bound_micros=3",
@@ -3850,7 +3836,6 @@
    "rtdb.peer.directory.v1.PoolWatchDatabaseCursor.committed=4",
    "rtdb.peer.directory.v1.PoolWatchDatabaseCursor.database_id=1",
    "rtdb.peer.directory.v1.PoolWatchDatabaseCursor.head=2",
-   "rtdb.peer.directory.v1.PoolWatchDatabaseCursor.last=3",
    "rtdb.peer.directory.v1.PoolWatchEnded.Destination.database_id=2",
    "rtdb.peer.directory.v1.PoolWatchEnded.Destination.pool=1",
    "rtdb.peer.directory.v1.PoolWatchEnded.Loss.successor=1",
@@ -3966,7 +3951,6 @@
    "rtdb.peer.directory.v1.RoutedDatabase.route_generation=3",
    "rtdb.peer.directory.v1.UnreadRoute.database_id=1",
    "rtdb.peer.directory.v1.UnreadRoute.reason=2",
-   "rtdb.peer.observation.v1.AwakeHead.sealed=1",
    "rtdb.peer.observation.v1.BirthEvidence.created=1",
    "rtdb.peer.observation.v1.BirthEvidence.forked=2",
    "rtdb.peer.observation.v1.CapabilityKey.cell=1",
@@ -4079,7 +4063,6 @@
    "rtdb.peer.observation.v1.ParkedHead.exact=6",
    "rtdb.peer.observation.v1.ParkedHead.fence_backed=7",
    "rtdb.peer.observation.v1.ParkedHead.opaque_root_digest=8",
-   "rtdb.peer.observation.v1.ParkedHead.proof=10",
    "rtdb.peer.observation.v1.ParkedHead.through=1",
    "rtdb.peer.observation.v1.PinsLost.complete=2",
    "rtdb.peer.observation.v1.PinsLost.pin_ids=1",
@@ -5616,8 +5599,7 @@
    "rtdb.v1.tables.FloorClamp.holder=1",
    "rtdb.v1.tables.FloorClamp.pins=4",
    "rtdb.v1.tables.FrameEvidence.batch_index=3",
-   "rtdb.v1.tables.FrameEvidence.header=1",
-   "rtdb.v1.tables.FrameEvidence.record_leaf=2",
+   "rtdb.v1.tables.FrameEvidence.payload=5",
    "rtdb.v1.tables.FrameEvidence.tags=4",
    "rtdb.v1.tables.Group.key=1",
    "rtdb.v1.tables.Group.measures=2",
@@ -6663,7 +6645,6 @@
    "rtdb.maintenance.v1.Transfer",
    "rtdb.maintenance.v1.Work",
    "rtdb.operator.v1.AcceptQuarantineRequest",
-   "rtdb.operator.v1.Accepted",
    "rtdb.operator.v1.Account",
    "rtdb.operator.v1.AccountEdit",
    "rtdb.operator.v1.Accounts",
@@ -6712,7 +6693,6 @@
    "rtdb.operator.v1.PoolSignerRequest",
    "rtdb.operator.v1.Population",
    "rtdb.operator.v1.Quarantine",
-   "rtdb.operator.v1.QuarantineBound",
    "rtdb.operator.v1.QuarantineResult",
    "rtdb.operator.v1.RaiseBoundRequest",
    "rtdb.operator.v1.Resolved",
@@ -7971,9 +7951,7 @@
   ],
   "serde.field": [
    "Cut.database_id",
-   "Cut.position",
-   "MoveFence.carried_standing",
-   "MoveFence.predecessor"
+   "Cut.position"
   ],
   "serde.rename": [
    "Cut=Basis",
@@ -8016,6 +7994,7 @@
    "DropBasis=snake_case",
    "DueKind=snake_case",
    "EndedAudience=snake_case",
+   "EndingOrder=snake_case",
    "Family=snake_case",
    "FaultKind=kebab-case",
    "FileKeyHome=camelCase",
@@ -8096,7 +8075,6 @@
    "Term=snake_case",
    "TopologyModel=snake_case",
    "UnavailableKind=kebab-case",
-   "Unfinishable=snake_case",
    "UnreadableProof=snake_case",
    "UnsupportedKind=kebab-case",
    "VerticalReference=snake_case",
@@ -8533,7 +8511,6 @@
    "DueKind::maintenance",
    "DueKind::pin_expiry",
    "DueKind::register_disposal",
-   "DueKind::restore",
    "DueKind::row_expiry",
    "DueKind::scope_job",
    "DueKind::unbound",
@@ -8576,6 +8553,8 @@
    "EndedAudience::closed",
    "EndedAudience::members",
    "EndedAudience::open",
+   "EndingOrder::drop",
+   "EndingOrder::successor",
    "EntityId::Binary",
    "EntityId::Integer",
    "EntityId::Keyword",
@@ -8914,7 +8893,6 @@
    "LifecycleOutcome::Resumed",
    "LifecycleOutcome::Suspended",
    "LifecycleOutcome::TerminalSealed",
-   "LifecycleRead::Basis",
    "LifecycleRead::ForkBirth",
    "LifecycleRead::ForkPoint",
    "LifecycleRead::ForkTime",
@@ -8929,7 +8907,6 @@
    "LifecycleReadAnswer::ForkEnded",
    "LifecycleReadAnswer::ForkPoint",
    "LifecycleReadAnswer::ForkTime",
-   "LifecycleReadAnswer::ForkUnsettled",
    "LifecycleReadAnswer::Head",
    "LifecycleReadAnswer::LostErases",
    "LifecycleReadAnswer::Restore",
@@ -9150,8 +9127,6 @@
    "OwnerView::Stored",
    "ParameterSlot::PatchEndpoint",
    "ParameterSlot::Value",
-   "ParkedSeal::Exact",
-   "ParkedSeal::FenceBacked",
    "PartnerAnswer::Born",
    "PartnerAnswer::Certificate",
    "PartnerAnswer::CertificateRefused",
@@ -10004,6 +9979,7 @@
    "TerminalDecision::Dropped",
    "TerminalDecision::Lost",
    "TerminalDecision::Sealed",
+   "TerminalDecision::Unborn",
    "TerminalReplay::Ended",
    "TerminalReplay::Gone",
    "TerminalReplay::NoDecision",
@@ -10034,11 +10010,6 @@
    "UnavailableKind::terminal-unsealed",
    "UnavailableKind::unavailable",
    "UnavailableKind::vector-uncalibrated",
-   "Unfinishable::damaged_base",
-   "Unfinishable::lost_erase_entry",
-   "Unfinishable::unread_erase_entry",
-   "Unfinishable::unread_receipt",
-   "Unfinishable::unreadable_receipt",
    "UnreadableProof::attested",
    "UnreadableProof::declared_lost",
    "UnsupportedKind::behind-schema",
@@ -24518,6 +24489,54 @@
     "proto.field rtdb.v1.tables.FrameEvidence.siblings=4"
    ],
    "reason": "a6f9f849b6d: a batch seal folds every tag of its batch, so FrameEvidence carries the tags in place of an inclusion path"
+  },
+  {
+   "names": [
+    "error.code rtdb.multi/custody-seal",
+    "error.code rtdb.multi/writer-not-silent",
+    "error.code rtdb.restore-cold/time",
+    "error.code rtdb/abandoned-birth-decision",
+    "error.code rtdb/abandoned-birth-reservation",
+    "error.code rtdb/follower-progress-unavailable"
+   ],
+   "reason": "The scoped log and cell lifecycle cutover removed the old custody, writer silence, restore time, abandoned birth and follower progress refusals."
+  },
+  {
+   "names": [
+    "proto.field rtdb.operator.v1.Accepted.bound=1",
+    "proto.field rtdb.operator.v1.Accepted.successor=2",
+    "proto.field rtdb.operator.v1.DeclareLossRequest.replaced=3",
+    "proto.field rtdb.operator.v1.DeclareLossRequest.retry_key=4",
+    "proto.field rtdb.operator.v1.Incident.accepted=6",
+    "proto.field rtdb.operator.v1.Incident.genesis=1",
+    "proto.field rtdb.operator.v1.Incident.held=2",
+    "proto.field rtdb.operator.v1.Incident.pending=4",
+    "proto.field rtdb.operator.v1.Incident.sent=3",
+    "proto.field rtdb.operator.v1.Incident.verified=5",
+    "proto.field rtdb.operator.v1.QuarantineBound.seal=2",
+    "proto.field rtdb.operator.v1.QuarantineBound.through=1",
+    "proto.message rtdb.operator.v1.Accepted",
+    "proto.message rtdb.operator.v1.QuarantineBound"
+   ],
+   "reason": "The operator API now reports writer epoch, fault and verified position for incidents and accepts the loss retry key at field 3. The old acceptance, bound and replacement fields are retired."
+  },
+  {
+   "names": [
+    "serde.field MoveFence.carried_standing",
+    "serde.field MoveFence.predecessor",
+    "serde.rename_all Unfinishable=snake_case",
+    "serde.variant DueKind::restore",
+    "serde.variant LifecycleRead::Basis",
+    "serde.variant LifecycleReadAnswer::ForkUnsettled",
+    "serde.variant ParkedSeal::Exact",
+    "serde.variant ParkedSeal::FenceBacked",
+    "serde.variant Unfinishable::damaged_base",
+    "serde.variant Unfinishable::lost_erase_entry",
+    "serde.variant Unfinishable::unread_erase_entry",
+    "serde.variant Unfinishable::unread_receipt",
+    "serde.variant Unfinishable::unreadable_receipt"
+   ],
+   "reason": "The scoped log cutover replaced the former move fence, restore work, lifecycle read, parked seal and unfinishable replay forms. Deployments reset at the cutover."
   }
  ]
 }

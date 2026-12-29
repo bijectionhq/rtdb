@@ -13815,3 +13815,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Run the locked tests for `rtdb-tx` replay and follower, `rtdb-fold-persisted` durable roots and `rtdb-reclaim-ledger` seal archive against `rtdb-log/test-support`.
   - [ ] Check the locked embedded and FFI builds without key home, hosted successor readers with key home, and the adapter witness and simulation test targets.
   - [ ] Check the resolved feature graph against the manifest-only gates and confirm the manually updated lockfile.
+
+- [ ] Pass 28A host entry points and persisted contracts (unverified, 2026-12-29)
+  - [ ] Check the locked host and deployment builds, the host memory fixtures and the release evidence for the pinned Logkeeper format.
+  - [ ] Exercise the operator incident and loss messages and the replacement lifecycle records on a fresh deployment.

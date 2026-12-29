@@ -243,17 +243,38 @@ rtdb-host	rust/crates/host/src/lib.rs	use runtime::HostedOptions	Exposes the sha
 rtdb-host	rust/crates/host/src/lib.rs	use runtime::ServerDriver	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	use runtime::ServerHandle	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	mod database_runtime	Exposes the installed database runtime to launchers and fixtures.
+rtdb-host	rust/crates/host/src/memory/logs.rs	struct LogCluster	Shares in-memory keepers, head registers and segment keys across test processes.
+rtdb-host	rust/crates/host/src/memory/logs.rs	impl LogCluster > fn new	Creates a cluster for the test cell and storage domain.
+rtdb-host	rust/crates/host/src/memory/logs.rs	impl LogCluster > fn rolling_every	Lets tests exercise generation rolls on a short clock.
+rtdb-host	rust/crates/host/src/memory/logs.rs	impl LogCluster > fn process	Binds a test process to its certified role and log scope.
+rtdb-host	rust/crates/host/src/memory/logs.rs	impl LogCluster > fn identities	Supplies the verifier of evidence signed by the test cluster.
+rtdb-host	rust/crates/host/src/memory/logs.rs	impl LogCluster > fn keepers	Lists the keeper IDs that simulations can target.
+rtdb-host	rust/crates/host/src/memory/logs.rs	impl LogCluster > fn holders	Locates the newest segment’s replicas for fault injection.
+rtdb-host	rust/crates/host/src/memory/logs.rs	impl LogCluster > fn stop	Stops a simulated keeper without losing its disk.
+rtdb-host	rust/crates/host/src/memory/logs.rs	impl LogCluster > fn restart	Restarts a simulated keeper from its disk.
+rtdb-host	rust/crates/host/src/memory/logs.rs	impl LogCluster > fn crash	Simulates power loss and recovery from synced bytes.
+rtdb-host	rust/crates/host/src/memory/logs.rs	impl LogCluster > fn damage	Exercises refusal to open damaged keeper storage.
+rtdb-host	rust/crates/host/src/memory/logs.rs	impl LogCluster > fn replace_disk	Gives a simulated keeper a fresh store identity.
+rtdb-host	rust/crates/host/src/memory/logs.rs	impl LogCluster > fn delay	Delays a simulated keeper’s requests.
+rtdb-host	rust/crates/host/src/memory/logs.rs	impl LogCluster > fn hold_replies	Delays replies after a keeper has decided a request.
+rtdb-host	rust/crates/host/src/memory/logs.rs	impl LogCluster > fn cut	Partitions a test process from a keeper or restores its link.
+rtdb-host	rust/crates/host/src/memory/logs.rs	impl LogCluster > fn skew	Offsets one keeper’s clock for bounded-time tests.
+rtdb-host	rust/crates/host/src/memory/logs.rs	impl LogCluster > fn set_heads_down	Controls availability of the head register in simulations.
+rtdb-host	rust/crates/host/src/memory/logs.rs	impl LogCluster > fn lose_head_replies	Exercises ambiguous head writes by losing their replies.
+rtdb-host	rust/crates/host/src/memory/logs.rs	impl LogCluster > fn set_keys_down	Controls availability of simulated segment keys.
+rtdb-host	rust/crates/host/src/memory/logs.rs	impl LogCluster > fn heal	Clears simulated delays and head and key faults.
+rtdb-host	rust/crates/host/src/memory/logs.rs	struct ProcessLogs	Provides each simulated process with its scoped pool clients.
 rtdb-host	rust/crates/host/src/memory.rs	const MEMORY_CELL	Builds one cell's shared memory media and each process's providers over them (Pass O).
 rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn client_root	Builds one cell's shared memory media and each process's providers over them (Pass O).
 rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn control_providers	Builds one cell's shared memory media and each process's providers over them (Pass O).
 rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn embedded_node_spec	Supplies the single node's settings for an embedded cell over memory media (Pass O).
-rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn evidence_verifier	Supplies the memory keepers’ verifier to the hosted test client in rtdb-testkit.
 rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn ingress_providers	Builds one cell's shared memory media and each process's providers over them (Pass O).
-rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn keepers	Builds one cell's shared memory media and each process's providers over them (Pass O).
 rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn limits	Builds one cell's shared memory media and each process's providers over them (Pass O).
+rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn logs	Gives tests access to the cell’s shared keepers and log fault controls.
+rtdb-host	rust/crates/host/src/memory.rs	use logs::LogCluster	Exposes the in-memory cluster to host tests and deterministic simulations.
+rtdb-host	rust/crates/host/src/memory.rs	use logs::ProcessLogs	Names the per-process log directory returned by the cluster.
 rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn network	Builds one cell's shared memory media and each process's providers over them (Pass O).
 rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn new	Builds one cell's shared memory media and each process's providers over them (Pass O).
-rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn with_clock_bounds	Builds one cell's shared memory media with explicit keeper clock bounds (Pass O).
 rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn simulated	Builds one cell's shared memory media over pure virtual-clock simulated keepers for deterministic simulation.
 rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn providers	Builds one cell's shared memory media and each process's providers over them (Pass O).
 rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn worker_providers	Builds one cell's shared memory media and each process's providers over them (Pass O).
@@ -307,6 +328,7 @@ rtdb-host	rust/crates/host/src/spec.rs	enum Role	Assembles a process from its ro
 rtdb-host	rust/crates/host/src/spec.rs	impl Role > fn name	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/spec.rs	struct ControlSections	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/spec.rs	struct IngressSections	Assembles a process from its role's spec and its providers (Pass O).
+rtdb-host	rust/crates/host/src/spec.rs	struct LogLimits	Carries the per-database quota and record size limit from deployment configuration into the node.
 rtdb-host	rust/crates/host/src/spec.rs	struct NodeSections	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/spec.rs	struct ProcessSpec	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/spec.rs	struct WorkerSections	Assembles a process from its role's spec and its providers (Pass O).
@@ -364,6 +386,13 @@ rtdb-host	rust/crates/host/tests/support/history_law.rs	struct Row	Host and clus
 rtdb-host	rust/crates/host/tests/support/history_law.rs	struct Version	Host and cluster harnesses submit histories, check clauses and report violated guarantees.
 rtdb-host	rust/crates/host/tests/support/history_law.rs	struct Violation	Host and cluster harnesses submit histories, check clauses and report violated guarantees.
 rtdb-host	rust/crates/host/tests/support/history_law.rs	type Verdict	Host and cluster harnesses submit histories, check clauses and report violated guarantees.
+rtdb-host	rust/crates/host/tests/support/log_chaos.rs	enum LogFault	Names the seeded log faults counted by the simulation.
+rtdb-host	rust/crates/host/tests/support/log_chaos.rs	struct LogChaos	Owns a seeded fault run for one keeper of a simulated cell.
+rtdb-host	rust/crates/host/tests/support/log_chaos.rs	impl LogChaos > fn start	Starts injecting faults on the simulation clock.
+rtdb-host	rust/crates/host/tests/support/log_chaos.rs	impl LogChaos > fn finish	Returns per-fault counts and ends the run.
+rtdb-host	rust/crates/host/tests/support/mod.rs	mod log_chaos	Shares the seeded log fault driver with cluster simulations.
+rtdb-host	rust/crates/host/tests/support/mod.rs	impl CellMedia > fn logs	Exposes the simulated cell’s log cluster to test drivers.
+rtdb-host	rust/crates/host/tests/support/mod.rs	impl CellMedia > fn cut_keeper	Controls the link between one simulated process and one keeper.
 rtdb-host	rust/crates/host/tests/support/mod.rs	impl CellMedia > fn block_on	The cluster simulation and host integration tests share deterministic media and fault injection.
 rtdb-host	rust/crates/host/tests/support/mod.rs	impl CellMedia > fn client_root	The cluster simulation and host integration tests share deterministic media and fault injection.
 rtdb-host	rust/crates/host/tests/support/mod.rs	impl CellMedia > fn consultation	The cluster simulation and host integration tests share deterministic media and fault injection.
@@ -371,15 +400,12 @@ rtdb-host	rust/crates/host/tests/support/mod.rs	impl CellMedia > fn control_prov
 rtdb-host	rust/crates/host/tests/support/mod.rs	impl CellMedia > fn effects	The cluster simulation and host integration tests share deterministic media and fault injection.
 rtdb-host	rust/crates/host/tests/support/mod.rs	impl CellMedia > fn embedded_control_spec	The cluster simulation and host integration tests share deterministic media and fault injection.
 rtdb-host	rust/crates/host/tests/support/mod.rs	impl CellMedia > fn follower_providers	The cluster simulation and host integration tests share deterministic media and fault injection.
-rtdb-host	rust/crates/host/tests/support/mod.rs	impl CellMedia > fn fork_snapshot	The cluster simulation and host integration tests share deterministic media and fault injection.
 rtdb-host	rust/crates/host/tests/support/mod.rs	impl CellMedia > fn ingress_providers	The cluster simulation and host integration tests share deterministic media and fault injection.
-rtdb-host	rust/crates/host/tests/support/mod.rs	impl CellMedia > fn keepers	The cluster simulation and host integration tests share deterministic media and fault injection.
 rtdb-host	rust/crates/host/tests/support/mod.rs	impl CellMedia > fn limits	The cluster simulation and host integration tests share deterministic media and fault injection.
 rtdb-host	rust/crates/host/tests/support/mod.rs	impl CellMedia > fn new	The cluster simulation and host integration tests share deterministic media and fault injection.
 rtdb-host	rust/crates/host/tests/support/mod.rs	impl CellMedia > fn providers	The cluster simulation and host integration tests share deterministic media and fault injection.
 rtdb-host	rust/crates/host/tests/support/mod.rs	impl CellMedia > fn trace	The cluster simulation and host integration tests share deterministic media and fault injection.
 rtdb-host	rust/crates/host/tests/support/mod.rs	impl CellMedia > fn with_epoch	The cluster simulation and host integration tests share deterministic media and fault injection.
-rtdb-host	rust/crates/host/tests/support/mod.rs	impl CellMedia > fn with_epoch_and_clock_bounds	The cluster simulation and host integration tests share deterministic media and fault injection.
 rtdb-host	rust/crates/host/tests/support/mod.rs	impl CellMedia > fn worker_providers	The cluster simulation and host integration tests share deterministic media and fault injection.
 rtdb-host	rust/crates/host/tests/support/mod.rs	mod backoff	The cluster simulation and host integration tests share deterministic media and fault injection.
 rtdb-host	rust/crates/host/tests/support/mod.rs	mod history_law	The cluster simulation and host integration tests share deterministic media and fault injection.

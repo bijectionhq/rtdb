@@ -13,12 +13,12 @@ use uuid::Uuid;
 
 /// The reclaim of a process that reads a storage domain and never deletes from it, a read follower: it follows a
 /// database's successors as every reader does, and refuses to collect or erase, which only the writing node does.
-pub struct ReadOnlyReclaim {
+pub(crate) struct ReadOnlyReclaim {
     reach: ReadOnlySuccessors,
 }
 
 impl ReadOnlyReclaim {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self { reach: ReadOnlySuccessors }
     }
 }
