@@ -20,6 +20,7 @@
     "laws"
   ],
   "required_functions": {
+    "proof::join_key::parts_order_is": "rust/crates/changes/src/interest/ordered_key.rs",
     "proof::model::plain_components": "verification/verus/join_key/proof.rs",
     "proof::model::F64::get": "verification/verus/join_key/proof.rs",
     "proof::model::F64::order_key": "verification/verus/join_key/proof.rs",
@@ -42,6 +43,31 @@
     "proof::join_key::key_order_under_is": "rust/crates/changes/src/interest/ordered_key.rs"
   },
   "controls": {
+    "reject_valid_key": {
+      "defect": "The constructor rejects a key after every component passed admission.",
+      "mutate": [{"file": "rust/crates/changes/src/interest/ordered_key.rs", "find": "Some(Self(values))", "replace": "None"}],
+      "expect": [{"file": "rust/crates/changes/src/interest/ordered_key.rs", "function": "ordered", "category": "postcondition not satisfied"}]
+    },
+    "lose_decimal_scale": {
+      "defect": "A decimal component loses its scale when copied into an interest key.",
+      "mutate": [{"file": "rust/crates/changes/src/interest/ordered_key.rs", "find": "Some(Value::Decimal { scale: *scale, unscaled: *unscaled })", "replace": "Some(Value::Decimal { scale: 0, unscaled: *unscaled })"}],
+      "expect": [{"file": "rust/crates/changes/src/interest/ordered_key.rs", "function": "component", "category": "postcondition not satisfied"}]
+    },
+    "id_becomes_binary": {
+      "defect": "A copied row identifier becomes an ordinary byte string.",
+      "mutate": [{"file": "rust/crates/changes/src/interest/ordered_key.rs", "find": "Some(Value::Id(copy))", "replace": "Some(Value::Binary(copy))"}],
+      "expect": [{"file": "rust/crates/changes/src/interest/ordered_key.rs", "function": "component", "category": "postcondition not satisfied"}]
+    },
+    "drop_null_component": {
+      "defect": "A null component is refused even though it has an order.",
+      "mutate": [{"file": "rust/crates/changes/src/interest/ordered_key.rs", "find": "Value::Null => Some(Value::Null),", "replace": "Value::Null => None,"}],
+      "expect": [{"file": "rust/crates/changes/src/interest/ordered_key.rs", "function": "component", "category": "postcondition not satisfied"}]
+    },
+    "discard_directional_result": {
+      "defect": "The directional comparison reports a tie after comparing the key components.",
+      "mutate": [{"file": "rust/crates/changes/src/interest/ordered_key.rs", "find": "        out\n    }\n}\n\nimpl PartialEq", "replace": "        Ordering::Equal\n    }\n}\n\nimpl PartialEq"}],
+      "expect": [{"file": "rust/crates/changes/src/interest/ordered_key.rs", "function": "compare_under", "category": "postcondition not satisfied"}]
+    },
     "vector_loses_its_components": {
       "defect": "The index receives an empty vector even when the stored vector has components.",
       "mutate": [

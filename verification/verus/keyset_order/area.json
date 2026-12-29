@@ -1,6 +1,7 @@
 {
   "summary": "The order of two positions of an ordered listing that carry any number of values. The values that both carry decide, each in the direction of its key, and of two that tie there the shorter comes first. Where the values have a lawful order, the positions have one: no two come before each other, and what comes before a position comes before everything that does not (KEYSET-ORDER-1). That the order of one typed value is lawful is a premise.",
   "caller_sources": [
+    "rust/crates/changes/src/interest/ordered_key.rs",
     "rust/crates/read/src/filter.rs",
     "rust/crates/read/src/query/tuple_expr.rs"
   ],
@@ -9,9 +10,18 @@
     "typed_area",
     "--no-external-by-default",
     "--verify-module",
+    "page",
+    "--verify-module",
+    "position",
+    "--verify-module",
     "keyset"
   ],
   "required_functions": {
+    "proof::page::refine": "rust/crates/storage-encoding/src/ordered_merge/page.rs",
+    "proof::position::a_difference_stays": "rust/crates/storage-encoding/src/ordered_merge/position.rs",
+    "proof::position::a_mirrored_comparison": "rust/crates/storage-encoding/src/ordered_merge/position.rs",
+    "proof::position::a_chained_comparison": "rust/crates/storage-encoding/src/ordered_merge/position.rs",
+    "proof::position::settle": "rust/crates/storage-encoding/src/ordered_merge/position.rs",
     "proof::keyset::an_early_difference_stays": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs",
     "proof::keyset::a_mirrored_position": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs",
     "proof::keyset::a_chained_position": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs",
@@ -22,6 +32,36 @@
     "proof::keyset::absent_last": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs"
   },
   "controls": {
+    "descending_preserves_less": {
+      "defect": "A descending component keeps a smaller value first.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/ordered_merge/page.rs", "find": "                Ordering::Less => Ordering::Greater,", "replace": "                Ordering::Less => Ordering::Less,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/ordered_merge/page.rs", "function": "refine", "category": "postcondition not satisfied"}]
+    },
+    "descending_breaks_ties": {
+      "defect": "A descending component breaks a tie before later components can decide.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/ordered_merge/page.rs", "find": "                Ordering::Equal => Ordering::Equal,", "replace": "                Ordering::Equal => Ordering::Greater,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/ordered_merge/page.rs", "function": "refine", "category": "postcondition not satisfied"}]
+    },
+    "discard_first_difference": {
+      "defect": "The position comparison reports a tie at the first differing component.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/ordered_merge/position.rs", "find": "return decided;", "replace": "return Ordering::Equal;"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/ordered_merge/position.rs", "function": "settle", "category": "postcondition not satisfied"}]
+    },
+    "shared_prefix_difference_ties": {
+      "defect": "The key comparator erases a decision reached within the shared prefix.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs", "find": "decided => decided,", "replace": "_ => Ordering::Equal,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs", "function": "compare", "category": "postcondition not satisfied"}]
+    },
+    "missing_left_sorts_first": {
+      "defect": "A missing left value precedes a present right value.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs", "find": "(true, false) => Ordering::Greater,", "replace": "(true, false) => Ordering::Less,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs", "function": "absent_last", "category": "postcondition not satisfied"}]
+    },
+    "present_values_tie": {
+      "defect": "Two present values tie without consulting the supplied comparison.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs", "find": "(false, false) => present(),", "replace": "(false, false) => Ordering::Equal,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs", "function": "absent_last", "category": "postcondition not satisfied"}]
+    },
     "two_lists_of_keys_never_differ": {
       "defect": "Two lists of keys count as equal, whatever they hold.",
       "mutate": [

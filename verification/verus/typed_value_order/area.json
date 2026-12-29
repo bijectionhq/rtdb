@@ -26,6 +26,8 @@
     "laws"
   ],
   "required_functions": {
+    "proof::value_order::rank": "rust/crates/read/src/query/tuple_expr/value_order.rs",
+    "proof::value_order::numbers": "rust/crates/read/src/query/tuple_expr/value_order.rs",
     "proof::model::plain_components": "verification/verus/typed_value_order/model.rs",
     "proof::model::F64::get": "verification/verus/typed_value_order/model.rs",
     "proof::model::F64::order_key": "verification/verus/typed_value_order/model.rs",
@@ -49,6 +51,41 @@
     "proof::laws::the_odd_floats_have_one_place": "verification/verus/typed_value_order/laws.rs"
   },
   "controls": {
+    "decimal_leaves_numeric_rank": {
+      "defect": "Decimals sort with floats instead of comparing numerically with integers.",
+      "mutate": [{"file": "rust/crates/read/src/query/tuple_expr/value_order.rs", "find": "Value::Int64(_) | Value::Decimal { .. } => 2,", "replace": "Value::Int64(_) => 2,\n        Value::Decimal { .. } => 3,"}],
+      "expect": [{"file": "rust/crates/read/src/query/tuple_expr/value_order.rs", "function": "rank", "category": "postcondition not satisfied"}]
+    },
+    "numeric_tie_sorts_before": {
+      "defect": "Equal ranks and equal timestamps compare as strictly increasing.",
+      "mutate": [{"file": "rust/crates/read/src/query/tuple_expr/value_order.rs", "find": "if left < right { Ordering::Less }", "replace": "if left <= right { Ordering::Less }"}],
+      "expect": [{"file": "rust/crates/read/src/query/tuple_expr/value_order.rs", "function": "numbers", "category": "postcondition not satisfied"}]
+    },
+    "reverse_kinds": {
+      "defect": "The reader reverses the relative order of different value kinds.",
+      "mutate": [{"file": "rust/crates/read/src/query/tuple_expr/value_order.rs", "find": "numbers(rank(left), rank(right))", "replace": "numbers(rank(right), rank(left))"}],
+      "expect": [{"file": "rust/crates/read/src/query/tuple_expr/value_order.rs", "function": "compare_values", "category": "postcondition not satisfied"}]
+    },
+    "reverse_timestamps": {
+      "defect": "The reader sorts instants from latest to earliest.",
+      "mutate": [{"file": "rust/crates/read/src/query/tuple_expr/value_order.rs", "find": "numbers(*left, *right)", "replace": "numbers(*right, *left)"}],
+      "expect": [{"file": "rust/crates/read/src/query/tuple_expr/value_order.rs", "function": "compare_values", "category": "postcondition not satisfied"}]
+    },
+    "share_decimal_scale": {
+      "defect": "A comparison applies the left decimal scale to both coefficients.",
+      "mutate": [{"file": "rust/crates/read/src/query/tuple_expr/alike.rs", "find": "compare_decimals(*u1, *s1, *u2, *s2)", "replace": "compare_decimals(*u1, *s1, *u2, *s1)"}],
+      "expect": [{"file": "rust/crates/read/src/query/tuple_expr/alike.rs", "function": "alike", "category": "postcondition not satisfied"}]
+    },
+    "erase_decimal_coefficient": {
+      "defect": "The row projection reports zero for every decimal.",
+      "mutate": [{"file": "rust/crates/schema/src/model/index_value.rs", "find": "FieldValue::Decimal(*unscaled)", "replace": "FieldValue::Decimal(0)"}],
+      "expect": [{"file": "rust/crates/schema/src/model/index_value.rs", "function": "field", "category": "postcondition not satisfied"}]
+    },
+    "omit_null_key": {
+      "defect": "A null value produces no ordered scalar.",
+      "mutate": [{"file": "rust/crates/schema/src/model/index_value.rs", "find": "Self::Null => Some(Scalar::Null),", "replace": "Self::Null => None,"}],
+      "expect": [{"file": "rust/crates/schema/src/model/index_value.rs", "function": "ordered_scalar", "category": "postcondition not satisfied"}]
+    },
     "vector_loses_its_components": {
       "defect": "The index receives an empty vector even when the stored vector has components.",
       "mutate": [
