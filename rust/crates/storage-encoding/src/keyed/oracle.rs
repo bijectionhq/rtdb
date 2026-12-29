@@ -10942,3 +10942,137 @@ pub(super) fn prefix_suffix_first(suffix: u32, left: Option<u32>, right: Option<
         None => None,
     }
 }
+
+// A cross-prefix interval excludes its left cut and includes its right cut.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((0u32, after), (1u32, through)),
+))]
+pub(super) fn prefix_window(after: u32, through: u32) -> (PairKey, PairKey) {
+    ((0, after), (1, through))
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn prefix_slots(rows: Slots, lo: Option<u32>, hi: Option<u32>, odd: bool) -> SlotHits {
+        (eligible_hit(0, rows.0, lo, hi, odd), eligible_hit(1, rows.1, lo, hi, odd),
+            eligible_hit(u32::MAX, rows.2, lo, hi, odd))
+    }
+
+    pub(super) open spec fn prefix_joined_hit(left: SlotHits, right: SlotHits, rank: int) -> PrefixHit {
+        if rank < page_size(left) { tagged_at(0, left, rank) }
+        else { tagged_at(1, right, rank - page_size(left)) }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 == prefix_slots(rows.0, Some(after), None, odd),
+        out.1 == prefix_slots(rows.1, None, Some(through), odd),
+))]
+pub(super) fn prefix_candidates(rows: PrefixRows, after: u32, through: u32, odd: bool) -> (SlotHits, SlotHits) {
+    (eligible_slots(rows.0, Some(after), None, odd), eligible_slots(rows.1, None, Some(through), odd))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match hit {
+        Some((key, _)) => (rank + remaining + 1 == size, Some(key)),
+        None => (rank == size && remaining == 0, None),
+    }),
+))]
+pub(super) fn prefix_advance(size: usize, rank: usize, hit: PrefixHit, remaining: usize) -> (bool, Option<PairKey>) {
+    match hit {
+        Some((key, _)) => (rank < size && remaining == size - rank - 1, Some(key)),
+        None => (prefix_complete(size, rank, hit, remaining), None),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if 0 < rank && rank < page_size(left) + page_size(right) {
+        prefix_joined_hit(left, right, rank - 1)
+    } else { None }),
+))]
+pub(super) fn prefix_previous(left: SlotHits, right: SlotHits, rank: usize) -> PrefixHit {
+    if rank > 0 && rank < prefix_span(left, right) { prefix_ranked(left, right, rank - 1) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if rank + 1 < page_size(left) + page_size(right) {
+        prefix_joined_hit(left, right, rank + 1)
+    } else { None }),
+))]
+pub(super) fn prefix_successor(left: SlotHits, right: SlotHits, rank: usize) -> PrefixHit {
+    let size = prefix_span(left, right);
+    if rank < size && size - rank > 1 { prefix_ranked(left, right, rank + 1) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if 0 < rank && rank < page_size(left) + page_size(right) {
+        prefix_joined_hit(left, right, 0)
+    } else { None }),
+))]
+pub(super) fn prefix_head_start(left: SlotHits, right: SlotHits, rank: usize) -> PrefixHit {
+    if rank > 0 && rank < prefix_span(left, right) { prefix_ranked(left, right, 0) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if rank + 1 < page_size(left) + page_size(right) {
+        prefix_joined_hit(left, right, page_size(left) + page_size(right) - 1)
+    } else { None }),
+))]
+pub(super) fn prefix_tail_end(left: SlotHits, right: SlotHits, rank: usize) -> PrefixHit {
+    let size = prefix_span(left, right);
+    if rank < size && size - rank > 1 { prefix_ranked(left, right, size - 1) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((first is Some) == (count > 0) && (last is Some) == (count > 0)
+        && (if count <= 1 { first == last } else {
+            first is Some && last is Some && (first->Some_0.0.0 < last->Some_0.0.0
+                || (first->Some_0.0.0 == last->Some_0.0.0 && first->Some_0.0.1 < last->Some_0.0.1))
+        })),
+))]
+pub(super) fn prefix_endpoints(count: usize, first: PrefixHit, last: PrefixHit) -> bool {
+    first.is_some() == (count > 0) && last.is_some() == (count > 0)
+        && if count <= 1 { first == last } else { prefix_precedes(first, last) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match (current, next) {
+        (Some((a, _)), Some((b, _))) => (a.0 != b.0) == (rank + 1 == split),
+        _ => true,
+    }),
+))]
+pub(super) fn prefix_crossing(split: usize, rank: usize, current: PrefixHit, next: PrefixHit) -> bool {
+    match (current, next) {
+        (Some((a, _)), Some((b, _))) => (a.0 != b.0) == (rank < split && split - rank == 1),
+        _ => true,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if rank >= size { lower == 0 && upper == 0 }
+        else { lower == (if rank < split { rank } else { split }) && lower + upper == rank }),
+))]
+pub(super) fn prefix_head_counts(size: usize, split: usize, rank: usize, lower: usize, upper: usize) -> bool {
+    if rank >= size { return lower == 0 && upper == 0; }
+    let left = if rank < split { rank } else { split };
+    lower == left && upper == rank - left
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if rank >= size { lower == 0 && upper == 0 }
+        else { lower == (if rank < split { split - rank - 1 } else { 0int })
+            && lower + upper + rank + 1 == size }),
+))]
+pub(super) fn prefix_tail_counts(size: usize, split: usize, rank: usize, lower: usize, upper: usize) -> bool {
+    if rank >= size { return lower == 0 && upper == 0; }
+    let left = if rank < split { split - rank - 1 } else { 0 };
+    let rest = size - rank - 1;
+    lower == left && left <= rest && upper == rest - left
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (key.0 == tag),
+))]
+pub(super) fn prefix_selection(key: PairKey, tag: u32) -> bool {
+    key.0 == tag
+}

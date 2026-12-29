@@ -684,9 +684,11 @@ mod tests {
         for after in oracle::slot_keys() {
             for through in oracle::slot_keys() {
                 for odd in [false, true] {
-                    let start = (0, after);
-                    let left = oracle::slot_page(oracle::eligible_slots(rows.0, Some(after), None, odd));
-                    let right = oracle::slot_page(oracle::eligible_slots(rows.1, None, Some(through), odd));
+                    let (start, end) = oracle::prefix_window(after, through);
+                    let (low, high) = oracle::prefix_candidates(rows, after, through, odd);
+                    let left = oracle::slot_page(low);
+                    let right = oracle::slot_page(high);
+                    let split = oracle::slot_hit_count(left);
                     let size = oracle::prefix_span(left, right);
                     let all = tree.iter().filter(|(k, v)| {
                         oracle::prefix_eligible(**k, **v, start, through, odd)
@@ -697,25 +699,40 @@ mod tests {
                     let mut cut = start;
                     let mut eligible = all.clone();
                     for rank in 0..=size {
-                        let found = scan(cut, (1, through));
+                        let found = scan(cut, end);
                         let mut reverse = all.clone();
                         let back = oracle::copy_prefix_hit(reverse.nth_back(oracle::prefix_back_skip(size, rank)));
                         assert!(oracle::prefix_mirror(size, rank, found, oracle::prefix_ranked(left, right, rank), back));
-                        assert!(oracle::prefix_side(oracle::slot_hit_count(left), rank, found));
-                        assert!(oracle::prefix_prior(rank, cut, found, oracle::copy_prefix_hit(reverse.clone().next_back())));
+                        assert!(oracle::prefix_side(split, rank, found));
+                        let prior = oracle::copy_prefix_hit(reverse.clone().next_back());
+                        assert!(oracle::prefix_prior(rank, cut, found, prior));
+                        assert_eq!(prior, oracle::prefix_previous(left, right, rank));
                         assert!(oracle::prefix_step(
                             cut, oracle::prefix_next(rows, cut, through, odd), found,
                             oracle::copy_prefix_hit(eligible.next()),
                         ), "{rows:?} {cut:?} {through} {odd} {found:?}");
                         let remaining = eligible.clone().count();
-                        assert!(oracle::prefix_residue(size, rank, reverse.count(), remaining));
+                        let before = reverse.clone().count();
+                        assert!(oracle::prefix_residue(size, rank, before, remaining));
+                        let first = oracle::copy_prefix_hit(reverse.clone().next());
+                        let next = oracle::copy_prefix_hit(eligible.clone().next());
+                        let last = oracle::copy_prefix_hit(eligible.clone().next_back());
+                        assert_eq!(first, oracle::prefix_head_start(left, right, rank));
+                        assert_eq!(next, oracle::prefix_successor(left, right, rank));
+                        assert_eq!(last, oracle::prefix_tail_end(left, right, rank));
+                        assert!(oracle::prefix_endpoints(before, first, prior));
+                        assert!(oracle::prefix_endpoints(remaining, next, last));
+                        assert!(oracle::prefix_crossing(split, rank, found, next));
+                        let head = |tag| reverse.clone().filter(|(k, _)| oracle::prefix_selection(**k, tag)).count();
+                        let tail = |tag| eligible.clone().filter(|(k, _)| oracle::prefix_selection(**k, tag)).count();
+                        assert!(oracle::prefix_head_counts(size, split, rank, head(0), head(1)));
+                        assert!(oracle::prefix_tail_counts(size, split, rank, tail(0), tail(1)));
                         let ceiling = oracle::prefix_ceiling(through, found);
                         assert!(oracle::prefix_clipped(found, ceiling, scan(cut, ceiling)));
-                        if found.is_none() {
-                            assert!(oracle::prefix_complete(size, rank, found, remaining));
-                            break;
-                        }
-                        cut = oracle::prefix_resume(cut, found);
+                        let (valid, resume) = oracle::prefix_advance(size, rank, found, remaining);
+                        assert!(valid);
+                        let Some(key) = resume else { break };
+                        cut = key;
                     }
                 }
             }
@@ -732,6 +749,11 @@ mod tests {
         assert!(!oracle::prefix_exhausted(None, 1));
         assert!(!oracle::prefix_exhausted(hit, 0));
         assert!(!oracle::prefix_complete(2, 1, None, 0));
+        assert_eq!(oracle::prefix_advance(2, 0, hit, 0), (false, Some((1, 0))));
+        assert!(!oracle::prefix_endpoints(2, hit, hit));
+        assert!(!oracle::prefix_crossing(1, 0, hit, Some(((1, 1), 9))));
+        assert!(!oracle::prefix_head_counts(4, 1, 2, 2, 0));
+        assert!(!oracle::prefix_tail_counts(4, 2, 0, 2, 1));
         assert!(!oracle::prefix_mirror(1, 0, hit, hit, Some(((1, 0), 8))));
         assert!(!oracle::prefix_side(1, 0, hit));
         assert!(!oracle::prefix_residue(2, 1, 0, 0));
