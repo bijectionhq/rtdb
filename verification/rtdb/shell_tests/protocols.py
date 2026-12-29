@@ -737,6 +737,8 @@ class ProtocolsShellTests(ShellCase):
              "if error.code == rtdb_database::errors::UNKNOWN_ERASURE {",
              ("if error.category() == rtdb_value::error::AnomalyCategory::NotFound {",)),
             ("erase status checks writer scope and reads the decoded erasure position",
+             "births.iter().map(birth_cut_evidence)", ("births.iter().take(0).map(birth_cut_evidence)",)),
+            ("erase status checks writer scope and reads the decoded erasure position",
              "issuer_database_id: issuer.map(to_wire),",
              ("issuer_database_id: None,",)),
             ("erase status checks writer scope and reads the decoded erasure position",

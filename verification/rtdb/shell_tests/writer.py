@@ -3478,10 +3478,11 @@ class WriterShellTests(ShellCase):
         )
 
     def test_floor_retry_and_hold_sources_keep_their_evidence(self):
-        retry = "only a distinct unpublished raise and an in-place roll permit one retry after an unreadable root"
+        retry = "only a distinct unpublished raise and a successful cut append permit one retry after an unreadable root"
         report = "the clamp report only includes binding pins and needs a witness at the reported version"
         for law, original, mutant in (
-            (retry, "if !raise_step::roll_past_cut(cut, raised)", "if !raise_step::roll_past_cut(cut, None)"),
+            (retry, "raise_step::cuts_again(cut, raised)", "raise_step::cuts_again(cut, None)"),
+            (retry, "self.flush_writer().append_cut(writer_epoch).await?", "true"),
             (retry, "finish_raised_floor(writer_epoch).await?;", "finish_raised_floor(writer_epoch).await;"),
             (report, "raise_step::pin_report(at, requested, clamp)", "raise_step::pin_report(at, requested, at)"),
             (report, "PinReport::Below => {}", "PinReport::Below => witnessed = true,"),
@@ -3500,7 +3501,8 @@ class WriterShellTests(ShellCase):
             (admission, "HistoryFloorRaised { position: Version(raised_to)", "HistoryFloorRaised { position: Version(requested)"),
             (admission, "finish_ordered_raise(writer_epoch, raised_to)", "finish_ordered_raise(writer_epoch, requested)"),
             (collection, "self.end_passed_answers(floor.position)", "self.end_passed_answers(raised_to)"),
-            (collection, "history.collected_before, raised_to, floor.position", "history.collected_before, raised_to, raised_to"),
+            (collection, "standing.collected_before.0, raised_to, floor.position", "standing.collected_before.0, raised_to, raised_to"),
+            (collection, "let floor = super::floor_of(&standing);", "let floor = RestorableFloor::default();"),
             (completion, "raised.time).await?", "raised.time).await.unwrap_or(None)"),
             (completion, "unfinished(expected, in_force, recorded)", "unfinished(expected, in_force, Some(in_force))"),
             ("the retention snapshot receives the observed window",

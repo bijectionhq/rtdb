@@ -660,7 +660,7 @@
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
-        "every raise of the history floor ends the answers that it passed": "async\\s+fn\\s+advance_history_floor\\(\\&self,\\s+writer_epoch:\\s+AppendAuthority\\)\\s+\\->\\s+Result<Versioned<Head>>\\s+\\{(?:(?!\\n    \\}\\n|\\n\\}\\n)[\\s\\S])*?let\\s+floor\\s+=\\s+RestorableFloor::from_head\\(\\&raised\\)\\.map_err\\(rtdb_log::log_error\\)\\?;\\s+self\\.database\\.end_passed_answers\\(floor\\.position\\)\\.await\\?;\\s+Ok\\(raised\\)"
+        "every raise of the history floor ends the answers that it passed": "async fn advance_history_floor\\(\\&self, writer_epoch: AppendAuthority\\) \\-> Result<RestorableFloor> \\{\\s+let head = self\\.database\\.require_prefix\\(\\)\\?\\.transactions\\.head\\(\\);\\s+let floor = self\\.advance_restorable_floor\\(writer_epoch, head\\.cut\\(\\)\\.system_time, head\\.meta\\.readable_window\\(\\)\\)\\.await\\?;\\s+self\\.database\\.end_passed_answers\\(floor\\.position\\)\\.await\\?;\\s+Ok\\(floor\\)\\s+\\}"
       }
     },
     {
