@@ -62884,8 +62884,8 @@
         "format_float_xor_value_stream_drops_final_field": {
           "function": "rtdb_format::float_xor::value_stream::the_last_field_is_read",
           "file": "rust/crates/format/src/float_xor/value_stream.rs",
-          "find": "ensures read == Some(value),",
-          "replace": "ensures read == None,",
+          "find": "ensures read == Some(value),\n{",
+          "replace": "ensures read == None,\n{",
           "defect": "Reports a missing value for a complete final field."
         },
         "format_float_xor_value_stream_reverses_field_and_tail": {
