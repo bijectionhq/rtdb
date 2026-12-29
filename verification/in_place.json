@@ -19293,6 +19293,48 @@
         "rtdb_cell::peer::relay_admission::RelayAdmission::relay_permit": "rust/crates/cell/src/peer/relay_admission.rs"
       },
       "controls": {
+        "loss_step_repeats_request": {
+          "function": "rtdb_cell::lifecycle::acts::loss_run::LossRun::step",
+          "file": "rust/crates/cell/src/lifecycle/acts/loss_run.rs",
+          "find": "        self.on(answer)",
+          "replace": "        match answer {\n            Told::Checked(_) => Next::Ask(Act::Check { over: self.planned }, self),\n            other => self.on(other),\n        }",
+          "defect": "Check the same loss again after receiving the check result."
+        },
+        "resume_step_repeats_request": {
+          "function": "rtdb_cell::lifecycle::acts::resume_run::ResumeRun::step",
+          "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
+          "find": "        self.on(answer)",
+          "replace": "        match answer {\n            Told::Selected { version } => Next::Ask(Act::Select { over: version }, self),\n            other => self.on(other),\n        }",
+          "defect": "Repeat selection instead of seating the selected version."
+        },
+        "carry_step_repeats_request": {
+          "function": "rtdb_cell::lifecycle::desk::move_order::CarryRun::step",
+          "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+          "find": "    fn step(self, answer: CarryTold<R, F>) -> CarryTurn<R, F> {\n        self.on(answer)",
+          "replace": "    fn step(self, answer: CarryTold<R, F>) -> CarryTurn<R, F> {\n        match answer {\n            CarryTold::Fenced(_) => Next::Ask(CarryAct::Fence, self),\n            other => self.on(other),\n        }",
+          "defect": "Fence the source again instead of adopting the cut."
+        },
+        "route_step_repeats_request": {
+          "function": "rtdb_cell::lifecycle::desk::move_order::RouteRun::step",
+          "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+          "find": "    fn step(self, answer: RouteTold<S, F>) -> RouteTurn<S, F> {\n        self.on(answer)",
+          "replace": "    fn step(self, answer: RouteTold<S, F>) -> RouteTurn<S, F> {\n        match answer {\n            RouteTold::Published(_) => Next::Ask(RouteAct::Publish, self),\n            other => self.on(other),\n        }",
+          "defect": "Publish the route again instead of marking the source."
+        },
+        "leave_step_repeats_request": {
+          "function": "rtdb_cell::lifecycle::seats::leave_run::LeaveRun::step",
+          "file": "rust/crates/cell/src/lifecycle/seats/leave_run.rs",
+          "find": "        self.on(answer)",
+          "replace": "        match answer {\n            Told::Seen { .. } => Next::Ask(Act::Read, self),\n            other => self.on(other),\n        }",
+          "defect": "Read the head again without advancing the leave plan."
+        },
+        "unindex_step_repeats_request": {
+          "function": "rtdb_cell::maintenance::due_queue::unindex_run::UnindexRun::step",
+          "file": "rust/crates/cell/src/maintenance/due_queue/unindex_run.rs",
+          "find": "        self.on(answer)",
+          "replace": "        match answer {\n            Told::Gone => Next::Ask(Act::Read, self),\n            other => self.on(other),\n        }",
+          "defect": "Keep reading an index entry already known to be gone."
+        },
         "director_rejects_empty_start": {
           "function": "rtdb_cell::dues::due_runner::director::nothing_runs_at_first",
           "file": "rust/crates/cell/src/dues/due_runner/director.rs",
@@ -27154,6 +27196,13 @@
         "rtdb_cell_custody::pools::pools_step::names_feed": "rust/crates/cell-custody/src/pools/pools_step.rs"
       },
       "controls": {
+        "give_up_step_repeats_request": {
+          "function": "rtdb_cell_custody::pools::give_up::GiveUp::step",
+          "file": "rust/crates/cell-custody/src/pools/give_up.rs",
+          "find": "        self.on(answer)",
+          "replace": "        match answer {\n            Told::Won => Next::Ask(Act::Win, self),\n            other => self.on(other),\n        }",
+          "defect": "Attempt to win again after winning."
+        },
         "unread_assignment": {
           "function": "rtdb_cell_custody::pools::ended_nodes::ended_nodes_step::assignment_step",
           "file": "rust/crates/cell-custody/src/pools/ended_nodes/ended_nodes_step.rs",
@@ -28827,6 +28876,34 @@
         "rtdb_cell_registers::standing::restore_step::AdmittedRestore::covers_scope": "rust/crates/cell-registers/src/standing/restore_step.rs"
       },
       "controls": {
+        "claim_step_repeats_request": {
+          "function": "rtdb_cell_registers::records::claim_run::ClaimRun::step",
+          "file": "rust/crates/cell-registers/src/records/claim_run.rs",
+          "find": "        self.on(answer)",
+          "replace": "        match answer {\n            Told::Held(false) => Next::Ask(Act::Look, self),\n            other => self.on(other),\n        }",
+          "defect": "Repeat the import check instead of writing the claim."
+        },
+        "create_row_step_repeats_request": {
+          "function": "rtdb_cell_registers::records::create_row_run::CreateRowRun::step",
+          "file": "rust/crates/cell-registers/src/records/create_row_run.rs",
+          "find": "        self.on(answer)",
+          "replace": "        match answer {\n            Told::Occupied => Next::Ask(Act::Create, self),\n            other => self.on(other),\n        }",
+          "defect": "Retry creation at an occupied key instead of reading the row."
+        },
+        "drop_row_step_repeats_request": {
+          "function": "rtdb_cell_registers::records::drop_row_run::DropRowRun::step",
+          "file": "rust/crates/cell-registers/src/records/drop_row_run.rs",
+          "find": "        self.on(answer)",
+          "replace": "        match answer {\n            Told::Missing => Next::Ask(Act::Read, self),\n            other => self.on(other),\n        }",
+          "defect": "Read a missing row again instead of finishing the drop."
+        },
+        "bind_step_repeats_request": {
+          "function": "rtdb_cell_registers::records::names::name_bind_run::BindRun::step",
+          "file": "rust/crates/cell-registers/src/records/names/name_bind_run.rs",
+          "find": "        self.on(answer)",
+          "replace": "        match answer {\n            Told::Serving => Next::Ask(Act::Read, self),\n            other => self.on(other),\n        }",
+          "defect": "Read the serving name again instead of asking for its route."
+        },
         "rebuildable_changes_database": {
           "function": "rtdb_cell_registers::records::rebuildable::Rebuildable::db",
           "file": "rust/crates/cell-registers/src/records/rebuildable.rs",
@@ -103658,6 +103735,55 @@
         "rtdb_keys::unit::unit_step::unit_range": "rust/crates/keys/src/unit/unit_step.rs"
       },
       "controls": {
+        "ggm_apart_accepts_overlap": {
+          "function": "rtdb_keys::keyrings::ggm::apart::apart",
+          "file": "rust/crates/keys/src/keyrings/ggm/apart.rs",
+          "find": "if next < cover.len() && cover[next].start < gone[j].end { return false; }",
+          "replace": "if next < cover.len() && cover[next].start < gone[j].end { return true; }",
+          "defect": "Accept a cover that overlaps a removed interval."
+        },
+        "ggm_holds_excludes_self": {
+          "function": "rtdb_keys::keyrings::ggm::path::holds",
+          "file": "rust/crates/keys/src/keyrings/ggm/path.rs",
+          "find": "if below < depth {",
+          "replace": "if below <= depth {",
+          "defect": "Exclude a subtree from its own descendants at equal depth."
+        },
+        "ggm_tree_excludes_leaves": {
+          "function": "rtdb_keys::keyrings::ggm::path::in_tree",
+          "file": "rust/crates/keys/src/keyrings/ggm/path.rs",
+          "find": "if depth > DEPTH {",
+          "replace": "if depth >= DEPTH {",
+          "defect": "Reject valid prefixes at the maximum depth."
+        },
+        "ggm_leaf_accepts_page_limit": {
+          "function": "rtdb_keys::keyrings::ggm::path::leaf_index",
+          "file": "rust/crates/keys/src/keyrings/ggm/path.rs",
+          "find": "if object >= 65536 || page >= 65536",
+          "replace": "if object >= 65536 || page > 65536",
+          "defect": "Allow the first page ordinal outside the 16-bit range."
+        },
+        "ggm_leaves_empty_interval": {
+          "function": "rtdb_keys::keyrings::ggm::path::leaves",
+          "file": "rust/crates/keys/src/keyrings/ggm/path.rs",
+          "find": "(start, start + wide)",
+          "replace": "(start, start)",
+          "defect": "End the leaf interval at its first leaf."
+        },
+        "ggm_turn_repeats_child": {
+          "function": "rtdb_keys::keyrings::ggm::path::turn",
+          "file": "rust/crates/keys/src/keyrings/ggm/path.rs",
+          "find": "Turn { bit: taken & 1, left: taken ^ 1 }",
+          "replace": "Turn { bit: taken & 1, left: taken }",
+          "defect": "Return the chosen child in place of its sibling."
+        },
+        "ggm_tiles_allows_short_cover": {
+          "function": "rtdb_keys::keyrings::ggm::tiles::tiles",
+          "file": "rust/crates/keys/src/keyrings/ggm/tiles.rs",
+          "find": "    end == WHOLE",
+          "replace": "    end <= WHOLE",
+          "defect": "Accept a contiguous prefix that leaves the tail uncovered."
+        },
         "keys_destroy_on_drift": {
           "function": "rtdb_keys::bucket::end_runs::destroy",
           "file": "rust/crates/keys/src/bucket/end_runs.rs",
@@ -117810,6 +117936,13 @@
         "rtdb_pool_feed::ring_step::takes": "rust/crates/pool-feed/src/ring_step.rs"
       },
       "controls": {
+        "following_step_forgets_refusals": {
+          "function": "rtdb_pool_feed::following::Following::step",
+          "file": "rust/crates/pool-feed/src/following.rs",
+          "find": "        self.turn(message)",
+          "replace": "        Self { refusals: 0, ..self.turn(message) }",
+          "defect": "Clear the refusal count even when the feed enters a pause."
+        },
         "head_reads_default": {
           "function": "rtdb_pool_feed::head_read::HeadReads::default",
           "file": "rust/crates/pool-feed/src/head_read.rs",
@@ -155864,6 +155997,76 @@
         "rtdb_storage_encoding::algebra::page_hits::turn_away": "rust/crates/storage-encoding/src/algebra/page_hits.rs"
       },
       "controls": {
+        "decimal_two_divisions_lose_sign": {
+          "function": "rtdb_storage_encoding::exact_sum::both_places_went",
+          "file": "rust/crates/storage-encoding/src/exact_sum.rs",
+          "find": "number == (if number < 0 { -twice } else { twice }) * rtdb_scalar::tens::tens(first + last),",
+          "replace": "number == twice * rtdb_scalar::tens::tens(first + last),",
+          "defect": "Reconstruct a negative number from its unsigned quotient without restoring the sign."
+        },
+        "decimal_sum_subtracts_rhs": {
+          "function": "rtdb_storage_encoding::exact_sum::exact_sum_when_fits",
+          "file": "rust/crates/storage-encoding/src/exact_sum.rs",
+          "find": "coefficients::written(c, 6) == coefficients::written(a, 6) + coefficients::written(b, 6),",
+          "replace": "coefficients::written(c, 6) == coefficients::written(a, 6) - coefficients::written(b, 6),",
+          "defect": "Claim that a fitting sum equals the difference of its operands."
+        },
+        "decimal_first_division_extra_place": {
+          "function": "rtdb_storage_encoding::exact_sum::first_places_go",
+          "file": "rust/crates/storage-encoding/src/exact_sum.rs",
+          "find": "ensures size % rtdb_scalar::tens::tens(first) == 0,",
+          "replace": "ensures size % rtdb_scalar::tens::tens(first + 1) == 0,",
+          "defect": "Require an extra trailing zero even when the second division removes no digits."
+        },
+        "decimal_last_division_reuses_first": {
+          "function": "rtdb_storage_encoding::exact_sum::last_places_go",
+          "file": "rust/crates/storage-encoding/src/exact_sum.rs",
+          "find": "ensures once % rtdb_scalar::tens::tens(last) == 0,",
+          "replace": "ensures once % rtdb_scalar::tens::tens(first) == 0,",
+          "defect": "Require the first quotient to admit the first divisor again instead of the remaining divisor."
+        },
+        "decimal_zero_includes_next_limb": {
+          "function": "rtdb_storage_encoding::exact_sum::only_zeros_write_zero",
+          "file": "rust/crates/storage-encoding/src/exact_sum.rs",
+          "find": "ensures forall|i: int| 0 <= i < n ==> #[trigger] limbs[i] == 0,",
+          "replace": "ensures forall|i: int| 0 <= i <= n && i < limbs.len() ==> #[trigger] limbs[i] == 0,",
+          "defect": "Require the first limb beyond a zero prefix to be zero too."
+        },
+        "decimal_negative_multiple_keeps_sign": {
+          "function": "rtdb_storage_encoding::exact_sum::size_of_a_multiple",
+          "file": "rust/crates/storage-encoding/src/exact_sum.rs",
+          "find": "        -turns\n    } else {",
+          "replace": "        turns\n    } else {",
+          "defect": "Return the signed quotient for the magnitude of a negative multiple."
+        },
+        "linear_sum_omits_row": {
+          "function": "rtdb_storage_encoding::exact_sum::state::a_state_counts_its_rows",
+          "file": "rust/crates/storage-encoding/src/exact_sum/state.rs",
+          "find": "ensures state.counted() == tally.contributors,",
+          "replace": "ensures state.counted() + 1 == tally.contributors,",
+          "defect": "Count one fewer contributor than the represented tally."
+        },
+        "three_limbs_repeat_middle_weight": {
+          "function": "rtdb_storage_encoding::exact_sum::state::three_limbs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/state.rs",
+          "find": "ensures low(words, 3) == words[0] + words[1] * base() + words[2] * (base() * base()),",
+          "replace": "ensures low(words, 3) == words[0] + words[1] * base() + words[2] * base(),",
+          "defect": "Give the high limb the same weight as the middle limb."
+        },
+        "decimal_sign_includes_zero": {
+          "function": "rtdb_storage_encoding::exact_sum::top_bit_is_sign",
+          "file": "rust/crates/storage-encoding/src/exact_sum.rs",
+          "find": "sum_step::below_zero(limbs[5]) <==> coefficients::written(limbs, 6) < 0,",
+          "replace": "sum_step::below_zero(limbs[5]) <==> coefficients::written(limbs, 6) <= 0,",
+          "defect": "Classify zero as having its sign bit set."
+        },
+        "decimal_signed_equals_unsigned": {
+          "function": "rtdb_storage_encoding::exact_sum::written_same_low",
+          "file": "rust/crates/storage-encoding/src/exact_sum.rs",
+          "find": "ensures state::same(coefficients::written(limbs, 6), rtdb_scalar::limbs::low(limbs, 6), rtdb_scalar::limbs::place(6)),",
+          "replace": "ensures coefficients::written(limbs, 6) == rtdb_scalar::limbs::low(limbs, 6),",
+          "defect": "Require signed and unsigned readings to agree even when the sign bit is set."
+        },
         "later_agrees_with_before": {
           "function": "rtdb_storage_encoding::algebra::first_rows::total_later_tells",
           "file": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
@@ -193290,6 +193493,13 @@
         "rtdb_writer::pipeline::writer::stages::publish_order::HeldNow::from_position": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs"
       },
       "controls": {
+        "batch_next_skips_grant": {
+          "function": "rtdb_writer::pipeline::sequencer::Batch::next",
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "find": "        self.take_grant()",
+          "replace": "        let _ = self.take_grant();\n        self.take_grant()",
+          "defect": "Consume the first grant and return the second one."
+        },
         "birth_requires_self_edge": {
           "function": "rtdb_writer::pipeline::cut_evidence::births_run::stays",
           "file": "rust/crates/writer/src/pipeline/cut_evidence/births_run.rs",
