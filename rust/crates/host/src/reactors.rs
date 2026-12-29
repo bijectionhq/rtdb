@@ -13,27 +13,17 @@ fn failure(error: impl std::fmt::Display) -> Anomaly {
 }
 
 #[cfg(target_os = "linux")]
-#[allow(unsafe_code)]
 fn pin(index: usize) -> io::Result<()> {
-    // SAFETY: both masks have libc's exact size. Only an in-range bit from
-    // the calling thread's allowed set is written to the singleton mask.
-    unsafe {
-        let size = std::mem::size_of::<libc::cpu_set_t>();
-        let mut allowed: libc::cpu_set_t = std::mem::zeroed();
-        if libc::sched_getaffinity(0, size, &mut allowed) != 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let cpu = (0..libc::CPU_SETSIZE as usize)
-            .filter(|&cpu| libc::CPU_ISSET(cpu, &allowed))
-            .nth(index)
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "more workers than allowed CPUs"))?;
-        let mut selected: libc::cpu_set_t = std::mem::zeroed();
-        libc::CPU_SET(cpu, &mut selected);
-        if libc::sched_setaffinity(0, size, &selected) != 0 {
-            return Err(io::Error::last_os_error());
-        }
-    }
-    Ok(())
+    use rustix::thread::{CpuSet, sched_getaffinity, sched_setaffinity};
+
+    let allowed = sched_getaffinity(None)?;
+    let cpu = (0..CpuSet::MAX_CPU)
+        .filter(|&cpu| allowed.is_set(cpu))
+        .nth(index)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "more workers than allowed CPUs"))?;
+    let mut selected = CpuSet::new();
+    selected.set(cpu);
+    sched_setaffinity(None, &selected).map_err(io::Error::from)
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -125,6 +115,25 @@ pub(crate) fn quota(total: usize, count: NonZeroUsize, index: usize) -> Result<u
 mod tests {
     use super::*;
     use crate::spec::IngressTopology;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn pin_selects_the_last_allowed_cpu_and_refuses_the_next_worker() {
+        use rustix::thread::{CpuSet, sched_getaffinity};
+
+        thread::spawn(|| {
+            let allowed = sched_getaffinity(None).unwrap();
+            let count = allowed.count() as usize;
+            assert_eq!(pin(count).unwrap_err().kind(), io::ErrorKind::InvalidInput);
+            assert_eq!(sched_getaffinity(None).unwrap(), allowed);
+
+            let last = (0..CpuSet::MAX_CPU).rev().find(|&cpu| allowed.is_set(cpu)).unwrap();
+            pin(count - 1).unwrap();
+            let selected = sched_getaffinity(None).unwrap();
+            assert_eq!(selected.count(), 1);
+            assert!(selected.is_set(last));
+        }).join().unwrap();
+    }
 
     #[test]
     fn budgets_and_shards_cover_each_worker() {

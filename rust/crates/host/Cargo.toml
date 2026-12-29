@@ -119,7 +119,6 @@ bijection-effects.workspace = true
 rcgen = { version = "=0.14.10", optional = true }
 tempfile = { workspace = true, optional = true }
 rtdb-domain.workspace = true
-libc = "0.2"
 rtdb-frame-evidence.workspace = true
 rtdb-reclaim-ledger.workspace = true
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
@@ -197,6 +196,9 @@ futures.workspace = true
 fs2.workspace = true
 tracing.workspace = true
 rtdb-crypto.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1", features = ["thread"] }
 
 [dev-dependencies]
 rtdb-bounds.workspace = true
