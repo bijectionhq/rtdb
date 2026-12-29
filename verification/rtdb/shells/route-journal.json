@@ -578,7 +578,7 @@
         "rust/crates/adapter-api/src/status/anomaly.rs"
       ],
       "require": {
-        "an anomaly alone never tells that another birth holds an id": "(?s)Kind::Forbidden\\(kind\\) => return forbidden_refusal\\(error, kind\\),.*?fn forbidden_refusal\\(error: &Anomaly, kind: ForbiddenKind\\) -> Option<Reason> \\{\\s*use refusal_step::ForbiddenLeaf;\\s*Some\\(match refusal_step::forbidden_leaf\\(kind, error\\.code\\.detail\\)\\? \\{.*?ForbiddenLeaf::Forbidden => Reason::Forbidden\\(Empty \\{\\}\\),"
+        "an anomaly alone never tells that another birth holds an id": "(?s)NonBusy::Forbidden\\(kind\\) => forbidden_refusal\\(error, kind\\),.*?fn forbidden_refusal\\(error: &Anomaly, kind: ForbiddenKind\\) -> Option<Reason> \\{\\s*use refusal_step::ForbiddenLeaf;\\s*Some\\(match refusal_step::forbidden_leaf\\(kind, error\\.code\\.detail\\)\\? \\{.*?ForbiddenLeaf::Forbidden => Reason::Forbidden\\(Empty \\{\\}\\),"
       }
     },
     {
