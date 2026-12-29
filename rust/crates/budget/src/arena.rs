@@ -197,24 +197,15 @@ mod values {
         fn initialize<'a, T: 'a, U: ?Sized>(
             &'a self,
             count: usize,
-            init: impl FnOnce(NonNull<MaybeUninit<T>>, &mut [MaybeUninit<T>]) -> Result<NonNull<U>>,
+            init: impl FnOnce(&'a mut [MaybeUninit<T>]) -> Result<&'a U>,
         ) -> Result<&'a U> {
             let layout = Layout::array::<T>(count).map_err(|_| arena_overflow())?;
             let ptr = self.alloc_layout(layout)?.cast::<MaybeUninit<T>>();
             // SAFETY: alloc_layout reserves this entire aligned range in one chunk,
             // disjoint from all earlier and later bumps until exclusive reset.
             // Empty layouts still supply a non-null aligned address. MaybeUninit
-            // accepts unwritten storage and has T's size and alignment. Deriving
-            // the returned shared reference from the raw chunk pointer after any
-            // drop entry is recorded keeps that drop entry's provenance valid
-            // until exclusive reset.
-            unsafe {
-                let initialized = {
-                    let slots = std::slice::from_raw_parts_mut(ptr.as_ptr(), count);
-                    init(ptr, slots)?
-                };
-                Ok(initialized.as_ref())
-            }
+            // accepts unwritten storage and has T's size and alignment.
+            init(unsafe { std::slice::from_raw_parts_mut(ptr.as_ptr(), count) })
         }
 
         /// Allocates `value` in the arena and returns a reference valid for the arena's lifetime.
@@ -230,28 +221,24 @@ mod values {
         /// ```
         #[forbid(unsafe_code)]
         pub fn alloc<T: 'static>(&self, value: T) -> Result<&T> {
-            self.initialize::<T, T>(1, |ptr, slots| {
+            self.initialize::<T, T>(1, |slots| {
                 let slot = slots.first_mut().ok_or_else(arena_overflow)?;
                 if !needs_drop::<T>() {
-                    slot.write(value);
-                    return Ok(ptr.cast::<T>());
+                    return Ok(slot.write(value));
                 }
                 let mut state = self.state.borrow_mut();
                 state.drops.try_reserve(1).map_err(|error| map_reserve_error(error, self.credit.budget()))?;
-                slot.write(value);
-                let raw = ptr.cast::<T>();
+                let initialized = slot.write(value);
+                let raw = NonNull::from(&mut *initialized);
                 state.drops.push(DropEntry(raw));
-                Ok(raw)
+                Ok(initialized)
             })
         }
 
         /// Copies a `Copy` slice into the arena.
         #[forbid(unsafe_code)]
         pub fn alloc_slice_copy<T: Copy>(&self, slice: &[T]) -> Result<&[T]> {
-            self.initialize::<T, [T]>(slice.len(), |ptr, slots| {
-                slots.write_copy_of_slice(slice);
-                Ok(NonNull::slice_from_raw_parts(ptr.cast::<T>(), slice.len()))
-            })
+            self.initialize::<T, [T]>(slice.len(), |slots| Ok(slots.write_copy_of_slice(slice)))
         }
 
         /// Drops all arena-allocated values in reverse order and releases all chunks back to [`crate::credit::Credit`].
@@ -488,10 +475,14 @@ mod tests {
         let budget = MemoryBudget::new(8192);
         let drops = Arc::new(AtomicUsize::new(0));
         {
-            let arena = FundedArena::new(Credit::new(&budget));
-            let _a = arena.alloc(DropCounter(Arc::clone(&drops))).unwrap();
+            let arena = FundedArena::with_chunk_size(Credit::with_chunk(&budget, 0), 64);
+            let first = arena.alloc(DropCounter(Arc::clone(&drops))).unwrap();
+            let copies = arena.alloc_slice_copy(&[1_u32, 2, 3]).unwrap();
+            arena.alloc_slice_copy(&[0_u8; 128]).unwrap();
             let _b = arena.alloc(DropCounter(Arc::clone(&drops))).unwrap();
             let _c = arena.alloc(DropCounter(Arc::clone(&drops))).unwrap();
+            assert!(Arc::ptr_eq(&first.0, &drops));
+            assert_eq!(copies, &[1, 2, 3]);
             assert_eq!(drops.load(Ordering::SeqCst), 0);
         }
         assert_eq!(drops.load(Ordering::SeqCst), 3);
