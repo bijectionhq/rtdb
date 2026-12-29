@@ -48,6 +48,13 @@ mod tests {
     use crate::catalog::roots::base_inventory;
 
     #[test]
+    fn a_fork_with_complete_coverage_omits_the_index_section() {
+        assert_eq!(IndexRows::default().payload(), None);
+        assert_eq!(IndexRows::inherited(true).payload(), None);
+        assert!(IndexRows(Some(true)).payload().is_some());
+    }
+
+    #[test]
     fn a_fork_inherits_its_parents_index_coverage() -> Result<()> {
         assert!(DbHead::genesis([1; 16]).require_index_rows().is_ok());
         assert_eq!(IndexRows::inherited(true), IndexRows::default());

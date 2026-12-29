@@ -168,6 +168,20 @@ fn family_order(section: DecidedThrough, a: crate::coord::Version, b: crate::coo
     }
 }
 
+fn missing_sections(version: crate::coord::Version) {
+    let mut frontier = DecidedThrough::default();
+    frontier.fold_family(version, Some(false));
+    let before = frontier.payload();
+    assert(before is None);
+    frontier.fold_family(version, None);
+    assert(frontier.0 == Some(version));
+
+    let rows = IndexRows::default();
+    let payload = rows.payload();
+    let complete = whole(rows.0);
+    assert(payload is None && complete);
+}
+
 fn decided(section: DecidedThrough) {
     if let Some(bytes) = section.payload() {
         let read = DecidedThrough::read_payload(bytes.as_slice());

@@ -74,6 +74,16 @@ mod tests {
     }
 
     #[test]
+    fn only_a_decision_makes_version_zero_known() {
+        let mut frontier = DecidedThrough::default();
+        frontier.fold_family(Version(0), Some(false));
+        assert_eq!(frontier.payload(), None);
+        frontier.fold_family(Version(0), None);
+        assert_eq!(frontier, DecidedThrough::at(Version(0)));
+        assert!(frontier.payload().is_some());
+    }
+
+    #[test]
     fn a_control_record_folded_over_a_later_decision_keeps_it() -> Result<()> {
         let mut frontier = DecidedThrough::default();
         frontier.fold_family(Version(10), Some(false));

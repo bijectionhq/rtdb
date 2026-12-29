@@ -14,9 +14,15 @@ use crate::sections::fields::{read_one, write_one};
 /// The newest version whose record can have changed an answer, sweeps aside. `None` where the image that the head was
 /// opened from did not say, until the next such record.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct DecidedThrough(pub(crate) Option<Version>);
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for DecidedThrough {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.0 is None,))]
+    fn default() -> Self { Self(None) }
+}
 
 #[cfg(verus_keep_ghost)]
 verus! {

@@ -53459,6 +53459,7 @@
         "rtdb_fold_persisted::history::cold_archive::cold_archive_step::retained": "rust/crates/fold-persisted/src/history/cold_archive_step.rs",
         "rtdb_fold_persisted::history::compared::compared_step::told_as": "rust/crates/fold-persisted/src/history/compared_step.rs",
         "rtdb_fold_persisted::history::compared::compared_step::window_moved": "rust/crates/fold-persisted/src/history/compared_step.rs",
+        "rtdb_fold_persisted::history::decided_through::newest::DecidedThrough::default": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
         "rtdb_fold_persisted::history::decided_through::newest::DecidedThrough::at": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
         "rtdb_fold_persisted::history::decided_through::newest::DecidedThrough::decide": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
         "rtdb_fold_persisted::history::decided_through::newest::DecidedThrough::fold_family": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
@@ -53603,6 +53604,7 @@
         "rtdb_fold_persisted::history::history_step::snapshot_family_claimed": "rust/crates/fold-persisted/src/history/history_step.rs",
         "rtdb_fold_persisted::history::history_step::wait_cut_verdict": "rust/crates/fold-persisted/src/history/history_step.rs",
         "rtdb_fold_persisted::history::index_rows::index_rows_w46_step::whole": "rust/crates/fold-persisted/src/history/index_rows_w46_step.rs",
+        "rtdb_fold_persisted::history::index_rows::record::IndexRows::default": "rust/crates/fold-persisted/src/history/index_rows/record.rs",
         "rtdb_fold_persisted::history::index_rows::record::IndexRows::inherited": "rust/crates/fold-persisted/src/history/index_rows/record.rs",
         "rtdb_fold_persisted::history::index_rows::record::IndexRows::is_known": "rust/crates/fold-persisted/src/history/index_rows/record.rs",
         "rtdb_fold_persisted::history::index_rows::record::IndexRows::payload": "rust/crates/fold-persisted/src/history/index_rows/record.rs",
@@ -56550,11 +56552,25 @@
           "replace": "Ok(if version == 0u64 { Self(None) } else { Self::at(Version(version)) })",
           "defect": "Decode a recorded version zero as an unknown decision."
         },
+        "missing_decision_becomes_zero": {
+          "function": "rtdb_fold_persisted::history::decided_through::newest::DecidedThrough::default",
+          "file": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
+          "find": "Self(None)",
+          "replace": "Self(Some(Version(0)))",
+          "defect": "A missing checkpoint section invents a decision at version zero."
+        },
+        "missing_coverage_becomes_explicit": {
+          "function": "rtdb_fold_persisted::history::index_rows::record::IndexRows::default",
+          "file": "rust/crates/fold-persisted/src/history/index_rows/record.rs",
+          "find": "Self(None)",
+          "replace": "Self(Some(true))",
+          "defect": "An unrecorded birth claims complete index coverage in its checkpoint."
+        },
         "fold_index_rows_inherited": {
           "function": "rtdb_fold_persisted::history::index_rows::record::IndexRows::inherited",
           "file": "rust/crates/fold-persisted/src/history/index_rows/record.rs",
-          "find": "if parent_whole { Self(None) } else { Self(Some(false)) }",
-          "replace": "if parent_whole { Self(None) } else { Self(Some(true)) }",
+          "find": "if parent_whole { Self::default() } else { Self(Some(false)) }",
+          "replace": "if parent_whole { Self::default() } else { Self(Some(true)) }",
           "defect": "Mark a fork as complete when its parent lacks index entries."
         },
         "fold_index_rows_is_known": {
