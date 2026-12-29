@@ -667,3 +667,31 @@ impl Observations {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{ChangeAction, EventKind, Refusal, RefusalKind};
+
+    #[test]
+    fn event_kinds_distinguish_deletion_from_both_forms_of_erasure() {
+        let deleted = EventKind::of(&ChangeAction::Delete);
+        let erased = EventKind::of(&ChangeAction::Erased);
+        let address = EventKind::of(&ChangeAction::ErasedAddress);
+        assert_eq!([deleted, erased, address], [EventKind::Delete, EventKind::Erased, EventKind::ErasedAddress]);
+        assert_ne!(deleted, erased);
+        assert_ne!(deleted, address);
+        assert_ne!(erased, address);
+    }
+
+    #[test]
+    fn unread_evidence_and_global_changes_form_distinct_refusal_classes() {
+        let unread = RefusalKind::from(&Refusal::EvidenceUnavailable);
+        let changed = RefusalKind::from(&Refusal::GlobalChanged);
+        assert_eq!(unread, RefusalKind::EvidenceUnavailable);
+        assert_eq!(changed, RefusalKind::GlobalChanged);
+        assert_eq!(RefusalKind::from(&Refusal::BoundUnread { keys: Vec::new() }), unread);
+        assert_eq!(RefusalKind::from(&Refusal::UniqueUnread(Default::default())), unread);
+        assert_eq!(RefusalKind::from(&Refusal::GlobalChangedAt { guard: 1 }), changed);
+        assert_ne!(unread, changed);
+    }
+}
