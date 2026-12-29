@@ -384,6 +384,7 @@ mod reply_step;
 pub mod evidence;
 pub mod founder;
 pub mod status;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod table_name;
 pub mod typed;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
