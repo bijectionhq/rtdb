@@ -452,7 +452,12 @@ After `08cd3e45d5c`, `shared-reach` and `reclaim-wiring` keep transferred object
 A transfer keeps work pending for final disposal, a reader in the same database or a page in the owner's directory.
 The controls remove each condition, use the reader's directory, keep every record or overwrite an earlier wait.
 
-## Punctures at the parked cut
+## Lineage masks and punctures at the parked cut
+
+After `aaf53c5d99c`, the five park laws below require `prepare_rest` to check the current erasure reading after finishing owed work and before flushing.
+Either unresolved erasures or a nonempty set of unapplied masks at that reading's mark triggers `apply_lineage_masks`.
+The controls omit the application, invert the guard or the emptiness test, require both triggers or discard an application failure.
+The lookup itself uses `map_or(false, ...)`, so these laws do not establish that lookup errors stop the park.
 
 After `08cd3e45d5c`, `durable-writes`, `registered-retained-roots`, `restore-chain`, `seat-roll` and `terminal-successor` require `prepare_rest` to log punctures after coverage and before opening the checkpoint.
 The controls omit the call, change its writer epoch, ignore a failure or open the checkpoint first.
