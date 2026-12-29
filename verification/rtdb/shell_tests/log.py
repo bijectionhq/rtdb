@@ -542,14 +542,14 @@ class LogShellTests(ShellCase):
             self.assertEqual(len(failures), 1)
             self.assertIn("forbidden a direct prefix sweep in the release function", failures[0])
 
-    def test_log_evidence_checks_take_the_replication_policy_of_their_verifier(self):
-        local = "rtdb_log::physical::Replication::LocalSingleKeeper"
-        for shell, law, original, mutants in (
-            ("reverse-birth", "the birth batch is archived with its original seal and opening",
-             "seal_pack::encode(&segment.genesis, &seals, &openings, log.verifier.now().replication())?))",
-             (f"seal_pack::encode(&segment.genesis, &seals, &openings, {local})?))",)),
+    def test_archive_preserves_commit_proof_and_publishes_keys_before_the_index(self):
+        law = "the writer archives each committed packet with its proof and publishes keys before the index"
+        for original, mutant in (
+            ("CommittedPacket::new(self.first, frames, self.proof.clone())?", "CommittedPacket::new(self.first, frames, other)?"),
+            ("packet.verify(log).map(|_| packet)", "Ok(packet)"),
+            ("publication.keys.publish().await?;", ""),
         ):
-            self.check_rejected_replacements(shell, law, original, mutants)
+            self.check_rejected_replacements("reverse-birth", law, original, (mutant,))
 
     def test_opaque_frame_admission_and_replay_keep_the_checked_prefix(self):
         shell = "frame-extension"

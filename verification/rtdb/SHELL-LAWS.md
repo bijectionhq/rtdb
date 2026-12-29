@@ -438,6 +438,14 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Birth records in committed packets
+
+`reverse-birth` follows a database's birth at log position one through the writer's retained packets and the archive.
+The writer reuses a held packet or reads its exact frame range and checks it against the retained commit proof.
+The archive verifies packet ownership and the proof against the scoped log before encoding the pack.
+A retry may reuse a different proof only for the same frames.
+The writer publishes the keys before the archive indexes the pack.
+
 ## Scoped delivery across parking, movement and loss
 
 `scoped-delivery` follows a tagged standing record and the log state in the requested pool.

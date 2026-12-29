@@ -1009,19 +1009,18 @@ class ReclamationShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_the_birth_segment_of_every_log_starts_at_position_one(self):
-        self.check_rejected_replacements(
-            "reverse-birth",
-            "the birth segment of every log, a fork child's too, starts at position 1",
-            "pub fn starts_at_birth(base: u64) -> bool { base == BIRTH }",
-            ("pub fn starts_at_birth(base: u64) -> bool { base >= BIRTH }",),
-        )
-
-    def test_a_birth_after_an_empty_segment_is_found_and_a_pack_signed_again_resolves_to_the_kept_one(self):
+    def test_birth_position_and_verified_packet_replay(self):
         for law, original, replacement in (
-            ("a birth is found by its position, so one that follows an empty segment is kept",
-             "match own_birth::copy(segment.genesis.base.0, log.scoped_heads().is_some()) {", "match BirthCopy::No {"),
-            ("a birth is found by its position, so one that follows an empty segment is kept", "let owes = own_birth::copy(segment.genesis.base.0, log.scoped_heads().is_some());", "let owes = BirthCopy::No;"),
+            ("every database uses log position 1 for its birth record",
+             "pub const BIRTH: u64 = 1;", "pub const BIRTH: u64 = 2;"),
+            ("a fork opening uses the birth frame at the same position in memory and in the archive",
+             "packet.frame(BIRTH).ok_or_else(invalid_evidence)?", "packet.frame(packet.last()).ok_or_else(invalid_evidence)?"),
+            ("a fork opening uses the birth frame at the same position in memory and in the archive",
+             "self.kept.holding(BIRTH)", "self.kept.holding(Lsn(2))"),
+            ("a pack of a batch signed again resolves to the verified pack kept first",
+             "for packet in packets { self.verified(packet)?; }", ""),
+            ("a pack of a batch signed again resolves to the verified pack kept first",
+             "packet.verify(self.log).map(drop).map_err(StorageRefusal::anomaly)", "Ok(())"),
             ("a pack of a batch signed again resolves to the verified pack kept first",
              "if !kept.iter().flat_map(CommittedPacket::frames).eq(offered.iter().flat_map(CommittedPacket::frames)) {", "if false {"),
             ("a pack of a batch signed again resolves to the verified pack kept first",
