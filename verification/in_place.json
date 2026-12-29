@@ -6345,6 +6345,7 @@
         "rtdb_adapter_services::protocol::pages::pages_step::cut_time": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_services::protocol::pages::pages_step::delivery_budget": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_services::protocol::pages::pages_step::earlier_restore": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+        "rtdb_adapter_services::protocol::pages::pages_step::restore_window": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_services::protocol::pages::pages_step::last_commit": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_services::protocol::pages::pages_step::names_one_key": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_services::protocol::pages::pages_step::page_end": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
@@ -8963,6 +8964,13 @@
           "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
           "find": "DeliveryBudget::Retry(count / 2)",
           "replace": "DeliveryBudget::Retry(count)"
+        },
+        "pages_restore_window_mixed_scan": {
+          "function": "rtdb_adapter_services::protocol::pages::pages_step::restore_window",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "Some(_) if touch_scans > 0 => RestoreWindow::Retry,",
+          "replace": "Some(_) if touch_scans > 1 => RestoreWindow::Retry,",
+          "defect": "A single touches response no longer prevents publication of a concurrent restore."
         },
         "w15_c07_pages_earlier_restore": {
           "function": "rtdb_adapter_services::protocol::pages::pages_step::earlier_restore",

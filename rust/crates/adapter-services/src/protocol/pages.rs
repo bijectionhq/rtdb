@@ -40,7 +40,7 @@ use crate::protocol::change_feed::{MAX_GRPC_MESSAGE_BYTES, feed_item_bytes_refus
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pages_step;
 
-use pages_step::{DeliveryBudget, delivery_budget};
+use pages_step::{DeliveryBudget, RestoreWindow, delivery_budget};
 
 /// The head a typed change page reads: an attached database's, or a terminally sealed history's.
 #[async_trait::async_trait]
@@ -207,14 +207,14 @@ async fn project_change_window<A>(
             }
         }
     }
-    if let Some((past, cap_time)) = restored {
-        return Ok(if touched.is_empty() {
-            ProjectedChanges::Answer(RowChangeResponse::Restored {
+    match pages_step::restore_window(restored, touched.len()) {
+        RestoreWindow::Project => {}
+        RestoreWindow::Retry => return Ok(ProjectedChanges::Restored),
+        RestoreWindow::Publish((past, cap_time)) => {
+            return Ok(ProjectedChanges::Answer(RowChangeResponse::Restored {
                 cap: past.cap(), at: past.at(), cap_time_micros: cap_time.map(|time| time.0),
-            })
-        } else {
-            ProjectedChanges::Restored
-        });
+            }));
+        }
     }
     if pages_step::past_seen(read.through, seen) {
         return Err(Reason::Unindexed(proto::Empty {}));

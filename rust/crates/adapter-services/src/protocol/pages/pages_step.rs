@@ -83,6 +83,33 @@ pub(super) fn earlier_restore(held: Option<u64>, at: u64) -> bool {
     }
 }
 
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum RestoreWindow<M> {
+    Project,
+    Retry,
+    Publish(M),
+}
+
+/// A touches response, even one with no rows, prevents publishing a concurrent restore.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match earliest {
+        None => out is Project,
+        Some(marker) => if touch_scans == 0 {
+            out == RestoreWindow::Publish(marker)
+        } else {
+            out is Retry
+        },
+    },
+))]
+pub(super) fn restore_window<M>(earliest: Option<M>, touch_scans: usize) -> RestoreWindow<M> {
+    match earliest {
+        None => RestoreWindow::Project,
+        Some(_) if touch_scans > 0 => RestoreWindow::Retry,
+        Some(marker) => RestoreWindow::Publish(marker),
+    }
+}
+
 /// Whether the range from `key` up to `end` holds `key` alone: `end` is the key with one zero byte after it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> end@ == key@.push(0u8),
@@ -363,6 +390,15 @@ pub(super) fn delivery_count(limit: usize, remaining: usize) -> usize {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_mixed_window_retries() {
+        let marker = (3, 7, Some(5));
+        assert_eq!(restore_window(None::<u64>, 0), RestoreWindow::Project);
+        assert_eq!(restore_window(None::<u64>, 1), RestoreWindow::Project);
+        assert_eq!(restore_window(Some(marker), 0), RestoreWindow::Publish(marker));
+        assert_eq!(restore_window(Some(marker), 1), RestoreWindow::Retry);
+    }
 
     #[test]
     fn private_scan_excludes_its_cursor_and_includes_the_frontier() {
