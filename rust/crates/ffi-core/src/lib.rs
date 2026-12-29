@@ -573,17 +573,22 @@ unsafe extern "C" fn cursor_schema<L: Library>(cursor: u64, out: *mut FFI_ArrowS
         call::<L>(error, |handles| {
             let out = output(out)?;
             if arrow::schema_owned(out) { return Err(invalid("Output Arrow schema is still owned").into()); }
-            match handles.any_cursor(cursor)? {
-                #[cfg(feature = "ephemeral")]
-                AnyCursor::Sql(cursor) => cursor.region.reads(|| {
-                    Ok(cursor.deliver_schema(|schema| arrow::export_schema(schema, cursor.region.memory()), |schema| { out.write(schema); })?)
-                }),
-                AnyCursor::Typed(cursor) => {
-                    out.write(arrow::export_schema(cursor.schema()?, cursor.durable().memory())?);
-                    Ok(())
-                }
-            }
+            deliver_cursor_schema(handles.any_cursor(cursor)?, out)
         })
+    }
+}
+
+#[forbid(unsafe_code)]
+fn deliver_cursor_schema(cursor: AnyCursor, out: &mut MaybeUninit<FFI_ArrowSchema>) -> Answer<()> {
+    match cursor {
+        #[cfg(feature = "ephemeral")]
+        AnyCursor::Sql(cursor) => cursor.region.reads(|| {
+            Ok(cursor.deliver_schema(|schema| arrow::export_schema(schema, cursor.region.memory()), |schema| { out.write(schema); })?)
+        }),
+        AnyCursor::Typed(cursor) => {
+            out.write(arrow::export_schema(cursor.schema()?, cursor.durable().memory())?);
+            Ok(())
+        }
     }
 }
 
@@ -599,22 +604,11 @@ unsafe extern "C" fn cursor_next<L: Library>(
             if arrow::array_owned(out_array) || arrow::schema_owned(out_schema) {
                 return Err(invalid("Output Arrow structs are still owned").into());
             }
-            let mut accept = |(array, schema)| {
+            handles.cursor_next(cursor, |(array, schema)| {
                 out_array.write(array);
                 out_schema.write(schema);
                 *has_batch = 1;
-            };
-            match handles.any_cursor(cursor)? {
-                #[cfg(feature = "ephemeral")]
-                AnyCursor::Sql(cursor) => cursor.region.reads(|| {
-                    cursor.deliver(|batch| arrow::export_declared_batch(batch, cursor.region.memory()), accept)?;
-                    Ok(())
-                }),
-                AnyCursor::Typed(cursor) => {
-                    if let Some(given) = cursor.deliver(|batch| arrow::export_batch(batch, cursor.durable().memory()))? { accept(given); }
-                    Ok(())
-                }
-            }
+            })
         })
     }
 }
@@ -628,22 +622,10 @@ unsafe extern "C" fn cursor_next_array<L: Library>(cursor: u64, array: *mut FFI_
             if arrow::array_owned(out_array) {
                 return Err(invalid("Output Arrow structs are still owned").into());
             }
-            let mut accept = |array| {
+            handles.cursor_next_array(cursor, |array| {
                 out_array.write(array);
                 *has_batch = 1;
-            };
-            match handles.any_cursor(cursor)? {
-                #[cfg(feature = "ephemeral")]
-                AnyCursor::Sql(cursor) => cursor.region.reads(|| {
-                    cursor.deliver(|batch| arrow::export_declared_array(batch, cursor.region.memory()), accept)?;
-                    Ok(())
-                }),
-                AnyCursor::Typed(cursor) => {
-                    let given = cursor.deliver(|batch| Ok(arrow::export_batch(batch, cursor.durable().memory())?.0))?;
-                    if let Some(array) = given { accept(array); }
-                    Ok(())
-                }
-            }
+            })
         })
     }
 }

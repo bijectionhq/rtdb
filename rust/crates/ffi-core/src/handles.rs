@@ -5,6 +5,8 @@
 #![forbid(unsafe_code)]
 
 use std::sync::{Arc, LazyLock};
+use arrow_array::ffi::FFI_ArrowArray;
+use arrow_schema::ffi::FFI_ArrowSchema;
 use parking_lot::Mutex;
 use prost::Message as _;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
@@ -15,7 +17,7 @@ use crate::{region::DatabaseHandle, statement::{CursorHandle, SessionHandle, Sta
 #[cfg(feature = "ephemeral")]
 use tokio_util::sync::CancellationToken;
 use crate::{
-    durable::{Durable, DurableHandle, TypedCursor, Write}, errors, fault::{Answer, Fault, Standing, Status}, wire,
+    arrow, durable::{Durable, DurableHandle, TypedCursor, Write}, errors, fault::{Answer, Fault, Standing, Status}, wire,
 };
 
 pub(crate) struct Diagnostic { #[cfg(test)] pub error: Anomaly, pub wire: RetainedBytes }
@@ -323,6 +325,35 @@ pub(crate) enum AnyCursor {
 }
 
 impl Handles {
+    pub(crate) fn cursor_next(&self, id: u64, accept: impl FnOnce((FFI_ArrowArray, FFI_ArrowSchema))) -> Answer<()> {
+        match self.any_cursor(id)? {
+            #[cfg(feature = "ephemeral")]
+            AnyCursor::Sql(cursor) => cursor.region.reads(|| {
+                cursor.deliver(|batch| arrow::export_declared_batch(batch, cursor.region.memory()), accept)?;
+                Ok(())
+            }),
+            AnyCursor::Typed(cursor) => {
+                if let Some(given) = cursor.deliver(|batch| arrow::export_batch(batch, cursor.durable().memory()))? { accept(given); }
+                Ok(())
+            }
+        }
+    }
+
+    pub(crate) fn cursor_next_array(&self, id: u64, accept: impl FnOnce(FFI_ArrowArray)) -> Answer<()> {
+        match self.any_cursor(id)? {
+            #[cfg(feature = "ephemeral")]
+            AnyCursor::Sql(cursor) => cursor.region.reads(|| {
+                cursor.deliver(|batch| arrow::export_declared_array(batch, cursor.region.memory()), accept)?;
+                Ok(())
+            }),
+            AnyCursor::Typed(cursor) => {
+                let given = cursor.deliver(|batch| Ok(arrow::export_batch(batch, cursor.durable().memory())?.0))?;
+                if let Some(array) = given { accept(array); }
+                Ok(())
+            }
+        }
+    }
+
     #[cfg(feature = "ephemeral")]
     pub(crate) fn database(&self, id: u64) -> Answer<Arc<DatabaseHandle>> { match self.get(id)? { Handle::Database(value) => Ok(value), found => Err(wrong("an ephemeral database", &found)) } }
     pub(crate) fn durable(&self, id: u64) -> Answer<Arc<Durable>> { match self.get(id)? { Handle::Durable(value) => Ok(Arc::clone(&value.0)), found => Err(wrong("a database of a directory", &found)) } }
@@ -379,6 +410,20 @@ mod tests {
         assert_eq!(HANDLES.cursor_consumer_error(id).unwrap_err().anomaly.code, errors::WRONG_HANDLE);
         HANDLES.release(id).unwrap();
         assert_eq!(HANDLES.retain(id).unwrap_err().anomaly.code, errors::STALE_HANDLE);
+    }
+
+    #[test]
+    fn refused_cursor_deliveries_never_publish_outputs() {
+        static HANDLES: Handles = Handles::new(0xDC);
+        let id = HANDLES.diagnostic(crate::invalid("diagnostic").into());
+        assert_ne!(id, 1);
+        let mut published = false;
+        assert_eq!(HANDLES.cursor_next(id, |_| published = true).unwrap_err().anomaly.code, errors::WRONG_HANDLE);
+        assert_eq!(HANDLES.cursor_next_array(id, |_| published = true).unwrap_err().anomaly.code, errors::WRONG_HANDLE);
+        HANDLES.release(id).unwrap();
+        assert_eq!(HANDLES.cursor_next(id, |_| published = true).unwrap_err().anomaly.code, errors::STALE_HANDLE);
+        assert_eq!(HANDLES.cursor_next_array(id, |_| published = true).unwrap_err().anomaly.code, errors::STALE_HANDLE);
+        assert!(!published);
     }
 
     #[test]
