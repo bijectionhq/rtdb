@@ -261,6 +261,69 @@ pub(super) fn mixes_exact(inputs: SumInputs, decimal: Option<(i32, i32)>) -> Opt
     }
 }
 
+/// COUNT(*) has no input expression. All other aggregates use the bound operand's type.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires argument matches Some(expr) ==> call_requires(data_type, (expr,)),
+    ensures match argument {
+        None => out == nothing,
+        Some(expr) => call_ensures(data_type, (expr,), out),
+    },
+))]
+pub(super) fn aggregate_input_step<A, T, F: FnOnce(A) -> T>(argument: Option<A>, nothing: T, data_type: F) -> T {
+    match argument {
+        Some(expr) => data_type(expr),
+        None => nothing,
+    }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum TruncField { Literal, Identifier { quoted: bool } }
+
+/// String literals defer precision validation. Only unquoted keywords stand alone.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> match syntax {
+        TruncField::Literal => true,
+        TruncField::Identifier { quoted } => !quoted && (
+            field@ == "MILLENNIUM"@ || field@ == "CENTURY"@ || field@ == "DECADE"@
+            || field@ == "YEAR"@ || field@ == "QUARTER"@ || field@ == "MONTH"@
+            || field@ == "WEEK"@ || field@ == "DAY"@ || field@ == "HOUR"@
+            || field@ == "MINUTE"@ || field@ == "SECOND"@ || field@ == "MILLISECOND"@
+            || field@ == "MICROSECOND"@ || field@ == "NANOSECOND"@
+        ),
+    },
+))]
+pub(super) fn trunc_field_step(syntax: TruncField, field: &str) -> bool {
+    match syntax {
+        TruncField::Literal => true,
+        TruncField::Identifier { quoted: true } => false,
+        TruncField::Identifier { quoted: false } =>
+            field == "MILLENNIUM" || field == "CENTURY" || field == "DECADE"
+            || field == "YEAR" || field == "QUARTER" || field == "MONTH"
+            || field == "WEEK" || field == "DAY" || field == "HOUR"
+            || field == "MINUTE" || field == "SECOND" || field == "MILLISECOND"
+            || field == "MICROSECOND" || field == "NANOSECOND",
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_absent_aggregate_arguments_use_the_empty_type() {
+    assert_eq!(aggregate_input_step(None::<u8>, 0, |_| panic!()), 0);
+    assert_eq!(aggregate_input_step(Some(3), 0, |n| n + 1), 4);
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn truncation_defers_literal_fields_and_restricts_identifiers() {
+    use TruncField::*;
+    assert!(trunc_field_step(Literal, "OTHER"));
+    assert!(!trunc_field_step(Identifier { quoted: false }, "OTHER"));
+    for field in ["MILLENNIUM", "WEEK", "NANOSECOND"] {
+        assert!(trunc_field_step(Identifier { quoted: false }, field));
+        assert!(!trunc_field_step(Identifier { quoted: true }, field));
+    }
+}
+
 /// The third DATE_TRUNC argument, when present, must be a character string literal.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (literal is None || literal == Some(true)),

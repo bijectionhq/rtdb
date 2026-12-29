@@ -927,7 +927,7 @@ impl ExpressionBinder<'_, '_> {
         let ordinary = aggregate_function(&raw_name).ok_or_else(|| error("Unknown aggregate"))?;
         let (kind, form, argument) = self.aggregate_argument(ordinary, args, !within_group.is_empty(), !order_by.is_empty(), input, index)?;
         let (bound_order, is_distinct) = self.aggregate_order(form, order_by, *distinct, input, index)?;
-        let argument_type = argument.as_ref().map_or(LogicalType::Nothing, Expr::data_type);
+        let argument_type = lowering_step::aggregate_input_step(argument.as_ref(), LogicalType::Nothing, Expr::data_type);
         let data_type = aggregate_type(&kind, &argument_type)?;
         Ok(AggregateExpr {
             field: self.state.ids.field(format!("_aggregate_{index}"), None, data_type)?,
@@ -1132,34 +1132,14 @@ pub(crate) fn object_name_str(name: &ast::ObjectName) -> String {
 }
 
 fn trunc_field(expression: &ast::Expr) -> Result<String> {
-    if let ast::ExprKind::Literal(ast::Literal::String(text)) = &expression.kind {
-        return Ok(text.to_uppercase());
-    }
-    if let ast::ExprKind::Ident(ident) = &expression.kind {
-        let field = ident.value.to_uppercase();
-        if !ident.quoted
-            && matches!(
-                field.as_str(),
-                "MILLENNIUM"
-                    | "CENTURY"
-                    | "DECADE"
-                    | "YEAR"
-                    | "QUARTER"
-                    | "MONTH"
-                    | "WEEK"
-                    | "DAY"
-                    | "HOUR"
-                    | "MINUTE"
-                    | "SECOND"
-                    | "MILLISECOND"
-                    | "MICROSECOND"
-                    | "NANOSECOND"
-            )
-        {
-            return Ok(field);
-        }
-    }
-    Err(error("DATE_TRUNC requires a precision keyword or character string literal"))
+    use lowering_step::TruncField;
+    let invalid = || error("DATE_TRUNC requires a precision keyword or character string literal");
+    let (field, syntax) = match &expression.kind {
+        K::Literal(ast::Literal::String(text)) => (text.to_uppercase(), TruncField::Literal),
+        K::Ident(ident) => (ident.value.to_uppercase(), TruncField::Identifier { quoted: ident.quoted }),
+        _ => return Err(invalid()),
+    };
+    lowering_step::trunc_field_step(syntax, &field).then_some(field).ok_or_else(invalid)
 }
 
 fn sum_inputs(ty: LogicalType) -> Option<(SumInputs, ScalarType)> {

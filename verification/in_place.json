@@ -131622,10 +131622,12 @@
         "rtdb_sql::expression::expression_step::sum_widens": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::lowering_step::aggregate_dispatch_step": "rust/crates/sql/src/expression/lowering_step.rs",
         "rtdb_sql::expression::lowering_step::aggregate_named": "rust/crates/sql/src/expression/lowering_step.rs",
+        "rtdb_sql::expression::lowering_step::aggregate_input_step": "rust/crates/sql/src/expression/lowering_step.rs",
         "rtdb_sql::expression::lowering_step::aggregate_operand": "rust/crates/sql/src/expression/lowering_step.rs",
         "rtdb_sql::expression::lowering_step::fraction_fits": "rust/crates/sql/src/expression/lowering_step.rs",
         "rtdb_sql::expression::lowering_step::mixes_exact": "rust/crates/sql/src/expression/lowering_step.rs",
         "rtdb_sql::expression::lowering_step::percentile_order": "rust/crates/sql/src/expression/lowering_step.rs",
+        "rtdb_sql::expression::lowering_step::trunc_field_step": "rust/crates/sql/src/expression/lowering_step.rs",
         "rtdb_sql::expression::lowering_step::zone_fits": "rust/crates/sql/src/expression/lowering_step.rs",
         "rtdb_sql::expression::sum_step::cast_shape": "rust/crates/sql/src/expression/sum_step.rs",
         "rtdb_sql::expression::sum_step::include_scalar": "rust/crates/sql/src/expression/sum_step.rs",
@@ -131874,6 +131876,12 @@
           "find": "if name == \"stddev_samp\" { return Some(OrdinaryAggregate::StddevSample); }",
           "replace": "if name == \"stddev_samp\" { return Some(OrdinaryAggregate::StddevPopulation); }"
         },
+        "sql_discards_bound_aggregate_type": {
+          "function": "rtdb_sql::expression::lowering_step::aggregate_input_step",
+          "file": "rust/crates/sql/src/expression/lowering_step.rs",
+          "find": "Some(expr) => data_type(expr),",
+          "replace": "Some(_) => nothing,"
+        },
         "sql_aggregate_skips_exact_sum": {
           "function": "rtdb_sql::expression::lowering_step::aggregate_operand",
           "file": "rust/crates/sql/src/expression/lowering_step.rs",
@@ -132011,6 +132019,12 @@
           "file": "rust/crates/sql/src/expression/expression_step.rs",
           "find": "(_, None) => Quantifier::All,",
           "replace": "(_, None) | (AggregateForm::CountStar, Some(false)) => Quantifier::All,"
+        },
+        "sql_trunc_accepts_quoted_keyword": {
+          "function": "rtdb_sql::expression::lowering_step::trunc_field_step",
+          "file": "rust/crates/sql/src/expression/lowering_step.rs",
+          "find": "TruncField::Identifier { quoted: true } => false,",
+          "replace": "TruncField::Identifier { quoted: true } => true,"
         },
         "sql_date_trunc_zone_required": {
           "function": "rtdb_sql::expression::lowering_step::zone_fits",
