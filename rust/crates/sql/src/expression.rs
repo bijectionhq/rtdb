@@ -287,14 +287,12 @@ impl ExpressionBinder<'_, '_> {
         demand: EffectDemand,
     ) -> Result<Expr> {
         stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || self.expr_inner(expression, input, replacements, demand)).map_err(|anomaly| {
-            if anomaly.context.contains_key("span") {
-                anomaly
-            } else {
+            step::expression_error_step(anomaly.context.contains_key("span"), anomaly, |error| {
                 let span = expression.span;
-                anomaly
+                error
                     .with_context("span", serde_json::json!({"start": span.start, "end": span.end}))
                     .with_context("position", serde_json::json!(span.start + 1))
-            }
+            })
         })
     }
 
@@ -329,12 +327,12 @@ impl ExpressionBinder<'_, '_> {
         } else {
             None
         };
-        if let Some(field) = step::replacement(occurrence, !replacements.is_empty(), || {
+        let field = step::replacement(occurrence, !replacements.is_empty(), || {
             replacements.get(&ReplacementKey::Expression(expr_key(self.state.source, expression)))
-        }) {
-            return Ok(field.expression());
-        }
-        self.bind_form(&expression.kind, input, replacements, demand)
+        });
+        step::bound_or_step(field.map(Field::expression), || {
+            self.bind_form(&expression.kind, input, replacements, demand)
+        })
     }
 
     fn bind_form(
@@ -392,10 +390,7 @@ impl ExpressionBinder<'_, '_> {
                     let name = rtdb_plan::Identifier { text: "user".into(), quoted: false };
                     input.scope().resolve(&mut self.state.columns, &mut self.state.ids, &[name])
                 })?;
-                match column {
-                    Some(column) => column,
-                    None => call(niladic_function(*niladic), Vec::new())?,
-                }
+                step::bound_or_step(column, || call(niladic_function(*niladic), Vec::new()))?
             }
             K::Ident(name) => {
                 let name = identifier(name);

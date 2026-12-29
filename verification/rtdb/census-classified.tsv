@@ -29125,9 +29125,9 @@ rust/crates/sql/src/expression.rs	exact_sum_input	shell	Visits non-null scalars 
 rust/crates/sql/src/expression.rs	expr	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	expr_bound	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	expr_in	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
-rust/crates/sql/src/expression.rs	expr_inner	shell	Looks up occurrence_step before the textual replacement and delegates unreplaced expressions to bind_form
+rust/crates/sql/src/expression.rs	expr_inner	shell	Looks up the exact occurrence before the textual replacement and supplies bind_form to bound_or_step
 rust/crates/sql/src/expression.rs	expr_key	shell	Indexes assigned parameter slots by source span and feeds lexer slices and slot text to key_token in token order.
-rust/crates/sql/src/expression.rs	expr_with_demand	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/expression.rs	expr_with_demand	shell	Grows the binding stack and supplies expression_error_step with the span and position annotation
 rust/crates/sql/src/expression.rs	extract_value	shell	Supplies time zone and date facts to extraction and emits the selected function or typed refusal
 rust/crates/sql/src/expression.rs	field_access	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	finish_call	shell	Adds default_space and dispatches scalar, series and sleep calls
@@ -29142,7 +29142,7 @@ rust/crates/sql/src/expression.rs	literal_or_scalar	shell	Routes literals, param
 rust/crates/sql/src/expression.rs	literal_value	shell	Matches literal syntax to temporal and interval admission, cast targets, URI, keyword and duration parsers or types::literal. The scalar-trace law checks the admitted time retains its target.
 rust/crates/sql/src/expression.rs	mixes_byte_kinds	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	mod_value	shell	Supplies arithmetic_operands to mod_step and calls the catalog with its ordered arguments
-rust/crates/sql/src/expression.rs	named_or_scalar	shell	Resolves USER and identifier paths through user_column and identifier_value
+rust/crates/sql/src/expression.rs	named_or_scalar	shell	Supplies user_column and the niladic fallback to bound_or_step and sends identifiers to identifier_value
 rust/crates/sql/src/expression.rs	negated	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	new	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	nullif	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step

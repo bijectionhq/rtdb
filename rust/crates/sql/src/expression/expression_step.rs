@@ -31,6 +31,42 @@ pub(super) fn replacement<T, F: FnOnce() -> Option<T>>(exact: Option<T>, populat
     }
 }
 
+/// An existing binding shadows the syntax that would otherwise be evaluated.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires bound is None ==> call_requires(bind, ()),
+    ensures match bound {
+        Some(expr) => out == Ok::<T, E>(expr),
+        None => call_ensures(bind, (), out),
+    },
+))]
+pub(super) fn bound_or_step<T, E, F: FnOnce() -> Result<T, E>>(bound: Option<T>, bind: F) -> Result<T, E> {
+    match bound {
+        Some(expr) => Ok(expr),
+        None => bind(),
+    }
+}
+
+/// Keep the innermost source location when propagating an expression error.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !located ==> call_requires(annotate, (error,)),
+    ensures
+        located ==> out == error,
+        !located ==> call_ensures(annotate, (error,), out),
+))]
+pub(super) fn expression_error_step<E, F: FnOnce(E) -> E>(located: bool, error: E, annotate: F) -> E {
+    if located { error } else { annotate(error) }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn existing_bindings_and_inner_error_locations_take_precedence() {
+    assert_eq!(bound_or_step(Some(5), || panic!()), Ok::<_, u8>(5));
+    assert_eq!(bound_or_step(None, || Ok::<_, u8>(7)), Ok(7));
+    assert_eq!(bound_or_step(None, || Err::<u8, _>(9)), Err(9));
+    assert_eq!(expression_error_step(true, 3, |_| panic!()), 3);
+    assert_eq!(expression_error_step(false, 3, |error| error + 1), 4);
+}
+
 /// A recognized name stops lookup even if binding it returns a refusal.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires

@@ -128121,7 +128121,9 @@
         "rtdb_sql::expression::expression_step::case_else_step": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::case_arm": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::catalog_step": "rust/crates/sql/src/expression/expression_step.rs",
+        "rtdb_sql::expression::expression_step::bound_or_step": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::column_step": "rust/crates/sql/src/expression/expression_step.rs",
+        "rtdb_sql::expression::expression_step::expression_error_step": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::constant_written": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::element_demand": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::is_modified": "rust/crates/sql/src/expression/expression_step.rs",
@@ -128493,6 +128495,18 @@
           "file": "rust/crates/sql/src/expression/expression_step.rs",
           "find": "(ArgumentRule::Forward, EffectDemand::Coalesce) => EffectDemand::Projection,",
           "replace": "(ArgumentRule::Forward, EffectDemand::Coalesce) => EffectDemand::Coalesce,"
+        },
+        "sql_discards_bound_expression": {
+          "function": "rtdb_sql::expression::expression_step::bound_or_step",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "Some(expr) => Ok(expr),",
+          "replace": "Some(_) => bind(),"
+        },
+        "sql_loses_inner_error_span": {
+          "function": "rtdb_sql::expression::expression_step::expression_error_step",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "if located { error } else { annotate(error) }",
+          "replace": "if located { annotate(error) } else { error }"
         },
         "sql_column_ignores_scoped_user": {
           "function": "rtdb_sql::expression::expression_step::column_step",
