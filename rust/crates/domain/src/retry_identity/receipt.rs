@@ -12,7 +12,7 @@ use super::ledger::{Invalid, RetryIdentity};
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_storage_encoding::hashing::sha256;
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use super::ledger::{nonzero, opens_prefix};
+use super::ledger::{deadline, nonzero, opens_prefix};
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
@@ -37,7 +37,7 @@ pub open spec fn lead(key: Seq<u8>) -> Seq<u8> {
     requires key.valid(),
     ensures
         out is Ok <==> nonzero(sha256(receipt_layout(domain@, principal@, key.wire()))),
-        out matches Ok(receipt) ==> receipt.valid()
+        out matches Ok(receipt) ==> receipt.valid() && deadline(receipt.wire()) == deadline(key.wire())
             && receipt.wire() == lead(key.wire()) + sha256(receipt_layout(domain@, principal@, key.wire())),
 ))]
 pub(super) fn derived(key: &RetryIdentity, domain: &[u8], principal: &Digest) -> Result<RetryIdentity, Invalid> {

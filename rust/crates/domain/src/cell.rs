@@ -132,6 +132,7 @@ impl CellRange {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out is Ok <==> start < end_of(end),
         out matches Ok(range) ==> range.stands() && range.start == start && range.end == end,
+        out matches Ok(range) ==> (forall|cell: int| #[trigger] range.holds(cell) <==> start <= cell < end_of(end)),
         out matches Err(error) ==> error.raised_by(rtdb_value::errors::INVALID_CELL_RANGE) && error.message is Some,
     ))]
     fn checked(start: u64, end: Option<u64>) -> Result<Self> {
@@ -145,6 +146,7 @@ impl CellRange {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out is Ok <==> coordinate <= 0x1_0000_0000,
         out matches Ok(end) ==> end_of(end) == place * 0x1_0000_0000 + coordinate,
+        out matches Ok(Some(bound)) ==> (coordinate == 0x1_0000_0000 <==> bound == (place + 1) * 0x1_0000_0000),
         out matches Ok(end) ==> ((end is None) == (place == 0xffff_ffff && coordinate == 0x1_0000_0000)),
         out matches Err(error) ==> error.raised_by(rtdb_value::errors::INVALID_CELL_RANGE) && error.message is Some,
     ))]

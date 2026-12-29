@@ -182,6 +182,23 @@
         }
       ]
     },
+    "receipt_discards_digest": {
+      "defect": "Derive every receipt from a fixed nonzero digest, accepting even a zero hash.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/retry_identity/receipt.rs",
+          "find": "key.derive_key(&digest)",
+          "replace": "key.derive_key(&[1u8; 32])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/retry_identity/receipt.rs",
+          "function": "derived",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "horizon_forgotten": {
       "defect": "The contract gives the receipt key of a bounded key the tag of a perpetual one.",
       "mutate": [

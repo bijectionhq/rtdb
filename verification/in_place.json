@@ -42884,6 +42884,18 @@
           "find": "u128::from(self.start) < self.end_wide()",
           "replace": "u128::from(self.start) <= self.end_wide()"
         },
+        "cell_checked_reports_a_name_error": {
+          "function": "rtdb_domain::cell::interval::CellRange::checked",
+          "file": "rust/crates/domain/src/cell.rs",
+          "find": "Anomaly::from_code(rtdb_value::errors::INVALID_CELL_RANGE, \"A cell range ends after it starts\")",
+          "replace": "Anomaly::from_code(rtdb_value::errors::INVALID_CELL_NAME, \"A cell range ends after it starts\")"
+        },
+        "cell_checked_end_reports_a_name_error": {
+          "function": "rtdb_domain::cell::interval::CellRange::checked_end",
+          "file": "rust/crates/domain/src/cell.rs",
+          "find": "Anomaly::from_code(rtdb_value::errors::INVALID_CELL_RANGE, \"A cell coordinate is at most 2^32\")",
+          "replace": "Anomaly::from_code(rtdb_value::errors::INVALID_CELL_NAME, \"A cell coordinate is at most 2^32\")"
+        },
         "a_cell_range_accepts_equal_bounds": {
           "function": "rtdb_domain::cell::interval::CellRange::checked",
           "file": "rust/crates/domain/src/cell.rs",
