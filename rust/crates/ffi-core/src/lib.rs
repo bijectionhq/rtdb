@@ -489,12 +489,18 @@ mod boundary {
         }
     }
 
-    /// An immutable range from one original argument, with its element count.
-    /// The keystore lends only its size word until that word admits the table.
-    struct Input<'call, T> {
-        pointer: *const T,
-        count: usize,
-        _scope: CallScope<'call>,
+    /// Only dispatch knows the extent of an argument. Only the schema decoder
+    /// knows how much of a producer allocation the tree lends at this step.
+    enum Input<'a, T> {
+        Argument { pointer: *const T, count: usize, _scope: CallScope<'a> },
+        Schema(super::arrow::SchemaPrefix<'a, T>),
+    }
+
+    #[forbid(unsafe_code)]
+    impl<'a, T: 'a> super::arrow::SchemaPrefix<'a, T> {
+        pub(crate) fn borrow(self, overflow: &'static str) -> Result<&'a [T]> {
+            Input::Schema(self).borrow(overflow)?.ok_or_else(|| invalid("Arrow schema children pointer is null"))
+        }
     }
 
     impl<'call, T: 'call> Input<'call, T> {
@@ -504,17 +510,33 @@ mod boundary {
         }
 
         fn borrow(self, overflow: &'static str) -> Result<Option<&'call [T]>> {
-            if self.count == 0 { return Ok(Some(&[])); }
-            if self.pointer.is_null() { return Ok(None); }
-            if !self.pointer.is_aligned() { return Err(invalid("Input pointer is not aligned")); }
-            check_extent(self.pointer, self.count, overflow)?;
-            // SAFETY: the caller lends one immutable allocation for the original
-            // byte count, one Arrow header, or the keystore size word and, only
-            // on a size match, one initialized table. The keystore is copied
-            // before the bridge takes ownership of the context.
-            // The non-null aligned range fits isize and its end cannot wrap.
+            let (pointer, count) = match self {
+                Self::Argument { pointer, count, .. } => {
+                    if count == 0 { return Ok(Some(&[])); }
+                    if pointer.is_null() { return Ok(None); }
+                    if !pointer.is_aligned() { return Err(invalid("Input pointer is not aligned")); }
+                    check_extent(pointer, count, overflow)?;
+                    (pointer, count)
+                }
+                Self::Schema(prefix) => {
+                    let (pointer, count) = prefix.into_parts();
+                    if count == 0 { return Ok(Some(&[])); }
+                    check_extent(pointer, count, overflow)?;
+                    // Absent metadata was skipped and bytes have unit alignment.
+                    // Only a nonempty child array can fail these checks.
+                    if pointer.is_null() { return Ok(None); }
+                    if !pointer.is_aligned() { return Err(invalid("Arrow schema children pointer is not aligned")); }
+                    (pointer, count)
+                }
+            };
+            // SAFETY: both loans cover one immutable, initialized allocation
+            // for the borrow. Arguments lend the original bytes, an Arrow header,
+            // or the keystore size word and, only on a size match, the table.
+            // SchemaPrefix lends the declared child slots or the metadata prefix
+            // through the current word or payload. Both paths check alignment,
+            // non-nullness, layout and end address before borrowing any elements.
             #[allow(unsafe_code)]
-            let elements = unsafe { std::slice::from_raw_parts(self.pointer, self.count) };
+            let elements = unsafe { std::slice::from_raw_parts(pointer, count) };
             Ok(Some(elements))
         }
     }
@@ -527,7 +549,7 @@ mod boundary {
         }
 
         fn arrow_input(self) -> Result<&'call T> where T: ArrowHeader {
-            let input = Input { pointer: self.value, count: 1, _scope: self._scope };
+            let input = Input::Argument { pointer: self.value, count: 1, _scope: self._scope };
             input.first("Arrow input exceeds addressable memory")
         }
     }
@@ -556,11 +578,11 @@ mod boundary {
             }
             // Even a readable first word must not be touched if the table would wrap.
             check_extent(self.value, 1, RANGE).map_err(|_| invalid(RANGE))?;
-            let word = Input { pointer: self.value.cast::<usize>(), count: 1, _scope: self._scope };
+            let word = Input::Argument { pointer: self.value.cast::<usize>(), count: 1, _scope: self._scope };
             if *word.first(RANGE).map_err(|_| invalid(RANGE))? != size_of::<RtdbKeystore>() {
                 return Err(invalid("The keystore has another size than sizeof(RtdbKeystore)"));
             }
-            let table = Input { pointer: self.value, count: 1, _scope: self._scope };
+            let table = Input::Argument { pointer: self.value, count: 1, _scope: self._scope };
             let keys = table.first(RANGE).map_err(|_| invalid(RANGE))?;
             Ok((*keys, self._scope))
         }
@@ -576,7 +598,7 @@ mod boundary {
         }
 
         pub(super) fn bytes(self) -> Result<&'call [u8]> {
-            let input = Input { pointer: self.value.data, count: self.value.length, _scope: self._scope };
+            let input = Input::Argument { pointer: self.value.data, count: self.value.length, _scope: self._scope };
             let message = "Input pointer or length is invalid";
             input.borrow(message)?.ok_or_else(|| invalid(message))
         }

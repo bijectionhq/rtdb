@@ -782,37 +782,25 @@ mod foreign {
         }
     }
 
+    pub(crate) use ranges::SchemaPrefix;
+
+    #[forbid(unsafe_code)]
     mod ranges {
         use super::{FFI_ArrowSchema, ForeignSchema, Result, add, check_extent, invalid, schema_header};
 
         /// A prefix of one allocation in the borrowed tree. Only the child count
         /// and the sequential metadata decoder supply extents, never a visitor.
-        struct SchemaPrefix<'a, T> {
+        pub(crate) struct SchemaPrefix<'a, T> {
             _owner: ForeignSchema<'a>,
             base: *const T,
             count: usize,
         }
 
-        impl<'a, T: 'a> SchemaPrefix<'a, T> {
-            fn borrow(self, overflow: &'static str) -> Result<&'a [T]> {
-                if self.count == 0 { return Ok(&[]); }
-                check_extent(self.base, self.count, overflow)?;
-                // Absent metadata was skipped and bytes have unit alignment.
-                // Only a nonempty child array can fail these checks.
-                if self.base.is_null() { return Err(invalid("Arrow schema children pointer is null")); }
-                if !self.base.is_aligned() { return Err(invalid("Arrow schema children pointer is not aligned")); }
-                // SAFETY: ForeignSchema lends one immutable allocation for 'a,
-                // either the declared child pointer slots or metadata through the
-                // current prefix or payload. The non-null aligned range fits isize
-                // and cannot wrap. No descendant pointer is dereferenced here.
-                #[allow(unsafe_code)]
-                let prefix = unsafe { std::slice::from_raw_parts(self.base, self.count) };
-                Ok(prefix)
-            }
+        impl<T> SchemaPrefix<'_, T> {
+            pub(crate) fn into_parts(self) -> (*const T, usize) { (self.base, self.count) }
         }
 
         impl<'a> ForeignSchema<'a> {
-            #[forbid(unsafe_code)]
             pub(in super::super) fn visit_metadata(self, mut visit: impl FnMut(&[u8], bool) -> Result<()>) -> Result<()> {
                 let base = schema_header(self.0).metadata.cast::<u8>();
                 if base.is_null() { return Ok(()); }
@@ -839,7 +827,6 @@ mod foreign {
                 Ok(())
             }
 
-            #[forbid(unsafe_code)]
             pub(in super::super) fn children(self) -> Result<impl Iterator<Item = Result<Self>> + 'a> {
                 let header = schema_header(self.0);
                 let count = usize::try_from(header.n_children)
@@ -858,6 +845,7 @@ mod foreign {
 }
 
 use foreign::ForeignSchema;
+pub(crate) use foreign::SchemaPrefix;
 #[cfg(feature = "ephemeral")]
 pub(crate) use foreign::ParameterInput;
 
@@ -1220,6 +1208,33 @@ fn c_schema_rejects_impossible_extents_and_invalid_pointers_before_borrowing_des
         };
         assert!(foreign_schema_bound(root, 0).is_err());
         assert!(foreign_carrier(root, &mut Vec::new(), &mut Vec::new()).is_err());
+    }
+}
+
+#[cfg(test)]
+#[test]
+#[allow(unsafe_code)]
+fn c_schema_checks_child_extent_before_nullness_and_alignment() {
+    let too_many = (isize::MAX as usize / size_of::<*mut FFI_ArrowSchema>()) as i64 + 1;
+    let extent = "Arrow schema child array exceeds addressable memory";
+    for (count, slots, expected) in [
+        (too_many, std::ptr::null_mut(), extent),
+        (1, std::ptr::without_provenance_mut(usize::MAX), extent),
+        (1, std::ptr::null_mut(), "Arrow schema children pointer is null"),
+        (1, std::ptr::without_provenance_mut(1), "Arrow schema children pointer is not aligned"),
+    ] {
+        let mut schema = FFI_ArrowSchema::empty();
+        // SAFETY: the empty header owns nothing. None of the slot ranges
+        // is simultaneously addressable, aligned and non-null.
+        let root = unsafe {
+            let header = &mut *std::ptr::from_mut(&mut schema).cast::<SchemaHeader>();
+            header.n_children = count;
+            header.children = slots;
+            ForeignSchema::borrow(&schema)
+        };
+        let error = root.children().err().unwrap();
+        assert_eq!(error.code, crate::errors::INVALID_ARGUMENT);
+        assert_eq!(error.message.as_deref(), Some(expected));
     }
 }
 
