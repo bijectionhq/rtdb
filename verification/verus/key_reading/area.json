@@ -8,6 +8,12 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::float_bits::is_nan": "rust/crates/scalar/src/float_bits.rs",
+    "proof::float_bits::key": "rust/crates/scalar/src/float_bits.rs",
+    "proof::float_bits::from_retained": "rust/crates/scalar/src/float_bits.rs",
+    "proof::float_bits::retained_words": "rust/crates/scalar/src/float_bits.rs",
+    "proof::float_bits::classes": "rust/crates/scalar/src/float_bits.rs",
+    "proof::laws::read_written_float": "verification/verus/key_reading/laws.rs",
     "proof::bound::prefix_range": "rust/crates/storage-encoding/src/index_key/bound.rs",
     "proof::fields::Held::read": "rust/crates/storage-encoding/src/index_key/fields.rs",
     "proof::fields::field_is_its_code": "rust/crates/storage-encoding/src/index_key/fields.rs",
@@ -45,6 +51,26 @@
     "proof::value::scalar": "rust/crates/storage-encoding/src/index_key/value.rs"
   },
   "controls": {
+    "infinity_becomes_nan": {
+      "defect": "Both infinities collapse into the shared NaN key.",
+      "mutate": [{"file": "rust/crates/scalar/src/float_bits.rs", "find": "bits & MAGNITUDE > INFINITE", "replace": "bits & MAGNITUDE >= INFINITE"}],
+      "expect": [{"file": "rust/crates/scalar/src/float_bits.rs", "function": "is_nan", "category": "postcondition not satisfied"}]
+    },
+    "negative_key_loses_order": {
+      "defect": "A negative float flips only its sign bit, reversing the ordering of negative values.",
+      "mutate": [{"file": "rust/crates/scalar/src/float_bits.rs", "find": "if is_nan(bits) { u64::MAX } else if bits & SIGN == 0 { bits ^ SIGN } else { !bits }", "replace": "if is_nan(bits) { u64::MAX } else { bits ^ SIGN }"}],
+      "expect": [{"file": "rust/crates/scalar/src/float_bits.rs", "function": "key", "category": "postcondition not satisfied"}]
+    },
+    "negative_word_keeps_magnitude": {
+      "defect": "A negative word is decoded by flipping only its sign bit.",
+      "mutate": [{"file": "rust/crates/scalar/src/float_bits.rs", "find": "if word & SIGN == 0 { !word } else { word ^ SIGN }", "replace": "word ^ SIGN"}],
+      "expect": [{"file": "rust/crates/scalar/src/float_bits.rs", "function": "from_retained", "category": "postcondition not satisfied"}]
+    },
+    "read_loses_negative_zero": {
+      "defect": "The caller replaces decoded negative zero with positive zero.",
+      "mutate": [{"file": "verification/verus/key_reading/laws.rs", "find": "    decoded\n}", "replace": "    if bits == 0x8000_0000_0000_0000 { Some(0) } else { decoded }\n}"}],
+      "expect": [{"file": "verification/verus/key_reading/laws.rs", "function": "read_written_float", "category": "postcondition not satisfied"}]
+    },
     "a_range_starts_at_its_end": {
       "defect": "The range of a prefix has its two ends the wrong way round.",
       "mutate": [

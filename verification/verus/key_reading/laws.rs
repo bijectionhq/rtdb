@@ -3,7 +3,7 @@
 use crate::{
     field::{Key, code, key_before, keys_split, split_extends},
     fields::{field_is_its_code, field_of, field_read_back},
-    float_bits::{canonical_of, classes, key_of},
+    float_bits::{canonical_of, classes, from_written_key, key, key_of},
     lex::before,
     value::{FieldValue, key_with},
 };
@@ -89,6 +89,22 @@ pub proof fn a_word_names_one_float(written: u64, read: u64)
     ensures read == canonical_of(written),
 {
     classes(read, written);
+}
+
+/// The checked decoder accepts every word the encoder writes, including the shared NaN key.
+pub fn read_written_float(bits: u64) -> (out: Option<u64>)
+    ensures out == Some(canonical_of(bits)),
+{
+    let word = key(bits);
+    let decoded = from_written_key(word);
+    proof {
+        assert(key_of(bits) == word);
+        assert(decoded is Some);
+        if let Some(read) = decoded {
+            a_word_names_one_float(bits, read);
+        }
+    }
+    decoded
 }
 
 }

@@ -7,7 +7,7 @@
 use crate::comparison::{Comparison, admits};
 use crate::decimal_order::{decimal_order, decimals, ten_to};
 use crate::field::{Key, Scalar, key, key_before, tag};
-use crate::float_bits::{key_of, numeric, numeric_key};
+use crate::float_bits::{bounds_a_range, key_of, numeric, numeric_key};
 use crate::lex_native;
 use crate::scalar_order::{bools, floats, int_order, integers, then_order};
 use crate::truth::Order;
@@ -112,6 +112,23 @@ pub fn float_sql_order(held: u64, value: u64) -> (order: Order)
         numeric_key(value);
     }
     floats(numeric(held), numeric(value))
+}
+
+/// The production range check admits exactly the bounds for which we use the SQL range law.
+pub fn checked_float_range(op: Comparison, held: u64, value: u64) -> (out: Option<Order>)
+    ensures
+        out is Some <==> (key_of(value) != u64::MAX && key_of(value) != 0x8000_0000_0000_0000
+            && key_of(value) != 0x7fff_ffff_ffff_ffff),
+        out matches Some(order) ==> agrees(Key::Float64(key_of(held)), Key::Float64(key_of(value)), order),
+        out matches Some(order) ==>
+            admits(op, Key::Float64(key_of(held)), Key::Float64(key_of(value))) == answered(op, order),
+{
+    if !bounds_a_range(crate::float_bits::key(value)) { return None; }
+    let order = float_sql_order(held, value);
+    proof {
+        a_range_answers_sql(op, Key::Float64(key_of(held)), Key::Float64(key_of(value)), order);
+    }
+    Some(order)
 }
 
 /// A walk in key order is a walk in SQL order for any floats: only the zeros are apart as keys and equal in SQL.

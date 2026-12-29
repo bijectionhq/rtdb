@@ -17,6 +17,11 @@
     "90"
   ],
   "required_functions": {
+    "proof::float_bits::is_nan": "rust/crates/scalar/src/float_bits.rs",
+    "proof::float_bits::key": "rust/crates/scalar/src/float_bits.rs",
+    "proof::float_bits::numeric": "rust/crates/scalar/src/float_bits.rs",
+    "proof::float_bits::numeric_key": "rust/crates/scalar/src/float_bits.rs",
+    "proof::laws::checked_float_range": "verification/verus/sql_key_order/laws.rs",
     "proof::family::Family::code": "rust/crates/format-keys/src/ordered_index_key/family.rs",
     "proof::family::Family::of_code": "rust/crates/format-keys/src/ordered_index_key/family.rs",
     "proof::family::canonical": "rust/crates/format-keys/src/ordered_index_key/family.rs",
@@ -30,6 +35,31 @@
     "proof::float_bits::bounds_a_range": "rust/crates/scalar/src/float_bits.rs"
   },
   "controls": {
+    "negative_zero_bounds_a_range": {
+      "defect": "A range bounded by negative zero misses equal positive zeros.",
+      "mutate": [{"file": "rust/crates/scalar/src/float_bits.rs", "find": "word != u64::MAX && word != SIGN && word != MAGNITUDE", "replace": "word != u64::MAX && word != SIGN"}],
+      "expect": [{"file": "rust/crates/scalar/src/float_bits.rs", "function": "bounds_a_range", "category": "postcondition not satisfied"}]
+    },
+    "nan_bounds_a_range": {
+      "defect": "The shared NaN word is admitted as a SQL range bound.",
+      "mutate": [{"file": "rust/crates/scalar/src/float_bits.rs", "find": "word != u64::MAX && word != SIGN && word != MAGNITUDE", "replace": "word != SIGN && word != MAGNITUDE"}],
+      "expect": [{"file": "rust/crates/scalar/src/float_bits.rs", "function": "bounds_a_range", "category": "postcondition not satisfied"}]
+    },
+    "numeric_keeps_negative_zero": {
+      "defect": "SQL compares the two zeros as distinct keys.",
+      "mutate": [{"file": "rust/crates/scalar/src/float_bits.rs", "find": "if is_nan(bits) { QUIET_NAN } else if bits == SIGN { 0 } else { bits }", "replace": "if is_nan(bits) { QUIET_NAN } else { bits }"}],
+      "expect": [{"file": "rust/crates/scalar/src/float_bits.rs", "function": "numeric", "category": "postcondition not satisfied"}]
+    },
+    "nan_keeps_payload_in_key": {
+      "defect": "Different NaN payloads become different index bounds.",
+      "mutate": [{"file": "rust/crates/scalar/src/float_bits.rs", "find": "if is_nan(bits) { u64::MAX } else if bits & SIGN == 0 { bits ^ SIGN } else { !bits }", "replace": "if bits & SIGN == 0 { bits ^ SIGN } else { !bits }"}],
+      "expect": [{"file": "rust/crates/scalar/src/float_bits.rs", "function": "key", "category": "postcondition not satisfied"}]
+    },
+    "valid_bound_refused": {
+      "defect": "A valid comparison falls back even after the bound passes admission.",
+      "mutate": [{"file": "verification/verus/sql_key_order/laws.rs", "find": "    Some(order)\n}", "replace": "    None\n}"}],
+      "expect": [{"file": "verification/verus/sql_key_order/laws.rs", "function": "checked_float_range", "category": "postcondition not satisfied"}]
+    },
     "family_scale_lost": {
       "defect": "A negative scale loses its sign bit.",
       "mutate": [

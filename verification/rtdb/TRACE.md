@@ -1196,7 +1196,7 @@ The table says what is registered. A run record says what passed.
 | [`key_leases`](../verus/key_leases/area.json) | 13 | 14 | `rust/crates/reclaim-ledger/src/collection/key_leases.rs` |
 | [`key_order`](../verus/key_order/area.json) | 3 | 3 | `rust/crates/scalar/src/key_order.rs` |
 | [`key_purpose`](../verus/key_purpose/area.json) | 5 | 5 | `rust/crates/query-operators/src/keys/purpose.rs` |
-| [`key_reading`](../verus/key_reading/area.json) | 35 | 33 | `rust/crates/scalar/src/float_bits.rs`, `rust/crates/storage-encoding/src/index_key/bound.rs`, `rust/crates/storage-encoding/src/index_key/component.rs`, `rust/crates/storage-encoding/src/index_key/fields.rs`, `rust/crates/storage-encoding/src/index_key/value.rs` |
+| [`key_reading`](../verus/key_reading/area.json) | 41 | 37 | `rust/crates/scalar/src/float_bits.rs`, `rust/crates/storage-encoding/src/index_key/bound.rs`, `rust/crates/storage-encoding/src/index_key/component.rs`, `rust/crates/storage-encoding/src/index_key/fields.rs`, `rust/crates/storage-encoding/src/index_key/value.rs` |
 | [`key_sides`](../verus/key_sides/area.json) | 3 | 3 | `rust/crates/plan/src/key_sides.rs` |
 | [`key_span`](../verus/key_span/area.json) | 16 | 14 | `rust/crates/fold-persisted/src/meta/key_bounds.rs`, `rust/crates/scalar/src/lex_native.rs`, `rust/crates/storage-encoding/src/index_key/span.rs` |
 | [`key_state`](../verus/key_state/area.json) | 21 | 12 | `rust/crates/dr-recovery/src/family_head/recovery/settlement.rs`, `rust/crates/keys/src/key_state.rs`, `rust/crates/scalar/src/big_endian.rs`, `rust/crates/seal/src/chunk_nonce.rs` |
@@ -1651,7 +1651,7 @@ The table says what is registered. A run record says what passed.
 | [`sql_calls`](../verus/sql_calls/area.json) | 33 | 44 | `rust/crates/lang/src/aggregate/spatial.rs`, `rust/crates/lang/src/call_id.rs`, `rust/crates/lang/src/scalar_id.rs`, `rust/crates/plan/src/relation/aggregate_op.rs`, `rust/crates/sql/src/expression/call_step.rs` |
 | [`sql_ident`](../verus/sql_ident/area.json) | 36 | 35 | `rust/crates/sql-ident/src/lexicon.rs`, `rust/crates/sql-ident/src/qualified.rs`, `rust/crates/sql-ident/src/quoting.rs`, `rust/crates/sql-ident/src/unquoted.rs`, `rust/crates/sql-syntax/src/lexer/lexer_step.rs` |
 | [`sql_infix`](../verus/sql_infix/area.json) | 12 | 16 | `rust/crates/sql-syntax/src/infix.rs`, `rust/crates/sql-syntax/src/precedence.rs`, `rust/crates/sql/src/infix_step.rs` |
-| [`sql_key_order`](../verus/sql_key_order/area.json) | 11 | 8 | `rust/crates/format-keys/src/ordered_index_key/family.rs`, `rust/crates/scalar/src/float_bits.rs` |
+| [`sql_key_order`](../verus/sql_key_order/area.json) | 16 | 13 | `rust/crates/format-keys/src/ordered_index_key/family.rs`, `rust/crates/scalar/src/float_bits.rs` |
 | [`sql_precedence`](../verus/sql_precedence/area.json) | 4 | 5 | `rust/crates/sql-syntax/src/precedence.rs` |
 | [`sql_resolution_candidate`](../verus/sql_resolution_candidate/area.json) | 4 | 6 | `rust/crates/query/src/judge/atomic_add.rs` |
 | [`sql_scoping`](../verus/sql_scoping/area.json) | 1 | 5 | `rust/crates/sql/src/scoping.rs` |
