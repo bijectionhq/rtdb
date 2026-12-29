@@ -1357,7 +1357,8 @@ async fn an_erase_receipt_is_armed_and_its_retry_and_status_name_the_erases_posi
 #[tokio::test]
 async fn a_follower_folds_an_erase_receipt_armed_as_its_writer_does() {
     let cell = Cell::new();
-    let (_writer, receipt) = armed_erase(&cell).await;
+    let (writer, receipt) = armed_erase(&cell).await;
+    drop(writer);
     let mut follower = cell.reader(DATABASE).await;
     let withheld = rtdb_tx::ledger::retry_unverifiable(receipt.basis.position()).kind;
     assert_eq!(follower.tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.unwrap_err().kind, withheld);
@@ -1870,7 +1871,7 @@ async fn an_erase_whose_puncture_reached_only_the_serving_region_stays_pending_u
         .expect_err("a rerun finds the puncture already made and the recovery region still out of reach");
     assert_eq!(behind.code.name, rtdb_blob::error::KEY_HOME_UNSETTLED.name, "{behind:?}");
     let covered = evidence().await;
-    assert!(covered.covered.contains_key(&DATABASE), "the serving region's purge is done");
+    assert!(!covered.covered.contains_key(&DATABASE), "coverage stays pending while recovery lags");
     assert!(!covered.recovery_settled(), "and the erase is still pending, never purged early");
     assert_ne!(copy(primary.as_ref()).await, copy(secondary.inner.as_ref()).await);
 
@@ -1878,7 +1879,9 @@ async fn an_erase_whose_puncture_reached_only_the_serving_region_stays_pending_u
     // Closing the old generation works even with time left on the upload lease.
     Collector::over(&cell.erasure(), cell.observer_log()).run_erasures(DATABASE).await.unwrap();
     assert_eq!(copy(primary.as_ref()).await, copy(secondary.inner.as_ref()).await, "the recovery region holds the puncture");
-    assert!(evidence().await.recovery_settled(), "and only now is the erase purged");
+    let settled = evidence().await;
+    assert!(settled.covered.contains_key(&DATABASE), "coverage lands once recovery holds the puncture");
+    assert!(settled.recovery_settled(), "and only now is the erase purged");
 }
 
 /// A serving-region key-home bucket that answers nothing while `out` is set, as a serving region out of reach.
@@ -2863,7 +2866,16 @@ async fn collecting_a_parents_leftover_erase_claims_keeps_the_patches_a_fork_rea
     let records = CollectionRecords::new(cell.store.as_ref());
     let retired = Claimant::EraseJob { issuer: DATABASE, position: position + 1, expires: 0 };
     let unread = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/unread", DATABASE.simple())).unwrap();
-    cell.plant(&unread, bytes::Bytes::from_static(b"patch")).await;
+    let unread_tag = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&cell.store), DATABASE, position + 1);
+    let (unread_keys, unread_store) = cell.storage.units().clone()
+        .confined_to(rtdb_keys::names::LineageId(*DATABASE.as_bytes())).publication(unread_tag.clone());
+    unread_store.put_unit(
+        &rtdb_unit_store::unit_name::UnitName::new(unread.clone()).unwrap(),
+        &rtdb_storage_encoding::page_layout::FIXED,
+        bytes::Bytes::from_static(b"patch"),
+    ).await.unwrap();
+    unread_keys.publish().await.unwrap();
+    unread_tag.release_all().await.unwrap();
     for key in only_child.iter().chain([&unread]) {
         records.claim(DATABASE, retired, None, key.clone()).await.unwrap();
     }
@@ -2950,6 +2962,7 @@ async fn a_fork_of_a_fork_beside_a_loss_writes_into_the_ledger_until_nobody_read
         successor.retained_root(None).await.unwrap();
         let (position, _) = Collector::over(&cell.erasure(), cell.observer_log()).run_erasures(CHILD).await.unwrap()
             .into_iter().next().unwrap();
+        successor.park_cold().await.unwrap();
         drop(successor);
         assert_eq!(patches(&cell, CHILD).await > 0, read);
 

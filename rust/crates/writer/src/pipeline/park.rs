@@ -120,6 +120,13 @@ impl SeatLifecycle<'_> {
     /// Everything of a park that can still be refused without a trace in the log.
     async fn prepare_rest(&mut self, writer_epoch: AppendAuthority, opened: Lsn) -> Result<Prepared> {
         self.database.erasure_work().finish_owed_erasure().await?;
+        let needs_masks = self.database.erasure_reader.reading().is_some_and(|read| {
+            read.erasures().has_unresolved()
+                || self.database.unapplied_lineage_masks(read.mark()).map_or(false, |erases| !erases.is_empty())
+        });
+        if needs_masks {
+            self.database.apply_lineage_masks().await?;
+        }
         let owes_maintenance = self.database.flush_writer().flush_down(writer_epoch).await?;
         self.database.refresh().await?;
         if !self.database.flush_read().settled_for_flush(writer_epoch)? {
