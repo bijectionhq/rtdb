@@ -72668,6 +72668,181 @@
           "find": "        || at_most(POLE, y)\n        || at_most(y, south)",
           "replace": "        || at_most(y, south)"
         },
+        "push_requires_prior_membership": {
+          "function": "rtdb_geometry::spatial_tree::nodes::pushed_members",
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "before.push(last).contains(last),",
+          "replace": "before.contains(last),",
+          "defect": "Requires the appended element to have been present before the push."
+        },
+        "pop_keeps_last_member": {
+          "function": "rtdb_geometry::spatial_tree::nodes::popped_members",
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "before.contains(before.last()),",
+          "replace": "before.drop_last().contains(before.last()),",
+          "defect": "Claims the last element survives even when it occurs only once."
+        },
+        "growth_reverses_descent": {
+          "function": "rtdb_geometry::spatial_tree::nodes::still_leads",
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "ensures leads(after, id, leaf),",
+          "replace": "ensures leads(after, leaf, id),",
+          "defect": "Makes a descendant lead back to its ancestor after growth."
+        },
+        "growth_erases_roots": {
+          "function": "rtdb_geometry::spatial_tree::nodes::still_reached",
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "ensures reached(after, ids, leaf),",
+          "replace": "ensures reached(after, Seq::empty(), leaf),",
+          "defect": "Claims an empty root list still reaches the previously covered leaf."
+        },
+        "box_excludes_self": {
+          "function": "rtdb_geometry::spatial_tree::nodes::around_all_below",
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "ensures 0 <= leaf <= id, around(nodes[id].bbox, nodes[leaf].bbox),",
+          "replace": "ensures 0 <= leaf < id, around(nodes[id].bbox, nodes[leaf].bbox),",
+          "defect": "Excludes a node from its own descendants."
+        },
+        "ancestor_misses_query": {
+          "function": "rtdb_geometry::spatial_tree::nodes::meets_from_below",
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "ensures meet(nodes[id].bbox, sought),",
+          "replace": "ensures !meet(nodes[id].bbox, sought),",
+          "defect": "Declares a query disjoint from the ancestor of a matching leaf."
+        },
+        "item_has_strict_descendant": {
+          "function": "rtdb_geometry::spatial_tree::nodes::an_item_leads_nowhere",
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "ensures leaf == id,\n{",
+          "replace": "ensures leaf < id,\n{",
+          "defect": "Requires an item to reach a strictly earlier node."
+        },
+        "ancestor_boxes_disjoint": {
+          "function": "rtdb_geometry::spatial_tree::nodes::pair_meets_from_below",
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "ensures meet(nodes[pair.0 as int].bbox, nodes[pair.1 as int].bbox),",
+          "replace": "ensures !meet(nodes[pair.0 as int].bbox, nodes[pair.1 as int].bbox),",
+          "defect": "Separates ancestor boxes whose descendants intersect."
+        },
+        "first_child_ineligible": {
+          "function": "rtdb_geometry::spatial_tree::nodes::a_child_leads",
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "ensures 0 <= k < nodes[id].children@.len(),",
+          "replace": "ensures 0 < k < nodes[id].children@.len(),",
+          "defect": "Excludes the first child even when it is the only path to the leaf."
+        },
+        "taken_node_must_remain_pending": {
+          "function": "rtdb_geometry::spatial_tree::nodes::stays_settled",
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "ensures settled(later, nodes, after, leaf, item) || leads(nodes, id as int, leaf),",
+          "replace": "ensures settled(later, nodes, after, leaf, item),",
+          "defect": "Requires immediate settlement even for a leaf under the node just removed."
+        },
+        "removed_pair_reversed": {
+          "function": "rtdb_geometry::spatial_tree::nodes::a_pair_waits_or_was_taken",
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "ensures parted(nodes, nodes, after, m, n) || both(nodes, nodes, taken, m, n),",
+          "replace": "ensures parted(nodes, nodes, after, m, n) || both(nodes, nodes, taken, n, m),",
+          "defect": "Checks the removed pair against the opposite descendants."
+        },
+        "refusal_changes_direction": {
+          "function": "rtdb_geometry::spatial_tree::nodes::a_pair_stays_passed_over",
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "ensures pair_passed_over(later, nodes, m, n),",
+          "replace": "ensures pair_passed_over(later, nodes, n, m),",
+          "defect": "Transfers a refusal to the reverse pair."
+        },
+        "reverse_pair_unaccounted": {
+          "function": "rtdb_geometry::spatial_tree::nodes::a_pair_stays_settled",
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "pair_settled(later, nodes, after, m, n, a, b) || both(nodes, nodes, taken, m, n) || both(nodes, nodes, taken, n, m),",
+          "replace": "pair_settled(later, nodes, after, m, n, a, b) || both(nodes, nodes, taken, m, n),",
+          "defect": "Drops the case where the removed pair covered the leaves in reverse order."
+        },
+        "permutation_erases_reach": {
+          "function": "rtdb_geometry::spatial_tree::nodes::rearranged",
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "#[trigger] reached(nodes, before, leaf) ==> reached(nodes, after, leaf),",
+          "replace": "#[trigger] reached(nodes, before, leaf) ==> !reached(nodes, after, leaf),",
+          "defect": "Makes reordering roots erase every reachable leaf."
+        },
+        "item_reaches_next_node": {
+          "function": "rtdb_geometry::spatial_tree::nodes::Nodes::an_item_stands_alone",
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "ensures leaf == id,\n    {",
+          "replace": "ensures leaf == id + 1,\n    {",
+          "defect": "Identifies the item with the following node."
+        },
+        "settlement_requires_visit": {
+          "function": "rtdb_geometry::spatial_tree::nodes::Nodes::a_taken_pair_is_settled",
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "ensures pair_settled(walk, self.nodes(), pending, m, n, a, b),",
+          "replace": "ensures pair_seen(walk, a, b),",
+          "defect": "Requires a visit even when the pair was refused or left pending."
+        },
+        "exchange_shrinks_heap": {
+          "function": "rtdb_geometry::spatial_tree::frontier::exchange_keeps_all",
+          "file": "rust/crates/geometry/src/spatial_tree/frontier.rs",
+          "find": "exchanged(heap, i, k).len() == heap.len(),",
+          "replace": "exchanged(heap, i, k).len() + 1 == heap.len(),",
+          "defect": "Counts a swap as a removal."
+        },
+        "heap_root_is_largest": {
+          "function": "rtdb_geometry::spatial_tree::frontier::the_first_is_least",
+          "file": "rust/crates/geometry/src/spatial_tree/frontier.rs",
+          "find": "ensures ahead(heap[0], heap[i]),",
+          "replace": "ensures ahead(heap[i], heap[0]),",
+          "defect": "Requires every waiting distance to be at most the root distance."
+        },
+        "nearest_swaps_trees": {
+          "function": "rtdb_geometry::spatial_tree::nearest::stays_told",
+          "file": "rust/crates/geometry/src/spatial_tree/nearest.rs",
+          "find": "ensures settled(later, ours, theirs, opened_later, waits_later, m, n, a, b) || both(ours, theirs, taken, m, n),",
+          "replace": "ensures settled(later, ours, theirs, opened_later, waits_later, m, n, a, b) || both(theirs, ours, taken, m, n),",
+          "defect": "Looks up the removed pair in the opposite trees."
+        },
+        "extension_shifts_owner": {
+          "function": "rtdb_geometry::arcs::owners::still_stands",
+          "file": "rust/crates/geometry/src/arcs/owners.rs",
+          "find": "ensures stands(geographic, b, more, theirs, owner, from, to),",
+          "replace": "ensures stands(geographic, b, more, theirs, owner + 1, from, to),",
+          "defect": "Assigns existing boxes to the next owner after appending boxes."
+        },
+        "seam_point_kept": {
+          "function": "rtdb_geometry::arcs::seam::one_more",
+          "file": "rust/crates/geometry/src/arcs/seam.rs",
+          "find": "off_seam(e, positions.push(p)) == if on_seam_of(e, p) { off_seam(e, positions) } else { off_seam(e, positions).push(p) },",
+          "replace": "off_seam(e, positions.push(p)) == off_seam(e, positions).push(p),",
+          "defect": "Retains a newly appended point on the seam."
+        },
+        "exposure_forgets_prior_drawing": {
+          "function": "rtdb_geometry::topology::exposed::one_more",
+          "file": "rust/crates/geometry/src/topology/exposed.rs",
+          "find": "drawn_before(seen.push(other)) == (drawn_before(seen) || other.drawn),",
+          "replace": "drawn_before(seen.push(other)) == other.drawn,",
+          "defect": "Lets an undrawn neighbour erase a previous drawing."
+        },
+        "run_excludes_right_endpoint": {
+          "function": "rtdb_geometry::topology::poles::in_more",
+          "file": "rust/crates/geometry/src/topology/poles.rs",
+          "find": "ensures in_a_run(runs.push(run), x) == (in_a_run(runs, x) || run.0.ieee_le(x) && x.ieee_le(run.1)),",
+          "replace": "ensures in_a_run(runs.push(run), x) == (in_a_run(runs, x) || run.0.ieee_le(x) && !run.1.ieee_le(x)),",
+          "defect": "Excludes the right endpoint of the newly appended run."
+        },
+        "sector_skips_current_gap": {
+          "function": "rtdb_geometry::topology::sectors::a_later_way_has_a_sector",
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "if earlier(d, way(rays[i + 1], value)) { i } else",
+          "replace": "if earlier(d, way(rays[i + 1], value)) { i + 1 } else",
+          "defect": "Returns the next sector when the direction lies before the next ray."
+        },
+        "sector_wrap_starts_at_zero": {
+          "function": "rtdb_geometry::topology::sectors::a_way_has_a_sector",
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "assert(0 < last ==> earlier(way(rays[0], value), way(rays[last], value)));\n        last",
+          "replace": "assert(0 < last ==> earlier(way(rays[0], value), way(rays[last], value)));\n        0int",
+          "defect": "Starts the wraparound sector at the first ray instead of the last."
+        },
         "a_closed_box_loses_the_opposite_name_of_the_seam": {
           "function": "rtdb_geometry::predicates::places::box_has",
           "file": "rust/crates/geometry/src/predicates/places.rs",
