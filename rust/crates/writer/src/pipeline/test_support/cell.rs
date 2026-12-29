@@ -489,7 +489,7 @@ impl Cell {
         }
     }
 
-    fn wait_out(&self, pending: &Anomaly) {
+    pub fn wait_out(&self, pending: &Anomaly) {
         let wait = pending.retry_after().expect("a pending stamp names how long it is pending");
         self.at(self.time.load(Ordering::SeqCst) + i64::try_from(wait.as_micros()).unwrap().max(1));
     }
