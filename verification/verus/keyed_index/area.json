@@ -9,6 +9,26 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::keyed::oracle::scan_probe": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::scan_residue": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::scan_agreement": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::scan_terminal": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::fork_sizes": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::fork_payload": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::cycle_result": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::paired_presence": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::index_member": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::index_replay": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::take_boundary": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::rank_payload": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::instant_suffix": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::write_rank": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::alias_iteration": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::displacement_observation": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::removal_successor": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::union_interior": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::pop_survivor": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::alias_union": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::mirrored_boundary": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::page_remainders": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::threshold_partition": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -645,6 +665,106 @@
     "proof::keyed::oracle::pair_searches": "rust/crates/storage-encoding/src/keyed/oracle.rs"
   },
   "controls": {
+    "incorrect_scan_probe": {
+      "defect": "Deletes a real endpoint on a miss.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn scan_probe(first: SlotHit) -> u32 {\n    match first { Some((key, _)) => key, None => 2 }\n}", "replace": "pub(super) fn scan_probe(first: SlotHit) -> u32 {\n    match first { Some((key, _)) => key, None => 1 }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "scan_probe", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_scan_residue": {
+      "defect": "Requires a miss to shrink the page source.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn scan_residue(first: SlotHit, before: usize, after: usize, absent: bool) -> bool {\n    absent && match first {\n        Some(_) => before > 0 && before - 1 == after,\n        None => before == after,\n    }\n}", "replace": "pub(super) fn scan_residue(first: SlotHit, before: usize, after: usize, absent: bool) -> bool {\n    absent && match first {\n        Some(_) => before > 0 && before - 1 == after,\n        None => before != after,\n    }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "scan_residue", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_scan_agreement": {
+      "defect": "Treats a later threshold match as an exact hit.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn scan_agreement(target: i32, threshold: Option<i32>, exact: Option<i32>) -> bool {\n    match threshold {\n        Some(k) if k == target => exact == Some(k),\n        _ => exact.is_none(),\n    }\n}", "replace": "pub(super) fn scan_agreement(target: i32, threshold: Option<i32>, exact: Option<i32>) -> bool {\n    match threshold {\n        Some(k) if k >= target => exact == Some(k),\n        _ => exact.is_none(),\n    }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "scan_agreement", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_scan_terminal": {
+      "defect": "Accepts a miss ending before the final candidate.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn scan_terminal(total: usize, exact: Option<i32>, last: Option<i32>, rejected_last: Option<i32>) -> bool {\n    last.is_some() == (total > 0) && match exact {\n        Some(_) => last == exact,\n        None => last == rejected_last,\n    }\n}", "replace": "pub(super) fn scan_terminal(total: usize, exact: Option<i32>, last: Option<i32>, rejected_last: Option<i32>) -> bool {\n    last.is_some() == (total > 0) && match exact {\n        Some(_) => last == exact,\n        None => last != rejected_last,\n    }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "scan_terminal", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_fork_sizes": {
+      "defect": "Reverses the size effect of competing edits.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn fork_sizes(same: bool, put_last: usize, take_last: usize) -> bool {\n    if same { put_last > 0 && put_last - 1 == take_last } else { put_last == take_last }\n}", "replace": "pub(super) fn fork_sizes(same: bool, put_last: usize, take_last: usize) -> bool {\n    if !same { put_last > 0 && put_last - 1 == take_last } else { put_last == take_last }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "fork_sizes", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_fork_payload": {
+      "defect": "Keeps the write after deleting the same key.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn fork_payload(same: bool, written: u32, put_last: Option<u32>, take_last: Option<u32>) -> bool {\n    put_last == Some(written) && if same { take_last.is_none() } else { take_last == put_last }\n}", "replace": "pub(super) fn fork_payload(same: bool, written: u32, put_last: Option<u32>, take_last: Option<u32>) -> bool {\n    put_last == Some(written) && if same { take_last.is_some() } else { take_last == put_last }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "fork_payload", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_cycle_result": {
+      "defect": "Requires the persistent singleton to survive removal.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn cycle_result(\n    left: (bool, bool, bool, bool), right: (bool, bool, bool, bool), empty: (bool, bool),\n) -> bool {\n    left == (true, false, true, true) && right == left && empty.0 && empty.1\n}", "replace": "pub(super) fn cycle_result(\n    left: (bool, bool, bool, bool), right: (bool, bool, bool, bool), empty: (bool, bool),\n) -> bool {\n    left == (true, false, true, true) && right == left && empty.0 && !empty.1\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "cycle_result", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_paired_presence": {
+      "defect": "Applies the second edit to a different item.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn paired_presence(same: bool, removing: bool, clearing: bool, forward: bool, reverse: bool) -> bool {\n    reverse != removing && forward != (if same { clearing } else { removing })\n}", "replace": "pub(super) fn paired_presence(same: bool, removing: bool, clearing: bool, forward: bool, reverse: bool) -> bool {\n    reverse != removing && forward != (if !same { clearing } else { removing })\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "paired_presence", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_index_member": {
+      "defect": "Indexes even payloads.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn index_member(value: u32) -> bool {\n    value % 2 == 1\n}", "replace": "pub(super) fn index_member(value: u32) -> bool {\n    value % 2 == 0\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "index_member", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_index_replay": {
+      "defect": "Requires an identical replay to toggle membership.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn index_replay(prior: Option<u32>, value: Option<u32>, changed: bool, sizes: (usize, usize)) -> bool {\n    prior != value || (!changed && sizes.0 == sizes.1)\n}", "replace": "pub(super) fn index_replay(prior: Option<u32>, value: Option<u32>, changed: bool, sizes: (usize, usize)) -> bool {\n    prior != value || (changed && sizes.0 == sizes.1)\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "index_replay", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_take_boundary": {
+      "defect": "Allows the deleted key at the successor rank.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn take_boundary(key: u32, lower: Option<u32>, upper: Option<u32>) -> bool {\n    let below = match lower { Some(k) => k < key, None => true };\n    below && match upper { Some(k) => key < k, None => true }\n}", "replace": "pub(super) fn take_boundary(key: u32, lower: Option<u32>, upper: Option<u32>) -> bool {\n    let below = match lower { Some(k) => k < key, None => true };\n    below && match upper { Some(k) => key <= k, None => true }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "take_boundary", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_rank_payload": {
+      "defect": "Leaves a removed row at its old rank.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn rank_payload(key: u32, value: Option<u32>, at: SlotHit) -> bool {\n    match value {\n        Some(v) => at == Some((key, v)),\n        None => match at { Some((k, _)) => key < k, None => true },\n    }\n}", "replace": "pub(super) fn rank_payload(key: u32, value: Option<u32>, at: SlotHit) -> bool {\n    match value {\n        Some(v) => at == Some((key, v)),\n        None => match at { Some((k, _)) => key <= k, None => true },\n    }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "rank_payload", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_instant_suffix": {
+      "defect": "Expects a second instant in a singleton range.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn instant_suffix(hits: usize, remaining: usize, second: Option<i64>) -> bool {\n    second.is_some() == (hits > 1) && if hits > 0 { remaining == hits - 1 } else { remaining == 0 }\n}", "replace": "pub(super) fn instant_suffix(hits: usize, remaining: usize, second: Option<i64>) -> bool {\n    second.is_some() == (hits > 0) && if hits > 0 { remaining == hits - 1 } else { remaining == 0 }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "instant_suffix", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_write_rank": {
+      "defect": "Requires opposite traversals to disagree at the written rank.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn write_rank(key: u32, value: u32, ascending: SlotHit, descending: SlotHit) -> bool {\n    ascending == Some((key, value)) && descending == ascending\n}", "replace": "pub(super) fn write_rank(key: u32, value: u32, ascending: SlotHit, descending: SlotHit) -> bool {\n    ascending == Some((key, value)) && descending != ascending\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "write_rank", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_alias_iteration": {
+      "defect": "Requires duplicate storage for the alias.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn alias_iteration(held: Option<u32>, first: Option<u32>, last: Option<u32>, extra: Option<u32>) -> bool {\n    held.is_some() && first == held && last == held && extra.is_none()\n}", "replace": "pub(super) fn alias_iteration(held: Option<u32>, first: Option<u32>, last: Option<u32>, extra: Option<u32>) -> bool {\n    held.is_some() && first == held && last == held && extra.is_some()\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "alias_iteration", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_displacement_observation": {
+      "defect": "Accepts a displaced item with a different key.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn displacement_observation(item: u32, present: bool, prior: Option<u32>) -> (bool, bool) {\n    let valid = match prior { Some(k) => present && k == item, None => !present };\n    (!present, valid)\n}", "replace": "pub(super) fn displacement_observation(item: u32, present: bool, prior: Option<u32>) -> (bool, bool) {\n    let valid = match prior { Some(k) => present && k != item, None => !present };\n    (!present, valid)\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "displacement_observation", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_removal_successor": {
+      "defect": "Allows the removed item to remain its own successor.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn removal_successor(item: u32, saved: Option<u32>, live: Option<u32>) -> bool {\n    saved == live && match live { Some(k) => item < k, None => true }\n}", "replace": "pub(super) fn removal_successor(item: u32, saved: Option<u32>, live: Option<u32>) -> bool {\n    saved == live && match live { Some(k) => item <= k, None => true }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "removal_successor", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_union_interior": {
+      "defect": "Swaps the reverse interior of the two-element union.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn union_interior(equal: bool, second: Option<u32>, penultimate: Option<u32>) -> bool {\n    if equal { second.is_none() && penultimate.is_none() }\n    else { second == Some(1) && penultimate == Some(0) }\n}", "replace": "pub(super) fn union_interior(equal: bool, second: Option<u32>, penultimate: Option<u32>) -> bool {\n    if equal { second.is_none() && penultimate.is_none() }\n    else { second == Some(1) && penultimate == Some(1) }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "union_interior", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_pop_survivor": {
+      "defect": "Retains two items after both extreme pops.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn pop_survivor(middle: Option<u32>, low: Option<u32>, high: Option<u32>, size: usize) -> bool {\n    middle.is_some() && low == middle && high == middle && size == 1\n}", "replace": "pub(super) fn pop_survivor(middle: Option<u32>, low: Option<u32>, high: Option<u32>, size: usize) -> bool {\n    middle.is_some() && low == middle && high == middle && size == 2\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "pop_survivor", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_alias_union": {
+      "defect": "Drops the distinct member of a borrowed union.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn alias_union(size: usize, one: bool, other: bool, same: bool) -> bool {\n    one && other != same && size == (if same { 1 } else { 2 })\n}", "replace": "pub(super) fn alias_union(size: usize, one: bool, other: bool, same: bool) -> bool {\n    one && other == same && size == (if same { 1 } else { 2 })\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "alias_union", "category": "postcondition not satisfied"}]
+    },
     "incorrect_mirrored_boundary": {
       "defect": "Reflects the predecessor onto the successor.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn mirrored_boundary(\n    len: usize, cut: usize, lower: Option<u32>, upper: Option<u32>, reflected: (Option<u32>, Option<u32>),\n) -> bool {\n    ordered_cut(len, cut, lower, upper) && reflected.0 == lower && reflected_cut(len, cut, upper, reflected.1)\n}", "replace": "pub(super) fn mirrored_boundary(\n    len: usize, cut: usize, lower: Option<u32>, upper: Option<u32>, reflected: (Option<u32>, Option<u32>),\n) -> bool {\n    ordered_cut(len, cut, lower, upper) && reflected.0 == upper && reflected_cut(len, cut, upper, reflected.1)\n}"}],
