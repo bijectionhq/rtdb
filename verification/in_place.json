@@ -84073,8 +84073,10 @@
         "rtdb_history::attachment::read_bound::ReplicaRead::applied_through": "rust/crates/history/src/attachment/read_bound.rs",
         "rtdb_history::attachment::read_bound::ReplicaRead::cut": "rust/crates/history/src/attachment/read_bound.rs",
         "rtdb_history::attachment::read_bound::ReplicaRead::from_read_index": "rust/crates/history/src/attachment/read_bound.rs",
+        "rtdb_history::attachment::read_selector::ReadPoint::default": "rust/crates/history/src/attachment/read_selector.rs",
         "rtdb_history::attachment::read_selector::ReadSelector::as_of": "rust/crates/history/src/attachment/read_selector.rs",
         "rtdb_history::attachment::read_selector::ReadSelector::at_least": "rust/crates/history/src/attachment/read_selector.rs",
+        "rtdb_history::attachment::read_selector::ReadSelector::default": "rust/crates/history/src/attachment/read_selector.rs",
         "rtdb_history::attachment::read_selector::ReadSelector::exact": "rust/crates/history/src/attachment/read_selector.rs",
         "rtdb_history::attachment::read_selector::ReadSelector::exact_basis": "rust/crates/history/src/attachment/read_selector.rs",
         "rtdb_history::attachment::read_selector::ReadSelector::is_linearizable": "rust/crates/history/src/attachment/read_selector.rs",
@@ -84664,6 +84666,20 @@
           "find": "ReplicaCut::Certified(basis) => basis.position(),",
           "replace": "ReplicaCut::Certified(_) => 0,",
           "defect": "Allows a replica to answer before applying the certified version."
+        },
+        "history_default_point_confirms": {
+          "function": "rtdb_history::attachment::read_selector::ReadPoint::default",
+          "file": "rust/crates/history/src/attachment/read_selector.rs",
+          "find": "fn default() -> Self { Self::Head }",
+          "replace": "fn default() -> Self { Self::Linearizable }",
+          "defect": "The default read point requires writer confirmation."
+        },
+        "history_default_selector_caps_time": {
+          "function": "rtdb_history::attachment::read_selector::ReadSelector::default",
+          "file": "rust/crates/history/src/attachment/read_selector.rs",
+          "find": "fn default() -> Self { Self::latest() }",
+          "replace": "fn default() -> Self { Self { cap: Some(Timestamp(0)), ..Self::latest() } }",
+          "defect": "The default selector caps reads at the epoch."
         },
         "history_selector_latest_confirms": {
           "function": "rtdb_history::attachment::read_selector::ReadSelector::latest",

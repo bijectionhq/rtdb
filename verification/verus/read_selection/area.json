@@ -11,6 +11,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::read_selector::ReadPoint::default": "rust/crates/history/src/attachment/read_selector.rs",
+    "proof::read_selector::ReadSelector::default": "rust/crates/history/src/attachment/read_selector.rs",
     "proof::read_selector::ReadSelector::with_floor": "rust/crates/history/src/attachment/read_selector.rs",
     "proof::read_selector::ReadSelector::is_linearizable": "rust/crates/history/src/attachment/read_selector.rs",
     "proof::read_selector::ReadSelector::exact_basis": "rust/crates/history/src/attachment/read_selector.rs",
@@ -38,6 +40,16 @@
     "proof::laws::a_history_goes_on_by_itself": "verification/verus/read_selection/laws.rs"
   },
   "controls": {
+    "history_default_point_confirms": {
+      "defect": "The default read point requires writer confirmation.",
+      "mutate": [{"file": "rust/crates/history/src/attachment/read_selector.rs", "find": "fn default() -> Self { Self::Head }", "replace": "fn default() -> Self { Self::Linearizable }"}],
+      "expect": [{"file": "rust/crates/history/src/attachment/read_selector.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
+    "history_default_selector_caps_time": {
+      "defect": "The default selector caps reads at the epoch.",
+      "mutate": [{"file": "rust/crates/history/src/attachment/read_selector.rs", "find": "fn default() -> Self { Self::latest() }", "replace": "fn default() -> Self { Self { cap: Some(Timestamp(0)), ..Self::latest() } }"}],
+      "expect": [{"file": "rust/crates/history/src/attachment/read_selector.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
     "a_floor_is_not_kept": {
       "defect": "the floor of a read is dropped",
       "mutate": [

@@ -19,11 +19,10 @@ use rtdb_storage_encoding::coord::Version;
 
 /// The point a statement's [`ReadSelector`] asks the cell to resolve against its held head.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ReadPoint {
     /// The node's current held head (`Latest` when `floor` is `None`, `AtLeast(p)` when `floor` is `Some(p)`).
-    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), default)]
     Head,
     /// A confirmed linearizable head from the writer.
     Linearizable,
@@ -36,12 +35,27 @@ pub enum ReadPoint {
 
 /// Which cut a statement asks for.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ReadSelector {
     pub floor: Option<Basis>,
     pub point: ReadPoint,
     pub cap: Option<Timestamp>,
+}
+
+#[allow(clippy::derivable_impls, reason = "Verus needs the postcondition on the default read point.")]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for ReadPoint {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Head))]
+    fn default() -> Self { Self::Head }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for ReadSelector {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.floor is None, out.point is Head, out.cap is None,
+    ))]
+    fn default() -> Self { Self::latest() }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -121,6 +135,8 @@ mod tests {
     fn constructors_encode_pass_j_selector_laws() {
         let basis = Basis::new([1; 16], 42);
         let floor = Basis::new([1; 16], 10);
+        assert_eq!(ReadPoint::default(), ReadPoint::Head);
+        assert_eq!(ReadSelector::default(), ReadSelector::latest());
         assert_eq!(ReadSelector::latest(), ReadSelector { floor: None, point: ReadPoint::Head, cap: None });
         assert_eq!(ReadSelector::at_least(floor), ReadSelector { floor: Some(floor), point: ReadPoint::Head, cap: None });
         assert_eq!(ReadSelector::exact(basis), ReadSelector { floor: None, point: ReadPoint::Exact(basis), cap: None });
