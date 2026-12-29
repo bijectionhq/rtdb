@@ -1,7 +1,7 @@
 import RTDB.Link.Generated
 import RTDB.System.KeptOutcome
 
-/-! `tx/src/family/request/kept_arm.rs` `kind`, the contract of `kind_of` in Verus area `kept_arm`, is Lean
+/-! `tx-derive/src/family/request/kept_arm.rs` `kind`, the contract of `kind_of` in Verus area `kept_arm`, is Lean
 `RTDB.System.KeptOutcome.kindOf`. -/
 
 namespace RTDB.Link.kept_arm

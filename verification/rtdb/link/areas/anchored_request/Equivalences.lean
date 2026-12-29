@@ -1,7 +1,7 @@
 import RTDB.Link.Generated
 import RTDB.Writer.AnchoredReceipts
 
-/-! `tx/src/family/request/placed.rs` `layout` and `split`, the contracts of `bind` and `split_place` in Verus area
+/-! `tx-derive/src/family/request/placed.rs` `layout` and `split`, the contracts of `bind` and `split_place` in Verus area
 `anchored_request`, are the anchored arms of Lean `RTDB.Writer.AnchoredReceipts.canonical` and `splitAnchor`. The Home arm
 of each is the caller's (`bind_place`, `split_anchor` in `request.rs`). -/
 

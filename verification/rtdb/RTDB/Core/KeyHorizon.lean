@@ -8,7 +8,7 @@ set_option autoImplicit false
 A bounded key is admitted only if its horizon lies at most one hour and at most one history window ahead (`Retained.Turn.window`).
 A pool therefore gives no database a window below that hour (`cell-registers/src/records/history_window.rs`, link area
 `history_policy`). A database that kept a shorter window before that rule goes on with it, so `admit_key` still cuts at both
-(`tx/src/ledger/key_admission.rs`, link area `key_admission`).
+(`tx-contract/src/ledger/key_admission.rs`, link area `key_admission`).
 
 | Key | Its row | Its answer | Afterwards |
 |---|---|---|---|

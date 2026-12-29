@@ -1,7 +1,7 @@
 import RTDB.Link.Generated
 import RTDB.Core.KeyHorizon
 
-/-! `tx/src/ledger/key_admission.rs` `admission`, the contract of `judge_key`, is Lean `RTDB.Core.KeyHorizon.admission`, which
+/-! `tx-contract/src/ledger/key_admission.rs` `admission`, the contract of `judge_key`, is Lean `RTDB.Core.KeyHorizon.admission`, which
 `admission_is_the_check` equates with `Retained.checkWindow` of the ordering turn. -/
 
 namespace RTDB.Link.key_admission

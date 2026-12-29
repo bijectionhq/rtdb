@@ -67,24 +67,24 @@ theorem empty_demand_iff (path : WritePath) (used : WriteUse) :
 theorem erase_is_asked_of_an_erase_alone (path : WritePath) (used : WriteUse) :
     (needs path used).erase = used.erases := rfl
 
-/-- `Does` of `tx/src/model/effect_use.rs`. -/
+/-- `Does` of `tx-derive/src/model/effect_use.rs`. -/
 inductive Does where
   | erases
   | writes
   deriving DecidableEq, Repr
 
-/-- `EffectUse` of `tx/src/model/effect_use.rs`. -/
+/-- `EffectUse` of `tx-derive/src/model/effect_use.rs`. -/
 structure EffectUse where
   erases : Bool
   writes : Bool
   deriving DecidableEq, Repr
 
-/-- `grown` of `tx/src/model/effect_use.rs`: what the effects do with one more. -/
+/-- `grown` of `tx-derive/src/model/effect_use.rs`: what the effects do with one more. -/
 def grown (used : EffectUse) (does : Does) : EffectUse where
   erases := used.erases || does == .erases
   writes := used.writes || does == .writes
 
-/-- `joined` of `tx/src/model/effect_use.rs`: what two branches do together. -/
+/-- `joined` of `tx-derive/src/model/effect_use.rs`: what two branches do together. -/
 def joined (first second : EffectUse) : EffectUse where
   erases := first.erases || second.erases
   writes := first.writes || second.writes
