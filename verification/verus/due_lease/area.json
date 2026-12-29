@@ -13,6 +13,40 @@
     "proof::laws::a_holder_can_fail_one_renewal": "verification/verus/due_lease/laws.rs"
   },
   "controls": {
+    "holder_ignores_clock_skew": {
+      "defect": "The holder reserves half the lease even when the clock gap is larger.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_lease/laws.rs",
+          "find": "spent(at, now, kept as i64)",
+          "replace": "spent(at, now, (ceiling / 2) as i64)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_lease/laws.rs",
+          "function": "no_node_takes_a_claim_that_its_holder_still_uses",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "renewal_at_half_life": {
+      "defect": "The first renewal waits until the holder may already have to stop.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_lease/laws.rs",
+          "find": "now + (ceiling / 4) as i64",
+          "replace": "now + (ceiling / 2) as i64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_lease/laws.rs",
+          "function": "a_holder_can_fail_one_renewal",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "the_clocks_are_not_reserved": {
       "defect": "A holder goes on while a node with a faster clock takes its claim.",
       "mutate": [

@@ -21,6 +21,7 @@
     "proof::laws::a_retimed_due_can_be_read_again": "verification/verus/due_kind/laws.rs",
     "proof::laws::an_arm_is_answered_only_by_its_own_obligation": "verification/verus/due_kind/laws.rs",
     "proof::laws::no_due_fails_for_a_day_in_silence": "verification/verus/due_kind/laws.rs",
+    "proof::laws::rises": "verification/verus/due_kind/laws.rs",
     "proof::laws::an_attempt_in_between_loses_no_telling": "verification/verus/due_kind/laws.rs",
     "proof::laws::one_time_is_told_once": "verification/verus/due_kind/laws.rs",
     "proof::laws::a_disposal_keeps_its_own_work": "verification/verus/due_kind/laws.rs"

@@ -23,6 +23,57 @@
     "proof::laws::escalation_is_final": "verification/verus/due_backoff/laws.rs"
   },
   "controls": {
+    "escalation_uses_old_count": {
+      "defect": "The retry decision uses the earlier failure count after escalation.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_backoff/laws.rs",
+          "find": "let factor = backoff_factor(more, max_attempts);",
+          "replace": "let factor = backoff_factor(attempts, max_attempts);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_backoff/laws.rs",
+          "function": "escalation_is_final",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "success_keeps_capped_count": {
+      "defect": "The runner preserves the capped failure count after a success.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_backoff/laws.rs",
+          "find": "failures_after(after, FailureStep::Succeeded)",
+          "replace": "failures_after(after, FailureStep::Kept)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_backoff/laws.rs",
+          "function": "the_capped_phase_lasts_until_a_success",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "waiting_clears_failures": {
+      "defect": "An attempt still waiting to run clears its failure count.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_backoff/laws.rs",
+          "find": "failures_after(prior, FailureStep::Kept)",
+          "replace": "failures_after(prior, FailureStep::Succeeded)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_backoff/laws.rs",
+          "function": "a_failure_never_lowers_the_count",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "first_retry_doubled": {
       "defect": "The first retry already waits twice the initial backoff.",
       "mutate": [

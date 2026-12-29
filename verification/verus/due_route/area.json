@@ -14,6 +14,40 @@
     "proof::laws::a_later_split_opens_the_shard_again": "verification/verus/due_route/laws.rs"
   },
   "controls": {
+    "writer_uses_premerge_fence": {
+      "defect": "An old writer checks the closure that preceded the merge.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_route/laws.rs",
+          "find": "takes_by_route(closed, old)",
+          "replace": "takes_by_route(before, old)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_route/laws.rs",
+          "function": "a_closed_route_takes_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "split_reuses_closed_generation": {
+      "defect": "The next split presents the generation closed by the merge.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_route/laws.rs",
+          "find": "takes_by_route(closed, later)",
+          "replace": "takes_by_route(closed, generation)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_route/laws.rs",
+          "function": "a_later_split_opens_the_shard_again",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_closed_route_takes_a_due": {
       "defect": "A writer with an old map arms a due in a shard that is merged away.",
       "mutate": [

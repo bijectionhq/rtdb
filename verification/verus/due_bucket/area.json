@@ -20,6 +20,23 @@
     "proof::laws::the_depths_nest": "verification/verus/due_bucket/laws.rs"
   },
   "controls": {
+    "child_inherits_parent_depth": {
+      "defect": "The child checks for a parent at the depth of the bucket being split.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_bucket/laws.rs",
+          "find": "let child_parent = has_parent(depth + 1);",
+          "replace": "let child_parent = has_parent(depth);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_bucket/laws.rs",
+          "function": "the_depths_nest",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "routes_on_the_wrong_digit": {
       "defect": "A bucket routes on the digit after the next one, so a child's digits are not the hash's prefix.",
       "mutate": [

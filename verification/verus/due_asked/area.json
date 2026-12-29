@@ -20,6 +20,74 @@
     "proof::laws::two_requests_share_one_window": "verification/verus/due_asked/laws.rs"
   },
   "controls": {
+    "living_database_reported_ended": {
+      "defect": "A pool asks for a living database as if its route had ended.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_asked/laws.rs",
+          "find": "Asker::Itself { departed, ended: false }",
+          "replace": "Asker::Itself { departed, ended: true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_asked/laws.rs",
+          "function": "only_the_pool_it_left_asks_for_a_living_database",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "writer_assumes_kinship": {
+      "defect": "A writer treats every target as a member of its fork family.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_asked/laws.rs",
+          "find": "let out = may_ask(Asker::Relative { held: true, family });",
+          "replace": "let out = may_ask(Asker::Relative { held: true, family: true });"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_asked/laws.rs",
+          "function": "the_writer_of_a_fork_asks_only_for_its_family",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "child_borrows_parent_head": {
+      "defect": "A birth credits the child with the head held for its parent.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_asked/laws.rs",
+          "find": "let child = may_ask(Asker::Relative { held: false, family });",
+          "replace": "let child = may_ask(Asker::Relative { held: true, family });"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_asked/laws.rs",
+          "function": "a_birth_asks_as_the_parent_and_never_as_the_child",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "stale_hold_instance": {
+      "defect": "An issuer assumes the hold instance still stands.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_asked/laws.rs",
+          "find": "closes_hold(Asker::Relative { held: true, family: true }, stands)",
+          "replace": "closes_hold(Asker::Relative { held: true, family: true }, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_asked/laws.rs",
+          "function": "a_hold_is_closed_only_while_its_instance_stands",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "former_pool_unproved": {
       "defect": "Any pool may ask for a living database that it names.",
       "mutate": [

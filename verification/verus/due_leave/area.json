@@ -14,6 +14,40 @@
     "proof::laws::a_node_that_stays_counts_each_failure": "verification/verus/due_leave/laws.rs"
   },
   "controls": {
+    "drain_ignored_on_retake": {
+      "defect": "A draining node uses only its shard rank when taking work again.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_leave/laws.rs",
+          "find": "takes_dues(ranks, leaving)",
+          "replace": "takes_dues(ranks, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_leave/laws.rs",
+          "function": "an_item_given_back_is_taken_by_another_node",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "failure_implies_drain": {
+      "defect": "A node treats a failure alone as evidence that it is draining.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_leave/laws.rs",
+          "find": "gives_back(false, true)",
+          "replace": "gives_back(true, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_leave/laws.rs",
+          "function": "a_node_that_stays_counts_each_failure",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_draining_node_takes_dues": {
       "defect": "A node that drains takes a due item.",
       "mutate": [

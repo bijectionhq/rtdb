@@ -997,20 +997,20 @@ The table says what is registered. A run record says what passed.
 | [`drop_run`](../verus/drop_run/area.json) | 7 | 10 | `rust/crates/cell/src/lifecycle/acts/drop_run.rs` |
 | [`drop_scope`](../verus/drop_scope/area.json) | 6 | 6 | `rust/crates/writer/src/pipeline/flush/drop_scope.rs` |
 | [`due_arming`](../verus/due_arming/area.json) | 8 | 9 | `rust/crates/cell/src/dues/arm_step.rs` |
-| [`due_asked`](../verus/due_asked/area.json) | 8 | 6 | `rust/crates/cell/src/dues/asked_step.rs` |
-| [`due_backoff`](../verus/due_backoff/area.json) | 11 | 6 | `rust/crates/cell/src/dues/backoff.rs` |
-| [`due_bucket`](../verus/due_bucket/area.json) | 8 | 6 | `rust/crates/cell/src/dues/bucket_bits.rs` |
-| [`due_claim`](../verus/due_claim/area.json) | 9 | 7 | `rust/crates/cell/src/dues/due_runner/claim_step.rs` |
+| [`due_asked`](../verus/due_asked/area.json) | 8 | 10 | `rust/crates/cell/src/dues/asked_step.rs` |
+| [`due_backoff`](../verus/due_backoff/area.json) | 11 | 9 | `rust/crates/cell/src/dues/backoff.rs` |
+| [`due_bucket`](../verus/due_bucket/area.json) | 8 | 7 | `rust/crates/cell/src/dues/bucket_bits.rs` |
+| [`due_claim`](../verus/due_claim/area.json) | 9 | 11 | `rust/crates/cell/src/dues/due_runner/claim_step.rs` |
 | [`due_director`](../verus/due_director/area.json) | 13 | 14 | `rust/crates/cell/src/dues/due_runner/director.rs`, `rust/crates/effects/src/actor/contract.rs`, `rust/crates/effects/src/actor/passes.rs` |
-| [`due_kind`](../verus/due_kind/area.json) | 15 | 16 | `rust/crates/cell/src/dues/due_kind.rs` |
-| [`due_lease`](../verus/due_lease/area.json) | 4 | 3 | `rust/crates/cell/src/dues/due_runner/lease_step.rs` |
-| [`due_leave`](../verus/due_leave/area.json) | 4 | 2 | `rust/crates/cell/src/dues/due_runner/leave_step.rs` |
+| [`due_kind`](../verus/due_kind/area.json) | 16 | 16 | `rust/crates/cell/src/dues/due_kind.rs` |
+| [`due_lease`](../verus/due_lease/area.json) | 4 | 5 | `rust/crates/cell/src/dues/due_runner/lease_step.rs` |
+| [`due_leave`](../verus/due_leave/area.json) | 4 | 4 | `rust/crates/cell/src/dues/due_runner/leave_step.rs` |
 | [`due_marker`](../verus/due_marker/area.json) | 10 | 11 | `rust/crates/cell/src/dues/marker_token.rs` |
 | [`due_meeting`](../verus/due_meeting/area.json) | 6 | 6 | `rust/crates/cell/src/dues/meet_step.rs` |
 | [`due_pacing`](../verus/due_pacing/area.json) | 6 | 4 | `rust/crates/cell/src/dues/pacing.rs` |
 | [`due_report`](../verus/due_report/area.json) | 27 | 27 | `rust/crates/history/src/attachment/due/due_step.rs`, `rust/crates/history/src/attachment/due/first_step.rs`, `rust/crates/history/src/attachment/due/purpose.rs`, `rust/crates/history/src/attachment/due/report_step.rs` |
 | [`due_room`](../verus/due_room/area.json) | 8 | 11 | `rust/crates/tx-derive/src/due_room.rs` |
-| [`due_route`](../verus/due_route/area.json) | 4 | 3 | `rust/crates/cell/src/dues/route_step.rs` |
+| [`due_route`](../verus/due_route/area.json) | 4 | 5 | `rust/crates/cell/src/dues/route_step.rs` |
 | [`due_tenure`](../verus/due_tenure/area.json) | 13 | 16 | `rust/crates/cell/src/dues/due_runner/tenure.rs`, `rust/crates/effects/src/actor/exclusive.rs` |
 | [`due_tries`](../verus/due_tries/area.json) | 6 | 6 | `rust/crates/cell/src/dues/attempt_step.rs` |
 | [`due_units`](../verus/due_units/area.json) | 6 | 8 | `rust/crates/file-rewrite/src/unit_search/held_step.rs` |

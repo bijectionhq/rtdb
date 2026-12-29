@@ -18,6 +18,74 @@
     "proof::claim_step::fired_outcome": "rust/crates/cell/src/dues/due_runner/claim_step.rs"
   },
   "controls": {
+    "handover_assumed_complete": {
+      "defect": "An unsuccessful handover is reported as complete.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_claim/laws.rs",
+          "find": "let not_handed_over = claim_end(Fired::NotHandedOver, after);",
+          "replace": "let not_handed_over = claim_end(Fired::HandedOver, after);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_claim/laws.rs",
+          "function": "a_failed_item_is_never_discharged",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "move_uses_old_place": {
+      "defect": "The old pool settles a moved item against its previous location.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_claim/laws.rs",
+          "find": "claim_end(fired, PlaceAfter::Away)",
+          "replace": "claim_end(fired, PlaceAfter::Here)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_claim/laws.rs",
+          "function": "an_item_of_a_moved_database_ends_only_by_a_hand_over",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "unread_assumed_local": {
+      "defect": "An unread placement is assumed to be local.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_claim/laws.rs",
+          "find": "claim_end(fired, PlaceAfter::Unread)",
+          "replace": "claim_end(fired, PlaceAfter::Here)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_claim/laws.rs",
+          "function": "an_unread_place_discharges_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "return_counted_as_failure": {
+      "defect": "A draining node reports a returned item as a failed act.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_claim/laws.rs",
+          "find": "let end = claim_end(fired, after);",
+          "replace": "let end = claim_end(match fired { Fired::GivenBack => Fired::Failed, _ => fired }, after);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_claim/laws.rs",
+          "function": "only_a_failure_backs_off",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_failed_item_is_discharged": {
       "defect": "A failed act ends its due item.",
       "mutate": [
