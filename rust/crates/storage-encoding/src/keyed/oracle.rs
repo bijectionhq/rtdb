@@ -8665,3 +8665,203 @@ pub(super) fn transfer_rank(row: SlotHit, member: Option<u32>, shared: Option<u3
 pub(super) fn transfer_snapshot(alias: bool, moved: Option<u32>, same_map: bool, same_set: bool) -> bool {
     same_map == same_set && same_map == (alias || moved.is_none())
 }
+
+// Compare inclusive prefix sizes across edits, including cuts at the edited key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (before + (if added { 1int } else { 0int })
+        == after + (if removed { 1int } else { 0int })),
+))]
+fn prefix_delta(before: usize, after: usize, removed: bool, added: bool) -> bool {
+    if removed == added { before == after }
+    else if removed { before > 0 && before - 1 == after }
+    else { after > 0 && after - 1 == before }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (sizes.0 + (if key <= cut && written is Some { 1int } else { 0int })
+        == sizes.1 + (if key <= cut && prior is Some { 1int } else { 0int })),
+))]
+pub(super) fn edit_prefix(
+    key: u32, cut: u32, prior: Option<u32>, written: Option<u32>, sizes: (usize, usize),
+) -> bool {
+    if key > cut { sizes.0 == sizes.1 }
+    else { edit_extent(sizes.0, sizes.1, prior, written) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (sizes.0 + (if key <= cut && indexed(written) { 1int } else { 0int })
+        == sizes.1 + (if key <= cut && indexed(prior) { 1int } else { 0int })),
+))]
+pub(super) fn index_prefix(
+    key: u32, cut: u32, prior: Option<u32>, written: Option<u32>, sizes: (usize, usize),
+) -> bool {
+    edit_prefix(key, cut, odd_payload(prior), odd_payload(written), sizes)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (before + (if flags.1 && dst <= cut { 1int } else { 0int })
+        == after + (if flags.0 && src <= cut { 1int } else { 0int })),
+))]
+pub(super) fn transfer_prefix(
+    src: u32, dst: u32, cut: u32, flags: (bool, bool, bool), before: usize, after: usize,
+) -> bool {
+    prefix_delta(before, after, flags.0 && src <= cut, flags.1 && dst <= cut)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (written == taken + (if key <= cut { 1int } else { 0int })),
+))]
+pub(super) fn fork_prefix(key: u32, cut: u32, written: usize, taken: usize) -> bool {
+    if key > cut { written == taken } else { written > 0 && written - 1 == taken }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (before + (if key <= cut && !removing { 1int } else { 0int })
+        == after + (if key <= cut && present { 1int } else { 0int })),
+))]
+pub(super) fn member_prefix(
+    key: u32, cut: u32, present: bool, removing: bool, before: usize, after: usize,
+) -> bool {
+    prefix_delta(before, after, present && key <= cut, !removing && key <= cut)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (strict.0 == strict.1 && inclusive.0 == inclusive.1
+        && inclusive.0 == strict.0 + (if present { 1int } else { 0int })),
+))]
+pub(super) fn adapter_ranks(strict: (usize, usize), inclusive: (usize, usize), present: bool) -> bool {
+    strict.0 == strict.1 && inclusive.0 == inclusive.1 && singleton_ranks(present, strict.0, inclusive.0)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match row {
+        Some((key, _)) => key <= cut && local == Some(key) && shared == Some(key),
+        None => local is None && shared is None,
+    }),
+))]
+pub(super) fn prefix_maximum(cut: u32, row: SlotHit, local: Option<u32>, shared: Option<u32>) -> bool {
+    transfer_rank(row, local, shared) && match local { Some(k) => k <= cut, None => true }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match row {
+        Some((key, _)) => cut < key && local == Some(key) && shared == Some(key),
+        None => local is None && shared is None,
+    }),
+))]
+pub(super) fn suffix_minimum(cut: u32, row: SlotHit, local: Option<u32>, shared: Option<u32>) -> bool {
+    transfer_rank(row, local, shared) && match shared { Some(k) => k > cut, None => true }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (left == right && (left is Some ==> left->Some_0.0 < key)),
+))]
+pub(super) fn fork_predecessor(key: u32, left: SlotHit, right: SlotHit) -> bool {
+    left == right && match right { Some((k, _)) => k < key, None => true }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (left == right && (left is Some ==> key < left->Some_0.0)),
+))]
+pub(super) fn fork_successor(key: u32, left: SlotHit, right: SlotHit) -> bool {
+    left == right && match left { Some((k, _)) => k > key, None => true }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match hit {
+        Some((k, v)) => k == key && v % 2 == 1 && first == Some(key),
+        None => first is None || first->Some_0 > key,
+    }),
+))]
+pub(super) fn index_ceiling(key: u32, hit: SlotHit, first: Option<u32>) -> bool {
+    match hit {
+        Some((k, v)) => first == Some(k) && k == key && index_member(v),
+        None => match first { Some(k) => k > key, None => true },
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if skip < size { remaining + skip + 1 == size } else { remaining == 0 }),
+))]
+fn after_nth(size: usize, skip: usize, remaining: usize) -> bool {
+    if skip >= size { remaining == 0 } else { remaining == size - skip - 1 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (forward == reverse && (hit is Some) == (skip < size)
+        && (if hit is Some { forward + skip + 1 == size } else { forward == 0 })),
+))]
+pub(super) fn nth_balance(size: usize, skip: usize, hit: Option<u32>, forward: usize, reverse: usize) -> bool {
+    forward == reverse && hit.is_some() == (skip < size) && after_nth(size, skip, reverse)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match hit {
+        Some((k, v)) => k == key && last == Some((key, v)),
+        None => last is None || last->Some_0.0 < key,
+    }),
+))]
+pub(super) fn singleton_floor(key: u32, hit: SlotHit, last: SlotHit) -> bool {
+    match hit {
+        Some((k, _)) => k == key && hit == last,
+        None => match last { Some((k, _)) => k < key, None => true },
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match hit {
+        Some((k, v)) => k == key && first == Some((key, v)),
+        None => first is None || first->Some_0.0 > key,
+    }),
+))]
+pub(super) fn singleton_ceiling(key: u32, hit: SlotHit, first: SlotHit) -> bool {
+    match first {
+        Some((k, _)) if k == key => hit == first,
+        Some((k, _)) => hit.is_none() && k > key,
+        None => hit.is_none(),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (at == hit && (hit is Some) == (below < total)
+        && (hit is Some ==> target <= hit->Some_0)),
+))]
+pub(super) fn threshold_at_rank(target: i32, below: usize, total: usize, hit: Option<i32>, at: Option<i32>) -> bool {
+    at == hit && match at { Some(k) => below < total && k >= target, None => below >= total }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (second == at && (second is Some) == (excluded + 1 < included)),
+))]
+pub(super) fn second_instant_rank(excluded: usize, included: usize, second: Option<i64>, at: Option<i64>) -> bool {
+    at == second && at.is_some() == (included > excluded && included - excluded > 1)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match hit {
+        Some((k, _)) => first == hit && count > 0 && k <= through,
+        None => first is None && count == 0,
+    }),
+))]
+pub(super) fn eligible_head(hit: SlotHit, first: SlotHit, count: usize, through: u32) -> bool {
+    hit == first && match first { Some((k, _)) => k <= through && count != 0, None => count == 0 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match last {
+        Some((k, _)) => count > 0 && (after is Some ==> after->Some_0 < k)
+            && last == (if count == 1 { page.0 } else if count == 2 { page.1 } else { page.2 }) && count <= 3,
+        None => count == 0 && page == (None, None, None),
+    }),
+))]
+pub(super) fn eligible_tail(page: SlotHits, last: SlotHit, count: usize, after: Option<u32>) -> bool {
+    match last {
+        None => count == 0 && page == (None, None, None),
+        Some((k, _)) => in_range(k, after, None) && match count {
+            1 => page.0 == last,
+            2 => page.1 == last,
+            3 => page.2 == last,
+            _ => false,
+        },
+    }
+}
