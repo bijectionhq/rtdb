@@ -1094,8 +1094,34 @@ fn arrow_release_is_idempotent_and_retains_charge_through_imported_children() {
     let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![Field::new("v", DataType::Int64, false)])), vec![Arc::new(Int64Array::from(vec![9]))]).unwrap();
     let batch = FundedBatch::admit_raw(batch, &memory).unwrap();
     let (mut array, mut schema) = arrow::export_batch(batch, &memory).unwrap();
-    let release_array = array.release().unwrap(); let release_schema = schema.release().unwrap();
-    unsafe { release_array(&mut array); release_array(&mut array); release_schema(&mut schema); release_schema(&mut schema); }
+    let release_array = array.release().unwrap();
+    let release_schema = schema.release().unwrap();
+    // SAFETY: the unpublished exports each own one child. Moving the children
+    // leaves released slots for Arrow to reclaim when the parents are released.
+    let (child, field) = unsafe {
+        (
+            FFI_ArrowArray::from_raw(*arrow::array_header(&array).children),
+            FFI_ArrowSchema::from_raw(*arrow::schema_header(&schema).children),
+        )
+    };
+    // SAFETY: each saved callback accepts null and its own live or released header.
+    unsafe {
+        release_array(std::ptr::null_mut());
+        release_schema(std::ptr::null_mut());
+        release_array(&mut array);
+        release_schema(&mut schema);
+        release_array(&mut array);
+        release_schema(&mut schema);
+    }
+    assert!(array.release().is_none());
+    assert!(schema.release().is_none());
+    assert_eq!(field.name(), Some("v"));
+    assert_eq!(child.len(), 1);
+    let both = memory.used_bytes();
+    drop(child);
+    assert!(memory.used_bytes() < both);
+    assert!(memory.used_bytes() > 0);
+    drop(field);
     assert_eq!(memory.used_bytes(), 0);
 }
 

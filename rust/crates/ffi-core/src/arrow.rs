@@ -268,9 +268,11 @@ fn c_array_bound(data: &ArrayData) -> Result<usize> {
     data.child_data().iter().try_fold(bytes, |bytes, child| super::add(bytes, c_array_bound(child)?))
 }
 
+type Release<T> = unsafe extern "C" fn(*mut T);
+
 struct ArrayExport { _batch: DeclaredBatch, _reservation: Arc<MemoryReservation> }
-struct ArrayLease { private: *mut c_void, release: Option<unsafe extern "C" fn(*mut FFI_ArrowArray)>, _owner: Arc<ArrayExport> }
-struct SchemaLease { private: *mut c_void, release: Option<unsafe extern "C" fn(*mut FFI_ArrowSchema)>, format: *const c_char, full_format: Option<CString>, _reservation: Arc<MemoryReservation> }
+struct ArrayLease { private: *mut c_void, release: Option<Release<FFI_ArrowArray>>, _owner: Arc<ArrayExport> }
+struct SchemaLease { private: *mut c_void, release: Option<Release<FFI_ArrowSchema>>, format: *const c_char, full_format: Option<CString>, _reservation: Arc<MemoryReservation> }
 
 // The C Data Interface in include/rtdb.h. Arrow exposes shared children but no mutable
 // traversal, raw metadata span or replacement format. Keep those borrows local to the ABI.
@@ -284,7 +286,7 @@ pub(super) struct ArrayHeader {
     buffers: *mut *const c_void,
     pub(super) children: *mut *mut FFI_ArrowArray,
     pub(super) dictionary: *mut FFI_ArrowArray,
-    release: Option<unsafe extern "C" fn(*mut FFI_ArrowArray)>,
+    release: Option<Release<FFI_ArrowArray>>,
     private_data: *mut c_void,
 }
 
@@ -297,7 +299,7 @@ pub(super) struct SchemaHeader {
     n_children: i64,
     pub(super) children: *mut *mut FFI_ArrowSchema,
     pub(super) dictionary: *mut FFI_ArrowSchema,
-    release: Option<unsafe extern "C" fn(*mut FFI_ArrowSchema)>,
+    release: Option<Release<FFI_ArrowSchema>>,
     private_data: *mut c_void,
 }
 
@@ -325,7 +327,7 @@ impl ArrowOutput for FFI_ArrowSchema {
 /// T::RELEASE_OFFSET. The rest of the output may be uninitialized.
 #[allow(unsafe_code)]
 pub(super) unsafe fn output_owned<T: ArrowOutput>(slot: &MaybeUninit<T>) -> bool {
-    let field = slot.as_ptr().wrapping_byte_add(T::RELEASE_OFFSET).cast::<Option<unsafe extern "C" fn(*mut T)>>();
+    let field = slot.as_ptr().wrapping_byte_add(T::RELEASE_OFFSET).cast::<Option<Release<T>>>();
     // SAFETY: the repr(C) offset selects the aligned callback for this header type.
     // Only that initialized field is read, without borrowing the header.
     unsafe { field.read().is_some() }
@@ -397,10 +399,10 @@ fn attach_export_owner(array: &mut FFI_ArrowArray, owner: Arc<ArrayExport>) {
         attach_export_owner(child, Arc::clone(&owner));
     }
     let lease = Box::new(ArrayLease { private: array.private_data(), release: array.release(), _owner: owner });
-    // SAFETY: release_array restores the saved pair before invoking Arrow's release.
+    // SAFETY: the ArrayHeader callback restores the saved pair before invoking Arrow's release.
     unsafe {
         array.set_private_data(Box::into_raw(lease).cast());
-        array.set_release(Some(release_array));
+        array.set_release(Some(release_export::<ArrayHeader>));
     }
 }
 #[allow(unsafe_code)]
@@ -438,44 +440,62 @@ fn retain_schema(schema: &mut FFI_ArrowSchema, reservation: Arc<MemoryReservatio
         header.flags = flags;
         if let Some(full_format) = &lease.full_format { header.format = full_format.as_ptr(); }
         schema.set_private_data(Box::into_raw(lease).cast());
-        schema.set_release(Some(release_schema));
+        schema.set_release(Some(release_export::<SchemaHeader>));
     }
     Ok(())
 }
-/// # Safety
-/// A non-null pointer lends exclusive access to an array prepared by [`attach_export_owner`].
-/// A live array still carries its unique lease and this callback as a pair.
-#[allow(unsafe_code)]
-unsafe extern "C" fn release_array(pointer: *mut FFI_ArrowArray) {
-    // SAFETY: a set `release` means that the lease was not taken back yet. It then gets arrow-rs's own fields again,
-    // which its release expects, and cleared `release` makes a second call do nothing.
-    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
-        let Some(array) = pointer.as_mut() else { return; };
-        if array.release().is_none() { return; }
-        let lease = Box::from_raw(array.private_data().cast::<ArrayLease>());
-        array.set_private_data(lease.private);
-        array.set_release(lease.release);
-        if let Some(release) = array.release() { release(array); }
-        array.set_release(None);
-    }));
+
+trait ExportHeader: Sized {
+    type Arrow;
+    type Lease;
+
+    fn release(&mut self) -> &mut Option<Release<Self::Arrow>>;
+    fn private(&self) -> *mut Self::Lease;
+    fn restore(&mut self, lease: &Self::Lease);
 }
+
+impl ExportHeader for ArrayHeader {
+    type Arrow = FFI_ArrowArray;
+    type Lease = ArrayLease;
+
+    fn release(&mut self) -> &mut Option<Release<Self::Arrow>> { &mut self.release }
+    fn private(&self) -> *mut ArrayLease { self.private_data.cast() }
+    fn restore(&mut self, lease: &ArrayLease) {
+        self.private_data = lease.private;
+        self.release = lease.release;
+    }
+}
+
+impl ExportHeader for SchemaHeader {
+    type Arrow = FFI_ArrowSchema;
+    type Lease = SchemaLease;
+
+    fn release(&mut self) -> &mut Option<Release<Self::Arrow>> { &mut self.release }
+    fn private(&self) -> *mut SchemaLease { self.private_data.cast() }
+    fn restore(&mut self, lease: &SchemaLease) {
+        self.format = lease.format;
+        self.private_data = lease.private;
+        self.release = lease.release;
+    }
+}
+
 /// # Safety
-/// A non-null pointer lends exclusive access to a schema prepared by [`retain_schema`].
-/// A live schema still carries its unique lease and this callback as a pair.
+/// A non-null pointer lends exclusive access to an exported H::Arrow with H's C layout.
+/// While release is set, private_data owns the unique boxed H::Lease installed with this callback.
 #[allow(unsafe_code)]
-unsafe extern "C" fn release_schema(pointer: *mut FFI_ArrowSchema) {
-    // SAFETY: a live header owns the Box installed by retain_schema. Restore the
-    // original format and callback pair before calling Arrow, keeping the replacement
-    // string and reservation alive until it returns. A cleared callback owns no lease.
+unsafe extern "C" fn release_export<H: ExportHeader>(pointer: *mut H::Arrow) {
+    // SAFETY: the matching repr(C) header identifies a live lease only until release.
+    // Restore Arrow's fields before calling it through the original pointer. The box
+    // keeps the owner and any replacement format alive through that call.
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
-        let Some(schema) = pointer.as_mut() else { return; };
-        if schema.release().is_none() { return; }
-        let lease = Box::from_raw(schema.private_data().cast::<SchemaLease>());
-        (*std::ptr::from_mut(schema).cast::<SchemaHeader>()).format = lease.format;
-        schema.set_private_data(lease.private);
-        schema.set_release(lease.release);
-        if let Some(release) = schema.release() { release(schema); }
-        schema.set_release(None);
+        let Some(header) = pointer.cast::<H>().as_mut() else { return; };
+        if header.release().is_none() { return; }
+        let lease = Box::from_raw(header.private());
+        header.restore(&lease);
+        if let Some(release) = *header.release() {
+            release(std::ptr::from_mut(header).cast());
+        }
+        *header.release() = None;
     }));
 }
 
