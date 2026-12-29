@@ -124850,9 +124850,9 @@
         "w37_c06_ledger_above_loss": {
           "function": "rtdb_served::served::ledger::rows::ServedLedger::above_loss",
           "file": "rust/crates/served/src/served/ledger/rows.rs",
-          "find": "Some(f) if position > f => Some(f),",
-          "replace": "Some(f) if position >= f => Some(f),",
-          "defect": "A position above a loss is served."
+          "find": "Some(f) if rows_step::above_frontier(position.0, f.0) => Some(f),",
+          "replace": "Some(f) if position.0 == f.0 || rows_step::above_frontier(position.0, f.0) => Some(f),",
+          "defect": "Reject a position exactly at the surviving loss frontier."
         },
         "w37_c06_ledger_apply": {
           "function": "rtdb_served::served::ledger::rows::ServedLedger::apply",
