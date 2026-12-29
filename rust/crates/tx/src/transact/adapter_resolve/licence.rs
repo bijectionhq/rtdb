@@ -97,13 +97,13 @@ pub(super) fn ruling(occasion: Occasion, licence: Licence) -> Ruling {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) struct Asks {
+pub struct Asks {
     /// An operation names the row by its key and asks for this change.
-    pub(super) row: bool,
+    pub row: bool,
     /// An operation drops the table.
-    pub(super) table: bool,
+    pub table: bool,
     /// An erase names the units under which the row is erased.
-    pub(super) units: bool,
+    pub units: bool,
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

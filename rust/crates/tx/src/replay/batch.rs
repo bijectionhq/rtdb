@@ -9,20 +9,20 @@ use {crate::transact::judged::staged_from, vstd::prelude::*};
 
 /// An application decision, the rows staged from it and the binding to the sections it emitted, without retaining a second
 /// batch payload.
-pub struct StagedBatch {
-    judged: Judged<Arc<ResolvedTransact>, Arc<StagedWrite>>,
-    binding: Binding,
+pub struct StagedBatch<R = ResolvedTransact, W = StagedWrite, B = Binding> {
+    judged: Judged<Arc<R>, Arc<W>>,
+    binding: B,
 }
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    impl StagedBatch {
-        pub closed spec fn record(&self) -> Arc<ResolvedTransact> { self.judged.parts().0 }
+    impl<R, W, B> StagedBatch<R, W, B> {
+        pub closed spec fn record(&self) -> Arc<R> { self.judged.parts().0 }
 
-        pub closed spec fn staged(&self) -> Arc<StagedWrite> { self.judged.parts().1 }
+        pub closed spec fn staged(&self) -> Arc<W> { self.judged.parts().1 }
 
         /// The sections that the record emitted.
-        pub(super) closed spec fn bound(&self) -> Binding { self.binding }
+        pub(super) closed spec fn bound(&self) -> B { self.binding }
 
         /// Whether the staged rows are still those of the record.
         pub closed spec fn current(&self) -> bool { self.judged.current() }
@@ -30,23 +30,23 @@ verus! {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl StagedBatch {
+impl<R, W, B> StagedBatch<R, W, B> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures (out.record(), out.staged()) == judged.parts(), out.current() == judged.current(), out.bound() == binding,
     ))]
-    pub(super) fn new(judged: Judged<Arc<ResolvedTransact>, Arc<StagedWrite>>, binding: Binding) -> Self {
+    pub(super) fn new(judged: Judged<Arc<R>, Arc<W>>, binding: B) -> Self {
         Self { judged, binding }
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.record()))]
-    pub(super) fn shared(&self) -> &Arc<ResolvedTransact> { self.judged.record() }
+    pub(super) fn shared(&self) -> &Arc<R> { self.judged.record() }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.bound()))]
-    pub(super) fn binding(&self) -> &Binding { &self.binding }
+    pub(super) fn binding(&self) -> &B { &self.binding }
 
     /// The staged rows, for a read of the speculative head.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.staged()))]
-    pub fn write(&self) -> &Arc<StagedWrite> { self.judged.rows() }
+    pub fn write(&self) -> &Arc<W> { self.judged.rows() }
 
     /// The rows this batch may install: those staged from its record, and none once a settlement rewrote its receipt.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -54,7 +54,7 @@ impl StagedBatch {
             out.is_some() == self.current(),
             out matches Some(rows) ==> *rows == self.staged() && staged_from(self.record(), *rows),
     ))]
-    pub fn installable(&self) -> Option<&Arc<StagedWrite>> { self.judged.installable() }
+    pub fn installable(&self) -> Option<&Arc<W>> { self.judged.installable() }
 
     /// Replaces the record by its settled form, bound to the sections it now emits.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -64,7 +64,7 @@ impl StagedBatch {
             final(self).current() == (old(self).current() && kept),
             final(self).bound() == binding,
     ))]
-    pub(super) fn settle(&mut self, record: Arc<ResolvedTransact>, kept: bool, binding: Binding) {
+    pub(super) fn settle(&mut self, record: Arc<R>, kept: bool, binding: B) {
         self.judged.settle(record, kept);
         self.binding = binding;
     }

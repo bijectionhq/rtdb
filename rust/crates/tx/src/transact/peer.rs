@@ -3,6 +3,9 @@
 //! A session write's fingerprint is the digest of the operations its client sent, so that a resend resolved afresh
 //! is answered the decided attempt's outcome; the canonical request leaves it out, and so must not travel alone.
 
+#[allow(clippy::indexing_slicing, dead_code, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod part;
 #[path = "peer_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod peer_step;
