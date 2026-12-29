@@ -136781,6 +136781,39 @@
         "rtdb_reclaim_ledger::receipt_seals::address::at_position": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
         "rtdb_reclaim_ledger::receipt_seals::address::at_version": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
         "rtdb_reclaim_ledger::receipt_seals::address::publication_slot": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
+        "rtdb_reclaim_ledger::root_history::coverage::RootHistory::empty_history": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+        "rtdb_reclaim_ledger::root_history::coverage::RootCheckpoint::empty_checkpoint": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+        "rtdb_reclaim_ledger::root_history::coverage::extend": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+        "rtdb_reclaim_ledger::root_history::coverage::unique": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+        "rtdb_reclaim_ledger::root_history::coverage::found": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+        "rtdb_reclaim_ledger::root_history::coverage::inclusion": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+        "rtdb_reclaim_ledger::root_history::coverage::extensional": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+        "rtdb_reclaim_ledger::root_history::coverage::inserted": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+        "rtdb_reclaim_ledger::root_history::coverage::replaced": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+        "rtdb_reclaim_ledger::root_history::coverage::suffix": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+        "rtdb_reclaim_ledger::root_history::coverage::RootHistory::checkpoint_input": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
+        "rtdb_reclaim_ledger::root_history::coverage::RootHistory::checkpoint_result": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
+        "rtdb_reclaim_ledger::root_history::projection::unique_latest": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
+        "rtdb_reclaim_ledger::root_history::projection::least": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
+        "rtdb_reclaim_ledger::root_history::projection::narrow": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
+        "rtdb_reclaim_ledger::root_history::projection::append": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
+        "rtdb_reclaim_ledger::root_history::projection::step": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
+        "rtdb_reclaim_ledger::root_history::projection::key_order": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
+        "rtdb_reclaim_ledger::root_history::projection::requests": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
+        "rtdb_reclaim_ledger::root_history::projection::request_gap": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
+        "rtdb_reclaim_ledger::root_history::publication::shifted": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+        "rtdb_reclaim_ledger::root_history::publication::witness": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+        "rtdb_reclaim_ledger::root_history::publication::least": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+        "rtdb_reclaim_ledger::root_history::publication::remains_ordered": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+        "rtdb_reclaim_ledger::root_history::publication::read": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+        "rtdb_reclaim_ledger::root_history::search::rank": "rust/crates/reclaim-ledger/src/root_history/search.rs",
+        "rtdb_reclaim_ledger::root_history::search::inclusion": "rust/crates/reclaim-ledger/src/root_history/search.rs",
+        "rtdb_reclaim_ledger::root_history::search::monotone": "rust/crates/reclaim-ledger/src/root_history/search.rs",
+        "rtdb_reclaim_ledger::collection::basis::lower": "rust/crates/reclaim-ledger/src/collection/basis.rs",
+        "rtdb_reclaim_ledger::collection::basis::carried_on": "rust/crates/reclaim-ledger/src/collection/basis.rs",
+        "rtdb_reclaim_ledger::collection::basis::stands": "rust/crates/reclaim-ledger/src/collection/basis.rs",
+        "rtdb_reclaim_ledger::collection::basis::stands_between": "rust/crates/reclaim-ledger/src/collection/basis.rs",
+        "rtdb_reclaim_ledger::collection::basis::never_released": "rust/crates/reclaim-ledger/src/collection/basis.rs",
         "rtdb_reclaim_ledger::root_history::coverage::RootCheckpoint::default": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
         "rtdb_reclaim_ledger::root_history::coverage::RootCheckpoint::open": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
         "rtdb_reclaim_ledger::root_history::coverage::RootHistory::checkpoint": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
@@ -138453,6 +138486,237 @@
           "find": "    all || matches!(record.evidence, ImageConstraint::Seal { .. })\n",
           "replace": "    all && matches!(record.evidence, ImageConstraint::Seal { .. })\n",
           "defect": "Offers no catalog entry when every entry is asked for."
+        },
+        "coverage_empty_history_has_publications": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::RootHistory::empty_history",
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "ensures self.publications@.len() == 0, self.covered@.len() == 0,",
+          "replace": "ensures self.publications@.len() > 0, self.covered@.len() == 0,",
+          "defect": "Require a publication in an empty root history."
+        },
+        "coverage_empty_checkpoint_has_publication": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::RootCheckpoint::empty_checkpoint",
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "ensures self.covered@.len() == 0, self.publication is None,",
+          "replace": "ensures self.covered@.len() == 0, self.publication is Some,",
+          "defect": "Require an empty checkpoint to carry a publication."
+        },
+        "coverage_extension_breaks_order": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::extend",
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "ensures ordered(s.push(next)),",
+          "replace": "ensures !ordered(s.push(next)),",
+          "defect": "Claim that appending a later well-formed root breaks order."
+        },
+        "coverage_reject_matching_root": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::unique",
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "ensures present(s, root) == (s[i].root == root),",
+          "replace": "ensures present(s, root) == (s[i].root != root),",
+          "defect": "Treat a different root at the same position as a match."
+        },
+        "coverage_miss_held_root": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::found",
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "ensures lookup(s, at) == Some(s[i]),",
+          "replace": "ensures lookup(s, at) == None,",
+          "defect": "Report a miss at a position held by the indexed root."
+        },
+        "coverage_equal_lookups_force_growth": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::inclusion",
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "ensures a.len() <= b.len(), a.len() == b.len() ==> a == b,",
+          "replace": "ensures a.len() < b.len(), a.len() == b.len() ==> a == b,",
+          "defect": "Require strictly more roots in the second history despite identical lookups."
+        },
+        "coverage_equal_lookups_distinct_histories": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::extensional",
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "ensures a == b,",
+          "replace": "ensures a != b,",
+          "defect": "Distinguish ordered histories with identical lookups."
+        },
+        "coverage_occupied_gap": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::inserted",
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "lookup(s, entry.root.0) is None,\n        installs(s, s.insert(i, entry), entry),",
+          "replace": "lookup(s, entry.root.0) is Some,\n        installs(s, s.insert(i, entry), entry),",
+          "defect": "Claim that the insertion gap already holds a root."
+        },
+        "coverage_update_fails_to_install": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::replaced",
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "ensures installs(s, s.update(i, entry), entry),",
+          "replace": "ensures !installs(s, s.update(i, entry), entry),",
+          "defect": "Deny that updating the matching slot installs the replacement."
+        },
+        "coverage_drop_surviving_roots": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::suffix",
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "(if survives(s, first, at) { lookup(s, at) } else { None }),",
+          "replace": "(if !survives(s, first, at) { lookup(s, at) } else { None }),",
+          "defect": "Discard surviving roots and retain discarded roots after trimming."
+        },
+        "projection_reject_ordered_input": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::RootHistory::checkpoint_input",
+          "file": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
+          "find": "ensures self.can_checkpoint(required),",
+          "replace": "ensures !self.can_checkpoint(required),",
+          "defect": "Reject checkpoint inputs that satisfy both ordering predicates and the set invariant."
+        },
+        "projection_invalid_frozen_projection": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::RootHistory::checkpoint_result",
+          "file": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
+          "find": "projects(self.covered@, through, required@, image.covered@),",
+          "replace": "!projects(self.covered@, through, required@, image.covered@),",
+          "defect": "Deny that a frozen checkpoint projects the requested roots."
+        },
+        "projection_latest_at_other_position": {
+          "function": "rtdb_reclaim_ledger::root_history::projection::unique_latest",
+          "file": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
+          "find": "ensures latest(s, through, other) == (at == other),",
+          "replace": "ensures latest(s, through, other) == (at != other),",
+          "defect": "Assign latest status to every position except the latest one."
+        },
+        "projection_strictly_smaller_than_every_answer": {
+          "function": "rtdb_reclaim_ledger::root_history::projection::least",
+          "file": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
+          "find": "t.len() <= other.len(), t.len() == other.len() ==> t == other,",
+          "replace": "t.len() < other.len(), t.len() == other.len() ==> t == other,",
+          "defect": "Require a projection to be shorter even when compared with itself."
+        },
+        "projection_deny_nested_projection": {
+          "function": "rtdb_reclaim_ledger::root_history::projection::narrow",
+          "file": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
+          "find": "ensures projects(s, through, keep, restored),",
+          "replace": "ensures !projects(s, through, keep, restored),",
+          "defect": "Reject the direct projection obtained by narrowing the requested set."
+        },
+        "projection_append_breaks_opening": {
+          "function": "rtdb_reclaim_ledger::root_history::projection::append",
+          "file": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
+          "find": "ensures coverage::opens(t.push(record), through),",
+          "replace": "ensures !coverage::opens(t.push(record), through),",
+          "defect": "Claim that appending a frozen root at the limit prevents reopening."
+        },
+        "projection_lose_prefix_at_next_limit": {
+          "function": "rtdb_reclaim_ledger::root_history::projection::step",
+          "file": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
+          "find": "ensures before(s, through, required, next, result),",
+          "replace": "ensures !before(s, through, required, next, result),",
+          "defect": "Deny the projection prefix invariant after advancing to the next limit."
+        },
+        "projection_reject_reference_order": {
+          "function": "rtdb_reclaim_ledger::root_history::projection::key_order",
+          "file": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
+          "find": "obeys_cmp::<u64>(), obeys_cmp::<&u64>(), obeys_cmp_concrete_eq::<u64>(),",
+          "replace": "obeys_cmp::<u64>(), !obeys_cmp::<&u64>(), obeys_cmp_concrete_eq::<u64>(),",
+          "defect": "Reject the comparison laws for borrowed request keys."
+        },
+        "projection_dereference_breaks_order": {
+          "function": "rtdb_reclaim_ledger::root_history::projection::requests",
+          "file": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
+          "find": "ensures super::search::ordered(remaining.unref(), |k: u64| k),",
+          "replace": "ensures !super::search::ordered(remaining.unref(), |k: u64| k),",
+          "defect": "Claim that dereferencing increasing request keys breaks search order."
+        },
+        "projection_require_missing_key": {
+          "function": "rtdb_reclaim_ledger::root_history::projection::request_gap",
+          "file": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
+          "find": "ensures !keys.to_set().contains(p),",
+          "replace": "ensures keys.to_set().contains(p),",
+          "defect": "Require a key strictly inside the cursor gap to belong to the request set."
+        },
+        "publication_trim_changes_observations": {
+          "function": "rtdb_reclaim_ledger::root_history::publication::shifted",
+          "file": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+          "find": "same_from(s, s.skip(k), first),",
+          "replace": "!same_from(s, s.skip(k), first),",
+          "defect": "Claim that trimming changes an observation at or after the first cut."
+        },
+        "publication_invisible_retained_entry": {
+          "function": "rtdb_reclaim_ledger::root_history::publication::witness",
+          "file": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+          "find": "observes(s, if s[i].0 > first { s[i].0 } else { first }, s[i]),",
+          "replace": "!observes(s, if s[i].0 > first { s[i].0 } else { first }, s[i]),",
+          "defect": "Hide a retained publication at its witness cut."
+        },
+        "publication_exclude_equal_length": {
+          "function": "rtdb_reclaim_ledger::root_history::publication::least",
+          "file": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+          "find": "a.len() <= b.len(),\n        a.len() == b.len() ==> a == b,",
+          "replace": "a.len() < b.len(),\n        a.len() == b.len() ==> a == b,",
+          "defect": "Require a reduced publication history to be shorter than an identical history."
+        },
+        "publication_record_breaks_order": {
+          "function": "rtdb_reclaim_ledger::root_history::publication::remains_ordered",
+          "file": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+          "find": "ensures ordered(after(s, entry)),",
+          "replace": "ensures !ordered(after(s, entry)),",
+          "defect": "Deny that recording a publication preserves order."
+        },
+        "publication_exclude_last_in_partition": {
+          "function": "rtdb_reclaim_ledger::root_history::publication::read",
+          "file": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+          "find": "ensures forall|p: Publication| #[trigger] observes(s, cut, p) == (n > 0 && p == s[n - 1]),",
+          "replace": "ensures forall|p: Publication| #[trigger] observes(s, cut, p) == (n > 0 && p != s[n - 1]),",
+          "defect": "Exclude the last publication at or before the cut from the observation."
+        },
+        "search_strict_left_rank": {
+          "function": "rtdb_reclaim_ledger::root_history::search::rank",
+          "file": "rust/crates/reclaim-ledger/src/root_history/search.rs",
+          "find": "ensures if left { i <= j } else { a.len() - i <= b.len() - j },",
+          "replace": "ensures if left { i < j } else { a.len() - i <= b.len() - j },",
+          "defect": "Forbid a shared element from keeping its index under inclusion."
+        },
+        "search_equal_lengths_different_sequences": {
+          "function": "rtdb_reclaim_ledger::root_history::search::inclusion",
+          "file": "rust/crates/reclaim-ledger/src/root_history/search.rs",
+          "find": "ensures a.len() <= b.len(), a.len() == b.len() ==> a == b,",
+          "replace": "ensures a.len() <= b.len(), a.len() == b.len() ==> a != b,",
+          "defect": "Require distinct ordered sequences under inclusion at equal lengths."
+        },
+        "search_strict_probe_growth": {
+          "function": "rtdb_reclaim_ledger::root_history::search::monotone",
+          "file": "rust/crates/reclaim-ledger/src/root_history/search.rs",
+          "find": "ensures probes(m) <= probes(n),",
+          "replace": "ensures probes(m) < probes(n),",
+          "defect": "Force probe counts to increase even for equal search sizes."
+        },
+        "basis_deny_lower_cut": {
+          "function": "rtdb_reclaim_ledger::collection::basis::lower",
+          "file": "rust/crates/reclaim-ledger/src/collection/basis.rs",
+          "find": "ensures answers(entries, Some(below)),",
+          "replace": "ensures !answers(entries, Some(below)),",
+          "defect": "Deny coverage of a cut below an answered cut."
+        },
+        "basis_lose_answer_after_edit": {
+          "function": "rtdb_reclaim_ledger::collection::basis::carried_on",
+          "file": "rust/crates/reclaim-ledger/src/collection/basis.rs",
+          "find": "ensures answers(after, Some(at)),",
+          "replace": "ensures !answers(after, Some(at)),",
+          "defect": "Claim that a reaching edit loses the original answer."
+        },
+        "basis_lose_answer_at_end": {
+          "function": "rtdb_reclaim_ledger::collection::basis::stands",
+          "file": "rust/crates/reclaim-ledger/src/collection/basis.rs",
+          "find": "ensures answers(edits.last(), Some(at)),",
+          "replace": "ensures !answers(edits.last(), Some(at)),",
+          "defect": "Deny coverage at the end of a chain of reaching edits."
+        },
+        "basis_lose_answer_in_subrange": {
+          "function": "rtdb_reclaim_ledger::collection::basis::stands_between",
+          "file": "rust/crates/reclaim-ledger/src/collection/basis.rs",
+          "find": "ensures answers(edits[to], Some(at)),",
+          "replace": "ensures !answers(edits[to], Some(at)),",
+          "defect": "Drop coverage at the selected endpoint of an edit subrange."
+        },
+        "basis_require_released_cut_again": {
+          "function": "rtdb_reclaim_ledger::collection::basis::never_released",
+          "file": "rust/crates/reclaim-ledger/src/collection/basis.rs",
+          "find": "ensures exists|j: int| 0 <= j < edits.last().len() && cut < (#[trigger] edits.last()[j]).root.0,",
+          "replace": "ensures exists|j: int| 0 <= j < edits.last().len() && cut == (#[trigger] edits.last()[j]).root.0,",
+          "defect": "Require the final register to contain the released cut itself instead of a later root."
         },
         "root_history_opens_any_publication": {
           "function": "rtdb_reclaim_ledger::root_history::coverage::RootCheckpoint::open",
