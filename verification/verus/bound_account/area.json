@@ -8,6 +8,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::account::BlockRow::default": "rust/crates/bounds/src/bound/account.rs",
+    "proof::account::BoundRow::default": "rust/crates/bounds/src/bound/account.rs",
+    "proof::account::Mode::default": "rust/crates/bounds/src/bound/account.rs",
     "proof::account::BlockRow::granted": "rust/crates/bounds/src/bound/account.rs",
     "proof::account::BlockRow::live_headroom": "rust/crates/bounds/src/bound/account.rs",
     "proof::account::BlockRow::lapse": "rust/crates/bounds/src/bound/account.rs",
@@ -51,6 +54,57 @@
     "proof::laws::a_credit_after_a_debt_pays_the_parent": "verification/verus/bound_account/laws.rs"
   },
   "controls": {
+    "an_absent_block_grants_headroom": {
+      "defect": "An absent block gives its owner spendable headroom.",
+      "mutate": [
+        {
+          "file": "rust/crates/bounds/src/bound/account.rs",
+          "find": "Self { spent: 0, headroom: 0, lease_until: 0, lent_under: 0 }",
+          "replace": "Self { spent: 0, headroom: 1, lease_until: 1, lent_under: 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/bounds/src/bound/account.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_absent_parent_can_lend": {
+      "defect": "An absent parent starts with one unit free.",
+      "mutate": [
+        {
+          "file": "rust/crates/bounds/src/bound/account.rs",
+          "find": "fn default() -> Self { Self::new(0) }",
+          "replace": "fn default() -> Self { Self::new(1) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/bounds/src/bound/account.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_default_mode_forbids_lending": {
+      "defect": "The initial admission mode orders every charge at the parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/bounds/src/bound/account.rs",
+          "find": "fn default() -> Self { Self::Lending }",
+          "replace": "fn default() -> Self { Self::Exact }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/bounds/src/bound/account.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_lease_holds_at_its_end": {
       "defect": "The headroom still counts at the end of the lease.",
       "mutate": [

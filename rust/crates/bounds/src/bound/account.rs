@@ -23,7 +23,7 @@ pub const LEASE_MICROS: i64 = 30_000_000;
 
 /// An owner's block of a bound, as its row holds it.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct BlockRow {
     /// What the owner's committed rows hold of the bounded quantity. Committed data: it never expires.
@@ -46,18 +46,17 @@ pub struct Short {
 
 /// How a bound admits charges.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Mode {
     /// Blocks may hold leased headroom.
-    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), default)]
     Lending,
     /// All blocks hold spent amounts only. The parent orders every charge and credit.
     Exact,
 }
 
 /// The parent of a bound, as its row holds it.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct BoundRow {
     pub mode: Mode,
@@ -138,6 +137,33 @@ proof fn a_sum_is_the_total(map: Map<u64, u64>, amount: int)
     any_listing_totals(map, keys);
     assert(keys.map_values(|k: u64| map[k]) =~= tally::amounts(map, keys));
 }
+}
+
+#[allow(clippy::derivable_impls, reason = "The proof needs the balances and lease of an absent block.")]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for BlockRow {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.spent == 0, out.headroom == 0, out.lease_until == 0, out.lent_under == 0,
+    ))]
+    fn default() -> Self {
+        Self { spent: 0, headroom: 0, lease_until: 0, lent_under: 0 }
+    }
+}
+
+#[allow(clippy::derivable_impls, reason = "The proof needs the initial admission mode.")]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for Mode {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Lending))]
+    fn default() -> Self { Self::Lending }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for BoundRow {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.sound(), out.mode is Lending, out.max == 0, out.free == 0, out.debt == 0,
+        out.blocks@ == Map::empty(), out.credits@ == Map::empty(), out.listed() == 0,
+    ))]
+    fn default() -> Self { Self::new(0) }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -242,7 +268,10 @@ impl Clone for BoundRow {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl BoundRow {
     /// The parent of a bound never lent: all of `max` is free.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.sound(), out.max == max, out.free == max, out.mode is Lending, out.listed() == 0))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.sound(), out.max == max, out.free == max, out.mode is Lending, out.debt == 0,
+        out.blocks@ == Map::empty(), out.credits@ == Map::empty(), out.listed() == 0,
+    ))]
     pub fn new(max: u64) -> Self {
         #[cfg(verus_keep_ghost)]
         proof! { numbers_are_orderly(); nothing_totals_nothing::<u64>(); }

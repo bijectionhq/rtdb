@@ -12685,6 +12685,7 @@
       "required": {
         "rtdb_bounds::bound::account::Accounts::conserved": "rust/crates/bounds/src/bound/account.rs",
         "rtdb_bounds::bound::account::BlockRow::credits_the_parent": "rust/crates/bounds/src/bound/account.rs",
+        "rtdb_bounds::bound::account::BlockRow::default": "rust/crates/bounds/src/bound/account.rs",
         "rtdb_bounds::bound::account::BlockRow::granted": "rust/crates/bounds/src/bound/account.rs",
         "rtdb_bounds::bound::account::BlockRow::lapse": "rust/crates/bounds/src/bound/account.rs",
         "rtdb_bounds::bound::account::BlockRow::live_headroom": "rust/crates/bounds/src/bound/account.rs",
@@ -12693,6 +12694,7 @@
         "rtdb_bounds::bound::account::BoundRow::borrow": "rust/crates/bounds/src/bound/account.rs",
         "rtdb_bounds::bound::account::BoundRow::clone": "rust/crates/bounds/src/bound/account.rs",
         "rtdb_bounds::bound::account::BoundRow::credit_exact": "rust/crates/bounds/src/bound/account.rs",
+        "rtdb_bounds::bound::account::BoundRow::default": "rust/crates/bounds/src/bound/account.rs",
         "rtdb_bounds::bound::account::BoundRow::exposure": "rust/crates/bounds/src/bound/account.rs",
         "rtdb_bounds::bound::account::BoundRow::fold": "rust/crates/bounds/src/bound/account.rs",
         "rtdb_bounds::bound::account::BoundRow::granted": "rust/crates/bounds/src/bound/account.rs",
@@ -12705,6 +12707,7 @@
         "rtdb_bounds::bound::account::BoundRow::settle_exact": "rust/crates/bounds/src/bound/account.rs",
         "rtdb_bounds::bound::account::BoundRow::stores": "rust/crates/bounds/src/bound/account.rs",
         "rtdb_bounds::bound::account::BoundRow::take_back": "rust/crates/bounds/src/bound/account.rs",
+        "rtdb_bounds::bound::account::Mode::default": "rust/crates/bounds/src/bound/account.rs",
         "rtdb_bounds::bound::account::Refused::full": "rust/crates/bounds/src/bound/account.rs",
         "rtdb_bounds::bound::account::a_sum_is_the_total": "rust/crates/bounds/src/bound/account.rs",
         "rtdb_bounds::bound::account::lease_from": "rust/crates/bounds/src/bound/account.rs",
@@ -13406,6 +13409,27 @@
           "find": "        *block = held;\n        Some(amount)\n",
           "replace": "        *block = held;\n        Some(need)\n",
           "defect": "Reports the amount asked where more was lent."
+        },
+        "an_absent_block_grants_headroom": {
+          "function": "rtdb_bounds::bound::account::BlockRow::default",
+          "file": "rust/crates/bounds/src/bound/account.rs",
+          "find": "Self { spent: 0, headroom: 0, lease_until: 0, lent_under: 0 }",
+          "replace": "Self { spent: 0, headroom: 1, lease_until: 1, lent_under: 0 }",
+          "defect": "An absent block gives its owner spendable headroom."
+        },
+        "an_absent_parent_can_lend": {
+          "function": "rtdb_bounds::bound::account::BoundRow::default",
+          "file": "rust/crates/bounds/src/bound/account.rs",
+          "find": "fn default() -> Self { Self::new(0) }",
+          "replace": "fn default() -> Self { Self::new(1) }",
+          "defect": "An absent parent starts with one unit free."
+        },
+        "the_default_mode_forbids_lending": {
+          "function": "rtdb_bounds::bound::account::Mode::default",
+          "file": "rust/crates/bounds/src/bound/account.rs",
+          "find": "fn default() -> Self { Self::Lending }",
+          "replace": "fn default() -> Self { Self::Exact }",
+          "defect": "The initial admission mode orders every charge at the parent."
         },
         "a_new_bound_starts_in_debt": {
           "function": "rtdb_bounds::bound::account::BoundRow::new",

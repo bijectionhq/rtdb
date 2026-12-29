@@ -107,6 +107,18 @@ mod tests {
     }
 
     #[test]
+    fn absent_rows_start_in_lending_mode_without_balances_or_a_lease() {
+        let parent = BoundRow::default();
+        let block = BlockRow::default();
+        assert_eq!(Mode::default(), Mode::Lending);
+        assert_eq!(parent.mode, Mode::Lending);
+        assert_eq!((parent.max, parent.free, parent.debt), (0, 0, 0));
+        assert!(parent.blocks.is_empty() && parent.credits.is_empty());
+        assert_eq!(block, BlockRow { spent: 0, headroom: 0, lease_until: 0, lent_under: 0 });
+        assert_eq!(parent.stores(1, &block), Some(false));
+    }
+
+    #[test]
     fn a_block_has_a_row_exactly_while_its_parent_lists_it() {
         let mut parent = BoundRow::new(10);
         assert_eq!(parent.stores(1, &BlockRow::default()), Some(false));
