@@ -1873,3 +1873,134 @@ pub(super) fn start_group<T, S: Members<T> + EmptyGroup<T>>(item: T) -> (S, (boo
     let (added, still_empty) = enter_and_check_empty(&mut group, item);
     (group, (initially_empty, added, still_empty))
 }
+
+// Snapshots are taken before the edit at step zero and every stride thereafter.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (saved == step / 16 + 1),
+))]
+pub(super) fn map_history(step: u32, saved: usize) -> bool {
+    saved == (step / 16) as usize + 1
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (saved == step / 10 + 1),
+))]
+pub(super) fn set_history(step: u32, saved: usize) -> bool {
+    saved == (step / 10) as usize + 1
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (size == entries@.len() && size <= 24),
+))]
+pub(super) fn map_cardinality(entries: &[(u32, u32)], size: usize) -> bool {
+    size <= 24 && entries.len() == size
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (size == items@.len() && size <= 12 && items@.contains(11u32)),
+))]
+pub(super) fn set_cardinality(items: &[u32], size: usize) -> bool {
+    size <= 12 && items.len() == size && contains(items, 11)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match first {
+        None => odd is None,
+        Some(pair) => if pair.1 % 2 == 1 { odd == Some(pair) }
+            else { odd is Some ==> precedes(pair, odd->Some_0) && odd->Some_0.1 % 2 == 1 },
+    }),
+))]
+pub(super) fn filter_refines(first: Option<(u32, u32)>, odd: Option<(u32, u32)>) -> bool {
+    match first {
+        None => odd.is_none(),
+        Some(pair) if accepts_value(pair.1, true) => odd == Some(pair),
+        Some(pair) => match odd {
+            None => true,
+            Some(hit) => accepts_value(hit.1, true) && earlier(Some(pair), hit) == pair,
+        },
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match hit {
+        None => true,
+        Some((k, v)) => *v >= 30 && visits@.len() > 0 && visits@[visits@.len() - 1] == *k,
+    }),
+))]
+pub(super) fn hit_ends_trace(hit: Option<(&i32, &i32)>, visits: &[i32]) -> bool {
+    match hit {
+        None => true,
+        Some((key, value)) => meets_threshold(value, 30) && !visits.is_empty() && visits[visits.len() - 1] == *key,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match previous {
+        None => next is None,
+        Some(t) => next is Some ==> t < next->Some_0 && next->Some_0 <= through,
+    }),
+))]
+pub(super) fn time_advances(previous: Option<i64>, next: Option<i64>, through: i64) -> bool {
+    match previous {
+        None => next.is_none(),
+        Some(t) => valid_time(next, Some(t), through),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match failure {
+        None => false,
+        Some((key, model, actual)) => key < 24 && model != actual,
+    }),
+))]
+pub(super) fn lookup_witness(failure: Option<(u32, Option<u32>, Option<u32>)>) -> bool {
+    match failure {
+        None => false,
+        Some((key, model, actual)) => key < 24 && actual != model,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match failure {
+        None => false,
+        Some((probe, prior, model, actual)) => probe < 24 &&
+            (actual != model || actual != (if probe == key { written } else { prior })),
+    }),
+))]
+pub(super) fn edit_witness(
+    failure: Option<(u32, Option<u32>, Option<u32>, Option<u32>)>, key: u32, written: Option<u32>,
+) -> bool {
+    match failure {
+        None => false,
+        Some((probe, prior, model, actual)) =>
+            probe < 24 && (actual != model || actual != value_after(probe, key, prior, written)),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (map.held(*selected) == Some(1u32) && map.held(*equal) == Some(1u32)
+        && map.held(*other) is None),
+))]
+pub(super) fn borrowed_alias<K, M: Tables<K, u32>>(map: &M, selected: &K, equal: &K, other: &K) -> bool {
+    let (left, right) = borrowed_pair(map, selected, equal);
+    left == Some(1) && right == left && map.get(other).is_none()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == !old(set).has(item),
+        forall|other: T| #[trigger] final(set).has(other) == (old(set).has(other) && other != item),
+))]
+pub(super) fn reinsert_removed<T: Copy, S: Members<T>>(set: &mut S, item: T) -> bool {
+    let fresh = check_duplicate(set, item);
+    let cleared = check_removal(set, &item);
+    fresh && cleared
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == old(group).has(item),
+        forall|other: T| #[trigger] final(group).has(other) == (old(group).has(other) || other == item),
+))]
+pub(super) fn repeat_in_group<T, S: Members<T> + EmptyGroup<T>>(group: &mut S, item: T) -> bool {
+    let (added, empty) = enter_and_check_empty(group, item);
+    !added && !empty
+}
