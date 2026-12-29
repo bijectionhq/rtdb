@@ -1,5 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_scalar;
 extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/scalar/src/word_bits.rs"]
