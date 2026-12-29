@@ -210,7 +210,7 @@ impl Queue {
     }
 
     /// Takes the waiter at `at` out. Whose turn it is stays as it was, so the caller settles that.
-    #[cfg_attr(verus_keep_ghost, verifier::rlimit(30))]
+    #[cfg_attr(verus_keep_ghost, verifier::rlimit(100))]
     #[cfg_attr(verus_keep_ghost, verus_spec(
         requires old(self).is_placed(), at < old(self).waiting@.len(),
         ensures

@@ -194,10 +194,10 @@ pub(super) fn readback<T, E>(result: Result<T, E>) -> Result<T, MutationError> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == match proof { Some(p) => Some((successor, p)), None => None },
+    ensures out == match evidence { Some(p) => Some((successor, p)), None => None },
 ))]
-pub(super) fn loss<S, P>(successor: S, proof: Option<P>) -> Option<(S, P)> {
-    match proof {
+pub(super) fn loss<S, P>(successor: S, evidence: Option<P>) -> Option<(S, P)> {
+    match evidence {
         Some(p) => Some((successor, p)),
         None => None,
     }

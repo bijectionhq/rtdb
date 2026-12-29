@@ -88,10 +88,19 @@ pub(super) fn move_gone(selected: Option<Option<bool>>) -> bool {
     },
 ))]
 pub(super) fn retire_seen_step<E>(read: Result<Option<Option<bool>>, E>) -> bool {
-    match read {
+    let out = match read {
         Ok(selected) => move_gone(selected),
         Err(_) => false,
+    };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if let Ok(Some(held)) = read {
+            match held {
+                None | Some(false) | Some(true) => {}
+            }
+        }
     }
+    out
 }
 
 #[cfg(test)]
