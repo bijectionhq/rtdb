@@ -19236,6 +19236,7 @@ rust/crates/history/src/attachment/due.rs	from	shell	projects erase evidence thr
 rust/crates/history/src/attachment/due.rs	from_iter	shell	collects entries in key order using DuePurpose::key, merge_entry and DuePurpose::join
 rust/crates/history/src/attachment/due.rs	is_cover	shell	passes the projected seal number to due_step::cover
 rust/crates/history/src/attachment/due.rs	join	shell	chains the two entry streams in stored-first order for from_iter
+rust/crates/history/src/attachment/due.rs	rank	shell	passes the writer epoch and head version in order to due_step::report_rank
 rust/crates/history/src/attachment/due.rs	scope_job	shell	converts the hold_close_scope verdict into the hold-close payload or its wire error
 rust/crates/history/src/attachment/due.rs	seal_number	shell	projects each report stage to the arguments of due_step::seal_position
 rust/crates/history/src/attachment/due.rs	sealed_lsn	shell	wraps each present seal number in the typed physical LSN

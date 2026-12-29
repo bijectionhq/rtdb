@@ -116,6 +116,24 @@ pub(crate) const fn pool_level(pool_job: bool, archive_review: bool) -> bool {
     pool_job || archive_review
 }
 
+/// The epoch occupies the high word so it takes precedence over every revision.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out >> 64 == writer_epoch as u128,
+        out & 0xffff_ffff_ffff_ffffu128 == head_version as u128,
+))]
+pub(super) const fn report_rank(writer_epoch: u64, head_version: u64) -> u128 {
+    let rank = ((writer_epoch as u128) << 64) | head_version as u128;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert((((writer_epoch as u128) << 64) | head_version as u128) >> 64
+            == writer_epoch as u128) by (bit_vector);
+        assert((((writer_epoch as u128) << 64) | head_version as u128) & 0xffff_ffff_ffff_ffffu128
+            == head_version as u128) by (bit_vector);
+    }
+    rank
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out <==> (seal is None),

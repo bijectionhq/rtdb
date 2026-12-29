@@ -77683,6 +77683,7 @@
         "rtdb_history::attachment::due::due_step::issuer": "rust/crates/history/src/attachment/due/due_step.rs",
         "rtdb_history::attachment::due::due_step::merge_entry": "rust/crates/history/src/attachment/due/due_step.rs",
         "rtdb_history::attachment::due::due_step::pool_level": "rust/crates/history/src/attachment/due/due_step.rs",
+        "rtdb_history::attachment::due::due_step::report_rank": "rust/crates/history/src/attachment/due/due_step.rs",
         "rtdb_history::attachment::due::due_step::seal_position": "rust/crates/history/src/attachment/due/due_step.rs",
         "rtdb_history::attachment::due::first_step::fires_no_later": "rust/crates/history/src/attachment/due/first_step.rs",
         "rtdb_history::attachment::due::first_step::toward_firing_is_lawful": "rust/crates/history/src/attachment/due/first_step.rs",
@@ -78951,6 +78952,12 @@
           "file": "rust/crates/history/src/attachment/due/due_step.rs",
           "find": "    pool_job || archive_review\n}",
           "replace": "    pool_job\n}"
+        },
+        "history_report_rank_swaps_words": {
+          "function": "rtdb_history::attachment::due::due_step::report_rank",
+          "file": "rust/crates/history/src/attachment/due/due_step.rs",
+          "find": "let rank = ((writer_epoch as u128) << 64) | head_version as u128;",
+          "replace": "let rank = ((head_version as u128) << 64) | writer_epoch as u128;"
         },
         "w13_c08_due_step_seal_position": {
           "function": "rtdb_history::attachment::due::due_step::seal_position",

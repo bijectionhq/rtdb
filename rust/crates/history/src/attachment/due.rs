@@ -204,7 +204,7 @@ impl ReportPosition {
     }
 
     /// The epoch and the revision as one number, which orders as the pair does.
-    const fn rank(self) -> u128 { ((self.writer_epoch as u128) << 64) | self.head_version as u128 }
+    const fn rank(self) -> u128 { due_step::report_rank(self.writer_epoch, self.head_version) }
 
     pub const fn is_cover(self) -> bool {
         due_step::cover(self.seal_number())
@@ -344,6 +344,10 @@ mod tests {
             ReportPosition::sealed(5, 7, Lsn(2)),
             ReportPosition::of_writer(6, Lsn(0)),
         ];
+        for position in ascending {
+            assert_eq!(position.rank() >> 64, u128::from(position.writer_epoch));
+            assert_eq!(position.rank() as u64, position.head_version);
+        }
         for pair in ascending.windows(2) {
             assert!(pair[0] < pair[1] && pair[0].rank() <= pair[1].rank(), "{pair:?}");
         }
