@@ -81,7 +81,7 @@ pub(super) enum Stays {
 verus! {
 
 /// The debts that a reading of the register shows.
-pub(crate) open spec fn debts<P, L>(held: Option<&Standing<P, L>>) -> u64 {
+pub(super) open spec fn debts<P, L>(held: Option<&Standing<P, L>>) -> u64 {
     match held { Some(held) => held.owed, None => 0 }
 }
 

@@ -30,6 +30,8 @@ pub(crate) mod window;
 
 pub use record::Retirement;
 pub(crate) use record::{entries, through};
+#[cfg(verus_keep_ghost)]
+pub(crate) use record::{frontier_of, gone_of};
 
 const RECORD: RegisterFamily = RegisterFamily::new(
     GrantClass::DomainMutable, WriteDiscipline::CreateOnly, rtdb_register_schema::register_owner!(), "erase-retirement", 1,

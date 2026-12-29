@@ -3977,6 +3977,241 @@
         }
       }
     },
+    "rust/crates/erase-ledger": {
+      "source": "e1f226d178119c8a0bb725451e21949fe9cfb13a7f82e4e0e389807230667d8b",
+      "functions": {
+        "rust/crates/erase-ledger/src/carried/answer.rs": {
+          "66": "rtdb_erase_ledger::carried::answer::same_digest",
+          "82": "rtdb_erase_ledger::carried::answer::holds_at",
+          "87": "rtdb_erase_ledger::carried::answer::masks_whole",
+          "93": "rtdb_erase_ledger::carried::answer::is_held",
+          "107": "rtdb_erase_ledger::carried::answer::is_masked",
+          "133": "rtdb_erase_ledger::carried::answer::first_unmasked"
+        },
+        "rust/crates/erase-ledger/src/carried/naming.rs": {
+          "58": "rtdb_erase_ledger::carried::naming::names",
+          "99": "rtdb_erase_ledger::carried::naming::should_include_position",
+          "109": "rtdb_erase_ledger::carried::naming::positions_ascending"
+        },
+        "rust/crates/erase-ledger/src/closed_units/kept.rs": {
+          "96": "rtdb_erase_ledger::closed_units::kept::is_over",
+          "100": "rtdb_erase_ledger::closed_units::kept::may_leave",
+          "112": "rtdb_erase_ledger::closed_units::kept::step",
+          "125": "rtdb_erase_ledger::closed_units::kept::most_kept",
+          "134": "rtdb_erase_ledger::closed_units::kept::price",
+          "145": "rtdb_erase_ledger::closed_units::kept::room",
+          "159": "rtdb_erase_ledger::closed_units::kept::stand",
+          "192": "rtdb_erase_ledger::closed_units::kept::call"
+        },
+        "rust/crates/erase-ledger/src/closed_units/own.rs": {
+          "63": "rtdb_erase_ledger::closed_units::own::find",
+          "76": "rtdb_erase_ledger::closed_units::own::keep",
+          "89": "rtdb_erase_ledger::closed_units::own::next",
+          "101": "rtdb_erase_ledger::closed_units::own::goes_on",
+          "110": "rtdb_erase_ledger::closed_units::own::include_answer"
+        },
+        "rust/crates/erase-ledger/src/closed_units/pages.rs": {
+          "51": "rtdb_erase_ledger::closed_units::pages::word",
+          "58": "rtdb_erase_ledger::closed_units::pages::pages_for",
+          "68": "rtdb_erase_ledger::closed_units::pages::page_with",
+          "78": "rtdb_erase_ledger::closed_units::pages::dealt",
+          "137": "rtdb_erase_ledger::closed_units::pages::filter_of",
+          "158": "rtdb_erase_ledger::closed_units::pages::asks_for",
+          "162": "rtdb_erase_ledger::closed_units::pages::is_in",
+          "183": "rtdb_erase_ledger::closed_units::pages::gather",
+          "226": "rtdb_erase_ledger::closed_units::pages::answer"
+        },
+        "rust/crates/erase-ledger/src/closed_units/relied.rs": {
+          "76": "rtdb_erase_ledger::closed_units::relied::relied_on",
+          "98": "rtdb_erase_ledger::closed_units::relied::Relied::is_held"
+        },
+        "rust/crates/erase-ledger/src/closed_units/runs.rs": {
+          "70": "rtdb_erase_ledger::closed_units::runs::next_run",
+          "99": "rtdb_erase_ledger::closed_units::runs::cover",
+          "131": "rtdb_erase_ledger::closed_units::runs::joined_from",
+          "153": "rtdb_erase_ledger::closed_units::runs::is_due",
+          "160": "rtdb_erase_ledger::closed_units::runs::reaches",
+          "164": "rtdb_erase_ledger::closed_units::runs::retry_was_overtaken"
+        },
+        "rust/crates/erase-ledger/src/erase_ledger/limits.rs": {
+          "44": "rtdb_erase_ledger::erase_ledger::limits::LedgerRoom::of",
+          "58": "rtdb_erase_ledger::erase_ledger::limits::removal_due",
+          "69": "rtdb_erase_ledger::erase_ledger::limits::cache_matches_chain",
+          "77": "rtdb_erase_ledger::erase_ledger::limits::seal_group_valid",
+          "83": "rtdb_erase_ledger::erase_ledger::limits::position_in_range",
+          "91": "rtdb_erase_ledger::erase_ledger::limits::inherited_range_valid",
+          "103": "rtdb_erase_ledger::erase_ledger::limits::should_check_whole",
+          "111": "rtdb_erase_ledger::erase_ledger::limits::suffix_reached_through",
+          "123": "rtdb_erase_ledger::erase_ledger::limits::ledger_lacks_runs",
+          "135": "rtdb_erase_ledger::erase_ledger::limits::past_capture",
+          "147": "rtdb_erase_ledger::erase_ledger::limits::subjects_step",
+          "165": "rtdb_erase_ledger::erase_ledger::limits::same_continuation"
+        },
+        "rust/crates/erase-ledger/src/failed_read/decision.rs": {
+          "25": "rtdb_erase_ledger::failed_read::decision::FailedRead::classify",
+          "31": "rtdb_erase_ledger::failed_read::decision::FailedRead::is_final"
+        },
+        "rust/crates/erase-ledger/src/finished.rs": {
+          "115": "rtdb_erase_ledger::finished::settled_prefix",
+          "132": "rtdb_erase_ledger::finished::through",
+          "178": "rtdb_erase_ledger::finished::needs_claims",
+          "186": "rtdb_erase_ledger::finished::is_discharged",
+          "248": "rtdb_erase_ledger::finished::may_have_punctured",
+          "262": "rtdb_erase_ledger::finished::puncture_left",
+          "287": "rtdb_erase_ledger::finished::receipt_is_valid",
+          "295": "rtdb_erase_ledger::finished::receipt_covers_entry",
+          "305": "rtdb_erase_ledger::finished::unproven_erase_valid"
+        },
+        "rust/crates/erase-ledger/src/mark_age.rs": {
+          "51": "rtdb_erase_ledger::mark_age::source"
+        },
+        "rust/crates/erase-ledger/src/mark_step.rs": {
+          "22": "rtdb_erase_ledger::mark_step::raised"
+        },
+        "rust/crates/erase-ledger/src/masking_mark/decision.rs": {
+          "228": "rtdb_erase_ledger::masking_mark::decision::at_or_above",
+          "236": "rtdb_erase_ledger::masking_mark::decision::may_pass",
+          "246": "rtdb_erase_ledger::masking_mark::decision::is_held",
+          "258": "rtdb_erase_ledger::masking_mark::decision::is_later",
+          "265": "rtdb_erase_ledger::masking_mark::decision::may_tell",
+          "279": "rtdb_erase_ledger::masking_mark::decision::told_through",
+          "286": "rtdb_erase_ledger::masking_mark::decision::ToldThrough::through",
+          "289": "rtdb_erase_ledger::masking_mark::decision::ToldThrough::database",
+          "301": "rtdb_erase_ledger::masking_mark::decision::told_before",
+          "326": "rtdb_erase_ledger::masking_mark::decision::newest_told",
+          "355": "rtdb_erase_ledger::masking_mark::decision::silent_erase",
+          "368": "rtdb_erase_ledger::masking_mark::decision::is_whole",
+          "382": "rtdb_erase_ledger::masking_mark::decision::may_enter",
+          "395": "rtdb_erase_ledger::masking_mark::decision::entered_after",
+          "404": "rtdb_erase_ledger::masking_mark::decision::in_order",
+          "425": "rtdb_erase_ledger::masking_mark::decision::is_accounted",
+          "456": "rtdb_erase_ledger::masking_mark::decision::proved_mark",
+          "500": "rtdb_erase_ledger::masking_mark::decision::ProvedMark::erase",
+          "503": "rtdb_erase_ledger::masking_mark::decision::ProvedMark::owes",
+          "510": "rtdb_erase_ledger::masking_mark::decision::ProvedMark::finished",
+          "516": "rtdb_erase_ledger::masking_mark::decision::ProvedMark::database",
+          "520": "rtdb_erase_ledger::masking_mark::decision::through_mark",
+          "534": "rtdb_erase_ledger::masking_mark::decision::same_bytes",
+          "553": "rtdb_erase_ledger::masking_mark::decision::closes_the_record",
+          "574": "rtdb_erase_ledger::masking_mark::decision::same_resolutions",
+          "593": "rtdb_erase_ledger::masking_mark::decision::is_at",
+          "612": "rtdb_erase_ledger::masking_mark::decision::counted"
+        },
+        "rust/crates/erase-ledger/src/masking_mark/ledger.rs": {
+          "44": "rtdb_erase_ledger::masking_mark::ledger::MaskingMark::default",
+          "112": "rtdb_erase_ledger::masking_mark::ledger::MaskingMark::number_of",
+          "134": "rtdb_erase_ledger::masking_mark::ledger::MaskingMark::over",
+          "148": "rtdb_erase_ledger::masking_mark::ledger::Listing::newest",
+          "154": "rtdb_erase_ledger::masking_mark::ledger::Listing::frontier",
+          "158": "rtdb_erase_ledger::masking_mark::ledger::Listing::reads_as_never_erased",
+          "169": "rtdb_erase_ledger::masking_mark::ledger::Listing::carrying",
+          "181": "rtdb_erase_ledger::masking_mark::ledger::Listing::number_of",
+          "222": "rtdb_erase_ledger::masking_mark::ledger::Listing::unaccounted",
+          "259": "rtdb_erase_ledger::masking_mark::ledger::Listing::proved"
+        },
+        "rust/crates/erase-ledger/src/masking_mark/register_step.rs": {
+          "82": "rtdb_erase_ledger::masking_mark::register_step::closing",
+          "96": "rtdb_erase_ledger::masking_mark::register_step::opening",
+          "118": "rtdb_erase_ledger::masking_mark::register_step::advancing"
+        },
+        "rust/crates/erase-ledger/src/operations.rs": {
+          "48": "rtdb_erase_ledger::operations::same"
+        },
+        "rust/crates/erase-ledger/src/purge_archive/log_census.rs": {
+          "58": "rtdb_erase_ledger::purge_archive::log_census::is_ascending",
+          "79": "rtdb_erase_ledger::purge_archive::log_census::names",
+          "101": "rtdb_erase_ledger::purge_archive::log_census::stored",
+          "152": "rtdb_erase_ledger::purge_archive::log_census::opened"
+        },
+        "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs": {
+          "39": "rtdb_erase_ledger::purge_archive::receipt_step::preparing",
+          "53": "rtdb_erase_ledger::purge_archive::receipt_step::withdrawing",
+          "91": "rtdb_erase_ledger::purge_archive::receipt_step::owed",
+          "101": "rtdb_erase_ledger::purge_archive::receipt_step::beside_debts",
+          "120": "rtdb_erase_ledger::purge_archive::receipt_step::proposing",
+          "145": "rtdb_erase_ledger::purge_archive::receipt_step::owing",
+          "168": "rtdb_erase_ledger::purge_archive::receipt_step::giving_up",
+          "204": "rtdb_erase_ledger::purge_archive::receipt_step::publishing"
+        },
+        "rust/crates/erase-ledger/src/purge_step.rs": {
+          "47": "rtdb_erase_ledger::purge::purge_step::attests_destruction",
+          "69": "rtdb_erase_ledger::purge::purge_step::local_file_time",
+          "76": "rtdb_erase_ledger::purge::purge_step::issuer_position",
+          "83": "rtdb_erase_ledger::purge::purge_step::current_source",
+          "90": "rtdb_erase_ledger::purge::purge_step::settles",
+          "97": "rtdb_erase_ledger::purge::purge_step::inventory",
+          "104": "rtdb_erase_ledger::purge::purge_step::dated_pending",
+          "111": "rtdb_erase_ledger::purge::purge_step::valid_loss",
+          "118": "rtdb_erase_ledger::purge::purge_step::volatile_shape",
+          "125": "rtdb_erase_ledger::purge::purge_step::family",
+          "132": "rtdb_erase_ledger::purge::purge_step::backup_matches",
+          "139": "rtdb_erase_ledger::purge::purge_step::replica_matches",
+          "146": "rtdb_erase_ledger::purge::purge_step::complete_reviews",
+          "153": "rtdb_erase_ledger::purge::purge_step::objects_punctured",
+          "160": "rtdb_erase_ledger::purge::purge_step::replica_punctured",
+          "167": "rtdb_erase_ledger::purge::purge_step::log_time",
+          "173": "rtdb_erase_ledger::purge::purge_step::positions_rise",
+          "202": "rtdb_erase_ledger::purge::purge_step::is_retired",
+          "208": "rtdb_erase_ledger::purge::purge_step::happened_by",
+          "219": "rtdb_erase_ledger::purge::purge_step::times_in_order",
+          "225": "rtdb_erase_ledger::purge::purge_step::receipt_stands",
+          "231": "rtdb_erase_ledger::purge::purge_step::kept_total_valid"
+        },
+        "rust/crates/erase-ledger/src/purge_w31_step.rs": {
+          "26": "rtdb_erase_ledger::purge::purge_w31_step::line_dated",
+          "38": "rtdb_erase_ledger::purge::purge_w31_step::counted_time",
+          "44": "rtdb_erase_ledger::purge::purge_w31_step::physical_time",
+          "52": "rtdb_erase_ledger::purge::purge_w31_step::hold_stands",
+          "61": "rtdb_erase_ledger::purge::purge_w31_step::local_settled"
+        },
+        "rust/crates/erase-ledger/src/retirement/head_step.rs": {
+          "62": "rtdb_erase_ledger::retirement::head_step::reached",
+          "72": "rtdb_erase_ledger::retirement::head_step::locate",
+          "84": "rtdb_erase_ledger::retirement::head_step::advances",
+          "92": "rtdb_erase_ledger::retirement::head_step::router_evidence_matches",
+          "104": "rtdb_erase_ledger::retirement::head_step::settled_mask_admitted",
+          "112": "rtdb_erase_ledger::retirement::head_step::record_floor_valid"
+        },
+        "rust/crates/erase-ledger/src/retirement/record.rs": {
+          "37": "rtdb_erase_ledger::retirement::record::through",
+          "43": "rtdb_erase_ledger::retirement::record::entries"
+        },
+        "rust/crates/erase-ledger/src/retirement/window.rs": {
+          "32": "rtdb_erase_ledger::retirement::window::elapsed",
+          "44": "rtdb_erase_ledger::retirement::window::after",
+          "57": "rtdb_erase_ledger::retirement::window::due",
+          "80": "rtdb_erase_ledger::retirement::window::following"
+        },
+        "rust/crates/erase-ledger/src/settled/family.rs": {
+          "50": "rtdb_erase_ledger::settled::family::all_answered",
+          "76": "rtdb_erase_ledger::settled::family::second_reading"
+        },
+        "rust/crates/erase-ledger/src/settled/opening.rs": {
+          "59": "rtdb_erase_ledger::settled::opening::left_through",
+          "67": "rtdb_erase_ledger::settled::opening::leaves_rows",
+          "81": "rtdb_erase_ledger::settled::opening::still_serves",
+          "103": "rtdb_erase_ledger::settled::opening::combined_bound"
+        },
+        "rust/crates/erase-ledger/src/settled/order.rs": {
+          "81": "rtdb_erase_ledger::settled::order::Review::of",
+          "89": "rtdb_erase_ledger::settled::order::Review::passed",
+          "102": "rtdb_erase_ledger::settled::order::raised"
+        },
+        "rust/crates/erase-ledger/src/settled/page.rs": {
+          "45": "rtdb_erase_ledger::settled::page::judged"
+        },
+        "rust/crates/erase-ledger/src/settled/roots.rs": {
+          "174": "rtdb_erase_ledger::settled::roots::is_same",
+          "198": "rtdb_erase_ledger::settled::roots::NoOlderUploads::of",
+          "224": "rtdb_erase_ledger::settled::roots::Kept::born",
+          "229": "rtdb_erase_ledger::settled::roots::Kept::lists",
+          "251": "rtdb_erase_ledger::settled::roots::Kept::admits",
+          "270": "rtdb_erase_ledger::settled::roots::carried",
+          "323": "rtdb_erase_ledger::settled::roots::RootPastErases::of",
+          "331": "rtdb_erase_ledger::settled::roots::RootPastErases::through"
+        }
+      }
+    },
     "rust/crates/eval": {
       "source": "d7aed39065d09e53503d72cfbd7e53571528f4ad88507b49bd6c40c35600a71f",
       "functions": {
