@@ -33,8 +33,6 @@ use vstd::prelude::*;
 
 #[cfg(not(all(verus_keep_ghost, typed_area)))]
 pub trait Reading<N, P> {}
-#[cfg(not(all(verus_keep_ghost, typed_area)))]
-impl<N, P, R> Reading<N, P> for R {}
 
 #[cfg(all(verus_keep_ghost, typed_area))]
 verus! {
@@ -175,6 +173,13 @@ pub struct LeavesRead { pub leaves: Vec<LeafRange> }
 
 /// An ordered page over its runs. The first item left is the candidate at a suffix and a place.
 pub struct RunsRead<'r, 'a> { pub runs: &'r [OrderedRun<'a>], pub reverse: bool }
+
+#[cfg(not(all(verus_keep_ghost, typed_area)))]
+impl<'p> Reading<Vec<(Vec<u8>, Vec<u8>)>, &'p [u8]> for GroupsRead {}
+#[cfg(not(all(verus_keep_ghost, typed_area)))]
+impl Reading<Vec<LeafRange>, u64> for LeavesRead {}
+#[cfg(not(all(verus_keep_ghost, typed_area)))]
+impl<'p> Reading<Vec<(Vec<u8>, Vec<u8>)>, (&'p [u8], &'p [u8])> for RunsRead<'_, '_> {}
 
 #[cfg(all(verus_keep_ghost, typed_area))]
 verus! {
@@ -339,6 +344,15 @@ impl<'p> PagedRead<Vec<(Vec<u8>, Vec<u8>)>, (&'p [u8], &'p [u8])> for RunsRead<'
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_read_determines_its_note_and_first_item_types() {
+        fn infer<N, P>(_: impl Reading<N, P>) {}
+
+        infer(GroupsRead { ranges: vec![] });
+        infer(LeavesRead { leaves: vec![] });
+        infer(RunsRead { runs: &[], reverse: false });
+    }
 
     #[test]
     fn one_leaf_range_includes_the_first_cell_left() {
