@@ -48,12 +48,10 @@ impl RecoveryHistory {
 
     async fn already_shipped(&self, key: &ObjectKey, bytes: &Bytes, uncertain: bool) -> Result<bool> {
         let found = self.bucket.get(key.as_str()).await.map_err(|error| register_error(key, error, uncertain))?;
-        match stands(found.as_ref(), Some(bytes)) {
-            Stands::Nothing => Ok(false),
-            Stands::Shipped => Ok(true),
-            Stands::Retired => Err(Error::ErasedUnderView),
-            Stands::Other => Err(Error::ConflictingObject(key.to_string())),
-        }
+        ship_step::readback(stands(found.as_ref(), Some(bytes))).map_err(|failure| match failure {
+            ship_step::ReadbackFailure::Erased => Error::ErasedUnderView,
+            ship_step::ReadbackFailure::Conflict => Error::ConflictingObject(key.to_string()),
+        })
     }
 
     async fn retire_once(&self, key: &ObjectKey, uncertain: bool) -> Result<RetirementReply> {

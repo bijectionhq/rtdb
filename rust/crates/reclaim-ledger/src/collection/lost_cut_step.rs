@@ -76,3 +76,10 @@ mod tests {
         assert!(!pin_write_step(true, false, false));
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> !(successor == lost),
+))]
+pub(super) fn distinct_successor(lost: u128, successor: u128) -> bool {
+    lost != successor
+}

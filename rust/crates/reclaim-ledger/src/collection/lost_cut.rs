@@ -73,7 +73,7 @@ pub struct ContinuedLoss { database: Uuid, end: Lsn, successor: Uuid }
 impl ContinuedLoss {
     pub fn new(cut: &rtdb_log::LostCut, successor: Uuid) -> Result<Self> {
         let database = cut.cursor().database().uuid();
-        if successor == database { return Err(malformed_retirement()); }
+        if !step::distinct_successor(database.as_u128(), successor.as_u128()) { return Err(malformed_retirement()); }
         Ok(Self { database, end: cut.cursor().through(), successor })
     }
 

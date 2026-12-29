@@ -248,7 +248,7 @@ impl<'a> Archive<'a> {
     }
 
     fn verified(&self, packet: &CommittedPacket) -> Result<()> {
-        if packet.database().uuid() != self.database { return Err(malformed()); }
+        if !step::packet_owner(packet.database().uuid().as_u128(), self.database.as_u128()) { return Err(malformed()); }
         packet.verify(self.log).map(drop).map_err(StorageRefusal::anomaly)
     }
 
@@ -378,8 +378,9 @@ impl<'a> Archive<'a> {
             let end = Lsn(step::search_end(range.last.0, through.0));
             let Some((at, packet)) = self.first_at_or_past(version, PackRange { last: end, ..range }, range).await? else { break; };
             let made = packet.frame(at).ok_or_else(malformed)?.cut.version();
-            if made == version { found = Some((at, packet)); }
-            if at != range.first { break; }
+            let (exact, look_earlier) = step::home_candidate(made.0, version.0, at.0, range.first.0);
+            if exact { found = Some((at, packet)); }
+            if !look_earlier { break; }
         }
         Ok(found)
     }
@@ -391,15 +392,15 @@ impl<'a> Archive<'a> {
         let key = self.key(range)?;
         let (mut low, mut high, mut found) = (within.first.0, within.last.0, None);
         while low <= high {
-            let middle = Lsn(low + (high - low) / 2);
+            let middle = Lsn(step::midpoint(low, high));
             let Some(packet) = self.cut_in(range, &key, middle).await? else { return Ok(None); };
             if packet.frame(middle).ok_or_else(malformed)?.cut.version() < version {
-                low = rtdb_storage_encoding::counter::next_or_last(middle.0);
-                if low == middle.0 { break; }
+                let Some(next) = step::search_right(middle.0) else { break; };
+                low = next;
             } else {
                 found = Some((middle, packet));
-                if middle.0 == low { break; }
-                high = middle.0 - 1;
+                let Some(previous) = step::search_left(low, middle.0) else { break; };
+                high = previous;
             }
         }
         Ok(found)
@@ -423,7 +424,7 @@ impl<'a> Archive<'a> {
             for packet in packets {
                 after = packet.last();
                 result.push(packet);
-                if after >= through { return Ok(result); }
+                if step::page_complete(after.0, through.0) { return Ok(result); }
             }
         }
         Ok(result)
@@ -442,7 +443,7 @@ impl<'a> Archive<'a> {
         let prefix = reader.read(0..pack::HEADER_BYTES as u64).await?;
         let header = pack::Header::decode(&prefix, reader.plaintext_length(), range)?;
         let slots = header.slots(&reader.read(header.index()).await?, range)?;
-        let from = slots.partition_point(|slot| slot.first <= at).saturating_sub(1);
+        let from = step::page_start(slots.partition_point(|slot| slot.first <= at));
         let wanted: Vec<_> = slots.iter().skip(from).take_while(|slot| slot.first <= through).take(max).collect();
         let (Some(first), Some(last)) = (wanted.first(), wanted.last()) else { return Ok(Vec::new()); };
         let start = first.bytes.start;
@@ -450,12 +451,12 @@ impl<'a> Archive<'a> {
         let mut next = None;
         wanted.iter().map(|slot| {
             let (from, to) = ((slot.bytes.start - start) as usize, (slot.bytes.end - start) as usize);
-            if to > bytes.len() { return Err(malformed()); }
+            if !step::packet_fits(to, bytes.len()) { return Err(malformed()); }
             let packet = CommittedPacket::decode(bytes.slice(from..to)).map_err(|_| malformed())?;
-            if packet.first() != slot.first || next.is_some_and(|next| next != Some(packet.first())) || packet.last() > range.last {
+            if !step::page_packet(next, slot.first.0, packet.first().0, packet.last().0, range.last.0) {
                 return Err(malformed());
             }
-            next = Some(packet.last().next());
+            next = Some(packet.last().next().map(|at| at.0));
             self.verified(&packet)?;
             Ok(packet)
         }).collect()

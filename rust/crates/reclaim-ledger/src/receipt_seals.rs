@@ -63,17 +63,18 @@ impl KeptRestore {
 
     /// The log proves the packet, and the marker's own header has to commit to this opening at this cut.
     pub fn verify(&self, log: &dyn RtdbLog, database: Uuid) -> Result<()> {
-        if self.packet.database().uuid() != database { return Err(malformed()); }
+        let at = address::publication_slot(database.as_u128(), self.packet.database().uuid().as_u128(), &self.opening.fields)
+            .map(Lsn).ok_or_else(malformed)?;
         self.packet.verify(log).map_err(StorageRefusal::anomaly)?;
-        let marker = self.packet.frame(self.marker_position()).ok_or_else(malformed)?;
+        let marker = self.packet.frame(at).ok_or_else(malformed)?;
         let digest = StoredFrame::decode(&marker.body)?.opening.header.restore_digest()?.ok_or_else(malformed)?;
-        if marker.cut.version() != self.marker_version() || !self.opening.verifies_digest(digest)? { return Err(malformed()); }
+        if !address::at_version(marker.cut.version(), &self.opening.fields) || !self.opening.verifies_digest(digest)? { return Err(malformed()); }
         Ok(())
     }
 
     fn encode(&self) -> Result<Bytes> {
         let opening = self.opening.encode()?;
-        let length = u32::try_from(opening.len()).map_err(|_| malformed())?;
+        let length = address::opening_length(opening.len()).ok_or_else(malformed)?;
         let packet = self.packet.encode().map_err(|_| malformed())?;
         Ok([RESTORE_OPENING, &length.to_be_bytes(), &opening, &packet].concat().into())
     }

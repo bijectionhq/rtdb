@@ -8,6 +8,8 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+pub(super) enum ReadbackFailure { Erased, Conflict }
+
 /// Only a retirement may claim a name with zero bytes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (bytes > 0)))]
 pub(super) fn payload(bytes: usize) -> bool { bytes != 0 }
@@ -86,4 +88,21 @@ pub(super) fn stands(object: Option<(bool, bool)>) -> Stands {
 ))]
 pub(super) fn prior_unknown(uncertain: bool, ambiguous: bool) -> bool {
     uncertain || ambiguous
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match standing {
+        Stands::Nothing => Ok(false),
+        Stands::Shipped => Ok(true),
+        Stands::Retired => Err(ReadbackFailure::Erased),
+        Stands::Other => Err(ReadbackFailure::Conflict),
+    },
+))]
+pub(super) fn readback(standing: Stands) -> Result<bool, ReadbackFailure> {
+    match standing {
+        Stands::Nothing => Ok(false),
+        Stands::Shipped => Ok(true),
+        Stands::Retired => Err(ReadbackFailure::Erased),
+        Stands::Other => Err(ReadbackFailure::Conflict),
+    }
 }

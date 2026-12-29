@@ -26444,6 +26444,7 @@ rust/crates/reclaim-ledger/src/collection.rs	adds_nothing_reserved	shell	thin co
 rust/crates/reclaim-ledger/src/collection.rs	admit_park	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	any_writer_claim_before	shell	thin collection shell; key_step::writer_claim_older decides
 rust/crates/reclaim-ledger/src/collection.rs	assumed	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	busy	shell	Constructs the typed busy anomaly for concurrent edits.
 rust/crates/reclaim-ledger/src/collection.rs	claim	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	claim_log_tail	shell	passes the call to claim_log_tail_with_ring without a ring
 rust/crates/reclaim-ledger/src/collection.rs	claim_log_tail_with_ring	shell	thin async I/O shell over verified collection steps
@@ -26599,6 +26600,7 @@ rust/crates/reclaim-ledger/src/collection/lost_cut.rs	has_lost_cut	shell	reads t
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	is_of	shell	lost_cut_step::{same_loss_name,corroborates} decide
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	lost_cut	shell	reads one record
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	name_and_release_pins	shell	Uses pin_write_step and attempts a hold release only for an unchanged list or a replacement under the observed tag.
+rust/crates/reclaim-ledger/src/collection/lost_cut.rs	new	shell	Checks distinct_successor before pairing the lost cursor with its successor.
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	record_lost_cut	shell	creates the record once and compares an occupied one through is_of
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	release_lost_pins	shell	Joins the observed requests and retries a lost cut write before deciding the hold release.
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	tagged_lost_cut	shell	reads one record with its tag
@@ -26643,6 +26645,8 @@ rust/crates/reclaim-ledger/src/held_answers/recording.rs	require_recordable	shel
 rust/crates/reclaim-ledger/src/held_answers/recording.rs	reservation_act	shell	carries out one act that ReserveRun asked for
 rust/crates/reclaim-ledger/src/held_answers/recording.rs	reserve	shell	require_recordable refuses the handles and reserve_run decides; carries out its acts
 rust/crates/reclaim-ledger/src/held_answers/recording.rs	told_unlike	shell	tells other bytes, a missing lease and a corrupt one alike, and passes any other failure
+rust/crates/reclaim-ledger/src/receipt_seals.rs	decode	shell	Splits the tagged bytes at the stored opening length and forwards both slices to their respective decoders.
+rust/crates/reclaim-ledger/src/receipt_seals.rs	encode	shell	Prefixes the encoded opening and packet with the format tag and checked opening_length.
 rust/crates/reclaim-ledger/src/receipt_seals.rs	keep	shell	one put of the unit; open callees: put_unit (unit-store/src/unit_store.rs)
 rust/crates/reclaim-ledger/src/receipt_seals.rs	keep_restore_opening	shell	Claims the authorized slot and on conflict reloads the same signed opening before recording its version, propagating all other errors
 rust/crates/reclaim-ledger/src/receipt_seals.rs	owns	shell	Projects scoped_path::name under the database prefix and fails closed on malformed paths
@@ -26655,10 +26659,18 @@ rust/crates/reclaim-ledger/src/receipt_seals.rs	restore_marker	shell	reads and d
 rust/crates/reclaim-ledger/src/receipt_seals.rs	restore_opening	shell	decodes one signed opening with the requested replication and translates at_position refusal to malformed
 rust/crates/reclaim-ledger/src/receipt_seals.rs	restore_opening_key	shell	formats the log position under the scoped restore openings directory
 rust/crates/reclaim-ledger/src/receipt_seals.rs	restore_version_key	shell	formats the version under the scoped restore versions directory
+rust/crates/reclaim-ledger/src/receipt_seals.rs	verify	shell	Checks publication_slot before verifying the packet and checks at_version before comparing the opening digest.
+rust/crates/reclaim-ledger/src/recovery.rs	already_shipped	shell	Reads the current object and translates the readback verdict into a storage error or confirmation.
 rust/crates/reclaim-ledger/src/recovery.rs	bucket_name	shell	forwards the bucket name from RecoveryHistory unchanged
-rust/crates/reclaim-ledger/src/recovery.rs	read	shell	forwards the key to RecoveryHistory and preserves its optional bytes and error
-rust/crates/reclaim-ledger/src/recovery.rs	retire	shell	passes the call to the inner retirement port
-rust/crates/reclaim-ledger/src/recovery.rs	ship	shell	passes the call to the inner port
+rust/crates/reclaim-ledger/src/recovery.rs	new	shell	Pairs the bucket with an empty shared cell for the versioning probe.
+rust/crates/reclaim-ledger/src/recovery.rs	read	shell	Checks bucket posture and maps a retired name from stands to ErasedUnderView.
+rust/crates/reclaim-ledger/src/recovery.rs	register_cause	shell	Maps each register refusal to its typed anomaly and preserves denial context.
+rust/crates/reclaim-ledger/src/recovery.rs	register_error	shell	Attaches the key and carries write doubt according to prior_unknown.
+rust/crates/reclaim-ledger/src/recovery.rs	require_unversioned	shell	Caches only a successful unversioned bucket probe and forwards register errors.
+rust/crates/reclaim-ledger/src/recovery.rs	retire	shell	Runs bounded tombstone attempts and carries uncertainty as directed by retirement_reply_step.
+rust/crates/reclaim-ledger/src/recovery.rs	retire_once	shell	Uses retirement to select the conditional tombstone write and translates the provider reply for retirement_reply_step.
+rust/crates/reclaim-ledger/src/recovery.rs	ship	shell	Checks payload and bucket posture before create and calls already_shipped on lost or ambiguous writes.
+rust/crates/reclaim-ledger/src/recovery.rs	stands	shell	Projects length and byte equality for ship_step::stands.
 rust/crates/reclaim-ledger/src/root_history.rs	cover	shell	coverage::cover decides; names its refusal
 rust/crates/reclaim-ledger/src/root_history.rs	malformed	shell	Constructs the typed ROOT_REGISTRY anomaly used when publication, checkpoint or coverage validation fails
 rust/crates/reclaim-ledger/src/root_history.rs	observe_seal	shell	sealed_root decides; then resume_seal records it; open callees: sealed_root (reclaim-ledger/src/collection.rs)
@@ -26677,8 +26689,11 @@ rust/crates/reclaim-ledger/src/seal_archive.rs	directory	shell	resolves the data
 rust/crates/reclaim-ledger/src/seal_archive.rs	encode	shell	encodes the physical manifest and its version
 rust/crates/reclaim-ledger/src/seal_archive.rs	evidence_bound	shell	checks retry and debt evidence over the contiguous prefix
 rust/crates/reclaim-ledger/src/seal_archive.rs	expired_upload	shell	checks ownership and the physical endpoint of an uploaded pack
+rust/crates/reclaim-ledger/src/seal_archive.rs	first_at_or_past	shell	Reads the midpoint packet and narrows the interval with search_left or search_right according to the observed version.
 rust/crates/reclaim-ledger/src/seal_archive.rs	first_unarchived	shell	first_missing decides over the manifest; open callees: manifest (this file)
 rust/crates/reclaim-ledger/src/seal_archive.rs	forget_deleted	shell	Uses whole_prefix and let_go on the deleted prefix of the observed manifest and retries a contested tag.
+rust/crates/reclaim-ledger/src/seal_archive.rs	header	shell	Decodes the stored frame and projects its opening header.
+rust/crates/reclaim-ledger/src/seal_archive.rs	home	shell	Searches clipped packs in reverse and uses home_candidate to retain an exact hit and decide whether to continue.
 rust/crates/reclaim-ledger/src/seal_archive.rs	index	shell	retries conditional publication using index_step placement
 rust/crates/reclaim-ledger/src/seal_archive.rs	keep	shell	uploads a pack and verifies any conflicting stored object
 rust/crates/reclaim-ledger/src/seal_archive.rs	kept	shell	KeptRecords::of decides over the manifest; open callees: manifest (this file)
@@ -26686,15 +26701,22 @@ rust/crates/reclaim-ledger/src/seal_archive.rs	kept_pack	shell	checks the retain
 rust/crates/reclaim-ledger/src/seal_archive.rs	key	shell	builds the canonical pack object key
 rust/crates/reclaim-ledger/src/seal_archive.rs	last_committed	shell	finds the newest committed header time
 rust/crates/reclaim-ledger/src/seal_archive.rs	last_time	shell	walks sealed batches backward with a strict previous_position
+rust/crates/reclaim-ledger/src/seal_archive.rs	malformed	shell	Constructs the typed cut evidence anomaly for unreadable archive or restore bytes.
 rust/crates/reclaim-ledger/src/seal_archive.rs	manifest	shell	reads the tagged index or starts an empty manifest
 rust/crates/reclaim-ledger/src/seal_archive.rs	manifest_key	shell	builds the manifest object key
+rust/crates/reclaim-ledger/src/seal_archive.rs	packets_after	shell	Uses needs_page, pack_budget and page_complete to read contiguous packets within the remaining allowance.
 rust/crates/reclaim-ledger/src/seal_archive.rs	packs_through	shell	takes the prefix admitted by include_pack
 rust/crates/reclaim-ledger/src/seal_archive.rs	page	shell	maps a missing pack to an absent page
 rust/crates/reclaim-ledger/src/seal_archive.rs	parse	shell	parses the key and checks canonical spelling and bounds
 rust/crates/reclaim-ledger/src/seal_archive.rs	publish	shell	passes the entry to index; open callees: index (this file)
-rust/crates/reclaim-ledger/src/seal_archive.rs	read_page	shell	reads authenticated seal and opening ranges for the requested interval
+rust/crates/reclaim-ledger/src/seal_archive.rs	read_page	shell	Reads the header, index and selected byte range, checking page_packet and log proof for each decoded packet.
 rust/crates/reclaim-ledger/src/seal_archive.rs	replace_manifest	shell	creates or conditionally replaces the tagged manifest
 rust/crates/reclaim-ledger/src/seal_archive.rs	retired	shell	returns keys selected by the inclusive retention floor
+rust/crates/reclaim-ledger/src/seal_archive.rs	verified	shell	Checks packet_owner before asking the log to verify the packet.
+rust/crates/reclaim-ledger/src/seal_archive/pack.rs	decode	shell	Parses header fields for valid_header or decodes whole packets under packet_fits, indexed_packet and ends_at.
+rust/crates/reclaim-ledger/src/seal_archive/pack.rs	encode	shell	Writes header, slots and encoded packets in order after pack_member checks continuity and ownership.
+rust/crates/reclaim-ledger/src/seal_archive/pack.rs	index	shell	Builds the byte range from the fixed header length to index_end.
+rust/crates/reclaim-ledger/src/seal_archive/pack.rs	slots	shell	Decodes index chunks under whole_index, slot_position and slot_end and checks the final object length with ends_at.
 rust/crates/reclaim/src/admission.rs	owed_verdict	shell	wraps the database admitted by judge or forwards its pending action
 rust/crates/reclaim/src/cold_erasure.rs	decide_cold_object_removal	shell	asks decide_object_removal over the projected evidence
 rust/crates/reclaim/src/cold_erasure.rs	objects_of	shell	looks up the objects of a manifest and refuses one that was not loaded

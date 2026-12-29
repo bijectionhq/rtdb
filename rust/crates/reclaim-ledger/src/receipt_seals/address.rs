@@ -42,6 +42,14 @@ pub(super) fn at_version(version: Version, fields: &RestoredControlFields) -> bo
     fields.marker_version.0 == version.0
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures (out is Some) <==> length <= u32::MAX,
+        out matches Some(n) ==> n as int == length as int,
+))]
+pub(super) fn opening_length(length: usize) -> Option<u32> {
+    if length as u64 > u32::MAX as u64 { None } else { Some(length as u32) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

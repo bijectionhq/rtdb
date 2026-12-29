@@ -10,7 +10,7 @@ use rtdb_log::CommittedPacket;
 use rtdb_storage_encoding::coord::Lsn;
 use rtdb_value::error::Result;
 
-use super::{PackRange, malformed};
+use super::{PackRange, malformed, step};
 
 const NAME: &[u8; 12] = b"RTDB-PACKETS";
 const FORMAT: u8 = 1;
@@ -18,6 +18,7 @@ const FORMAT: u8 = 1;
 pub(super) const HEADER_BYTES: usize = NAME.len() + 1 + 8 + 8 + 4;
 /// The first position of a packet and the end of its bytes, counted from the first packet.
 const SLOT_BYTES: usize = 8 + 8;
+const _: () = assert!(HEADER_BYTES == 33 && SLOT_BYTES == 16);
 
 pub(super) struct Header {
     count: u32,
@@ -42,7 +43,7 @@ pub(super) fn encode(packets: &[CommittedPacket]) -> Result<(PackRange, Bytes)> 
     let mut body = Vec::new();
     let mut next = Some(range.first);
     for packet in packets {
-        if next != Some(packet.first()) || packet.database() != first.database() { return Err(malformed()); }
+        if !step::pack_member(next.map(|at| at.0), packet.first().0, packet.database() == first.database()) { return Err(malformed()); }
         next = packet.last().next();
         body.extend_from_slice(&packet.encode().map_err(|_| malformed())?);
         head.extend(packet.first().0.to_be_bytes());
@@ -60,34 +61,33 @@ impl Header {
         let (last, rest) = rest.split_first_chunk::<8>().ok_or_else(malformed)?;
         let count = u32::from_be_bytes(rest.try_into().map_err(|_| malformed())?);
         let named = PackRange { first: Lsn(u64::from_be_bytes(*first)), last: Lsn(u64::from_be_bytes(*last)) };
-        let records = range.last.0.checked_sub(range.first.0).ok_or_else(malformed)?;
-        let header = Self { count, length };
-        if named != range || count == 0 || u64::from(count) - 1 > records || header.index().end > length { return Err(malformed()); }
-        Ok(header)
+        if !step::valid_header(named == range, range.first.0, range.last.0, count, length) { return Err(malformed()); }
+        Ok(Self { count, length })
     }
 
     pub(super) fn index(&self) -> Range<u64> {
-        HEADER_BYTES as u64..HEADER_BYTES as u64 + u64::from(self.count) * SLOT_BYTES as u64
+        HEADER_BYTES as u64..step::index_end(self.count)
     }
 
     /// Where the packets of `range` stand. They follow each other without a gap, up to the end of the object.
     pub(super) fn slots(&self, index: &[u8], range: PackRange) -> Result<Vec<Slot>> {
         let start = self.index().end;
         let (slots, rest) = index.as_chunks::<SLOT_BYTES>();
-        if !rest.is_empty() || slots.len() as u64 != u64::from(self.count) { return Err(malformed()); }
+        if !step::whole_index(slots.len(), rest.len(), self.count) { return Err(malformed()); }
         let mut placed: Vec<Slot> = Vec::with_capacity(slots.len());
         for slot in slots {
             let (first, end) = slot.split_first_chunk::<8>().ok_or_else(malformed)?;
             let first = Lsn(u64::from_be_bytes(*first));
-            let end = start.checked_add(u64::from_be_bytes(end.try_into().map_err(|_| malformed())?)).ok_or_else(malformed)?;
-            let (follows, from) = match placed.last() {
-                None => (first == range.first, start),
-                Some(last) => (first > last.first, last.bytes.end),
+            let offset = u64::from_be_bytes(end.try_into().map_err(|_| malformed())?);
+            let (previous, from) = match placed.last() {
+                None => (None, start),
+                Some(last) => (Some(last.first.0), last.bytes.end),
             };
-            if !follows || first > range.last || end <= from { return Err(malformed()); }
+            let end = step::slot_end(start, offset, from).ok_or_else(malformed)?;
+            if !step::slot_position(previous, range.first.0, range.last.0, first.0) { return Err(malformed()); }
             placed.push(Slot { first, bytes: from..end });
         }
-        if placed.last().is_none_or(|last| last.bytes.end != self.length) { return Err(malformed()); }
+        if !step::ends_at(placed.last().map(|last| last.bytes.end), self.length) { return Err(malformed()); }
         Ok(placed)
     }
 }
@@ -102,13 +102,13 @@ pub(super) fn decode(bytes: &Bytes, range: PackRange) -> Result<Vec<CommittedPac
     let mut packets = Vec::with_capacity(slots.len());
     for slot in slots {
         let (start, end) = (usize::try_from(slot.bytes.start).map_err(|_| malformed())?, usize::try_from(slot.bytes.end).map_err(|_| malformed())?);
-        if end > bytes.len() { return Err(malformed()); }
+        if !step::packet_fits(end, bytes.len()) { return Err(malformed()); }
         let packet = CommittedPacket::decode(bytes.slice(start..end)).map_err(|_| malformed())?;
-        if Some(packet.first()) != next || packet.first() != slot.first { return Err(malformed()); }
+        if !step::indexed_packet(next.map(|at| at.0), slot.first.0, packet.first().0) { return Err(malformed()); }
         next = packet.last().next();
         packets.push(packet);
     }
-    if packets.last().is_none_or(|packet| packet.last() != range.last) { return Err(malformed()); }
+    if !step::ends_at(packets.last().map(|packet| packet.last().0), range.last.0) { return Err(malformed()); }
     Ok(packets)
 }
 

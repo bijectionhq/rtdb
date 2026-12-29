@@ -111700,6 +111700,26 @@
     },
     "rust/crates/reclaim-ledger": {
       "required": {
+        "rtdb_reclaim_ledger::seal_archive::seal_archive_step::pack_member": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+        "rtdb_reclaim_ledger::seal_archive::seal_archive_step::index_end": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+        "rtdb_reclaim_ledger::seal_archive::seal_archive_step::valid_header": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+        "rtdb_reclaim_ledger::seal_archive::seal_archive_step::whole_index": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+        "rtdb_reclaim_ledger::seal_archive::seal_archive_step::slot_position": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+        "rtdb_reclaim_ledger::seal_archive::seal_archive_step::slot_end": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+        "rtdb_reclaim_ledger::seal_archive::seal_archive_step::ends_at": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+        "rtdb_reclaim_ledger::seal_archive::seal_archive_step::indexed_packet": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+        "rtdb_reclaim_ledger::seal_archive::seal_archive_step::packet_fits": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+        "rtdb_reclaim_ledger::seal_archive::seal_archive_step::page_packet": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+        "rtdb_reclaim_ledger::seal_archive::seal_archive_step::page_start": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+        "rtdb_reclaim_ledger::seal_archive::seal_archive_step::page_complete": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+        "rtdb_reclaim_ledger::seal_archive::seal_archive_step::home_candidate": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+        "rtdb_reclaim_ledger::seal_archive::seal_archive_step::midpoint": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+        "rtdb_reclaim_ledger::seal_archive::seal_archive_step::search_right": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+        "rtdb_reclaim_ledger::seal_archive::seal_archive_step::search_left": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+        "rtdb_reclaim_ledger::seal_archive::seal_archive_step::packet_owner": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+        "rtdb_reclaim_ledger::collection::lost_cut_step::distinct_successor": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
+        "rtdb_reclaim_ledger::receipt_seals::address::opening_length": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
+        "rtdb_reclaim_ledger::recovery::ship_step::readback": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
         "rtdb_reclaim_ledger::collection::basis::Selected::checkpoint": "rust/crates/reclaim-ledger/src/collection/basis.rs",
         "rtdb_reclaim_ledger::collection::basis::Selected::into_root": "rust/crates/reclaim-ledger/src/collection/basis.rs",
         "rtdb_reclaim_ledger::collection::basis::TrimEvidence::checkpoint": "rust/crates/reclaim-ledger/src/collection/basis.rs",
@@ -111921,6 +111941,146 @@
         "rtdb_reclaim_ledger::root_history::coverage::names_root": "rust/crates/reclaim-ledger/src/root_history/coverage.rs"
       },
       "controls": {
+        "ledger_pack_member": {
+          "function": "rtdb_reclaim_ledger::seal_archive::seal_archive_step::pack_member",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "    match next { Some(at) => at == first && same_database, None => false }\n}",
+          "replace": "    match next { Some(at) => at == first, None => false }\n}",
+          "defect": "Allows a packet from another database into the pack."
+        },
+        "ledger_index_end": {
+          "function": "rtdb_reclaim_ledger::seal_archive::seal_archive_step::index_end",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "    33 + (count as u64) * 16\n}",
+          "replace": "    33 + (count as u64) * 8\n}",
+          "defect": "Counts only one word of each slot."
+        },
+        "ledger_valid_header": {
+          "function": "rtdb_reclaim_ledger::seal_archive::seal_archive_step::valid_header",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "    named && count != 0 && first <= last && (count as u64) - 1 <= last - first && index_end(count) <= length\n}",
+          "replace": "    named && count != 0 && first <= last && (count as u64) - 1 <= last - first\n}",
+          "defect": "Accepts an index longer than the object."
+        },
+        "ledger_whole_index": {
+          "function": "rtdb_reclaim_ledger::seal_archive::seal_archive_step::whole_index",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "    trailing == 0 && slots as u64 == count as u64\n}",
+          "replace": "    slots as u64 == count as u64\n}",
+          "defect": "Ignores a partial trailing slot."
+        },
+        "ledger_slot_position": {
+          "function": "rtdb_reclaim_ledger::seal_archive::seal_archive_step::slot_position",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "    if at > last { return false; }\n    match previous { None => at == first, Some(p) => at > p }\n}",
+          "replace": "    match previous { None => at == first, Some(p) => at > p }\n}",
+          "defect": "Allows a packet to begin past the named end."
+        },
+        "ledger_slot_end": {
+          "function": "rtdb_reclaim_ledger::seal_archive::seal_archive_step::slot_end",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "    if offset > u64::MAX - start { return None; }\n    let end = start + offset;\n    if end > from { Some(end) } else { None }\n}",
+          "replace": "    if offset > u64::MAX - start { return None; }\n    let end = start + offset;\n    if end >= from { Some(end) } else { None }\n}",
+          "defect": "Admits an empty packet span."
+        },
+        "ledger_ends_at": {
+          "function": "rtdb_reclaim_ledger::seal_archive::seal_archive_step::ends_at",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "    match actual { Some(end) => end == expected, None => false }\n}",
+          "replace": "    match actual { Some(end) => end <= expected, None => false }\n}",
+          "defect": "Accepts a short final packet or an unindexed suffix."
+        },
+        "ledger_indexed_packet": {
+          "function": "rtdb_reclaim_ledger::seal_archive::seal_archive_step::indexed_packet",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "    match next { Some(at) => at == first && first == slot, None => false }\n}",
+          "replace": "    match next { Some(at) => at == first, None => false }\n}",
+          "defect": "Disregards the packet position in the slot."
+        },
+        "ledger_packet_fits": {
+          "function": "rtdb_reclaim_ledger::seal_archive::seal_archive_step::packet_fits",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "    end <= length\n}",
+          "replace": "    end < length\n}",
+          "defect": "Rejects the packet that finishes the object."
+        },
+        "ledger_page_packet": {
+          "function": "rtdb_reclaim_ledger::seal_archive::seal_archive_step::page_packet",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "    if last > bound { return false; }\n    match next { None => first == slot, Some(at) => indexed_packet(at, slot, first) }\n}",
+          "replace": "    match next { None => first == slot, Some(at) => indexed_packet(at, slot, first) }\n}",
+          "defect": "Lets an authenticated page run beyond the pack."
+        },
+        "ledger_page_start": {
+          "function": "rtdb_reclaim_ledger::seal_archive::seal_archive_step::page_start",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "    if past == 0 { 0 } else { past - 1 }\n}",
+          "replace": "    past\n}",
+          "defect": "Skips the slot containing the requested position."
+        },
+        "ledger_page_complete": {
+          "function": "rtdb_reclaim_ledger::seal_archive::seal_archive_step::page_complete",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "    last >= through\n}",
+          "replace": "    last > through\n}",
+          "defect": "Continues reading after an exact endpoint."
+        },
+        "ledger_home_candidate": {
+          "function": "rtdb_reclaim_ledger::seal_archive::seal_archive_step::home_candidate",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "    (made == requested, at == first)\n}",
+          "replace": "    (made >= requested, at == first)\n}",
+          "defect": "Returns the next version for an absent version."
+        },
+        "ledger_midpoint": {
+          "function": "rtdb_reclaim_ledger::seal_archive::seal_archive_step::midpoint",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "    low + (high - low) / 2\n}",
+          "replace": "    low\n}",
+          "defect": "Searches at the lower endpoint regardless of interval width."
+        },
+        "ledger_search_right": {
+          "function": "rtdb_reclaim_ledger::seal_archive::seal_archive_step::search_right",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "    if middle == u64::MAX { None } else { Some(middle + 1) }\n}",
+          "replace": "    Some(middle)\n}",
+          "defect": "Repeats a probe after finding a lower version."
+        },
+        "ledger_search_left": {
+          "function": "rtdb_reclaim_ledger::seal_archive::seal_archive_step::search_left",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "    if middle > low { Some(middle - 1) } else { None }\n}",
+          "replace": "    if middle > low { Some(middle) } else { None }\n}",
+          "defect": "Keeps the candidate in the remaining search."
+        },
+        "ledger_packet_owner": {
+          "function": "rtdb_reclaim_ledger::seal_archive::seal_archive_step::packet_owner",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "    owner == database\n}",
+          "replace": "    owner != database\n}",
+          "defect": "Accepts proof for a different archive."
+        },
+        "ledger_distinct_successor": {
+          "function": "rtdb_reclaim_ledger::collection::lost_cut_step::distinct_successor",
+          "file": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
+          "find": "    lost != successor\n}",
+          "replace": "    lost == successor\n}",
+          "defect": "Allows a lost database to continue itself."
+        },
+        "ledger_opening_length": {
+          "function": "rtdb_reclaim_ledger::receipt_seals::address::opening_length",
+          "file": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
+          "find": "    if length as u64 > u32::MAX as u64 { None } else { Some(length as u32) }\n}",
+          "replace": "    Some(length as u32)\n}",
+          "defect": "Truncates the opening length in a restore receipt."
+        },
+        "ledger_readback": {
+          "function": "rtdb_reclaim_ledger::recovery::ship_step::readback",
+          "file": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+          "find": "    match standing {\n        Stands::Nothing => Ok(false),\n        Stands::Shipped => Ok(true),\n        Stands::Retired => Err(ReadbackFailure::Erased),\n        Stands::Other => Err(ReadbackFailure::Conflict),\n    }\n}",
+          "replace": "    match standing {\n        Stands::Nothing => Ok(true),\n        Stands::Shipped => Ok(true),\n        Stands::Retired => Err(ReadbackFailure::Erased),\n        Stands::Other => Err(ReadbackFailure::Conflict),\n    }\n}",
+          "defect": "Confirms an absent recovery copy."
+        },
         "root_ignores_position": {
           "function": "rtdb_reclaim_ledger::collection::register::same_root",
           "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
