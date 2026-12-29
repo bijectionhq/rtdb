@@ -49014,6 +49014,7 @@
         "rtdb_erasure::overlooked::sweep_begun": "rust/crates/erasure/src/overlooked.rs",
         "rtdb_erasure::overlooked::unread_entry": "rust/crates/erasure/src/overlooked.rs",
         "rtdb_erasure::passes::collection::collection_w50_step::claim_waits": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+        "rtdb_erasure::passes::collection::collection_w50_step::transfer_keeps_record": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
         "rtdb_erasure::passes::collection::collection_w50_step::defer_parked_floor": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
         "rtdb_erasure::passes::collection::collection_w50_step::log_complete": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
         "rtdb_erasure::passes::collection::collection_w50_step::lost_log_waits": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
@@ -51202,6 +51203,12 @@
           "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
           "find": "    recorded || leased || changed\n",
           "replace": "    recorded || changed\n"
+        },
+        "w50-a01-transfer-keeps-record": {
+          "function": "rtdb_erasure::passes::collection::collection_w50_step::transfer_keeps_record",
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "    !recorded || owner_reads || own_page\n",
+          "replace": "    !recorded || owner_reads\n"
         },
         "w50-a01-conflicts": {
           "function": "rtdb_erasure::passes::erasure::swap::swap_w50_step::conflicts",

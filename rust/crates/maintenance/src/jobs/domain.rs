@@ -1328,6 +1328,19 @@ impl DomainJobs {
         captured.take(built.map(drop))
     }
 
+    fn resident_tables(job: &JobKind, catalog: &BoundedCatalog) -> Vec<TableRef> {
+        let mut resident_tables = vec![job.table().clone()];
+        if let JobKind::Compaction { table, .. } = job
+            && let Some((_, indexed)) = rtdb_typed_index::seek::Index::named(table)
+        {
+            let indexed_ref = indexed.table_ref();
+            if catalog.table_catalog().entry(&indexed_ref).is_some() {
+                resident_tables.push(indexed_ref);
+            }
+        }
+        resident_tables
+    }
+
     /// Executes `request` as one publication of its own, recording its objects' names in the publication's
     /// keyring before returning the reply the writer commits.
     async fn execute_job(
@@ -1343,15 +1356,7 @@ impl DomainJobs {
         let erasures = self.chain_erasures(&chain, &request.ledger).await?;
         let erased = Arc::clone(&erasures.value);
         let publication = self.publication(db_id, root, meta.lineage_id(), uploads);
-        let mut resident_tables = vec![job.table().clone()];
-        if let JobKind::Compaction { table, .. } = job
-            && let Some((_, indexed)) = rtdb_typed_index::seek::Index::named(table)
-        {
-            let indexed_ref = indexed.table_ref();
-            if catalog.table_catalog().entry(&indexed_ref).is_some() {
-                resident_tables.push(indexed_ref);
-            }
-        }
+        let resident_tables = Self::resident_tables(job, &catalog);
         let head = HeadState::from_parts((*catalog).clone(), Arc::new(meta), LiveIndex::new(None, TrieConfig::default()), self.lineage_keys(db_id).await?)?
             .make_resident(&resident_tables).await?
             .with_lineage_erasures(Arc::clone(&erased));

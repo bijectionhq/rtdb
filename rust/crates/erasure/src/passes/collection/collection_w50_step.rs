@@ -51,6 +51,20 @@ pub(super) fn claim_waits(recorded: bool, leased: bool, changed: bool) -> bool {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+pub(super) open spec fn transfer_keeps_record_spec(recorded: bool, owner_reads: bool, own_page: bool) -> bool {
+    !(recorded && !owner_reads && !own_page)
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == transfer_keeps_record_spec(recorded, owner_reads, own_page)))]
+pub(super) fn transfer_keeps_record(recorded: bool, owner_reads: bool, own_page: bool) -> bool {
+    !recorded || owner_reads || own_page
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
 pub(super) open spec fn release_ring_spec(retired: bool, unopened: bool) -> bool {
     !(!retired && !unopened)
 }
@@ -171,6 +185,14 @@ pub(super) fn landed_object(added: bool, retired: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_recorded_non_page_transfer_to_another_reader_releases_the_record() {
+        assert!(!transfer_keeps_record(true, false, false));
+        assert!(transfer_keeps_record(false, false, false));
+        assert!(transfer_keeps_record(true, true, false));
+        assert!(transfer_keeps_record(true, false, true));
+    }
 
     #[test]
     fn final_retirement_alone_can_establish_a_trimmed_root() {

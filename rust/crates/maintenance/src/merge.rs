@@ -780,7 +780,6 @@ impl SegmentCompactor {
         survivors: Option<&IndexSurvivors>, tally: &mut Tally,
     ) -> Result<(Vec<PageEvent>, Vec<UnreadRow>)> {
         let mut stays = |found: Found| row_stays(tally, &found);
-        let mut unread = Vec::new();
         if let Some(mask) = &job.mask {
             let (mut row, mut retained) = (0, 0);
             while let Some(event) = events.get_mut(row) {
@@ -796,7 +795,13 @@ impl SegmentCompactor {
             }
             events.truncate(retained);
         }
-        for event in &events {
+        let unread = self.unread_rows(&events);
+        Ok((events, unread))
+    }
+
+    fn unread_rows(&self, events: &[PageEvent]) -> Vec<UnreadRow> {
+        let mut unread = Vec::new();
+        for event in events {
             let read = match event.unread_column(&self.memory) {
                 Ok(None) => continue,
                 Ok(Some(column)) => RowRead::Unread(column.to_owned()),
@@ -804,7 +809,7 @@ impl SegmentCompactor {
             };
             unread.push((event.iid, read));
         }
-        Ok((events, unread))
+        unread
     }
 
     /// Goes on over a cell that no reader decodes, or refuses its file by the row that holds it.

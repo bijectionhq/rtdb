@@ -1769,8 +1769,10 @@ class ReclamationShellTests(ShellCase):
             ("reclaim-wiring", "retirement settlement refreshes the roots and deletes only on the kernel Delete, with every reader but a finally retired owner"),
         ):
             self.check_rejected_replacements(
-                shell, law, "at.is_none() || reader == db || own_page",
-                ("reader == db || own_page", "at.is_none() || own_page", "at.is_none() || reader == db", "true"),
+                shell, law, "collection_w50_step::transfer_keeps_record(at.is_some(), reader == db, own_page)",
+                ("collection_w50_step::transfer_keeps_record(true, reader == db, own_page)",
+                 "collection_w50_step::transfer_keeps_record(at.is_some(), false, own_page)",
+                 "collection_w50_step::transfer_keeps_record(at.is_some(), reader == db, false)", "true"),
             )
             self.check_rejected_replacements(
                 shell, law, "key.as_str().starts_with(page_directory(database_id(db))?.as_str())",

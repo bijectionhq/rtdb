@@ -2813,7 +2813,7 @@ impl Reclamation<'_> {
             RemovalDecision::Keep(KeepReason::UnsettledRetirement | KeepReason::UnknownCoverage) => ProbeDecision::Stop,
             RemovalDecision::Keep(KeepReason::ReachableBy(reader)) => {
                 let own_page = key.as_str().starts_with(page_directory(database_id(db))?.as_str());
-                ProbeDecision::Transferred { keeps_record: at.is_none() || reader == db || own_page }
+                ProbeDecision::Transferred { keeps_record: collection_w50_step::transfer_keeps_record(at.is_some(), reader == db, own_page) }
             }
         })
     }

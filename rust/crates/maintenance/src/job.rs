@@ -521,14 +521,24 @@ impl TableFollowups {
             let taken = taken(&planned, &idle);
             planned.extend(plan_dropped_table_jobs(tries, base, witness, mask, &taken, meta.as_ref(), below, turn)?);
         }
+        Self::extend_cold(&mut planned, tries, base, witness, mask, cold, meta.as_ref(), held, idle, turn)?;
+        plan_table_full_and_redate(tries, base, witness, mask, dead_below, hits, cold.is_some(), meta.as_ref(), held, idle, turn, target, planned)
+    }
+
+    #[expect(clippy::too_many_arguments, reason = "cold graduation uses the table plan and its file exclusions")]
+    fn extend_cold(
+        planned: &mut Vec<CompactionJob>, tries: &TableTries, base: Version, witness: Option<Version>,
+        mask: Option<&Arc<LineageErasures>>, cold: Option<(ColdTierPolicy, Option<Timestamp>)>,
+        meta: Option<&DbHead>, held: &HeldFiles, idle: &BTreeSet<ObjectName>, turn: u64,
+    ) -> Result<()> {
         if let Some((policy, explicit_now)) = cold
-            && let Some(now) = explicit_now.or_else(|| meta.as_ref().and_then(DbHead::witnessed_lo))
+            && let Some(now) = explicit_now.or_else(|| meta.and_then(DbHead::witnessed_lo))
         {
             let idle: BTreeSet<ObjectName> = idle.union(&held.warm).copied().collect();
-            let taken = taken(&planned, &idle);
-            planned.extend(plan_cold_graduation_jobs(tries, base, witness, mask, &taken, meta.as_ref(), policy, now, turn)?);
+            let taken = taken(planned, &idle);
+            planned.extend(plan_cold_graduation_jobs(tries, base, witness, mask, &taken, meta, policy, now, turn)?);
         }
-        plan_table_full_and_redate(tries, base, witness, mask, dead_below, hits, cold.is_some(), meta.as_ref(), held, idle, turn, target, planned)
+        Ok(())
     }
 }
 

@@ -4647,7 +4647,7 @@ class HistoryShellTests(ShellCase):
              (("let taken = BTreeSet::new();\n"
                "                planned.extend(plan_receipt_reclamation_jobs("),)),
             ("a file in a compaction job inherits that job's removal deadline instead of a rewrite of its own (K11)",
-             ("let taken = taken(&planned, &idle);\n"
+             ("let taken = taken(planned, &idle);\n"
               "            planned.extend(plan_cold_graduation_jobs("),
              (("let taken = BTreeSet::new();\n"
                "            planned.extend(plan_cold_graduation_jobs("),)),

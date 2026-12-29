@@ -31,6 +31,7 @@
     "proof::collection_w50_step::same_parked_root": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
     "proof::collection_w50_step::lost_log_waits": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
     "proof::collection_w50_step::claim_waits": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+    "proof::collection_w50_step::transfer_keeps_record": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
     "proof::collection_w50_step::release_ring": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
     "proof::collection_w50_step::probe_upload": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
     "proof::collection_w50_step::log_complete": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
@@ -299,6 +300,23 @@
         {
           "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
           "function": "claim_waits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a01-transfer-keeps-record": {
+      "defect": "Drops the retirement record for an owner page reached by another reader.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "    !recorded || owner_reads || own_page\n",
+          "replace": "    !recorded || owner_reads\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "function": "transfer_keeps_record",
           "category": "postcondition not satisfied"
         }
       ]

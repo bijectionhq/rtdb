@@ -1548,6 +1548,7 @@ rust/crates/lang/src/functions/mod.rs	shared_builtins	shell	Shares the immutable
 rust/crates/lang/src/functions/mod.rs	with_builtins	shell	Collects scalar, aggregate, window and table definitions for the catalog builder.
 rust/crates/lang/src/lift.rs	check_row	shell	Calls the context cancellation port when kernel_step::poll_due selects the row.
 rust/crates/maintenance/src/compact/step.rs	row_bytes	shell	row_size decides
+rust/crates/maintenance/src/job.rs	extend_cold	shell	resolve the graduation clock and exclude warm and already planned files before cold graduation
 rust/crates/maintenance/src/job.rs	file_horizon	shell	projects the retry horizon from the file summary
 rust/crates/maintenance/src/job.rs	table	shell	borrows the table of the job variant
 rust/crates/maintenance/src/unjudged_row.rs	fmt	shell	Formats the row id, column and location of an unreadable cell.
@@ -22104,6 +22105,7 @@ rust/crates/maintenance/src/jobs/domain.rs	removal_stage_kind	shell	one stage of
 rust/crates/maintenance/src/jobs/domain.rs	removal_standing	shell	scans the owed files at the witnessed time; should_read_owed_before_judging and judge_standing decide
 rust/crates/maintenance/src/jobs/domain.rs	removal_state	shell	one report state for each kind of domain_step
 rust/crates/maintenance/src/jobs/domain.rs	report_removal	shell	domain_step::classify_removal_report decides; tells the observer
+rust/crates/maintenance/src/jobs/domain.rs	resident_tables	shell	load the job table and the catalogued source of a compacted index
 rust/crates/maintenance/src/jobs/domain.rs	retire_artefacts	shell	passes each table to retire_table and gathers the answers
 rust/crates/maintenance/src/jobs/domain.rs	retire_table	shell	gathers the uncovered and detached records of one table and retires them
 rust/crates/maintenance/src/jobs/domain.rs	root_catalog	shell	thin domain-jobs wrapper delegating pure refusal, removal-standing, cold-offload, and execution decisions to domain_step/section_step/offload_step
@@ -22253,6 +22255,7 @@ rust/crates/maintenance/src/merge.rs	unexpired_rows	shell	judge and retain_unexp
 rust/crates/maintenance/src/merge.rs	unmasked_rows	shell	judge decides on each masked row; collects the rows with an unread cell
 rust/crates/maintenance/src/merge.rs	unplaced	shell	names the refusal of a place that the job does not hold
 rust/crates/maintenance/src/merge.rs	unread_files	shell	collects the unread inputs
+rust/crates/maintenance/src/merge.rs	unread_rows	shell	collect unread cells and read errors for judge_unread in retained row order
 rust/crates/maintenance/src/merge.rs	write	shell	keep_page and the state of the output decide; writes the page
 rust/crates/maintenance/src/merge.rs	write_dealt_page	shell	encodes, reads back and writes one page
 rust/crates/maintenance/src/merge.rs	write_indexed_pages	shell	writes the dealt pages, joins their histories and derives the index entries
