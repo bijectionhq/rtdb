@@ -228,7 +228,11 @@ impl ResolvedTransact {
     ///
     /// [`Evidence::acknowledges_only`]: rtdb_submit::submit::Evidence::acknowledges_only
     fn acknowledges_only(&self) -> Result<bool> {
-        if self.effects.iter().any(|effect| matches!(effect, Effect::FamilyErase { .. })) { return Ok(true); }
+        if self.effects.iter().any(|effect| matches!(effect, Effect::FamilyErase { .. }))
+            || self.receipt_namespace == Some(crate::typed::routers::router_namespace())
+        {
+            return Ok(true);
+        }
         // A submission with a guard or a second arm is not kept whole, so it never acknowledges only.
         Ok(match (self.decoded_request()?.submission().and_then(|submission| submission.sole()), &self.receipt.adapter) {
             (Some(submit), Some(evidence)) => evidence.acknowledges_only(submit),
