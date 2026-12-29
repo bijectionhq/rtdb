@@ -10701,3 +10701,131 @@ pub(super) fn detached_adjacency(
     row_adjacency(low, first, row, pair)
         && match pair.1 { Some(next) => next.0 < removed, None => false }
 }
+
+// A scan joins two compact slot pages. Its forward rank crosses the prefix
+// boundary at the number of eligible rows in the first page.
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn page_size(page: SlotHits) -> int {
+        (if page.0 is Some { 1int } else { 0int })
+        + (if page.1 is Some { 1int } else { 0int })
+        + (if page.2 is Some { 1int } else { 0int })
+    }
+
+    pub(super) open spec fn tagged_at(tag: u32, page: SlotHits, rank: int) -> PrefixHit {
+        let hit = if rank == 0 { page.0 } else if rank == 1 { page.1 }
+            else if rank == 2 { page.2 } else { None };
+        match hit { Some((k, v)) => Some(((tag, k), v)), None => None }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == page_size(left) + page_size(right), out <= 6,
+))]
+pub(super) fn prefix_span(left: SlotHits, right: SlotHits) -> usize {
+    slot_hit_count(left) + slot_hit_count(right)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == tagged_at(tag, page, rank as int),
+))]
+pub(super) fn prefix_page_at(tag: u32, page: SlotHits, rank: usize) -> PrefixHit {
+    prefix_hit(tag, match rank { 0 => page.0, 1 => page.1, 2 => page.2, _ => None })
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if rank < page_size(left) { tagged_at(0, left, rank as int) }
+        else { tagged_at(1, right, rank - page_size(left)) }),
+))]
+pub(super) fn prefix_ranked(left: SlotHits, right: SlotHits, rank: usize) -> PrefixHit {
+    let split = slot_hit_count(left);
+    if rank < split {
+        prefix_page_at(0, left, rank)
+    } else {
+        prefix_page_at(1, right, rank - split)
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if rank < size { size - rank - 1 } else { size as int }),
+))]
+pub(super) fn prefix_back_skip(size: usize, rank: usize) -> usize {
+    if rank < size { size - rank - 1 } else { size }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (hit == ranked && hit == back && (hit is Some) == (rank < size)),
+))]
+pub(super) fn prefix_mirror(size: usize, rank: usize, hit: PrefixHit, ranked: PrefixHit, back: PrefixHit) -> bool {
+    hit.is_some() == (rank < size) && hit == ranked && hit == back
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if rank < size { before == rank && after + rank + 1 == size }
+        else { before == 0 && after == 0 }),
+))]
+pub(super) fn prefix_residue(size: usize, rank: usize, before: usize, after: usize) -> bool {
+    if rank < size { before == rank && after == size - rank - 1 } else { before == 0 && after == 0 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match hit {
+        Some((key, _)) => key.0 == (if rank < split { 0u32 } else { 1u32 }),
+        None => rank >= split,
+    }),
+))]
+pub(super) fn prefix_side(split: usize, rank: usize, hit: PrefixHit) -> bool {
+    match hit {
+        Some((key, _)) => key.0 == if rank < split { 0 } else { 1 },
+        None => rank >= split,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match (lower, upper) {
+        (Some((a, _)), Some((b, _))) => a.0 < b.0 || (a.0 == b.0 && a.1 < b.1),
+        _ => false,
+    }),
+))]
+pub(super) fn prefix_precedes(lower: PrefixHit, upper: PrefixHit) -> bool {
+    match (lower, upper) {
+        (Some((a, _)), Some((b, _))) => prefix_above(b, a),
+        _ => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if rank == 0 || current is None { prior is None }
+        else { prior is Some && prior->Some_0.0 == cut
+            && (cut.0 < current->Some_0.0.0 || (cut.0 == current->Some_0.0.0 && cut.1 < current->Some_0.0.1)) }),
+))]
+pub(super) fn prefix_prior(rank: usize, cut: PairKey, current: PrefixHit, prior: PrefixHit) -> bool {
+    if rank == 0 || current.is_none() {
+        prior.is_none()
+    } else {
+        prefix_precedes(prior, current) && prefix_resume(cut, prior) == cut
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (clipped == hit && (hit is Some ==> hit->Some_0.0 == ceiling)),
+))]
+pub(super) fn prefix_clipped(hit: PrefixHit, ceiling: PairKey, clipped: PrefixHit) -> bool {
+    clipped == hit && prefix_resume(ceiling, hit) == ceiling
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (actual == (if edited == probe { made } else { previous })),
+))]
+pub(super) fn prefix_isolated(
+    edited: PairKey, made: Option<u32>, probe: PairKey, previous: Option<u32>, actual: Option<u32>,
+) -> bool {
+    actual == prefix_expected(edited, made, probe, previous)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (hit is None && rank == size && remaining == 0),
+))]
+pub(super) fn prefix_complete(size: usize, rank: usize, hit: PrefixHit, remaining: usize) -> bool {
+    rank == size && prefix_exhausted(hit, remaining)
+}
