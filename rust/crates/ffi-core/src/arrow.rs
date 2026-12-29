@@ -72,9 +72,10 @@ pub(crate) fn export_schema(schema: &Schema, memory: &Arc<MemoryBudget>) -> Resu
     if schema.metadata().keys().any(|key| reserved_decimal_key(key)) { return Err(super::invalid("Decimal annotation cannot appear on a schema")); }
     let mut annotations = Vec::new();
     let clean = prepare_export_schema(schema, &mut annotations)?;
-    let mut exported = FFI_ArrowSchema::try_from(clean.as_ref()).map_err(arrow_error)?;
     let mut annotations = annotations.into_iter();
-    retain_schema(&mut exported, reservation, &mut annotations)?;
+    let exported = export_tree::<SchemaHeader>(clean.as_ref(), |schema| {
+        retain_schema(schema, Arc::clone(&reservation), &mut annotations)
+    })?;
     if annotations.next().is_some() { return Err(super::invalid("Unused Arrow C export annotations")); }
     Ok(exported)
 }
@@ -194,9 +195,11 @@ pub(crate) fn export_declared_array(batch: DeclaredBatch, memory: &Arc<MemoryBud
     let _scratch = memory.reserve(scratch)?;
     let data = StructArray::from(batch.batch().clone()).into_data();
     let reservation = memory.reserve(super::add(size_of::<ArrayExport>() + 64, c_array_bound(&data)?)?)?;
-    let mut exported = FFI_ArrowArray::new(&data);
-    attach_export_owner(&mut exported, Arc::new(ArrayExport { _batch: batch, _reservation: reservation }));
-    Ok(exported)
+    let owner = Arc::new(ArrayExport { _batch: batch, _reservation: reservation });
+    export_tree::<ArrayHeader>(&data, |array| {
+        attach_export_owner(array, Arc::clone(&owner));
+        Ok(())
+    })
 }
 
 fn array_data_scratch_bound(array: &dyn Array) -> Result<usize> {
@@ -347,9 +350,14 @@ pub(super) fn empty_outputs() -> (MaybeUninit<FFI_ArrowArray>, MaybeUninit<FFI_A
 }
 
 #[allow(unsafe_code)]
+fn header<H: ExportHeader>(arrow: &H::Arrow) -> &H {
+    // SAFETY: the two private ExportHeader implementations pair each repr(C)
+    // header with its matching Arrow layout. The view borrows the original.
+    unsafe { &*std::ptr::from_ref(arrow).cast::<H>() }
+}
+
 pub(super) fn array_header(array: &FFI_ArrowArray) -> &ArrayHeader {
-    // SAFETY: both repr(C) types implement ArrowArray, including its nullable release pointer.
-    unsafe { &*std::ptr::from_ref(array).cast::<ArrayHeader>() }
+    header::<ArrayHeader>(array)
 }
 
 fn borrowed_header(array: &FFI_ArrowArray) -> ArrayHeader {
@@ -360,10 +368,8 @@ fn borrowed_header(array: &FFI_ArrowArray) -> ArrayHeader {
     }
 }
 
-#[allow(unsafe_code)]
 pub(super) fn schema_header(schema: &FFI_ArrowSchema) -> &SchemaHeader {
-    // SAFETY: both repr(C) types implement ArrowSchema. No ownership passes to this view.
-    unsafe { &*std::ptr::from_ref(schema).cast::<SchemaHeader>() }
+    header::<SchemaHeader>(schema)
 }
 
 /// Visit child slots in annotation order, then the optional dictionary slot.
@@ -389,15 +395,28 @@ fn export_slots_preserve_child_order_and_skip_absent_dictionaries() {
     ]));
 }
 
+/// Install leases in postorder on a fresh arrow-rs export.
+/// On error the root still owns all nodes, including those already leased.
+fn export_tree<H: ExportHeader>(source: &H::Source, mut attach: impl FnMut(&mut H::Arrow) -> Result<()>) -> Result<H::Arrow> {
+    #[allow(unsafe_code)]
+    fn visit<H: ExportHeader>(node: &mut H::Arrow, attach: &mut impl FnMut(&mut H::Arrow) -> Result<()>) -> Result<()> {
+        for slot in header::<H>(node).slots() {
+            // SAFETY: H::export initialized each child and present dictionary
+            // slot with a distinct, exclusively owned node of the same type.
+            // No visitor sees the parent until all its descendants are visited.
+            let child = unsafe { &mut **slot };
+            visit::<H>(child, attach)?;
+        }
+        attach(node)
+    }
+
+    let mut root = H::export(source)?;
+    visit::<H>(&mut root, &mut attach)?;
+    Ok(root)
+}
+
 #[allow(unsafe_code)]
 fn attach_export_owner(array: &mut FFI_ArrowArray, owner: Arc<ArrayExport>) {
-    let header = array_header(array);
-    for slot in export_slots(header.children, array.num_children(), &header.dictionary) {
-        // SAFETY: arrow-rs initialized every slot with a distinct live array.
-        // The unpublished export owns the entire tree exclusively.
-        let child = unsafe { &mut **slot };
-        attach_export_owner(child, Arc::clone(&owner));
-    }
     let lease = Box::new(ArrayLease { private: array.private_data(), release: array.release(), _owner: owner });
     // SAFETY: the ArrayHeader callback restores the saved pair before invoking Arrow's release.
     unsafe {
@@ -408,12 +427,6 @@ fn attach_export_owner(array: &mut FFI_ArrowArray, owner: Arc<ArrayExport>) {
 #[allow(unsafe_code)]
 fn retain_schema(schema: &mut FFI_ArrowSchema, reservation: Arc<MemoryReservation>, annotations: &mut impl Iterator<Item = ExportAnnotation>) -> Result<()> {
     let header = schema_header(schema);
-    for slot in export_slots(header.children, header.n_children as usize, &header.dictionary) {
-        // SAFETY: arrow-rs initialized every slot with a distinct live schema.
-        // The unpublished export owns the entire tree exclusively.
-        let child = unsafe { &mut **slot };
-        retain_schema(child, Arc::clone(&reservation), annotations)?;
-    }
     let format = header.format;
     let mut flags = header.flags;
     let full_format = if schema.format() == "+m" {
@@ -445,18 +458,28 @@ fn retain_schema(schema: &mut FFI_ArrowSchema, reservation: Arc<MemoryReservatio
     Ok(())
 }
 
-trait ExportHeader: Sized {
+trait ExportHeader: Sized + 'static {
+    type Source;
     type Arrow;
     type Lease;
 
+    fn export(source: &Self::Source) -> Result<Self::Arrow>;
+    fn slots(&self) -> impl Iterator<Item = *const *mut Self::Arrow> + '_;
     fn release(&mut self) -> &mut Option<Release<Self::Arrow>>;
     fn private(&self) -> *mut Self::Lease;
     fn restore(&mut self, lease: &Self::Lease);
 }
 
 impl ExportHeader for ArrayHeader {
+    type Source = ArrayData;
     type Arrow = FFI_ArrowArray;
     type Lease = ArrayLease;
+
+    fn export(source: &ArrayData) -> Result<FFI_ArrowArray> { Ok(FFI_ArrowArray::new(source)) }
+
+    fn slots(&self) -> impl Iterator<Item = *const *mut FFI_ArrowArray> + '_ {
+        export_slots(self.children, self.n_children as usize, &self.dictionary)
+    }
 
     fn release(&mut self) -> &mut Option<Release<Self::Arrow>> { &mut self.release }
     fn private(&self) -> *mut ArrayLease { self.private_data.cast() }
@@ -467,8 +490,15 @@ impl ExportHeader for ArrayHeader {
 }
 
 impl ExportHeader for SchemaHeader {
+    type Source = Schema;
     type Arrow = FFI_ArrowSchema;
     type Lease = SchemaLease;
+
+    fn export(source: &Schema) -> Result<FFI_ArrowSchema> { FFI_ArrowSchema::try_from(source).map_err(arrow_error) }
+
+    fn slots(&self) -> impl Iterator<Item = *const *mut FFI_ArrowSchema> + '_ {
+        export_slots(self.children, self.n_children as usize, &self.dictionary)
+    }
 
     fn release(&mut self) -> &mut Option<Release<Self::Arrow>> { &mut self.release }
     fn private(&self) -> *mut SchemaLease { self.private_data.cast() }
@@ -1182,6 +1212,32 @@ fn c_schema_preserves_nested_map_key_ordering() {
     // SAFETY: the export owns the complete schema tree throughout import.
     assert_eq!(import_foreign_schema(unsafe { ForeignSchema::borrow(&exported) }).unwrap(), schema);
     drop(exported);
+    assert_eq!(memory.used_bytes(), 0);
+}
+
+#[cfg(test)]
+#[test]
+fn failed_schema_export_releases_earlier_leases_and_stops_before_the_parent() {
+    use arrow_schema::Field;
+
+    let schema = Schema::new(vec![
+        Field::new("first", DataType::Int64, false),
+        Field::new("missing", DataType::Decimal128(5, 2), false),
+        Field::new("last", DataType::Int64, false),
+    ]);
+    let memory = MemoryBudget::new(1 << 20);
+    let reservation = memory.reserve(schema_bound(&schema).unwrap()).unwrap();
+    let mut visited = Vec::new();
+    let result = export_tree::<SchemaHeader>(&schema, |node| {
+        visited.push(node.name().unwrap_or_default().to_owned());
+        if node.name() == Some("missing") {
+            assert_eq!(Arc::strong_count(&reservation), 2);
+        }
+        retain_schema(node, Arc::clone(&reservation), &mut std::iter::empty())
+    });
+    assert!(result.is_err());
+    assert_eq!(visited, ["first", "missing"]);
+    drop(reservation);
     assert_eq!(memory.used_bytes(), 0);
 }
 
