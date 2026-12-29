@@ -47,6 +47,7 @@ pub open spec fn judged<T, K, E, F: Fn(T) -> Result<Option<K>, E>>(judge: F, ans
 }
 
 /// What the answers keep, in their order.
+#[verifier::opaque]
 pub open spec fn kept<K>(answers: Seq<Option<K>>) -> Seq<K>
     decreases answers.len(),
 {
@@ -225,6 +226,8 @@ pub fn sift<K, E, I: Iterator, F: Fn(I::Item) -> Result<Option<K>, E>>(items: I,
         let ghost all = IteratorSpec::remaining(&rest);
         let ghost mut answers: Seq<Option<K>> = Seq::empty();
     }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(rows@ == kept(answers)) by { reveal(kept); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             all == items.remaining(),
@@ -271,6 +274,10 @@ pub fn sift<K, E, I: Iterator, F: Fn(I::Item) -> Result<Option<K>, E>>(items: I,
                         }
                     }
                     assert(next.drop_last() =~= answers);
+                    assert(kept(next) == match answer {
+                        Some(row) => rows@.push(row),
+                        None => rows@,
+                    }) by { reveal(kept); }
                     answers = next;
                     assert(all.skip(at).drop_first() =~= all.skip(at + 1));
                 }

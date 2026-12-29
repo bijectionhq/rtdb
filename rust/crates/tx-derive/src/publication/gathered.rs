@@ -14,6 +14,7 @@ use vstd::prelude::*;
 verus! {
 
 /// The parts one after the other.
+#[verifier::opaque]
 pub open spec fn joined<'a, T>(parts: Seq<&'a [T]>) -> Seq<T>
     decreases parts.len(),
 {
@@ -33,7 +34,7 @@ pub(super) fn gathered<'a, T>(parts: &[&'a [T]]) -> Vec<&'a T> {
     let mut out: Vec<&'a T> = Vec::new();
     let mut i = 0;
     #[cfg(verus_keep_ghost)]
-    proof! { assert(rows(out@) =~= joined(parts@.take(0))); };
+    proof! { assert(rows(out@) =~= joined(parts@.take(0))) by { reveal(joined); } };
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= parts@.len(),
@@ -70,6 +71,7 @@ pub(super) fn gathered<'a, T>(parts: &[&'a [T]]) -> Vec<&'a T> {
             assert(part@.take(j as int) =~= part@);
             assert(parts@.take(i + 1).drop_last() =~= parts@.take(i as int));
             assert(parts@.take(i + 1).last() == parts@[i as int]);
+            assert(joined(parts@.take(i + 1)) == joined(parts@.take(i as int)) + part@) by { reveal(joined); }
         };
         i += 1;
     }

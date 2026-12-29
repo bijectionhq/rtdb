@@ -46,6 +46,7 @@ pub open spec fn produced<U, F: Fn(usize) -> Option<U>>(choose: F, count: usize,
 }
 
 /// What the rule made of the first `count` places, in their order.
+#[verifier::opaque]
 pub open spec fn gathered<U>(told: Told<U>, count: int) -> Seq<U>
     decreases count,
 {
@@ -137,6 +138,11 @@ pub fn first<F: Fn(usize) -> bool>(count: usize, holds: F) -> Option<usize> {
 pub fn gather<U, F: Fn(usize) -> Option<U>>(count: usize, choose: F) -> Vec<U> {
     let mut out = Vec::new();
     let mut at: usize = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|told: Told<U>| #[trigger] selects(choose, count, told) implies
+            out@ == gathered(told, 0) by { reveal(gathered); }
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= count,
@@ -155,6 +161,7 @@ pub fn gather<U, F: Fn(usize) -> Option<U>>(count: usize, choose: F) -> Vec<U> {
                     Some(row) => out@.push(row),
                     None => out@,
                 } by {
+                reveal(gathered);
                 assert(selected == told(at as int));
             }
             if selected is Some {

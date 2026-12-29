@@ -18,6 +18,7 @@ proof fn a_prefix_is_whole<T>(list: Seq<T>, parts: Seq<&[T]>, ends: Seq<int>, n:
     ensures 0 <= ends[n] <= list.len(), joined(parts.take(n)) == list.take(ends[n]),
     decreases n,
 {
+    reveal(joined);
     if n == 0 {
         assert(parts.take(0).len() == 0);
         assert(joined(parts.take(0)) =~= list.take(0));

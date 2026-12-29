@@ -131,6 +131,7 @@ pub open spec fn entry_result(bytes: Seq<u8>, cursor: usize, offsets: [usize; 4]
 }
 
 /// The payload starts after the entire directory, even when only its first entry has been checked.
+#[verifier::opaque]
 pub open spec fn directory_prefix(bytes: Seq<u8>, count: usize, rows: int) -> Result<usize, FrameError>
     decreases rows,
 {
@@ -158,7 +159,7 @@ proof fn first_failure(bytes: Seq<u8>, count: usize, rows: int, error: FrameErro
     decreases count - rows,
 {
     if rows < count {
-        assert(directory_prefix(bytes, count, rows + 1) == Err(error));
+        assert(directory_prefix(bytes, count, rows + 1) == Err(error)) by { reveal(directory_prefix); }
         first_failure(bytes, count, rows + 1, error);
     }
 }
@@ -180,6 +181,7 @@ proof fn accepted_row(bytes: Seq<u8>, count: usize, index: usize)
             &&& aligned_spec(ends@[3] as nat) + 8 <= bytes.len()
         }),
 {
+    reveal(directory_prefix);
     assert(16 + 16 * count <= bytes.len() && 16 + 16 * count <= u32::MAX);
     if let Err(error) = directory_prefix(bytes, count, index + 1) {
         first_failure(bytes, count, index + 1, error);
@@ -338,11 +340,18 @@ pub(super) fn read_entry(bytes: &[u8], cursor: usize, offsets: [usize; 4]) -> Re
     },
 ))]
 pub(super) fn check_directory(bytes: &[u8], count: usize) -> Result<(), FrameError> {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert((16 + 16 * count > u32::MAX || 16 + 16 * count > bytes@.len()) ==>
+            directory_prefix(bytes@, count, count as int) == Err(FrameError::Bounds)) by { reveal(directory_prefix); }
+    }
     let mut cursor = match payload(count) {
         Some(start) if start <= bytes.len() => start,
         _ => return Err(FrameError::Bounds),
     };
     let mut index = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(directory_prefix(bytes@, count, 0) == Ok(cursor)) by { reveal(directory_prefix); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             index <= count,
@@ -358,7 +367,9 @@ pub(super) fn check_directory(bytes: &[u8], count: usize) -> Result<(), FrameErr
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(entry@ =~= bytes@.subrange(at as int, at + 16));
-            assert(directory_prefix(bytes@, count, index + 1) == entry_result(bytes@, cursor, fields));
+            assert(directory_prefix(bytes@, count, index + 1) == entry_result(bytes@, cursor, fields)) by {
+                reveal(directory_prefix);
+            }
         }
         cursor = match read_entry(bytes, cursor, fields) {
             Ok(end) => end,

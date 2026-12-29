@@ -37,6 +37,7 @@ proof fn a_list_holds_just_what_was_kept<K>(answers: Seq<Option<K>>, row: K)
         kept(answers).contains(row) <==> answers.contains(Some(row)),
     decreases answers.len(),
 {
+    reveal(kept);
     if answers.len() > 0 {
         let before = answers.drop_last();
         a_list_holds_just_what_was_kept(before, row);

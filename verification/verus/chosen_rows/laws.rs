@@ -18,6 +18,7 @@ proof fn a_choice_tells_each_place_once(picks: spec_fn(int) -> bool, count: int)
         forall|at: int| #[trigger] gathered(chosen(picks), count).contains(at) <==> 0 <= at < count && picks(at),
     decreases count,
 {
+    reveal(gathered);
     let out = gathered(chosen(picks), count);
     if count > 0 {
         let last = count - 1;
@@ -48,6 +49,7 @@ proof fn a_beginning_gathered_is_a_beginning_kept<T>(rows: Seq<T>, stays: spec_f
     ensures gathered(kept_of(rows, stays), count) == rows.take(count).filter(stays),
     decreases count,
 {
+    reveal(gathered);
     if count > 0 {
         let last = count - 1;
         a_beginning_gathered_is_a_beginning_kept(rows, stays, last);
