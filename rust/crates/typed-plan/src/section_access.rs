@@ -6,7 +6,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_typed_plan::{
+use crate::{
     algebra::Properties,
     planning::{PhysicalStrategy, RejectionReason, SelectionBasis},
     ExactFallback,

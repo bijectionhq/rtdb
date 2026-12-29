@@ -13,7 +13,7 @@
 
 use rtdb_value::error::{Anomaly, Result};
 
-use rtdb_plan::sections::access::ShownReceipt;
+use rtdb_typed_plan::sections::access::ShownReceipt;
 use rtdb_typed_plan::{
     algebra::AccessPredicate,
     planning::{PhysicalStrategy, PlanDomain, PlanReceipt, RejectedCandidate, RejectionReason, SelectionBasis},

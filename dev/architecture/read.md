@@ -1855,8 +1855,8 @@ It is empty for a caller admitted without a capability and in a pool that has no
 
 ## Bounded physical planning
 
-[Section access](../../rust/crates/plan/src/section_access.rs) selects the scan or rank strategy and the operator of a page from eligible inputs.
-The [execution receipt](../../rust/crates/plan/src/sections/access.rs) withholds cost information where reader scope requires it.
+[Section access](../../rust/crates/typed-plan/src/section_access.rs) selects the scan or rank strategy and the operator of a page from eligible inputs.
+The [execution receipt](../../rust/crates/typed-plan/src/sections/access.rs) withholds cost information where reader scope requires it.
 
 
 A caller that waits for a staged index repeats a `Describe` query of `Read`, whose answer tells the coverage of each stage.

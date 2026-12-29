@@ -112081,14 +112081,6 @@
         "rtdb_plan::rules_step::select_below_projection_eligible": "rust/crates/plan/src/rules_step.rs",
         "rtdb_plan::rules_step::selection_movable": "rust/crates/plan/src/rules_step.rs",
         "rtdb_plan::rules_step::split_selection_eligible": "rust/crates/plan/src/rules_step.rs",
-        "rtdb_plan::section_access::scan_ordered_verdict": "rust/crates/plan/src/section_access.rs",
-        "rtdb_plan::section_access::vector_rank_verdict": "rust/crates/plan/src/section_access.rs",
-        "rtdb_plan::section_access::passed_index": "rust/crates/plan/src/section_access.rs",
-        "rtdb_plan::section_access::scan_choice": "rust/crates/plan/src/section_access.rs",
-        "rtdb_plan::section_access::vector_choice": "rust/crates/plan/src/section_access.rs",
-        "rtdb_plan::section_access::rank_choice": "rust/crates/plan/src/section_access.rs",
-        "rtdb_plan::section_access::page_access": "rust/crates/plan/src/section_access.rs",
-        "rtdb_plan::section_access::order_refusal": "rust/crates/plan/src/section_access.rs",
         "rtdb_plan::selection_step::moves_below": "rust/crates/plan/src/selection_step.rs",
         "rtdb_plan::side_index::spatial_step::cost_step": "rust/crates/plan/src/side_index/spatial_step.rs",
         "rtdb_plan::side_index::spatial_step::distance_step": "rust/crates/plan/src/side_index/spatial_step.rs",
@@ -114464,20 +114456,6 @@
           "find": "=> Some((false, id, n)),",
           "replace": "=> Some((true, id, n)),"
         },
-        "section_access_staged_uses_ordered": {
-          "function": "rtdb_plan::section_access::scan_ordered_verdict",
-          "file": "rust/crates/plan/src/section_access.rs",
-          "find": "    } else if staged {\n        ScanOrderedVerdict::Staged",
-          "replace": "    } else if staged {\n        ScanOrderedVerdict::UseOrdered",
-          "defect": "Uses a staged ordered index before it is active."
-        },
-        "vector_rank_hides_the_empty_places": {
-          "function": "rtdb_plan::section_access::vector_rank_verdict",
-          "file": "rust/crates/plan/src/section_access.rs",
-          "find": "    } else if empty_places {\n        VectorRankVerdict::EmptyPlaces",
-          "replace": "    } else if empty_places {\n        VectorRankVerdict::NoActiveRouter",
-          "defect": "Blames the router for a section that has no places."
-        },
         "a_distinct_collection_keeps_an_order": {
           "function": "rtdb_plan::relation::aggregate_op::AggregateOp::takes_order",
           "file": "rust/crates/plan/src/relation/aggregate_op.rs",
@@ -115105,48 +115083,6 @@
           "find": "        Some(left)\n    } else if left == candidate",
           "replace": "        Some(right)\n    } else if left == candidate",
           "defect": "Asks the candidate column for its own value."
-        },
-        "an_expiring_read_blames_a_staged_index": {
-          "function": "rtdb_plan::section_access::passed_index",
-          "file": "rust/crates/plan/src/section_access.rs",
-          "find": "ScanOrderedVerdict::ReadsExpiry => RejectionReason::ExpiryProjectionRequired,",
-          "replace": "ScanOrderedVerdict::ReadsExpiry => RejectionReason::StagedOverlayPresent,",
-          "defect": "A receipt says that staged rows kept a read from its index, where the expiry of rows did."
-        },
-        "a_scan_of_every_place_reads_one_partition": {
-          "function": "rtdb_plan::section_access::scan_choice",
-          "file": "rust/crates/plan/src/section_access.rs",
-          "find": "(ScanPlan::WholeTableScan, scan, seek)",
-          "replace": "(ScanPlan::PartitionScan, scan, seek)",
-          "defect": "A scan of every place runs as the scan of one partition."
-        },
-        "an_empty_ranking_blames_its_reader": {
-          "function": "rtdb_plan::section_access::vector_choice",
-          "file": "rust/crates/plan/src/section_access.rs",
-          "find": "let fallback = if inputs.empty_places { None } else { Some(ExactFallback::ReaderScope) };",
-          "replace": "let fallback = Some(ExactFallback::ReaderScope);",
-          "defect": "A ranking of no places says that the scope of its reader made it exact."
-        },
-        "a_fused_ranking_had_no_alternative": {
-          "function": "rtdb_plan::section_access::rank_choice",
-          "file": "rust/crates/plan/src/section_access.rs",
-          "find": "RankStrategy::FusedComponents, PhysicalStrategy::RankFused, SelectionBasis::DeclarativePreference,",
-          "replace": "RankStrategy::FusedComponents, PhysicalStrategy::RankFused, SelectionBasis::OnlyLegalCandidate,",
-          "defect": "A receipt says that nothing but the fused ranking was legal."
-        },
-        "a_page_drops_its_ordered_range": {
-          "function": "rtdb_plan::section_access::page_access",
-          "file": "rust/crates/plan/src/section_access.rs",
-          "find": "if let Some(range) = ordered() { return Some(PageAccess::Ordered(range)); }",
-          "replace": "if let Some(_) = ordered() { return Some(PageAccess::Scalar); }",
-          "defect": "A page that an ordered range serves folds its rows instead."
-        },
-        "uncovered_groups_pass_without_a_cursor": {
-          "function": "rtdb_plan::section_access::order_refusal",
-          "file": "rust/crates/plan/src/section_access.rs",
-          "find": "if complete_groups && !ordered {",
-          "replace": "if complete_groups && !cursor_admitted {",
-          "defect": "Complete groups run with no index that covers them."
         }
       }
     },
@@ -122342,42 +122278,9 @@
         "rtdb_query_operators::window::window_step::storage": "rust/crates/query-operators/src/window/window_step.rs",
         "rtdb_query_operators::window::window_step::storage_with_next": "rust/crates/query-operators/src/window/window_step.rs",
         "rtdb_query_operators::window::window_step::target_rows": "rust/crates/query-operators/src/window/window_step.rs",
-        "rtdb_query_operators::window::window_step::text_cell": "rust/crates/query-operators/src/window/window_step.rs",
-        "rtdb_query_operators::page_hits::PageHits::held": "rust/crates/query-operators/src/page_hits.rs",
-        "rtdb_query_operators::page_hits::PageHits::next": "rust/crates/query-operators/src/page_hits.rs",
-        "rtdb_query_operators::page_hits::a_page_is_whole": "rust/crates/query-operators/src/page_hits.rs",
-        "rtdb_query_operators::page_hits::end": "rust/crates/query-operators/src/page_hits.rs",
-        "rtdb_query_operators::page_hits::evict_last": "rust/crates/query-operators/src/page_hits.rs",
-        "rtdb_query_operators::page_hits::has_no_room": "rust/crates/query-operators/src/page_hits.rs",
-        "rtdb_query_operators::page_hits::is_over": "rust/crates/query-operators/src/page_hits.rs",
-        "rtdb_query_operators::page_hits::may_enter": "rust/crates/query-operators/src/page_hits.rs",
-        "rtdb_query_operators::page_hits::no_hits": "rust/crates/query-operators/src/page_hits.rs",
-        "rtdb_query_operators::page_hits::take_in": "rust/crates/query-operators/src/page_hits.rs",
-        "rtdb_query_operators::page_hits::turn_away": "rust/crates/query-operators/src/page_hits.rs",
-        "rtdb_query_operators::first_rows::FirstRows::into_rows": "rust/crates/query-operators/src/first_rows.rs",
-        "rtdb_query_operators::first_rows::arranged": "rust/crates/query-operators/src/first_rows.rs",
-        "rtdb_query_operators::first_rows::every_row": "rust/crates/query-operators/src/first_rows.rs",
-        "rtdb_query_operators::first_rows::latest_row": "rust/crates/query-operators/src/first_rows.rs",
-        "rtdb_query_operators::first_rows::no_rows": "rust/crates/query-operators/src/first_rows.rs",
-        "rtdb_query_operators::first_rows::offer": "rust/crates/query-operators/src/first_rows.rs",
-        "rtdb_query_operators::first_rows::replace_latest": "rust/crates/query-operators/src/first_rows.rs",
-        "rtdb_query_operators::first_rows::settled": "rust/crates/query-operators/src/first_rows.rs"
+        "rtdb_query_operators::window::window_step::text_cell": "rust/crates/query-operators/src/window/window_step.rs"
       },
       "controls": {
-        "query_operators_arrange_loses_room": {
-          "function": "rtdb_query_operators::first_rows::arranged",
-          "file": "rust/crates/query-operators/src/first_rows.rs",
-          "find": "heap::arrange(&mut first.heap, row_at, later);",
-          "replace": "heap::arrange(&mut first.heap, row_at, later);\n    first.room = 0;",
-          "defect": "Reset the row limit when the heap first fills."
-        },
-        "query_operators_sift_loses_place": {
-          "function": "rtdb_query_operators::first_rows::settled",
-          "file": "rust/crates/query-operators/src/first_rows.rs",
-          "find": "heap::sift(&mut first.heap, 0, row_at, later);",
-          "replace": "heap::sift(&mut first.heap, 0, row_at, later);\n    let _ = first.heap.pop();",
-          "defect": "Drop a row position after sifting the replacement."
-        },
         "query_operators_deal_swaps_coordinates": {
           "function": "rtdb_query_operators::hash_split::Split::deal",
           "file": "rust/crates/query-operators/src/hash_split.rs",
@@ -122391,13 +122294,6 @@
           "find": "sum as u64 + member as u64",
           "replace": "sum as u64 + 2 * member as u64",
           "defect": "Count each unordered member twice."
-        },
-        "query_operators_end_hides_continuation": {
-          "function": "rtdb_query_operators::page_hits::end",
-          "file": "rust/crates/query-operators/src/page_hits.rs",
-          "find": "return Ended::Page { hits, more };",
-          "replace": "return Ended::Page { hits, more: false };",
-          "defect": "Report a final page even when more hits remain."
         },
         "query_operators_chains_skip_head": {
           "function": "rtdb_query_operators::row_chains::Chains::len",
@@ -122433,13 +122329,6 @@
           "find": "if all { true } else { taken }",
           "replace": "if all { true } else { !taken }",
           "defect": "Toggle the consumption mark when all is false."
-        },
-        "query_operators_page_reverses_more": {
-          "function": "rtdb_query_operators::page_hits::a_page_is_whole",
-          "file": "rust/crates/query-operators/src/page_hits.rs",
-          "find": "ensures whole(before, seen, page.kept@.take(len), stop, more),",
-          "replace": "ensures whole(before, seen, page.kept@.take(len), stop, !more),",
-          "defect": "Treat a complete empty page as having a continuation."
         },
         "query_operators_patch_agrees_on_coverage": {
           "function": "rtdb_query_operators::patch::timeline::a_patch_covers_each_instant_once",
@@ -128172,111 +128061,6 @@
           "find": "KeyFamily::Bytes => true,",
           "replace": "KeyFamily::Bytes => false,",
           "defect": "Denies shared buckets to two byte-key columns."
-        },
-        "query_operators_empty_page_charge": {
-          "function": "rtdb_query_operators::page_hits::no_hits",
-          "file": "rust/crates/query-operators/src/page_hits.rs",
-          "find": "PageHits { kept: Vec::new(), next: None, bytes: 0 }",
-          "replace": "PageHits { kept: Vec::new(), next: None, bytes: 1 }",
-          "defect": "Charges one byte before the first hit arrives."
-        },
-        "query_operators_reverse_page_cutoff": {
-          "function": "rtdb_query_operators::page_hits::may_enter",
-          "file": "rust/crates/query-operators/src/page_hits.rs",
-          "find": "Some(next) => earlier(next), None => true",
-          "replace": "Some(next) => !earlier(next), None => true",
-          "defect": "Admits positions behind the first rejected hit."
-        },
-        "query_operators_reject_exact_hit": {
-          "function": "rtdb_query_operators::page_hits::has_no_room",
-          "file": "rust/crates/query-operators/src/page_hits.rs",
-          "find": "if page_bytes > most { return true; }",
-          "replace": "if page_bytes >= most { return true; }",
-          "defect": "Rejects a hit that exactly fits an empty page."
-        },
-        "query_operators_discard_previous_cutoff": {
-          "function": "rtdb_query_operators::page_hits::turn_away",
-          "file": "rust/crates/query-operators/src/page_hits.rs",
-          "find": "(gone, next)",
-          "replace": "(gone, None)",
-          "defect": "Drops the previous rejected position when installing a new cutoff."
-        },
-        "query_operators_forget_held_bytes": {
-          "function": "rtdb_query_operators::page_hits::take_in",
-          "file": "rust/crates/query-operators/src/page_hits.rs",
-          "find": "page.bytes += hit.page_bytes as u128;",
-          "replace": "page.bytes = hit.page_bytes as u128;",
-          "defect": "Counts only the incoming hit and forgets the bytes already held."
-        },
-        "query_operators_evict_at_row_limit": {
-          "function": "rtdb_query_operators::page_hits::is_over",
-          "file": "rust/crates/query-operators/src/page_hits.rs",
-          "find": "page.kept.len() > limit || match capacity",
-          "replace": "page.kept.len() >= limit || match capacity",
-          "defect": "Marks a page over budget as soon as it reaches the row limit."
-        },
-        "query_operators_lose_evicted_successor": {
-          "function": "rtdb_query_operators::page_hits::evict_last",
-          "file": "rust/crates/query-operators/src/page_hits.rs",
-          "find": "Some(Evicted { charged, row, next })",
-          "replace": "Some(Evicted { charged, row, next: None })",
-          "defect": "Omits the previous rejected position from the eviction result."
-        },
-        "query_operators_singleton_capacity": {
-          "function": "rtdb_query_operators::first_rows::no_rows",
-          "file": "rust/crates/query-operators/src/first_rows.rs",
-          "find": "FirstRows { rows: Vec::new(), heap: Vec::new(), room }",
-          "replace": "FirstRows { rows: Vec::new(), heap: Vec::new(), room: 1 }",
-          "defect": "Limits every new selection to one row regardless of the requested capacity."
-        },
-        "query_operators_refuse_earlier_row": {
-          "function": "rtdb_query_operators::first_rows::offer",
-          "file": "rust/crates/query-operators/src/first_rows.rs",
-          "find": "if !later(&first.rows[latest], &item) {",
-          "replace": "if later(&first.rows[latest], &item) {",
-          "defect": "Refuses an earlier row that should displace the latest held row."
-        },
-        "query_operators_repeat_first_place": {
-          "function": "rtdb_query_operators::first_rows::every_row",
-          "file": "rust/crates/query-operators/src/first_rows.rs",
-          "find": "heap.push(next);",
-          "replace": "heap.push(0);",
-          "defect": "Enters the first row repeatedly instead of placing each row once."
-        },
-        "query_operators_report_first_place": {
-          "function": "rtdb_query_operators::first_rows::latest_row",
-          "file": "rust/crates/query-operators/src/first_rows.rs",
-          "find": "(latest, &first.rows[latest])",
-          "replace": "(0, &first.rows[latest])",
-          "defect": "Reports slot zero even when the latest row occupies a different slot."
-        },
-        "query_operators_replace_first_slot": {
-          "function": "rtdb_query_operators::first_rows::replace_latest",
-          "file": "rust/crates/query-operators/src/first_rows.rs",
-          "find": "let gone = first.rows.swap_remove(latest);",
-          "replace": "let gone = first.rows.swap_remove(0);",
-          "defect": "Replaces the row in slot zero even when another slot holds the latest row."
-        },
-        "query_operators_page_shows_no_hit": {
-          "function": "rtdb_query_operators::page_hits::PageHits::held",
-          "file": "rust/crates/query-operators/src/page_hits.rs",
-          "find": "{ self.kept.as_slice() }",
-          "replace": "{ &[] }",
-          "defect": "Shows an empty page although hits are held."
-        },
-        "query_operators_page_hides_what_it_turned_away": {
-          "function": "rtdb_query_operators::page_hits::PageHits::next",
-          "file": "rust/crates/query-operators/src/page_hits.rs",
-          "find": "{ match &self.next { Some(next) => Some(next), None => None } }",
-          "replace": "{ None }",
-          "defect": "Says that nothing was turned away from a page."
-        },
-        "query_operators_first_rows_are_lost": {
-          "function": "rtdb_query_operators::first_rows::FirstRows::into_rows",
-          "file": "rust/crates/query-operators/src/first_rows.rs",
-          "find": "pub fn into_rows(self) -> Vec<T> { self.rows }",
-          "replace": "pub fn into_rows(self) -> Vec<T> { Vec::new() }",
-          "defect": "Drops the held rows."
         },
         "query_operators_finished_slice_keeps_rows": {
           "function": "rtdb_query_operators::row_slice::RowSlice::a_finished_slice_keeps_nothing",
@@ -151816,7 +151600,26 @@
         "rtdb_storage_encoding::zone::zone_step::total_seconds": "rust/crates/storage-encoding/src/zone/zone_step.rs",
         "rtdb_storage_encoding::zone::zone_w35_step::lacks_a_digit": "rust/crates/storage-encoding/src/zone/zone_w35_step.rs",
         "rtdb_storage_encoding::zone::zone_w35_step::names_offset": "rust/crates/storage-encoding/src/zone/zone_w35_step.rs",
-        "rtdb_storage_encoding::zone_label::zone_label_w41_step::hashed_length": "rust/crates/storage-encoding/src/zone_label/zone_label_w41_step.rs"
+        "rtdb_storage_encoding::zone_label::zone_label_w41_step::hashed_length": "rust/crates/storage-encoding/src/zone_label/zone_label_w41_step.rs",
+        "rtdb_storage_encoding::algebra::first_rows::FirstRows::into_rows": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+        "rtdb_storage_encoding::algebra::first_rows::arranged": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+        "rtdb_storage_encoding::algebra::first_rows::every_row": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+        "rtdb_storage_encoding::algebra::first_rows::latest_row": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+        "rtdb_storage_encoding::algebra::first_rows::no_rows": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+        "rtdb_storage_encoding::algebra::first_rows::offer": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+        "rtdb_storage_encoding::algebra::first_rows::replace_latest": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+        "rtdb_storage_encoding::algebra::first_rows::settled": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+        "rtdb_storage_encoding::algebra::page_hits::PageHits::held": "rust/crates/storage-encoding/src/algebra/page_hits.rs",
+        "rtdb_storage_encoding::algebra::page_hits::PageHits::next": "rust/crates/storage-encoding/src/algebra/page_hits.rs",
+        "rtdb_storage_encoding::algebra::page_hits::a_page_is_whole": "rust/crates/storage-encoding/src/algebra/page_hits.rs",
+        "rtdb_storage_encoding::algebra::page_hits::end": "rust/crates/storage-encoding/src/algebra/page_hits.rs",
+        "rtdb_storage_encoding::algebra::page_hits::evict_last": "rust/crates/storage-encoding/src/algebra/page_hits.rs",
+        "rtdb_storage_encoding::algebra::page_hits::has_no_room": "rust/crates/storage-encoding/src/algebra/page_hits.rs",
+        "rtdb_storage_encoding::algebra::page_hits::is_over": "rust/crates/storage-encoding/src/algebra/page_hits.rs",
+        "rtdb_storage_encoding::algebra::page_hits::may_enter": "rust/crates/storage-encoding/src/algebra/page_hits.rs",
+        "rtdb_storage_encoding::algebra::page_hits::no_hits": "rust/crates/storage-encoding/src/algebra/page_hits.rs",
+        "rtdb_storage_encoding::algebra::page_hits::take_in": "rust/crates/storage-encoding/src/algebra/page_hits.rs",
+        "rtdb_storage_encoding::algebra::page_hits::turn_away": "rust/crates/storage-encoding/src/algebra/page_hits.rs"
       },
       "controls": {
         "encoding_slice_cut_rejects_passing_middle": {
@@ -165228,6 +165031,139 @@
           "find": "== lex::before(a.drop_first(), b.drop_first()),",
           "replace": "== lex::before(b.drop_first(), a.drop_first()),",
           "defect": "Reverses the order of two keys with the same first byte."
+        },
+        "query_operators_arrange_loses_room": {
+          "function": "rtdb_storage_encoding::algebra::first_rows::arranged",
+          "file": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+          "find": "heap::arrange(&mut first.heap, row_at, later);",
+          "replace": "heap::arrange(&mut first.heap, row_at, later);\n    first.room = 0;",
+          "defect": "Reset the row limit when the heap first fills."
+        },
+        "query_operators_sift_loses_place": {
+          "function": "rtdb_storage_encoding::algebra::first_rows::settled",
+          "file": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+          "find": "heap::sift(&mut first.heap, 0, row_at, later);",
+          "replace": "heap::sift(&mut first.heap, 0, row_at, later);\n    let _ = first.heap.pop();",
+          "defect": "Drop a row position after sifting the replacement."
+        },
+        "query_operators_singleton_capacity": {
+          "function": "rtdb_storage_encoding::algebra::first_rows::no_rows",
+          "file": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+          "find": "FirstRows { rows: Vec::new(), heap: Vec::new(), room }",
+          "replace": "FirstRows { rows: Vec::new(), heap: Vec::new(), room: 1 }",
+          "defect": "Limits every new selection to one row regardless of the requested capacity."
+        },
+        "query_operators_refuse_earlier_row": {
+          "function": "rtdb_storage_encoding::algebra::first_rows::offer",
+          "file": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+          "find": "if !later(&first.rows[latest], &item) {",
+          "replace": "if later(&first.rows[latest], &item) {",
+          "defect": "Refuses an earlier row that should displace the latest held row."
+        },
+        "query_operators_repeat_first_place": {
+          "function": "rtdb_storage_encoding::algebra::first_rows::every_row",
+          "file": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+          "find": "heap.push(next);",
+          "replace": "heap.push(0);",
+          "defect": "Enters the first row repeatedly instead of placing each row once."
+        },
+        "query_operators_report_first_place": {
+          "function": "rtdb_storage_encoding::algebra::first_rows::latest_row",
+          "file": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+          "find": "(latest, &first.rows[latest])",
+          "replace": "(0, &first.rows[latest])",
+          "defect": "Reports slot zero even when the latest row occupies a different slot."
+        },
+        "query_operators_replace_first_slot": {
+          "function": "rtdb_storage_encoding::algebra::first_rows::replace_latest",
+          "file": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+          "find": "let gone = first.rows.swap_remove(latest);",
+          "replace": "let gone = first.rows.swap_remove(0);",
+          "defect": "Replaces the row in slot zero even when another slot holds the latest row."
+        },
+        "query_operators_first_rows_are_lost": {
+          "function": "rtdb_storage_encoding::algebra::first_rows::FirstRows::into_rows",
+          "file": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+          "find": "pub fn into_rows(self) -> Vec<T> { self.rows }",
+          "replace": "pub fn into_rows(self) -> Vec<T> { Vec::new() }",
+          "defect": "Drops the held rows."
+        },
+        "query_operators_end_hides_continuation": {
+          "function": "rtdb_storage_encoding::algebra::page_hits::end",
+          "file": "rust/crates/storage-encoding/src/algebra/page_hits.rs",
+          "find": "return Ended::Page { hits, more };",
+          "replace": "return Ended::Page { hits, more: false };",
+          "defect": "Report a final page even when more hits remain."
+        },
+        "query_operators_page_reverses_more": {
+          "function": "rtdb_storage_encoding::algebra::page_hits::a_page_is_whole",
+          "file": "rust/crates/storage-encoding/src/algebra/page_hits.rs",
+          "find": "ensures whole(before, seen, page.kept@.take(len), stop, more),",
+          "replace": "ensures whole(before, seen, page.kept@.take(len), stop, !more),",
+          "defect": "Treat a complete empty page as having a continuation."
+        },
+        "query_operators_empty_page_charge": {
+          "function": "rtdb_storage_encoding::algebra::page_hits::no_hits",
+          "file": "rust/crates/storage-encoding/src/algebra/page_hits.rs",
+          "find": "PageHits { kept: Vec::new(), next: None, bytes: 0 }",
+          "replace": "PageHits { kept: Vec::new(), next: None, bytes: 1 }",
+          "defect": "Charges one byte before the first hit arrives."
+        },
+        "query_operators_reverse_page_cutoff": {
+          "function": "rtdb_storage_encoding::algebra::page_hits::may_enter",
+          "file": "rust/crates/storage-encoding/src/algebra/page_hits.rs",
+          "find": "Some(next) => earlier(next), None => true",
+          "replace": "Some(next) => !earlier(next), None => true",
+          "defect": "Admits positions behind the first rejected hit."
+        },
+        "query_operators_reject_exact_hit": {
+          "function": "rtdb_storage_encoding::algebra::page_hits::has_no_room",
+          "file": "rust/crates/storage-encoding/src/algebra/page_hits.rs",
+          "find": "if page_bytes > most { return true; }",
+          "replace": "if page_bytes >= most { return true; }",
+          "defect": "Rejects a hit that exactly fits an empty page."
+        },
+        "query_operators_discard_previous_cutoff": {
+          "function": "rtdb_storage_encoding::algebra::page_hits::turn_away",
+          "file": "rust/crates/storage-encoding/src/algebra/page_hits.rs",
+          "find": "(gone, next)",
+          "replace": "(gone, None)",
+          "defect": "Drops the previous rejected position when installing a new cutoff."
+        },
+        "query_operators_forget_held_bytes": {
+          "function": "rtdb_storage_encoding::algebra::page_hits::take_in",
+          "file": "rust/crates/storage-encoding/src/algebra/page_hits.rs",
+          "find": "page.bytes += hit.page_bytes as u128;",
+          "replace": "page.bytes = hit.page_bytes as u128;",
+          "defect": "Counts only the incoming hit and forgets the bytes already held."
+        },
+        "query_operators_evict_at_row_limit": {
+          "function": "rtdb_storage_encoding::algebra::page_hits::is_over",
+          "file": "rust/crates/storage-encoding/src/algebra/page_hits.rs",
+          "find": "page.kept.len() > limit || match capacity",
+          "replace": "page.kept.len() >= limit || match capacity",
+          "defect": "Marks a page over budget as soon as it reaches the row limit."
+        },
+        "query_operators_lose_evicted_successor": {
+          "function": "rtdb_storage_encoding::algebra::page_hits::evict_last",
+          "file": "rust/crates/storage-encoding/src/algebra/page_hits.rs",
+          "find": "Some(Evicted { charged, row, next })",
+          "replace": "Some(Evicted { charged, row, next: None })",
+          "defect": "Omits the previous rejected position from the eviction result."
+        },
+        "query_operators_page_shows_no_hit": {
+          "function": "rtdb_storage_encoding::algebra::page_hits::PageHits::held",
+          "file": "rust/crates/storage-encoding/src/algebra/page_hits.rs",
+          "find": "{ self.kept.as_slice() }",
+          "replace": "{ &[] }",
+          "defect": "Shows an empty page although hits are held."
+        },
+        "query_operators_page_hides_what_it_turned_away": {
+          "function": "rtdb_storage_encoding::algebra::page_hits::PageHits::next",
+          "file": "rust/crates/storage-encoding/src/algebra/page_hits.rs",
+          "find": "{ match &self.next { Some(next) => Some(next), None => None } }",
+          "replace": "{ None }",
+          "defect": "Says that nothing was turned away from a page."
         }
       }
     },
@@ -178986,7 +178922,15 @@
         "rtdb_typed_plan::planning::scope_admitted::RejectionReason::is_data_dependent": "rust/crates/typed-plan/src/planning/scope_admitted.rs",
         "rtdb_typed_plan::planning::scope_admitted::RejectionReason::is_shown": "rust/crates/typed-plan/src/planning/scope_admitted.rs",
         "rtdb_typed_plan::planning::scope_admitted::SelectionBasis::shown": "rust/crates/typed-plan/src/planning/scope_admitted.rs",
-        "rtdb_typed_plan::planning::scope_admitted::is_public_clear": "rust/crates/typed-plan/src/planning/scope_admitted.rs"
+        "rtdb_typed_plan::planning::scope_admitted::is_public_clear": "rust/crates/typed-plan/src/planning/scope_admitted.rs",
+        "rtdb_typed_plan::section_access::scan_ordered_verdict": "rust/crates/typed-plan/src/section_access.rs",
+        "rtdb_typed_plan::section_access::vector_rank_verdict": "rust/crates/typed-plan/src/section_access.rs",
+        "rtdb_typed_plan::section_access::passed_index": "rust/crates/typed-plan/src/section_access.rs",
+        "rtdb_typed_plan::section_access::scan_choice": "rust/crates/typed-plan/src/section_access.rs",
+        "rtdb_typed_plan::section_access::vector_choice": "rust/crates/typed-plan/src/section_access.rs",
+        "rtdb_typed_plan::section_access::rank_choice": "rust/crates/typed-plan/src/section_access.rs",
+        "rtdb_typed_plan::section_access::page_access": "rust/crates/typed-plan/src/section_access.rs",
+        "rtdb_typed_plan::section_access::order_refusal": "rust/crates/typed-plan/src/section_access.rs"
       },
       "controls": {
         "anonymous_pair": {
@@ -179320,6 +179264,62 @@
           "find": "        if self.access_predicate.row_filtered {\n            return Err(FastPathRefusal::RowFiltered);\n        }\n        Ok(())",
           "replace": "        Ok(())",
           "defect": "Answers a read with a row filter from rows that it may not see."
+        },
+        "section_access_staged_uses_ordered": {
+          "function": "rtdb_typed_plan::section_access::scan_ordered_verdict",
+          "file": "rust/crates/typed-plan/src/section_access.rs",
+          "find": "    } else if staged {\n        ScanOrderedVerdict::Staged",
+          "replace": "    } else if staged {\n        ScanOrderedVerdict::UseOrdered",
+          "defect": "Uses a staged ordered index before it is active."
+        },
+        "vector_rank_hides_the_empty_places": {
+          "function": "rtdb_typed_plan::section_access::vector_rank_verdict",
+          "file": "rust/crates/typed-plan/src/section_access.rs",
+          "find": "    } else if empty_places {\n        VectorRankVerdict::EmptyPlaces",
+          "replace": "    } else if empty_places {\n        VectorRankVerdict::NoActiveRouter",
+          "defect": "Blames the router for a section that has no places."
+        },
+        "an_expiring_read_blames_a_staged_index": {
+          "function": "rtdb_typed_plan::section_access::passed_index",
+          "file": "rust/crates/typed-plan/src/section_access.rs",
+          "find": "ScanOrderedVerdict::ReadsExpiry => RejectionReason::ExpiryProjectionRequired,",
+          "replace": "ScanOrderedVerdict::ReadsExpiry => RejectionReason::StagedOverlayPresent,",
+          "defect": "A receipt says that staged rows kept a read from its index, where the expiry of rows did."
+        },
+        "a_scan_of_every_place_reads_one_partition": {
+          "function": "rtdb_typed_plan::section_access::scan_choice",
+          "file": "rust/crates/typed-plan/src/section_access.rs",
+          "find": "(ScanPlan::WholeTableScan, scan, seek)",
+          "replace": "(ScanPlan::PartitionScan, scan, seek)",
+          "defect": "A scan of every place runs as the scan of one partition."
+        },
+        "an_empty_ranking_blames_its_reader": {
+          "function": "rtdb_typed_plan::section_access::vector_choice",
+          "file": "rust/crates/typed-plan/src/section_access.rs",
+          "find": "let fallback = if inputs.empty_places { None } else { Some(ExactFallback::ReaderScope) };",
+          "replace": "let fallback = Some(ExactFallback::ReaderScope);",
+          "defect": "A ranking of no places says that the scope of its reader made it exact."
+        },
+        "a_fused_ranking_had_no_alternative": {
+          "function": "rtdb_typed_plan::section_access::rank_choice",
+          "file": "rust/crates/typed-plan/src/section_access.rs",
+          "find": "RankStrategy::FusedComponents, PhysicalStrategy::RankFused, SelectionBasis::DeclarativePreference,",
+          "replace": "RankStrategy::FusedComponents, PhysicalStrategy::RankFused, SelectionBasis::OnlyLegalCandidate,",
+          "defect": "A receipt says that nothing but the fused ranking was legal."
+        },
+        "a_page_drops_its_ordered_range": {
+          "function": "rtdb_typed_plan::section_access::page_access",
+          "file": "rust/crates/typed-plan/src/section_access.rs",
+          "find": "if let Some(range) = ordered() { return Some(PageAccess::Ordered(range)); }",
+          "replace": "if let Some(_) = ordered() { return Some(PageAccess::Scalar); }",
+          "defect": "A page that an ordered range serves folds its rows instead."
+        },
+        "uncovered_groups_pass_without_a_cursor": {
+          "function": "rtdb_typed_plan::section_access::order_refusal",
+          "file": "rust/crates/typed-plan/src/section_access.rs",
+          "find": "if complete_groups && !ordered {",
+          "replace": "if complete_groups && !cursor_admitted {",
+          "defect": "Complete groups run with no index that covers them."
         }
       }
     },

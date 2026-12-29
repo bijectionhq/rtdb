@@ -136,7 +136,7 @@ USES = {
     'query-operators': 'eval lang scratch plan',
     'query-scan': 'blob unit-store plan',
     'tx': 'query tx-derive',  # The ordered predecessor supplies the write judge in query.
-    'adapter-feeds': 'plan query',  # It supplies captured sections and change windows over persisted pages.
+    'adapter-feeds': 'query',  # It supplies captured sections and change windows over persisted pages.
     'database': 'query adapter-feeds',
     'resolve': 'eval plan query sql tx unit-store',  # It implements the resolution port of the transaction layer over the query engine.
     'cell-registers': 'cell-records head-look pool-feed',
@@ -191,6 +191,7 @@ PRODUCTION_ONLY_BANS = {
 # The layer rules alone would admit some of them (a dev edge, a named port, an external crate), so each is a rule of its
 # own, listed under "Forbidden edges" in the target, and no allowlist entry exempts one.
 FORBIDDEN = {
+    ('rtdb-adapter-feeds', 'rtdb-plan'): 'Feed readers disclose typed plan receipts without linking the relational planner.',
     ('rtdb-aws-dr', 'rtdb-keys'): 'The KMS provider implements the domain keystore port without linking key custody.',
     ('rtdb-iam', 'rtdb-keys'): 'Policy and custody share the domain key directories, purposes and wrapping contexts.',
     ('rtdb-typed-index', 'rtdb-read'): 'Query evaluates covered predicates over the postings that typed indexes produce.',
@@ -455,13 +456,15 @@ def permits(src_crate, dst_crate, kind):
         return kind == 'normal' and dst_crate in LOCAL_LOG_USES
     if src_crate == 'rtdb-embedded':
         return (kind == 'normal' and dst_crate in EMBEDDED_USES
-                or kind == 'dev' and dst_crate in {'bijection-effects', 'rtdb-effects', 'rtdb-guidance'})
+                or kind == 'dev' and dst_crate in {'bijection-effects', 'rtdb-effects', 'rtdb-guidance', 'rtdb-tx-contract'})
     if dst_crate in SHARED_FOUNDATION:
         return True
     source, target = MAP[src_crate], MAP[dst_crate]
     src, dst = src_crate.removeprefix('rtdb-'), dst_crate.removeprefix('rtdb-')
     if src == 'client-api':
         return kind == 'normal' and dst in USES[src]
+    if src == 'writer' and dst == 'read':
+        return kind == 'dev'  # Writer tests construct typed predicates.
     if src == 'host' and dst == 'tx':
         return kind == 'dev'  # Integration tests construct transactions. Production reads replay counters from tx-contract.
     if src == 'tx-derive' and dst == 'query':
@@ -554,6 +557,14 @@ def from_logkeeper(dep):
             or re.search(r'/bijectionhq/logkeeper(?:\.git)?(?:[?#]|$)', dep.get('source') or '', re.I) is not None)
 
 
+# Only the owning feature may activate a port. Weak forwarding to an active port is fine.
+OPTIONAL_PORTS = {
+    ('rtdb-log', 'logkeeper-testkit'): 'test-support',
+    ('rtdb-embedded', 'rtdb-tx-contract'): 'test-support',
+    **{('rtdb-query', dep): 'persisted' for dep in production_features.RELATIONAL_ENGINE},
+}
+
+
 def port_feature_problems(packages):
     problems = []
     for src, package in packages.items():
@@ -566,11 +577,12 @@ def port_feature_problems(packages):
                 if standing and set(dep.get('features', ())) != {'test-support'}:
                     problems.append('rtdb-erasure tests may request only rtdb-writer-retention/test-support')
                 continue
-            if src == 'rtdb-log' and dst == 'logkeeper-testkit':
-                feature = 'dep:' + (dep.get('rename') or dst)
-                owners = {key for key, items in package.get('features', {}).items() if feature in items}
-                if not dep.get('optional') or owners != {'test-support'}:
-                    problems.append('rtdb-log must keep logkeeper-testkit behind test-support')
+            if owner := OPTIONAL_PORTS.get((src, dst)):
+                alias = dep.get('rename') or dst
+                owners = {key for key, items in package.get('features', {}).items()
+                          if any(item == f'dep:{alias}' or item.startswith(f'{alias}/') for item in items)}
+                if not dep.get('optional') or owners != {owner}:
+                    problems.append(f'{src} must keep {dst} behind {owner}')
             if dst != 'rtdb-log' and not standing:
                 continue
             alias = dep.get('rename') or dep['name']

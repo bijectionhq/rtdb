@@ -4007,9 +4007,7 @@ rust/crates/plan/src/rules/equalities/equality_step.rs	rust/crates/plan	kernel	9
 rust/crates/plan/src/rules/membership.rs	rust/crates/plan	kernel	10	0	0	0	0	0	0	10	0	0	0	0	-
 rust/crates/plan/src/rules/presence.rs	rust/crates/plan	kernel	9	0	0	0	0	0	0	9	0	0	0	0	-
 rust/crates/plan/src/rules_step.rs	rust/crates/plan	kernel	19	18	0	0	0	0	0	0	0	1	18	0	node_walk;w10_plsx_steps;w24_c03_steps
-rust/crates/plan/src/section_access.rs	rust/crates/plan	kernel	16	8	0	0	0	0	0	0	0	8	8	0	plan_properties
 rust/crates/query/src/sections/page_operator.rs	rust/crates/query	kernel+test	5	0	0	0	0	0	0	4	1	0	0	0	-
-rust/crates/plan/src/sections/access.rs	rust/crates/plan	kernel+test	7	0	0	0	0	0	0	4	3	0	0	0	-
 rust/crates/plan/src/selection_step.rs	rust/crates/plan	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	rule_shapes;selection_step
 rust/crates/plan/src/side_index.rs	rust/crates/plan	kernel+test	46	0	0	0	0	0	0	29	16	1	0	0	-
 rust/crates/plan/src/side_index/spatial_step.rs	rust/crates/plan	kernel+test	19	12	0	0	0	0	0	0	5	2	12	0	plan_access
@@ -4084,7 +4082,6 @@ rust/crates/query-operators/src/expressions/lists.rs	rust/crates/query-operators
 rust/crates/query-operators/src/expressions/periods_tests.rs	rust/crates/query-operators	test	1	0	0	0	0	0	0	0	1	0	0	0	-
 rust/crates/query-operators/src/expressions/project_page_tests.rs	rust/crates/query-operators	test	32	0	0	0	0	0	0	0	32	0	0	0	-
 rust/crates/query-operators/src/expressions/range_tests.rs	rust/crates/query-operators	test	7	0	0	0	0	0	0	0	7	0	0	0	-
-rust/crates/query-operators/src/first_rows.rs	rust/crates/query-operators	kernel+test	10	8	0	0	0	0	0	0	1	1	8	0	first_rows;leaf_walk;page_hits
 rust/crates/query-operators/src/flat_keys.rs	rust/crates/query-operators	kernel+test	14	0	0	0	0	0	0	9	4	1	0	0	-
 rust/crates/query-operators/src/flat_keys/binding.rs	rust/crates/query-operators	kernel+test	4	2	0	0	0	0	0	0	2	0	2	0	key_kind
 rust/crates/query-operators/src/flat_keys/cell.rs	rust/crates/query-operators	kernel	2	1	0	0	0	0	0	0	0	1	1	0	slot_table
@@ -4137,7 +4134,6 @@ rust/crates/query-operators/src/materialized.rs	rust/crates/query-operators	kern
 rust/crates/query-operators/src/morsel.rs	rust/crates/query-operators	kernel+test	18	0	0	1	0	0	0	11	5	1	0	0	-
 rust/crates/query-operators/src/morsel/config.rs	rust/crates/query-operators	kernel	11	11	0	0	0	0	0	0	0	0	11	0	row_tiles
 rust/crates/query-operators/src/morsel_step.rs	rust/crates/query-operators	kernel+test	15	10	3	0	0	0	0	0	2	0	13	0	w23_c15_steps
-rust/crates/query-operators/src/page_hits.rs	rust/crates/query-operators	kernel+test	14	10	0	0	0	0	0	0	3	1	10	0	page_hits
 rust/crates/query-operators/src/part_merge.rs	rust/crates/query-operators	kernel	2	2	0	0	0	0	0	0	0	0	2	0	part_merge
 rust/crates/query-operators/src/patch.rs	rust/crates/query-operators	kernel	14	0	0	1	0	0	0	13	0	0	0	0	-
 rust/crates/query-operators/src/patch/timeline.rs	rust/crates/query-operators	kernel+test	5	4	0	0	0	0	0	0	1	0	4	0	patch_timeline
@@ -5146,8 +5142,10 @@ rust/crates/sql/tests/window_order_projection.rs	rust/crates/sql	test	9	0	0	0	0	
 rust/crates/sql/tests/windows.rs	rust/crates/sql	test	28	0	0	0	0	0	0	0	28	0	0	0	-
 rust/crates/storage-encoding/build.rs	rust/crates/storage-encoding	test	1	0	0	0	0	0	0	0	1	0	0	0	-
 rust/crates/storage-encoding/src/algebra/cut.rs	rust/crates/storage-encoding	kernel+test	11	6	0	0	0	0	0	0	5	0	6	0	adapter_submit_judge;algebra;change_images;chosen_rows;commit_walk;cow_range;ended_slices;entry_changes;fold;footprint_cover;group_steps;iid_block;label_lattice;label_slots;page_facts;page_hits;page_note;probe_rows;row_events;row_heads;row_runs;run_container;run_slice;run_starts;section_blocks;section_fences;section_selection;segment_chunks;shown_fragments;slice_instant;stepped_line;summary_stay;temporal;undone_versions;unnest_runs;value_line;visible_slices;w28_c06_steps;window_rows;zone_compiled;zone_question
+rust/crates/storage-encoding/src/algebra/first_rows.rs	rust/crates/storage-encoding	kernel+test	10	8	0	0	0	0	0	0	1	1	8	0	first_rows;leaf_walk;page_hits
 rust/crates/storage-encoding/src/algebra/heap.rs	rust/crates/storage-encoding	kernel+test	6	3	0	0	0	0	0	0	3	0	3	0	algebra;first_rows;interval_tree;leaf_walk;ordered_selection;page_hits;page_note;page_steps;row_heads;top_rows;w20_c09_steps;w21_c08_steps
 rust/crates/storage-encoding/src/algebra/join.rs	rust/crates/storage-encoding	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	algebra;due_report;erase_fences;erase_relatives;fold;label_lattice;label_slots;lose_run;page_facts;receipt_evidence;restore_spans;seat_serving;segment_boundary;segment_collection;system_time;tag_marks;transaction_basis;w19_c16_steps;zone_compiled;zone_question
+rust/crates/storage-encoding/src/algebra/page_hits.rs	rust/crates/storage-encoding	kernel+test	14	10	0	0	0	0	0	0	3	1	10	0	page_hits
 rust/crates/storage-encoding/src/aligned.rs	rust/crates/storage-encoding	kernel+test	16	0	0	0	0	0	0	8	8	0	0	0	-
 rust/crates/storage-encoding/src/aligned/layout.rs	rust/crates/storage-encoding	kernel	15	7	7	0	0	0	0	0	0	1	14	0	aligned_frame
 rust/crates/storage-encoding/src/aligned_step.rs	rust/crates/storage-encoding	kernel	13	13	0	0	0	0	0	0	0	0	13	0	aligned_frame;w22_c20_steps
@@ -5926,6 +5924,8 @@ rust/crates/typed-plan/src/planning.rs	rust/crates/typed-plan	kernel	17	0	0	5	0	
 rust/crates/typed-plan/src/planning/checked.rs	rust/crates/typed-plan	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	plan_properties
 rust/crates/typed-plan/src/planning/planning_step.rs	rust/crates/typed-plan	kernel+test	5	3	0	0	0	0	0	0	1	1	3	0	plan_properties;w9_typed_mem_steps
 rust/crates/typed-plan/src/planning/scope_admitted.rs	rust/crates/typed-plan	kernel	6	4	0	0	0	0	0	0	0	2	4	0	plan_properties
+rust/crates/typed-plan/src/section_access.rs	rust/crates/typed-plan	kernel	16	8	0	0	0	0	0	0	0	8	8	0	plan_properties
+rust/crates/typed-plan/src/sections/access.rs	rust/crates/typed-plan	kernel+test	7	0	0	0	0	0	0	4	3	0	0	0	-
 rust/crates/unit-store/src/allocation.rs	rust/crates/unit-store	kernel+test	10	0	0	2	0	0	0	5	3	0	0	0	-
 rust/crates/unit-store/src/allocation_step.rs	rust/crates/unit-store	kernel	6	6	0	0	0	0	0	0	0	0	6	0	w28_c09_steps
 rust/crates/unit-store/src/answer_step.rs	rust/crates/unit-store	kernel+test	5	3	0	0	0	0	0	0	1	1	3	0	unit_publication

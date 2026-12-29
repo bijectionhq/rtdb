@@ -1,15 +1,15 @@
 //! The rows of a page while the read still goes on: the first of the order among all rows that it has offered.
 //!
 //! The rows stay where they are, because a row owns its key. A heap of their places keeps the last of them at its root
-//! ([`rtdb_storage_encoding::algebra::heap`]), so a further row is refused or it takes the place of that one.
+//! ([`crate::algebra::heap`]), so a further row is refused or it takes the place of that one.
 //! `verification/verus/first_rows` mounts this file.
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_storage_encoding::algebra::heap;
+use crate::algebra::heap;
 
 #[cfg(verus_keep_ghost)]
-use rtdb_storage_encoding::algebra::heap::{Order, lawful, no_later, ordered_from, parent, root_is_least};
+use crate::algebra::heap::{Order, lawful, no_later, ordered_from, parent, root_is_least};
 #[cfg(verus_keep_ghost)]
 use vstd::{multiset::Multiset, prelude::*, relations::{strongly_connected, transitive}};
 

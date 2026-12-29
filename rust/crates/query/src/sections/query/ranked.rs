@@ -21,7 +21,7 @@ use std::{cmp::Ordering, collections::BTreeSet};
 use rtdb_storage_encoding::coord::{Cut, Version};
 use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
 
-use rtdb_query_operators::page_hits::{Ended, Hit, PageHits, end, evict_last, has_no_room, is_over, may_enter, no_hits, take_in, turn_away};
+use rtdb_storage_encoding::algebra::page_hits::{Ended, Hit, PageHits, end, evict_last, has_no_room, is_over, may_enter, no_hits, take_in, turn_away};
 
 use super::leaf_walk::LeafPlace;
 use rtdb_text::score::stability::TextStatistics;

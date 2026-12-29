@@ -52,6 +52,7 @@ TLS_OPT_IN = (
 ARROW_OPT_IN = CLIENT_TYPES + PLANNING + FORMAT_FREE
 TLS = {"rtdb-identity", "rtdb-net", "rustls", "tokio-rustls", "rustls-webpki"}
 CODECS = {"lz4_flex", "zstd", "zstd-sys"}
+RELATIONAL_ENGINE = {"rtdb-eval", "rtdb-lang", "rtdb-plan", "rtdb-query-operators"}
 DEFAULT_EXCLUSIONS = {
     **{root: {"keyhome", "parquet", "rtdb-query-scan", "rtdb-writer"}
        for root in ("rtdb-embedded", "rtdb-ffi", "rtdb-ffi-sql")},
@@ -67,6 +68,8 @@ DEFAULT_EXCLUSIONS = {
     "rtdb-auth": {"rtdb-outbound"},
     "rtdb-deploy": {"rtdb-flight-sql", "rtdb-native-api", "rtdb-pgwire"},
 }
+for root in ("rtdb-query", "rtdb-adapter-feeds", "rtdb-tx", "rtdb-writer", "rtdb-embedded", "rtdb-ffi-core", "rtdb-ffi", "rtdb-ffi-sql"):
+    DEFAULT_EXCLUSIONS.setdefault(root, set()).update(RELATIONAL_ENGINE | {"regex"})
 for root in TLS_OPT_IN:
     DEFAULT_EXCLUSIONS.setdefault(root, set()).update(TLS)
 DEFAULT_EXCLUSIONS["rtdb-format-keys"].add("lz4_flex")

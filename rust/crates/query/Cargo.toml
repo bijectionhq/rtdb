@@ -28,7 +28,10 @@ persisted = [
     "dep:rtdb-format",
     "dep:rtdb-format-keys",
     "dep:rtdb-ipc",
+    "dep:rtdb-lang",
     "dep:rtdb-observe",
+    "dep:rtdb-plan",
+    "dep:rtdb-query-operators",
     "dep:rtdb-query-scan",
     "dep:rtdb-schema-vocab",
     "dep:rtdb-unit-store",
@@ -55,9 +58,9 @@ verus = [
     "rtdb-index/verus",
     "rtdb-index-witness/verus",
     "rtdb-typed-index/verus", "rtdb-read/verus", "rtdb-bounds/verus", "rtdb-changes/verus", "rtdb-series/verus", "rtdb-submit/verus", "rtdb-typed-plan/verus",
-    "rtdb-lang/verus",
-    "rtdb-plan/verus",
-    "rtdb-query-operators/verus",
+    "rtdb-lang?/verus",
+    "rtdb-plan?/verus",
+    "rtdb-query-operators?/verus",
     "rtdb-scalar/verus",
     "rtdb-schema-vocab?/verus",
     "rtdb-text/verus",
@@ -94,7 +97,7 @@ rtdb-effects = { workspace = true, features = ["host"], optional = true }
 rtdb-storage-encoding = { workspace = true, features = ["arrow"] }
 rtdb-value.workspace = true
 rtdb-eval = { workspace = true, optional = true }
-rtdb-query-operators.workspace = true
+rtdb-query-operators = { workspace = true, optional = true }
 rtdb-query-scan = { workspace = true, optional = true }
 rtdb-ipc = { workspace = true, optional = true }
 rtdb-keys = { workspace = true, features = ["test-support"], optional = true }
@@ -107,8 +110,8 @@ async-stream = { workspace = true, optional = true }
 rtdb-columnar = { workspace = true, optional = true }
 rtdb-format = { workspace = true, optional = true }
 rtdb-unit-store = { workspace = true, optional = true }
-rtdb-lang = { workspace = true, features = ["eval"] }
-rtdb-plan.workspace = true
+rtdb-lang = { workspace = true, features = ["eval"], optional = true }
+rtdb-plan = { workspace = true, optional = true }
 parking_lot.workspace = true
 arrow-ord.workspace = true
 arrow-select.workspace = true

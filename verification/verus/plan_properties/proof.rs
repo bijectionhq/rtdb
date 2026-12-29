@@ -1,7 +1,5 @@
 #![feature(proc_macro_hygiene)]
 
-extern crate self as rtdb_typed_plan;
-
 #[path = "../../../rust/crates/typed-plan/src/algebra/properties.rs"]
 pub mod properties;
 
@@ -34,7 +32,7 @@ pub mod planning {
     pub use crate::scope_admitted::{RejectionReason, SelectionBasis};
 }
 
-#[path = "../../../rust/crates/plan/src/section_access.rs"]
+#[path = "../../../rust/crates/typed-plan/src/section_access.rs"]
 pub mod section_access;
 
 fn main() {}

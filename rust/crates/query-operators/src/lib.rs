@@ -4,13 +4,6 @@
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-pub mod first_rows;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-pub mod page_hits;
-
 mod batch_input;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod batch_shape;

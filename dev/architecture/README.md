@@ -476,7 +476,10 @@ Bound SQL operands requiring exact evaluation keep their candidate IIDs in the s
 `rtdb-query::sections` evaluates section reads and records witnesses for the [read contract](read.md).
 Hosted planners enable `persisted` for snapshot execution over the catalog, fold and unit store.
 The directory uses the shared transaction fold and section operators without the snapshot executor or the fold's optional Parquet codec.
-`rtdb-plan` selects page access, scan strategies and ranking strategies from plan properties.
+`rtdb-typed-plan` selects page access, scan strategies and ranking strategies from plan properties and controls what a receipt discloses.
+`rtdb-storage-encoding::algebra` keeps the first rows of an order and the hits of a bounded ranked page.
+Only `persisted` activates the direct links from `rtdb-query` to `rtdb-eval`, `rtdb-lang`, `rtdb-plan` and `rtdb-query-operators`.
+The default section readers, feeds, transaction fold, writer and directory libraries exclude these crates and `regex`.
 `rtdb-query` collects the tables of a read and lowers its shapes and postings into section page operators at the captured cut.
 `rtdb-query` judges writes, registers interests and pages change feeds.
 It reads storage through its own ports and knows no store.
@@ -553,6 +556,7 @@ The writer takes a transaction that is already resolved.
   Maintenance takes the system-time assignment rule from `rtdb-tx-contract`.
 - `rtdb-writer -> rtdb-tx` to admit and apply resolved records, and `rtdb-writer -> rtdb-maintenance` to run maintenance against captured state.
 - `rtdb-tx -> rtdb-query` judges a typed write with the judge that the embedded database uses, and `rtdb-writer -> rtdb-query` takes its read index scopes and the evidence of an adopted binding.
+  Only writer tests use `rtdb-read` directly to construct predicates.
 - `rtdb-tx -> rtdb-wire` validates the shared admission evidence bytes against the original request commitment when appending or replaying an application record.
 - `rtdb-writer -> rtdb-restore-plan` to carry out a restore in the order that the plan gives.
   `rtdb-restore-plan` may use Foundation only.
@@ -587,6 +591,7 @@ Opening returns an `EmbeddedDatabase` that implements `rtdb-client-api::Database
 It keeps erase masks from `rtdb-fold-core` beside its head and asks `rtdb-tx` which index sections to build at the captured cut.
 The crate-graph check refuses it every other crate of the Logkeeper repository, whatever its name.
 Its tests use `rtdb-effects::system` to supply a clock.
+Only its tests and `test-support` take `rtdb-tx-contract` directly for witness verdicts.
 `rtdb-ffi-core` is the one production crate that depends on it, and its tests run the portable conformance vectors.
 `rtdb-adapter-feeds` uses `rtdb-query` for evaluation over persisted pages and `rtdb-database` uses its read reports to certify delivery.
 The writer feature takes the `ReadWriter` port from `rtdb-tx-contract`.
@@ -873,6 +878,7 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-unit-store` | `rtdb-index` | The decoded cache stores section runs and outlines without linking projection or routing. |
 | `rtdb-deploy` | `rtdb-adapter-services` | Deployment dials Control through the operator client without linking server dispatch. |
 | `rtdb-maintenance` | `rtdb-tx` | Maintenance derives typed sections through tx-derive without linking transaction admission or the query engine. |
+| `rtdb-adapter-feeds` | `rtdb-plan` | Feed readers disclose typed plan receipts without linking the relational planner. |
 | `rtdb-plan` | `rtdb-read` | Only the query engine lowers typed read requests to section page operators. |
 | `rtdb-aws-dr` | `rtdb-dr-recovery` | The AWS provider implements conditional registers below the recovery protocol. |
 | `rtdb-cell-ingress` | `rtdb-identity` | The cell dialer authenticates a pool member and supplies its relay proof with its stream. |

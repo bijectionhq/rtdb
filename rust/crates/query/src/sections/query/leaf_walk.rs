@@ -13,9 +13,9 @@ use std::cmp::Ordering;
 
 use rtdb_scalar::lex;
 
-use rtdb_query_operators::first_rows::{self, FirstRows};
+use rtdb_storage_encoding::algebra::first_rows::{self, FirstRows};
 #[cfg(verus_keep_ghost)]
-use rtdb_query_operators::first_rows::{Before, ranks};
+use rtdb_storage_encoding::algebra::first_rows::{Before, ranks};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

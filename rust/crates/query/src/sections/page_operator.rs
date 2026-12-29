@@ -1,7 +1,7 @@
 //! Lower a section query once the cut supplies the indexes that can answer it.
 //! The ordered access payload belongs to the source and lives only as long as the captured definitions.
 
-use rtdb_plan::section_access::{self, OrderRefusal, PageAccess, PageShape};
+use rtdb_typed_plan::section_access::{self, OrderRefusal, PageAccess, PageShape};
 use rtdb_read::{filter::{Predicate, sought::Posting}, query::{Query, Shape, other_shape}, read::{invalid_predicate, read_step}};
 use rtdb_domain::typed_tables::TableName;
 use rtdb_value::error::Result;

@@ -9,10 +9,10 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_storage_encoding::algebra::cut;
+use crate::algebra::cut;
 
 #[cfg(verus_keep_ghost)]
-use crate::first_rows::{Before, before_of, compares, follows, ranks, tells_later, total_later, total_later_tells};
+use super::first_rows::{Before, before_of, compares, follows, ranks, tells_later, total_later, total_later_tells};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

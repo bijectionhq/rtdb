@@ -1,4 +1,4 @@
-//! Operator algebra properties and typed plan receipts.
+//! Operator algebra properties, section access strategies and typed plan receipts.
 
 #![allow(unexpected_cfgs)]
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
@@ -8,5 +8,8 @@
 
 pub mod algebra;
 pub mod planning;
+pub mod sections;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod section_access;
 
 pub use algebra::properties::ExactFallback;

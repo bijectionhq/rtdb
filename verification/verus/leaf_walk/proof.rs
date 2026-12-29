@@ -9,11 +9,10 @@ extern crate self as rtdb_scalar;
 pub mod lex;
 #[path = "../../../rust/crates/storage-encoding/src/algebra/heap.rs"]
 pub mod algebra_heap;
-pub mod algebra { pub use crate::algebra_heap as heap; }
+pub mod algebra { pub use crate::{algebra_heap as heap, first_rows}; }
 
-#[path = "../../../rust/crates/query-operators/src/first_rows.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/algebra/first_rows.rs"]
 pub mod first_rows;
-extern crate self as rtdb_query_operators;
 
 #[path = "../../../rust/crates/query/src/sections/query/leaf_walk.rs"]
 pub mod leaf_walk;

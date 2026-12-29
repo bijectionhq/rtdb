@@ -13950,3 +13950,11 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - [ ] Pass 30A, shared hosted cell fixture (unverified)
   Exercise the cell test-support and host fixtures with simulated clocks, custom keyrings, placed settings, shared due reporting, merge configuration, lease expiry and erasure incidents.
   Check object loss and replacement through the shared memory leaf and buffer pool.
+
+- [ ] Wave 31B, keep the relational executor behind query/persisted (unverified)
+  - [ ] Refresh Cargo.lock with Cargo and verify locked resolution, including the removed adapter-feeds → plan and plan → typed-plan entries.
+  - [ ] Run targeted cargo check and cargo test for rtdb-storage-encoding, rtdb-typed-plan, rtdb-query-operators, rtdb-plan and rtdb-query, checking query both by default and with --features persisted.
+    Exercise section selection, ranked pages, receipt disclosure, the persisted executor and test-support.
+  - [ ] Check and test rtdb-adapter-feeds, rtdb-embedded (default and test-support), rtdb-ffi, rtdb-ffi-core, rtdb-ffi-sql, rtdb-tx and rtdb-writer, including witness verdicts and predicate fixtures.
+  - [ ] Replay Verus first_rows, page_hits, leaf_walk and plan_properties (section_access), their mutation controls and the affected in-place proofs with weak verus forwarding.
+    Refresh the verified record and census after replay and check the linked read and planning laws.

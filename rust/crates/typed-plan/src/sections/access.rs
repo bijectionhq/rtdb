@@ -1,7 +1,7 @@
 //! Project section access decisions onto the work receipt disclosed to this reader.
 
 use crate::section_access::{self, Choice};
-use rtdb_typed_plan::{
+use crate::{
     algebra::{AccessPredicate, Properties},
     planning::{scope_admitted::is_public_clear, PlanReceipt, RejectedCandidate},
 };
@@ -62,7 +62,7 @@ pub fn plan_rank(inputs: RankPlanInputs<'_>) -> PlanChoice<RankStrategy> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed_plan::{
+    use crate::{
         algebra::ValidTime,
         planning::{PhysicalStrategy, PlanDomain, RejectionReason, SelectionBasis},
         ExactFallback,

@@ -80,6 +80,14 @@ class Architecture(unittest.TestCase):
         features['stream'] = ['dep:logkeeper-testkit']
         self.assertTrue(ideal.port_feature_problems(packages))
 
+    def test_section_readers_forward_verus_only_to_active_relational_ports(self):
+        dep = dict(name='rtdb-plan', kind=None, optional=True)
+        features = {'persisted': ['dep:rtdb-plan'], 'verus': ['rtdb-plan?/verus']}
+        packages = {'rtdb-query': dict(dependencies=[dep], features=features)}
+        self.assertEqual(ideal.port_feature_problems(packages), [])
+        features['verus'] = ['rtdb-plan/verus']
+        self.assertTrue(ideal.port_feature_problems(packages))
+
     def test_collection_reads_standings_without_enabling_retention_storage(self):
         dep = dict(name='rtdb-writer-retention', kind=None, rename='retention', features=['standing'])
         features = {'verus': ['retention/verus']}
@@ -556,6 +564,7 @@ class Architecture(unittest.TestCase):
 
     def test_each_forbidden_edge_fires_under_every_dependency_kind(self):
         self.assertEqual(set(ideal.FORBIDDEN), {
+            ('rtdb-adapter-feeds', 'rtdb-plan'),
             ('rtdb-client-api', 'rtdb-budget'),
             ('rtdb-client-api', 'rtdb-plan'),
             ('rtdb-client-api', 'rtdb-query-operators'),

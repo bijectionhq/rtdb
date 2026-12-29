@@ -44,18 +44,34 @@ class ProductionFeatures(unittest.TestCase):
     def test_directory_reads_share_section_operators_without_the_persisted_executor(self):
         packages = production_features.workspace_packages(metadata(production_features.REPO))
         persisted = {"rtdb-catalog", "rtdb-fold-persisted", "rtdb-query-scan", "rtdb-unit-store"}
-        sections = production_features.closure(packages, "rtdb-query", root_features=())
-        self.assertFalse(sections.reached & (persisted | {"parquet", "keyhome"}))
+        relational = {"rtdb-eval", "rtdb-lang", "rtdb-plan", "rtdb-query-operators", "regex"}
+        for features in ((), ("verus",)):
+            sections = production_features.closure(packages, "rtdb-query", root_features=features)
+            self.assertFalse(sections.reached & (persisted | relational | {"parquet", "keyhome"}))
+        for features in (("persisted",), ("test-support",)):
+            executor = production_features.closure(packages, "rtdb-query", root_features=features)
+            self.assertTrue(persisted | relational <= executor.reached)
         for root in ("rtdb-embedded", "rtdb-ffi", "rtdb-ffi-sql"):
             with self.subTest(root=root):
                 links = production_features.closure(packages, root)
-                self.assertIn(("rtdb-query", "rtdb-query-operators"), links.active)
+                self.assertFalse(links.reached & relational)
+                self.assertIn(("rtdb-query", "rtdb-typed-plan"), links.active)
+                self.assertIn(("rtdb-query", "rtdb-storage-encoding"), links.active)
                 self.assertIn(("rtdb-embedded", "rtdb-tx"), links.active)
                 self.assertNotIn(("rtdb-query", "persisted"), links.requests)
                 self.assertFalse(links.reached & {"rtdb-query-scan", "rtdb-writer", "parquet", "keyhome"})
         hosted = production_features.closure(packages, "rtdb-engine", root_features=())
         self.assertIn(("rtdb-query", "persisted"), hosted.requests)
         self.assertTrue(persisted | {"parquet", "keyhome"} <= hosted.reached)
+
+    def test_witness_verdicts_and_writer_predicates_are_test_dependencies(self):
+        packages = production_features.workspace_packages(metadata(production_features.REPO))
+        for root, target in (("rtdb-embedded", "rtdb-tx-contract"), ("rtdb-writer", "rtdb-read")):
+            links = production_features.closure(packages, root, root_features=())
+            self.assertNotIn((root, target), links.active)
+            self.assertTrue(any(dep["kind"] == "dev" and dep["name"] == target for dep in packages[root]["dependencies"]))
+        support = production_features.closure(packages, "rtdb-embedded", root_features=("test-support",))
+        self.assertIn(("rtdb-embedded", "rtdb-tx-contract"), support.active)
 
     def test_catalog_successor_readers_opt_into_the_publication_key_home(self):
         packages = production_features.workspace_packages(metadata(production_features.REPO))

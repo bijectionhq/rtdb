@@ -70,7 +70,7 @@ use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange, TotalTime};
 use rtdb_budget::workspace;
 pub mod cost;
 use cost::{scan_receipt_from_choice, Choice, Cost, Estimate, Reason, Speculation, Withheld};
-use rtdb_plan::sections::access::{
+use rtdb_typed_plan::sections::access::{
     plan_rank, plan_scan, PlanChoice, RankKind, RankPlanInputs, RankStrategy, ScanPlanInputs,
     ShownReceipt,
 };
@@ -136,7 +136,7 @@ mod work;
 use aggregate_stop::{Stop, group_part, stopped};
 pub use ended_page::{PageLoss, PageTold, page_told};
 pub use expiry_rows::ExpiryWindow;
-use rtdb_query_operators::first_rows::{Offered, no_rows, offer};
+use rtdb_storage_encoding::algebra::first_rows::{Offered, no_rows, offer};
 use held::{Held, Reads, Sought};
 pub(crate) use held::Reach;
 use crate::sections::index_seek::{self as index, ReadSeek, point_ids_for, scope_reach};

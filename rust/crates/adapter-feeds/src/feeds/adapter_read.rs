@@ -44,7 +44,7 @@ use rtdb_changes::interest::IndexedSelection;
 use rtdb_read::read::arrow_value::arrow_value_at;
 use rtdb_schema::model::{Defined, ID, Row, TableName, ValidTime};
 use rtdb_query::sections::read as engine_read;
-use rtdb_plan::sections::access::ShownReceipt;
+use rtdb_typed_plan::sections::access::ShownReceipt;
 use rtdb_query::interest::{RegistrySnapshot, WitnessInterest};
 use rtdb_query::sections::{
     read::{KeyIndex, PrimaryWalk, RowWindow, SectionSource, QueryWork, StageProgress, unknown_table},
