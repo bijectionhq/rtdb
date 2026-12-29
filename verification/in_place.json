@@ -157431,17 +157431,7 @@
         "rtdb_writer::token_keys::token_keys_step::settled": "rust/crates/writer/src/token_keys_step.rs",
         "rtdb_writer::token_keys::token_keys_step::start": "rust/crates/writer/src/token_keys_step.rs",
         "rtdb_writer::token_keys::token_keys_step::walked": "rust/crates/writer/src/token_keys_step.rs",
-        "rtdb_writer::token_keys::token_keys_step::went_on": "rust/crates/writer/src/token_keys_step.rs",
-        "rtdb_writer::pipeline::kept_packets::kept_packets_step::contains": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
-        "rtdb_writer::pipeline::kept_packets::kept_packets_step::remaining": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
-        "rtdb_writer::pipeline::kept_packets::kept_packets_step::evict": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
-        "rtdb_writer::pipeline::kept_packets::kept_packets_step::forgettable": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
-        "rtdb_writer::pipeline::kept_packets::kept_packets_step::continues": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
-        "rtdb_writer::pipeline::kept_packets::kept_packets_step::full": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
-        "rtdb_writer::pipeline::kept_packets::kept_packets_step::covered": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
-        "rtdb_writer::pipeline::park::park_step::rest": "rust/crates/writer/src/pipeline/park_step.rs",
-        "rtdb_writer::pipeline::park::park_step::of_tenure": "rust/crates/writer/src/pipeline/park_step.rs",
-        "rtdb_writer::pipeline::log_pressure::relief_step::due_bytes": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs"
+        "rtdb_writer::token_keys::token_keys_step::went_on": "rust/crates/writer/src/token_keys_step.rs"
       },
       "controls": {
         "leave_after_a_nonterminal_refusal": {
@@ -157465,12 +157455,12 @@
           "replace": "if quota >= 4 { quota / 2 } else { 1 }",
           "defect": "Asks for relief at half the quota instead of one quarter."
         },
-        "reject_exact_packet_fit": {
+        "forget_incoming_packet_size": {
           "function": "rtdb_writer::pipeline::kept_packets::kept_packets_step::remaining",
           "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
-          "find": "if incoming > limit { None }",
-          "replace": "if incoming >= limit { None }",
-          "defect": "Refuses a packet equal to the full budget."
+          "find": "if incoming > limit { None } else { Some(limit - incoming) }",
+          "replace": "if incoming > limit { None } else { Some(limit) }",
+          "defect": "Reports the whole budget as available after admitting a packet."
         },
         "fill_both_packet_limits": {
           "function": "rtdb_writer::pipeline::kept_packets::kept_packets_step::full",
@@ -157486,26 +157476,26 @@
           "replace": "{ last < archived }",
           "defect": "Keeps a packet whose last position the archive just reached."
         },
-        "evict_at_capacity": {
+        "keep_overfull_packets": {
           "function": "rtdb_writer::pipeline::kept_packets::kept_packets_step::evict",
           "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
           "find": "{ held > available }",
-          "replace": "{ held >= available }",
-          "defect": "Evicts packets when they still fit exactly."
+          "replace": "{ held == available }",
+          "defect": "Keeps every packet when the available budget has been exceeded."
         },
-        "cover_only_the_packet_start": {
+        "cover_only_the_packet_end": {
           "function": "rtdb_writer::pipeline::kept_packets::kept_packets_step::covered",
           "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
           "find": "    contains(start, end, first) && contains(start, end, last)",
-          "replace": "    contains(start, end, first)",
-          "defect": "Reports coverage when the packet extends beyond the pack."
+          "replace": "    contains(start, end, last)",
+          "defect": "Accepts a packet whose first position precedes the pack."
         },
-        "join_packets_across_a_gap": {
+        "skip_adjacent_packets": {
           "function": "rtdb_writer::pipeline::kept_packets::kept_packets_step::continues",
           "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
           "find": "{ last < first && first - last == 1 }",
-          "replace": "{ last < first }",
-          "defect": "Joins packets that skip a position."
+          "replace": "{ last < first && first - last == 2 }",
+          "defect": "Treats a gap of one record as the only way to continue a pack."
         },
         "skip_the_first_packet_position": {
           "function": "rtdb_writer::pipeline::kept_packets::kept_packets_step::contains",
