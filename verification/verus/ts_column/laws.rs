@@ -6,8 +6,8 @@ use crate::column_frame::{
     written,
 };
 use crate::block_frame::{
-    Block, a_header_has_one_stored_form, a_stored_header_reads_back, block_in, columns_in, header_in, proper_block,
-    written_block, written_columns, written_header,
+    Block, Header, a_header_has_one_stored_form, a_stored_header_reads_back, block_in, columns_in, header_in,
+    proper_block, proper_header, read_header, write_header, written_block, written_columns, written_header,
 };
 use crate::field::{a_part_is_taken, a_take_splits, bytes16, bytes32, number16, number32, numbers_have_one_form, taken};
 use vstd::prelude::*;
@@ -83,6 +83,23 @@ fn a_written_column_is_read(frame: &ColumnFrame<'_>) {
         }
         assert(again is Ok && again->Ok_0.column() == frame.column() && input@.len() == 0);
     }
+}
+
+/// Writing a copy of a borrowed header preserves every field of the original.
+fn a_copied_header_reads_back(header: &Header)
+    requires proper_header(*header),
+{
+    let copy = *header;
+    let mut out: Vec<u8> = Vec::new();
+    write_header(&mut out, &copy);
+    let mut input = out.as_slice();
+    let again = read_header(&mut input);
+    proof {
+        let form = written_header(copy, Seq::empty());
+        assert(Seq::<u8>::empty() + form =~= form);
+        a_stored_header_reads_back(copy, Seq::empty());
+    }
+    assert(again is Ok && again->Ok_0 == *header && input@.len() == 0);
 }
 
 proof fn stored_columns_read_back(columns: Seq<Column>, tail: Seq<u8>)

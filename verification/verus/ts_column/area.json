@@ -25,6 +25,7 @@
     "proof::block_frame::a_stored_header_reads_back": "rust/crates/format/src/timeseries/block_frame.rs",
     "proof::block_frame::a_header_has_one_stored_form": "rust/crates/format/src/timeseries/block_frame.rs",
     "proof::laws::a_written_column_is_read": "verification/verus/ts_column/laws.rs",
+    "proof::laws::a_copied_header_reads_back": "verification/verus/ts_column/laws.rs",
     "proof::laws::stored_columns_read_back": "verification/verus/ts_column/laws.rs",
     "proof::laws::columns_have_one_stored_form": "verification/verus/ts_column/laws.rs",
     "proof::laws::a_stored_block_reads_back": "verification/verus/ts_column/laws.rs",
@@ -33,6 +34,23 @@
     "proof::block_shape::Unfit::reason": "rust/crates/format/src/timeseries/block_shape.rs"
   },
   "controls": {
+    "copied_header_loses_tag": {
+      "defect": "The copied header always names the first column as an integer.",
+      "mutate": [
+        {
+          "file": "verification/verus/ts_column/laws.rs",
+          "find": "let copy = *header;",
+          "replace": "let mut copy = *header; copy.tag = 0;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ts_column/laws.rs",
+          "function": "a_copied_header_reads_back",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "block_count_fault_is_misreported": {
       "defect": "A block with no columns is reported as an excessive column count.",
       "mutate": [

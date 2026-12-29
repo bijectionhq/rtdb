@@ -25,7 +25,8 @@ const MAGIC: u64 = 0x3430_5354_4244_5452;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 const FORMER: u64 = 0x3330_5354_4244_5452;
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Header {
     pub rows: u32,
@@ -46,7 +47,8 @@ pub struct Sections<'a> {
 }
 
 /// Why bytes are no block.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Broken {
     Header,
