@@ -1,7 +1,8 @@
 {
   "summary": "Which of the erases that a database was born owing a root owes at its cut: exactly those whose first resolution lies above the cut or is missing, in their order. A root is never silent while one stands, and owes nothing above the last resolution.",
   "caller_sources": [
-    "rust/crates/writer/src/pipeline/fork/boundary.rs"
+    "rust/crates/writer/src/pipeline/fork.rs",
+    "rust/crates/writer/src/pipeline/flush.rs"
   ],
   "flags": [
     "--no-external-by-default"
