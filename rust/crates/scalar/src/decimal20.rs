@@ -18,6 +18,7 @@ pub open spec fn spelled(text: Seq<u8>) -> bool {
 }
 
 /// The number that the digits spell, the first highest.
+#[verifier::opaque]
 pub open spec fn number(text: Seq<u8>) -> int
     decreases text.len(),
 {
@@ -25,6 +26,7 @@ pub open spec fn number(text: Seq<u8>) -> int
 }
 
 /// Ten to the power of `size`.
+#[verifier::opaque]
 pub open spec fn extent(size: int) -> int
     decreases size,
 {
@@ -36,6 +38,7 @@ proof fn room(size: int)
     ensures extent(size) <= 100000000000000000000int,
     decreases 20 - size,
 {
+    reveal(extent);
     if size == 20 {
         assert(extent(20) == 100000000000000000000int) by (compute_only);
     } else {
@@ -49,6 +52,7 @@ proof fn extent_is_positive(size: int)
     ensures extent(size) >= 1,
     decreases size,
 {
+    reveal(extent);
     if size > 0 { extent_is_positive(size - 1); }
 }
 
@@ -58,6 +62,7 @@ pub proof fn number_order(a: Seq<u8>, b: Seq<u8>)
     ensures lex::before(a, b) == (number(a) < number(b)), (a == b) == (number(a) == number(b)),
     decreases a.len(),
 {
+    reveal(number);
     lex::order(a, b);
     if a.len() == 0 {
         assert(a =~= b);
@@ -82,6 +87,7 @@ pub proof fn number_order(a: Seq<u8>, b: Seq<u8>)
 }
 
 /// The last `size` digits of `value`.
+#[verifier::opaque]
 pub open spec fn digits(value: int, size: int) -> Seq<u8>
     decreases size,
 {
@@ -93,6 +99,9 @@ proof fn digits_spell(value: int, size: int)
     ensures digits(value, size).len() == size, spelled(digits(value, size)), number(digits(value, size)) == value,
     decreases size,
 {
+    reveal(digits);
+    reveal(number);
+    reveal(extent);
     if size > 0 {
         let before = digits(value / 10, size - 1);
         let text = digits(value, size);
@@ -111,6 +120,7 @@ pub proof fn text_of_a_number(value: u64)
     ensures
         digits(value as int, 20).len() == 20, spelled(digits(value as int, 20)), number(digits(value as int, 20)) == value,
 {
+    reveal(extent);
     assert(extent(20) == 100000000000000000000int) by (compute_only);
     digits_spell(value as int, 20);
 }
@@ -144,14 +154,16 @@ pub fn encode(value: u64) -> [u8; 20] {
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(byte == (48 + rest as int % 10) as u8);
-            assert(digits(rest as int, n as int + 1) == digits(rest as int / 10, n as int).push(byte));
+            assert(digits(rest as int, n as int + 1) == digits(rest as int / 10, n as int).push(byte)) by {
+                reveal(digits);
+            }
             assert(digits(value as int, 20) =~= digits(rest as int / 10, n as int) + out@.update(n as int, byte).skip(n as int));
         }
         out[n] = byte;
         rest /= 10;
     }
     #[cfg(verus_keep_ghost)]
-    proof! { assert(digits(rest as int, 0) + out@.skip(0) =~= out@); }
+    proof! { assert(digits(rest as int, 0) + out@.skip(0) =~= out@) by { reveal(digits); } }
     out
 }
 
@@ -166,6 +178,11 @@ pub fn parse(text: &[u8]) -> Option<u64> {
     if text.len() != 20 { return None; }
     let mut value = 0u128;
     let mut i = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(number(text@.take(0)) == 0) by { reveal(number); }
+        assert(extent(0) == 1) by { reveal(extent); }
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             text@.len() == 20, i <= 20,
@@ -185,7 +202,8 @@ pub fn parse(text: &[u8]) -> Option<u64> {
             let next = text@.take(i as int + 1);
             assert(next.drop_last() =~= text@.take(i as int));
             assert(next.last() == byte);
-            assert(extent(i as int + 1) == 10 * extent(i as int));
+            assert(number(next) == 10 * number(text@.take(i as int)) + (byte - 48)) by { reveal(number); }
+            assert(extent(i as int + 1) == 10 * extent(i as int)) by { reveal(extent); }
             room(i as int + 1);
         }
         value = value * 10 + (byte - b'0') as u128;

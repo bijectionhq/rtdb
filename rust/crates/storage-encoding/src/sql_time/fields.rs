@@ -138,6 +138,7 @@ proof fn tens(size: int)
     ensures extent(size) <= 1_000_000_000,
     decreases 9 - size,
 {
+    reveal(extent);
     if size == 9 {
         assert(extent(9) == 1_000_000_000) by (compute_only);
     } else {
@@ -155,6 +156,8 @@ proof fn digit_follows(bytes: Seq<u8>, first: int, end: int)
         extent(end + 1 - first) == 10 * extent(end - first),
         extent(end + 1 - first) <= 1_000_000_000,
 {
+    reveal(number);
+    reveal(extent);
     let (before, after) = (bytes.subrange(first, end), bytes.subrange(first, end + 1));
     assert(after.drop_last() =~= before);
     assert(after.last() == bytes[end]);
@@ -298,7 +301,8 @@ fn fraction(bytes: &[u8], at: usize) -> (u32, usize) {
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(bytes@.subrange(first as int, first as int).len() == 0);
-        assert(extent(0) == 1);
+        assert(number(bytes@.subrange(first as int, first as int)) == 0) by { reveal(number); }
+        assert(extent(0) == 1) by { reveal(extent); }
     }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
@@ -317,7 +321,7 @@ fn fraction(bytes: &[u8], at: usize) -> (u32, usize) {
     #[cfg(verus_keep_ghost)]
     proof! {
         let text = number(bytes@.subrange(first as int, end as int));
-        assert(extent(0) == 1);
+        assert(extent(0) == 1) by { reveal(extent); }
         assert(text * extent(0) == text) by (nonlinear_arith) requires extent(0) == 1;
     }
     #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -332,10 +336,10 @@ fn fraction(bytes: &[u8], at: usize) -> (u32, usize) {
         proof! {
             let text = number(bytes@.subrange(first as int, end as int));
             let behind = places - (end - first);
-            assert(extent(behind + 1) == 10 * extent(behind));
+            assert(extent(behind + 1) == 10 * extent(behind)) by { reveal(extent); }
             assert(text * extent(behind + 1) == 10 * (text * extent(behind))) by (nonlinear_arith)
                 requires extent(behind + 1) == 10 * extent(behind);
-            assert(extent(places + 1) == 10 * extent(places as int));
+            assert(extent(places + 1) == 10 * extent(places as int)) by { reveal(extent); }
             tens(places + 1);
         }
         nanos *= 10;
@@ -438,7 +442,8 @@ pub(super) fn date_prefix(bytes: &[u8]) -> std::result::Result<(i32, u32, u32, u
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(bytes@.subrange(first as int, first as int).len() == 0);
-        assert(extent(0) == 1);
+        assert(number(bytes@.subrange(first as int, first as int)) == 0) by { reveal(number); }
+        assert(extent(0) == 1) by { reveal(extent); }
     }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
