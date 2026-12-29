@@ -154743,6 +154743,7 @@
         "rtdb_storage_encoding::period_relation::Period::lower": "rust/crates/storage-encoding/src/period_relation.rs",
         "rtdb_storage_encoding::period_relation::Period::new": "rust/crates/storage-encoding/src/period_relation.rs",
         "rtdb_storage_encoding::period_relation::Period::upper": "rust/crates/storage-encoding/src/period_relation.rs",
+        "rtdb_storage_encoding::period_relation::PeriodParts::into_period": "rust/crates/storage-encoding/src/period_relation.rs",
         "rtdb_storage_encoding::period_relation::contains": "rust/crates/storage-encoding/src/period_relation.rs",
         "rtdb_storage_encoding::period_relation::contains_point": "rust/crates/storage-encoding/src/period_relation.rs",
         "rtdb_storage_encoding::period_relation::narrow": "rust/crates/storage-encoding/src/period_relation.rs",
@@ -168976,6 +168977,13 @@
           "find": "        self.upper\n    }",
           "replace": "        self.lower\n    }",
           "defect": "Returns the start as the excluded end."
+        },
+        "stored_period_discards_upper": {
+          "function": "rtdb_storage_encoding::period_relation::PeriodParts::into_period",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
+          "find": "Period::new(Some(self.lower), Some(self.upper))",
+          "replace": "Period::new(Some(self.lower), None)",
+          "defect": "Decodes every stored upper bound as an open end."
         },
         "storage_encoding_period_relation_contains": {
           "function": "rtdb_storage_encoding::period_relation::contains",

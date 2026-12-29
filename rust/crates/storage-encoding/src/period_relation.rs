@@ -29,13 +29,24 @@ pub struct Period { lower: i64, upper: i64 }
 pub(crate) struct PeriodParts { pub(crate) lower: i64, pub(crate) upper: i64 }
 
 /// A stored or received period passes the same judge as a computed one.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl PeriodParts {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Some == spans(self.lower as int, self.upper as int),
+        out matches Some(period) ==> period.ends() == (self.lower as int, self.upper as int),
+    ))]
+    fn into_period(self) -> Option<Period> {
+        Period::new(Some(self.lower), Some(self.upper))
+    }
+}
+
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl TryFrom<PeriodParts> for Period {
     type Error = rtdb_value::error::Anomaly;
 
-    fn try_from(PeriodParts { lower, upper }: PeriodParts) -> rtdb_value::error::Result<Self> {
-        Self::new(Some(lower), Some(upper)).ok_or_else(|| {
+    fn try_from(parts: PeriodParts) -> rtdb_value::error::Result<Self> {
+        parts.into_period().ok_or_else(|| {
             rtdb_value::error::Anomaly::from_code(rtdb_value::errors::INVALID_TEMPORAL_RANGE, "A period must start before it ends")
         })
     }
@@ -242,6 +253,15 @@ mod tests {
         assert_eq!(written, r#"{"lower":5,"upper":6}"#);
         assert_eq!(serde_json::from_str::<Option<Period>>(&written).unwrap(), Period::new(Some(5), Some(6)));
         assert!(serde_json::from_str::<Period>(r#"{"lower":6,"upper":5}"#).is_err());
+    }
+
+    #[test]
+    fn stored_periods_preserve_both_bounds_and_refuse_empty_spans() {
+        for (lower, upper) in [(i64::MIN, -1), (-1, 0), (0, i64::MAX), (7, 7), (1, -1)] {
+            let wire = serde_json::json!({ "lower": lower, "upper": upper });
+            let decoded = serde_json::from_value::<Period>(wire);
+            assert_eq!(decoded.ok().map(|p| (p.lower(), p.upper())), (lower < upper).then_some((lower, upper)));
+        }
     }
 
     /// The rows are those of the XTDB documentation. (Unrun.)
