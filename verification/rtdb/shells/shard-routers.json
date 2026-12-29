@@ -14,7 +14,7 @@
         "rust/crates/cell/src/maintenance/executor.rs"
       ],
       "require": {
-        "a router follow-up requires issuer coverage and regional settlement": "evidence\\.covered\\.contains_key\\(\\&issuer\\)\\ \\&\\&\\ evidence\\.landings_judged\\(\\)\\ \\&\\&\\ evidence\\.recovery_settled\\(\\)"
+        "a router follow-up requires issuer coverage and regional settlement": "collection_step::ready_for_recovery_check\\(evidence\\.covered\\.contains_key\\(&issuer\\), evidence\\.landings_judged\\(\\)\\) && evidence\\.recovery_settled\\(\\)"
       }
     },
     {

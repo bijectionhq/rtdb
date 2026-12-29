@@ -5056,6 +5056,10 @@
       "status": "unproved"
     },
     {
+      "id": "verus/cell_head_checks",
+      "status": "unproved"
+    },
+    {
       "id": "verus/cell_idx_engine_steps",
       "status": "unproved"
     },
