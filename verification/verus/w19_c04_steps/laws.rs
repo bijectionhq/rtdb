@@ -5,6 +5,13 @@ use vstd::prelude::*;
 
 verus! {
 
+fn removing_an_added_group_restores_the_count(total: u64, rows: i128) {
+    if let Some((count, added)) = bound_step::add_mass(total, rows) {
+        let remaining = bound_step::mass_left(count, added);
+        assert(remaining == Some(total));
+    }
+}
+
 /// Charging more subjects cannot release a reservation, including when either product overflows.
 fn more_masks_are_charged_no_less(subjects: usize, more: usize, size: usize)
     requires subjects <= more,

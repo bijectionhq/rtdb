@@ -70,6 +70,7 @@
     "proof::bound_step::is_fragment": "rust/crates/query/src/sections/read/bound_step.rs",
     "proof::bound_step::counts_whole_ranges": "rust/crates/query/src/sections/read/bound_step.rs",
     "proof::bound_step::mass_left": "rust/crates/query/src/sections/read/bound_step.rs",
+    "proof::laws::removing_an_added_group_restores_the_count": "verification/verus/w19_c04_steps/laws.rs",
     "proof::bound_step::reports_parts": "rust/crates/query/src/sections/read/bound_step.rs",
     "proof::bound_step::read_entries": "rust/crates/query/src/sections/read/bound_step.rs",
     "proof::expiry_step::masks_bytes": "rust/crates/erasure/src/passes/erasure/expiry_names/expiry_step.rs",
@@ -1115,6 +1116,23 @@
           "file": "rust/crates/query/src/sections/read/bound_step.rs",
           "find": "Some(left - rows)",
           "replace": "Some(left)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/bound_step.rs",
+          "function": "mass_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_read_final_group": {
+      "defect": "Rejects the final group when it accounts for every remaining row.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/bound_step.rs",
+          "find": "if rows <= left { Some(left - rows) }",
+          "replace": "if rows < left { Some(left - rows) }"
         }
       ],
       "expect": [
