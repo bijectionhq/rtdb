@@ -1,4 +1,4 @@
-//! What a flush compares before it goes on: the claims, the waiting writes and the segments of the log.
+//! What a flush compares before it goes on: the claims and the waiting writes.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -28,14 +28,6 @@ pub(super) fn masked_through(masking: u64, through: u64) -> u64 {
 ))]
 pub(super) fn settles_fork(uncapped: bool, edged: bool) -> bool {
     !uncapped || edged
-}
-
-/// Whether the log of a writer that is still seated begins later than `before`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (now is Some && now->Some_0 > before),
-))]
-pub(super) fn floor_rose(before: u64, now: Option<u64>) -> bool {
-    match now { Some(now) => now > before, None => false }
 }
 
 /// How long the `oldest` write of a head waits at `now`, in microseconds. One that is ahead of the clock does not wait yet.

@@ -49,6 +49,9 @@ impl HomeLog {
 
     pub(crate) fn seated(&self, seat: LogSeat) -> Self { Self { seat: Some(Arc::new(seat)), ..self.clone() } }
 
+    /// The same log for a reader of this process, which appends nothing.
+    pub(crate) fn unseated(&self) -> Self { Self { seat: None, ..self.clone() } }
+
     /// Has the genesis of this log state `birth`.
     pub(crate) fn set_fork_birth(&mut self, birth: rtdb_history::lineage::ForkedBirth) {
         self.codec = self.codec.clone().with_fork_birth(birth);
@@ -103,6 +106,10 @@ struct Held {
     unsettled: Vec<Claim>,
     /// The seat takes no more appends.
     closed: bool,
+    /// The log refused the key of this process on its last append.
+    key_refused: bool,
+    /// The last append that the log committed for this seat.
+    last: Option<VerifiedAppend>,
 }
 
 /// What became of one batch.
@@ -157,7 +164,7 @@ impl Drop for Sending {
 impl LogSeat {
     pub(crate) fn new(log: Arc<dyn RtdbLog>, writer: Writer, witnessed: Arc<WitnessedTime>) -> Self {
         let generation = writer.generation();
-        let held = Mutex::new(Held { generation, sending: 0, unsettled: Vec::new(), closed: false });
+        let held = Mutex::new(Held { generation, sending: 0, unsettled: Vec::new(), closed: false, key_refused: false, last: None });
         Self { writer, won: generation, log, witnessed, held, answered: Notify::new() }
     }
 
@@ -192,6 +199,17 @@ impl LogSeat {
         held.sending > 0 || !held.unsettled.is_empty()
     }
 
+    /// Whether the log may hold a batch of which no answer came. A send that is still under way is not one.
+    pub(crate) fn unsettled(&self) -> bool { !self.held().unsettled.is_empty() }
+
+    /// Whether the log refuses the key of this process. The hold stands, and appends go on once the key is accepted again.
+    pub(crate) fn key_refused(&self) -> bool { self.held().key_refused }
+
+    pub(crate) fn clear_key_refused(&self) { self.held().key_refused = false; }
+
+    /// The last append that the log committed for this seat.
+    pub(crate) fn last_append(&self) -> Option<VerifiedAppend> { self.held().last.clone() }
+
     /// Takes no more appends. What was sent stays sent.
     pub(crate) fn close(&self) { self.held().closed = true; }
 
@@ -221,8 +239,16 @@ impl LogSeat {
 
     fn observe(&self, outcome: AppendOutcome) -> Landing {
         match outcome {
-            AppendOutcome::Committed(verified) => Landing::Committed(verified),
-            AppendOutcome::Refused(why) => Landing::Refused(why),
+            AppendOutcome::Committed(verified) => {
+                let mut held = self.held();
+                held.key_refused = false;
+                if held.last.as_ref().is_none_or(|last| last.at() < verified.at()) { held.last = Some(verified.clone()); }
+                Landing::Committed(verified)
+            }
+            AppendOutcome::Refused(why) => {
+                if why == StorageRefusal::Unauthorized { self.held().key_refused = true; }
+                Landing::Refused(why)
+            }
             AppendOutcome::NeedsRoll(_) => Landing::Rolled,
             AppendOutcome::Unknown(claim) => {
                 let mut held = self.held();
@@ -297,10 +323,10 @@ fn unsettled(error: MutationError) -> Unsettled {
     }
 }
 
-/// Whether the refusal says that this writer may write no more: another one took its place, its rights are gone, or its
-/// database ended.
+/// Whether the refusal says that this writer may write no more: another one took its place, or its database ended. A refused
+/// key is not that, since the hold stands and the key can be renewed.
 pub(crate) fn ends_writer(refusal: StorageRefusal) -> bool {
-    matches!(refusal, StorageRefusal::Fenced | StorageRefusal::Unauthorized | StorageRefusal::Gone | StorageRefusal::NotFound)
+    matches!(refusal, StorageRefusal::Fenced | StorageRefusal::Gone | StorageRefusal::NotFound)
 }
 
 impl TimeOracle for HomeLog {
@@ -325,7 +351,7 @@ mod tests {
 
     #[test]
     fn a_refusal_of_one_batch_does_not_end_the_writer() {
-        for why in [StorageRefusal::Transient, StorageRefusal::TooLarge { max: 1 }, StorageRefusal::OutOfOrder { next: Lsn(4) }] {
+        for why in [StorageRefusal::Transient, StorageRefusal::Unauthorized, StorageRefusal::TooLarge { max: 1 }, StorageRefusal::OutOfOrder { next: Lsn(4) }] {
             assert!(!ends_writer(why), "{why:?}");
         }
         assert!(ends_writer(StorageRefusal::Fenced));

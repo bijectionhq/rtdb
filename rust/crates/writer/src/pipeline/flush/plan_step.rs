@@ -1,4 +1,4 @@
-//! Pure flush cut eligibility, table/cut standing, publication, retention and segment-sweep gating decisions.
+//! Pure flush cut eligibility, table/cut standing, publication and retention gating decisions.
 //!
 //! `verification/verus/writer_pipeline_steps` mounts this file.
 
@@ -113,12 +113,4 @@ pub(super) fn needs_deadline_trim(has_index: bool, retained_version: u64, has_pe
 ))]
 pub(super) fn same_table_cut(position: bool, tip: bool, metadata: bool) -> bool {
     position && tip && metadata
-}
-
-/// A prepared retirement is local to both the observed segment and the published root.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (same_segment && same_root),
-))]
-pub(super) fn sweep_evidence_matches(same_segment: bool, same_root: bool) -> bool {
-    same_segment && same_root
 }

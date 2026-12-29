@@ -1,4 +1,4 @@
-//! What a park concludes from the positions, the epochs and the segments that it reads.
+//! What a park concludes from the positions and the epochs that it reads, and from the answer of the log.
 //!
 //! `verification/verus/w21_c01_steps` mounts this file.
 
@@ -15,25 +15,42 @@ pub open spec fn lower(one: u64, other: u64) -> u64 {
     if one <= other { one } else { other }
 }
 
-pub open spec fn seated(seat: u64, writer: u64, named: bool) -> bool {
-    seat == writer && named
 }
 
+/// How the log answered a park.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Reply {
+    Parked,
+    /// Nothing says whether the log is at rest.
+    Unknown,
+    /// The log is as it was. `ends` says that it belongs to another writer or to none.
+    Refused { ends: bool },
 }
 
-/// Whether a log that answers no head says that its tail is moving: records stand above its commit, and the park failed for that.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> uncommitted && unavailable,
-))]
-pub(crate) fn finds_moving_tail(uncommitted: bool, unavailable: bool) -> bool {
-    uncommitted && unavailable
+/// Whether the writer goes on after a park.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Rest {
+    Stays,
+    Leaves,
+}
+
+/// A writer goes on only where the log told it that nothing changed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Stays <==> reply == Reply::Refused { ends: false }))]
+pub(super) fn rest(reply: Reply) -> Rest {
+    match reply {
+        Reply::Refused { ends: false } => Rest::Stays,
+        Reply::Parked | Reply::Unknown | Reply::Refused { ends: true } => Rest::Leaves,
+    }
 }
 
 /// The last masking record that the root of a park holds. The log can name one above the end that the root is cut at.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == lower(masking, end),
 ))]
-pub(crate) fn masked_through(masking: u64, end: u64) -> u64 {
+pub(super) fn masked_through(masking: u64, end: u64) -> u64 {
     if masking > end { end } else { masking }
 }
 
@@ -41,37 +58,18 @@ pub(crate) fn masked_through(masking: u64, end: u64) -> u64 {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> through != opened,
 ))]
-pub(crate) fn root_moved(through: u64, opened: u64) -> bool {
+pub(super) fn root_moved(through: u64, opened: u64) -> bool {
     through != opened
 }
 
-/// Whether the writer that began a park still has the seat, and the head still names it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> seated(seat, writer, named),
-))]
-pub(crate) fn still_seated(seat: u64, writer: u64, named: bool) -> bool {
-    named && seat == writer
+/// Whether a frame of `epoch` is of the tenure that began at `won`. A roll within the tenure raises the epoch of its frames.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> won <= epoch))]
+pub(super) fn of_tenure(epoch: u64, won: u64) -> bool {
+    epoch >= won
 }
 
-/// Whether a head version is the one that a writer installed, or a later one.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> installed <= version,
-))]
-pub(crate) fn follows_install(version: u64, installed: u64) -> bool {
-    version >= installed
-}
-
-/// Whether the head still names a rolled segment.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> segments > 0,
-))]
-pub(crate) fn holds_tail(segments: usize) -> bool {
-    segments > 0
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (root == recovered),
-))]
-pub(super) fn fenced_at_root(recovered: u64, root: u64) -> bool {
-    recovered == root
+#[test]
+fn a_writer_goes_on_only_after_a_refusal_that_changed_nothing() {
+    assert_eq!(rest(Reply::Refused { ends: false }), Rest::Stays);
+    for reply in [Reply::Parked, Reply::Unknown, Reply::Refused { ends: true }] { assert_eq!(rest(reply), Rest::Leaves); }
 }

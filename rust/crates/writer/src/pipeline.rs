@@ -853,13 +853,49 @@ impl WriterCore {
     }
 
     /// Records the floor that the cell put in force after this writer raised it.
-    pub(crate) fn raised_restorable_floor(&self, floor: &rtdb_writer_retention::standing::RaisedFloor) {
+    pub(crate) fn raised_restorable_floor(&self, floor: &RaisedFloor) {
         self.kept_evidence.floor_raised(floor.frame);
         self.restorable_floor.send_if_modified(|seen| {
             let raised = pipeline_step::restorable_floor_advances(floor.position.0, *seen);
             if raised { *seen = floor.position.0; }
             raised
         });
+    }
+
+    /// What the cell records of this database.
+    pub(crate) async fn standing(&self) -> Result<DatabaseStanding> {
+        self.options.standings.read(self.options.database).await.map_err(StorageRefusal::anomaly)?
+            .ok_or_else(|| Anomaly::gone("The cell has no record of the database"))
+    }
+
+    /// The oldest cut that a restore may name. A root that is published now records it as its `writer_history_floor`.
+    pub async fn floor_in_force(&self) -> Result<RestorableFloor> { self.standing().await.map(|standing| floor_of(&standing)) }
+
+    /// Puts `floor` in force over `standing`, unless a higher one is. Answers the floor that stands then, and `None` where the
+    /// record moved on from `standing`.
+    pub(crate) async fn put_floor(&self, standing: &DatabaseStanding, floor: RestorableFloor) -> Result<Option<RestorableFloor>> {
+        let in_force = floor_of(standing);
+        if floor.position <= in_force.position {
+            if let Some(raised) = &standing.floor { self.raised_restorable_floor(raised); }
+            return Ok(Some(in_force));
+        }
+        let position = Version(floor.position);
+        let raise = RaisedFloor { position, time_micros: floor.time_micros, frame: self.require_prefix()?.floor_lsn(position)? };
+        match self.options.standings.raise_floor(self.options.database, standing.revision, raise, None).await {
+            Ok(standing) => {
+                if let Some(raised) = &standing.floor { self.raised_restorable_floor(raised); }
+                Ok(Some(floor_of(&standing)))
+            }
+            Err(MutationError::Refused(StorageRefusal::Changed)) => Ok(None),
+            Err(error) => Err(error.anomaly()),
+        }
+    }
+
+    /// Takes the root that the log goes on from now, and lets go of the records below it.
+    pub(crate) fn observe_root(&mut self, installed: rtdb_log::DurableRoot) -> Result<()> {
+        self.seat.phase.ready_mut().ok_or_else(no_writer)?.observe_root(&installed);
+        self.seat.installed_root = Some(installed);
+        Ok(())
     }
 
     /// Lets the placement schedule its writer visit on apply or flush pressure without a watch task.

@@ -72,6 +72,10 @@ pub(super) struct WriterState {
     pub(super) opening_debt: Vec<AppliedClosure>,
     /// The prefix actually installed before suffix replay, absent on a birth or unfinished open.
     writer_opening: Option<WriterOpening>,
+    /// The root that the log goes on from, as this writer last knew it.
+    pub(super) installed_root: Option<rtdb_log::DurableRoot>,
+    /// Through where a suspended writer read its records and found nothing but erasure ([`super::suspension`]).
+    pub(super) records_read: u64,
     /// What the writer this database opens admits under its suspension register ([`super::suspension`]).
     pub(super) admission: AdmissionState,
     /// Control-plane grant handed at `open_writer_with_grant` and narrowed via `restrict` (Pass C §3.4).
@@ -90,6 +94,8 @@ impl WriterState {
             opening_root: None,
             opening_debt: Vec::new(),
             writer_opening: None,
+            installed_root: None,
+            records_read: 0,
             admission: AdmissionState::default(),
             grant: super::SeatGrant::default(),
             log_pressure: Default::default(),
@@ -529,8 +535,7 @@ impl SeatLifecycle<'_> {
 
     pub fn seat_grant(&self) -> super::SeatGrant { self.database.seat.grant }
 
-    /// Opens the writer seat on the hold of `writer` under `grant`, and reports the initial `DueSet` before returning to the
-    /// serving region (Pass C §1.4, §3.4, T11a-S). The open can append records of the writer's own. Any failure withdraws the
+    /// Opens the writer seat on the hold of `writer` under `grant` (Pass C §1.4, §3.4). The open can append records of the writer's own. Any failure withdraws the
     /// writer, and with it the hold: the caller takes the log over again.
     pub async fn open_writer_with_grant(&mut self, writer: Writer, grant: super::SeatGrant) -> Result<Opened> {
         self.database.seat.grant = grant;
@@ -541,10 +546,6 @@ impl SeatLifecycle<'_> {
             // for a fork that is born after it looked at the members.
             self.database.erasure_work().hold_family_closure().await?;
             self.database.erasure_work().require_family_resolved()?;
-            if let Some(reporter) = self.database.options.due_reporter.clone() {
-                let (position, set) = self.database.erasure().due_report(false, rtdb_fold_persisted::obligations::Disposition::Serving).await?;
-                reporter.report(self.database.options.database, position, &set).await?;
-            }
             Ok(())
         }.await;
         if let Err(error) = admitted {
@@ -626,6 +627,8 @@ impl SeatLifecycle<'_> {
         self.database.seat.admission.suspension = self.database.seat.grant
             .to_admission(rtdb_store::register::Db(self.database.options.database), writer_epoch.epoch.0);
         self.database.db_log = self.database.db_log.seated(seat);
+        self.database.seat.installed_root = Some(installed.clone());
+        self.database.seat.records_read = 0;
         self.database.seat.phase.open_seat(SeatOpened { authority: writer_epoch, at: root.through })?;
         let seat = Arc::clone(self.database.db_log.seat().ok_or_else(rtdb_log::errors::no_writer)?);
         Ok(WriterLease { installed, root, base, seat, writer_epoch, through })

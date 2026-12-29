@@ -176,9 +176,21 @@ pub(super) struct ArchiveFeed {
     pub(super) log: Arc<dyn RtdbLog>,
     pub(super) database: uuid::Uuid,
     pub(super) tag: UploadTag,
+    pub(super) incidents: Arc<rtdb_observe::Incidents>,
 }
 
 impl ArchiveFeed {
+    /// Tells an operator that the log stays as long as it is, since no archive holds the proof of the record at `at`. The
+    /// writer that committed it stopped before it archived it.
+    pub(super) fn report_gap(&self, at: Lsn) {
+        self.incidents.record(rtdb_observe::Incident::new(
+            crate::incidents::LOG_UNARCHIVED_TOTAL, crate::errors::PARK_TAIL_RETAINED.name,
+            format!("No proof of the record at {} is archived, so the log from there on is not given up", at.0),
+        ).with_database(self.database.to_string()));
+        tracing::warn!(metric = crate::incidents::LOG_UNARCHIVED_TOTAL, database = %self.database, position = at.0,
+            "The archive lacks the proof of a record, so the log is not given up");
+    }
+
     /// Archives every packet that is kept and ends at or below `through`. The last pack can be short.
     pub(super) async fn archive(&self, through: Lsn) -> Result<()> { self.archive_owed(through, true).await }
 

@@ -1,22 +1,9 @@
-//! When a writer may cut a root, what a root still owes, and what certifies it. `verification/verus/root_step` mounts this file.
+//! When a writer may cut a root, and what a root still owes. `verification/verus/root_step` mounts this file.
 
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-
-/// What certifies the checkpoint of a root.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Certificate {
-    /// The fence of the sealed segment that ends at the root.
-    Sealed,
-    /// The writer's own segment.
-    Open,
-    /// Nothing. The root covers another position than the boundary its cut names.
-    Elsewhere,
-}
 
 /// Whether the writer at `writer` holds the seat at `seat` over a prefix that no later writer appended to.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (seat == writer && prefix <= writer)))]
@@ -44,15 +31,3 @@ pub(super) fn owes_jobs(unrooted: bool, sketches: bool) -> bool { unrooted || sk
 /// would name the files that its erase jobs did not reach.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !(unrooted || sketches || withheld)))]
 pub(super) fn parks_as_it_is(unrooted: bool, sketches: bool, withheld: bool) -> bool { !owes_jobs(unrooted, sketches) && !withheld }
-
-/// What certifies a root that covers `through`, where a boundary cut names `boundary`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Open <==> boundary is None,
-    out is Sealed <==> boundary == Some(through),
-))]
-pub(super) fn certificate(boundary: Option<u64>, through: u64) -> Certificate {
-    match boundary {
-        None => Certificate::Open,
-        Some(end) => if end == through { Certificate::Sealed } else { Certificate::Elsewhere },
-    }
-}

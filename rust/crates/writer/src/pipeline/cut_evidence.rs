@@ -289,6 +289,7 @@ impl super::WriterCore {
         ArchiveFeed {
             kept: self.kept_packets.clone(), tag: UploadTag::writer(Arc::clone(&store), database, epoch.epoch), store,
             domain: self.options.domain.clone(), units: self.options.units.clone(), log: Arc::clone(self.log()), database,
+            incidents: Arc::clone(&self.options.incidents),
         }
     }
 
@@ -327,6 +328,11 @@ impl ArchiveSource {
     pub(super) async fn holding(&self, log: &dyn RtdbLog, at: Lsn) -> Result<Option<CommittedPacket>> {
         if let Some(packet) = self.kept.holding(at) { return Ok(Some(packet)); }
         self.archive(log).cut(at).await
+    }
+
+    /// The first position through `through` whose packet the archive lacks.
+    pub(super) async fn first_unarchived(&self, log: &dyn RtdbLog, through: Lsn) -> Result<Option<Lsn>> {
+        self.archive(log).first_unarchived(PackRange { first: BIRTH, last: through }).await
     }
 
     async fn birth(&self, log: &dyn RtdbLog) -> Result<Option<CommittedPacket>> {

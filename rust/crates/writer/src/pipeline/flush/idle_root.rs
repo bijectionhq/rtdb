@@ -16,8 +16,6 @@ pub(super) struct NewestRoot {
     pub withheld: bool,
     /// The root names the catalog at the head.
     pub current: bool,
-    /// A rolled segment stays only because the root ends before it does.
-    pub leaves_tail: bool,
     /// A stored turn has lapsed.
     pub lapsed_turn: bool,
     /// The head could not name the root's checkpoint, or the root's object was found damaged.
@@ -39,7 +37,7 @@ pub(super) enum IdleRoot {
 verus! {
 
 pub(super) open spec fn sound(root: NewestRoot) -> bool {
-    root.current && !root.withheld && !root.leaves_tail && !root.lapsed_turn && !root.unusable
+    root.current && !root.withheld && !root.lapsed_turn && !root.unusable
 }
 
 } // verus!
@@ -69,18 +67,9 @@ pub(super) fn first_root_due(fork_child: bool, withheld: bool, head: u64, floor:
 ))]
 pub(super) fn idle_root(root: NewestRoot) -> IdleRoot {
     if !root.complete { return IdleRoot::Behind; }
-    if root.withheld || !root.current || root.leaves_tail || root.lapsed_turn || root.unusable {
+    if root.withheld || !root.current || root.lapsed_turn || root.unusable {
         IdleRoot::Replace
     } else {
         IdleRoot::Stands
     }
-}
-
-/// Whether a root through the head frees a rolled segment that the newest root, which ends at `through`, does not.
-/// `rolled` says that a rolled segment is left, `end` is where the last of them ends, and `limit` bounds what may drop.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (rolled && through < end && end <= limit && end <= head),
-))]
-pub(super) fn leaves_tail(rolled: bool, end: u64, through: u64, limit: u64, head: u64) -> bool {
-    rolled && end > through && end <= limit && head >= end
 }

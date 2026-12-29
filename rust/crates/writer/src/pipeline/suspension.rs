@@ -11,11 +11,12 @@ use suspension_step as step;
 use rtdb_storage_encoding::coord::Lsn;
 use super::grant::{WriterAdmission, scope_step};
 use rtdb_format_keys::log_record::ContinuingRecord as Record;
-use rtdb_log::{SegmentLogError, segment_log::{FindTxError, ScanError, SegmentLog, segment_log_error}};
+use rtdb_log::StorageRefusal;
 use rtdb_storage_encoding::coord::Version;
 use rtdb_value::error::{Anomaly, FaultKind, Kind, Result};
 
-use rtdb_tx::log_entry::{RecordLog, commits_beyond_erasure, commits_beyond_erasure_to_an_older_server};
+use futures::StreamExt;
+use rtdb_tx::{log_entry::{commits_beyond_erasure, commits_beyond_erasure_to_an_older_server}, record_codec::{OpeningPurpose, RecordCodec}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod read_frontier;
@@ -75,7 +76,7 @@ impl WriterCore {
     /// Checks the scope at admission and after taking a scoped read's snapshot.
     ///
     /// The writer serializes this check with grant narrowing before the suspension CAS.
-    /// The segment lease can replace the remote head observation, never the grant check.
+    /// The lease of the log can stand for the question who holds it, never for the grant check.
     pub async fn require_scope(&self, writer_epoch: u64) -> Result<()> {
         self.require_scope_in_pool(writer_epoch, None).await
     }
@@ -90,30 +91,28 @@ impl WriterCore {
         &self, writer_epoch: u64, pool: Option<&str>, kind: rtdb_tx::request::RequestKind,
     ) -> Result<()> {
         self.require_locally_clear()?;
-        let seat = self.db_log.seat().ok_or_else(rtdb_log::errors::no_writer)?;
-        let log = &seat.log;
-        if !scope_step::pool_allowed(pool.map(|name| name == log.db.pool.name.as_str())) {
+        let place = &self.options.place;
+        if !scope_step::pool_allowed(pool.map(|name| name == place.pool.name.as_str())) {
             return Err(Anomaly::from_code(crate::errors::WORKLOAD_GRANT,
                 "The workload grant names a different writer pool"));
         }
         let admission = self.seat.admission.suspension;
-        let (current_epoch, owns_head) = seat.head_epoch().await.map_err(rtdb_log::log_error)?;
-        admission.require_scope_for(&log.db, current_epoch, writer_epoch, kind)?;
-        if !scope_step::seat_live(owns_head.then(|| seat.stand().fence_seen())) {
-            return Err(rtdb_log::errors::no_writer());
-        }
+        let current = self.db_log.seat().ok_or_else(rtdb_log::errors::no_writer)?.authority().epoch.0;
+        drop(self.db_log.led_now().await?);
+        admission.require_scope_for(place, current, writer_epoch, kind)?;
+        self.require_live_seat()?;
         self.authority().map(drop)
     }
 }
 
 impl WriterCore {
-    /// The end of the newest segment this writer may drop once a root covers it: under a decided suspension, the head
-    /// through which its segments were read ([`SeatLifecycle::release_read_segments`]), and at least the end below its log's floor,
-    /// which a park or an earlier reading already read before it dropped it; any end otherwise.
+    /// Through where this writer may give up its log once a root covers it: under a decided suspension, through where its
+    /// records were read ([`SeatLifecycle::release_read_records`]), and at least below the first position that the log still
+    /// holds, which a park or an earlier reading read before; without a bound otherwise.
     pub(super) fn drop_limit(&self) -> Result<Lsn> {
         Ok(match self.seat.admission.suspension {
             WriterAdmission::Suspended { fence: Some(_), .. } => {
-                Lsn(read_frontier::drop_limit(self.seat.segments_read, self.require_prefix()?.log_floor.0))
+                Lsn(read_frontier::drop_limit(self.seat.records_read, self.require_prefix()?.floor.0))
             }
             WriterAdmission::Suspended { fence: None, .. } | WriterAdmission::Serving { .. } => Lsn(u64::MAX),
         })
@@ -121,24 +120,15 @@ impl WriterCore {
 }
 
 impl SeatLifecycle<'_> {
-    /// Under a decided suspension, reads the segments this writer rolled past, and lets them drop once a root covers them
-    /// if they hold nothing but erasure. A segment that could not be read stays until a later drop reads it, and one that
-    /// holds another record stays as the evidence of it. A kept segment keeps its key, so it raises an incident once an open
-    /// erase is near its deadline.
-    pub(super) async fn release_read_segments(&mut self) -> Result<()> {
-        let through = match self.database.db_log.seat() {
-            Some(seat) => {
-                let stand = seat.stand();
-                if stand.tail.is_empty() { return Ok(()); }
-                stand.segment.genesis.predecessor_end()
-            }
-            None => return Ok(()),
-        };
+    /// Under a decided suspension, reads the records through `through`, and lets them go if they are nothing but erasure.
+    /// Records that could not be read stay until a later trim reads them, and a record that is more than erasure stays as the
+    /// evidence of it. It keeps its key, so it raises an incident once an open erase is near its deadline.
+    pub(super) async fn release_read_records(&mut self, through: Lsn) -> Result<()> {
         if !read_frontier::needs_scan(self.database.drop_limit()?.0, through.0) { return Ok(()); }
         let reading = self.database.write_view().read_suspended(through).await?;
-        match read_frontier::release(reading, self.database.seat.segments_read, through.0) {
+        match read_frontier::release(reading, self.database.seat.records_read, through.0) {
             Release::Advance(frontier) => {
-                self.database.seat.segments_read = frontier;
+                self.database.seat.records_read = frontier;
                 Ok(())
             }
             Release::Page => self.database.write_view().page_kept_records(through).await,
@@ -149,7 +139,7 @@ impl SeatLifecycle<'_> {
 
 impl WriteView<'_> {
     /// Raises an incident where this suspended writer keeps the records through `end` near or past the deadline of an erase that is
-    /// still owed. Only the drop of their segment destroys the key that still opens the erased plaintext.
+    /// still owed. Only their removal destroys the key that still opens the erased plaintext.
     async fn page_kept_records(&self, end: Lsn) -> Result<()> {
         let Some(erase_by) = self.database.erasure().earliest_owed_deadline().await? else {
             return Ok(());
@@ -201,15 +191,16 @@ impl WriteView<'_> {
         let state = self.database.require_prefix()?;
         // A version the stream holds no record at or below commits nothing here.
         let Some(through) = state.stream.lsn(Version(through)) else { return Ok(Some(after)) };
-        let (head, floor) = (state.head.min(through), state.log_floor);
+        let (head, floor) = (state.head.min(through), state.floor);
         let read = state.stream.version(head)?.0;
         if !read_frontier::needs_scan(after, read) { return Ok(Some(after)); }
         // Below the stream's first record, the read starts at its first log position.
         let from = Lsn(step::scan_predecessor(state.stream.lsn(Version(after)).map(|at| at.0))).next().ok_or_else(rtdb_log::errors::exhausted)?;
         if !step::retained(from.0, floor.0) { return Ok(None); }
         match self.first_non_erase(state, from, head).await {
-            Ok(None) => Ok(Some(read)),
-            Ok(Some(lsn)) => {
+            Ok(Scanned::Erasure) => Ok(Some(read)),
+            Ok(Scanned::Lacks) => Ok(None),
+            Ok(Scanned::Commits(lsn)) => {
                 self.database.options.incidents.record(rtdb_observe::Incident::new(
                     crate::incidents::SUSPENSION_NON_ERASE_RECORD_TOTAL,
                     crate::errors::SUSPENSION_NON_ERASE_RECORD.name,
@@ -221,40 +212,41 @@ impl WriteView<'_> {
                     format!("The record at {} commits more than erasure under a suspension", lsn.0))
                     .with_context("position", lsn.0.into()))
             }
-            Err(error) => suspended_scan_error(error),
+            Err(error) => Err(error),
         }
     }
 
-    async fn first_non_erase(
-        &self, state: &rtdb_tx::replay::Committed, from: Lsn, head: Lsn,
-    ) -> std::result::Result<Option<Lsn>, FindTxError> {
+    async fn first_non_erase(&self, state: &rtdb_tx::replay::Committed, from: Lsn, head: Lsn) -> Result<Scanned> {
         let log = &self.database.db_log;
-        let facts = log.record_facts();
+        let facts = log.codec().record_facts();
         if let Some(entries) = state.retained_entries(from, head) {
-            let mut first = None;
             for (offset, (record, sections)) in entries.enumerate() {
-                if commits_beyond_erasure(record, sections, facts).map_err(FindTxError::Predicate)? {
-                    first = Some(Lsn(from.0 + offset as u64));
-                    break;
-                }
+                if commits_beyond_erasure(record, sections, facts)? { return Ok(Scanned::Commits(Lsn(from.0 + offset as u64))); }
             }
-            Ok(first)
-        } else {
-            log.find_tx(from..=head, |lsn, bytes| {
-                let entry = log.decode(lsn, bytes)?;
-                commits_beyond_erasure(&entry.record, &entry.sections, facts)
-            }).await
+            return Ok(Scanned::Erasure);
         }
+        let mut frames = log.log().read(log.database_id(), from, head).await.map_err(StorageRefusal::anomaly)?;
+        let mut next = from;
+        while let Some(read) = frames.next().await {
+            let (at, frame) = read.map_err(StorageRefusal::anomaly)?;
+            if at != next { return Ok(Scanned::Lacks); }
+            // A record whose key is gone cannot say what it committed.
+            let Some(entry) = log.codec().decode(at, &frame, OpeningPurpose::Read).await? else { return Ok(Scanned::Lacks) };
+            if commits_beyond_erasure(&entry.entry.record, &entry.entry.sections, facts)? { return Ok(Scanned::Commits(at)); }
+            next = at.next().ok_or_else(rtdb_log::errors::exhausted)?;
+        }
+        Ok(if next > head { Scanned::Erasure } else { Scanned::Lacks })
     }
 }
 
-fn suspended_scan_error(error: FindTxError) -> Result<Option<u64>> {
-    match error {
-        FindTxError::Scan(ScanError::Trimmed { floor }) => Err(segment_log_error(SegmentLogError::Trimmed { base: floor })),
-        FindTxError::Scan(ScanError::Gap | ScanError::Regressed) => Ok(None),
-        FindTxError::Scan(ScanError::Read(error)) => Err(segment_log_error(error)),
-        FindTxError::Predicate(error) => Err(error),
-    }
+/// What a scan of a suspended log found.
+enum Scanned {
+    /// Every record is erasure.
+    Erasure,
+    /// This one commits more.
+    Commits(Lsn),
+    /// The log did not show every record.
+    Lacks,
 }
 
 /// The append-time backstop of [`WriterCore::require_admitted`]: refuses [`rtdb_value::error::SUSPENDED`] a record that
@@ -262,23 +254,23 @@ fn suspended_scan_error(error: FindTxError) -> Result<Option<u64>> {
 /// commit something else. The park would mark such a record, and no resume follows that mark. Every append group passes here
 /// after its frames are sealed, and [`WriterAdmission::allows_commit`] answers.
 pub(super) fn require_append_admitted(
-    admission: WriterAdmission, log: &SegmentLog, record: &Record, sections: &rtdb_history::Entry,
+    admission: WriterAdmission, place: &rtdb_domain::placement::DbRef, codec: &RecordCodec, record: &Record, sections: &rtdb_history::Entry,
 ) -> Result<()> {
     // A grant that allows any record needs no reading of this one.
     if admission.allows_commit(false) { return Ok(()); }
-    let erasure = !commits_beyond_erasure(record, sections, log.record_facts())?
+    let erasure = !commits_beyond_erasure(record, sections, codec.record_facts())?
         && (LAPSES_COUNT_AS_ERASURE_EVERYWHERE || !commits_beyond_erasure_to_an_older_server(record, sections)?);
     if admission.allows_commit(erasure) { return Ok(()); }
-    admission.require_unsuspended(&log.seat().ok_or_else(rtdb_log::errors::no_writer)?.log.db)
+    admission.require_unsuspended(place)
 }
 
 impl WriteView<'_> {
-    /// The frame at the settled head under the exact seal of its batch. `None` at position zero, where the log no longer holds
-    /// the frame, as at a head the writer opened at and never wrote past, and while the seal is pending.
-    pub async fn settled_frame(&self) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
+    /// The packet that committed the settled head. `None` at position zero, and where the log no longer holds the record, as at
+    /// a head that the writer opened at and never wrote past.
+    pub async fn settled_packet(&self) -> Result<Option<rtdb_log::CommittedPacket>> {
         let prefix = self.database.require_prefix()?;
-        let Some(head) = step::frame_position(prefix.head.0, prefix.log_floor.0) else { return Ok(None); };
-        self.adapter_acknowledged_cut_evidence(prefix.stream.version(Lsn(head))?.0).await
+        let Some(head) = step::frame_position(prefix.head.0, prefix.floor.0) else { return Ok(None); };
+        self.applied_packet(Lsn(head)).await
     }
 }
 
@@ -310,18 +302,5 @@ mod scan_tests {
             let reading = assess_scan(Scan::Breach(position), u64::MAX, 17);
             assert!(matches!(read_frontier::park(Some(reading)), Park::Seal(Some(at)) if at == expected));
         }
-    }
-
-    #[test]
-    fn record_scan_suspension_requires_every_position() {
-        for error in [ScanError::Gap, ScanError::Regressed] {
-            assert_eq!(suspended_scan_error(FindTxError::Scan(error)).unwrap(), None);
-        }
-        let trimmed = suspended_scan_error(FindTxError::Scan(ScanError::Trimmed { floor: Lsn(3) }));
-        assert_eq!(trimmed.unwrap_err().code.name, rtdb_value::error::HISTORY_WINDOW);
-        let read = suspended_scan_error(FindTxError::Scan(ScanError::Read(SegmentLogError::Unavailable)));
-        assert_eq!(read.unwrap_err().code.name, "rtdb/log-unavailable");
-        let predicate = Anomaly::from_code(rtdb_value::error::Code::new("test/predicate", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "A malformed transaction");
-        assert_eq!(suspended_scan_error(FindTxError::Predicate(predicate)).unwrap_err().code.name, "test/predicate");
     }
 }

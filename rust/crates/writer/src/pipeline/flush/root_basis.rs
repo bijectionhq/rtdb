@@ -58,30 +58,12 @@ pub enum ParkCheck {
     Stands,
 }
 
-/// What a log still holds of its rolled segments.
-#[derive(Clone, Copy)]
-pub struct RolledLeft {
-    /// The head names one.
-    pub tail: bool,
-    /// Where the segment below the oldest one that the head names ends, where there is one.
-    pub below: Option<u64>,
-    /// The log is given up through here.
-    pub given_up: u64,
-}
-
-/// What a prepared floor and trim were judged under, compared with what is in force now.
+/// What a prepared floor was judged under, compared with what is in force now.
 #[derive(Clone, Copy)]
 pub struct Policy {
     pub same_holds: bool,
     pub same_floor: bool,
     pub same_pin: bool,
-}
-
-/// How a checkpoint compares with the seal that the record of a cut names.
-#[derive(Clone, Copy)]
-pub struct SealedTip {
-    pub same_position: bool,
-    pub same_chain: bool,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -123,40 +105,11 @@ pub fn park_check(head: ParkedHead) -> ParkCheck {
     }
 }
 
-/// Whether a pending cut is completed now. `boundary` says that it ends a sealed segment, and `froze` that it holds rows to
-/// upload, which only an `uploading` caller does.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (boundary && (froze ==> uploading))))]
-pub fn completes_now(boundary: bool, froze: bool, uploading: bool) -> bool { boundary && (uploading || !froze) }
-
-/// Whether a rolled segment still waits for its drop. A park seals no head before: a cold head names no segment, so nobody would
-/// come back for one that stayed.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (left.tail || (left.below matches Some(end) && end > left.given_up)),
-))]
-pub fn keeps_rolled(left: RolledLeft) -> bool {
-    left.tail || match left.below {
-        Some(end) => end > left.given_up,
-        None => false,
-    }
-}
-
-/// Whether a prepared floor and trim may go on the head: nothing that they were judged under changed.
+/// Whether a prepared floor may be put in force: nothing that they were judged under changed.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (policy.same_holds && policy.same_floor && policy.same_pin),
 ))]
 pub fn stays_in_force(policy: Policy) -> bool { policy.same_holds && policy.same_floor && policy.same_pin }
-
-/// Whether a checkpoint certifies the cut. A cut of the writer's own segment names a seal, `own`, and the checkpoint is of that
-/// position and that chain. Any other cut names none, and its checkpoint is compared with the fold alone.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (own matches Some(tip) ==> tip.same_position && tip.same_chain),
-))]
-pub fn certifies_cut(own: Option<SealedTip>) -> bool {
-    match own {
-        Some(tip) => tip.same_position && tip.same_chain,
-        None => true,
-    }
-}
 
 /// Where the frame chain of the next root begins.
 #[derive(Clone, Copy)]
@@ -232,13 +185,6 @@ mod tests {
     }
 
     #[test]
-    fn a_park_waits_for_every_rolled_segment() {
-        let gone = RolledLeft { tail: false, below: Some(7), given_up: 7 };
-        assert!(!keeps_rolled(gone) && !keeps_rolled(RolledLeft { below: None, ..gone }));
-        assert!(keeps_rolled(RolledLeft { tail: true, ..gone }) && keeps_rolled(RolledLeft { below: Some(8), ..gone }));
-    }
-
-    #[test]
     fn a_chain_starts_at_the_newest_root_or_at_the_first_record() {
         assert_eq!(chain_start(Some(7), 7, 5, false), ChainStart::Published);
         assert_eq!(chain_start(Some(8), 7, 1, false), ChainStart::Behind);
@@ -254,11 +200,5 @@ mod tests {
         assert_eq!(projected(9, Some(7)), 7);
         assert_eq!(projected(9, Some(11)), 9);
         assert_eq!(projected(9, None), 9);
-    }
-
-    #[test]
-    fn only_a_boundary_is_completed_and_its_rows_only_by_an_upload() {
-        assert!(completes_now(true, false, false) && completes_now(true, true, true));
-        assert!(!completes_now(true, true, false) && !completes_now(false, false, true));
     }
 }

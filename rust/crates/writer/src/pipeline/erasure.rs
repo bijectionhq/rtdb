@@ -4,6 +4,7 @@ use bijection_effects::Tick;
 use rtdb_effects::plan::{drive, lent};
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_erase_ledger::{erase_ledger::ErasureReader, masking_mark::decision::{self, ToldThrough}};
+use rtdb_history::attachment::due::ReportPosition;
 use rtdb_unit_store::lineage::fork_fence::ForkFence;
 use rtdb_storage_encoding::coord::{DatabaseId, Lsn, Version};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
@@ -121,6 +122,13 @@ fn floor_history_flags(head: &rtdb_log::physical::Versioned<rtdb_log::physical::
     let collected_below = history.as_ref().is_ok_and(|h| h.collected_before < raised.position.min(h.in_force.position));
     (history.is_ok(), time_behind, collected_below)
 }
+
+/// Where a serving writer's report of what it owes at `through` stands among the reports of its database.
+fn serving_at(writer: u64, through: Lsn) -> ReportPosition { ReportPosition::sealed(writer, through) }
+
+/// Where the report stands that `writer` makes for the time after its park: above all that it reported while it served, and
+/// below every report of a later writer.
+pub(super) fn before_park(writer: AppendAuthority) -> ReportPosition { ReportPosition::cover(writer.epoch.0.saturating_add(1)) }
 
 fn untold(refusal: Refusal<Anomaly>) -> Anomaly {
     match refusal {
@@ -1336,10 +1344,10 @@ impl ErasureView<'_> {
         &self,
         root_moved: bool,
         disposition: rtdb_fold_persisted::obligations::Disposition,
-    ) -> Result<(rtdb_history::attachment::due::ReportPosition, rtdb_history::attachment::due::DueSet)> {
+    ) -> Result<(ReportPosition, rtdb_history::attachment::due::DueSet)> {
         let state = self.database.require_prefix()?;
         let through = Lsn(state.head.0);
-        let writer_epoch = self.database.seat.phase.epoch().map_or(0, |a| a.epoch.0);
+        let writer_epoch = self.database.seat.phase.epoch().map_or(0, |authority| authority.epoch.0);
         let meta = &state.transactions.head().meta;
         let database = self.database.options.database;
         let owed_erases = self.earliest_owed_deadline().await?.map(|due| (database, due)).into_iter().collect();
@@ -1362,7 +1370,7 @@ impl ErasureView<'_> {
             ..rtdb_fold_persisted::obligations::DeriveInput::default()
         };
         let set = rtdb_fold_persisted::obligations::derive_from_reclaim(&evidence, &extra, disposition);
-        Ok((rtdb_history::attachment::due::ReportPosition::sealed(writer_epoch, through), set))
+        Ok((serving_at(writer_epoch, through), set))
     }
 
     /// Reports this database's current [`rtdb_history::attachment::due::DueSet`] to Pass C's [`rtdb_fold_persisted::obligations::DueReporter`].
@@ -1379,7 +1387,7 @@ impl ErasureView<'_> {
     }
 
     fn seat_fenced(&self) -> bool {
-        self.database.db_log.seat().is_some_and(|seat| seat.stand().fence_seen())
+        self.database.db_log.seat().is_some_and(|seat| seat.closed())
     }
 
     fn authority_epoch(&self) -> Option<u64> {

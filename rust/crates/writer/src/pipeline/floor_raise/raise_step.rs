@@ -39,8 +39,8 @@ pub(super) open spec fn pin_report_spec(held: u64, requested: u64, clamp: u64) -
     else { PinReport::Below }
 }
 
-// lean-link: writer_floor = RTDB.Writer.FloorRaise.rollover
-pub open spec fn roll_past_cut_spec(cut: Option<Option<u64>>, raised: Option<u64>) -> bool {
+// lean-link: writer_floor = RTDB.Writer.FloorRaise.recut
+pub open spec fn cuts_again_spec(cut: Option<Option<u64>>, raised: Option<u64>) -> bool {
     match cut { Some(previous) => previous != raised, None => false }
 }
 
@@ -83,13 +83,13 @@ pub open spec fn lowest(holds: Seq<u64>, n: int) -> Option<u64>
 
 } // verus!
 
-/// An unreadable root warrants rolling past an unpublished cut only if the cut and head folded different raises.
+/// An unreadable root warrants a new cut over an unpublished one only if the cut and head folded different raises.
 /// No cut and a cut that folded no raise are distinct.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == roll_past_cut_spec(cut, raised),
+    ensures out == cuts_again_spec(cut, raised),
         out == (cut matches Some(floor) && floor != raised),
 ))]
-pub(super) fn roll_past_cut(cut: Option<Option<u64>>, raised: Option<u64>) -> bool {
+pub(super) fn cuts_again(cut: Option<Option<u64>>, raised: Option<u64>) -> bool {
     match (cut, raised) {
         (None, _) | (Some(None), None) => false,
         (Some(None), Some(_)) | (Some(Some(_)), None) => true,
@@ -167,7 +167,7 @@ pub(super) fn needs_record(end: u64, in_force: u64, folded: Option<u64>) -> bool
     }
 }
 
-/// Whether a folded raise to `end` is still to be finished: the head annex, or the newest root, has a lower floor.
+/// Whether a folded raise to `end` is still to be finished: the floor in force, or that of the newest root, is lower.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == unfinished_spec(end, in_force, root)))]
 pub(super) fn unfinished(end: u64, in_force: u64, root: Option<u64>) -> bool {
     match root {
@@ -178,9 +178,9 @@ pub(super) fn unfinished(end: u64, in_force: u64, root: Option<u64>) -> bool {
 
 #[test]
 fn a_raise_stops_at_the_lowest_hold_and_is_recorded_once() {
-    assert!(!roll_past_cut(None, Some(7)) && !roll_past_cut(Some(None), None));
-    assert!(roll_past_cut(Some(None), Some(7)) && roll_past_cut(Some(Some(5)), Some(7)));
-    assert!(!roll_past_cut(Some(Some(7)), Some(7)));
+    assert!(!cuts_again(None, Some(7)) && !cuts_again(Some(None), None));
+    assert!(cuts_again(Some(None), Some(7)) && cuts_again(Some(Some(5)), Some(7)));
+    assert!(!cuts_again(Some(Some(7)), Some(7)));
     assert!(within_head(7, 7) && !within_head(8, 7));
     assert!(!limits_raise(7, 7) && limits_raise(6, 7));
     assert!(collection_owed(5, 6, 7) && !collection_owed(6, 6, 7) && !collection_owed(6, 7, 6));

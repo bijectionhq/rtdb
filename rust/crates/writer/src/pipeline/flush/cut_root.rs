@@ -1,15 +1,14 @@
-//! The root that a park or a restore seals.
+//! The root that a park puts the log at rest on.
 //!
 //! The field of [`CutRoot`] is private to this module, so nothing outside it parks the head on a root that
 //! [`FlushWriter::cut_root`] did not cut.
 
-use rtdb_log::root_digest;
-use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, StoredRoots, publication::put_cold};
+use rtdb_fold_persisted::durable_roots::{ColdImage, publication::put_cold};
 
 use super::*;
 
 /// A root that this writer cut exact at the head, with every row at or below its end in files that it names. Only
-/// [`FlushWriter::cut_root`] makes one, and a park seals nothing else.
+/// [`FlushWriter::cut_root`] makes one, and a park rests on nothing else.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CutRoot(RootRef);
 
@@ -26,33 +25,19 @@ impl std::ops::Deref for CutRoot {
 }
 
 impl CutRoot {
-    /// This root on `fence`, a checkpoint of the fenced end that names no root yet. The evidence of a checkpoint proves the
-    /// end and its chain, and says nothing of the root that it names.
-    pub(in crate::pipeline) fn on(&self, fence: rtdb_log::physical::Checkpoint) -> Result<ColdImage> {
-        let root = ColdRoot::Root(self.0.clone());
-        let checkpoint = rtdb_log::physical::Checkpoint { opaque_root_digest: root_digest(&root.encode()?), ..fence };
-        ColdImage::of(&root, rtdb_log::RootBasis::Checkpoint(Box::new(checkpoint)))
-    }
-
-    /// Stores the object of this root as `image` under `epoch` and reads it back. The answer holds the only seal that parks
-    /// the head at `end` on this root: `end` was compared with the image that the root is cut from.
-    pub(in crate::pipeline) async fn store(
-        &self, store: &UnitStore, log: &rtdb_log::DatabaseLog, epoch: AppendAuthority, image: ColdImage, end: rtdb_log::ComparedEnd,
-    ) -> Result<(rtdb_log::ParkedRoot, StoredCut)> {
-        let object = put_cold(store, log.database(), epoch.epoch.0, &image).await?;
-        let proven = ProvenRoot::read_back(&StoredRoots(store), &log.db, image.cut()).await.map_err(rtdb_log::log_error)?;
-        let park = rtdb_log::ParkedRoot::cut(&proven, self.last_masking, end)
-            .ok_or_else(|| Anomaly::from_code(crate::errors::PARK_HEAD, "The parked root ends at another position than the log's compared end"))?;
-        Ok((park, StoredCut { image, object }))
+    /// Stores the object of this root under `epoch` and reads it back. The log is told the digest of the answered image.
+    pub(in crate::pipeline) async fn store(&self, store: &UnitStore, database: uuid::Uuid, epoch: AppendAuthority) -> Result<StoredCut> {
+        let image = ColdImage::own(database, &self.0)?;
+        let object = put_cold(store, database, epoch.epoch.0, &image).await?;
+        Ok(StoredCut { image, object })
     }
 }
 
 impl FlushWriter<'_> {
-    /// Cuts a root of the head exact at `end`, with nothing appended, and returns it. Its object is written once the
-    /// fence of its segment gives it a checkpoint ([`CutRoot::store`]), and before the seal that installs it. `chain` is
-    /// the log's frame chain, which must stand at `end` and which the root's `RootPublish` names. The log's record chain
-    /// there is the sealed head's, not the root's. Every row must already be in files.
-    /// `writer_history_floor` is the restorable floor in force on the head the root is cut under, which the root records.
+    /// Cuts a root of the head exact at `end`, with nothing appended, and returns it. [`CutRoot::store`] writes its object
+    /// before the park that installs it. `chain` is the log's frame chain, which must stand at `end` and which the root's
+    /// `RootPublish` names. Every row must already be in files.
+    /// `writer_history_floor` is the restorable floor in force, which the root records.
     /// `lane` is the lowest version whose history a park still holds ([`WriterCore::history_lane`]).
     /// `owed` is the family erases the root still owes ([`RootRef::owed`]): none under a writer, which resolved them before
     /// it served, and those of the root a parked restore opened, since it seats no writer to resolve them.

@@ -1,5 +1,5 @@
 //! Raising a database's history floor (wave 46 R1, spec/history.allium `RaiseFloor`): one act that moves the head
-//! catalog's read floor, the head annex's restorable floor and the next root's `writer_history_floor` together, so the
+//! catalog's read floor, the restorable floor that the cell records and the next root's `writer_history_floor` together, so the
 //! history below the raised floor is refused to every read and left to collection.
 
 use rtdb_fold_persisted::{
@@ -7,7 +7,7 @@ use rtdb_fold_persisted::{
     sections::HistoryFloorRaised,
 };
 use rtdb_history::history_pin::{HistoryPinState, HoldingPins};
-use rtdb_log::restorable_floor::RestorableFloor;
+use rtdb_fold_persisted::restorable_floor::RestorableFloor;
 use rtdb_history::history_pin::{FloorClamp, FloorHolder};
 use rtdb_tx::floor::FloorRaise;
 use rtdb_unit_store::lineage;
@@ -25,7 +25,7 @@ impl WriterCore {
     /// The raise is clamped to the lowest cut a live hold, a scoped hold, a pinned read or a fork child's birth still
     /// reads; a clamped raise goes as far as the clamp and says what held it.
     /// Above the floor in force it logs a `HistoryFloorRaised`, whose fold refuses every read below it from the record
-    /// on, raises the head annex's restorable floor, and publishes a root at the head that records it as its
+    /// on, has the cell raise the restorable floor, and publishes a root at the head that records it as its
     /// `writer_history_floor`; the roots, files and log below it are then collectable. At or below the floor in force it
     /// changes nothing. A repeat after an interrupted raise finishes it.
     /// No ordered raise passes the fence of a standing suspension, so a suspended writer refuses every raise and the caller
@@ -46,7 +46,7 @@ impl WriterCore {
             Some(FloorClamp { holder: FloorHolder::Hold, at }) => self.pins_that_clamp(&head, at, requested).await?,
             _ => None,
         };
-        let in_force = super::flush::history_floor_in_force(&self.db_log.seat().ok_or_else(no_writer)?.log).await?;
+        let in_force = self.floor_in_force().await?.position;
         if needs_record(raised_to, in_force, head.meta.raised_floor().map(|raised| raised.position)) {
             let time = rtdb_fold_persisted::persisted::batch_time(&head, &self.buffers, Version(raised_to)).await?;
             let section = rtdb_storage_encoding::schema::Framed::encode(&HistoryFloorRaised { position: Version(raised_to), time: time.0 })?;
@@ -58,43 +58,40 @@ impl WriterCore {
         Ok(FloorRaise { requested, raised_to, floor, clamp, pins })
     }
 
-    async fn roll_for_raise(&mut self, refused: Anomaly) -> Result<()> {
+    /// Supersedes an unpublished cut that was made before the raise, whose root the floor makes unreadable.
+    async fn cut_for_raise(&mut self, writer_epoch: AppendAuthority, refused: Anomaly) -> Result<()> {
         if refused.code != rtdb_fold_persisted::errors::ROOT_PAGE_UNREADABLE { return Err(refused); }
         let state = self.require_prefix()?;
         let raised = state.transactions.head().meta.raised_floor().map(|raised| raised.position);
         let cut = state.cut.as_ref().map(|cut| cut.meta.raised_floor().map(|raised| raised.position));
-        if !raise_step::roll_past_cut(cut, raised) { return Err(refused); }
         // A database that stores no root takes no write in the end, and the raise is its way back.
-        if !matches!(self.seat_lifecycle().roll_past_cut().await?, Roll::InPlace(_)) { return Err(refused); }
-        Ok(())
+        if raise_step::cuts_again(cut, raised) && self.flush_writer().append_cut(writer_epoch).await? { Ok(()) } else { Err(refused) }
     }
 
     /// Puts the recorded raise to `raised_to` in force and ends what it passed. Returns the floor in force.
     async fn finish_ordered_raise(&mut self, writer_epoch: AppendAuthority, raised_to: u64) -> Result<RestorableFloor> {
         if let Err(refused) = self.flush_writer().finish_raised_floor(writer_epoch).await {
-            self.roll_for_raise(refused).await?;
+            self.cut_for_raise(writer_epoch, refused).await?;
             let _ = self.flush_writer().finish_raised_floor(writer_epoch).await?;
         }
-        let log = &self.db_log.seat().ok_or_else(no_writer)?.log;
-        let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
-        let history = rtdb_log::restorable_floor::RetainedHistory::from_head(&observed.head).map_err(rtdb_log::log_error)?;
-        let floor = history.in_force;
+        let standing = self.standing().await?;
+        let floor = super::floor_of(&standing);
         self.end_passed_answers(floor.position).await?;
-        if raise_step::collection_owed(history.collected_before, raised_to, floor.position) {
+        if raise_step::collection_owed(standing.collected_before.0, raised_to, floor.position) {
             // The next root or the park reports the collection again.
             self.flush_read().arm_collect().await;
         }
         Ok(floor)
     }
 
-    /// Whether the last raise this head folded is not yet in force: the head annex's floor, or the newest root's
+    /// Whether the last raise this head folded is not yet in force: the floor that the cell records, or the newest root's
     /// `writer_history_floor`, still lies below the first batch at the raised time.
     pub(super) async fn floor_raise_pending(&self) -> Result<bool> {
         let head = self.require_prefix()?.transactions.head().clone();
         let Some(raised) = head.meta.raised_floor() else { return Ok(false) };
         let expected = first_surviving_version_at_or_after(&head, &self.buffers, raised.time).await?
             .unwrap_or(head.cut().basis.version()).0;
-        let in_force = super::flush::history_floor_in_force(&self.db_log.seat().ok_or_else(no_writer)?.log).await?;
+        let in_force = self.floor_in_force().await?.position;
         let recorded = self.require_prefix()?.newest_root().map(|root| root.root_publish.writer_history_floor);
         Ok(unfinished(expected, in_force, recorded))
     }
