@@ -54,6 +54,51 @@
     "proof::laws::a_long_is_read_as_written": "verification/verus/w23_c04_steps/laws.rs"
   },
   "controls": {
+    "w23_c04_reject_reverse": {
+      "defect": "Reject matching headings when their order is reversed.",
+      "mutate": [{"file": "verification/verus/w23_c04_steps/laws.rs", "find": "ensures headings::texts_agree(two, one),", "replace": "ensures !headings::texts_agree(two, one),"}],
+      "expect": [{"file": "verification/verus/w23_c04_steps/laws.rs", "function": "headings_agree_either_way", "category": "postcondition not satisfied"}]
+    },
+    "w23_c04_require_nonempty": {
+      "defect": "Exclude matching empty headings from transitivity.",
+      "mutate": [{"file": "verification/verus/w23_c04_steps/laws.rs", "find": "ensures headings::texts_agree(one, three),", "replace": "ensures one.len() > 0 && headings::texts_agree(one, three),"}],
+      "expect": [{"file": "verification/verus/w23_c04_steps/laws.rs", "function": "headings_agree_through_a_third", "category": "postcondition not satisfied"}]
+    },
+    "w23_c04_taken_is_end": {
+      "defect": "Mistake a taken body for an end notification.",
+      "mutate": [{"file": "verification/verus/w23_c04_steps/laws.rs", "find": "!egress::finished(false, None)", "replace": "egress::finished(false, None)"}],
+      "expect": [{"file": "verification/verus/w23_c04_steps/laws.rs", "function": "a_taken_body_is_no_end", "category": "postcondition not satisfied"}]
+    },
+    "w23_c04_forbid_overflow": {
+      "defect": "Require a concrete charge even when the total exceeds usize.",
+      "mutate": [{"file": "verification/verus/w23_c04_steps/laws.rs", "find": "ensures one == other,", "replace": "ensures one == other && one is Some,"}],
+      "expect": [{"file": "verification/verus/w23_c04_steps/laws.rs", "function": "a_total_has_one_charge", "category": "postcondition not satisfied"}]
+    },
+    "w23_c04_strict_discount": {
+      "defect": "Demand a smaller charge even for equal totals.",
+      "mutate": [{"file": "verification/verus/w23_c04_steps/laws.rs", "find": "less->Some_0 <= more->Some_0", "replace": "less->Some_0 < more->Some_0"}],
+      "expect": [{"file": "verification/verus/w23_c04_steps/laws.rs", "function": "less_is_charged_where_more_is", "category": "postcondition not satisfied"}]
+    },
+    "w23_c04_argument_surcharge": {
+      "defect": "Add a byte only to the argument charge.",
+      "mutate": [{"file": "verification/verus/w23_c04_steps/laws.rs", "find": "arguments::charged(out, total)", "replace": "arguments::charged(out, total + 1)"}],
+      "expect": [{"file": "verification/verus/w23_c04_steps/laws.rs", "function": "both_callers_charge_alike", "category": "postcondition not satisfied"}]
+    },
+    "w23_c04_reuse_initial_count": {
+      "defect": "Check the initial null count against the later row count.",
+      "mutate": [{"file": "verification/verus/w23_c04_steps/laws.rs", "find": "arguments::one_kind(nulls, rows)", "replace": "arguments::one_kind(initial, rows)"}],
+      "expect": [{"file": "verification/verus/w23_c04_steps/laws.rs", "function": "a_later_batch_has_one_kind", "category": "postcondition not satisfied"}]
+    },
+    "w23_c04_freeze_null_count": {
+      "defect": "Require identical null counts across all-null batches of different sizes.",
+      "mutate": [{"file": "verification/verus/w23_c04_steps/laws.rs", "find": "(initial == 0) <==> (nulls == 0)", "replace": "initial == nulls"}],
+      "expect": [{"file": "verification/verus/w23_c04_steps/laws.rs", "function": "a_later_batch_keeps_its_nulls", "category": "postcondition not satisfied"}]
+    },
+    "w23_c04_include_modulus": {
+      "defect": "Include the first integer that wraps to zero in the round trip.",
+      "mutate": [{"file": "verification/verus/w23_c04_steps/laws.rs", "find": "0 <= value < 0x1_0000_0000_0000_0000", "replace": "0 <= value <= 0x1_0000_0000_0000_0000"}],
+      "expect": [{"file": "verification/verus/w23_c04_steps/laws.rs", "function": "a_long_is_read_as_written", "category": "postcondition not satisfied"}]
+    },
     "grpc_idle_after_end": {
       "defect": "Restarts the idle timer after the last item when the stream is exhausted.",
       "mutate": [

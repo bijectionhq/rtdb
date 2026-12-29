@@ -52,6 +52,51 @@
     "proof::laws::a_taken_answer_is_reserved_once": "verification/verus/w23_c08_steps/laws.rs"
   },
   "controls": {
+    "w23_c08_zero_carrier": {
+      "defect": "Store zero in the precision carrier beside an annotation.",
+      "mutate": [{"file": "verification/verus/w23_c08_steps/laws.rs", "find": "settled(decimal::in_precision(value), 1, true)", "replace": "settled(decimal::in_precision(value), 0, true)"}],
+      "expect": [{"file": "verification/verus/w23_c08_steps/laws.rs", "function": "an_annotation_is_read_where_it_is_written", "category": "postcondition not satisfied"}]
+    },
+    "w23_c08_reject_one": {
+      "defect": "Reject the digit one as a leading digit.",
+      "mutate": [{"file": "verification/verus/w23_c08_steps/laws.rs", "find": "text[0] == 48", "replace": "text[0] == 49"}],
+      "expect": [{"file": "verification/verus/w23_c08_steps/laws.rs", "function": "a_canonical_text_has_one_reading", "category": "postcondition not satisfied"}]
+    },
+    "w23_c08_wrong_radix": {
+      "defect": "Reassemble decimal digits in base sixteen.",
+      "mutate": [{"file": "verification/verus/w23_c08_steps/laws.rs", "find": "10 * decimal::other_digits(chunk)", "replace": "16 * decimal::other_digits(chunk)"}],
+      "expect": [{"file": "verification/verus/w23_c08_steps/laws.rs", "function": "a_split_chunk_is_whole", "category": "postcondition not satisfied"}]
+    },
+    "w23_c08_trim_inner_zeros": {
+      "defect": "Treat an inner chunk as the leading chunk and stop padding early.",
+      "mutate": [{"file": "verification/verus/w23_c08_steps/laws.rs", "find": "chunk_ended(chunk, false, written)", "replace": "chunk_ended(chunk, true, written)"}],
+      "expect": [{"file": "verification/verus/w23_c08_steps/laws.rs", "function": "an_inner_chunk_keeps_its_zeros", "category": "postcondition not satisfied"}]
+    },
+    "w23_c08_lose_clock": {
+      "defect": "Drop the encoded clock while reading the cut.",
+      "mutate": [{"file": "verification/verus/w23_c08_steps/laws.rs", "find": "text::encoded_cut(version, clock).1", "replace": "None"}],
+      "expect": [{"file": "verification/verus/w23_c08_steps/laws.rs", "function": "a_written_cut_is_read", "category": "postcondition not satisfied"}]
+    },
+    "w23_c08_accept_empty_map": {
+      "defect": "Allow a nonempty encoding for zero updates.",
+      "mutate": [{"file": "verification/verus/w23_c08_steps/laws.rs", "find": "bytes > 0 ==> !text::one_form(bytes, 0)", "replace": "bytes > 0 ==> text::one_form(bytes, 0)"}],
+      "expect": [{"file": "verification/verus/w23_c08_steps/laws.rs", "function": "only_no_bytes_stand_for_no_updates", "category": "postcondition not satisfied"}]
+    },
+    "w23_c08_exclude_exact_limit": {
+      "defect": "Reject a range that fills the limit exactly.",
+      "mutate": [{"file": "verification/verus/w23_c08_steps/laws.rs", "find": "0 < end - start <= maximum", "replace": "0 < end - start < maximum"}],
+      "expect": [{"file": "verification/verus/w23_c08_steps/laws.rs", "function": "an_admitted_range_is_bounded", "category": "postcondition not satisfied"}]
+    },
+    "w23_c08_ignore_configuration": {
+      "defect": "Ask for the full range even when the configured limit is lower.",
+      "mutate": [{"file": "verification/verus/w23_c08_steps/laws.rs", "find": "peer::asked(None, peer::lesser(configured, range)) <= configured", "replace": "peer::asked(None, range) <= configured"}],
+      "expect": [{"file": "verification/verus/w23_c08_steps/laws.rs", "function": "an_unknown_length_asks_for_the_limit", "category": "postcondition not satisfied"}]
+    },
+    "w23_c08_reserve_twice": {
+      "defect": "Reserve received bytes again after a known-length reservation.",
+      "mutate": [{"file": "verification/verus/w23_c08_steps/laws.rs", "find": "peer::unreserved(length, received) is None", "replace": "peer::unreserved(length, received) == Some(received)"}],
+      "expect": [{"file": "verification/verus/w23_c08_steps/laws.rs", "function": "a_taken_answer_is_reserved_once", "category": "postcondition not satisfied"}]
+    },
     "w23_c08_decimal_arrow_is_stray": {
       "defect": "Lets a scale stand on a field that stores no decimal.",
       "mutate": [

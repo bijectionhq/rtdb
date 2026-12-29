@@ -72,6 +72,46 @@
     "proof::laws::the_cache_keeps_its_limit": "verification/verus/w23_c05_steps/laws.rs"
   },
   "controls": {
+    "w23_c05_skip_zone": {
+      "defect": "Count two zone intervals as six degrees.",
+      "mutate": [{"file": "verification/verus/w23_c05_steps/laws.rs", "find": "meridian(one + 1)", "replace": "meridian(one + 2)"}],
+      "expect": [{"file": "verification/verus/w23_c05_steps/laws.rs", "function": "zones_have_their_own_meridians", "category": "postcondition not satisfied"}]
+    },
+    "w23_c05_north_includes_zero": {
+      "defect": "Classify both signed zeros as positive.",
+      "mutate": [{"file": "verification/verus/w23_c05_steps/laws.rs", "find": "!(utm_step::is_pole_spec(bits) && utm_step::is_north_spec(bits))", "replace": "utm_step::is_pole_spec(bits) ==> utm_step::is_north_spec(bits)"}],
+      "expect": [{"file": "verification/verus/w23_c05_steps/laws.rs", "function": "zero_is_not_positive", "category": "postcondition not satisfied"}]
+    },
+    "w23_c05_same_sense": {
+      "defect": "Give both polar grids the same orientation.",
+      "mutate": [{"file": "verification/verus/w23_c05_steps/laws.rs", "find": "== -utm_step::sense(!north)", "replace": "== utm_step::sense(!north)"}],
+      "expect": [{"file": "verification/verus/w23_c05_steps/laws.rs", "function": "the_poles_mirror_each_other", "category": "postcondition not satisfied"}]
+    },
+    "w23_c05_doubt_denial": {
+      "defect": "Classify a denied local write as uncertain.",
+      "mutate": [{"file": "verification/verus/w23_c05_steps/laws.rs", "find": "WriteEnd::Local { denied: false }", "replace": "WriteEnd::Local { denied: true }"}],
+      "expect": [{"file": "verification/verus/w23_c05_steps/laws.rs", "function": "a_failure_after_the_change_is_in_doubt", "category": "postcondition not satisfied"}]
+    },
+    "w23_c05_lose_abort": {
+      "defect": "Use the upload outcome for both halves when reversing them.",
+      "mutate": [{"file": "verification/verus/w23_c05_steps/laws.rs", "find": "upload: abort, abort: upload", "replace": "upload: upload, abort: upload"}],
+      "expect": [{"file": "verification/verus/w23_c05_steps/laws.rs", "function": "doubt_ignores_the_order_of_the_halves", "category": "postcondition not satisfied"}]
+    },
+    "w23_c05_omit_ordered": {
+      "defect": "Leave no registration slot for the ordered plug-in.",
+      "mutate": [{"file": "verification/verus/w23_c05_steps/laws.rs", "find": "plugin_place(one) < 4", "replace": "plugin_place(one) < 3"}],
+      "expect": [{"file": "verification/verus/w23_c05_steps/laws.rs", "function": "plugins_have_their_own_places", "category": "postcondition not satisfied"}]
+    },
+    "w23_c05_reuse_scalar_slot": {
+      "defect": "Use the first plug-in's scalar slot for the second as well.",
+      "mutate": [{"file": "verification/verus/w23_c05_steps/laws.rs", "find": "scalars_place(other)", "replace": "scalars_place(one)"}],
+      "expect": [{"file": "verification/verus/w23_c05_steps/laws.rs", "function": "scalars_have_their_own_places", "category": "postcondition not satisfied"}]
+    },
+    "w23_c05_late_eviction": {
+      "defect": "Wait until the plan cache has exceeded its limit to evict.",
+      "mutate": [{"file": "verification/verus/w23_c05_steps/laws.rs", "find": "held >= maximum && !present", "replace": "held > maximum && !present"}],
+      "expect": [{"file": "verification/verus/w23_c05_steps/laws.rs", "function": "the_cache_keeps_its_limit", "category": "postcondition not satisfied"}]
+    },
     "w23_c05_base_charged_twice": {
       "defect": "The original prepared geometry counts a second time when the indexes settle.",
       "mutate": [{
