@@ -43,7 +43,10 @@ impl<E: Copy> Clone for CoveredRoot<E> {
 
 /// The digest that stands for no image. The log installs no root under it.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(crate) const NO_ROOT: [u8; 32] = [0; 32];
+pub(crate) const NO_ROOT: [u8; 32] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+];
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*digest != NO_ROOT)))]
 pub(crate) fn names_root(digest: &[u8; 32]) -> bool { *digest != NO_ROOT }
@@ -51,7 +54,7 @@ pub(crate) fn names_root(digest: &[u8; 32]) -> bool { *digest != NO_ROOT }
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RootHistory {
-    pub(super) publications: Vec<super::publication::Publication>,
+    pub(crate) publications: Vec<super::publication::Publication>,
     // Strictly ordered by physical cut, independent of publication order.
     pub(crate) covered: Vec<CoveredRoot>,
 }
@@ -68,6 +71,8 @@ pub struct RootCheckpoint {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+broadcast use super::search::digest_eq_spec;
+
 impl RootHistory {
     pub closed spec fn is_empty(self) -> bool {
         self.publications@.len() == 0 && self.covered@.len() == 0
@@ -339,13 +344,13 @@ pub(super) fn newest_within(entries: &[CoveredRoot], limit: Option<u64>) -> Opti
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub(super) open spec fn gap(s: Seq<CoveredRoot>, at: u64, n: int) -> bool {
+pub(crate) open spec fn gap(s: Seq<CoveredRoot>, at: u64, n: int) -> bool {
     &&& 0 <= n <= s.len()
     &&& forall|i: int| 0 <= i < n ==> #[trigger] s[i].root.0 < at
     &&& forall|i: int| n <= i < s.len() ==> #[trigger] s[i].root.0 > at
 }
 
-pub(super) open spec fn present(s: Seq<CoveredRoot>, root: RegisteredRoot) -> bool {
+pub(crate) open spec fn present(s: Seq<CoveredRoot>, root: RegisteredRoot) -> bool {
     exists|i: int| 0 <= i < s.len() && s[i].root == root
 }
 

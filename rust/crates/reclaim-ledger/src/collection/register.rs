@@ -30,6 +30,8 @@ pub(super) type RegisteredEntry = CoveredRoot<ImageConstraint>;
 
 #[cfg(verus_keep_ghost)]
 verus! {
+broadcast use crate::root_history::search::digest_eq_spec;
+
 impl CoveredRoot {
     pub(super) open spec fn observation(self) -> RegisteredEntry {
         RegisteredEntry {
@@ -143,14 +145,14 @@ pub struct RootRegister {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Default for RootRegister {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.epoch == 0, out.is_empty()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.is_empty()))]
     fn default() -> Self { Self { epoch: 0, covered: Vec::new(), pending: Vec::new() } }
 }
 
 /// A publication and any additional whole-image constraint, borrowed
 /// together from the same covered entry of an observed register.
 #[derive(Clone, Copy)]
-pub struct PublishedRoot<'a>(&'a RegisteredEntry);
+pub struct PublishedRoot<'a>(pub(super) &'a RegisteredEntry);
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -167,7 +169,7 @@ impl<'a> PublishedRoot<'a> {
 
 impl RootRegister {
     pub closed spec fn is_empty(self) -> bool {
-        self.covered@.len() == 0 && self.pending@.len() == 0
+        self.epoch == 0 && self.covered@.len() == 0 && self.pending@.len() == 0
     }
 
     pub(super) proof fn empty_register(&self)

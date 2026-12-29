@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod address;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored;
 
 const RESTORE_VERSION: &[u8] = format_tag::named(b"rtdb/restore-version/v1\0");

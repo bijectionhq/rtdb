@@ -32,6 +32,7 @@ use kept::{Entry, first_missing, whole_prefix, whole_through};
 mod index_step;
 use index_step::Place;
 mod pack;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored;
 
 /// Issued only after the archive covers every required position.

@@ -28,6 +28,8 @@ pub(crate) enum ParkRefusal {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+broadcast use crate::root_history::search::digest_eq_spec;
+
 impl ParkedObject {
     /// The writer, the cut and the image that the object was written for.
     pub(crate) closed spec fn held(self) -> (u128, u64, u64, [u8; 32]) {

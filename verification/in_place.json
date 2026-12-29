@@ -109343,7 +109343,11 @@
         "rtdb_log::refusal_step::StorageRefusal::damaged": "rust/crates/log/src/refusal_step.rs",
         "rtdb_log::writer::Generation::observed": "rust/crates/log/src/writer.rs",
         "rtdb_log::writer::Generation::epoch": "rust/crates/log/src/writer.rs",
-        "rtdb_log::writer::Generation::bytes": "rust/crates/log/src/writer.rs"
+        "rtdb_log::writer::Generation::bytes": "rust/crates/log/src/writer.rs",
+        "rtdb_log::proof::cursor::DurableRoot::cursor": "rust/crates/log/src/proof/cursor.rs",
+        "rtdb_log::proof::cursor::DurableRoot::digest": "rust/crates/log/src/proof/cursor.rs",
+        "rtdb_log::proof::cursor::LogCursor::database": "rust/crates/log/src/proof/cursor.rs",
+        "rtdb_log::proof::cursor::LogCursor::through": "rust/crates/log/src/proof/cursor.rs"
       },
       "controls": {
         "log_corrupt_certificate_as_invalid": {
@@ -109590,6 +109594,13 @@
           "find": "    pub fn bytes(self) -> [u8; 24] { self.id }",
           "replace": "    pub fn bytes(self) -> [u8; 24] { [0; 24] }",
           "defect": "Collapses distinct generation identifiers to zero."
+        },
+        "durable_root_digest_returns_zero": {
+          "function": "rtdb_log::proof::cursor::DurableRoot::digest",
+          "file": "rust/crates/log/src/proof/cursor.rs",
+          "find": "pub fn digest(&self) -> [u8; 32] { self.digest }",
+          "replace": "pub fn digest(&self) -> [u8; 32] { [0; 32] }",
+          "defect": "DurableRoot::digest drops the installed root digest and returns zeros."
         }
       }
     },
@@ -140844,7 +140855,10 @@
         "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs": 1,
         "rust/crates/reclaim-ledger/src/held_answers/hold_run.rs": 1,
         "rust/crates/reclaim-ledger/src/held_answers/reserve_run.rs": 1
-      }
+      },
+      "features": [
+        "key-home"
+      ]
     },
     "rust/crates/record-payload": {
       "required": {

@@ -3,26 +3,15 @@ use rtdb_storage_encoding::coord::{DatabaseId, Lsn};
 
 use crate::{AppendBatch, CommitProof, ProofKind, StorageRefusal, adapter_step, log_address};
 
-/// A capability obtained only from a verified commit, terminal loss, or installed root.
-/// Its numeric position alone cannot authorize a trim.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct LogCursor(pub(crate) logkeeper::LogCursor);
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cursor;
+pub use cursor::{DurableRoot, LogCursor};
 
 impl LogCursor {
-    pub fn database(&self) -> DatabaseId { DatabaseId::from_log_number(self.0.log_id().0) }
-    pub fn through(&self) -> Lsn { Lsn(self.0.through().0) }
     pub fn next(&self) -> Option<Lsn> { self.through().next() }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct DurableRoot {
-    cursor: LogCursor,
-    digest: [u8; 32],
-}
-
 impl DurableRoot {
-    pub fn cursor(&self) -> &LogCursor { &self.cursor }
-    pub fn digest(&self) -> [u8; 32] { self.digest }
     pub fn matches(&self, image: &[u8]) -> bool { self.digest == root_digest(image) }
 }
 

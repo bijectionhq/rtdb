@@ -13,6 +13,8 @@ pub(super) type Publication = (u64, RegisteredRoot);
 
 #[cfg(verus_keep_ghost)]
 verus! {
+broadcast use super::search::digest_eq_spec;
+
 pub(super) open spec fn ordered(s: Seq<Publication>) -> bool {
     &&& forall|i: int| 0 <= i < s.len() ==> #[trigger] s[i].0 > s[i].1.0
     &&& forall|i: int, j: int| 0 <= i < j < s.len() ==> #[trigger] s[i].0 < #[trigger] s[j].0

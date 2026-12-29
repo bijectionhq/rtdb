@@ -13,6 +13,7 @@ use super::{
 };
 use rtdb_unit_store::{collection_kind::CollectionKind, ending::{WriterKind, require_open}, passthrough::delete_missing_ok, unit_store::found};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored;
 #[allow(clippy::indexing_slicing, reason = "Verus proves both adjacent indices in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

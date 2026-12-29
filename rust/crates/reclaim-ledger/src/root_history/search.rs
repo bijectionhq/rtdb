@@ -3,13 +3,20 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
+use vstd::{prelude::*, std_specs::cmp::PartialEqSpec};
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub(super) type Position<T> = spec_fn(T) -> u64;
+pub(crate) broadcast proof fn digest_eq_spec(left: [u8; 32], right: [u8; 32])
+    requires #[trigger] left.eq_spec(&right),
+    ensures left == right,
+{
+    assert(left =~= right);
+}
 
-pub(super) open spec fn ordered<T>(s: Seq<T>, at: Position<T>) -> bool {
+pub(crate) type Position<T> = spec_fn(T) -> u64;
+
+pub(crate) open spec fn ordered<T>(s: Seq<T>, at: Position<T>) -> bool {
     forall|i: int, j: int| 0 <= i < j < s.len() ==> at(#[trigger] s[i]) < at(#[trigger] s[j])
 }
 
