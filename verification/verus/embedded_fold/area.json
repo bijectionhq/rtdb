@@ -59,7 +59,9 @@
     "proof::fold_step::needs_sections": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::activation_due": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::activation_stage": "rust/crates/embedded/src/fold_step.rs",
-    "proof::fold_step::activation_batch": "rust/crates/embedded/src/fold_step.rs"
+    "proof::fold_step::activation_batch": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::definition_changed": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::table_check_version": "rust/crates/embedded/src/fold_step.rs"
   },
   "controls": {
     "embedded_retained": {
@@ -823,6 +825,40 @@
         {
           "file": "rust/crates/embedded/src/fold_step.rs",
           "function": "activation_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_definition_changed": {
+      "defect": "Treats a missing registry write as a redefinition.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "match last { Some(at) => at_head(at, head), None => false }",
+          "replace": "match last { Some(at) => at_head(at, head), None => true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "definition_changed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_table_check_version": {
+      "defect": "Checks the head even for an explicit historical version.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "match requested { Some(version) => version, None => head }",
+          "replace": "match requested { Some(_) => head, None => head }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "table_check_version",
           "category": "postcondition not satisfied"
         }
       ]

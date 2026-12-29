@@ -29,7 +29,11 @@
     "proof::offline_w49_step::report_clean": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
     "proof::offline_w49_step::root_check": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
     "proof::offline_w49_step::ScrubFinding::severity": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
-    "proof::offline_w49_step::valid_length": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs"
+    "proof::offline_w49_step::valid_length": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+    "proof::offline_w49_step::marker": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+    "proof::offline_w49_step::site_check": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+    "proof::offline_w49_step::file_check": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+    "proof::offline_w49_step::image_identity": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs"
   },
   "controls": {
     "w49-a08-admission-reuse-plan": {
@@ -271,6 +275,74 @@
         {
           "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
           "function": "valid_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_marker": {
+      "defect": "Accepts a second shared marker in the same site.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+          "find": "if seen { return Marker::Conflict; }",
+          "replace": "if seen && standalone { return Marker::Conflict; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+          "function": "marker",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_site_check": {
+      "defect": "Inspects an unpublished shared site as ready.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+          "find": "if creating { return SiteCheck::Interrupted; }",
+          "replace": "if creating && standalone { return SiteCheck::Interrupted; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+          "function": "site_check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_file_check": {
+      "defect": "Allows a regular file of the wrong length through to the reader.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+          "find": "if !valid { return FileCheck::WrongLength; }",
+          "replace": "if !valid && prefix == 0 { return FileCheck::WrongLength; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+          "function": "file_check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_image_identity": {
+      "defect": "Requires the birth name itself to be a digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+          "find": "    birth || digest\n",
+          "replace": "    birth && digest\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+          "function": "image_identity",
           "category": "postcondition not satisfied"
         }
       ]

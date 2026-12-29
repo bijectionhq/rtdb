@@ -150,7 +150,8 @@ impl Engine {
     pub(crate) fn check_table_versions(
         &self, at: Option<Version>, expected: &VersionExpectation,
     ) -> std::result::Result<Option<ObservedVersions>, VersionRefusal> {
-        self.head().meta.index().table_version_view().check_at(at.unwrap_or(self.cut().basis.version()), expected)
+        let version = fold_step::table_check_version(at.map(|version| version.0), self.cut().basis.version().0);
+        self.head().meta.index().table_version_view().check_at(Version(version), expected)
     }
 
     pub(crate) async fn stamp(&self, at: Version) -> Result<TimedCut> {

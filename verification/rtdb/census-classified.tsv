@@ -10483,14 +10483,14 @@ rust/crates/embedded/src/decision_log.rs	new	shell	builds a decision between its
 rust/crates/embedded/src/declared.rs	activations	shell	Encodes the cut position in the attempt and prepares one request per table from activation_stage.
 rust/crates/embedded/src/declared.rs	build_sections	shell	Reads definitions, supplies section_generation to maintained_keys and repairs the keys selected by needs_sections before rebasing.
 rust/crates/embedded/src/declared.rs	definitions	shell	Reads the live registry at the engine cut and decodes its rows, returning an empty derivation at the same time for an absent registry.
-rust/crates/embedded/src/declared.rs	redefined	shell	Projects the last registry write and the current position into at_head when the write has a version.
+rust/crates/embedded/src/declared.rs	redefined	shell	Passes the optional registry write version and current position to definition_changed.
 rust/crates/embedded/src/directory.rs	create	shell	creates the site, then the log over it, and boxes the log
 rust/crates/embedded/src/directory.rs	new	shell	holds the path and the effects
 rust/crates/embedded/src/directory.rs	open	shell	opens the site, then the log over it
 rust/crates/embedded/src/directory.rs	present	shell	asks the site at the path
 rust/crates/embedded/src/engine.rs	capture	shell	Captures the admitted head at the supplied row-fold cut.
 rust/crates/embedded/src/engine.rs	check_readable	shell	Maps a missing generation from get to the token refusal.
-rust/crates/embedded/src/engine.rs	check_table_versions	shell	Checks the requested version or current head through the table index.
+rust/crates/embedded/src/engine.rs	check_table_versions	shell	Passes the version selected by table_check_version to the table index.
 rust/crates/embedded/src/engine.rs	decide	shell	Installs the successor only when prepare returns Append and returns its evidence.
 rust/crates/embedded/src/engine.rs	dispatch_write	shell	Copies WriteTimes into the frame and context, loads missing reads for dispatch_request and records a successor only for a prepared decision.
 rust/crates/embedded/src/engine.rs	erase_pending	shell	Projects the erase position and checkpoint floor into database::erase_pending and maps a missing identity to the invalid request anomaly.
@@ -10732,17 +10732,17 @@ rust/crates/embedded/src/scrub/offline.rs	checkpoint	shell	Reads the fixed root,
 rust/crates/embedded/src/scrub/offline.rs	directory	shell	Reads relative entries and records the I/O error on failure.
 rust/crates/embedded/src/scrub/offline.rs	empty	shell	Passes the marker to file for a zero-length check without reading contents.
 rust/crates/embedded/src/scrub/offline.rs	entries	shell	Reads immediate UTF-8 entry names after checking the directory without following links.
-rust/crates/embedded/src/scrub/offline.rs	file	shell	Reads only the bounded public prefix of a regular file after valid_length accepts its metadata.
+rust/crates/embedded/src/scrub/offline.rs	file	shell	Uses valid_length and file_check to reject nonregular or wrongly sized files before reading a requested prefix.
 rust/crates/embedded/src/scrub/offline.rs	header	shell	Compares the bounded prefix with the supplied public magic.
-rust/crates/embedded/src/scrub/offline.rs	identify	shell	Reads publication markers before asking unmarked_store about a local directory.
+rust/crates/embedded/src/scrub/offline.rs	identify	shell	Parses publication names and uses marker to reject conflicting profiles before falling back to unmarked_store.
 rust/crates/embedded/src/scrub/offline.rs	image	shell	Checks the image header and reports an absent companion root.
-rust/crates/embedded/src/scrub/offline.rs	image_entry	shell	Splits the staging suffix, checks non-birth IDs with digest_name and dispatches through classify_image.
+rust/crates/embedded/src/scrub/offline.rs	image_entry	shell	Splits the staging suffix and passes image_identity and the extension flags to classify_image.
 rust/crates/embedded/src/scrub/offline.rs	images	shell	Visits every classified entry and reports a missing checkpoint when no root has a companion.
 rust/crates/embedded/src/scrub/offline.rs	is_store_directory	shell	Reports whether the immediate names identify a store or an interrupted layout.
 rust/crates/embedded/src/scrub/offline.rs	log	shell	Reports each scrub_log finding with its byte offset and the path relative to the scanned root when available.
 rust/crates/embedded/src/scrub/offline.rs	record	shell	Appends a finding using a dot for the root directory.
 rust/crates/embedded/src/scrub/offline.rs	scrub_directory	shell	Dispatches the identified layout to the scan and sorts findings by relative path.
-rust/crates/embedded/src/scrub/offline.rs	site	shell	Checks names with site_member and reports interrupted creation before inspecting the published images and log.
+rust/crates/embedded/src/scrub/offline.rs	site	shell	Checks names with site_member and follows site_check for interrupted creation and session lock inspection.
 rust/crates/embedded/src/scrub/offline.rs	staged	shell	Records unfinished work for a regular staged file of any length.
 rust/crates/embedded/src/scrub/offline.rs	unmarked_store	shell	Supplies directory membership to local_store and unmarked and translates the layout.
 rust/crates/embedded/src/session.rs	apply_schema	shell	one call of the shared schema procedure

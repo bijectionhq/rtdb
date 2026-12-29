@@ -12,7 +12,7 @@ use sha2::{Digest as _, Sha256};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod offline_w49_step;
-use offline_w49_step::{self as step, FileKind, ImageEntry, Layout, ROOT_SIZE, RootCheck};
+use offline_w49_step::{self as step, FileCheck, FileKind, ImageEntry, Layout, Marker, ROOT_SIZE, RootCheck, SiteCheck};
 
 const PAYLOAD: &[u8; 9] = b"LKLPAYL\x01\x01";
 
@@ -45,12 +45,13 @@ fn identify(names: &BTreeSet<String>) -> Option<Store<'_>> {
     let mut site = None;
     for name in names {
         let Some(("ready" | "creating", profile)) = name.split_once('.') else { continue };
-        let standalone = match profile {
-            "standalone" => true,
-            "family" | "installation" | "attachment" => false,
-            _ => continue,
+        let shared = matches!(profile, "family" | "installation" | "attachment");
+        let standalone = match step::marker(site.is_some(), profile == "standalone", shared) {
+            Marker::Ignore => continue,
+            Marker::Conflict => return Some(Store::Invalid),
+            Marker::Standalone => true,
+            Marker::Shared => false,
         };
-        if site.is_some() { return Some(Store::Invalid); }
         site = Some(Store::Site { marker: name, standalone });
     }
     if site.is_some() { return site; }
@@ -128,12 +129,13 @@ impl Scan<'_> {
         let path = self.root.join(file);
         let read = || {
             let metadata = path.symlink_metadata().map_err(|error| ScrubIssue::Io(error.kind()))?;
-            if !metadata.is_file() { return Err(ScrubIssue::UnexpectedEntry); }
-            if !step::valid_length(kind, metadata.len()) { return Err(ScrubIssue::WrongLength); }
             let mut prefix = [0; N];
-            if N != 0 {
-                fs::File::open(path).and_then(|mut input| input.read_exact(&mut prefix))
-                    .map_err(|error| ScrubIssue::Io(error.kind()))?;
+            match step::file_check(metadata.is_file(), step::valid_length(kind, metadata.len()), N) {
+                FileCheck::Unexpected => return Err(ScrubIssue::UnexpectedEntry),
+                FileCheck::WrongLength => return Err(ScrubIssue::WrongLength),
+                FileCheck::MetadataOnly => {}
+                FileCheck::Read => fs::File::open(path).and_then(|mut input| input.read_exact(&mut prefix))
+                    .map_err(|error| ScrubIssue::Io(error.kind()))?,
             }
             Ok(prefix)
         };
@@ -160,11 +162,14 @@ impl Scan<'_> {
                 self.record(Path::new(name), ScrubIssue::UnexpectedEntry);
             }
         }
-        if marker.starts_with("creating.") {
-            self.record(Path::new(marker), ScrubIssue::InterruptedCreation);
-            return;
+        match step::site_check(marker.starts_with("creating."), standalone) {
+            SiteCheck::Interrupted => {
+                self.record(Path::new(marker), ScrubIssue::InterruptedCreation);
+                return;
+            }
+            SiteCheck::WithSession => self.empty(Path::new("session.lock")),
+            SiteCheck::WithoutSession => {}
         }
-        if standalone { self.empty(Path::new("session.lock")); }
         self.empty(Path::new("images.lock"));
         self.images(Path::new("images"));
         self.log(Path::new("log"));
@@ -227,7 +232,8 @@ impl Scan<'_> {
 fn image_entry(name: &str) -> Option<(&str, ImageEntry)> {
     let published = name.strip_suffix(".tmp").unwrap_or(name);
     let (id, kind) = published.rsplit_once('.')?;
-    let entry = step::classify_image(id == "birth" || step::digest_name(id.as_bytes()), published != name, kind == "root", kind == "image");
+    let valid = step::image_identity(id == "birth", step::digest_name(id.as_bytes()));
+    let entry = step::classify_image(valid, published != name, kind == "root", kind == "image");
     Some((id, entry))
 }
 

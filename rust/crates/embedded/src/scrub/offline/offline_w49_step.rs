@@ -190,3 +190,48 @@ pub(super) fn classify_image(valid: bool, temporary: bool, root: bool, image: bo
     if temporary && (root || image) { return ImageEntry::Staged; }
     if root { ImageEntry::Root } else if image { ImageEntry::Image } else { ImageEntry::Unexpected }
 }
+
+pub(super) enum Marker { Ignore, Conflict, Standalone, Shared }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Ignore) <==> !(standalone || shared),
+    (out is Conflict) <==> (seen && (standalone || shared)),
+    (out is Standalone) <==> (!seen && standalone),
+    (out is Shared) <==> (!seen && !standalone && shared),
+))]
+pub(super) fn marker(seen: bool, standalone: bool, shared: bool) -> Marker {
+    if !standalone && !shared { return Marker::Ignore; }
+    if seen { return Marker::Conflict; }
+    if standalone { Marker::Standalone } else { Marker::Shared }
+}
+
+pub(super) enum SiteCheck { Interrupted, WithSession, WithoutSession }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Interrupted) <==> creating,
+    (out is WithSession) <==> (!creating && standalone),
+    (out is WithoutSession) <==> (!creating && !standalone),
+))]
+pub(super) fn site_check(creating: bool, standalone: bool) -> SiteCheck {
+    if creating { return SiteCheck::Interrupted; }
+    if standalone { SiteCheck::WithSession } else { SiteCheck::WithoutSession }
+}
+
+pub(super) enum FileCheck { Unexpected, WrongLength, MetadataOnly, Read }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Unexpected) <==> !regular,
+    (out is WrongLength) <==> (regular && !valid),
+    (out is MetadataOnly) <==> (regular && valid && prefix == 0),
+    (out is Read) <==> (regular && valid && prefix > 0),
+))]
+pub(super) fn file_check(regular: bool, valid: bool, prefix: usize) -> FileCheck {
+    if !regular { return FileCheck::Unexpected; }
+    if !valid { return FileCheck::WrongLength; }
+    if prefix == 0 { FileCheck::MetadataOnly } else { FileCheck::Read }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (birth || digest)))]
+pub(super) fn image_identity(birth: bool, digest: bool) -> bool {
+    birth || digest
+}

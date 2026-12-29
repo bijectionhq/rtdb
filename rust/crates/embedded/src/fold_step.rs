@@ -428,3 +428,16 @@ pub(crate) fn fewer_rows(rows: usize) -> Option<usize> {
 pub(crate) fn starts_over(next: Option<i64>, now: i64) -> bool {
     match next { Some(at) => at > now, None => true }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> last == Some(head)))]
+pub(crate) fn definition_changed(last: Option<u64>, head: u64) -> bool {
+    match last { Some(at) => at_head(at, head), None => false }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    requested is None ==> out == head,
+    requested matches Some(version) ==> out == version,
+))]
+pub(crate) fn table_check_version(requested: Option<u64>, head: u64) -> u64 {
+    match requested { Some(version) => version, None => head }
+}

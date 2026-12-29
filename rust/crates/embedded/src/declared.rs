@@ -25,8 +25,9 @@ impl Engine {
 
     /// Whether the newest decision changed a definition.
     pub(crate) fn redefined(&self) -> bool {
-        self.head().live().last_writes().get(&cells::definitions())
-            .and_then(|write| write.version()).is_some_and(|at| fold_step::at_head(at.0, self.cut().basis.position()))
+        let last = self.head().live().last_writes().get(&cells::definitions())
+            .and_then(|write| write.version()).map(|at| at.0);
+        fold_step::definition_changed(last, self.cut().basis.position())
     }
 
     /// Derives every declared section that the rows in memory lack.
