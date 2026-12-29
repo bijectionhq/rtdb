@@ -38,6 +38,7 @@
     "proof::big_endian::encode": "rust/crates/scalar/src/big_endian.rs",
     "proof::big_endian::split": "rust/crates/scalar/src/big_endian.rs",
     "proof::big_endian::value_bytes": "rust/crates/scalar/src/big_endian.rs",
+    "proof::bound::prefix_range": "rust/crates/storage-encoding/src/index_key/bound.rs",
     "proof::bound::successor": "rust/crates/storage-encoding/src/index_key/bound.rs",
     "proof::bound::below_successor": "rust/crates/storage-encoding/src/index_key/bound.rs",
     "proof::bound::extension_is_not_before": "rust/crates/storage-encoding/src/index_key/bound.rs",
@@ -96,8 +97,10 @@
     "proof::laws::the_row_test_resumes_at_the_next_slice": "verification/verus/ordered_selection/laws.rs",
     "proof::laws::undelivered_slices_vanish": "verification/verus/ordered_selection/laws.rs",
     "proof::lex::compare": "rust/crates/scalar/src/lex.rs",
+    "proof::lex::compare_at": "rust/crates/scalar/src/lex.rs",
     "proof::lex::first_difference": "rust/crates/scalar/src/lex.rs",
     "proof::lex::order": "rust/crates/scalar/src/lex.rs",
+    "proof::lex::shifted": "rust/crates/scalar/src/lex.rs",
     "proof::lex::transitive": "rust/crates/scalar/src/lex.rs",
     "proof::lex_native::compare": "rust/crates/scalar/src/lex_native.rs",
     "proof::keys::values_compare_as_their_entries_sort": "verification/verus/ordered_selection/keys.rs",
@@ -155,6 +158,261 @@
     "proof::laws::a_page_without_an_end_depends_on_its_whole_ranges": "verification/verus/ordered_selection/laws.rs"
   },
   "controls": {
+    "exclude_heap_ties": {
+      "defect": "Require exactly one comparison direction even for equal keys.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "find": "ensures no_later(order, a, b) || no_later(order, b, a),", "replace": "ensures no_later(order, a, b) || no_later(order, b, a), no_later(order, a, b) != no_later(order, b, a),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "function": "comparable", "category": "postcondition not satisfied"}]
+    },
+    "reverse_heap_chain": {
+      "defect": "Treat the last head of an ordered chain as no later than its first.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "find": "ensures no_later(order, a, c),", "replace": "ensures no_later(order, a, c), no_later(order, c, a),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "function": "chained", "category": "postcondition not satisfied"}]
+    },
+    "swap_preserves_slots": {
+      "defect": "Preserve head positions across a swap of distinct heads.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "find": "ensures swapped(heads, left, right).to_multiset() =~= heads.to_multiset(),", "replace": "ensures swapped(heads, left, right).to_multiset() =~= heads.to_multiset(), swapped(heads, left, right) == heads,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "function": "swap_keeps_occurrences", "category": "postcondition not satisfied"}]
+    },
+    "stop_after_one_swap": {
+      "defect": "Assume promoting the earlier child completes the sift even when its subtree still needs repair.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "find": "bounded_at_hole(order, swapped(heads, hole, child), start, child),", "replace": "bounded_at_hole(order, swapped(heads, hole, child), start, child), ordered_from(order, swapped(heads, hole, child), start),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "function": "move_hole", "category": "postcondition not satisfied"}]
+    },
+    "descendant_precedes_root": {
+      "defect": "Order each descendant no later than the root.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "find": "ensures no_later(order, heads[0], heads[index]),", "replace": "ensures no_later(order, heads[0], heads[index]), no_later(order, heads[index], heads[0]),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "function": "root_is_no_later", "category": "postcondition not satisfied"}]
+    },
+    "last_leaf_is_least": {
+      "defect": "Choose the last leaf as another minimum of every nonempty heap.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "find": "ensures least(order, heads[0], heads),", "replace": "ensures least(order, heads[0], heads), least(order, heads[heads.len() - 1], heads),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "function": "root_is_least", "category": "postcondition not satisfied"}]
+    },
+    "permutation_preserves_first": {
+      "defect": "Assume a permutation keeps the first head in place.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "find": "ensures least(order, head, to),", "replace": "ensures least(order, head, to), from.len() > 0 && to.len() > 0 ==> from[0] == to[0],"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "function": "least_survives", "category": "postcondition not satisfied"}]
+    },
+    "sift_keeps_start": {
+      "defect": "Keep the starting head in its slot even when a smaller child rises.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "find": "final(heads)@.to_multiset() =~= old(heads)@.to_multiset(),\n        matches_order(key_of, precedes, order) && all_valid(order, old(heads)@)\n            && ordered_from(order, old(heads)@, start as int + 1) ==> {", "replace": "final(heads)@.to_multiset() =~= old(heads)@.to_multiset(),\n        final(heads)@[start as int] == old(heads)@[start as int],\n        matches_order(key_of, precedes, order) && all_valid(order, old(heads)@)\n            && ordered_from(order, old(heads)@, start as int + 1) ==> {"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "function": "sift", "category": "postcondition not satisfied"}]
+    },
+    "retain_exhausted_run": {
+      "defect": "Keep the heap size fixed when the selected run has no successor.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "find": "final(heads)@.to_multiset() =~= succeeded(old(heads)@, next),", "replace": "final(heads)@.to_multiset() =~= succeeded(old(heads)@, next), next is None ==> final(heads)@.len() == old(heads)@.len(),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "function": "replace_least", "category": "postcondition not satisfied"}]
+    },
+    "suffix_alone_orders_positions": {
+      "defect": "Collapse distinct places when the suffixes match.",
+      "mutate": [{"file": "rust/crates/query/src/sections/ordered_merge/selection.rs", "find": "position_before(reverse, a, b) == (a != b && !position_before(reverse, b, a)),", "replace": "position_before(reverse, a, b) == (a != b && !position_before(reverse, b, a)), position_before(reverse, a, b) ==> a.0 != b.0,"}],
+      "expect": [{"file": "rust/crates/query/src/sections/ordered_merge/selection.rs", "function": "position_order", "category": "postcondition not satisfied"}]
+    },
+    "places_always_ascend": {
+      "defect": "Force places to ascend even across distinct suffixes.",
+      "mutate": [{"file": "rust/crates/query/src/sections/ordered_merge/selection.rs", "find": "ensures position_before(reverse, a, c),", "replace": "ensures position_before(reverse, a, c), lex::before(a.1, c.1),"}],
+      "expect": [{"file": "rust/crates/query/src/sections/ordered_merge/selection.rs", "function": "position_transitive", "category": "postcondition not satisfied"}]
+    },
+    "discard_range_number": {
+      "defect": "Treat equal positions as equal ranks across different ranges.",
+      "mutate": [{"file": "rust/crates/query/src/sections/ordered_merge/selection.rs", "find": "rank_no_later(reverse, a, b) && rank_no_later(reverse, b, a) ==> a == b,", "replace": "rank_no_later(reverse, a, b) && rank_no_later(reverse, b, a) ==> a == b, a.0 == b.0 ==> a == b,"}],
+      "expect": [{"file": "rust/crates/query/src/sections/ordered_merge/selection.rs", "function": "rank_order", "category": "postcondition not satisfied"}]
+    },
+    "strict_rank_chain": {
+      "defect": "Exclude a chain of three identical ranks.",
+      "mutate": [{"file": "rust/crates/query/src/sections/ordered_merge/selection.rs", "find": "ensures rank_no_later(reverse, a, c),", "replace": "ensures rank_no_later(reverse, a, c), rank_before(reverse, a, c),"}],
+      "expect": [{"file": "rust/crates/query/src/sections/ordered_merge/selection.rs", "function": "rank_transitive", "category": "postcondition not satisfied"}]
+    },
+    "reverse_also_flips_range": {
+      "defect": "Reverse the range tie breaker with the page direction.",
+      "mutate": [{"file": "rust/crates/query/src/sections/ordered_merge/selection.rs", "find": "ensures heap::lawful(page_order(reverse)),", "replace": "ensures heap::lawful(page_order(reverse)), reverse ==> rank_before(reverse, ((Seq::empty(), Seq::empty()), 1), ((Seq::empty(), Seq::empty()), 0)),"}],
+      "expect": [{"file": "rust/crates/query/src/sections/ordered_merge/selection.rs", "function": "page_order_is_lawful", "category": "postcondition not satisfied"}]
+    },
+    "tail_breaks_cursor_match": {
+      "defect": "Reject a matching cursor suffix when the stored entry has a tail.",
+      "mutate": [{"file": "rust/crates/query/src/sections/ordered_merge/page.rs", "find": "extends(entry(prefix, suffix, tail), prefix + cursor) == (suffix == cursor),", "replace": "extends(entry(prefix, suffix, tail), prefix + cursor) == (suffix == cursor), suffix == cursor ==> entry(prefix, suffix, tail) == prefix + cursor,"}],
+      "expect": [{"file": "rust/crates/query/src/sections/ordered_merge/page.rs", "function": "suffix_decides", "category": "postcondition not satisfied"}]
+    },
+    "last_key_overrules_first": {
+      "defect": "Let an additional sort key erase a settled difference.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/ordered_merge/position.rs", "find": "ensures settled(steps, len) == settled(steps, at),", "replace": "ensures settled(steps, len) == settled(steps, at), at < len ==> settled(steps, len) == Ordering::Equal,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/ordered_merge/position.rs", "function": "a_difference_stays", "category": "postcondition not satisfied"}]
+    },
+    "comparison_ignores_operand_order": {
+      "defect": "Keep the same comparison when exchanging the two rows.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/ordered_merge/position.rs", "find": "ensures settled(beside(keys, a, b), len) == reversed(settled(beside(keys, b, a), len)),", "replace": "ensures settled(beside(keys, a, b), len) == reversed(settled(beside(keys, b, a), len)), settled(beside(keys, a, b), len) == settled(beside(keys, b, a), len),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/ordered_merge/position.rs", "function": "a_mirrored_comparison", "category": "postcondition not satisfied"}]
+    },
+    "equal_first_pair_ties_chain": {
+      "defect": "Propagate a tie in the first pair to the endpoints regardless of the third row.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/ordered_merge/position.rs", "find": "settled(beside(keys, a, c), len) != Ordering::Less,", "replace": "settled(beside(keys, a, c), len) != Ordering::Less, settled(beside(keys, a, b), len) == Ordering::Equal ==> settled(beside(keys, a, c), len) == Ordering::Equal,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/ordered_merge/position.rs", "function": "a_chained_comparison", "category": "postcondition not satisfied"}]
+    },
+    "only_value_changes_advance": {
+      "defect": "Disallow continuation by place or start alone.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/ordered_merge/position.rs", "find": "ensures !follows(keys, ties, b, a),", "replace": "ensures !follows(keys, ties, b, a), a.values != b.values,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/ordered_merge/position.rs", "function": "no_two_rows_follow_each_other", "category": "postcondition not satisfied"}]
+    },
+    "starts_order_all_rows": {
+      "defect": "Require increasing valid starts across unrelated row positions.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/ordered_merge/position.rs", "find": "ensures follows(keys, ties, a, c),", "replace": "ensures follows(keys, ties, a, c), a.start > c.start,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/ordered_merge/position.rs", "function": "a_later_row_follows", "category": "postcondition not satisfied"}]
+    },
+    "ignore_earlier_tie_fields": {
+      "defect": "Drop both tie fields when resuming from an earlier row.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/ordered_merge/position.rs", "find": "ensures follows(keys, ties, rows[later], rows[at]),", "replace": "ensures follows(keys, ties, rows[later], rows[at]), follows(keys, Ties::Row, rows[later], rows[at]),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/ordered_merge/position.rs", "function": "a_row_follows_every_earlier_one", "category": "postcondition not satisfied"}]
+    },
+    "repeat_cursor_row": {
+      "defect": "Include the previous page's last row in the continuation.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/ordered_merge/position.rs", "find": "ensures forall|i: int| 0 <= i < rows.len() ==> follows(keys, ties, #[trigger] rows[i], rows[last]) == (last < i),", "replace": "ensures forall|i: int| 0 <= i < rows.len() ==> follows(keys, ties, #[trigger] rows[i], rows[last]) == (last <= i),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/ordered_merge/position.rs", "function": "consecutive_pages_meet", "category": "postcondition not satisfied"}]
+    },
+    "omit_start_on_resume": {
+      "defect": "Resume on place alone even when the sort distinguishes valid starts.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/ordered_merge/position.rs", "find": "&&& (started == Ordering::Greater) == comes_after(values, (place.0, Some(place.1)), (start.0, Some(start.1)))", "replace": "&&& (started == Ordering::Greater) == comes_after(values, (place.0, Some(place.1)), (start.0, None))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/ordered_merge/position.rs", "function": "a_sort_and_a_continuation_agree", "category": "postcondition not satisfied"}]
+    },
+    "read_truncated_position": {
+      "defect": "Recover all tie fields from a position containing only the value columns.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/ordered_merge/position.rs", "find": "read_back((values + width(ties)) as int, values as int, !(ties is Row), ties is PlaceAndStart) == Some(ties)", "replace": "read_back(values as int, values as int, !(ties is Row), ties is PlaceAndStart) == Some(ties)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/ordered_merge/position.rs", "function": "a_written_position_reads_back", "category": "postcondition not satisfied"}]
+    },
+    "prefix_does_not_shift_split": {
+      "defect": "Keep the original split offset after prepending a common prefix.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/index_key/field.rs", "find": "splits(prefix + a + x, prefix + b + y, prefix.len() + i, less),", "replace": "splits(prefix + a + x, prefix + b + y, prefix.len() + i, less), splits(prefix + a + x, prefix + b + y, i, less),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/index_key/field.rs", "function": "split_extends", "category": "postcondition not satisfied"}]
+    },
+    "length_decides_split": {
+      "defect": "Use length to order keys whose bytes already differ.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/index_key/field.rs", "find": "ensures a != b, lex::before(a, b) == less, lex::before(b, a) == !less,", "replace": "ensures a != b, lex::before(a, b) == less, lex::before(b, a) == !less, less == (a.len() < b.len()),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/index_key/field.rs", "function": "split_orders", "category": "postcondition not satisfied"}]
+    },
+    "low_byte_decides_word": {
+      "defect": "Compare only the low byte of two unsigned words.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/index_key/field.rs", "find": "ensures splits(big_endian::bytes(a), big_endian::bytes(b), i, a < b),", "replace": "ensures splits(big_endian::bytes(a), big_endian::bytes(b), i, a < b), (a < b) == ((a as u8) < (b as u8)),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/index_key/field.rs", "function": "words_split", "category": "postcondition not satisfied"}]
+    },
+    "ignore_low_word": {
+      "defect": "Treat wide integers with the same high word as equal.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/index_key/field.rs", "find": "&&& (a == b) == (high == other_high && low == other_low)", "replace": "&&& (a == b) == (high == other_high)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/index_key/field.rs", "function": "wide_words", "category": "postcondition not satisfied"}]
+    },
+    "split_in_high_half": {
+      "defect": "Require all distinct wide integers to differ in their first eight bytes.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/index_key/field.rs", "find": "ensures splits(wide_bytes(a), wide_bytes(b), i, a < b),", "replace": "ensures splits(wide_bytes(a), wide_bytes(b), i, a < b), i < 8,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/index_key/field.rs", "function": "wide_split", "category": "postcondition not satisfied"}]
+    },
+    "shared_head_implies_tie": {
+      "defect": "Treat matching leading bytes as a tie regardless of the remaining bytes.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/index_key/field.rs", "find": "ensures lex::before(a, b) == lex::before(a.drop_first(), b.drop_first()),", "replace": "ensures lex::before(a, b) == lex::before(a.drop_first(), b.drop_first()), !lex::before(a, b),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/index_key/field.rs", "function": "same_head_keeps_order", "category": "postcondition not satisfied"}]
+    },
+    "escape_preserves_offset": {
+      "defect": "Bound the encoded split by the unescaped input length even after embedded zeros.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/index_key/field.rs", "find": "ensures splits(ordered_spec(a), ordered_spec(b), i, lex::before(a, b)),", "replace": "ensures splits(ordered_spec(a), ordered_spec(b), i, lex::before(a, b)), i <= a.len(),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/index_key/field.rs", "function": "escaped_split", "category": "postcondition not satisfied"}]
+    },
+    "fixed_width_bodies": {
+      "defect": "Require equal body lengths for all values of the same type.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/index_key/field.rs", "find": "ensures splits(body(a), body(b), i, key_before(a, b)),", "replace": "ensures splits(body(a), body(b), i, key_before(a, b)), body(a).len() == body(b).len(),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/index_key/field.rs", "function": "bodies_split", "category": "postcondition not satisfied"}]
+    },
+    "tag_always_distinguishes": {
+      "defect": "Require distinct scalar keys to differ at the type tag.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/index_key/field.rs", "find": "ensures splits(code(a), code(b), i, key_before(a, b)),", "replace": "ensures splits(code(a), code(b), i, key_before(a, b)), i == 0,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/index_key/field.rs", "function": "keys_split", "category": "postcondition not satisfied"}]
+    },
+    "id_overrides_values": {
+      "defect": "Order index entries solely by row id even for different keys.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/index_key/field.rs", "find": "row_code(a, id) != row_code(b, other),", "replace": "row_code(a, id) != row_code(b, other), row_before(a, id, b, other) == lex::before(id, other),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/index_key/field.rs", "function": "rows_split", "category": "postcondition not satisfied"}]
+    },
+    "exclude_exact_prefix": {
+      "defect": "Require every matching key to be strictly longer than its prefix.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/index_key/bound.rs", "find": "ensures !lex::before(key, prefix),", "replace": "ensures !lex::before(key, prefix), key.len() > prefix.len(),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/index_key/bound.rs", "function": "extension_is_not_before", "category": "postcondition not satisfied"}]
+    },
+    "omit_keys_below_prefix": {
+      "defect": "Limit keys below the successor to extensions of the prefix.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/index_key/bound.rs", "find": "== (extends(key, prefix) || lex::before(key, prefix)),", "replace": "== extends(key, prefix),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/index_key/bound.rs", "function": "below_successor", "category": "postcondition not satisfied"}]
+    },
+    "preserve_trailing_max_bytes": {
+      "defect": "Keep trailing maximum bytes when the successor carries into an earlier byte.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/index_key/bound.rs", "find": "ensures successor_spec(prefix).len() > 0,", "replace": "ensures successor_spec(prefix).len() > 0, successor_spec(prefix).len() == prefix.len(),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/index_key/bound.rs", "function": "has_successor", "category": "postcondition not satisfied"}]
+    },
+    "swap_prefix_endpoints": {
+      "defect": "Return the successor as the lower bound and the prefix as the upper bound.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/index_key/bound.rs", "find": "(prefix, end)", "replace": "(end, prefix)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/index_key/bound.rs", "function": "prefix_range", "category": "postcondition not satisfied"}]
+    },
+    "exclude_equal_stored_value": {
+      "defect": "Exclude stored entries equal to the comparison value from its successor bound.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/index_key/comparison.rs", "find": "&&& lex::before(stored, successor_spec(at)) == (held == value || key_before(held, value))", "replace": "&&& lex::before(stored, successor_spec(at)) == key_before(held, value)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/index_key/comparison.rs", "function": "placed", "category": "postcondition not satisfied"}]
+    },
+    "copy_nonzero_twice": {
+      "defect": "Leave the copied nonzero byte at the head of the remaining component.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/index_key/ordered.rs", "find": "== bytes.subrange(start, i + 1) + ordered_spec(bytes.subrange(i + 1, bytes.len() as int)),", "replace": "== bytes.subrange(start, i + 1) + ordered_spec(bytes.subrange(i, bytes.len() as int)),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/index_key/ordered.rs", "function": "lemma_nonzero_step", "category": "postcondition not satisfied"}]
+    },
+    "compare_signed_as_unsigned": {
+      "defect": "Order negative values by their raw unsigned representation.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/signed_word.rs", "find": "(signed_spec(a) < signed_spec(b)) == (a < b),", "replace": "(signed_spec(a) < signed_spec(b)) == (a < b), (signed_spec(a) < signed_spec(b)) == ((a as u64) < (b as u64)),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/signed_word.rs", "function": "signed_words", "category": "postcondition not satisfied"}]
+    },
+    "distinguish_nan_payloads": {
+      "defect": "Require equal floating index keys to have identical NaN payloads.",
+      "mutate": [{"file": "rust/crates/scalar/src/float_bits.rs", "find": "(key_of(a) == key_of(b)) == equal(a, b),", "replace": "(key_of(a) == key_of(b)) == equal(a, b), key_of(a) == key_of(b) ==> a == b,"}],
+      "expect": [{"file": "rust/crates/scalar/src/float_bits.rs", "function": "classes", "category": "postcondition not satisfied"}]
+    },
+    "truncate_decoded_word": {
+      "defect": "Recover only the low 32 bits of an encoded word.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "ensures value(bytes(n)) == n,", "replace": "ensures value(bytes(n)) == n, value(bytes(n)) == ((n as u32) as u64),"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "value_bytes", "category": "postcondition not satisfied"}]
+    },
+    "return_zero_word": {
+      "defect": "Discard the encoded bytes when returning the word.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "proof! { assert(encoded@ =~= bytes(n)); };\n    encoded", "replace": "proof! { assert(encoded@ =~= bytes(n)); };\n    [0u8; 8]"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "encode", "category": "postcondition not satisfied"}]
+    },
+    "equal_length_is_equal": {
+      "defect": "Treat byte strings of the same length as equal.",
+      "mutate": [{"file": "rust/crates/scalar/src/byte_order_keys.rs", "find": "byte_order(a, b) == Ordering::Equal <==> a == b,", "replace": "byte_order(a, b) == Ordering::Equal <==> a == b, a.len() == b.len() ==> byte_order(a, b) == Ordering::Equal,"}],
+      "expect": [{"file": "rust/crates/scalar/src/byte_order_keys.rs", "function": "two_byte_strings", "category": "postcondition not satisfied"}]
+    },
+    "reverse_prefix_order": {
+      "defect": "Put a proper extension before its prefix after matching all shared bytes.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "left.len().cmp(&right.len())", "replace": "right.len().cmp(&left.len())"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "compare", "category": "postcondition not satisfied"}]
+    },
+    "require_two_differing_bytes": {
+      "defect": "Exclude a proper prefix as the first point of difference.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "ensures before(a, b) == smaller(a, b, i),", "replace": "ensures before(a, b) == smaller(a, b, i), before(a, b) ==> i < a.len(),"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "first_difference", "category": "postcondition not satisfied"}]
+    },
+    "length_grows_along_chain": {
+      "defect": "Require longer strings at the end of every increasing chain.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "ensures before(a, c),\n{", "replace": "ensures before(a, c), a.len() < c.len(),\n{"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "transitive", "category": "postcondition not satisfied"}]
+    },
+    "total_order_without_ties": {
+      "defect": "Demand a strict direction even when the keys are equal.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "pub proof fn order(a: Seq<u8>, b: Seq<u8>)\n    ensures", "replace": "pub proof fn order(a: Seq<u8>, b: Seq<u8>)\n    ensures before(a, b) || before(b, a),"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "order", "category": "postcondition not satisfied"}]
+    },
+    "shared_prefix_fixes_order": {
+      "defect": "Treat keys with a nonempty shared prefix as equal.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "before(b, a) == (a != b && !before(a, b)),\n    decreases a.len() - i,", "replace": "before(b, a) == (a != b && !before(a, b)), i > 0 ==> a == b,\n    decreases a.len() - i,"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "compare_at", "category": "postcondition not satisfied"}]
+    },
+    "append_common_bytes": {
+      "defect": "Append the same bytes to both keys instead of prepending them, changing proper prefix comparisons.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "ensures before(prefix + a, prefix + b) == before(a, b),", "replace": "ensures before(prefix + a, prefix + b) == before(a, b), before(a + prefix, b + prefix) == before(a, b),"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "shifted", "category": "postcondition not satisfied"}]
+    },
     "range_order_is_symmetric": {
       "defect": "Give distinct ranges the same precedence in both directions.",
       "mutate": [{"file": "verification/verus/ordered_selection/laws.rs", "find": "ensures rank_before(reverse, rank(a), rank(b)) != rank_before(reverse, rank(b), rank(a)),", "replace": "ensures rank_before(reverse, rank(a), rank(b)) == rank_before(reverse, rank(b), rank(a)),"}],
