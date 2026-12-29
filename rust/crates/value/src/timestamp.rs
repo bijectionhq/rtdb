@@ -6,13 +6,20 @@ use vstd::prelude::*;
 /// Signed microseconds since the Unix epoch, with the extrema reserved as unbounded endpoints. `timestamp_order.rs` orders them.
 #[allow(clippy::derived_hash_with_manual_eq, reason = "Equality and the hash both read the number alone.")]
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, Hash, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Hash, serde::Serialize, serde::Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 // lean-link: witnessed_floor
 // lean-link: window_opening
 // lean-link: head_compaction
 // lean-link: key_admission
 pub struct Timestamp(pub i64);
+
+#[allow(clippy::derivable_impls, reason = "Verus needs the postcondition on the default timestamp.")]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for Timestamp {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.0 == 0))]
+    fn default() -> Self { Self(0) }
+}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(crate) enum EpochError { InvalidNanos, Overflow }
@@ -134,6 +141,11 @@ impl Timestamp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_default_timestamp_is_the_unix_epoch() {
+        assert_eq!(Timestamp::default().epoch_parts(), (0, 0));
+    }
 
     #[test]
     fn distance_covers_the_entire_signed_line() {

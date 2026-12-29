@@ -5,6 +5,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::database::DatabaseId::default": "rust/crates/value/src/database/identity.rs",
+    "proof::database::Version::default": "rust/crates/value/src/database/identity.rs",
+    "proof::timestamp::Timestamp::default": "rust/crates/value/src/timestamp.rs",
     "proof::counter::follows": "rust/crates/storage-encoding/src/counter.rs",
     "proof::counter::next_or_last": "rust/crates/storage-encoding/src/counter.rs",
     "proof::counter::previous_or_first": "rust/crates/storage-encoding/src/counter.rs",
@@ -35,6 +38,21 @@
     "proof::database::DatabaseId::from_slice": "rust/crates/value/src/database/identity.rs"
   },
   "controls": {
+    "value_default_database_id": {
+      "defect": "The default database identity has nonzero bytes.",
+      "mutate": [{"file": "rust/crates/value/src/database/identity.rs", "find": "fn default() -> Self { Self([0; 16]) }", "replace": "fn default() -> Self { Self([1; 16]) }"}],
+      "expect": [{"file": "rust/crates/value/src/database/identity.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
+    "value_default_version": {
+      "defect": "The default version already counts the first commit.",
+      "mutate": [{"file": "rust/crates/value/src/database/identity.rs", "find": "fn default() -> Self { Self(0) }", "replace": "fn default() -> Self { Self(1) }"}],
+      "expect": [{"file": "rust/crates/value/src/database/identity.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
+    "value_default_timestamp": {
+      "defect": "The default timestamp precedes the Unix epoch.",
+      "mutate": [{"file": "rust/crates/value/src/timestamp.rs", "find": "fn default() -> Self { Self(0) }", "replace": "fn default() -> Self { Self(-1) }"}],
+      "expect": [{"file": "rust/crates/value/src/timestamp.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
     "the_end_below_is_the_position": {
       "defect": "The end below a position is the position.",
       "mutate": [

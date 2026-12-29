@@ -167603,9 +167603,11 @@
         "rtdb_value::codec::tagged_exact": "rust/crates/value/src/codec.rs",
         "rtdb_value::database::identity::DatabaseId::cmp": "rust/crates/value/src/database/order.rs",
         "rtdb_value::database::identity::DatabaseId::eq": "rust/crates/value/src/database/order.rs",
+        "rtdb_value::database::identity::DatabaseId::default": "rust/crates/value/src/database/identity.rs",
         "rtdb_value::database::identity::DatabaseId::from_slice": "rust/crates/value/src/database/identity.rs",
         "rtdb_value::database::identity::DatabaseId::partial_cmp": "rust/crates/value/src/database/order.rs",
         "rtdb_value::database::identity::DatabaseId::same": "rust/crates/value/src/database/identity.rs",
+        "rtdb_value::database::identity::Version::default": "rust/crates/value/src/database/identity.rs",
         "rtdb_value::database::identity::Version::next": "rust/crates/value/src/database/identity.rs",
         "rtdb_value::database::identity::Version::next_or_last": "rust/crates/value/src/database/identity.rs",
         "rtdb_value::database::identity::Version::previous": "rust/crates/value/src/database/identity.rs",
@@ -167820,6 +167822,7 @@
         "rtdb_value::timestamp::Timestamp::before_at_the_earliest": "rust/crates/value/src/timestamp.rs",
         "rtdb_value::timestamp::Timestamp::before_or_never": "rust/crates/value/src/timestamp.rs",
         "rtdb_value::timestamp::Timestamp::cmp": "rust/crates/value/src/timestamp_order.rs",
+        "rtdb_value::timestamp::Timestamp::default": "rust/crates/value/src/timestamp.rs",
         "rtdb_value::timestamp::Timestamp::epoch_micros": "rust/crates/value/src/timestamp.rs",
         "rtdb_value::timestamp::Timestamp::epoch_parts": "rust/crates/value/src/timestamp.rs",
         "rtdb_value::timestamp::Timestamp::eq": "rust/crates/value/src/timestamp_order.rs",
@@ -167861,6 +167864,27 @@
           "find": "out.into_bytes()",
           "replace": "Vec::new()",
           "defect": "Discards every byte of a nonempty committed image."
+        },
+        "value_default_database_id": {
+          "function": "rtdb_value::database::identity::DatabaseId::default",
+          "file": "rust/crates/value/src/database/identity.rs",
+          "find": "fn default() -> Self { Self([0; 16]) }",
+          "replace": "fn default() -> Self { Self([1; 16]) }",
+          "defect": "The default database identity has nonzero bytes."
+        },
+        "value_default_version": {
+          "function": "rtdb_value::database::identity::Version::default",
+          "file": "rust/crates/value/src/database/identity.rs",
+          "find": "fn default() -> Self { Self(0) }",
+          "replace": "fn default() -> Self { Self(1) }",
+          "defect": "The default version already counts the first commit."
+        },
+        "value_default_timestamp": {
+          "function": "rtdb_value::timestamp::Timestamp::default",
+          "file": "rust/crates/value/src/timestamp.rs",
+          "find": "fn default() -> Self { Self(0) }",
+          "replace": "fn default() -> Self { Self(-1) }",
+          "defect": "The default timestamp precedes the Unix epoch."
         },
         "value_database_identity_database_id_same": {
           "function": "rtdb_value::database::identity::DatabaseId::same",

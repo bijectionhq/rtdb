@@ -6,10 +6,19 @@ use vstd::prelude::*;
 /// The identity of a database on the history line. Identities are ordered as their bytes.
 #[allow(clippy::derived_hash_with_manual_eq, reason = "Equality and the hash both read the bytes alone.")]
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, Hash, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Hash, serde::Serialize, serde::Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(transparent))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct DatabaseId(pub [u8; 16]);
+
+#[allow(clippy::derivable_impls, reason = "Verus needs the postcondition on the default database identity.")]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for DatabaseId {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        forall|i: int| 0 <= i < 16 ==> #[trigger] out.0@[i] == 0,
+    ))]
+    fn default() -> Self { Self([0; 16]) }
+}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl DatabaseId {
@@ -39,10 +48,17 @@ impl DatabaseId {
 /// transaction's id is its version, and bases, receipts and feed cursors are versions. A stream's map turns the log
 /// position of a record of the stream into its version.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(rename = "Pos"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct Version(pub u64);
+
+#[allow(clippy::derivable_impls, reason = "Verus needs the postcondition on the default version.")]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for Version {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.0 == 0))]
+    fn default() -> Self { Self(0) }
+}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Version {
@@ -77,5 +93,17 @@ impl Version {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.0 == if self.0 > 0 { self.0 - 1 } else { 0 }))]
     pub fn previous_or_first(self) -> Self {
         Self(self.0.saturating_sub(1))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_name_the_zero_database_before_the_first_commit() {
+        assert_eq!(DatabaseId::default().0, [0; 16]);
+        assert_eq!(Version::default(), Version(0));
+        assert_eq!(Version::default().next(), Some(Version(1)));
     }
 }
