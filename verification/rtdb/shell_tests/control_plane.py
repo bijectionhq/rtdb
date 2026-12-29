@@ -2340,10 +2340,15 @@ class ControlPlaneShellTests(ShellCase):
             "pool-feed", "only a transient head application refusal waits for the next sweep",
             "Err(reason) => Err(reason),", ("Err(_) => Ok(()),",),
         )
-        self.check_rejected_replacements(
-            "pool-feed", "a head retry depends on consuming the held segment end",
-            "if retry_head(applied) {", ("if true {",),
-        )
+        repeated = "a repeated feed change is skipped only when the held head covers its version and committed position"
+        for original, mutant in (
+            ("head_progress(from, state.and_then(|state| state.committed.as_ref()).and_then(|cut| cut.position))", "u64::MAX"),
+            ("committed: change.through.0", "committed: 0"),
+            ("version: change.head_version", "version: 0"),
+            ("held_point(Some(state), 0, 0).covers(told_point(change))", "true"),
+            ("self.apply_feed_change(reader, change, cursors, changes).await", "Ok(Applied::Consumed)"),
+        ):
+            self.check_rejected_replacements("pool-feed", repeated, original, (mutant,))
 
     def test_pool_feed_sweep_rechecks_unproved_cursors_and_routes_refusals(self):
         self.check_rejected_replacements(
@@ -2393,42 +2398,33 @@ class ControlPlaneShellTests(ShellCase):
         )
 
     def test_pool_feed_horizons_are_scoped_to_delivered_shards(self):
+        sweep = "a sweep takes its databases and the pages that named them together"
+        birth = "a page carries the advanced cursor and derives its version only from the same database's birth"
+        cut = "the scoped head carries the sampled cut without a stamp and only declared loss permits rollback"
         for law, original, mutant in (
             (
                 "a page claims completeness only with a sweep's claim",
                 "named_in_pages: claim.as_ref().map(Claim::pages),",
                 "named_in_pages: None,",
             ),
-            (
-                "a sweep takes its databases and the pages that named them together",
-                "let pages = state.pages;",
-                "let pages = state.pages + 1;",
-            ),
+            (sweep, "let pages = state.pages;", "let pages = state.pages + 1;"),
+            (sweep, "watch.time.time_window().await.ok()?.lower()", "watch.time.time_window().await.ok()?.upper()"),
+            (sweep, "pool_feed_step::sweep_cut(at.bound_us(), at.skew_us())", "at.bound_us()"),
+            (sweep, "if let Some(at) = start {", "{ let at = start.unwrap_or_default();"),
             (
                 "an advance is told only to a reader that the audience of its database admits",
                 "cursors.get(&id).map(|held| held.admitted)",
                 "cursors.get(&id).map(|_| true)",
             ),
-            (
-                'a change enters the page only with its authenticated cursor and the birth of its own log',
-                "if !log_address::names(&birth.witness.genesis.log_ref, &change.db) {",
-                "if false {",
-            ),
-            (
-                'a change enters the page only with its authenticated cursor and the birth of its own log',
-                'cursor: Some(state),',
-                'cursor: None,',
-            ),
-            (
-                "a linked head borrows a stamp only through the cut decision and a repeated seal needs quorum",
-                "pool_watch_step::head_cut(prior, at, cut.time_micros, lost)",
-                "pool_watch_step::head_cut(prior, at, cut.time_micros, true)",
-            ),
-            (
-                "a linked head borrows a stamp only through the cut decision and a repeated seal needs quorum",
-                "SealStep::Duplicate => false,",
-                "SealStep::Duplicate => true,",
-            ),
+            (birth, "advance_cursor(&mut state, change, &head)?;", ""),
+            (birth, "if packet.database().uuid() != change.db.db {", "if false {"),
+            (birth, "Ok((Some(line), detail))", "Ok((None, detail))"),
+            (birth, "line.version(Lsn(cut.position))", "line.version(Lsn(0))"),
+            (birth, "cursor: Some(state),", "cursor: None,"),
+            (cut, "position: Some(through), time_micros: None", "position: Some(through), time_micros: Some(0)"),
+            (cut, "pool_watch_step::head_stands(held, head.version)", "true"),
+            (cut, "pool_watch_step::takes_cut(prior, change.through.0, lost)", "pool_watch_step::takes_cut(prior, change.through.0, true)"),
+            (cut, "state.committed = Some(head.cut.clone().ok_or_else(incomplete)?);", "state.committed = None;"),
             (
                 "a cursor that a request brought proves no audience",
                 "HeldCursor { cursor, admitted: false, _memory: None }",
@@ -2510,6 +2506,9 @@ class ControlPlaneShellTests(ShellCase):
              ("changes.extend(told.into_iter().flatten().flatten());",)),
             (named, "wanted.extend(reading.named.iter().map(|(db, named)| (*db, Some(*named))));", ("",)),
             (named, "owed.into_iter().map(|db| (db, None)).collect();", ("BTreeMap::new();",)),
+            (named, "claim: Some(commit.through)", ("claim: None",)),
+            (named, "self.source.observe(db, feed_key, named.and_then(|named| named.claim))",
+             ("self.source.observe(db, feed_key, None)",)),
             ("a new keeper starts at its first row and joins at most once",
              "!self.holds(*keeper)", ("true",)),
             ("the last turn is behind all keepers that did not have a turn",
@@ -2576,14 +2575,14 @@ class ControlPlaneShellTests(ShellCase):
         self.check_rejected_replacements(
             "pool-feed",
             "a poll page never stands past a change it does not carry",
-            "Applied::AwaitingPredecessor => return Err(incomplete()),",
-            ("Applied::AwaitingPredecessor => {}", "Applied::AwaitingPredecessor => continue,"),
+            "Applied::PageFull => return Ok(Some(index)),",
+            ("Applied::PageFull => continue,", "Applied::PageFull => return Ok(None),"),
         )
         self.check_forbidden_replacements(
             "pool-feed",
-            "an advance that awaits its predecessor ends the cursor",
-            "Applied::AwaitingPredecessor => return Err(incomplete()),",
-            ("Applied::AwaitingPredecessor => return Err(expired()),",),
+            "a spill or a missing predecessor must never expire a cursor",
+            "Applied::PageFull => return Ok(Some(index)),",
+            ("Applied::PageFull => return Err(expired()),", "Applied::AwaitingPredecessor => return Err(expired()),"),
         )
         full_law = "a full subscription page is delivered at the position it was read from, never past its undelivered changes"
         self.check_rejected_replacements(

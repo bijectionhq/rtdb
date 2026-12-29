@@ -439,6 +439,16 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Pool feed observations
+
+The scoped log change in `78767b8ebc` replaced the adapter's segment retry with a complete head observation.
+`pool-feed` follows a keeper's commit hint into the selected database's observation.
+`seal-evidence` checks that the log sample reaches the hint unless the log is lost, and that the standing revision stays fixed across the sample.
+The adapter skips a repeated change only when the held cursor covers both its version and its committed position.
+The sampled cut carries no timestamp, and only a declared loss can move the committed position back.
+The page derives the committed version from the same database's birth packet and retries a spill from the original position.
+A sweep can claim a time only when the keepers supply a lower bound before the sweep takes its cursors and page count together.
+
 ## Home owner archives
 
 `owner-archive-passive` follows the admitted database through the scoped log observation, the sealed or observed cut view and the archive source.
