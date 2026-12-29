@@ -73,6 +73,7 @@ default-members = [
     "rust/crates/identity-aws",
     "rust/crates/identity-issuer",
     "rust/crates/index",
+    "rust/crates/index-section",
     "rust/crates/index-witness",
     "rust/crates/ipc",
     "rust/crates/journal",
@@ -228,6 +229,7 @@ rtdb-sql = { path = "rust/crates/sql" }
 rtdb-sql-ident = { path = "rust/crates/sql-ident" }
 rtdb-sql-syntax = { path = "rust/crates/sql-syntax" }
 rtdb-index = { path = "rust/crates/index" }
+rtdb-index-section = { path = "rust/crates/index-section" }
 rtdb-index-witness = { path = "rust/crates/index-witness" }
 rtdb-text-epochs = { path = "rust/crates/text-epochs" }
 rtdb-bounds = { path = "rust/crates/bounds" }

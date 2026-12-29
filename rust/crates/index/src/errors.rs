@@ -1,12 +1,8 @@
 //! Anomalies raised by the shared index model.
 
-use rtdb_value::error::public;
 use rtdb_value::error::{BusyKind, Code, FaultKind, IncorrectKind, Kind, LimitKind, UnavailableKind};
 
-pub const CORRUPT_SECTION: Code = public::CORRUPT_OBJECT.named("rtdb.index/corrupt-section");
-
-pub const DUPLICATE_INDEX_ENTRY: Code =
-    Code::new("rtdb.index/duplicate-entry", Kind::Fault(FaultKind::Internal));
+pub use rtdb_index_section::errors::{CORRUPT_SECTION, DUPLICATE_INDEX_ENTRY};
 
 pub const INVALID_PROJECTION: Code = Code::new("rtdb.index/invalid-projection", Kind::Incorrect(IncorrectKind::Invalid));
 

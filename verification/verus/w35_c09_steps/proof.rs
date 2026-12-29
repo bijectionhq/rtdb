@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/host/src/config/authentication_w35_step.rs"]
 mod authentication_w35_step;
-#[path = "../../../rust/crates/index/src/section/section_w35_step.rs"]
+#[path = "../../../rust/crates/index-section/src/section/section_w35_step.rs"]
 mod section_w35_step;
 #[path = "../../../rust/crates/query/src/sections/text/text_w35_step.rs"]
 mod text_w35_step;

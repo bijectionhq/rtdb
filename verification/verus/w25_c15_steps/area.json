@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/domain/src/claim/footprint.rs",
     "rust/crates/cell/src/lifecycle/desk/reads.rs",
-    "rust/crates/index/src/zone_map.rs",
+    "rust/crates/index-section/src/zone_map.rs",
     "rust/crates/pg-codec/src/errors.rs",
     "rust/crates/writer-retention/src/parked_floor.rs"
   ],
@@ -16,9 +16,9 @@
   ],
   "required_functions": {
     "proof::laws::moving_keeps_the_old_floor": "verification/verus/w25_c15_steps/laws.rs",
-    "proof::zone_map_step::reuse": "rust/crates/index/src/zone_map_step.rs",
-    "proof::zone_map_step::placed": "rust/crates/index/src/zone_map_step.rs",
-    "proof::zone_map_step::interval": "rust/crates/index/src/zone_map_step.rs",
+    "proof::zone_map_step::reuse": "rust/crates/index-section/src/zone_map_step.rs",
+    "proof::zone_map_step::placed": "rust/crates/index-section/src/zone_map_step.rs",
+    "proof::zone_map_step::interval": "rust/crates/index-section/src/zone_map_step.rs",
     "proof::errors_step::numeric_class": "rust/crates/pg-codec/src/errors_step.rs",
     "proof::errors_step::temporal_class": "rust/crates/pg-codec/src/errors_step.rs",
     "proof::errors_step::allocation_class": "rust/crates/pg-codec/src/errors_step.rs",
@@ -213,14 +213,14 @@
       "defect": "Reuses a place after the prefix changes.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/zone_map_step.rs",
+          "file": "rust/crates/index-section/src/zone_map_step.rs",
           "find": "    if matches_prefix { prior }",
           "replace": "    if !matches_prefix { prior }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/zone_map_step.rs",
+          "file": "rust/crates/index-section/src/zone_map_step.rs",
           "function": "reuse",
           "category": "postcondition not satisfied"
         }
@@ -230,14 +230,14 @@
       "defect": "Only hashes empty places.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/zone_map_step.rs",
+          "file": "rust/crates/index-section/src/zone_map_step.rs",
           "find": "    bytes != 0",
           "replace": "    bytes == 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/zone_map_step.rs",
+          "file": "rust/crates/index-section/src/zone_map_step.rs",
           "function": "placed",
           "category": "postcondition not satisfied"
         }
@@ -247,14 +247,14 @@
       "defect": "Exchanges the two valid-time bounds.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/zone_map_step.rs",
+          "file": "rust/crates/index-section/src/zone_map_step.rs",
           "find": "    (from, to)",
           "replace": "    (to, from)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/zone_map_step.rs",
+          "file": "rust/crates/index-section/src/zone_map_step.rs",
           "function": "interval",
           "category": "postcondition not satisfied"
         }

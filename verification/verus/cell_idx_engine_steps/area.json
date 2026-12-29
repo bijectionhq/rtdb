@@ -1,7 +1,7 @@
 {
   "summary": "Pure Verus-verified decision steps carved out of index/section.rs, cell-due/due_queue.rs, adapter-services/data/service.rs, and cell-records/records.rs: section summary/encoding/restart/payload-delta/admission steps, due-queue validation/split/merge/retime/unindex steps, data-service auth/certify/cut/witness/dispatch steps, and control-records lineage/split/birth/import/membership steps.",
   "caller_sources": [
-    "rust/crates/index/src/section.rs",
+    "rust/crates/index-section/src/section.rs",
     "rust/crates/cell/src/maintenance/due_queue.rs",
     "rust/crates/adapter-services/src/data/service.rs",
     "rust/crates/cell-registers/src/records.rs"
@@ -15,25 +15,25 @@
   ],
   "required_functions": {
     "proof::records_step::select_seal": "rust/crates/cell-registers/src/records/records_step.rs",
-    "proof::section_step::add_expiry_rows": "rust/crates/index/src/section/section_step.rs",
-    "proof::section_step::restamp_needs_key_replace": "rust/crates/index/src/section/section_step.rs",
-    "proof::section_step::slice_width": "rust/crates/index/src/section/section_step.rs",
-    "proof::section_step::slice_within_bounds": "rust/crates/index/src/section/section_step.rs",
-    "proof::section_step::encoded_shared_prefix": "rust/crates/index/src/section/section_step.rs",
-    "proof::section_step::entry_header_byte": "rust/crates/index/src/section/section_step.rs",
-    "proof::section_step::restart_fires": "rust/crates/index/src/section/section_step.rs",
-    "proof::section_step::restart_table_end": "rust/crates/index/src/section/section_step.rs",
-    "proof::section_step::restart_header_valid": "rust/crates/index/src/section/section_step.rs",
-    "proof::section_step::restart_entry_in_order": "rust/crates/index/src/section/section_step.rs",
-    "proof::section_step::restart_key_header_valid": "rust/crates/index/src/section/section_step.rs",
-    "proof::section_step::block_frame_next": "rust/crates/index/src/section/section_step.rs",
-    "proof::section_step::delta_size_fits": "rust/crates/index/src/section/section_step.rs",
-    "proof::section_step::choose_delta_base": "rust/crates/index/src/section/section_step.rs",
-    "proof::section_step::classify_payload_tag": "rust/crates/index/src/section/section_step.rs",
-    "proof::section_step::delta_header_valid": "rust/crates/index/src/section/section_step.rs",
-    "proof::section_step::delta_mask_valid": "rust/crates/index/src/section/section_step.rs",
-    "proof::section_step::version_admitted": "rust/crates/index/src/section/section_step.rs",
-    "proof::section_step::entry_amount": "rust/crates/index/src/section/section_step.rs",
+    "proof::section_step::add_expiry_rows": "rust/crates/index-section/src/section/section_step.rs",
+    "proof::section_step::restamp_needs_key_replace": "rust/crates/index-section/src/section/section_step.rs",
+    "proof::section_step::slice_width": "rust/crates/index-section/src/section/section_step.rs",
+    "proof::section_step::slice_within_bounds": "rust/crates/index-section/src/section/section_step.rs",
+    "proof::section_step::encoded_shared_prefix": "rust/crates/index-section/src/section/section_step.rs",
+    "proof::section_step::entry_header_byte": "rust/crates/index-section/src/section/section_step.rs",
+    "proof::section_step::restart_fires": "rust/crates/index-section/src/section/section_step.rs",
+    "proof::section_step::restart_table_end": "rust/crates/index-section/src/section/section_step.rs",
+    "proof::section_step::restart_header_valid": "rust/crates/index-section/src/section/section_step.rs",
+    "proof::section_step::restart_entry_in_order": "rust/crates/index-section/src/section/section_step.rs",
+    "proof::section_step::restart_key_header_valid": "rust/crates/index-section/src/section/section_step.rs",
+    "proof::section_step::block_frame_next": "rust/crates/index-section/src/section/section_step.rs",
+    "proof::section_step::delta_size_fits": "rust/crates/index-section/src/section/section_step.rs",
+    "proof::section_step::choose_delta_base": "rust/crates/index-section/src/section/section_step.rs",
+    "proof::section_step::classify_payload_tag": "rust/crates/index-section/src/section/section_step.rs",
+    "proof::section_step::delta_header_valid": "rust/crates/index-section/src/section/section_step.rs",
+    "proof::section_step::delta_mask_valid": "rust/crates/index-section/src/section/section_step.rs",
+    "proof::section_step::version_admitted": "rust/crates/index-section/src/section/section_step.rs",
+    "proof::section_step::entry_amount": "rust/crates/index-section/src/section/section_step.rs",
     "proof::due_step::bucket_digit_valid": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
     "proof::due_step::marker_kind_valid": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
     "proof::due_step::marker_waits_idle": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
@@ -158,14 +158,14 @@
       "defect": "Expiry row sum accepts mismatched measure widths.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/section_step.rs",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
           "find": "if left_width != right_width {\n        return None;\n    }",
           "replace": "if false && left_width != right_width {\n        return None;\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/section_step.rs",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
           "function": "add_expiry_rows",
           "category": "postcondition not satisfied"
         }
@@ -175,14 +175,14 @@
       "defect": "Restamp key replacement fires on unsliced sections.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/section_step.rs",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
           "find": "{\n    sliced && entry_version == old_position\n}",
           "replace": "{\n    entry_version == old_position\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/section_step.rs",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
           "function": "restamp_needs_key_replace",
           "category": "postcondition not satisfied"
         }
@@ -192,14 +192,14 @@
       "defect": "Slice width returns negative values when to < from.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/section_step.rs",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
           "find": "    if diff > 0 { diff } else { 0 }\n}",
           "replace": "    diff\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/section_step.rs",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
           "function": "slice_width",
           "category": "postcondition not satisfied"
         }
@@ -209,14 +209,14 @@
       "defect": "Slice clipping ignores win_from lower bound.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/section_step.rs",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
           "find": "let lo = if from > win_from { from } else { win_from };",
           "replace": "let lo = from;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/section_step.rs",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
           "function": "slice_within_bounds",
           "category": "postcondition not satisfied"
         }
@@ -226,14 +226,14 @@
       "defect": "Restart entries keep a nonzero shared prefix.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/section_step.rs",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
           "find": "{\n    if restart { 0 } else { shared }\n}",
           "replace": "{\n    shared\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/section_step.rs",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
           "function": "encoded_shared_prefix",
           "category": "postcondition not satisfied"
         }
@@ -243,14 +243,14 @@
       "defect": "Section entry header omits the plus sign bit.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/section_step.rs",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
           "find": "    clamped * 2 + if is_plus { 1 } else { 0 }\n}",
           "replace": "    clamped * 2\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/section_step.rs",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
           "function": "entry_header_byte",
           "category": "postcondition not satisfied"
         }
@@ -260,14 +260,14 @@
       "defect": "Restart opens inside a continuing payload block.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/section_step.rs",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
           "find": "        !continuing && index >= last && index - last >= interval\n    }",
           "replace": "        index >= last && index - last >= interval\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/section_step.rs",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
           "function": "restart_fires",
           "category": "postcondition not satisfied"
         }
@@ -277,14 +277,14 @@
       "defect": "Restart table end allows overlapping the section header.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/section_step.rs",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
           "find": "if end >= entries_start {\n        Some(end)",
           "replace": "if end <= body_len {\n        Some(end)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/section_step.rs",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
           "function": "restart_table_end",
           "category": "postcondition not satisfied"
         }
@@ -294,14 +294,14 @@
       "defect": "Restart directory accepts a first restart not at entries_start.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/section_step.rs",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
           "find": "        && (!has_first || (first_index == 0 && first_offset == entries_start))\n}",
           "replace": "        && (!has_first || first_index == 0)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/section_step.rs",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
           "function": "restart_header_valid",
           "category": "postcondition not satisfied"
         }
@@ -311,14 +311,14 @@
       "defect": "Restart directory admits non-increasing byte offsets.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/section_step.rs",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
           "find": "        && (!has_prev || (index > prev_index && offset > prev_offset))\n}",
           "replace": "        && (!has_prev || (index > prev_index && offset >= prev_offset))\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/section_step.rs",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
           "function": "restart_entry_in_order",
           "category": "postcondition not satisfied"
         }
@@ -328,14 +328,14 @@
       "defect": "Restart key header admits nonzero shared prefixes.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/section_step.rs",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
           "find": "{\n    header < 2\n}",
           "replace": "{\n    header <= 2\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/section_step.rs",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
           "function": "restart_key_header_valid",
           "category": "postcondition not satisfied"
         }
@@ -345,14 +345,14 @@
       "defect": "BlockFrame fails to decrement remaining slots.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/section_step.rs",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
           "find": "        (true, remaining - 1)\n    }",
           "replace": "        (true, remaining)\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/section_step.rs",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
           "function": "block_frame_next",
           "category": "postcondition not satisfied"
         }
@@ -362,14 +362,14 @@
       "defect": "Delta encoding accepts a delta not strictly shorter than literal.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/section_step.rs",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
           "find": "    if size < payload_len { Some(size) } else { None }\n}",
           "replace": "    if size <= payload_len { Some(size) } else { None }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/section_step.rs",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
           "function": "delta_size_fits",
           "category": "postcondition not satisfied"
         }
@@ -379,14 +379,14 @@
       "defect": "Delta base choice picks Previous instead of Anchor on ties.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/section_step.rs",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
           "find": "if prev < anchor {\n                DeltaBase::Previous",
           "replace": "if prev <= anchor {\n                DeltaBase::Previous"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/section_step.rs",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
           "function": "choose_delta_base",
           "category": "postcondition not satisfied"
         }
@@ -396,14 +396,14 @@
       "defect": "Payload tag admits a delta outside a continuing block.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/section_step.rs",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
           "find": "} else if !continuing {\n        PayloadTag::Invalid",
           "replace": "} else if false && !continuing {\n        PayloadTag::Invalid"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/section_step.rs",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
           "function": "classify_payload_tag",
           "category": "postcondition not satisfied"
         }
@@ -413,14 +413,14 @@
       "defect": "Delta header accepts base width exceeding 64 bytes.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/section_step.rs",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
           "find": "if width > 64 {\n        return false;\n    }",
           "replace": "if width > 128 {\n        return false;\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/section_step.rs",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
           "function": "delta_header_valid",
           "category": "postcondition not satisfied"
         }
@@ -430,14 +430,14 @@
       "defect": "Delta mask validation ignores stray bits past width.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/section_step.rs",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
           "find": "{\n    width <= 64 && bitmap_bytes <= 8 && changes <= 64 && high_bits_zero && bitmap_bytes + changes < width\n}",
           "replace": "{\n    width <= 64 && bitmap_bytes <= 8 && changes <= 64 && bitmap_bytes + changes < width\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/section_step.rs",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
           "function": "delta_mask_valid",
           "category": "postcondition not satisfied"
         }
@@ -447,14 +447,14 @@
       "defect": "Version admission admits erased versions.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/section_step.rs",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
           "find": "{\n    !hidden && (!has_admitted || in_admitted)\n}",
           "replace": "{\n    !has_admitted || in_admitted\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/section_step.rs",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
           "function": "version_admitted",
           "category": "postcondition not satisfied"
         }
@@ -464,14 +464,14 @@
       "defect": "Entry amount returns weight for unadmitted versions.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/section_step.rs",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
           "find": "{\n    if weight > 0 && admitted { weight } else { 0 }\n}",
           "replace": "{\n    if weight > 0 { weight } else { 0 }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/section_step.rs",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
           "function": "entry_amount",
           "category": "postcondition not satisfied"
         }

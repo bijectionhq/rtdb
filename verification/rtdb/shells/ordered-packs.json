@@ -54,7 +54,7 @@
     },
     {
       "paths": [
-        "rust/crates/index/src/section.rs"
+        "rust/crates/index-section/src/section.rs"
       ],
       "require": {
         "the signed section decoder requires the shared format tag": "let mut rest = bytes\\.strip_prefix\\(SECTION_FORMAT\\.as_slice\\(\\)\\)\\.ok_or_else\\(\\|\\| corrupt\\(\"An index section has another format\"\\)\\)\\?;"

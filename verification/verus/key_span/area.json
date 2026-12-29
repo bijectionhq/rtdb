@@ -6,7 +6,7 @@
     "rust/crates/fold-persisted/src/persisted/read_set/reader.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/footprint.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/feed.rs",
-    "rust/crates/index/src/section.rs",
+    "rust/crates/index-section/src/section.rs",
     "rust/crates/index-witness/src/cover.rs",
     "rust/crates/tx/src/reservation.rs",
     "rust/crates/query/src/sections/index_seek.rs",

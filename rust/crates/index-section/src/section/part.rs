@@ -240,7 +240,7 @@ mod tests {
     use rtdb_storage_encoding::index_key::KeyRanges;
 
     use super::*;
-    use crate::{projection::VersionId, section::{Sign, Summary}};
+    use crate::{version::VersionId, section::{Sign, Summary}};
 
     fn key(row: u32) -> Vec<u8> { format!("key/{row:06}").into_bytes() }
 

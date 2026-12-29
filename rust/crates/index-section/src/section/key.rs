@@ -10,7 +10,7 @@ use rtdb_storage_encoding::id::TableRef;
 use vstd::prelude::*;
 
 /// Which head section and which segment sections hold an index's entries: the table, the projection's identity
-/// ([`crate::projection::Projection::identity`]) and the generation of the table the entries were
+/// (`Projection::identity`) and the generation of the table the entries were
 /// derived under, so a table dropped and defined anew starts with no entry.
 #[allow(clippy::derived_hash_with_manual_eq, reason = "Equality and the hash both read the names alone.")]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Hash, serde::Serialize, serde::Deserialize))]

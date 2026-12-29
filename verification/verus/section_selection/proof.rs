@@ -1,8 +1,8 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/index/src/section/blocks.rs"]
+#[path = "../../../rust/crates/index-section/src/section/blocks.rs"]
 mod blocks;
-#[path = "../../../rust/crates/index/src/section/selection.rs"]
+#[path = "../../../rust/crates/index-section/src/section/selection.rs"]
 mod selection;
 
 mod laws;

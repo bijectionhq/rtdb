@@ -5621,12 +5621,24 @@ dependencies = [
 name = "rtdb-index"
 version = "0.1.0"
 dependencies = [
- "imbl",
  "rtdb-domain",
  "rtdb-geometry",
+ "rtdb-index-section",
  "rtdb-scalar",
  "rtdb-storage-encoding",
  "rtdb-text",
+ "rtdb-value",
+ "serde",
+ "sha2 0.10.9",
+]
+
+[[package]]
+name = "rtdb-index-section"
+version = "0.1.0"
+dependencies = [
+ "imbl",
+ "rtdb-scalar",
+ "rtdb-storage-encoding",
  "rtdb-value",
  "serde",
  "sha2 0.10.9",
@@ -7023,7 +7035,7 @@ dependencies = [
  "rtdb-effects",
  "rtdb-format",
  "rtdb-format-keys",
- "rtdb-index",
+ "rtdb-index-section",
  "rtdb-keys",
  "rtdb-lineage",
  "rtdb-observe",

@@ -3,7 +3,7 @@
 mod fork_filter_step;
 #[path = "../../../rust/crates/identity/src/network_caps/members_step.rs"]
 mod members_step;
-#[path = "../../../rust/crates/index/src/section/front_step.rs"]
+#[path = "../../../rust/crates/index-section/src/section/front_step.rs"]
 mod front_step;
 #[path = "../../../rust/crates/query-operators/src/sort/sort_step.rs"]
 mod sort_step;

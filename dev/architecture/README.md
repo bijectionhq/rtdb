@@ -29,7 +29,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | `ordered-index` | [ordered-index.allium](../../spec/ordered-index.allium) | `RTDB.OrderedIndex` | [ordered-index.md](ordered-index.md) | `rtdb-sql-indexes` |
 | `vector` | [vector.allium](../../spec/vector.allium) | `RTDB.Vector` | [vector.md](vector.md) | `rtdb-sql-indexes` |
 | `spatial` | [spatial.allium](../../spec/spatial.allium) | `RTDB.Spatial` | [spatial.md](spatial.md) | `rtdb-geometry`, `rtdb-sql-indexes` |
-| `index` | [index.allium](../../spec/index.allium) | `RTDB.Index` | [index.md](index.md) | `rtdb-index`, `rtdb-typed-index`, `rtdb-text-epochs`, `rtdb-index-witness`, `rtdb-storage-encoding` (`index_key`) |
+| `index` | [index.allium](../../spec/index.allium) | `RTDB.Index` | [index.md](index.md) | `rtdb-index`, `rtdb-index-section`, `rtdb-typed-index`, `rtdb-text-epochs`, `rtdb-index-witness`, `rtdb-storage-encoding` (`index_key`) |
 
 Query semantics (`RTDB.Query`) are hand-written Lean over bridge-translated `rtdb-plan` types.
 `spec/sql.allium` records SQL expression and statement semantics.
@@ -112,7 +112,7 @@ A whole-table guard outside a writer epoch checks Write and unrestricted Read be
 
 ## 1. Foundation
 
-**Crates.** `rtdb-arrow-ipc`, `rtdb-bounds`, `rtdb-budget`, `rtdb-buggify`, `rtdb-clock`, `rtdb-codec-derive`, `rtdb-columnar`, `rtdb-crypto`, `rtdb-domain`, `rtdb-effects`, `rtdb-format`, `rtdb-format-keys`, `rtdb-frame-evidence`, `rtdb-geometry`, `rtdb-guidance`, `rtdb-history`, `rtdb-index`, `rtdb-index-witness`, `rtdb-ipc`, `rtdb-journal`, `rtdb-observe`, `rtdb-read-token`, `rtdb-recovery-proof`, `rtdb-register-schema`, `rtdb-run-plan`, `rtdb-scalar`, `rtdb-schema`, `rtdb-schema-vocab`, `rtdb-seal`, `rtdb-series`, `rtdb-sql-ident`, `rtdb-sql-syntax`, `rtdb-storage-encoding`, `rtdb-text`, `rtdb-text-epochs`, `rtdb-typed-plan`, `rtdb-value`, `rtdb-wire-build`.
+**Crates.** `rtdb-arrow-ipc`, `rtdb-bounds`, `rtdb-budget`, `rtdb-buggify`, `rtdb-clock`, `rtdb-codec-derive`, `rtdb-columnar`, `rtdb-crypto`, `rtdb-domain`, `rtdb-effects`, `rtdb-format`, `rtdb-format-keys`, `rtdb-frame-evidence`, `rtdb-geometry`, `rtdb-guidance`, `rtdb-history`, `rtdb-index`, `rtdb-index-section`, `rtdb-index-witness`, `rtdb-ipc`, `rtdb-journal`, `rtdb-observe`, `rtdb-read-token`, `rtdb-recovery-proof`, `rtdb-register-schema`, `rtdb-run-plan`, `rtdb-scalar`, `rtdb-schema`, `rtdb-schema-vocab`, `rtdb-seal`, `rtdb-series`, `rtdb-sql-ident`, `rtdb-sql-syntax`, `rtdb-storage-encoding`, `rtdb-text`, `rtdb-text-epochs`, `rtdb-typed-plan`, `rtdb-value`, `rtdb-wire-build`.
 
 **Owns.** Shared identities, values, time values, effect ports, errors, budgets, columnar primitives, compatibility routines, tokenization and persisted encodings.
 `rtdb-scalar` owns the pure order, number and byte-key primitives below every value and the row arithmetic of `LEAD`, `LAG` and `row_number` (`window_target`), which both engines share, and the microsecond `Timestamp` ([scalar.md](scalar.md)).
@@ -210,7 +210,8 @@ Both `rtdb-journal` and `rtdb-lineage` take their timestamps directly from `rtdb
 It also owns the page and chunk descriptors consumed by the unit sealer.
 `rtdb-text` owns text analysis, the text query grammar and BM25 scoring primitives shared by indexing and querying.
 
-`rtdb-index` owns projections, signed version-exact entries, incremental `HeadSection` and immutable `Section` runs, exact additive summaries, router generations, vector routing, place occupancy and the passive AES-SIV read-token envelope.
+`rtdb-index-section` owns signed version-exact entries, incremental `HeadSection` and immutable `Section` runs, outlines and exact additive summaries.
+`rtdb-index` owns projections, router generations, vector routing, place occupancy and the passive AES-SIV read-token envelope.
 `rtdb-text-epochs` owns cut-pinned text corpus deltas, drift-bounded per-label statistics epochs, multi-owner partials and source-backed erasure folds.
 `rtdb-index-witness` owns derived-read footprints, sealed witness evidence and live commit matchers over signed index sections.
 
@@ -854,6 +855,7 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-s3` | `rtdb-identity-records` | The issuer binds its register port to the bounded S3 reader. |
 | `rtdb-served` | `rtdb-effects` | The clock library owns suspend-aware lease timing. |
 | `rtdb-trust` | `rtdb-effects` | Certificate expiry uses the shared clock bound. |
+| `rtdb-unit-store` | `rtdb-index` | The decoded cache stores section runs and outlines without linking projection or routing. |
 | `rtdb-plan` | `rtdb-read` | Only the query engine lowers typed read requests to section page operators. |
 | `rtdb-aws-dr` | `rtdb-dr-recovery` | The AWS provider implements conditional registers below the recovery protocol. |
 | `rtdb-cell-ingress` | `rtdb-identity` | The cell dialer authenticates a pool member and supplies its relay proof with its stream. |

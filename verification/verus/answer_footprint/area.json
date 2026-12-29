@@ -2,7 +2,7 @@
   "summary": "What a held answer keeps of the read that made it. Its digest needs the ranges, the label epochs and the instant of the read, and not the values of a summary. The live matcher goes back on exactly those ranges, and is refused where no part or more than one has ranges over its section. The judge of an expiry reads the instant that the read judged at. The summary clock and kept counts take their ranges from the same projection as the live summary.",
   "caller_sources": [
     "rust/crates/index-witness/src/witness.rs",
-    "rust/crates/index/src/section.rs",
+    "rust/crates/index-section/src/section.rs",
     "rust/crates/query/src/sections/query_witness.rs",
     "rust/crates/query/src/witness_expiry.rs",
     "rust/crates/query/src/sections/read.rs",
@@ -32,8 +32,8 @@
     "proof::parts::DerivedFootprint::set_live_at": "rust/crates/index-witness/src/witness/parts.rs",
     "proof::parts::DerivedFootprint::with_live_at": "rust/crates/index-witness/src/witness/parts.rs",
     "proof::parts::DerivedFootprint::rows_live_at": "rust/crates/index-witness/src/witness/parts.rs",
-    "proof::key::SectionKey::same": "rust/crates/index/src/section/key.rs",
-    "proof::key::SectionKey::clone": "rust/crates/index/src/section/key.rs",
+    "proof::key::SectionKey::same": "rust/crates/index-section/src/section/key.rs",
+    "proof::key::SectionKey::clone": "rust/crates/index-section/src/section/key.rs",
     "proof::laws::a_held_summary_is_live_again": "verification/verus/answer_footprint/laws.rs",
     "proof::laws::an_unclear_section_is_refused": "verification/verus/answer_footprint/laws.rs",
     "proof::laws::a_judged_instant_is_read_back": "verification/verus/answer_footprint/laws.rs",
@@ -172,14 +172,14 @@
       "defect": "The copy of a section key names generation 0.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/key.rs",
+          "file": "rust/crates/index-section/src/section/key.rs",
           "find": "identity: self.identity, generation: self.generation,\n        }",
           "replace": "identity: self.identity, generation: 0,\n        }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/key.rs",
+          "file": "rust/crates/index-section/src/section/key.rs",
           "function": "clone",
           "category": "postcondition not satisfied"
         }
@@ -342,14 +342,14 @@
       "defect": "The matcher goes on ranges that were read under another definition of the table.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/key.rs",
+          "file": "rust/crates/index-section/src/section/key.rs",
           "find": "identity && self.generation == other.generation",
           "replace": "identity"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/key.rs",
+          "file": "rust/crates/index-section/src/section/key.rs",
           "function": "same",
           "category": "postcondition not satisfied"
         }
@@ -359,14 +359,14 @@
       "defect": "The matcher goes on ranges of another index of the table.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/key.rs",
+          "file": "rust/crates/index-section/src/section/key.rs",
           "find": "let identity = self.identity == other.identity;",
           "replace": "let identity = true;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/key.rs",
+          "file": "rust/crates/index-section/src/section/key.rs",
           "function": "same",
           "category": "assertion failed"
         }

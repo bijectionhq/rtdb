@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/index/src/section.rs"
+        "rust/crates/index-section/src/section.rs"
       ],
       "require": {
         "bitemporal entries net both signs within the half-open system window": "let\\s*system\\s*=\\s*Window\\s*\\{\\s*from:\\s*bounds\\.system_time\\.lower\\(\\)\\.0,\\s*to:\\s*bounds\\.system_time\\.upper\\(\\)\\.0\\s*\\};\\s*self\\.entries_by\\(range,\\s*direction,\\s*valid_key,\\s*Selection::Bitemporal\\s*\\{\\s*window:\\s*valid,\\s*now,\\s*system\\s*\\}\\)[\\s\\S]*?let\\s*mut\\s*net\\s*=\\s*Net::nothing\\(\\);\\s*while\\s*let\\s*Some\\(entry\\)\\s*=\\s*next\\s*\\{\\s*net\\s*=\\s*net\\.with\\(self\\.amount\\(selection,\\s*entry\\),\\s*entry\\.sign\\s*==\\s*Sign::Plus,\\s*entry\\);\\s*next\\s*=\\s*entries\\.next_if\\(\\|entry\\|\\s*same_version\\(first,\\s*entry\\)\\);\\s*\\}\\s*if\\s*let\\s*Some\\(entry\\)\\s*=\\s*net\\.standing\\(\\)\\s*\\{\\s*return\\s*Some\\(entry\\);\\s*\\}"
@@ -140,7 +140,7 @@
     },
     {
       "paths": [
-        "rust/crates/index/src/section.rs"
+        "rust/crates/index-section/src/section.rs"
       ],
       "require": {
         "a count takes a stored block sum only for a whole block whose selected entries the reader admits": "let\\ \\(from,\\ to\\)\\ =\\ blocks::covering\\(range\\.start,\\ range\\.end\\);\\s*for index in from\\.\\.to \\{\\s*if\\ !selection\\.may_meet\\(read\\.cut,\\ \\&self\\.block\\(index\\)\\.reach\\)\\ \\{\\ continue;\\ \\}\\s*let\\ clip\\ =\\ blocks::clip\\(index,\\ range\\.start,\\ range\\.end,\\ self\\.data\\.entries\\.len\\(\\)\\);\\s*let\\ entries\\ =\\ self\\.run\\(clip\\.first\\.\\.clip\\.past\\);\\s*if read\\.can_sum_block\\(clip\\.whole, selection, entries\\) \\{\\s*let block = self\\.block\\(index\\)\\.summary\\.get_or_init\\(\\|\\| SummaryBlock::new\\(entries\\)\\);\\s*block\\.add_at\\(read\\.cut, window, total\\);\\s*\\} else \\{\\s*read\\.add_selected\\(selection, entries, total\\);\\s*\\}\\s*\\}[\\s\\S]*?fn can_sum_block\\(\\&self, whole: bool, selection: Selection, entries: \\&\\[SignedEntry\\]\\) \\-> bool \\{\\s*use section_w50_step::BlockUse;\\s*match section_w50_step::block_use\\(whole, self\\.mask\\.is_empty\\(\\), self\\.admitted\\.is_none\\(\\)\\) \\{\\s*BlockUse::Entries => false,\\s*BlockUse::Sum => true,\\s*BlockUse::Check => \\{\\s*let selected = \\|entry: \\&SignedEntry\\| weight\\(selection, self\\.cut, entry\\) > 0;\\s*entries\\.iter\\(\\)\\.all\\(\\|entry\\| !selected\\(entry\\) \\|\\| self\\.admits_version\\(entry\\)\\)\\s*\\}\\s*\\}\\s*\\}",

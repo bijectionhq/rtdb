@@ -8,7 +8,7 @@
 use std::sync::{Arc, Weak, atomic::AtomicU64};
 
 use rtdb_blob::key::ObjectKey;
-use rtdb_index::section::{Section, part::SectionOutline};
+use rtdb_index_section::section::{Section, part::SectionOutline};
 
 use crate::decoded_cache::PoolId;
 

@@ -7,9 +7,9 @@ extern crate self as rtdb_value;
 #[path = "../../../rust/crates/storage-encoding/src/algebra/cut.rs"]
 pub mod algebra_cut;
 pub mod algebra { pub use crate::algebra_cut as cut; }
-#[path = "../../../rust/crates/index/src/section/blocks.rs"]
+#[path = "../../../rust/crates/index-section/src/section/blocks.rs"]
 mod blocks;
-#[path = "../../../rust/crates/index/src/section/clock.rs"]
+#[path = "../../../rust/crates/index-section/src/section/clock.rs"]
 mod clock;
 
 /// A slice of valid time, as `rtdb_index::section` declares it.

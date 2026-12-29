@@ -13874,3 +13874,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Check the locked S3, issuer, clock, effects, served, trust, adapter-feeds, database and writer targets, including the writer feature and dev-only token-key test.
   - [ ] Exercise whole-object reads, certificate expiry, suspend accounting, speculative admission and held answer redemption.
   - [ ] Replay w19_c02_steps, w25_c09_steps and the host clock shell and in-place controls.
+
+- [ ] Pass 29A, signed section storage (unverified)
+  - [ ] Check the locked index-section, index and unit-store targets with and without Arrow and exercise outline, restart, section, zone map and cache tests.
+  - [ ] Replay the section, moved-entry, summary, ordered-key and zone-map areas, their shell checks and in-place controls.

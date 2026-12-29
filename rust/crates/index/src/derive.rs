@@ -1,8 +1,6 @@
 //! Signed section derivation and ordered projection keys.
 
-#[path = "derive_step.rs"]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod derive_step;
+use rtdb_index_section::derive_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod derive_w35_step;
 
@@ -10,7 +8,7 @@ use rtdb_storage_encoding::index_key::KeyRange;
 use {rtdb_value::error::Result, rtdb_storage_encoding::id::TableRef};
 
 use crate::{
-    projection::{FlatRouting, Kind, Ordered, Projection, RowImage, VectorRouting, VersionId},
+    projection::{FlatRouting, Kind, Ordered, Projection, RowImage, VectorRouting},
     router::CommittedRouter,
     section::{IndexDelta, IndexRead, ScanDirection, SectionKey, Sign, SignedEntry, ValidSlice},
 };
@@ -58,11 +56,7 @@ pub fn entry_row(entry: &[u8], arity: usize) -> Option<Vec<u8>> {
     derive_step::complete_row(trailing.len(), id.len()).then(|| rtdb_storage_encoding::row_key::row_key(&place, &id))
 }
 
-/// The ordered entry key before its version and valid-time suffix.
-pub fn sliced_entry_key(entry: &[u8]) -> Option<&[u8]> {
-    let (key, _) = ValidSlice::split(entry)?;
-    key.get(..derive_step::key_end(key.len(), VersionId::ENCODED)?)
-}
+pub use rtdb_index_section::section::sliced_entry_key;
 
 /// Streams distinct logical keys with a live version in the selected window, in index order.
 pub fn ordered_keys<'section, 'read>(

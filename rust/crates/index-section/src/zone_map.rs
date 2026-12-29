@@ -44,7 +44,7 @@ mod tests {
     use rtdb_storage_encoding::index_key::ordered_component;
 
     use crate::{
-        projection::VersionId,
+        version::VersionId,
         section::{Section, Sign, Summary},
     };
 

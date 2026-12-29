@@ -72,7 +72,7 @@
   "arrow-data": ["arrow-ipc", "columnar", "format", "ipc", "query-scan"],
   "arrow-schema": ["adapter-api", "adapter-feeds", "arrow-ipc", "columnar", "cow-tree", "eval", "file-rewrite", "flight-sql", "fold-persisted", "format", "grpc-flight", "ipc", "lang", "maintenance", "native-api", "pg-codec", "pgwire", "query", "query-operators", "query-scan", "read", "resolve", "session", "storage-encoding", "submit", "tx", "tx-contract"],
   "bytes": "*",
-  "imbl": ["catalog", "database", "embedded", "fold-persisted", "history", "index", "storage-encoding", "text-epochs"],
+  "imbl": ["catalog", "database", "embedded", "fold-persisted", "history", "index-section", "storage-encoding", "text-epochs"],
   "indexmap": ["storage-encoding"],
   "memmap2": ["unit-store"],
   "roaring": ["format"]

@@ -5,7 +5,7 @@
 mod peer_w50_step;
 #[path = "../../../rust/crates/cell-membership/src/membership/agent/agent_w50_step.rs"]
 mod agent_w50_step;
-#[path = "../../../rust/crates/index/src/section/section_w50_step.rs"]
+#[path = "../../../rust/crates/index-section/src/section/section_w50_step.rs"]
 mod section_w50_step;
 
 mod laws;

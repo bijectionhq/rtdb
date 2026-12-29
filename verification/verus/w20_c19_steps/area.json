@@ -5,7 +5,7 @@
     "rust/crates/dr-recovery/src/family_head/recovery/buckets.rs",
     "rust/crates/identity/src/network_caps/members.rs",
     "rust/crates/query-operators/src/sort/mod.rs",
-    "rust/crates/index/src/section/front.rs",
+    "rust/crates/index-section/src/section/front.rs",
     "rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs"
   ],
   "flags": [
@@ -33,14 +33,14 @@
     "proof::members_step::negotiated": "rust/crates/identity/src/network_caps/members_step.rs",
     "proof::members_step::protocol_bytes": "rust/crates/identity/src/network_caps/members_step.rs",
     "proof::members_step::only_protocol": "rust/crates/identity/src/network_caps/members_step.rs",
-    "proof::front_step::row_key": "rust/crates/index/src/section/front_step.rs",
-    "proof::front_step::skip_entry": "rust/crates/index/src/section/front_step.rs",
-    "proof::front_step::starts_row": "rust/crates/index/src/section/front_step.rs",
-    "proof::front_step::advance": "rust/crates/index/src/section/front_step.rs",
-    "proof::front_step::remember": "rust/crates/index/src/section/front_step.rs",
-    "proof::front_step::same_edit": "rust/crates/index/src/section/front_step.rs",
-    "proof::front_step::remove_last": "rust/crates/index/src/section/front_step.rs",
-    "proof::front_step::stop_key": "rust/crates/index/src/section/front_step.rs",
+    "proof::front_step::row_key": "rust/crates/index-section/src/section/front_step.rs",
+    "proof::front_step::skip_entry": "rust/crates/index-section/src/section/front_step.rs",
+    "proof::front_step::starts_row": "rust/crates/index-section/src/section/front_step.rs",
+    "proof::front_step::advance": "rust/crates/index-section/src/section/front_step.rs",
+    "proof::front_step::remember": "rust/crates/index-section/src/section/front_step.rs",
+    "proof::front_step::same_edit": "rust/crates/index-section/src/section/front_step.rs",
+    "proof::front_step::remove_last": "rust/crates/index-section/src/section/front_step.rs",
+    "proof::front_step::stop_key": "rust/crates/index-section/src/section/front_step.rs",
     "proof::authority_step::named_region": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
     "proof::authority_step::same_name": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
     "proof::authority_step::same_generation": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
@@ -514,14 +514,14 @@
       "defect": "Counts versions of a sliced key as separate rows.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/front_step.rs",
+          "file": "rust/crates/index-section/src/section/front_step.rs",
           "find": "    match sliced { Some(prefix) => prefix, None => full }\n",
           "replace": "    full\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/front_step.rs",
+          "file": "rust/crates/index-section/src/section/front_step.rs",
           "function": "row_key",
           "category": "postcondition not satisfied"
         }
@@ -531,14 +531,14 @@
       "defect": "Drops visible retractions.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/front_step.rs",
+          "file": "rust/crates/index-section/src/section/front_step.rs",
           "find": "    weight == 0\n",
           "replace": "    weight <= 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/front_step.rs",
+          "file": "rust/crates/index-section/src/section/front_step.rs",
           "function": "skip_entry",
           "category": "postcondition not satisfied"
         }
@@ -548,14 +548,14 @@
       "defect": "Fails to start the first row.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/front_step.rs",
+          "file": "rust/crates/index-section/src/section/front_step.rs",
           "find": "    match same { Some(equal) => !equal, None => true }\n",
           "replace": "    match same { Some(equal) => !equal, None => false }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/front_step.rs",
+          "file": "rust/crates/index-section/src/section/front_step.rs",
           "function": "starts_row",
           "category": "postcondition not satisfied"
         }
@@ -565,14 +565,14 @@
       "defect": "Ignores page exhaustion at row boundaries.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/front_step.rs",
+          "file": "rust/crates/index-section/src/section/front_step.rs",
           "find": "    if changed { left } else { Some(current) }\n",
           "replace": "    Some(current)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/front_step.rs",
+          "file": "rust/crates/index-section/src/section/front_step.rs",
           "function": "advance",
           "category": "postcondition not satisfied"
         }
@@ -582,14 +582,14 @@
       "defect": "Leaves a prefix from a prior row in the continuation key.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/front_step.rs",
+          "file": "rust/crates/index-section/src/section/front_step.rs",
           "find": "    at.clear();\n",
           "replace": "    at.push(0);\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/front_step.rs",
+          "file": "rust/crates/index-section/src/section/front_step.rs",
           "function": "remember",
           "category": "postcondition not satisfied"
         }
@@ -599,14 +599,14 @@
       "defect": "Cancels across distinct keys.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/front_step.rs",
+          "file": "rust/crates/index-section/src/section/front_step.rs",
           "find": "    version && key\n",
           "replace": "    version\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/front_step.rs",
+          "file": "rust/crates/index-section/src/section/front_step.rs",
           "function": "same_edit",
           "category": "postcondition not satisfied"
         }
@@ -616,14 +616,14 @@
       "defect": "Discards an unpaired first entry.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/front_step.rs",
+          "file": "rust/crates/index-section/src/section/front_step.rs",
           "find": "    match pair_cancels { None => false, Some(cancel) => cancel }\n",
           "replace": "    match pair_cancels { None => true, Some(cancel) => cancel }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/front_step.rs",
+          "file": "rust/crates/index-section/src/section/front_step.rs",
           "function": "remove_last",
           "category": "postcondition not satisfied"
         }
@@ -633,14 +633,14 @@
       "defect": "Returns a continuation after the final row.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/front_step.rs",
+          "file": "rust/crates/index-section/src/section/front_step.rs",
           "find": "    if goes_on { at } else { None }\n",
           "replace": "    at\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/front_step.rs",
+          "file": "rust/crates/index-section/src/section/front_step.rs",
           "function": "stop_key",
           "category": "postcondition not satisfied"
         }

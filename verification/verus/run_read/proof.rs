@@ -21,7 +21,7 @@ pub mod field;
 #[path = "../../../rust/crates/storage-encoding/src/byte_reader.rs"]
 pub mod byte_reader;
 
-#[path = "../../../rust/crates/index/src/section/run_read.rs"]
+#[path = "../../../rust/crates/index-section/src/section/run_read.rs"]
 mod run_read;
 
 mod laws;

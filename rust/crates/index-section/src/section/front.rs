@@ -13,7 +13,7 @@ use std::borrow::Borrow;
 use rtdb_storage_encoding::index_key::KeyRange;
 
 use super::{HeadSection, ScanDirection, Section, Sign, SignedEntry, page_rows::{self, PageRows}, selection::Selection, weight};
-use crate::derive::sliced_entry_key;
+use super::sliced_entry_key;
 
 /// What a page asks of the front of a range.
 #[derive(Clone, Copy, Debug)]
@@ -143,7 +143,7 @@ impl HeadSection {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{projection::VersionId, section::Summary};
+    use crate::{version::VersionId, section::Summary};
 
     const WHOLE: KeyRange = (Vec::new(), Vec::new());
 

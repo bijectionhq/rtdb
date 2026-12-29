@@ -22,7 +22,7 @@ mod physical_step;
 mod sorted_prefix;
 #[path = "../../../rust/crates/gc/src/owed_erase_step.rs"]
 mod owed_erase_step;
-#[path = "../../../rust/crates/index/src/derive_step.rs"]
+#[path = "../../../rust/crates/index-section/src/derive_step.rs"]
 mod derive_step;
 #[path = "../../../rust/crates/writer/src/runtime_step.rs"]
 mod runtime_step;

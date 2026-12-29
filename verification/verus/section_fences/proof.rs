@@ -18,7 +18,7 @@ pub mod algebra_cut;
 pub mod index_key { pub use crate::span::*; }
 pub mod algebra { pub use crate::algebra_cut as cut; }
 
-#[path = "../../../rust/crates/index/src/section/key_run.rs"]
+#[path = "../../../rust/crates/index-section/src/section/key_run.rs"]
 mod key_run;
 
 mod laws;

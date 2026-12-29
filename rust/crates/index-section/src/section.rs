@@ -23,7 +23,7 @@ use sha2::{Digest, Sha256};
 use vstd::prelude::verus_spec;
 
 use super::moved_entry::{self, EntryStamps, Stamp};
-use super::projection::VersionId;
+use super::{derive_step, version::VersionId};
 use blocks::BLOCK as SUMMARY_BLOCK_ENTRIES;
 use selection::{Edit, Mark, Net, Pair, Selection, Slice, Window};
 
@@ -2418,4 +2418,10 @@ mod tests {
         assert_eq!(reader.total_boundary(&us_range, window, 100, false), Some(170));
         assert_eq!(reader.total_boundary(&us_range, window, 150, true), Some(170));
     }
+}
+
+/// The ordered entry key before its version and valid-time suffix.
+pub fn sliced_entry_key(entry: &[u8]) -> Option<&[u8]> {
+    let (key, _) = ValidSlice::split(entry)?;
+    key.get(..derive_step::key_end(key.len(), VersionId::ENCODED)?)
 }

@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/index/src/section/section_step.rs"]
+#[path = "../../../rust/crates/index-section/src/section/section_step.rs"]
 pub mod section_step;
 
 #[path = "../../../rust/crates/cell/src/maintenance/due_queue/due_step.rs"]

@@ -10,7 +10,7 @@ mod limits;
 mod claim_step;
 #[path = "../../../rust/crates/domain/src/claim/footprint/range.rs"]
 mod range;
-#[path = "../../../rust/crates/index/src/zone_map_step.rs"]
+#[path = "../../../rust/crates/index-section/src/zone_map_step.rs"]
 mod zone_map_step;
 #[path = "../../../rust/crates/pg-codec/src/errors_step.rs"]
 mod errors_step;

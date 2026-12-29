@@ -18,7 +18,7 @@ CONSUMERS = HERE / 'external-consumers'
 TARGET = REPO / 'dev/architecture/README.md'
 
 BANDS = {
-    'Foundation': 'arrow-ipc bounds budget buggify clock codec-derive columnar crypto domain effects format format-keys frame-evidence geometry guidance history index index-witness ipc journal observe read-token recovery-proof register-schema run-plan scalar schema schema-vocab seal series sql-ident sql-syntax storage-encoding text text-epochs typed-plan value wire-build',
+    'Foundation': 'arrow-ipc bounds budget buggify clock codec-derive columnar crypto domain effects format format-keys frame-evidence geometry guidance history index index-section index-witness ipc journal observe read-token recovery-proof register-schema run-plan scalar schema schema-vocab seal series sql-ident sql-syntax storage-encoding text text-epochs typed-plan value wire-build',
     'Data models and wire contracts': 'changes client-api pg-codec read submit tx-contract wire',
     'Transport and security': 'auth identity identity-records net outbound trust',
     'Storage and log': 'blob cow-tree dr-recovery keys lineage local-log log read-tiers reclaim reclaim-ledger record-payload scratch served store token-issuer unit-store',
@@ -187,6 +187,7 @@ PROTOCOL_SERVERS = set(BANDS['Protocols'].split()) - PROTOCOL_CONTRACTS - PROTOC
 # The layer rules alone would admit some of them (a dev edge, a named port, an external crate), so each is a rule of its
 # own, listed under "Forbidden edges" in the target, and no allowlist entry exempts one.
 FORBIDDEN = {
+    ('rtdb-unit-store', 'rtdb-index'): 'The decoded cache stores section runs and outlines without linking projection or routing.',
     ('rtdb-trust', 'rtdb-effects'): 'Certificate expiry uses the shared clock bound.',
     ('rtdb-served', 'rtdb-effects'): 'The clock library owns suspend-aware lease timing.',
     ('rtdb-s3', 'rtdb-identity-records'): 'The issuer binds its register port to the bounded S3 reader.',

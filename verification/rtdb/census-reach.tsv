@@ -158,7 +158,7 @@ rust/crates/index/src/router.rs	rust/crates/index	kernel	reachable	typed index r
 rust/crates/index/src/section	rust/crates/index	kernel	reachable	typed index reads	1	1434	1110	99	0	rust/crates/read and rust/crates/typed-engine use it
 rust/crates/index/src/spatial	rust/crates/index	kernel	reachable	typed index reads	1	296	232	100	0	rust/crates/read and rust/crates/typed-engine use it
 rust/crates/index/src/total.rs	rust/crates/index	kernel	reachable	typed index reads	2	483	381	95	14	rust/crates/read and rust/crates/typed-engine use it
-rust/crates/index/src/zone_map.rs	rust/crates/index	kernel	reachable	typed index reads	1	126	101	100	0	rust/crates/read and rust/crates/typed-engine use it
+rust/crates/index-section/src/zone_map.rs	rust/crates/index	kernel	reachable	typed index reads	1	126	101	100	0	rust/crates/read and rust/crates/typed-engine use it
 rust/crates/keys/	rust/crates/keys	kernel	reachable	writer, recovery, reads and background jobs	39	11036	8729	93	430	host/src/process.rs start_node, host/src/worker.rs and host/src/follower.rs assemble it
 rust/crates/dr-recovery/src/family_head/recovery/witness/memory.rs	rust/crates/dr-recovery	out-of-scope	test	test feature	1	104	80	-	-	compiled only under a test feature: rust/crates/dr-recovery/src/family_head/recovery/witness.rs:44; no production root enables one (dev/architecture/README.md, Roots)
 rust/crates/keys/src/faulty.rs	rust/crates/keys	out-of-scope	test	test feature	1	102	82	-	-	compiled only under a test feature: rust/crates/keys/src/lib.rs:11; no production root enables one (dev/architecture/README.md, Roots)

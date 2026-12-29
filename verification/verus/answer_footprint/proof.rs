@@ -44,7 +44,7 @@ pub mod timestamp;
 #[path = "../../../rust/crates/storage-encoding/src/id/table.rs"]
 mod table;
 pub mod id { pub use crate::table::TableRef; }
-#[path = "../../../rust/crates/index/src/section/key.rs"]
+#[path = "../../../rust/crates/index-section/src/section/key.rs"]
 mod key;
 pub mod section { pub use crate::key::SectionKey; }
 #[path = "../../../rust/crates/index-witness/src/witness/parts.rs"]

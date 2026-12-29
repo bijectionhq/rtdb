@@ -8,12 +8,12 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::key::SectionKey::same": "rust/crates/index/src/section/key.rs",
-    "proof::key_order::two_sections": "rust/crates/index/src/section/key_order.rs",
-    "proof::key_order::sections_are_ordered": "rust/crates/index/src/section/key_order.rs",
-    "proof::key::SectionKey::eq": "rust/crates/index/src/section/key_order.rs",
-    "proof::key::SectionKey::partial_cmp": "rust/crates/index/src/section/key_order.rs",
-    "proof::key::SectionKey::cmp": "rust/crates/index/src/section/key_order.rs",
+    "proof::key::SectionKey::same": "rust/crates/index-section/src/section/key.rs",
+    "proof::key_order::two_sections": "rust/crates/index-section/src/section/key_order.rs",
+    "proof::key_order::sections_are_ordered": "rust/crates/index-section/src/section/key_order.rs",
+    "proof::key::SectionKey::eq": "rust/crates/index-section/src/section/key_order.rs",
+    "proof::key::SectionKey::partial_cmp": "rust/crates/index-section/src/section/key_order.rs",
+    "proof::key::SectionKey::cmp": "rust/crates/index-section/src/section/key_order.rs",
     "proof::laws::one_section_is_found_and_no_other": "verification/verus/section_order/laws.rs",
     "proof::laws::addresses_of_places_are_ordered": "verification/verus/section_order/laws.rs"
   },
@@ -22,14 +22,14 @@
       "defect": "Two generations of one projection compare as equal.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/key_order.rs",
+          "file": "rust/crates/index-section/src/section/key_order.rs",
           "find": "Ordering::Equal => self.generation.cmp(&other.generation),",
           "replace": "Ordering::Equal => Ordering::Equal,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/key_order.rs",
+          "file": "rust/crates/index-section/src/section/key_order.rs",
           "function": "cmp",
           "category": "postcondition not satisfied"
         }
@@ -39,14 +39,14 @@
       "defect": "A section is its table and its generation alone.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/key_order.rs",
+          "file": "rust/crates/index-section/src/section/key_order.rs",
           "find": "match self.identity.cmp(&other.identity) {",
           "replace": "match Ordering::Equal {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/key_order.rs",
+          "file": "rust/crates/index-section/src/section/key_order.rs",
           "function": "cmp",
           "category": "postcondition not satisfied"
         }
@@ -56,14 +56,14 @@
       "defect": "A section equals every other one.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/key_order.rs",
+          "file": "rust/crates/index-section/src/section/key_order.rs",
           "find": "fn eq(&self, other: &Self) -> bool { self.same(other) }",
           "replace": "fn eq(&self, other: &Self) -> bool { let _ = other; true }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/key_order.rs",
+          "file": "rust/crates/index-section/src/section/key_order.rs",
           "function": "eq",
           "category": "postcondition not satisfied"
         }
@@ -73,14 +73,14 @@
       "defect": "SectionKey::partial_cmp answers None instead of the total order.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/key_order.rs",
+          "file": "rust/crates/index-section/src/section/key_order.rs",
           "find": "    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
           "replace": "    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { let _ = (self, other); None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/key_order.rs",
+          "file": "rust/crates/index-section/src/section/key_order.rs",
           "function": "partial_cmp",
           "category": "postcondition not satisfied"
         }

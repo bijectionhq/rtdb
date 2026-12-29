@@ -1,22 +1,22 @@
 {
   "summary": "The entries that a stored run of an index section gives back for a key range: the bytes spell entries whose keys do not fall, each behind the bytes that it shares with the one before it; those in the range are given back in order and no others, and the reading ends at the end of the run or past the range. So a seek loses no row that the index holds.",
   "caller_sources": [
-    "rust/crates/index/src/section.rs"
+    "rust/crates/index-section/src/section.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::run_read::a_part_leaves_an_end": "rust/crates/index/src/section/run_read.rs",
-    "proof::run_read::one_more": "rust/crates/index/src/section/run_read.rs",
-    "proof::run_read::one_more_chosen": "rust/crates/index/src/section/run_read.rs",
-    "proof::run_read::one_more_rises": "rust/crates/index/src/section/run_read.rs",
-    "proof::run_read::stands_after": "rust/crates/index/src/section/run_read.rs",
-    "proof::run_read::in_order": "rust/crates/index/src/section/run_read.rs",
-    "proof::run_read::event": "rust/crates/index/src/section/run_read.rs",
-    "proof::run_read::summary": "rust/crates/index/src/section/run_read.rs",
-    "proof::run_read::numbers": "rust/crates/index/src/section/run_read.rs",
-    "proof::run_read::read_run": "rust/crates/index/src/section/run_read.rs",
+    "proof::run_read::a_part_leaves_an_end": "rust/crates/index-section/src/section/run_read.rs",
+    "proof::run_read::one_more": "rust/crates/index-section/src/section/run_read.rs",
+    "proof::run_read::one_more_chosen": "rust/crates/index-section/src/section/run_read.rs",
+    "proof::run_read::one_more_rises": "rust/crates/index-section/src/section/run_read.rs",
+    "proof::run_read::stands_after": "rust/crates/index-section/src/section/run_read.rs",
+    "proof::run_read::in_order": "rust/crates/index-section/src/section/run_read.rs",
+    "proof::run_read::event": "rust/crates/index-section/src/section/run_read.rs",
+    "proof::run_read::summary": "rust/crates/index-section/src/section/run_read.rs",
+    "proof::run_read::numbers": "rust/crates/index-section/src/section/run_read.rs",
+    "proof::run_read::read_run": "rust/crates/index-section/src/section/run_read.rs",
     "proof::laws::an_entry_of_the_range_is_given_back": "verification/verus/run_read/laws.rs",
     "proof::laws::a_later_entry_lies_past_the_range": "verification/verus/run_read/laws.rs"
   },
@@ -25,14 +25,14 @@
       "defect": "The first entry of a range is read and not given back.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/run_read.rs",
+          "file": "rust/crates/index-section/src/section/run_read.rs",
           "find": "let selected = KeySpan::new(lo, hi).holds(key.as_slice());",
           "replace": "let selected = KeySpan::new(lo, hi).holds(key.as_slice()) && last.is_some();"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/run_read.rs",
+          "file": "rust/crates/index-section/src/section/run_read.rs",
           "function": "read_run",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -42,14 +42,14 @@
       "defect": "An entry below the start of the range is given back.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/run_read.rs",
+          "file": "rust/crates/index-section/src/section/run_read.rs",
           "find": "let selected = KeySpan::new(lo, hi).holds(key.as_slice());",
           "replace": "let selected = KeySpan::new(lo, hi).reaches(key.as_slice());"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/run_read.rs",
+          "file": "rust/crates/index-section/src/section/run_read.rs",
           "function": "read_run",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -59,14 +59,14 @@
       "defect": "Entries that are left in a run after its last counted one are passed over.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/run_read.rs",
+          "file": "rust/crates/index-section/src/section/run_read.rs",
           "find": "    if rest.left().len() != 0 || opened.is_some() {",
           "replace": "    if opened.is_some() {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/run_read.rs",
+          "file": "rust/crates/index-section/src/section/run_read.rs",
           "function": "read_run",
           "category": "assertion failed"
         }
@@ -76,14 +76,14 @@
       "defect": "A key is read without the bytes that it shares with the one before it.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/run_read.rs",
+          "file": "rust/crates/index-section/src/section/run_read.rs",
           "find": "        key.extend_from_slice(prefix);\n",
           "replace": "        let _ = prefix;\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/run_read.rs",
+          "file": "rust/crates/index-section/src/section/run_read.rs",
           "function": "read_run",
           "category": "assertion failed"
         }
@@ -93,14 +93,14 @@
       "defect": "An entry below the one before it is taken, so the reading may stop before an entry of the range.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/run_read.rs",
+          "file": "rust/crates/index-section/src/section/run_read.rs",
           "find": "        Ordering::Greater => false,\n        Ordering::Equal => !stands_after",
           "replace": "        Ordering::Greater => true,\n        Ordering::Equal => !stands_after"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/run_read.rs",
+          "file": "rust/crates/index-section/src/section/run_read.rs",
           "function": "in_order",
           "category": "postcondition not satisfied"
         }
@@ -110,14 +110,14 @@
       "defect": "The bytes of an event are taken from the front of its identity.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/run_read.rs",
+          "file": "rust/crates/index-section/src/section/run_read.rs",
           "find": "    Some((Tail { iid, system_from: system_from as i64",
           "replace": "    let Some((front, _)) = rest.left().split_at_checked(1) else { return None };\n    *rest = Reader::new(front);\n    Some((Tail { iid, system_from: system_from as i64"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/run_read.rs",
+          "file": "rust/crates/index-section/src/section/run_read.rs",
           "function": "event",
           "category": "postcondition not satisfied"
         }
@@ -127,14 +127,14 @@
       "defect": "The sums of an entry are taken twice.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/run_read.rs",
+          "file": "rust/crates/index-section/src/section/run_read.rs",
           "find": "    Some((rows as i64, length as i64, sums))",
           "replace": "    *rest = Reader::new(sums);\n    Some((rows as i64, length as i64, sums))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/run_read.rs",
+          "file": "rust/crates/index-section/src/section/run_read.rs",
           "function": "summary",
           "category": "postcondition not satisfied"
         }
@@ -183,14 +183,14 @@
       "defect": "The two entries of one write stand the other way round.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/run_read.rs",
+          "file": "rust/crates/index-section/src/section/run_read.rs",
           "find": "    last.plus && !next.plus\n",
           "replace": "    next.plus && !last.plus\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/run_read.rs",
+          "file": "rust/crates/index-section/src/section/run_read.rs",
           "function": "stands_after",
           "category": "postcondition not satisfied"
         }
@@ -200,14 +200,14 @@
       "defect": "A sum is read with its low half first.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/run_read.rs",
+          "file": "rust/crates/index-section/src/section/run_read.rs",
           "find": "(((high as u128) << 64u128) | (low as u128)) as i128;",
           "replace": "(((low as u128) << 64u128) | (high as u128)) as i128;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/run_read.rs",
+          "file": "rust/crates/index-section/src/section/run_read.rs",
           "function": "numbers",
           "category": "assertion failed"
         }

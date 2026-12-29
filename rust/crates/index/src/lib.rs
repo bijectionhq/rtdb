@@ -30,9 +30,7 @@ pub mod guard_token;
 pub mod kept_total;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod lifecycle;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod moved_entry;
+pub use rtdb_index_section::{moved_entry, section, zone_map};
 pub mod occupancy;
 pub mod projection;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -43,12 +41,8 @@ mod router_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod router_rules;
-pub mod section;
 pub mod spatial;
 pub mod ranked_sections;
 pub mod total;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod total_rule;
-pub mod zone_map;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod zone_rules;

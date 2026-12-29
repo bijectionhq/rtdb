@@ -4,7 +4,7 @@
     "rust/crates/erasure/src/passes/collection.rs",
     "rust/crates/lang/src/functions/period.rs",
     "rust/crates/lang/src/functions/period/execution.rs",
-    "rust/crates/index/src/section/part.rs"
+    "rust/crates/index-section/src/section/part.rs"
   ],
   "flags": [
     "--edition",
@@ -45,19 +45,19 @@
     "proof::attach_end_step::withdraws": "rust/crates/cell-registers/src/records/fork/attach_end_step.rs",
     "proof::attach_end_step::named": "rust/crates/cell-registers/src/records/fork/attach_end_step.rs",
     "proof::attach_end_step::next_attempt": "rust/crates/cell-registers/src/records/fork/attach_end_step.rs",
-    "proof::part_step::entries_end": "rust/crates/index/src/section/part/part_step.rs",
-    "proof::part_step::record_start": "rust/crates/index/src/section/part/part_step.rs",
-    "proof::part_step::opens_section": "rust/crates/index/src/section/part/part_step.rs",
-    "proof::part_step::starts_whole": "rust/crates/index/src/section/part/part_step.rs",
-    "proof::part_step::key_end": "rust/crates/index/src/section/part/part_step.rs",
-    "proof::part_step::place_in": "rust/crates/index/src/section/part/part_step.rs",
-    "proof::part_step::record_at": "rust/crates/index/src/section/part/part_step.rs",
-    "proof::part_step::is_wide": "rust/crates/index/src/section/part/part_step.rs",
-    "proof::part_step::probe_between": "rust/crates/index/src/section/part/part_step.rs",
-    "proof::part_step::loose_ends": "rust/crates/index/src/section/part/part_step.rs",
-    "proof::part_step::directory_end": "rust/crates/index/src/section/part/part_step.rs",
-    "proof::part_step::is_last": "rust/crates/index/src/section/part/part_step.rs",
-    "proof::part_step::stands_at": "rust/crates/index/src/section/part/part_step.rs",
+    "proof::part_step::entries_end": "rust/crates/index-section/src/section/part/part_step.rs",
+    "proof::part_step::record_start": "rust/crates/index-section/src/section/part/part_step.rs",
+    "proof::part_step::opens_section": "rust/crates/index-section/src/section/part/part_step.rs",
+    "proof::part_step::starts_whole": "rust/crates/index-section/src/section/part/part_step.rs",
+    "proof::part_step::key_end": "rust/crates/index-section/src/section/part/part_step.rs",
+    "proof::part_step::place_in": "rust/crates/index-section/src/section/part/part_step.rs",
+    "proof::part_step::record_at": "rust/crates/index-section/src/section/part/part_step.rs",
+    "proof::part_step::is_wide": "rust/crates/index-section/src/section/part/part_step.rs",
+    "proof::part_step::probe_between": "rust/crates/index-section/src/section/part/part_step.rs",
+    "proof::part_step::loose_ends": "rust/crates/index-section/src/section/part/part_step.rs",
+    "proof::part_step::directory_end": "rust/crates/index-section/src/section/part/part_step.rs",
+    "proof::part_step::is_last": "rust/crates/index-section/src/section/part/part_step.rs",
+    "proof::part_step::stands_at": "rust/crates/index-section/src/section/part/part_step.rs",
     "proof::laws::each_probe_narrows_the_search": "verification/verus/w18_c03_steps/laws.rs",
     "proof::laws::the_quarters_stand_in_order": "verification/verus/w18_c03_steps/laws.rs",
     "proof::laws::a_gap_has_a_middle": "verification/verus/w18_c03_steps/laws.rs",
@@ -587,14 +587,14 @@
       "defect": "Takes the bytes of the count for entries.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/part/part_step.rs",
+          "file": "rust/crates/index-section/src/section/part/part_step.rs",
           "find": "                Some(length - table - 8)\n",
           "replace": "                Some(length - table)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/part/part_step.rs",
+          "file": "rust/crates/index-section/src/section/part/part_step.rs",
           "function": "entries_end",
           "category": "postcondition not satisfied"
         }
@@ -604,14 +604,14 @@
       "defect": "Reads the last record from behind the bytes.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/part/part_step.rs",
+          "file": "rust/crates/index-section/src/section/part/part_step.rs",
           "find": "    if record <= held { Some(held - record) } else { None }\n",
           "replace": "    if record <= held { Some(held) } else { None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/part/part_step.rs",
+          "file": "rust/crates/index-section/src/section/part/part_step.rs",
           "function": "record_start",
           "category": "postcondition not satisfied"
         }
@@ -621,14 +621,14 @@
       "defect": "Trusts a single restart that is not the first entry.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/part/part_step.rs",
+          "file": "rust/crates/index-section/src/section/part/part_step.rs",
           "find": "    restarts != 1 || (index == 0 && offset == start)\n",
           "replace": "    restarts != 1 || index == 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/part/part_step.rs",
+          "file": "rust/crates/index-section/src/section/part/part_step.rs",
           "function": "opens_section",
           "category": "postcondition not satisfied"
         }
@@ -638,14 +638,14 @@
       "defect": "Refuses a whole entry whose sign is set.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/part/part_step.rs",
+          "file": "rust/crates/index-section/src/section/part/part_step.rs",
           "find": "    header < 2\n",
           "replace": "    header < 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/part/part_step.rs",
+          "file": "rust/crates/index-section/src/section/part/part_step.rs",
           "function": "starts_whole",
           "category": "postcondition not satisfied"
         }
@@ -655,14 +655,14 @@
       "defect": "Forgets the header before a key.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/part/part_step.rs",
+          "file": "rust/crates/index-section/src/section/part/part_step.rs",
           "find": "    5 + length as u64\n",
           "replace": "    4 + length as u64\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/part/part_step.rs",
+          "file": "rust/crates/index-section/src/section/part/part_step.rs",
           "function": "key_end",
           "category": "postcondition not satisfied"
         }
@@ -672,14 +672,14 @@
       "defect": "Reads the first restart of a part for each one.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/part/part_step.rs",
+          "file": "rust/crates/index-section/src/section/part/part_step.rs",
           "find": "usize::MAX as u64 { None } else { Some((slot - from) as usize) }\n",
           "replace": "usize::MAX as u64 { None } else { Some(0) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/part/part_step.rs",
+          "file": "rust/crates/index-section/src/section/part/part_step.rs",
           "function": "place_in",
           "category": "postcondition not satisfied"
         }
@@ -689,14 +689,14 @@
       "defect": "Adds the size of a record where it counts the records.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/part/part_step.rs",
+          "file": "rust/crates/index-section/src/section/part/part_step.rs",
           "find": "    place.checked_mul(record)\n",
           "replace": "    place.checked_add(record)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/part/part_step.rs",
+          "file": "rust/crates/index-section/src/section/part/part_step.rs",
           "function": "record_at",
           "category": "postcondition not satisfied"
         }
@@ -706,14 +706,14 @@
       "defect": "Goes on between restarts that are near enough.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/part/part_step.rs",
+          "file": "rust/crates/index-section/src/section/part/part_step.rs",
           "find": "    end > offset && end - offset > narrow\n",
           "replace": "    end > offset && end - offset >= narrow\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/part/part_step.rs",
+          "file": "rust/crates/index-section/src/section/part/part_step.rs",
           "function": "is_wide",
           "category": "postcondition not satisfied"
         }
@@ -723,14 +723,14 @@
       "defect": "Asks for the known restart again.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/part/part_step.rs",
+          "file": "rust/crates/index-section/src/section/part/part_step.rs",
           "find": "    if step == 0 { None } else { Some(slot + step) }\n",
           "replace": "    if step == 0 { Some(slot) } else { Some(slot + step) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/part/part_step.rs",
+          "file": "rust/crates/index-section/src/section/part/part_step.rs",
           "function": "probe_between",
           "category": "postcondition not satisfied"
         }
@@ -740,14 +740,14 @@
       "defect": "Searches below a range that no fence precedes.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/part/part_step.rs",
+          "file": "rust/crates/index-section/src/section/part/part_step.rs",
           "find": "    (if below { Some(from) } else { None }, to - 1)\n",
           "replace": "    (if below { None } else { Some(from) }, to - 1)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/part/part_step.rs",
+          "file": "rust/crates/index-section/src/section/part/part_step.rs",
           "function": "loose_ends",
           "category": "postcondition not satisfied"
         }
@@ -757,14 +757,14 @@
       "defect": "Leaves out the restart that says where the part ends.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/part/part_step.rs",
+          "file": "rust/crates/index-section/src/section/part/part_step.rs",
           "find": "    if past < restarts { past + 1 } else { restarts }\n",
           "replace": "    if past < restarts { past } else { restarts }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/part/part_step.rs",
+          "file": "rust/crates/index-section/src/section/part/part_step.rs",
           "function": "directory_end",
           "category": "postcondition not satisfied"
         }
@@ -774,14 +774,14 @@
       "defect": "Takes every part but the last for the last one.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/part/part_step.rs",
+          "file": "rust/crates/index-section/src/section/part/part_step.rs",
           "find": "    past == restarts\n",
           "replace": "    past != restarts\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/part/part_step.rs",
+          "file": "rust/crates/index-section/src/section/part/part_step.rs",
           "function": "is_last",
           "category": "postcondition not satisfied"
         }
@@ -791,14 +791,14 @@
       "defect": "Trusts a part that ends elsewhere than the directory says.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/part/part_step.rs",
+          "file": "rust/crates/index-section/src/section/part/part_step.rs",
           "find": "    from == start && to == end\n",
           "replace": "    from == start\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/part/part_step.rs",
+          "file": "rust/crates/index-section/src/section/part/part_step.rs",
           "function": "stands_at",
           "category": "postcondition not satisfied"
         }

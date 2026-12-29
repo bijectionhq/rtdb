@@ -1,16 +1,16 @@
 {
   "summary": "The entries a count or a total takes from the summary blocks of a section: every entry of the range lies in one clip, a whole clip holds every entry of its block, and a block skipped by its bounds shows nothing. A total names an instant before which time alone does not change it: the first start, end or expiry of an entry of either sign for a moving one, the first expiry for a fixed window.",
   "caller_sources": [
-    "rust/crates/index/src/section.rs"
+    "rust/crates/index-section/src/section.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::blocks::Reach::nothing": "rust/crates/index/src/section/blocks.rs",
-    "proof::blocks::covering": "rust/crates/index/src/section/blocks.rs",
-    "proof::blocks::clip": "rust/crates/index/src/section/blocks.rs",
-    "proof::blocks::live_width": "rust/crates/index/src/section/blocks.rs",
+    "proof::blocks::Reach::nothing": "rust/crates/index-section/src/section/blocks.rs",
+    "proof::blocks::covering": "rust/crates/index-section/src/section/blocks.rs",
+    "proof::blocks::clip": "rust/crates/index-section/src/section/blocks.rs",
+    "proof::blocks::live_width": "rust/crates/index-section/src/section/blocks.rs",
     "proof::laws::sums_join": "verification/verus/section_blocks/laws.rs",
     "proof::laws::blocks_so_far": "verification/verus/section_blocks/laws.rs",
     "proof::laws::the_blocks_add_up_to_the_range": "verification/verus/section_blocks/laws.rs",
@@ -18,16 +18,16 @@
     "proof::laws::a_count_adds_the_signs_of_its_range": "verification/verus/section_blocks/laws.rs",
     "proof::laws::what_stands_adds_up": "verification/verus/section_blocks/laws.rs",
     "proof::laws::a_skipped_block_shows_nothing": "verification/verus/section_blocks/laws.rs",
-    "proof::blocks::prefixes": "rust/crates/index/src/section/blocks.rs",
-    "proof::blocks::standing": "rust/crates/index/src/section/blocks.rs",
-    "proof::blocks::Reach::with": "rust/crates/index/src/section/blocks.rs",
-    "proof::blocks::Reach::with_slice": "rust/crates/index/src/section/blocks.rs",
+    "proof::blocks::prefixes": "rust/crates/index-section/src/section/blocks.rs",
+    "proof::blocks::standing": "rust/crates/index-section/src/section/blocks.rs",
+    "proof::blocks::Reach::with": "rust/crates/index-section/src/section/blocks.rs",
+    "proof::blocks::Reach::with_slice": "rust/crates/index-section/src/section/blocks.rs",
     "proof::laws::a_kept_sum_holds_what_stands_at_the_cut": "verification/verus/section_blocks/laws.rs",
     "proof::laws::a_block_bounds_its_entries": "verification/verus/section_blocks/laws.rs",
-    "proof::clock::clock_at_valid_boundary": "rust/crates/index/src/section/clock.rs",
-    "proof::clock::expiry_boundary": "rust/crates/index/src/section/clock.rs",
-    "proof::clock::earliest": "rust/crates/index/src/section/clock.rs",
-    "proof::clock::moving_boundary": "rust/crates/index/src/section/clock.rs",
+    "proof::clock::clock_at_valid_boundary": "rust/crates/index-section/src/section/clock.rs",
+    "proof::clock::expiry_boundary": "rust/crates/index-section/src/section/clock.rs",
+    "proof::clock::earliest": "rust/crates/index-section/src/section/clock.rs",
+    "proof::clock::moving_boundary": "rust/crates/index-section/src/section/clock.rs",
     "proof::laws::a_moving_total_stands_until_its_boundary": "verification/verus/section_blocks/laws.rs",
     "proof::laws::a_fixed_total_stands_until_its_boundary": "verification/verus/section_blocks/laws.rs"
   },
@@ -36,14 +36,14 @@
       "defect": "the reach of nothing holds the last position",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/blocks.rs",
+          "file": "rust/crates/index-section/src/section/blocks.rs",
           "find": "last_at: 0,",
           "replace": "last_at: u64::MAX,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/blocks.rs",
+          "file": "rust/crates/index-section/src/section/blocks.rs",
           "function": "nothing",
           "category": "postcondition not satisfied"
         }
@@ -53,14 +53,14 @@
       "defect": "a reach does not grow to an earlier position",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/blocks.rs",
+          "file": "rust/crates/index-section/src/section/blocks.rs",
           "find": "if at < self.first_at { at } else { self.first_at }",
           "replace": "self.first_at"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/blocks.rs",
+          "file": "rust/crates/index-section/src/section/blocks.rs",
           "function": "with",
           "category": "postcondition not satisfied"
         }
@@ -138,14 +138,14 @@
       "defect": "Take the stored sum of a block the range only starts in.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/blocks.rs",
+          "file": "rust/crates/index-section/src/section/blocks.rs",
           "find": "whole: first <= start && end <= past,",
           "replace": "whole: first <= start,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/blocks.rs",
+          "file": "rust/crates/index-section/src/section/blocks.rs",
           "function": "clip",
           "category": "postcondition not satisfied"
         }
@@ -155,14 +155,14 @@
       "defect": "Leave out the block that holds the last entry of a range.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/blocks.rs",
+          "file": "rust/crates/index-section/src/section/blocks.rs",
           "find": "(past - 1) / 128 + 1)",
           "replace": "(past - 1) / 128)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/blocks.rs",
+          "file": "rust/crates/index-section/src/section/blocks.rs",
           "function": "covering",
           "category": "postcondition not satisfied"
         }
@@ -189,14 +189,14 @@
       "defect": "Keep a sum before the last entry of a commit is added.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/blocks.rs",
+          "file": "rust/crates/index-section/src/section/blocks.rs",
           "find": "deltas[taken].0 != at { out",
           "replace": "deltas[taken].0 == at { out"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/blocks.rs",
+          "file": "rust/crates/index-section/src/section/blocks.rs",
           "function": "prefixes",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -206,14 +206,14 @@
       "defect": "Keep the latest expiry of the entries before this one.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/blocks.rs",
+          "file": "rust/crates/index-section/src/section/blocks.rs",
           "find": "last_expiry: if self.last_expiry < expiry { expiry } else { self.last_expiry },",
           "replace": "last_expiry: self.last_expiry,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/blocks.rs",
+          "file": "rust/crates/index-section/src/section/blocks.rs",
           "function": "with_slice",
           "category": "postcondition not satisfied"
         }
@@ -223,14 +223,14 @@
       "defect": "Answer a cut with a sum above it.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/blocks.rs",
+          "file": "rust/crates/index-section/src/section/blocks.rs",
           "find": "{ prefix.0 <= cut }",
           "replace": "{ prefix.0 < cut || cut < prefix.0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/blocks.rs",
+          "file": "rust/crates/index-section/src/section/blocks.rs",
           "function": "standing",
           "category": "unable to prove post-condition of closure"
         }
@@ -240,14 +240,14 @@
       "defect": "`live_width` always ends with the answer `0`.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/blocks.rs",
+          "file": "rust/crates/index-section/src/section/blocks.rs",
           "find": "if now < expiry && low < high { high as i128 - low as i128 } else { 0 }",
           "replace": "0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/blocks.rs",
+          "file": "rust/crates/index-section/src/section/blocks.rs",
           "function": "live_width",
           "category": "postcondition not satisfied"
         }
@@ -257,14 +257,14 @@
       "defect": "A moving total stays unchanged after a row left it.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/clock.rs",
+          "file": "rust/crates/index-section/src/section/clock.rs",
           "find": "earliest(earliest(admission, removal), expiry_boundary(expiry))",
           "replace": "{ let _ = removal; earliest(admission, expiry_boundary(expiry)) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/clock.rs",
+          "file": "rust/crates/index-section/src/section/clock.rs",
           "function": "moving_boundary",
           "category": "postcondition not satisfied"
         }
@@ -274,14 +274,14 @@
       "defect": "A total names the later of two instants.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/clock.rs",
+          "file": "rust/crates/index-section/src/section/clock.rs",
           "find": "if right < left { right } else { left }",
           "replace": "if right < left { left } else { right }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/clock.rs",
+          "file": "rust/crates/index-section/src/section/clock.rs",
           "function": "earliest",
           "category": "postcondition not satisfied"
         }
@@ -291,14 +291,14 @@
       "defect": "An instant that no clock reaches is named as an expiry.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/clock.rs",
+          "file": "rust/crates/index-section/src/section/clock.rs",
           "find": "if expiry < i64::MAX { Some(expiry) } else { None }",
           "replace": "Some(expiry)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/clock.rs",
+          "file": "rust/crates/index-section/src/section/clock.rs",
           "function": "expiry_boundary",
           "category": "postcondition not satisfied"
         }
@@ -308,14 +308,14 @@
       "defect": "A moving total names the valid instant itself and not the clock that reaches it.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/section/clock.rs",
+          "file": "rust/crates/index-section/src/section/clock.rs",
           "find": "if clock <= i64::MAX as i128 { Some(clock as i64) } else { None }",
           "replace": "if clock <= i64::MAX as i128 { Some(boundary) } else { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/section/clock.rs",
+          "file": "rust/crates/index-section/src/section/clock.rs",
           "function": "clock_at_valid_boundary",
           "category": "postcondition not satisfied"
         }

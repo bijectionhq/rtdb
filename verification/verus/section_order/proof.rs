@@ -35,10 +35,10 @@ pub mod lawful_keys;
 pub mod comparison;
 #[path = "../../../rust/crates/scalar/src/lookup.rs"]
 pub mod lookup;
-#[path = "../../../rust/crates/index/src/section/key.rs"]
+#[path = "../../../rust/crates/index-section/src/section/key.rs"]
 pub mod key;
 pub use key::SectionKey;
-#[path = "../../../rust/crates/index/src/section/key_order.rs"]
+#[path = "../../../rust/crates/index-section/src/section/key_order.rs"]
 pub mod key_order;
 
 mod laws;

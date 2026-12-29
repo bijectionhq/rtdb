@@ -17,7 +17,7 @@ use vstd::prelude::*;
 /// The bytes of a valid slice at the end of a sliced key.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const SLICE: usize = 16;
-/// The bytes of an encoded version ([`crate::projection::VersionId::ENCODED`]).
+/// The bytes of an encoded version ([`crate::version::VersionId::ENCODED`]).
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const VERSION: usize = 40;
 
