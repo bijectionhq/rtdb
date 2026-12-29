@@ -71,13 +71,9 @@ pub(super) struct Found<'a> {
 
 #[cfg(not(verus_keep_ghost))]
 pub(super) trait Row<C, W, O, T> {}
-#[cfg(not(verus_keep_ghost))]
-impl<C, W, O, T, R> Row<C, W, O, T> for R {}
 
 #[cfg(not(verus_keep_ghost))]
-pub(super) trait Alike {}
-#[cfg(not(verus_keep_ghost))]
-impl<T> Alike for T {}
+pub(super) trait Alike: Sized {}
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -1239,6 +1235,9 @@ mod tests {
 
     impl Key for i32 { fn copy(&self) -> Self { *self } }
     impl Key for u8 { fn copy(&self) -> Self { *self } }
+    impl Alike for u8 {}
+    impl interval_tree::Ranked<i32> for u8 {}
+    impl Row<u8, i32, u8, i32> for i32 {}
     impl Heading for u8 {
         fn repeat(&self) -> Self { *self }
         fn agrees(&self, other: &Self) -> bool { self == other }

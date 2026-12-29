@@ -6,10 +6,8 @@
 
 #![allow(unexpected_cfgs)]
 
-use super::nodes::{Visits, VisitsPairs};
+use super::nodes::{Members, Visits, VisitsPairs};
 
-#[cfg(verus_keep_ghost)]
-use super::nodes::Members;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -52,6 +50,11 @@ pub(crate) struct Pairs<S> {
     #[cfg(verus_keep_ghost)]
     passed: Ghost<Set<(usize, usize)>>,
 }
+
+#[cfg(not(verus_keep_ghost))]
+impl<S> Members for Search<S> {}
+#[cfg(not(verus_keep_ghost))]
+impl<S> Members for Pairs<S> {}
 
 #[cfg(verus_keep_ghost)]
 verus! {

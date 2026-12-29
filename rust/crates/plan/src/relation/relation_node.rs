@@ -3,9 +3,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use crate::node_walk::{ChildInputs, push_children};
-#[cfg(verus_keep_ghost)]
-use crate::node_walk::Rooted;
+use crate::node_walk::{ChildInputs, Rooted, push_children};
 use std::sync::Arc;
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use serde::{Deserialize, Serialize};
@@ -347,6 +345,11 @@ impl<R, E, F, P, O, S, N, J, A, G, I, K, W, U, B, D, L>
         push_children(borrowed, pending);
     }
 }
+
+#[cfg(not(verus_keep_ghost))]
+impl<C, E, F, P, O, S, N, J, A, G, I, K, W, U, B, D, L> Rooted for
+    Relation<C, E, F, P, O, S, N, J, A, G, I, K, W, U, B, D, L>
+{}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<C, E, F, P, O, S, N, J, A, G, I, K, W, U, B, D, L> crate::node_walk::Inputs for

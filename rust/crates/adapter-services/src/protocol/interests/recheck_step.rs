@@ -20,6 +20,9 @@ use super::{interval_tree::{Ranked, has, lawful, level, nothing_ends_later, open
 /// The order in which the earlier time is the further one, so that a tree keeps the earliest time below each node.
 pub(crate) struct Earlier;
 
+#[cfg(not(verus_keep_ghost))]
+impl super::interval_tree::Ranked<i64> for Earlier {}
+
 /// When a witness is judged again, in microseconds: the premise in Store time, the wake on the clock of the node.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]

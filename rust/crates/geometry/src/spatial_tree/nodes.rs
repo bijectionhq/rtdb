@@ -31,8 +31,6 @@ pub(crate) struct Nodes {
 
 #[cfg(not(verus_keep_ghost))]
 pub trait Members: Sized {}
-#[cfg(not(verus_keep_ghost))]
-impl<T> Members for T {}
 
 #[cfg(verus_keep_ghost)]
 verus! {

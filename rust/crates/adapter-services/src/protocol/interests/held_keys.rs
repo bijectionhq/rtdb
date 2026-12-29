@@ -27,13 +27,22 @@ use {rtdb_scalar::comparison::same, rtdb_scalar::text_order::texts_are_ordered};
 use vstd::{prelude::*, std_specs::btree::*};
 
 use super::{interval_tree::Order, posting_step::{Heading, Image, Key}};
-#[cfg(all(verus_keep_ghost, interest_keys_model))]
+#[cfg(any(not(verus_keep_ghost), interest_keys_model))]
 use super::{interval_tree::Ranked, posting_step::{Alike, Row}};
 
 pub(super) type RowId = Arc<[u8]>;
 pub(super) type Columns = Arc<Vec<String>>;
 pub(super) type Values = Arc<OrderedKey>;
 pub(super) type By = Arc<Vec<OrderKey>>;
+
+#[cfg(not(verus_keep_ghost))]
+impl Alike for Columns {}
+#[cfg(not(verus_keep_ghost))]
+impl Alike for By {}
+#[cfg(not(verus_keep_ghost))]
+impl Ranked<OrderedKey> for By {}
+#[cfg(not(verus_keep_ghost))]
+impl Row<Columns, Values, By, OrderedKey> for &Stored {}
 
 #[cfg(all(verus_keep_ghost, feature = "verus"))]
 #[verifier::external]

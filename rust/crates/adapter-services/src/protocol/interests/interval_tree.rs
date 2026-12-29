@@ -37,8 +37,6 @@ pub(super) type Tree<T> = Option<Box<Node<T>>>;
 
 #[cfg(not(verus_keep_ghost))]
 pub(super) trait Ranked<T> {}
-#[cfg(not(verus_keep_ghost))]
-impl<T, O> Ranked<T> for O {}
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -703,6 +701,7 @@ mod tests {
     use super::*;
 
     struct Plain;
+    impl Ranked<i32> for Plain {}
     impl Order<i32> for Plain { fn compare(&self, a: &i32, b: &i32) -> Ordering { a.cmp(b) } }
 
     type Row = (Option<i32>, Option<i32>, u64);

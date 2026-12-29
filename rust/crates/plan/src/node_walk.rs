@@ -10,9 +10,7 @@
 use vstd::prelude::*;
 
 #[cfg(not(verus_keep_ghost))]
-pub trait Rooted {}
-#[cfg(not(verus_keep_ghost))]
-impl<T> Rooted for T {}
+pub trait Rooted: Sized {}
 
 /// The immediate children of a relation node, in written order.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -202,6 +200,8 @@ mod tests {
     use super::*;
 
     struct Tree(u32, Vec<Tree>);
+
+    impl Rooted for Tree {}
 
     impl Inputs for Tree {
         fn push_inputs<'a>(&'a self, pending: &mut Vec<&'a Self>) { pending.extend(self.1.iter().rev()); }
