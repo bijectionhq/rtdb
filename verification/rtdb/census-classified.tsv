@@ -37452,7 +37452,7 @@ rust/crates/writer/src/pipeline/restore.rs	load_newest_root	shell	thin async I/O
 rust/crates/writer/src/pipeline/restore.rs	loss_floor	shell	Reads the signed loss birth and selected root and delegates floor admission to loss_floor in the restore plan.
 rust/crates/writer/src/pipeline/restore.rs	marker_position	shell	Decodes the retained opening and projects its marker position.
 rust/crates/writer/src/pipeline/restore.rs	missing_restore_evidence	shell	constructs typed refusal anomaly
-rust/crates/writer/src/pipeline/restore.rs	names_cut	shell	Checks marker_coordinates, expected cap, commit time and previous marker against the retained opening.
+rust/crates/writer/src/pipeline/restore.rs	names_cut	shell	Checks marker_coordinates, source_end, expected cap, commit time and previous marker against the retained opening.
 rust/crates/writer/src/pipeline/restore.rs	no_rewind	shell	thin shell; delegates decision to verified rewind_run
 rust/crates/writer/src/pipeline/restore.rs	of	shell	Builds the recorded receipt from the marker digest, packet seal and encoded opening.
 rust/crates/writer/src/pipeline/restore.rs	open_restore_basis	shell	Passes inherited_floor and the applied restore head to open_basis.

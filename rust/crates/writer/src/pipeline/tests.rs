@@ -5116,6 +5116,11 @@ async fn a_scoped_restore_retry_reads_the_checked_cut_from_the_same_marker() {
     let retry = writer.forks().restore_cut(to, scope.clone()).await.unwrap();
     assert_eq!(retry.marker, first.marker);
     assert_eq!(retry.sealed_restore, first.sealed_restore);
+    let log = writer.log().as_ref();
+    assert_eq!(first.round_trip(DATABASE, scope.retry_digest, log).unwrap(), retry);
+    let mut misplaced = first;
+    misplaced.restore.through = misplaced.marker_position().unwrap().0;
+    assert_eq!(misplaced.round_trip(DATABASE, scope.retry_digest, log).unwrap_err().code, crate::errors::RESTORE_EVIDENCE);
     let mut recorded = retry.restore.scope_change.unwrap();
     assert!(matches!(recorded.proof.take(), Some(RestoreCutProof::Exact(_))));
     assert_eq!(recorded.cut_time_micros.take(), to.time_micros);

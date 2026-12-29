@@ -491,6 +491,11 @@ impl RecordedRestore {
         Ok(bytes.into())
     }
 
+    #[cfg(test)]
+    pub(super) fn round_trip(&self, database: Uuid, retry: [u8; 32], log: &dyn RtdbLog) -> Result<Self> {
+        Self::decode(&self.encode()?, database, retry, log)
+    }
+
     /// Reads the receipt of `retry`, whose evidence `log` has to prove.
     fn decode(bytes: &[u8], database: Uuid, retry: [u8; 32], log: &dyn RtdbLog) -> Result<Self> {
         let bytes = bytes.strip_prefix(RESTORE_RECEIPT_FORMAT).ok_or_else(invalid_restore)?;
@@ -516,6 +521,7 @@ impl RecordedRestore {
     fn names_cut(&self, kept: &KeptRestore, cut_time_micros: Option<i64>) -> bool {
         let (restore, fields) = (&self.restore, &kept.opening.fields);
         step::marker_coordinates(fields.marker_version.0, fields.cap_position.0, restore.at, restore.position)
+            && step::source_end(fields.marker_position.0) == Some(restore.through)
             && fields.cap_time_micros == record_step::expected_cap(restore.position, cut_time_micros)
             && fields.restore_time_micros == restore.marker_commit.map(|time| time.0)
             && evidence_step::follows_same(fields.previous_marker.map(|version| version.0), restore.previous_marker)

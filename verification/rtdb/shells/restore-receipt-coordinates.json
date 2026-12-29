@@ -13,7 +13,7 @@
         "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
-        "persisted restore evidence binds the checkpoint LSN to the signed marker's predecessor": "let at = sealed_restore\\.marker_position\\(\\);[\\s\\S]*?\\|\\| Lsn\\(recorded\\.restore\\.through\\)\\.next\\(\\)\\.ok_or_else\\(invalid_restore\\)\\? != at[\\s\\S]*?sealed_restore\\.marker_version\\(\\)\\.0 != recorded\\.restore\\.at"
+        "persisted restore evidence binds the checkpoint LSN to the signed marker's predecessor": "kept\\.verify\\(log, database\\)\\?;[\\s\\S]*?if !restore_step::is_consistent\\(identity, same_log, seals_marker, recorded\\.names_cut\\(&kept, scope\\.cut_time_micros\\)\\) \\{\\s+return Err\\(invalid_restore\\(\\)\\);\\s+\\}[\\s\\S]*?fn names_cut\\(&self, kept: &KeptRestore, cut_time_micros: Option<i64>\\) -> bool \\{\\s+let \\(restore, fields\\) = \\(&self\\.restore, &kept\\.opening\\.fields\\);\\s+step::marker_coordinates\\(fields\\.marker_version\\.0, fields\\.cap_position\\.0, restore\\.at, restore\\.position\\)\\s+&& step::source_end\\(fields\\.marker_position\\.0\\) == Some\\(restore\\.through\\)"
       }
     },
     {

@@ -4717,8 +4717,11 @@ class ControlPlaneShellTests(ShellCase):
     def test_cold_restore_outcomes_keep_the_authenticated_marker_lsn(self):
         for law, original, mutant in (
             ("persisted restore evidence binds the checkpoint LSN to the signed marker's predecessor",
-             '|| Lsn(recorded.restore.through).next().ok_or_else(invalid_restore)? != at',
-             '|| Lsn(recorded.restore.at).next().ok_or_else(invalid_restore)? != at'),
+             "&& step::source_end(fields.marker_position.0) == Some(restore.through)", ""),
+            ("persisted restore evidence binds the checkpoint LSN to the signed marker's predecessor",
+             "step::source_end(fields.marker_position.0)", "step::source_end(fields.marker_version.0)"),
+            ("persisted restore evidence binds the checkpoint LSN to the signed marker's predecessor",
+             "Some(restore.through)", "Some(restore.at)"),
             ("initial restore and its retry report the authenticated marker LSN",
              "Told::Receipt(acts.restored_by(db, retry_digest, self.marker).await?)",
              "Told::Receipt(acts.restored_by(db, retry_digest, None).await?)"),

@@ -1601,6 +1601,7 @@ invariant SpeculativeReadObservesDecided {
 -- An ordered restore authenticates the signed predecessor and publishes its marker under the held family restore party.
 -- The marker carries the admitted database, place, epochs and retry digest together with the recorded cut time and checked proof.
 -- A retry of that order returns the same committed marker.
+-- An ordered restore receipt is refused unless its source ends immediately before the authenticated physical marker position, even when its logical marker version agrees.
 -- A restore by time alone carries no scope change.
 -- The restore opens the original marker batch after the keepers expose its commit.
 
