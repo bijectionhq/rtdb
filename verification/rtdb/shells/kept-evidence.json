@@ -13,7 +13,6 @@
         "rust/crates/cell/src/head_access.rs",
         "rust/crates/cell/src/lifecycle/incident.rs",
         "rust/crates/erasure/src/passes/collection.rs",
-        "rust/crates/fold-persisted/src/durable_roots/fetch.rs",
         "rust/crates/frame-evidence/src/certificate.rs",
         "rust/crates/frame-evidence/src/fence_evidence.rs",
         "rust/crates/frame-evidence/src/frame_header.rs",
@@ -90,10 +89,7 @@
         "rust/crates/fold-persisted/src/durable_roots/fetch.rs"
       ],
       "require": {
-        "`read_once` judges kept evidence": "^ {4}(?:pub(?:\\([^)]*\\))? )?(?:(?:const|async|unsafe) )*fn read_once\\b(?:(?!^ {4}\\}$|(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|fence_end_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)]))[\\s\\S])*(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|fence_end_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)])"
-      },
-      "forbid": {
-        "no other function of `fold-persisted/src/durable_roots/fetch.rs` judges by the anchors of kept evidence": "\\A(?:(?:(?!^#\\[cfg\\(test\\)\\]\\n(?:pub )?mod \\w+ \\{|(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|fence_end_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)]))[\\s\\S])*(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|fence_end_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)])){2}"
+        "stored roots read back only the requested digest at the requested position and owner": "impl\\s+RootReadBack\\s+for\\s+StoredRoots<'_>\\s+\\{\\s+async\\s+fn\\s+read_back\\(&self,\\s+db:\\s+Uuid,\\s+through:\\s+Lsn,\\s+digest:\\s+\\[u8;\\s+32\\]\\)\\s+->\\s+Result<Option<bytes::Bytes>>\\s+\\{\\s+let\\s+read\\s+=\\s+async\\s+\\{\\s+let\\s+keys\\s+=\\s+object_keys_at\\(self\\.0,\\s+db,\\s+through\\)\\.await\\?;\\s+let\\s+Some\\(image\\)\\s+=\\s+select_image\\(self\\.0,\\s+db,\\s+keys,\\s+Some\\(RootNamed::Object\\(digest\\)\\)\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\};\\s+if\\s+!fetch_step::readback_matches\\(image\\.through\\.0,\\s+through\\.0,\\s+image\\.is_owned_by\\(db\\)\\)\\s+\\{\\s+return Err\\([^;]+;\\s+\\}\\s+Ok\\(Some\\(image\\.root\\)\\)"
       }
     },
     {

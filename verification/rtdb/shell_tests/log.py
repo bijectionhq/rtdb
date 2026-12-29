@@ -1188,6 +1188,8 @@ class LogShellTests(ShellCase):
                 shell, f"no other function of `{path}` judges by the anchors of kept evidence", original, (mutant,),
             )
         for law, original, mutant in (
+            ("stored roots read back only the requested digest at the requested position and owner",
+             "readback_matches(image.through.0, through.0, image.is_owned_by(db))", "readback_matches(image.through.0, through.0, true)"),
             ("`verify` judges kept evidence of a parked fence", "checkpoint.verify_evidence(identities)", "checkpoint.verify_evidence_now(identities.now())"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
