@@ -90,6 +90,51 @@
     "proof::secret_step::named": "rust/crates/deploy-config/src/secret_step.rs"
   },
   "controls": {
+    "replay_takes_fresh": {
+      "defect": "Authorize fresh work from a retained admission.",
+      "mutate": [{"file": "verification/verus/w22_c06_steps/laws.rs", "find": "&& !envelope::takes_fresh(admission, asked)", "replace": "&& envelope::takes_fresh(admission, asked)"}],
+      "expect": [{"file": "verification/verus/w22_c06_steps/laws.rs", "function": "a_replay_authorizes_nothing_fresh", "category": "postcondition not satisfied"}]
+    },
+    "guard_recipe_duplicated": {
+      "defect": "Count the second guard twice in the reversed charge.",
+      "mutate": [{"file": "verification/verus/w22_c06_steps/laws.rs", "find": "envelope::with_guard(held, other), one)", "replace": "envelope::with_guard(held, other), other)"}],
+      "expect": [{"file": "verification/verus/w22_c06_steps/laws.rs", "function": "a_charge_ignores_the_order_of_guards", "category": "postcondition not satisfied"}]
+    },
+    "every_edit_increases_count": {
+      "defect": "Demand a count increase even for a non-erase edit or a saturated counter.",
+      "mutate": [{"file": "verification/verus/w22_c06_steps/laws.rs", "find": "held.count <= envelope::with_edit", "replace": "held.count < envelope::with_edit"}],
+      "expect": [{"file": "verification/verus/w22_c06_steps/laws.rs", "function": "erases_are_never_uncharged", "category": "postcondition not satisfied"}]
+    },
+    "secret_key_is_tag": {
+      "defect": "Interpret a plain secret source key as a tagged reference.",
+      "mutate": [{"file": "verification/verus/w22_c06_steps/laws.rs", "find": "secret::tagged(text) is None", "replace": "secret::tagged(text) is Some"}],
+      "expect": [{"file": "verification/verus/w22_c06_steps/laws.rs", "function": "a_key_is_no_tag", "category": "postcondition not satisfied"}]
+    },
+    "secret_loses_final_byte": {
+      "defect": "Strip a byte from a secret without a trailing newline.",
+      "mutate": [{"file": "verification/verus/w22_c06_steps/laws.rs", "find": "secret::without_ending(raw) == raw.len()", "replace": "secret::without_ending(raw) == raw.len() - 1"}],
+      "expect": [{"file": "verification/verus/w22_c06_steps/laws.rs", "function": "a_secret_without_an_ending_is_whole", "category": "postcondition not satisfied"}]
+    },
+    "step_excludes_endpoint": {
+      "defect": "Exclude the final endpoint from a trajectory step.",
+      "mutate": [{"file": "verification/verus/w22_c06_steps/laws.rs", "find": "trajectory::on_step(0.0f64), trajectory::on_step(1.0f64)", "replace": "trajectory::on_step(0.0f64), !trajectory::on_step(1.0f64)"}],
+      "expect": [{"file": "verification/verus/w22_c06_steps/laws.rs", "function": "the_ends_of_a_step_lie_on_it", "category": "postcondition not satisfied"}]
+    },
+    "fraction_is_not_numeric": {
+      "defect": "Classify an on-step fraction as nonnumeric.",
+      "mutate": [{"file": "verification/verus/w22_c06_steps/laws.rs", "find": "ensures float::number(fraction)", "replace": "ensures !float::number(fraction)"}],
+      "expect": [{"file": "verification/verus/w22_c06_steps/laws.rs", "function": "a_fraction_is_a_number", "category": "postcondition not satisfied"}]
+    },
+    "cutoff_reserves_extra_slot": {
+      "defect": "Require a spare slot even when the cutoff rank is zero.",
+      "mutate": [{"file": "verification/verus/w22_c06_steps/laws.rs", "find": "scores[rank as int], n).len() <= rank", "replace": "scores[rank as int], n).len() < rank"}],
+      "expect": [{"file": "verification/verus/w22_c06_steps/laws.rs", "function": "cutoff_bounds_the_prefix", "category": "postcondition not satisfied"}]
+    },
+    "fence_precedes_exact_micros": {
+      "defect": "Exclude certificate expiries exactly aligned to a microsecond.",
+      "mutate": [{"file": "verification/verus/w22_c06_steps/laws.rs", "find": "cell::micros(seconds, nanos) * 1_000 <= seconds", "replace": "cell::micros(seconds, nanos) * 1_000 < seconds"}],
+      "expect": [{"file": "verification/verus/w22_c06_steps/laws.rs", "function": "a_fence_never_outlives_its_certificate", "category": "postcondition not satisfied"}]
+    },
     "w22_c06_envelope_records_fit": {
       "defect": "Lets a request carry any number of edits.",
       "mutate": [

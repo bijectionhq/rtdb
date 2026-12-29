@@ -66,6 +66,46 @@
     "proof::laws::a_late_pass_is_followed": "verification/verus/w22_c07_steps/laws.rs"
   },
   "controls": {
+    "hour_has_sixty_seconds": {
+      "defect": "Convert hours to seconds using the minutes multiplier.",
+      "mutate": [{"file": "verification/verus/w22_c07_steps/laws.rs", "find": "deadline_step::stated_nanos(83, 3_600 * hours)", "replace": "deadline_step::stated_nanos(83, 60 * hours)"}],
+      "expect": [{"file": "verification/verus/w22_c07_steps/laws.rs", "function": "an_hour_is_its_minutes_and_its_seconds", "category": "postcondition not satisfied"}]
+    },
+    "minutes_always_fit": {
+      "defect": "Assume only hours can exceed the deadline range.",
+      "mutate": [{"file": "verification/verus/w22_c07_steps/laws.rs", "find": "ensures unit == 72 || unit == 77", "replace": "ensures unit == 72"}],
+      "expect": [{"file": "verification/verus/w22_c07_steps/laws.rs", "function": "only_minutes_and_hours_are_too_long", "category": "postcondition not satisfied"}]
+    },
+    "extra_path_separator": {
+      "defect": "Require an extra byte between the service separator and the method.",
+      "mutate": [{"file": "verification/verus/w22_c07_steps/laws.rs", "find": "ensures end < start", "replace": "ensures end + 1 < start"}],
+      "expect": [{"file": "verification/verus/w22_c07_steps/laws.rs", "function": "a_service_ends_before_its_method", "category": "postcondition not satisfied"}]
+    },
+    "write_escapes_timeout": {
+      "defect": "Exempt writing methods from the statement deadline.",
+      "mutate": [{"file": "verification/verus/w22_c07_steps/laws.rs", "find": "ensures router_step::statement(method)", "replace": "ensures !router_step::statement(method)"}],
+      "expect": [{"file": "verification/verus/w22_c07_steps/laws.rs", "function": "what_may_write_is_limited", "category": "postcondition not satisfied"}]
+    },
+    "missing_visibility_restricts": {
+      "defect": "Restrict rows when visibility is absent.",
+      "mutate": [{"file": "verification/verus/w22_c07_steps/laws.rs", "find": "!transaction_step::restricts(None)", "replace": "transaction_step::restricts(None)"}],
+      "expect": [{"file": "verification/verus/w22_c07_steps/laws.rs", "function": "no_visibility_is_an_unrestricted_one", "category": "postcondition not satisfied"}]
+    },
+    "receipt_overrides_visibility": {
+      "defect": "Substitute the second receipt namespace for explicit visibility.",
+      "mutate": [{"file": "verification/verus/w22_c07_steps/laws.rs", "find": "local_admission(Some(second), Some(explicit), unrestricted)", "replace": "local_admission(Some(second), Some(second), unrestricted)"}],
+      "expect": [{"file": "verification/verus/w22_c07_steps/laws.rs", "function": "receipt_names_do_not_change_visibility", "category": "assertion failed"}]
+    },
+    "router_starts_one_late": {
+      "defect": "Advance the initial turn by one before choosing the first place.",
+      "mutate": [{"file": "verification/verus/w22_c07_steps/laws.rs", "find": "first_place(place, places) == place", "replace": "first_place(place + 1, places) == place"}],
+      "expect": [{"file": "verification/verus/w22_c07_steps/laws.rs", "function": "every_place_comes_first", "category": "postcondition not satisfied"}]
+    },
+    "late_pass_forgets_timeout": {
+      "defect": "Clear the timeout before deciding whether a router pass needs a prompt follow-up.",
+      "mutate": [{"file": "verification/verus/w22_c07_steps/laws.rs", "find": "router_pass_step::left(unfinished, false, true)", "replace": "router_pass_step::left(unfinished, false, false)"}],
+      "expect": [{"file": "verification/verus/w22_c07_steps/laws.rs", "function": "a_late_pass_is_followed", "category": "postcondition not satisfied"}]
+    },
     "grpc_bare_path_upload": {
       "defect": "A path without a slash is mistaken for an upload.",
       "mutate": [

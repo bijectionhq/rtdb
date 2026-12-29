@@ -71,6 +71,46 @@
     "proof::unrooted_step::asks_fence": "rust/crates/gc/src/unrooted_step.rs"
   },
   "controls": {
+    "rank_discards_embedded_cursor": {
+      "defect": "Hide an embedded cursor when admitting a ranked left page.",
+      "mutate": [{"file": "verification/verus/w22_c05_steps/laws.rs", "find": "nearest_page(rank, limit, embedded)", "replace": "nearest_page(rank, limit, false)"}],
+      "expect": [{"file": "verification/verus/w22_c05_steps/laws.rs", "function": "an_admitted_left_rank_is_explicit", "category": "assertion failed"}]
+    },
+    "nearest_ignores_resume": {
+      "defect": "Admit an interior resume position by discarding the cursor.",
+      "mutate": [{"file": "verification/verus/w22_c05_steps/laws.rs", "find": "nearest_fault(left, rows, per, cap, radius, scope, cursor)", "replace": "nearest_fault(left, rows, per, cap, radius, scope, None)"}],
+      "expect": [{"file": "verification/verus/w22_c05_steps/laws.rs", "function": "a_sound_nearest_read_has_a_left_page", "category": "assertion failed"}]
+    },
+    "nearest_swaps_probe_cap": {
+      "defect": "Swap the requested probe count and its cap on a radius-free read.",
+      "mutate": [{"file": "verification/verus/w22_c05_steps/laws.rs", "find": "LeftPage::Ranked(limit), rows, per, cap, None", "replace": "LeftPage::Ranked(limit), rows, cap, per, None"}],
+      "expect": [{"file": "verification/verus/w22_c05_steps/laws.rs", "function": "a_nearest_read_needs_no_radius", "category": "assertion failed"}]
+    },
+    "wider_join_swaps_bounds": {
+      "defect": "Use the wider ceiling as the request and the old request as its ceiling.",
+      "mutate": [{"file": "verification/verus/w22_c05_steps/laws.rs", "find": "join_fault(limit, wider, distance, scope, skip, rows)", "replace": "join_fault(wider, limit, distance, scope, skip, rows)"}],
+      "expect": [{"file": "verification/verus/w22_c05_steps/laws.rs", "function": "a_wider_ceiling_keeps_a_sound_join", "category": "assertion failed"}]
+    },
+    "ended_epoch_rebased": {
+      "defect": "Relabel an ended upload with the registered epoch.",
+      "mutate": [{"file": "verification/verus/w22_c05_steps/laws.rs", "find": "unrooted_step::over(epoch, later, lapsed)", "replace": "unrooted_step::over(registered, later, lapsed)"}],
+      "expect": [{"file": "verification/verus/w22_c05_steps/laws.rs", "function": "an_ended_epoch_stays_ended", "category": "postcondition not satisfied"}]
+    },
+    "upload_pass_skips_one": {
+      "defect": "Visit the same upload twice and miss an earlier deadline.",
+      "mutate": [{"file": "verification/verus/w22_c05_steps/laws.rs", "find": "unrooted_step::sooner(held, other)), one)", "replace": "unrooted_step::sooner(held, other)), other)"}],
+      "expect": [{"file": "verification/verus/w22_c05_steps/laws.rs", "function": "the_next_look_ignores_the_order_of_uploads", "category": "postcondition not satisfied"}]
+    },
+    "ended_row_keeps_opening": {
+      "defect": "Stop before applying the closing movement of a bounded row.",
+      "mutate": [{"file": "verification/verus/w22_c05_steps/laws.rs", "find": "ensures movement::level(changes, 2) == 0", "replace": "ensures movement::level(changes, 1) == 0"}],
+      "expect": [{"file": "verification/verus/w22_c05_steps/laws.rs", "function": "a_row_that_ends_takes_back_what_it_moved", "category": "postcondition not satisfied"}]
+    },
+    "protocol_names_process": {
+      "defect": "Accept the HTTP/2 protocol name as a process name.",
+      "mutate": [{"file": "verification/verus/w22_c05_steps/laws.rs", "find": "names_h2(name) ==> !operator_step::names_process(name)", "replace": "names_h2(name) ==> operator_step::names_process(name)"}],
+      "expect": [{"file": "verification/verus/w22_c05_steps/laws.rs", "function": "reserved_names_stay_apart", "category": "postcondition not satisfied"}]
+    },
     "a_correlated_vector_uses_the_index_default": {
       "defect": "An implicit or approximate vector becomes an exact left page.",
       "mutate": [{"file": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs", "find": "LeftRank::ImplicitVector | LeftRank::ApproximateVector => LeftPage::Unsupported,", "replace": "LeftRank::ImplicitVector | LeftRank::ApproximateVector => LeftPage::Ranked(limit),"}],
