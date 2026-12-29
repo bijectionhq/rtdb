@@ -106,7 +106,19 @@
     "proof::keyed::oracle::insert_one": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::bump_present": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::copy_hit": "rust/crates/storage-encoding/src/keyed/oracle.rs",
-    "proof::keyed::oracle::hit_time": "rust/crates/storage-encoding/src/keyed/oracle.rs"
+    "proof::keyed::oracle::hit_time": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::map_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::set_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::record_insert": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::valid_hit": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::agrees_at_key": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::agrees_at_item": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::read_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::write_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::enter_then_leave": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::leave_then_enter": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::leave_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::new_group": "rust/crates/storage-encoding/src/keyed/oracle.rs"
   },
   "controls": {
     "a_probe_lends_the_clone_of_a_clone": {
@@ -1875,6 +1887,210 @@
         {
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
           "function": "meets_threshold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_map_step": {
+      "defect": "Snapshots the map on the intervening steps.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "(map_key(step), map_snapshot(step))",
+          "replace": "(map_key(step), !map_snapshot(step))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "map_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_set_step": {
+      "defect": "Swaps set removal and snapshot decisions.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "set_removal(step), set_snapshot(step)",
+          "replace": "set_snapshot(step), set_removal(step)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "set_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_record_insert": {
+      "defect": "Deletes the entry instead of recording the accepted insert.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "*entries = put(entries, key, Some(value));",
+          "replace": "*entries = put(entries, key, None);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "record_insert",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_valid_hit": {
+      "defect": "Allows even hits in odd-only searches.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "candidate(pair, after, through, odd)",
+          "replace": "candidate(pair, after, through, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "valid_hit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_agrees_at_key": {
+      "defect": "Accepts a map mismatch when only one result agrees.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "model == expected && actual == expected",
+          "replace": "model == expected || actual == expected"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "agrees_at_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_agrees_at_item": {
+      "defect": "Accepts a membership mismatch when only one result agrees.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "actual == expected && model == expected",
+          "replace": "actual == expected || model == expected"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "agrees_at_item",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_read_pair": {
+      "defect": "Reads the left key twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "read_value(map, left), read_value(map, right)",
+          "replace": "read_value(map, left), read_value(map, left)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "read_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_write_pair": {
+      "defect": "Writes the second value under the first key.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "map.set(second.0, second.1);",
+          "replace": "map.set(first.0, second.1);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "write_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_enter_then_leave": {
+      "defect": "Repeats the insertion instead of removing the item.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "(added, set.leave(&item))",
+          "replace": "(added, set.enter(item))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "enter_then_leave",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_leave_then_enter": {
+      "defect": "Repeats the removal instead of restoring the item.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "(removed, set.enter(item))",
+          "replace": "(removed, set.leave(&item))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "leave_then_enter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_leave_pair": {
+      "defect": "Removes the first name twice even for distinct names.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "(removed, set.leave(second))",
+          "replace": "(removed, set.leave(first))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "leave_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_new_group": {
+      "defect": "Reports a newly created group as populated.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "(group, empty)",
+          "replace": "(group, !empty)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "new_group",
           "category": "postcondition not satisfied"
         }
       ]

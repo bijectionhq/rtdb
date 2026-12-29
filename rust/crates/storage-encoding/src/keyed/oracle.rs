@@ -542,3 +542,112 @@ pub(super) fn copy_hit(hit: Option<(&u32, &u32)>) -> Option<(u32, u32)> {
 pub(super) fn hit_time(hit: Option<(&i64, &i32)>) -> Option<i64> {
     match hit { Some((time, _)) => Some(*time), None => None }
 }
+
+// Keep the snapshot decision tied to the same step as the edit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires step < 168,
+    ensures out.0 == (step * 7) % 24, out.1 == (step % 16 == 0),
+))]
+pub(super) fn map_step(step: u32) -> (u32, bool) {
+    (map_key(step), map_snapshot(step))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires step < 60,
+    ensures out.0 == (step * 5) % 11, out.1 == (step % 3 == 0), out.2 == (step % 10 == 0),
+))]
+pub(super) fn set_step(step: u32) -> (u32, bool, bool) {
+    (set_item(step), set_removal(step), set_snapshot(step))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    ensures final(entries)@ == (if held is Some { old(entries)@ } else {
+        other_entries(old(entries)@, old(entries)@.len(), key).push((key, step))
+    }),
+))]
+pub(super) fn record_insert(entries: &mut Vec<(u32, u32)>, key: u32, held: Option<u32>, step: u32) {
+    if let Some(value) = insert_if_absent(held, step) {
+        *entries = put(entries, key, Some(value));
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (hit is Some ==> eligible(hit->Some_0, after, through, odd)),
+))]
+pub(super) fn valid_hit(hit: Option<(u32, u32)>, after: Option<u32>, through: Option<u32>, odd: bool) -> bool {
+    match hit { Some(pair) => candidate(pair, after, through, odd), None => true }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (model == actual && actual == (if probe == key { written } else { prior })),
+))]
+pub(super) fn agrees_at_key(
+    probe: u32, key: u32, prior: Option<u32>, written: Option<u32>, model: Option<u32>, actual: Option<u32>,
+) -> bool {
+    let expected = value_after(probe, key, prior, written);
+    model == expected && actual == expected
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (model == actual && actual == (if probe == item { !removing } else { prior })),
+))]
+pub(super) fn agrees_at_item(
+    probe: u32, item: u32, prior: bool, removing: bool, model: bool, actual: bool,
+) -> bool {
+    let expected = member_after(probe, item, prior, removing);
+    actual == expected && model == expected
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (map.held(left), map.held(right)),
+))]
+pub(super) fn read_pair<M: Tables<u32, u32>>(map: &M, left: u32, right: u32) -> (Option<u32>, Option<u32>) {
+    (read_value(map, left), read_value(map, right))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    ensures forall|key: u32| #[trigger] final(map).held(key) ==
+        (if key == second.0 { Some(second.1) }
+         else if key == first.0 { Some(first.1) } else { old(map).held(key) }),
+))]
+pub(super) fn write_pair<M: Edited<u32, u32>>(map: &mut M, first: (u32, u32), second: (u32, u32)) {
+    map.set(first.0, first.1);
+    map.set(second.0, second.1);
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!old(set).has(item), true),
+        forall|other: T| #[trigger] final(set).has(other) == (old(set).has(other) && other != item),
+))]
+pub(super) fn enter_then_leave<T: Copy, S: Members<T>>(set: &mut S, item: T) -> (bool, bool) {
+    let added = set.enter(item);
+    (added, set.leave(&item))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (old(set).has(item), true),
+        forall|other: T| #[trigger] final(set).has(other) == (old(set).has(other) || other == item),
+))]
+pub(super) fn leave_then_enter<T, S: Members<T>>(set: &mut S, item: T) -> (bool, bool) {
+    let removed = set.leave(&item);
+    (removed, set.enter(item))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (old(set).has(*first), old(set).has(*second) && *first != *second),
+        forall|other: T| #[trigger] final(set).has(other)
+            == (old(set).has(other) && other != *first && other != *second),
+))]
+pub(super) fn leave_pair<T, S: Members<T>>(set: &mut S, first: &T, second: &T) -> (bool, bool) {
+    let removed = set.leave(first);
+    (removed, set.leave(second))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.1, forall|item: T| !#[trigger] out.0.has(item),
+))]
+pub(super) fn new_group<T, S: EmptyGroup<T>>() -> (S, bool) {
+    let group = S::none();
+    let empty = group.is_none();
+    (group, empty)
+}
