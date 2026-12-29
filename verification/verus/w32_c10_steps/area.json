@@ -19,7 +19,9 @@
     "proof::laws::only_the_first_page_defines_the_table": "verification/verus/w32_c10_steps/laws.rs",
     "proof::laws::a_page_from_elsewhere_is_never_installed": "verification/verus/w32_c10_steps/laws.rs",
     "proof::laws::half_a_row_is_no_position": "verification/verus/w32_c10_steps/laws.rs",
-    "proof::replica_step::has_definition": "rust/crates/embedded/src/replica/replica_step.rs"
+    "proof::replica_step::has_definition": "rust/crates/embedded/src/replica/replica_step.rs",
+    "proof::replica_step::page_basis": "rust/crates/embedded/src/replica/replica_step.rs",
+    "proof::replica_step::append_position": "rust/crates/embedded/src/replica/replica_step.rs"
   },
   "controls": {
     "w32_c10_replica_admission": {
@@ -120,6 +122,40 @@
         {
           "file": "rust/crates/embedded/src/replica/replica_step.rs",
           "function": "has_definition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_replica_page_basis": {
+      "defect": "Treats an existing empty position table as absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/replica/replica_step.rs",
+          "find": "(is_defined(&stored), position_of(stored))",
+          "replace": "(matches!(&stored, Some(Some(_))), position_of(stored))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/replica/replica_step.rs",
+          "function": "page_basis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_replica_append_position": {
+      "defect": "Writes the position before the table definition.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/replica/replica_step.rs",
+          "find": "    if let Some(op) = definition { rows.push(op); }\n    rows.push(position);",
+          "replace": "    rows.push(position);\n    if let Some(op) = definition { rows.push(op); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/replica/replica_step.rs",
+          "function": "append_position",
           "category": "postcondition not satisfied"
         }
       ]

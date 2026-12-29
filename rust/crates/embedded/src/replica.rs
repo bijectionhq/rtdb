@@ -138,8 +138,7 @@ pub(crate) struct AdmittedPage {
 impl Page {
     pub(crate) fn admit(self, stored: Option<Option<Position>>) -> Result<AdmittedPage, InstallError> {
         let Page { after, position, rows } = self;
-        let defined = replica_step::is_defined(&stored);
-        let current = replica_step::position_of(stored);
+        let (defined, current) = replica_step::page_basis(stored);
         let defines = match replica_step::turn(current == after, defined) {
             Turn::Elsewhere => return Err(InstallError::Elsewhere { position: current }),
             Turn::Define => true,
@@ -152,15 +151,28 @@ impl Page {
 impl AdmittedPage {
     pub(crate) fn into_submission(mut self) -> Submit {
         // Behind the rows, so that a refusal counts the operations as the page has them.
-        if self.defines { self.rows.ops.push(definition()); }
-        self.rows.ops.push(put(&self.position));
+        self.rows.ops = replica_step::append_position(self.rows.ops, self.defines.then(definition), put(&self.position));
         self.rows
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::replica_step::has_definition;
+    use super::replica_step::{append_position, has_definition, page_basis};
+
+    #[test]
+    fn only_a_missing_table_needs_a_definition_even_without_a_position() {
+        assert_eq!(page_basis::<u8>(None), (false, None));
+        assert_eq!(page_basis::<u8>(Some(None)), (true, None));
+        assert_eq!(page_basis(Some(Some(7))), (true, Some(7)));
+    }
+
+    #[test]
+    fn position_follows_the_original_operations_and_any_definition() {
+        assert_eq!(append_position(vec![1, 2], Some(3), 4), vec![1, 2, 3, 4]);
+        assert_eq!(append_position(vec![1, 2], None, 4), vec![1, 2, 4]);
+        assert_eq!(append_position(vec![], None, 4), vec![4]);
+    }
 
     #[test]
     fn only_a_live_definition_requires_a_position_read() {

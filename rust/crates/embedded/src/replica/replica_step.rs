@@ -95,3 +95,25 @@ pub(super) fn both<T>(cut: Option<T>, cursor: Option<T>) -> Option<(T, T)> {
         _ => None,
     }
 }
+
+/// An empty table and an absent table have the same position but require different first writes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 <==> stored is Some,
+    out.1 == standing(stored),
+))]
+pub(super) fn page_basis<T>(stored: Option<Option<T>>) -> (bool, Option<T>) {
+    (is_defined(&stored), position_of(stored))
+}
+
+/// Keep caller operation indices stable and write the new position last.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out@ == match definition {
+        Some(op) => rows@.push(op).push(position),
+        None => rows@.push(position),
+    },
+))]
+pub(super) fn append_position<T>(mut rows: Vec<T>, definition: Option<T>, position: T) -> Vec<T> {
+    if let Some(op) = definition { rows.push(op); }
+    rows.push(position);
+    rows
+}

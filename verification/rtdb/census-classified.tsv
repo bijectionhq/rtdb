@@ -10366,6 +10366,7 @@ rust/crates/embedded/src/local.rs	due_first	shell	Splits deadlines at fold_step:
 rust/crates/embedded/src/local.rs	encode	shell	Serializes through bincode with the process image ceiling.
 rust/crates/embedded/src/local.rs	expiries	shell	Pages through resident expiry indexes and joins their live keys to shown row ends for collect_expiries.
 rust/crates/embedded/src/local.rs	fit_sweep	shell	submits a batch until it fits; fold_step::fewer_rows says how much of it the next try has
+rust/crates/embedded/src/local.rs	fmt	shell	Formats each submission refusal, forwarding held replies to write_withheld and wrapped errors to their formatters.
 rust/crates/embedded/src/local.rs	from_log	shell	Installs the root, checks replay_follows, applies each record and compares the resulting log tips.
 rust/crates/embedded/src/local.rs	guard	shell	Obtains a log guard and retains the local answer reference on a running writer.
 rust/crates/embedded/src/local.rs	guard_cut	shell	Pairs the local cut with its answer guard.
@@ -10482,12 +10483,15 @@ rust/crates/embedded/src/registered.rs	uncertain	shell	Extracts the expectation 
 rust/crates/embedded/src/registered.rs	witness	shell	Folds newer samples, advances their sequence through clock_work, appends the batch and obtains the answer guard.
 rust/crates/embedded/src/registered.rs	write_key	shell	serializes the bytes of a key
 rust/crates/embedded/src/registered.rs	write_roots	shell	serializes each root key under its id
+rust/crates/embedded/src/replica.rs	admit	shell	Compares the supplied position with page_basis and maps turn to the admitted page or the current position on refusal.
 rust/crates/embedded/src/replica.rs	admit_rows	shell	Looks up the position table among the requested tables and maps replica_step::admission to the submission result.
 rust/crates/embedded/src/replica.rs	bytes	shell	one arm for a binary value
 rust/crates/embedded/src/replica.rs	definition	shell	states the two columns of the position table
 rust/crates/embedded/src/replica.rs	fmt	shell	words each refusal of a page
 rust/crates/embedded/src/session/replication.rs	install_page	shell	Checks admit_rows, follows replica_step::turn and submits the rows and position together.
 rust/crates/embedded/src/session/replication.rs	position	shell	replica_step::position_of names the position; reads the row and guards the cut
+rust/crates/embedded/src/replica.rs	into_submission	shell	Builds the definition selected by turn and the position mutation, then delegates operation ordering to append_position.
+rust/crates/embedded/src/replica.rs	position_of	shell	Forwards the stored row to replica_step::position_of for session reads.
 rust/crates/embedded/src/replica.rs	put	shell	writes both columns of the position into its one row
 rust/crates/embedded/src/session/replication.rs	require_replica_owner	shell	refuses a client whose scope is not the whole database
 rust/crates/embedded/src/session/replication.rs	storage	shell	words a storage error as the submission failure that undelivered gives it
