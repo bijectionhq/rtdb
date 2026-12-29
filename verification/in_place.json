@@ -194115,6 +194115,13 @@
           "replace": "ensures one != other,",
           "defect": "Require a single wire form to denote distinct named cuts."
         },
+        "wire_ended_birth_excludes_spent_fork": {
+          "function": "rtdb_wire::error_codec::table::ended_birth",
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "    kind == 1 && key == 0 && !fork && ended",
+          "replace": "    kind == 1 && key == 0 && ended",
+          "defect": "Report an ended birth even when the fork ID is spent."
+        },
         "wire_unknown_receipt": {
           "function": "rtdb_wire::error_codec::table::decode_step",
           "file": "rust/crates/wire/src/error_codec/table.rs",
