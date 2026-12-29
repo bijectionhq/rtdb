@@ -1151,7 +1151,7 @@ The table says what is registered. A run record says what passed.
 | [`idle_bound`](../verus/idle_bound/area.json) | 35 | 29 | `rust/crates/frame-evidence/src/frame_header/idle_bound.rs` |
 | [`idle_codec`](../verus/idle_codec/area.json) | 21 | 17 | `rust/crates/frame-evidence/src/frame_header/idle/stored.rs` |
 | [`idle_root`](../verus/idle_root/area.json) | 8 | 6 | `rust/crates/writer/src/pipeline/flush/idle_root.rs` |
-| [`iid_block`](../verus/iid_block/area.json) | 34 | 23 | `rust/crates/format/src/iid_block.rs`, `rust/crates/format/src/iid_native.rs`, `rust/crates/scalar/src/big_endian_128.rs`, `rust/crates/scalar/src/lex.rs` |
+| [`iid_block`](../verus/iid_block/area.json) | 41 | 45 | `rust/crates/format/src/iid_block.rs`, `rust/crates/format/src/iid_native.rs`, `rust/crates/scalar/src/big_endian_128.rs`, `rust/crates/scalar/src/lex.rs`, `rust/crates/storage-encoding/src/algebra/cut.rs` |
 | [`iid_bounds`](../verus/iid_bounds/area.json) | 70 | 76 | `rust/crates/fold-persisted/src/persisted/read_set/file_choice.rs`, `rust/crates/format/src/iid_bounds.rs`, `rust/crates/format/src/iid_native.rs`, `rust/crates/format/src/page_ids.rs`, `rust/crates/format/src/page_walk.rs`, `rust/crates/scalar/src/lex.rs` |
 | [`iid_partition`](../verus/iid_partition/area.json) | 7 | 13 | `rust/crates/format/src/trie/leaf_split_step.rs`, `rust/crates/format/src/trie/partition_step.rs` |
 | [`image_answer`](../verus/image_answer/area.json) | 11 | 9 | `rust/crates/erase-ledger/src/carried/answer.rs` |

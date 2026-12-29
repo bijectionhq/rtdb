@@ -14,6 +14,13 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::algebra_cut::boundary_cuts": "rust/crates/storage-encoding/src/algebra/cut.rs",
+    "proof::algebra_cut::partition_within": "rust/crates/storage-encoding/src/algebra/cut.rs",
+    "proof::algebra_cut::partition_point": "rust/crates/storage-encoding/src/algebra/cut.rs",
+    "proof::lex::first_difference": "rust/crates/scalar/src/lex.rs",
+    "proof::lex::compare_at": "rust/crates/scalar/src/lex.rs",
+    "proof::lex::order": "rust/crates/scalar/src/lex.rs",
+    "proof::lex::transitive": "rust/crates/scalar/src/lex.rs",
     "proof::lex::chained": "rust/crates/scalar/src/lex.rs",
     "proof::iid_block::contains": "rust/crates/format/src/iid_block.rs",
     "proof::iid_block::in_order": "rust/crates/format/src/iid_block.rs",
@@ -50,6 +57,116 @@
     "proof::laws::a_selection_skips_no_fenced_range": "verification/verus/iid_block/laws.rs"
   },
   "controls": {
+    "boundary_requires_a_match": {
+      "defect": "The search must consume at least one item even when the first item fails the test.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/cut.rs", "find": "ensures cut(items, passes, from, at, to),", "replace": "ensures cut(items, passes, from, at, to), from < at,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/cut.rs", "function": "boundary_cuts", "category": "postcondition not satisfied"}]
+    },
+    "discard_partition_progress": {
+      "defect": "A bounded search always returns the start of the search window.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/cut.rs", "find": "boundary_cuts(items@, passes, from as int, low as int, to as int);\n        }\n    }\n    low", "replace": "boundary_cuts(items@, passes, from as int, low as int, to as int);\n        }\n    }\n    from"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/cut.rs", "function": "partition_within", "category": "postcondition not satisfied"}]
+    },
+    "skip_all_intervals": {
+      "defect": "The whole-slice search reports every interval below the first requested id.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/cut.rs", "find": "let at = partition_within(items, 0, items.len(), test);\n    at", "replace": "let at = partition_within(items, 0, items.len(), test);\n    items.len()"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/cut.rs", "function": "partition_point", "category": "postcondition not satisfied"}]
+    },
+    "end_is_a_difference": {
+      "defect": "Reaching the end of two equal keys puts the left key first.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "ensures before(a, b) == smaller(a, b, i),", "replace": "ensures before(a, b) == smaller(a, b, i), i == a.len() ==> before(a, b),"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "first_difference", "category": "postcondition not satisfied"}]
+    },
+    "common_prefix_implies_tie": {
+      "defect": "Matching a nonempty prefix makes two ids equal.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "requires shared(a, b, i),\n    ensures", "replace": "requires shared(a, b, i),\n    ensures i > 0 ==> a == b,"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "compare_at", "category": "postcondition not satisfied"}]
+    },
+    "order_rejects_duplicates": {
+      "defect": "Every pair of ids must have a strict ordering.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "pub proof fn order(a: Seq<u8>, b: Seq<u8>)\n    ensures", "replace": "pub proof fn order(a: Seq<u8>, b: Seq<u8>)\n    ensures before(a, b) || before(b, a),"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "order", "category": "postcondition not satisfied"}]
+    },
+    "strict_chain_changes_length": {
+      "defect": "Three strictly increasing ids cannot all have the same width.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "ensures before(a, c),\n{", "replace": "ensures before(a, c), a.len() != c.len(),\n{"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "transitive", "category": "postcondition not satisfied"}]
+    },
+    "closed_chain_is_strict": {
+      "defect": "A row between inclusive bounds forces the bounds to differ.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "ensures !before(c, a),", "replace": "ensures !before(c, a), before(a, c),"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "chained", "category": "postcondition not satisfied"}]
+    },
+    "strict_upper_endpoint": {
+      "defect": "A strict first comparison rules out equality at the upper endpoint.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "requires before(a, b), !before(c, b),\n    ensures", "replace": "requires before(a, b), !before(c, b),\n    ensures before(b, c),"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "leads", "category": "postcondition not satisfied"}]
+    },
+    "strict_lower_endpoint": {
+      "defect": "A strict second comparison rules out equality at the lower endpoint.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "requires !before(b, a), before(b, c),\n    ensures", "replace": "requires !before(b, a), before(b, c),\n    ensures before(a, b),"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "trails", "category": "postcondition not satisfied"}]
+    },
+    "suffix_must_agree": {
+      "defect": "The last bytes must sort in the same order as the unequal prefixes.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "ensures before(a, b),", "replace": "ensures before(a, b), a.last() <= b.last(),"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "before_extends", "category": "postcondition not satisfied"}]
+    },
+    "byte_uses_wrong_radix": {
+      "defect": "Appending a byte scales the prefix by 255.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian_128.rs", "find": "ensures number(bytes.take(i + 1)) == 256 * number(bytes.take(i)) + bytes[i] as int,", "replace": "ensures number(bytes.take(i + 1)) == 256 * number(bytes.take(i)) + bytes[i] as int, number(bytes.take(i + 1)) == 255 * number(bytes.take(i)) + bytes[i] as int,"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian_128.rs", "function": "append_byte", "category": "postcondition not satisfied"}]
+    },
+    "word_loses_low_byte": {
+      "defect": "The four-byte expansion counts the third byte twice and drops the fourth.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian_128.rs", "find": "256int * bytes[i + 2] + bytes[i + 3],", "replace": "256int * bytes[i + 2] + bytes[i + 3], number(bytes.take(i + 4)) == 256 * number(bytes.take(i + 3)) + bytes[i + 2] as int,"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian_128.rs", "function": "append_word", "category": "postcondition not satisfied"}]
+    },
+    "swap_high_bytes": {
+      "defect": "The decoder swaps the two most significant bytes of each word.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian_128.rs", "find": "a as u32 * 256 + b as u32", "replace": "b as u32 * 256 + a as u32"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian_128.rs", "function": "word", "category": "postcondition not satisfied"}]
+    },
+    "equal_numbers_precede": {
+      "defect": "Equal numeric ids count as strictly ordered in byte order.",
+      "mutate": [{"file": "rust/crates/format/src/iid_native.rs", "find": "ensures lex::before(a, b) == (number(a) < number(b)),", "replace": "ensures lex::before(a, b) == (number(a) < number(b)), lex::before(a, b) == (number(a) <= number(b)),"}],
+      "expect": [{"file": "rust/crates/format/src/iid_native.rs", "function": "number_order", "category": "postcondition not satisfied"}]
+    },
+    "skip_point_hit": {
+      "defect": "A point lookup skips the page when the block contains the requested id.",
+      "mutate": [{"file": "verification/verus/iid_block/laws.rs", "find": "if !contains(keys, key) {", "replace": "if contains(keys, key) {"}],
+      "expect": [{"file": "verification/verus/iid_block/laws.rs", "function": "a_point_skips_no_row", "category": "assertion failed"}]
+    },
+    "reverse_range_bounds": {
+      "defect": "The page skip decision tests the upper bound as the start of the range.",
+      "mutate": [{"file": "verification/verus/iid_block/laws.rs", "find": "if !meets(keys, lower, upper) {", "replace": "if !meets(keys, upper, lower) {"}],
+      "expect": [{"file": "verification/verus/iid_block/laws.rs", "function": "a_range_skips_no_row", "category": "assertion failed"}]
+    },
+    "skip_intersecting_page": {
+      "defect": "A selection skips a page with a matching id.",
+      "mutate": [{"file": "verification/verus/iid_block/laws.rs", "find": "if !intersects(keys, probes) {", "replace": "if intersects(keys, probes) {"}],
+      "expect": [{"file": "verification/verus/iid_block/laws.rs", "function": "a_selection_skips_no_row", "category": "assertion failed"}]
+    },
+    "file_uses_first_id_only": {
+      "defect": "File pruning ignores selected ids after the first id in the file.",
+      "mutate": [{"file": "verification/verus/iid_block/laws.rs", "find": "if !selection_meets(probes, first, last) {", "replace": "if !selection_meets(probes, first, first) {"}],
+      "expect": [{"file": "verification/verus/iid_block/laws.rs", "function": "a_selection_skips_no_file", "category": "assertion failed"}]
+    },
+    "history_uses_last_id_only": {
+      "defect": "A history read prunes the range using its last id for both fences.",
+      "mutate": [{"file": "verification/verus/iid_block/laws.rs", "find": "a_selection_skips_no_file(Ghost(keys@), probes, first, last);", "replace": "a_selection_skips_no_file(Ghost(keys@), probes, last, last);"}],
+      "expect": [{"file": "verification/verus/iid_block/laws.rs", "function": "a_selection_skips_no_fenced_range", "category": "precondition not satisfied"}]
+    },
+    "intervals_use_last_id_only": {
+      "defect": "An interval ending inside a file can be missed by checking only the final id.",
+      "mutate": [{"file": "verification/verus/iid_block/laws.rs", "find": "if !intervals_meet(spans, first, last) {", "replace": "if !intervals_meet(spans, last, last) {"}],
+      "expect": [{"file": "verification/verus/iid_block/laws.rs", "function": "intervals_skip_no_file", "category": "assertion failed"}]
+    },
+    "exclude_first_batch_row": {
+      "defect": "The batch answer excludes the first matching row of each run.",
+      "mutate": [{"file": "verification/verus/iid_block/laws.rs", "find": "== wanted implies start <= r < end by {", "replace": "== wanted implies start < r < end by {"}],
+      "expect": [{"file": "verification/verus/iid_block/laws.rs", "function": "a_batch_read_finds_every_row", "category": "assertion failed"}]
+    },
     "a_written_block_hides_its_row": {
       "defect": "A row that a block holds is told as absent.",
       "mutate": [
