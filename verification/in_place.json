@@ -54905,6 +54905,230 @@
         "rtdb_fold_persisted::unread_cell::unread_cell_step::on_page_number": "rust/crates/fold-persisted/src/unread_cell_step.rs"
       },
       "controls": {
+        "cut_requires_named_rows": {
+          "function": "rtdb_fold_persisted::persisted::page_choice::Looks::at",
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "find": "Self { keys: None, named: false, rows, cut,",
+          "replace": "Self { keys: None, named: true, rows, cut,",
+          "defect": "Exclude deletes from an unrestricted read at the cut."
+        },
+        "prune_named_page": {
+          "function": "rtdb_fold_persisted::persisted::page_choice::Looks::opens",
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "find": "if self.named && !page.names_keys { return false; }",
+          "replace": "if self.named && page.names_keys { return false; }",
+          "defect": "Skip pages that can hold the named keys sought by the read."
+        },
+        "selection_needs_bounds": {
+          "function": "rtdb_fold_persisted::persisted::page_choice::Rows::meet",
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "find": "Some((least, most)) => selection_meets(few, &least, &most),\n                None => true,",
+          "replace": "Some((least, most)) => selection_meets(few, &least, &most),\n                None => false,",
+          "defect": "Discard an explicit ID selection when page bounds are unknown."
+        },
+        "past_cut_drops_equal_end": {
+          "function": "rtdb_fold_persisted::persisted::page_choice::Standing::reaches",
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "find": "fn reaches(&self, until: i64) -> bool { if self.head { self.floor < until } else { self.floor <= until } }",
+          "replace": "fn reaches(&self, until: i64) -> bool { if self.head { self.floor < until } else { self.floor < until } }",
+          "defect": "Apply the strict head cutoff to a historical read at the closing instant."
+        },
+        "unknown_ids_disjoint": {
+          "function": "rtdb_fold_persisted::persisted::page_choice::overlap",
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "find": "let Some((least, most)) = bounds else { return true; };",
+          "replace": "let Some((least, most)) = bounds else { return false; };",
+          "defect": "Treat missing ID bounds as proof of disjointness."
+        },
+        "capped_file_uses_page_end": {
+          "function": "rtdb_fold_persisted::persisted::page_choice::current_until",
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "find": "(None, _) => None,",
+          "replace": "(None, _) => page,",
+          "defect": "Use the page end even when the file cap hides the closing version."
+        },
+        "joined_page_ends_early": {
+          "function": "rtdb_fold_persisted::persisted::page_choice::joined_until",
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "find": "Some(if here < there { there } else { here })",
+          "replace": "Some(if here > there { there } else { here })",
+          "defect": "End a combined page when its earlier part expires."
+        },
+        "unknown_keys_exclude_ranges": {
+          "function": "rtdb_fold_persisted::persisted::page_choice::keys_meet",
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "find": "let Some(ends) = bounds else { return true; };",
+          "replace": "let Some(ends) = bounds else { return false; };",
+          "defect": "Rule out every requested key range without recorded key bounds."
+        },
+        "matching_window_rejected": {
+          "function": "rtdb_fold_persisted::persisted::page_choice::file_meets",
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "find": "if overlap(path, first, last) && overlap(recorded, first, last) { return true; }",
+          "replace": "if overlap(path, first, last) && overlap(recorded, first, last) { return false; }",
+          "defect": "Reject a file when a requested window meets both sets of bounds."
+        },
+        "first_row_excluded": {
+          "function": "rtdb_fold_persisted::persisted::page_choice::last_shown",
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "find": "Some(first) if upper < first => None,",
+          "replace": "Some(first) if upper <= first => None,",
+          "defect": "Lose the first row when it is also the last visible row."
+        },
+        "missing_count_means_empty": {
+          "function": "rtdb_fold_persisted::persisted::page_choice::IdSummary::may_name",
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "find": "IdSummary::Column(None) => true,",
+          "replace": "IdSummary::Column(None) => false,",
+          "defect": "Treat a missing ID count as a count of zero."
+        },
+        "send_starts_at_second_page": {
+          "function": "rtdb_fold_persisted::persisted::page_fetch::SentPages::new",
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "find": "fn new() -> Self { Self { next: 0 } }",
+          "replace": "fn new() -> Self { Self { next: 1 } }",
+          "defect": "Skip the first page before sending any requests."
+        },
+        "send_reports_previous_page": {
+          "function": "rtdb_fold_persisted::persisted::page_fetch::SentPages::next",
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "find": "fn next(&self) -> usize { self.next }",
+          "replace": "fn next(&self) -> usize { self.next.saturating_sub(1) }",
+          "defect": "Report the preceding page after the send cursor advances."
+        },
+        "send_cursor_follows_backwards": {
+          "function": "rtdb_fold_persisted::persisted::page_fetch::SentPages::follow",
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "find": "if self.next < unread { self.next = unread; }",
+          "replace": "if self.next > unread { self.next = unread; }",
+          "defect": "Leave the send cursor behind when the reader moves ahead."
+        },
+        "wait_without_flight": {
+          "function": "rtdb_fold_persisted::persisted::page_fetch::SentPages::step",
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "find": "if repeats && in_flight { return Sending::Wait; }",
+          "replace": "if repeats || in_flight { return Sending::Wait; }",
+          "defect": "Wait for a repeated row even with no request in flight."
+        },
+        "send_returns_advanced_cursor": {
+          "function": "rtdb_fold_persisted::persisted::page_fetch::SentPages::sent",
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "find": "\n        at\n    }",
+          "replace": "\n        self.next\n    }",
+          "defect": "Identify a dispatched page by the next request's position."
+        },
+        "pass_first_unread_page": {
+          "function": "rtdb_fold_persisted::persisted::page_fetch::SentPages::arrived",
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "find": "if at < unread { return Arrival::Passed; }",
+          "replace": "if at <= unread { return Arrival::Passed; }",
+          "defect": "Pass over the first unread page on arrival."
+        },
+        "invalid_span_prunes_page": {
+          "function": "rtdb_fold_persisted::persisted::page_fetch::any_takes",
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "find": "if span.0 > span.1 || span.1 > rows.len() { return true; }",
+          "replace": "if span.0 > span.1 || span.1 > rows.len() { return false; }",
+          "defect": "Use an invalid row span to rule out the page."
+        },
+        "delete_crosses_rows": {
+          "function": "rtdb_fold_persisted::persisted::page_fetch::OnPage::hides",
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "find": "newer && self.row == put.row && self.from <= put.from",
+          "replace": "newer && self.row != put.row && self.from <= put.from",
+          "defect": "Let a newer delete hide a put belonging to a different row."
+        },
+        "split_repeats_middle": {
+          "function": "rtdb_fold_persisted::persisted::page_fetch::halves",
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "find": "((lower, middle), (middle + 1, upper))",
+          "replace": "((lower, middle), (middle, upper))",
+          "defect": "Include the middle ID in both halves."
+        },
+        "prefetch_phantom_page": {
+          "function": "rtdb_fold_persisted::persisted::read_ahead::ReadAhead::new",
+          "file": "rust/crates/fold-persisted/src/persisted/read_ahead.rs",
+          "find": "Self { most_bytes, pages: 0, bytes: 0 }",
+          "replace": "Self { most_bytes, pages: 1, bytes: 0 }",
+          "defect": "Count a page in flight before the first request."
+        },
+        "prefetch_full_window_has_room": {
+          "function": "rtdb_fold_persisted::persisted::read_ahead::ReadAhead::has_room",
+          "file": "rust/crates/fold-persisted/src/persisted/read_ahead.rs",
+          "find": "self.pages < window",
+          "replace": "self.pages <= window",
+          "defect": "Report room in a full read-ahead window."
+        },
+        "prefetch_rejects_exact_fit": {
+          "function": "rtdb_fold_persisted::persisted::read_ahead::ReadAhead::start",
+          "file": "rust/crates/fold-persisted/src/persisted/read_ahead.rs",
+          "find": "bytes > most - self.bytes { return None; }",
+          "replace": "bytes >= most - self.bytes { return None; }",
+          "defect": "Reject a subsequent page that exactly fills the remaining byte budget."
+        },
+        "prefetch_releases_two_slots": {
+          "function": "rtdb_fold_persisted::persisted::read_ahead::ReadAhead::end",
+          "file": "rust/crates/fold-persisted/src/persisted/read_ahead.rs",
+          "find": "self.pages = self.pages.saturating_sub(1);",
+          "replace": "self.pages = self.pages.saturating_sub(2);",
+          "defect": "Release two page slots for one completed request."
+        },
+        "last_search_ignores_target": {
+          "function": "rtdb_fold_persisted::persisted::last_below::LastBelow::new",
+          "file": "rust/crates/fold-persisted/src/persisted/last_below.rs",
+          "find": "Self { target, best: None }",
+          "replace": "Self { target: 0, best: None }",
+          "defect": "Start every search at target zero."
+        },
+        "last_search_excludes_target": {
+          "function": "rtdb_fold_persisted::persisted::last_below::LastBelow::wants",
+          "file": "rust/crates/fold-persisted/src/persisted/last_below.rs",
+          "find": "key <= self.target && match &self.best",
+          "replace": "key < self.target && match &self.best",
+          "defect": "Exclude a row whose key equals the target."
+        },
+        "last_search_equal_bound_unsettled": {
+          "function": "rtdb_fold_persisted::persisted::last_below::LastBelow::settles",
+          "file": "rust/crates/fold-persisted/src/persisted/last_below.rs",
+          "find": "Some((held, _)) => upper <= *held, None => false",
+          "replace": "Some((held, _)) => upper < *held, None => false",
+          "defect": "Leave a part unsettled when its upper bound equals the best key."
+        },
+        "last_search_records_ceiling": {
+          "function": "rtdb_fold_persisted::persisted::last_below::LastBelow::meet",
+          "file": "rust/crates/fold-persisted/src/persisted/last_below.rs",
+          "find": "self.best = Some((key, read));",
+          "replace": "self.best = Some((self.target, read));",
+          "defect": "Store the search target as the key of a lower row."
+        },
+        "last_search_skips_live_part": {
+          "function": "rtdb_fold_persisted::persisted::last_below::LastBelow::next",
+          "file": "rust/crates/fold-persisted/src/persisted/last_below.rs",
+          "find": "if !self.settles(upper) { return Some(part); }",
+          "replace": "if self.settles(upper) { return Some(part); }",
+          "defect": "Pass over a part that can still improve the best row."
+        },
+        "last_search_discards_winner": {
+          "function": "rtdb_fold_persisted::persisted::last_below::LastBelow::into_row",
+          "file": "rust/crates/fold-persisted/src/persisted/last_below.rs",
+          "find": "match self.best { Some((_, row)) => Some(row), None => None }",
+          "replace": "match self.best { Some(_) => None, None => None }",
+          "defect": "Discard the best row when returning the search result."
+        },
+        "last_search_records_first_position": {
+          "function": "rtdb_fold_persisted::persisted::last_below::LastBelow::of_page",
+          "file": "rust/crates/fold-persisted/src/persisted/last_below.rs",
+          "find": "if last.wants(at) { last.best = Some((at, row)); }",
+          "replace": "if last.wants(at) { last.best = Some((at, 0)); }",
+          "defect": "Pair the winning key with the first row regardless of its position."
+        },
+        "last_parts_skip_first": {
+          "function": "rtdb_fold_persisted::persisted::last_below::Parts::of",
+          "file": "rust/crates/fold-persisted/src/persisted/last_below.rs",
+          "find": "Self { parts, next: 0 }",
+          "replace": "Self { parts, next: 1 }",
+          "defect": "Start part traversal after the first candidate."
+        },
         "genesis_invents_epoch": {
           "function": "rtdb_fold_persisted::witness::HeadWitness::default",
           "file": "rust/crates/fold-persisted/src/witness.rs",
