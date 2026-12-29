@@ -8393,3 +8393,142 @@ pub(super) fn union_last_index(same: bool) -> usize {
 pub(super) fn split_boundary(cut: u32, below: Option<u32>, above: Option<u32>, retained: bool) -> bool {
     !retained && above == Some(cut) && match below { Some(k) => k < cut, None => true }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (reversed == (least, odd) && held != back),
+))]
+pub(super) fn duplicate_cut_stability(
+    least: SlotHit, odd: SlotHit, reversed: (SlotHit, SlotHit), held: Option<u32>, back: Option<u32>,
+) -> bool {
+    reversed == (least, odd) && held != back
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match (first, last) {
+        (None, None) => count == 0,
+        (Some(a), Some(b)) => count > 0 && a <= b && (a == b) == (count == 1),
+        _ => false,
+    }),
+))]
+pub(super) fn scan_endpoints(count: usize, first: Option<i32>, last: Option<i32>) -> bool {
+    match (first, last) {
+        (None, None) => count == 0,
+        (Some(a), Some(b)) => if count == 1 { a == b } else { count > 1 && a < b },
+        _ => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (reverse == (if page.2 is Some { (page.2, page.1, page.0) }
+        else if page.1 is Some { (page.1, page.0, None) } else { (page.0, None, None) })),
+))]
+pub(super) fn page_reverse_order(page: SlotHits, reverse: SlotHits) -> bool {
+    match page {
+        (a, b, Some(c)) => reverse == (Some(c), b, a),
+        (a, Some(b), None) => reverse == (Some(b), a, None),
+        (a, None, None) => reverse == (a, None, None),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (equal == !same && (same ==> left is None && right is Some) && (!same ==> left == right)),
+))]
+pub(super) fn fork_reunion(same: bool, equal: bool, left: Option<u32>, right: Option<u32>) -> bool {
+    if same { !equal && left.is_none() && right.is_some() } else { equal && left == right }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (observed.0 == observed.1 && observed.0 == (if probe == second.0 { !second.1 }
+        else if probe == first.0 { !first.1 } else { prior })),
+))]
+pub(super) fn paired_set_frame(
+    probe: u32, first: (u32, bool), second: (u32, bool), prior: bool, observed: (bool, bool),
+) -> bool {
+    let middle = if probe == first.0 { !first.1 } else { prior };
+    let last = if probe == second.0 { !second.1 } else { middle };
+    observed == (last, last)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (undo == (value, indexed(prior) != indexed(value)) && restored == (true, true)),
+))]
+pub(super) fn index_round_trip(
+    prior: Option<u32>, value: Option<u32>, undo: (Option<u32>, bool), restored: (bool, bool),
+) -> bool {
+    undo.0 == value && undo.1 == (odd_payload(prior).is_some() != odd_payload(value).is_some())
+        && restored.0 && restored.1
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (prior == tree && tree == shared && (prior is Some ==> prior->Some_0.0 < key)),
+))]
+pub(super) fn write_predecessor(key: u32, prior: SlotHit, tree: SlotHit, shared: SlotHit) -> bool {
+    tree == prior && shared == prior && match prior { Some((k, _)) => k < key, None => true }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (removed == held && missing is None && original == (match held { Some(v) => Some((key, v)), None => None })),
+))]
+pub(super) fn detached_read(
+    key: u32, held: Option<u32>, removed: Option<u32>, original: SlotHit, missing: Option<u32>,
+) -> bool {
+    removed == held && missing.is_none() && original == replacement(key, held)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (hits as int == left as int + right as int && (starts.0 is Some) == (left > 0)
+        && (starts.1 is Some) == (right > 0)),
+))]
+pub(super) fn time_partition_sizes(hits: usize, left: usize, right: usize, starts: (Option<i64>, Option<i64>)) -> bool {
+    left <= hits && hits - left == right && starts.0.is_some() == (left != 0) && starts.1.is_some() == (right != 0)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (below == Some((key, value)) && above == below),
+))]
+pub(super) fn write_from_ends(key: u32, value: u32, below: SlotHit, above: SlotHit) -> bool {
+    below == Some((key, value)) && above == Some((key, value))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (saved == (before, before) && live == (Some(2u32), Some(2u32)) && before != live.0),
+))]
+pub(super) fn borrowed_map_versions(
+    before: Option<u32>, saved: (Option<u32>, Option<u32>), live: (Option<u32>, Option<u32>),
+) -> bool {
+    saved.0 == before && saved.1 == before && live.0 == Some(2) && live.1 == live.0 && before != live.0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (common == 0 && joined as int == left as int + right as int),
+))]
+pub(super) fn borrowed_union_partition(left: usize, right: usize, joined: usize, common: usize) -> bool {
+    common == 0 && left <= joined && joined - left == right
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (native == shared && (native is None) == (below == 0) && (native is Some ==> native->Some_0 < item)),
+))]
+pub(super) fn entry_predecessor(item: u32, native: Option<u32>, shared: Option<u32>, below: usize) -> bool {
+    shared == native && match native { Some(k) => below > 0 && k < item, None => below == 0 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (saved is Some && extra is None && common == (if same { saved } else { None })),
+))]
+pub(super) fn singleton_intersection(same: bool, common: Option<u32>, extra: Option<u32>, saved: Option<u32>) -> bool {
+    saved.is_some() && extra.is_none() && if same { common == saved } else { common.is_none() }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (original == (low, last, high) && low is Some && last is Some && high is Some
+        && low->Some_0 < last->Some_0 && last->Some_0 < high->Some_0),
+))]
+pub(super) fn pop_reassembly(
+    original: (Option<u32>, Option<u32>, Option<u32>), low: Option<u32>, high: Option<u32>, last: Option<u32>,
+) -> bool {
+    match (low, last, high) {
+        (Some(a), Some(b), Some(c)) => a < b && b < c && original == (low, last, high),
+        _ => false,
+    }
+}

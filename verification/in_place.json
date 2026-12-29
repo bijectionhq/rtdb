@@ -154724,6 +154724,21 @@
         "rtdb_storage_encoding::keyed::oracle::borrowed_union_sources": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::entry_suffix": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::union_last_index": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::duplicate_cut_stability": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::scan_endpoints": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::page_reverse_order": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::fork_reunion": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::paired_set_frame": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::index_round_trip": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::write_predecessor": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::detached_read": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::time_partition_sizes": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::write_from_ends": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::borrowed_map_versions": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::borrowed_union_partition": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::entry_predecessor": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::singleton_intersection": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::pop_reassembly": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::split_boundary": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::split_reverse_drain": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::alias_union": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -162883,6 +162898,111 @@
           "find": "pub(super) fn union_last_index(same: bool) -> usize {\n    if same { 0 } else { 1 }\n}",
           "replace": "pub(super) fn union_last_index(same: bool) -> usize {\n    if same { 0 } else { 0 }\n}",
           "defect": "Uses the first rank for a two-key union."
+        },
+        "keyed_oracle_duplicate_cut_stability": {
+          "function": "rtdb_storage_encoding::keyed::oracle::duplicate_cut_stability",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn duplicate_cut_stability(\n    least: SlotHit, odd: SlotHit, reversed: (SlotHit, SlotHit), held: Option<u32>, back: Option<u32>,\n) -> bool {\n    reversed == (least, odd) && held != back\n}",
+          "replace": "pub(super) fn duplicate_cut_stability(\n    least: SlotHit, odd: SlotHit, reversed: (SlotHit, SlotHit), held: Option<u32>, back: Option<u32>,\n) -> bool {\n    reversed == (least, odd) && held == back\n}",
+          "defect": "Requires reversal to preserve the first duplicate payload."
+        },
+        "keyed_oracle_scan_endpoints": {
+          "function": "rtdb_storage_encoding::keyed::oracle::scan_endpoints",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn scan_endpoints(count: usize, first: Option<i32>, last: Option<i32>) -> bool {\n    match (first, last) {\n        (None, None) => count == 0,\n        (Some(a), Some(b)) => if count == 1 { a == b } else { count > 1 && a < b },\n        _ => false,\n    }\n}",
+          "replace": "pub(super) fn scan_endpoints(count: usize, first: Option<i32>, last: Option<i32>) -> bool {\n    match (first, last) {\n        (None, None) => count == 0,\n        (Some(a), Some(b)) => if count == 1 { a == b } else { count > 1 && a <= b },\n        _ => false,\n    }\n}",
+          "defect": "Allows repeated endpoints on a multi-row scan."
+        },
+        "keyed_oracle_page_reverse_order": {
+          "function": "rtdb_storage_encoding::keyed::oracle::page_reverse_order",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn page_reverse_order(page: SlotHits, reverse: SlotHits) -> bool {\n    match page {\n        (a, b, Some(c)) => reverse == (Some(c), b, a),\n        (a, Some(b), None) => reverse == (Some(b), a, None),\n        (a, None, None) => reverse == (a, None, None),\n    }\n}",
+          "replace": "pub(super) fn page_reverse_order(page: SlotHits, reverse: SlotHits) -> bool {\n    match page {\n        (a, b, Some(c)) => reverse == (Some(c), a, b),\n        (a, Some(b), None) => reverse == (Some(b), a, None),\n        (a, None, None) => reverse == (a, None, None),\n    }\n}",
+          "defect": "Swaps the final two hits in a reversed full page."
+        },
+        "keyed_oracle_fork_reunion": {
+          "function": "rtdb_storage_encoding::keyed::oracle::fork_reunion",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn fork_reunion(same: bool, equal: bool, left: Option<u32>, right: Option<u32>) -> bool {\n    if same { !equal && left.is_none() && right.is_some() } else { equal && left == right }\n}",
+          "replace": "pub(super) fn fork_reunion(same: bool, equal: bool, left: Option<u32>, right: Option<u32>) -> bool {\n    if same { equal && left.is_none() && right.is_some() } else { equal && left == right }\n}",
+          "defect": "Accepts identical forks after conflicting edits."
+        },
+        "keyed_oracle_paired_set_frame": {
+          "function": "rtdb_storage_encoding::keyed::oracle::paired_set_frame",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn paired_set_frame(\n    probe: u32, first: (u32, bool), second: (u32, bool), prior: bool, observed: (bool, bool),\n) -> bool {\n    let middle = if probe == first.0 { !first.1 } else { prior };\n    let last = if probe == second.0 { !second.1 } else { middle };\n    observed == (last, last)\n}",
+          "replace": "pub(super) fn paired_set_frame(\n    probe: u32, first: (u32, bool), second: (u32, bool), prior: bool, observed: (bool, bool),\n) -> bool {\n    let middle = if probe == first.0 { !first.1 } else { prior };\n    let last = if probe == second.0 { second.1 } else { middle };\n    observed == (last, last)\n}",
+          "defect": "Reverses the last membership edit."
+        },
+        "keyed_oracle_index_round_trip": {
+          "function": "rtdb_storage_encoding::keyed::oracle::index_round_trip",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn index_round_trip(\n    prior: Option<u32>, value: Option<u32>, undo: (Option<u32>, bool), restored: (bool, bool),\n) -> bool {\n    undo.0 == value && undo.1 == (odd_payload(prior).is_some() != odd_payload(value).is_some())\n        && restored.0 && restored.1\n}",
+          "replace": "pub(super) fn index_round_trip(\n    prior: Option<u32>, value: Option<u32>, undo: (Option<u32>, bool), restored: (bool, bool),\n) -> bool {\n    undo.0 == value && undo.1 == (odd_payload(prior).is_some() != odd_payload(value).is_some())\n        && restored.0 && !restored.1\n}",
+          "defect": "Accepts a stale secondary index after undo."
+        },
+        "keyed_oracle_write_predecessor": {
+          "function": "rtdb_storage_encoding::keyed::oracle::write_predecessor",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn write_predecessor(key: u32, prior: SlotHit, tree: SlotHit, shared: SlotHit) -> bool {\n    tree == prior && shared == prior && match prior { Some((k, _)) => k < key, None => true }\n}",
+          "replace": "pub(super) fn write_predecessor(key: u32, prior: SlotHit, tree: SlotHit, shared: SlotHit) -> bool {\n    tree == prior && shared != prior && match prior { Some((k, _)) => k < key, None => true }\n}",
+          "defect": "Accepts a changed predecessor in the persistent map."
+        },
+        "keyed_oracle_detached_read": {
+          "function": "rtdb_storage_encoding::keyed::oracle::detached_read",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn detached_read(\n    key: u32, held: Option<u32>, removed: Option<u32>, original: SlotHit, missing: Option<u32>,\n) -> bool {\n    removed == held && missing.is_none() && original == replacement(key, held)\n}",
+          "replace": "pub(super) fn detached_read(\n    key: u32, held: Option<u32>, removed: Option<u32>, original: SlotHit, missing: Option<u32>,\n) -> bool {\n    removed == held && missing.is_some() && original == replacement(key, held)\n}",
+          "defect": "Permits the detached map to retain the removed row."
+        },
+        "keyed_oracle_time_partition_sizes": {
+          "function": "rtdb_storage_encoding::keyed::oracle::time_partition_sizes",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn time_partition_sizes(hits: usize, left: usize, right: usize, starts: (Option<i64>, Option<i64>)) -> bool {\n    left <= hits && hits - left == right && starts.0.is_some() == (left != 0) && starts.1.is_some() == (right != 0)\n}",
+          "replace": "pub(super) fn time_partition_sizes(hits: usize, left: usize, right: usize, starts: (Option<i64>, Option<i64>)) -> bool {\n    left <= hits && hits - left <= right && starts.0.is_some() == (left != 0) && starts.1.is_some() == (right != 0)\n}",
+          "defect": "Counts an overlapping partition twice."
+        },
+        "keyed_oracle_write_from_ends": {
+          "function": "rtdb_storage_encoding::keyed::oracle::write_from_ends",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn write_from_ends(key: u32, value: u32, below: SlotHit, above: SlotHit) -> bool {\n    below == Some((key, value)) && above == Some((key, value))\n}",
+          "replace": "pub(super) fn write_from_ends(key: u32, value: u32, below: SlotHit, above: SlotHit) -> bool {\n    below == Some((key, value)) && above == Some((value, key))\n}",
+          "defect": "Swaps key and payload at the inclusive lower edge."
+        },
+        "keyed_oracle_borrowed_map_versions": {
+          "function": "rtdb_storage_encoding::keyed::oracle::borrowed_map_versions",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn borrowed_map_versions(\n    before: Option<u32>, saved: (Option<u32>, Option<u32>), live: (Option<u32>, Option<u32>),\n) -> bool {\n    saved.0 == before && saved.1 == before && live.0 == Some(2) && live.1 == live.0 && before != live.0\n}",
+          "replace": "pub(super) fn borrowed_map_versions(\n    before: Option<u32>, saved: (Option<u32>, Option<u32>), live: (Option<u32>, Option<u32>),\n) -> bool {\n    saved.0 == before && saved.1 == before && live.0 == Some(2) && live.1 == before && before != live.0\n}",
+          "defect": "Reads the stale payload through an equal borrowed key."
+        },
+        "keyed_oracle_borrowed_union_partition": {
+          "function": "rtdb_storage_encoding::keyed::oracle::borrowed_union_partition",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn borrowed_union_partition(left: usize, right: usize, joined: usize, common: usize) -> bool {\n    common == 0 && left <= joined && joined - left == right\n}",
+          "replace": "pub(super) fn borrowed_union_partition(left: usize, right: usize, joined: usize, common: usize) -> bool {\n    common != 0 && left <= joined && joined - left == right\n}",
+          "defect": "Accepts overlap between disjoint borrowed groups."
+        },
+        "keyed_oracle_entry_predecessor": {
+          "function": "rtdb_storage_encoding::keyed::oracle::entry_predecessor",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn entry_predecessor(item: u32, native: Option<u32>, shared: Option<u32>, below: usize) -> bool {\n    shared == native && match native { Some(k) => below > 0 && k < item, None => below == 0 }\n}",
+          "replace": "pub(super) fn entry_predecessor(item: u32, native: Option<u32>, shared: Option<u32>, below: usize) -> bool {\n    shared == native && match native { Some(k) => below > 0 && k <= item, None => below == 0 }\n}",
+          "defect": "Lets the inserted item precede itself."
+        },
+        "keyed_oracle_singleton_intersection": {
+          "function": "rtdb_storage_encoding::keyed::oracle::singleton_intersection",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn singleton_intersection(same: bool, common: Option<u32>, extra: Option<u32>, saved: Option<u32>) -> bool {\n    saved.is_some() && extra.is_none() && if same { common == saved } else { common.is_none() }\n}",
+          "replace": "pub(super) fn singleton_intersection(same: bool, common: Option<u32>, extra: Option<u32>, saved: Option<u32>) -> bool {\n    saved.is_some() && extra.is_some() && if same { common == saved } else { common.is_none() }\n}",
+          "defect": "Requires a second common key in singleton sets."
+        },
+        "keyed_oracle_pop_reassembly": {
+          "function": "rtdb_storage_encoding::keyed::oracle::pop_reassembly",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn pop_reassembly(\n    original: (Option<u32>, Option<u32>, Option<u32>), low: Option<u32>, high: Option<u32>, last: Option<u32>,\n) -> bool {\n    match (low, last, high) {\n        (Some(a), Some(b), Some(c)) => a < b && b < c && original == (low, last, high),\n        _ => false,\n    }\n}",
+          "replace": "pub(super) fn pop_reassembly(\n    original: (Option<u32>, Option<u32>, Option<u32>), low: Option<u32>, high: Option<u32>, last: Option<u32>,\n) -> bool {\n    match (low, last, high) {\n        (Some(a), Some(b), Some(c)) => a < b && b < c && original == (low, high, last),\n        _ => false,\n    }\n}",
+          "defect": "Reassembles the set in removal order."
         },
         "keyed_oracle_split_boundary": {
           "function": "rtdb_storage_encoding::keyed::oracle::split_boundary",
