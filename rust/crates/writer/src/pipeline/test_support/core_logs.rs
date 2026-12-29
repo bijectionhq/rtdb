@@ -19,13 +19,22 @@ impl CellLogs {
     /// writer's job loop does with no workers to dispatch to.
     pub async fn compact_all(&self, db_id: Uuid, writer: &mut WriterCore) -> Result<()> {
         use rtdb_maintenance::jobs::{JobBuilder, JobReply};
-        let Some(root) = writer.flush_read().job_root() else { return Ok(()) };
         let worker = self.jobs();
         let cancellation = tokio_util::sync::CancellationToken::new();
-        for request in worker.compaction_requests(db_id, root).await? {
-            if let Some(built) = worker.build(&request, &cancellation).await? {
-                writer.flush_writer().accept_job(&request, JobReply::Built(built)).await?;
+        for _ in 0..32 {
+            let Some(root) = writer.flush_read().job_root() else { return Ok(()) };
+            let requests = worker.compaction_requests(db_id, root).await?;
+            if requests.is_empty() { return Ok(()); }
+            let mut applied = false;
+            for request in requests {
+                if let Some(built) = worker.build(&request, &cancellation).await?
+                    && writer.flush_writer().accept_job(&request, JobReply::Built(built)).await? == Some(rtdb_catalog::Decision::Applied)
+                {
+                    applied = true;
+                    break;
+                }
             }
+            if !applied { return Ok(()); }
         }
         Ok(())
     }

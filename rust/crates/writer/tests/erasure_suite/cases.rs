@@ -74,27 +74,29 @@ macro_rules! writer_case_helpers {
         pub(crate) async fn compact_all_on(worker: &rtdb_maintenance::jobs::DomainJobs, cell: &Cell, db_id: Uuid, writer: &WriterHandle) {
             use rtdb_maintenance::jobs::{JobBuilder, JobReply};
             let cancellation = tokio_util::sync::CancellationToken::new();
-            for request in cell.jobs.compaction_requests(db_id, writer.job_root().await.unwrap().unwrap()).await.unwrap() {
-                if let Some(built) = worker.build(&request, &cancellation).await.unwrap() {
-                    writer.accept_job(request, JobReply::Built(built)).await.unwrap();
+            for _ in 0..32 {
+                let Some(root) = writer.job_root().await.unwrap() else { return };
+                let requests = cell.jobs.compaction_requests(db_id, root).await.unwrap();
+                if requests.is_empty() { return; }
+                let mut applied = false;
+                for request in requests {
+                    if let Some(built) = worker.build(&request, &cancellation).await.unwrap()
+                        && writer.accept_job(request, JobReply::Built(built)).await.unwrap() == Some(rtdb_catalog::Decision::Applied)
+                    {
+                        applied = true;
+                        break;
+                    }
                 }
+                if !applied { return; }
             }
         }
 
         /// Flushes `writer` past what its jobs replace: a write, every compaction its root offers, then two more cuts so that no
         /// retained root names what they replaced.
         pub(crate) async fn drain(cell: &Cell, db_id: Uuid, writer: &WriterHandle, key: u8) {
-            use rtdb_maintenance::jobs::{JobBuilder, JobReply};
-            let worker = &cell.jobs;
-            let cancellation = tokio_util::sync::CancellationToken::new();
             writer.transact(put(key, i64::from(key), "drain")).await.unwrap();
             writer.flush().await.unwrap();
-            let root = writer.job_root().await.unwrap().unwrap();
-            for request in cell.jobs.compaction_requests(db_id, root).await.unwrap() {
-                if let Some(built) = worker.build(&request, &cancellation).await.unwrap() {
-                    writer.accept_job(request, JobReply::Built(built)).await.unwrap();
-                }
-            }
+            compact_all(cell, db_id, writer).await;
             for key in [key + 1, key + 2] {
                 writer.transact(put(key, i64::from(key), "drain")).await.unwrap();
                 writer.flush().await.unwrap();

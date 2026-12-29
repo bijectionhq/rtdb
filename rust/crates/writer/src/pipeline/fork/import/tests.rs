@@ -512,7 +512,8 @@ async fn imported_boundary_orders_five_files_and_keeps_the_covered_cut() {
     let state = second.state();
     let entries: Vec<_> = state.retained_entries(Lsn(4), Lsn(11)).unwrap().map(|(_, sections)| sections).collect();
     let frontier = receipts[1].basis.version();
-    assert_eq!(entries[0].decode_section::<FlushCut>().unwrap(), Some(FlushCut::Own {
+    // Lsn(4) is the Beacon that stand_on_a_proof appends over replayed records before FlushCut.
+    assert_eq!(entries[1].decode_section::<FlushCut>().unwrap(), Some(FlushCut::Own {
         through_tx: frontier,
     }));
     let names = [
@@ -520,7 +521,7 @@ async fn imported_boundary_orders_five_files_and_keeps_the_covered_cut() {
         table.table_ref(), TableRef::new("sys", "kernel_funded$changes"), TableRef::new("sys", "kernel_funded$places"),
     ];
     let head = second.head();
-    for (entry, name) in entries[1..7].iter().zip(&names) {
+    for (entry, name) in entries[2..7].iter().zip(&names) {
         let published = entry.decode_section::<CatalogPublish>().unwrap().unwrap().0;
         assert_eq!(head.catalog().table_catalog().table_of(published.publication().table_oid), Some(name));
         assert_eq!(published.publication().tail.unwrap().1, frontier);

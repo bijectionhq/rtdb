@@ -3289,13 +3289,15 @@ pub(super) mod publication_tests {
 
     async fn compact_all(cell: &Cell, writer: &mut WriterCore) {
         let token = tokio_util::sync::CancellationToken::new();
-        for _ in 0..8 {
+        for _ in 0..32 {
             let root = writer.flush_read().job_root().unwrap();
             let requests = cell.jobs.compaction_requests(DATABASE, root).await.unwrap();
             if requests.is_empty() { return; }
             for request in requests {
                 let reply = cell.jobs.build_reply(&request, &token).await.unwrap();
-                writer.flush_writer().accept_job(&request, reply).await.unwrap();
+                if writer.flush_writer().accept_job(&request, reply).await.unwrap() == Some(Decision::Applied) {
+                    break;
+                }
             }
         }
         panic!("compaction did not run out");

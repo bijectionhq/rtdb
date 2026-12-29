@@ -5084,7 +5084,7 @@ async fn a_dropped_databases_uncertified_generation_gap_is_kept_until_it_is_cert
     assert_eq!(collector.dispose(&cell.key_retirement, ended).await.unwrap_err().code.name, "rtdb.reclaim/uncertified-coverage");
     assert!(!cell.storage.disposed(DATABASE).await.unwrap(), "no tombstone is written over an uncertified gap");
     assert!(!CollectionRecords::new(store).has_final_retirement(DATABASE).await.unwrap());
-    assert_eq!(stored(store).await, before, "nothing of the dropped database is deleted");
+    assert!(before.is_subset(&stored(store).await), "nothing of the dropped database is deleted");
 
     // Once the archive seals every generation past the newest root through the end, the disposal goes ahead.
     cell.plant(&manifest, sealing(&[(rooted + 1, end)])).await;

@@ -10,7 +10,7 @@ pub const ERASE_LEDGER_BUDGET: Code = Code::new(rtdb_value::error::Overload::Era
 pub const ERASES_UNREAD: Code = Code::new("rtdb.erasure/erases-unread", Kind::Unavailable(UnavailableKind::Unavailable));
 /// A question needs rows of old erases that stay in the ledger, and the ledger could not be read. Whether an erase explains
 /// what was found is not known now. It is neither "erased" nor "lost", and a later try can answer.
-pub const ERASES_NOT_KNOWN: Code = Code::new("rtdb.erasure/erases-not-known", Kind::Unavailable(UnavailableKind::Unavailable));
+pub const ERASES_NOT_KNOWN: Code = Code::new("rtdb.erasure/erases-not-known", Kind::Busy(BusyKind::Busy));
 /// More units of one write have to be looked up among the older erases than one write may keep answers for. No repeat helps: the
 /// caller divides the write.
 pub const TOO_MANY_UNITS: Code =

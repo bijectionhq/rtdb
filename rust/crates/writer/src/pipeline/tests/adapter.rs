@@ -430,13 +430,16 @@ async fn compact_until_done(cell: &Cell, database: Uuid, writer: &mut WriterCore
 
     let cancellation = tokio_util::sync::CancellationToken::new();
     let mut applied = 0;
-    for _ in 0..8 {
+    for _ in 0..32 {
         let requests = cell.jobs.compaction_requests(database, writer.flush_read().job_root().unwrap()).await.unwrap();
         if requests.is_empty() { return applied; }
         for request in requests {
             let Some(built) = cell.jobs.build(&request, &cancellation).await.unwrap() else { continue };
             let decision = writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap();
-            applied += usize::from(decision == Some(rtdb_catalog::Decision::Applied));
+            if decision == Some(rtdb_catalog::Decision::Applied) {
+                applied += 1;
+                break;
+            }
         }
     }
     panic!("the root offers compactions without end");
@@ -2080,7 +2083,10 @@ async fn an_erase_that_names_more_than_its_units_withholds_its_receipt_from_ever
         let delete = adapter::Mutation::Delete { table, key: row.key, units: Default::default() };
         let ops = deletes.then_some(delete).into_iter().chain([primary]).collect();
         let erase = submission(&cell, &writer, 2, guards, ops);
-        let first = submit(&mut writer, epoch, erase.clone()).await;
+        let bound_erase = GuardedWrite::adapter_admitted(PRINCIPAL, erase.clone(), DecisionScope::unrestricted())
+            .with_decision(Some(rtdb_submit::submit::decision::Binding { salt: [2; 32], request: [2; 32] }));
+        let first = writer.apply_serial_transaction(&bound_erase, crate::pipeline::TransactionOrder::Bound { epoch }, rtdb_tx_contract::premises::FreshPremises::NONE)
+            .await.unwrap().into_receipt();
         assert!(matches!(&first.adapter, Some(Evidence::Applied { .. })), "{first:?}");
         let head = writer.head().cut();
         let retried = submit(&mut writer, epoch, erase).await;
@@ -2762,14 +2768,20 @@ async fn an_undone_key_stays_used_through_nested_restores_and_compaction() {
     let mut receipts = Vec::new();
     for retry in 2..=4 {
         let request = submission(&cell, &writer, retry, vec![], vec![put_value(&[retry], b"first line")]);
-        receipts.push(submit(&mut writer, epoch, request.clone()).await);
+        let bound = GuardedWrite::adapter_admitted(PRINCIPAL, request.clone(), DecisionScope::unrestricted())
+            .with_decision(Some(rtdb_submit::submit::decision::Binding { salt: [retry; 32], request: [retry; 32] }));
+        receipts.push(writer.apply_serial_transaction(&bound, crate::pipeline::TransactionOrder::Bound { epoch }, rtdb_tx_contract::premises::FreshPremises::NONE)
+            .await.unwrap().into_receipt());
         requests.push(request);
     }
     // To the second write: the third is undone.
     cell.reach(receipts[2].system_time.0 + 1_000);
     writer.forks().restore_to(receipts[1].system_time).await.unwrap();
     let between = submission(&cell, &writer, 5, vec![], vec![put_value(&[5], b"second line")]);
-    receipts.push(submit(&mut writer, epoch, between.clone()).await);
+    let bound_between = GuardedWrite::adapter_admitted(PRINCIPAL, between.clone(), DecisionScope::unrestricted())
+        .with_decision(Some(rtdb_submit::submit::decision::Binding { salt: [5; 32], request: [5; 32] }));
+    receipts.push(writer.apply_serial_transaction(&bound_between, crate::pipeline::TransactionOrder::Bound { epoch }, rtdb_tx_contract::premises::FreshPremises::NONE)
+        .await.unwrap().into_receipt());
     requests.push(between);
     // To the first write: the second, and the one between the two restores, are undone as well.
     cell.reach(receipts[3].system_time.0 + 1_000);
@@ -5334,9 +5346,9 @@ async fn a_fork_takes_writes_again_once_a_family_erase_ended_its_bounded_row() {
     assert!(matches!(submit(&mut root, root_epoch, define).await.adapter, Some(Evidence::Applied { .. })));
 
     let (mut fork, epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
-    let own = submission(&cell, &fork, 1, vec![], vec![seat(b"first", b"v", &[UNIT])]);
+    let own = submission(&cell, &fork, 11, vec![], vec![seat(b"first", b"v", &[UNIT])]);
     assert!(matches!(submit(&mut fork, epoch, own).await.adapter, Some(Evidence::Applied { .. })));
-    let full = submission(&cell, &fork, 2, vec![], vec![seat(b"second", b"v", &[])]);
+    let full = submission(&cell, &fork, 12, vec![], vec![seat(b"second", b"v", &[])]);
     assert!(matches!(submit(&mut fork, epoch, full).await.adapter, Some(Evidence::Refused(_))));
     end_idle_hold(&fork).await;
     let erase = submission(&cell, &root, 2, vec![], vec![erase_unit(UNIT)]);
@@ -5346,10 +5358,10 @@ async fn a_fork_takes_writes_again_once_a_family_erase_ended_its_bounded_row() {
     cell.pass_writes_of(&fork);
     fork.erasure_work().hold_family_closure().await.unwrap();
     assert!(resolution_of(&fork, CHILD, DATABASE, position).await.is_some());
-    let next = submission(&cell, &fork, 3, vec![], vec![seat(b"second", b"v", &[])]);
+    let next = submission(&cell, &fork, 13, vec![], vec![seat(b"second", b"v", &[])]);
     let applied = submit(&mut fork, epoch, next).await;
     assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })), "the erased row gave its seat back: {applied:?}");
-    let over = submission(&cell, &fork, 4, vec![], vec![seat(b"third", b"v", &[])]);
+    let over = submission(&cell, &fork, 14, vec![], vec![seat(b"third", b"v", &[])]);
     assert!(matches!(submit(&mut fork, epoch, over).await.adapter, Some(Evidence::Refused(_))), "one seat came back");
 }
 
@@ -5424,10 +5436,10 @@ async fn a_fork_whose_row_has_a_long_history_takes_writes_again_after_an_erase_o
     assert!(matches!(submit(&mut root, root_epoch, written).await.adapter, Some(Evidence::Applied { .. })));
     let (mut fork, fork_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
     let long = vec![b'x'; 512 << 10];
-    for retry in 1..=VERSIONS {
+    for retry in 10..(10 + VERSIONS) {
         let again = submission(&cell, &fork, retry, vec![], vec![put_in_family(b"ada", &long, &[UNIT])]);
         assert!(matches!(submit(&mut fork, fork_epoch, again).await.adapter, Some(Evidence::Applied { .. })));
-        if retry % 8 == 0 { fork.flush_writer().flush().await.unwrap(); }
+        if (retry - 9) % 8 == 0 { fork.flush_writer().flush().await.unwrap(); }
     }
     end_idle_hold(&fork).await;
     let erase = submission(&cell, &root, 3, vec![], vec![erase_unit(UNIT)]);
@@ -5435,7 +5447,7 @@ async fn a_fork_whose_row_has_a_long_history_takes_writes_again_after_an_erase_o
     let position = newest_erase(&root, DATABASE).await;
 
     fork.options.memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
-    assert!(!put_refused(&cell, &mut fork, fork_epoch, VERSIONS + 1, b"later", b"unit/other").await);
+    assert!(!put_refused(&cell, &mut fork, fork_epoch, 10 + VERSIONS, b"later", b"unit/other").await);
     let whole = usize::from(VERSIONS) * long.len();
     assert!(fork.options.memory.peak_bytes() < whole, "no read held the history: {}", fork.options.memory.peak_bytes());
     let resolved = resolution_of(&fork, CHILD, DATABASE, position).await.expect("the write resolved the erase first");
@@ -5877,7 +5889,7 @@ async fn compact_except(cell: &Cell, writer: &mut WriterCore, spared: impl Fn(&r
     use rtdb_maintenance::jobs::{JobBuilder, JobReply};
 
     let cancellation = tokio_util::sync::CancellationToken::new();
-    for _ in 0..8 {
+    for _ in 0..32 {
         let tries = writer.head().catalog().tries(&adapter_table().table_ref()).await.unwrap();
         let spared: BTreeSet<_> = tries.files().iter().filter(|file| spared(file)).map(|file| file.meta.object.name).collect();
         let mut landed = false;
@@ -5886,7 +5898,10 @@ async fn compact_except(cell: &Cell, writer: &mut WriterCore, spared: impl Fn(&r
             let Some(built) = cell.jobs.build(&request, &cancellation).await.unwrap() else { continue };
             if built.publication().inputs.iter().any(|input| spared.contains(input)) { continue; }
             // The root can still offer a job whose files an earlier round replaced.
-            landed |= writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap() == Some(rtdb_catalog::Decision::Applied);
+            if writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap() == Some(rtdb_catalog::Decision::Applied) {
+                landed = true;
+                break;
+            }
         }
         if !landed { return; }
     }

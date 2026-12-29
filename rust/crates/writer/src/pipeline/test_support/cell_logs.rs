@@ -215,7 +215,18 @@ impl CellLogs {
     pub async fn bear_fork(&self, child: Uuid, parent: Uuid, at: u64, root: [u8; 32], cut: ForkCut, window: Duration) -> Result<ColdImage> {
         use rtdb_fold_persisted::durable_roots::{RootNamed, birth_window, object_at};
 
-        let inherited = object_at(self.store.as_ref(), parent, Lsn(at), RootNamed::Catalog(root)).await?;
+        let inherited = match object_at(self.store.as_ref(), parent, Lsn(at), RootNamed::Catalog(root)).await {
+            Ok(inherited) => inherited,
+            Err(error) if error.category() == rtdb_value::error::AnomalyCategory::NotFound
+                && rtdb_unit_store::lineage::lineage(self.store.as_ref(), parent).await?.closed =>
+            {
+                return Err(rtdb_value::error::Anomaly::from_code(
+                    rtdb_unit_store::errors::LINEAGE_UNLINKED,
+                    "A child that was disposed or refused its birth cannot join a lineage",
+                ));
+            }
+            Err(error) => return Err(error),
+        };
         let own = inherited.basis.own().copied().expect("a fork inherits a root that its parent published");
         let ColdRoot::Root(source) = inherited.decode()? else { panic!("a fork inherits a root that its parent published") };
         let frontier = source.root_publish.frontier;
