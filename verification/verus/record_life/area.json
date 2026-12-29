@@ -55,7 +55,9 @@
     "proof::last_restore_step::give_up": "rust/crates/cell-registers/src/records/last_restore_step.rs",
     "proof::retained_history_step::raise": "rust/crates/cell-registers/src/records/retained_history_step.rs",
     "proof::retained_history_step::release": "rust/crates/cell-registers/src/records/retained_history_step.rs",
-    "proof::retained_history_step::stamp": "rust/crates/cell-registers/src/records/retained_history_step.rs"
+    "proof::retained_history_step::stamp": "rust/crates/cell-registers/src/records/retained_history_step.rs",
+    "proof::database_standing_step::writer_birth": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+    "proof::database_standing_step::replace_live": "rust/crates/cell-registers/src/records/database_standing_step.rs"
   },
   "controls": {
     "a_drop_names_no_writer": {
@@ -581,6 +583,40 @@
         {
           "file": "rust/crates/cell-registers/src/records/retained_history_step.rs",
           "function": "stamp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "opening_overwrites_first_birth": {
+      "defect": "A later writer replaces the first birth packet on record.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "find": "Some(packet) => WriterBirth::Keep(packet),",
+          "replace": "Some(_) => WriterBirth::FromOpening,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "function": "writer_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "standing_replacement_ends_without_evidence": {
+      "defect": "A live standing is replaced by an end without an order or proof of loss.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "find": "None if ends => Replacement::NeedsEvidence,",
+          "replace": "None if ends => Replacement::Live,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "function": "replace_live",
           "category": "postcondition not satisfied"
         }
       ]

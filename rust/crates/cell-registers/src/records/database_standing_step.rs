@@ -98,6 +98,48 @@ pub(super) fn may_seat(ended: bool, last: u64, next: u64) -> bool {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum WriterBirth<T> { Fenced, Keep(T), FromOpening }
+
+/// Only an admitted writer whose database has no recorded birth can supply the packet.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match out {
+        WriterBirth::Fenced => ended || next < last,
+        WriterBirth::Keep(packet) => !ended && last <= next && recorded == Some(packet),
+        WriterBirth::FromOpening => !ended && last <= next && recorded is None,
+    },
+))]
+pub(super) fn writer_birth<T>(ended: bool, last: u64, next: u64, recorded: Option<T>) -> WriterBirth<T> {
+    if !may_seat(ended, last, next) { return WriterBirth::Fenced; }
+    match recorded {
+        Some(packet) => WriterBirth::Keep(packet),
+        None => WriterBirth::FromOpening,
+    }
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Replacement<T> { Ended(T), NeedsEvidence, Live }
+
+/// An existing end is final. A new end must go through the order or loss path.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match out {
+        Replacement::Ended(end) => current == Some(end),
+        Replacement::NeedsEvidence => current is None && ends,
+        Replacement::Live => current is None && !ends,
+    },
+))]
+pub(super) fn replace_live<T>(current: Option<T>, ends: bool) -> Replacement<T> {
+    match current {
+        Some(end) => Replacement::Ended(end),
+        None if ends => Replacement::NeedsEvidence,
+        None => Replacement::Live,
+    }
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Retention<T> { Stands, Loss, Moving, Write(T) }
 
 /// A no-op needs no revision. For a change the reserved loss has priority over the move.
@@ -159,4 +201,20 @@ fn an_older_writer_never_replaces_a_newer_one() {
     assert!(may_seat(false, 4, 5) && may_seat(false, 4, 4) && may_seat(false, 0, 1));
     assert!(!may_seat(false, 5, 4) && !may_seat(true, 0, 1));
     assert!(has_seat(Some(4), 4) && !has_seat(Some(4), 5) && !has_seat(None, 0));
+}
+
+#[test]
+fn only_the_first_admitted_birth_is_recorded() {
+    assert_eq!(writer_birth(true, 4, 5, Some(1)), WriterBirth::Fenced);
+    assert_eq!(writer_birth(false, 4, 3, Some(1)), WriterBirth::Fenced);
+    assert_eq!(writer_birth(false, 4, 4, Some(1)), WriterBirth::Keep(1));
+    assert_eq!(writer_birth(false, 4, 5, None::<u8>), WriterBirth::FromOpening);
+}
+
+#[test]
+fn a_replacement_neither_reopens_nor_ends_a_database() {
+    assert_eq!(replace_live(Some(7), false), Replacement::Ended(7));
+    assert_eq!(replace_live(Some(7), true), Replacement::Ended(7));
+    assert_eq!(replace_live(None::<u8>, true), Replacement::NeedsEvidence);
+    assert_eq!(replace_live(None::<u8>, false), Replacement::Live);
 }

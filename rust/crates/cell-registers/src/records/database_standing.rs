@@ -18,7 +18,7 @@ use crate::standing::{Standing, StandingEvent, StandingRefusal, TerminalDecision
 #[path = "database_standing_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod database_standing_step;
-use database_standing_step::{self as step, Finish, Retention};
+use database_standing_step::{self as step, Finish, Replacement, Retention, WriterBirth};
 pub(crate) use database_standing_step::EndNeeds;
 
 /// A retry must resume the same order if the backend did not answer.
@@ -221,14 +221,13 @@ impl StandingRecord {
     }
 
     fn with_writer(&self, opening: &Opening) -> Result<Self> {
-        if !step::may_seat(self.standing()?.is_ended(), self.epoch, opening.seat.epoch()) {
-            return Err(rtdb_log::StorageRefusal::Fenced.anomaly());
-        }
-        let birth = match &self.birth {
-            Some(told) => Some(told.clone()),
-            None => opening.birth_bytes()?,
+        let epoch = opening.seat.epoch();
+        let birth = match step::writer_birth(self.standing()?.is_ended(), self.epoch, epoch, self.birth.as_ref()) {
+            WriterBirth::Fenced => return Err(rtdb_log::StorageRefusal::Fenced.anomaly()),
+            WriterBirth::Keep(packet) => Some(packet.clone()),
+            WriterBirth::FromOpening => opening.birth_bytes()?,
         };
-        Self { epoch: opening.seat.epoch(), parked: None, birth, ..self.clone() }.with_seat(Some(opening.seat.clone()))
+        Self { epoch, parked: None, birth, ..self.clone() }.with_seat(Some(opening.seat.clone()))
     }
 
     /// The record without the writer that opened at `parked`, or `None` where it names another one or none.
@@ -305,9 +304,15 @@ impl StandingRecord {
     /// The record with `next` in place of the standing. An end has an order or a proof, and takes none of these ways.
     fn restanding(&self, next: &Standing) -> Result<Self> {
         if !step::takes(self.loss.is_some(), false) { return Err(pending_loss()); }
-        if let Standing::Ended(decision) = self.standing()? { return Err(StandingRefusal::Ended(decision).into_anomaly()); }
-        if next.is_ended() { return Err(StandingRefusal::InvalidState { expected: "a live successor" }.into_anomaly()); }
-        Ok(Self { revision: self.following()?, body: next.encode()?.to_vec(), ..self.clone() })
+        let current = match self.standing()? {
+            Standing::Ended(decision) => Some(decision),
+            Standing::Live { .. } => None,
+        };
+        match step::replace_live(current, next.is_ended()) {
+            Replacement::Ended(decision) => Err(StandingRefusal::Ended(decision).into_anomaly()),
+            Replacement::NeedsEvidence => Err(StandingRefusal::InvalidState { expected: "a live successor" }.into_anomaly()),
+            Replacement::Live => Ok(Self { revision: self.following()?, body: next.encode()?.to_vec(), ..self.clone() }),
+        }
     }
 
     /// The record after the move `id` was refused for good. Its destination is refused its seat then, also where the log went

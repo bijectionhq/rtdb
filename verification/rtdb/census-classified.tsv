@@ -35334,9 +35334,9 @@ rust/crates/cell-custody/src/pools/served_watch.rs	untold	shell	Hands the break 
 rust/crates/cell-registers/src/records/database_standing.rs	change_standing	shell	writes what StandingRecord::next gives over the exact row that was read
 rust/crates/cell-registers/src/records/database_standing.rs	create_standing	shell	writes the first revision of a standing under create-only
 rust/crates/cell-registers/src/records/database_standing.rs	key	shell	names the register of the standing
-rust/crates/cell-registers/src/records/database_standing.rs	next	shell	database_standing_step::takes and next_revision decide, and Standing::step gives the next standing
+rust/crates/cell-registers/src/records/database_standing.rs	next	shell	Passes the loss and end flags to takes and delegates the admitted event to stepped.
 rust/crates/cell-registers/src/records/database_standing.rs	pending_loss	shell	builds one anomaly
-rust/crates/cell-registers/src/records/database_standing.rs	read_standing	shell	database_standing_step::is_addressed decides; also refuses a body that does not decode
+rust/crates/cell-registers/src/records/database_standing.rs	read_standing	shell	Reads the tagged standing and passes each present record to check for address, decoding and evidence validation.
 rust/crates/cell-registers/src/records/database_standing.rs	reserve_loss	shell	database_standing_step::may_reserve decides; writes the reservation over the exact row that was read, after its end proved possible
 rust/crates/cell-registers/src/records/database_standing.rs	standing	shell	decodes the body of the record
 rust/crates/cell/src/observed_line.rs	birth_root_line	shell	reads the line that each kind of root states
@@ -39408,7 +39408,7 @@ rust/crates/cell-registers/src/records/database_standing.rs	parked_at	shell	filt
 rust/crates/cell-registers/src/records/database_standing.rs	record	shell	returns Stands for an absent edit and otherwise compares the supplied record against the observed tag
 rust/crates/cell-registers/src/records/database_standing.rs	refuse_move	shell	writes the result of move_refused over the observed tag
 rust/crates/cell-registers/src/records/database_standing.rs	replace_standing	shell	writes the result of restanding over the observed tag
-rust/crates/cell-registers/src/records/database_standing.rs	restanding	shell	applies takes and the live standing checks before encoding the replacement at the following revision
+rust/crates/cell-registers/src/records/database_standing.rs	restanding	shell	Checks the loss guard with takes, projects the current end for replace_live and encodes only its Live outcome at the following revision.
 rust/crates/cell-registers/src/records/database_standing.rs	resumed	shell	applies the writer guard and with_writer then encodes the CompleteResume transition at the new revision
 rust/crates/cell-registers/src/records/database_standing.rs	retain	shell	records the result of retaining over the observed tag
 rust/crates/cell-registers/src/records/database_standing.rs	retaining	shell	routes each edit to its history or restore projection and applies the revision and refusal choice from retention
@@ -39422,7 +39422,7 @@ rust/crates/cell-registers/src/records/database_standing.rs	vacate_standing	shel
 rust/crates/cell-registers/src/records/database_standing.rs	vacate_writer	shell	records the result of vacated over the observed tag
 rust/crates/cell-registers/src/records/database_standing.rs	vacated	shell	applies has_seat before copying the parked end and clearing the seat through with_seat
 rust/crates/cell-registers/src/records/database_standing.rs	with_seat	shell	applies takes and following to install the supplied optional seat
-rust/crates/cell-registers/src/records/database_standing.rs	with_writer	shell	applies may_seat and preserves the recorded birth or encodes the first one before installing the writer
+rust/crates/cell-registers/src/records/database_standing.rs	with_writer	shell	Translates writer_birth into a fencing refusal, a copy of the recorded packet or an encoding of the opening before with_seat.
 rust/crates/cell-registers/src/records/ending_order.rs	decision	shell	projects the order variant and parked position into a dropped or sealed decision with the successor evidence
 rust/crates/cell-registers/src/records/ending_order.rs	shown	shell	serializes an ordered drop for EndOrder and returns no order name for other endings
 rust/crates/cell-registers/src/records/last_restore.rs	projected	shell	translates project and copies the committed restore with the mark selected by surviving_mark
