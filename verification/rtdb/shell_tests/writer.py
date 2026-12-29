@@ -2619,6 +2619,28 @@ class WriterShellTests(ShellCase):
                     deferred.replace("return Ok(())", "{ if let Some(seat) = self.database.db_log.seat() { seat.adopt_generation(); } return Ok(()); }"),
                 ))
 
+    def test_parked_trim_defers_only_retained_unknown_and_unavailable(self):
+        deferred = """Err(error)
+                if error.code == crate::errors::PARK_TAIL_RETAINED
+                    || error.code == rtdb_log::errors::LOG_UNKNOWN
+                    || error.code == rtdb_log::errors::LOG_UNAVAILABLE => Ok(()),"""
+        for shell, law in (
+            ("registered-retained-roots", "the writer gives up nothing past the end of its trim basis"),
+            ("retained-trust-predecessor", "a writer resumes retirement owed below the installed parked root"),
+            ("suspension", "both active and parked trims honour suspension retention"),
+        ):
+            with self.subTest(shell=shell):
+                self.check_rejected_replacements(shell, law, deferred, (
+                    "",
+                    "Err(_) => Ok(()),",
+                    deferred.replace("error.code == crate::errors::PARK_TAIL_RETAINED", "false"),
+                    deferred.replace(" || error.code == rtdb_log::errors::LOG_UNKNOWN", ""),
+                    deferred.replace(" || error.code == rtdb_log::errors::LOG_UNAVAILABLE", ""),
+                    deferred.replace("=> Ok(()),", "|| error.code == crate::errors::ROOT_DAMAGED => Ok(()),"),
+                ))
+                self.check_rejected_replacements(shell, law, deferred + "\n            Err(error) => Err(error),",
+                                                 (deferred + "\n            Err(_) => Ok(()),",))
+
     def test_deferred_trim_leaves_the_retirement_owed(self):
         deferred = "Err(MutationError::Refused(StorageRefusal::StillNeeded { .. } | StorageRefusal::EndMismatch { .. })) => return Ok(row),"
         for shell, law in (

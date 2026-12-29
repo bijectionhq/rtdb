@@ -598,8 +598,9 @@ The gap check, packet lookup and verified trim cursor still refer to the cut.
 The controls challenge a shorter archive, an ignored archive error and a cursor taken from the publication instead of the cut.
 
 `registered-retained-roots`, `retained-trust-predecessor` and `suspension` follow the retirement attempt under the installed parked root after the drop limit and outstanding obligation checks.
-Wake can proceed with the records retained when the trim basis is refused or the archive lacks coverage.
-The controls require the attempt, restrict the exception to `PARK_TAIL_RETAINED` and require every other error to reach the caller.
+Wake can proceed when the trim basis is refused or the archive lacks coverage (`PARK_TAIL_RETAINED`), the log mutation has no confirmed outcome (`LOG_UNKNOWN`), or the log is unavailable (`LOG_UNAVAILABLE`).
+The writer leaves the retirement owed for a later pass in each case.
+The controls require the attempt, challenge each of the three exceptions and require every other error to reach the caller.
 
 ## Keeper windows for individual and grouped writes
 
