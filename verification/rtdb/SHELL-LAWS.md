@@ -439,6 +439,12 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Reader and pre-takeover root selection
+
+After `ada89640df4`, `seal-evidence` follows the sampled end through both reader opening and the writer's pre-takeover `look`.
+Only an unavailable log lets `look` proceed without an end, in which case it keeps the installed image and uses its position.
+The controls target the two publication lookups independently and challenge error handling, the replay bound and the opening flag.
+
 ## Seek index rows during erasure compaction
 
 After `346451fe381`, `held-image-erasure` checks the fork cap and held attachment selection before a source put can contribute an index key.

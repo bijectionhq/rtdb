@@ -1343,7 +1343,7 @@ class ProtocolsShellTests(ShellCase):
             ("reopening replay advances within the requested end and the held stream",
              "state.consumed = Some(root.cursor().clone());", "state.consumed = None;"),
             ("the reader uses the selected image for the recorded cut and the sampled end for latest",
-             "database.newer_published_root(image, end).await?", "image"),
+             "Ok((_, image)) => database.newer_published_root(image, end).await?", "Ok((_, image)) => image"),
             ("the reader uses the selected image for the recorded cut and the sampled end for latest",
              "newer.through > image.through", "newer.through >= image.through"),
             ("the reader uses the selected image for the recorded cut and the sampled end for latest",
@@ -1368,6 +1368,18 @@ class ProtocolsShellTests(ShellCase):
              "database.stand_on_root(opening, state, through).await?;", ""),
             ("the reader uses the selected image for the recorded cut and the sampled end for latest",
              "if opening_step::needs_suffix(self.require_prefix()?.head.0, through.0)", "if false"),
+        ):
+            self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
+
+    def test_pre_takeover_look_uses_a_published_root_only_with_a_sampled_end(self):
+        law = "the reader uses the selected image for the recorded cut and the sampled end for latest"
+        for original, replacement in (
+            ("Ok(end) => Some(end),", "Ok(_) => None,"),
+            ("error.code == rtdb_log::errors::LOG_UNAVAILABLE => None,", "error.code != rtdb_log::errors::LOG_UNAVAILABLE => None,"),
+            ("Some(end) => database.newer_published_root(image, end).await?", "Some(end) => image"),
+            ("None => image,", "None => database.newer_published_root(image, Lsn(u64::MAX)).await?,"),
+            ("let through = end.unwrap_or(image.through);", "let through = image.through;"),
+            ("OpeningRoot { looked: true, ..opening }", "opening"),
         ):
             self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
 
