@@ -523,19 +523,26 @@ unsafe impl ExportHeader for ArrayHeader {
     type Attachment = Arc<ArrayExport>;
     type Lease = ArrayLease;
 
+    #[forbid(unsafe_code)]
     fn export(source: &ArrayData) -> Result<FFI_ArrowArray> { Ok(FFI_ArrowArray::new(source)) }
 
+    #[forbid(unsafe_code)]
     fn slots(&self) -> impl Iterator<Item = *const *mut FFI_ArrowArray> + '_ {
         export_slots(self.children, self.n_children as usize, &self.dictionary)
     }
 
+    #[forbid(unsafe_code)]
     fn release(&mut self) -> &mut Option<Release<Self::Arrow>> { &mut self.release }
+
+    #[forbid(unsafe_code)]
     fn private_data(&mut self) -> &mut *mut c_void { &mut self.private_data }
 
+    #[forbid(unsafe_code)]
     fn lease(&mut self, owner: Arc<ArrayExport>) -> Box<ArrayLease> {
         Box::new(ArrayLease { private: self.private_data, release: self.release, _owner: owner })
     }
 
+    #[forbid(unsafe_code)]
     fn restore(&mut self, lease: &ArrayLease) {
         self.private_data = lease.private;
         self.release = lease.release;
@@ -553,15 +560,21 @@ unsafe impl ExportHeader for SchemaHeader {
     type Attachment = SchemaAttachment;
     type Lease = SchemaLease;
 
+    #[forbid(unsafe_code)]
     fn export(source: &Schema) -> Result<FFI_ArrowSchema> { FFI_ArrowSchema::try_from(source).map_err(arrow_error) }
 
+    #[forbid(unsafe_code)]
     fn slots(&self) -> impl Iterator<Item = *const *mut FFI_ArrowSchema> + '_ {
         export_slots(self.children, self.n_children as usize, &self.dictionary)
     }
 
+    #[forbid(unsafe_code)]
     fn release(&mut self) -> &mut Option<Release<Self::Arrow>> { &mut self.release }
+
+    #[forbid(unsafe_code)]
     fn private_data(&mut self) -> &mut *mut c_void { &mut self.private_data }
 
+    #[forbid(unsafe_code)]
     fn lease(&mut self, attachment: SchemaAttachment) -> Box<SchemaLease> {
         let lease = Box::new(SchemaLease {
             private: self.private_data, release: self.release, format: self.format,
@@ -572,6 +585,7 @@ unsafe impl ExportHeader for SchemaHeader {
         lease
     }
 
+    #[forbid(unsafe_code)]
     fn restore(&mut self, lease: &SchemaLease) {
         self.format = lease.format;
         self.private_data = lease.private;
