@@ -227,6 +227,161 @@
     "proof::recorded::origin_sized": "rust/crates/tx/src/transact/recorded.rs"
   },
   "controls": {
+    "time_tie_ignores_position": {
+      "defect": "Treat equal timestamps as sufficient for a tie regardless of position or event index.",
+      "mutate": [{"file": "verification/verus/receipt_visibility/proof.rs", "find": "assert(first == second <==> x == y && left == right && (left is Some || a == b));", "replace": "assert(first == second <==> x == y);"}],
+      "expect": [{"file": "verification/verus/receipt_visibility/proof.rs", "function": "order_embedding", "category": "assertion failed"}]
+    },
+    "minimal_rank_needs_a_gap": {
+      "defect": "Require a spare rank above the smallest legal transaction bucket.",
+      "mutate": [{"file": "verification/verus/receipt_visibility/proof.rs", "find": "ensures rank(Some(tx)) >= event_order::bucket(Some((tx, 0))),", "replace": "ensures rank(Some(tx)) > event_order::bucket(Some((tx, 0))),"}],
+      "expect": [{"file": "verification/verus/receipt_visibility/proof.rs", "function": "smallest_bucket", "category": "postcondition not satisfied"}]
+    },
+    "last_bucket_fits_one_word": {
+      "defect": "Fit every signed transaction and the absent position in one unsigned word.",
+      "mutate": [{"file": "verification/verus/receipt_visibility/proof.rs", "find": "ensures rank(Some(i64::MAX)) > u64::MAX,", "replace": "ensures rank(Some(i64::MAX)) <= u64::MAX,"}],
+      "expect": [{"file": "verification/verus/receipt_visibility/proof.rs", "function": "unsigned_word_insufficient", "category": "postcondition not satisfied"}]
+    },
+    "redaction_exposes_older_body": {
+      "defect": "Return an ordinary value through a newer redaction.",
+      "mutate": [{"file": "verification/verus/receipt_visibility/proof.rs", "find": "assert(ordinary is None);", "replace": "assert(ordinary is Some);"}],
+      "expect": [{"file": "verification/verus/receipt_visibility/proof.rs", "function": "redaction_does_not_fall_through", "category": "assertion failed"}]
+    },
+    "unpositioned_indices_collapse": {
+      "defect": "Collapse two distinct unpositioned event indices into a tie.",
+      "mutate": [{"file": "verification/verus/receipt_visibility/proof.rs", "find": "let newer = event_order::precedence(time, None, b);", "replace": "let newer = event_order::precedence(time, None, a);"}],
+      "expect": [{"file": "verification/verus/receipt_visibility/proof.rs", "function": "tied_unpositioned_events", "category": "assertion failed"}]
+    },
+    "tail_displaces_decisive_winner": {
+      "defect": "Require the tail to displace a winner already decided by the prefix.",
+      "mutate": [{"file": "verification/verus/receipt_visibility/proof.rs", "find": "ensures wins(prefix + tail, valid, system, i) == wins(prefix, valid, system, i),", "replace": "ensures wins(prefix, valid, system, i) ==> !wins(prefix + tail, valid, system, i),"}],
+      "expect": [{"file": "verification/verus/receipt_visibility/proof.rs", "function": "prefix_suffices", "category": "postcondition not satisfied"}]
+    },
+    "nonempty_prefix_always_suffices": {
+      "defect": "Treat every nonempty prefix as decisive even when no row applies.",
+      "mutate": [{"file": "verification/verus/receipt_visibility/proof.rs", "find": "decisive(prefix, valid, system) <==>", "replace": "(prefix.len() > 0) <==>"}],
+      "expect": [{"file": "verification/verus/receipt_visibility/proof.rs", "function": "exact_stop", "category": "postcondition not satisfied"}]
+    },
+    "prefix_ignores_system_cut": {
+      "defect": "Select from the decisive prefix without the requested system cutoff.",
+      "mutate": [{"file": "verification/verus/receipt_visibility/proof.rs", "find": "let shortened = selected(prefix, valid, system);", "replace": "let shortened = selected(prefix, valid, None);"}],
+      "expect": [{"file": "verification/verus/receipt_visibility/proof.rs", "function": "stop_after", "category": "assertion failed"}]
+    },
+    "erase_uses_previous_cut": {
+      "defect": "Check erasure one system tick before the barrier.",
+      "mutate": [{"file": "verification/verus/receipt_visibility/proof.rs", "find": "let erased = selected(&rows, 3, Some(6));", "replace": "let erased = selected(&rows, 3, Some(5));"}],
+      "expect": [{"file": "verification/verus/receipt_visibility/proof.rs", "function": "erase_respects_both_cuts", "category": "assertion failed"}]
+    },
+    "fork_excludes_boundary": {
+      "defect": "Exclude the inherited position at the fork itself.",
+      "mutate": [{"file": "verification/verus/receipt_visibility/proof.rs", "find": "p <= edge.forked_at && (id == edge.database_id || ancestry::inherited(rows, id, p)),", "replace": "p < edge.forked_at && (id == edge.database_id || ancestry::inherited(rows, id, p)),"}],
+      "expect": [{"file": "verification/verus/receipt_visibility/proof.rs", "function": "prepend", "category": "postcondition not satisfied"}]
+    },
+    "skip_intervening_fork": {
+      "defect": "Consult the direct ancestor past the child’s fork limit.",
+      "mutate": [{"file": "verification/verus/receipt_visibility/proof.rs", "find": "let beyond = ancestry::Ancestor::contains_origin(&child, local, issuer, 5);", "replace": "let beyond = ancestry::Ancestor::contains_origin(&direct, local, issuer, 5);"}],
+      "expect": [{"file": "verification/verus/receipt_visibility/proof.rs", "function": "intervening_fork", "category": "assertion failed"}]
+    },
+    "decode_ignores_other_digest": {
+      "defect": "Decode with the original digest even when the supplied digest differs.",
+      "mutate": [{"file": "verification/verus/receipt_visibility/proof.rs", "find": "let parsed = address::decode(other, encoded.as_slice());", "replace": "let parsed = address::decode(digest, encoded.as_slice());"}],
+      "expect": [{"file": "verification/verus/receipt_visibility/proof.rs", "function": "address_bijection", "category": "assertion failed"}]
+    },
+    "row_compares_caller_to_itself": {
+      "defect": "Compare the requested namespace to itself and ignore the stored owner.",
+      "mutate": [{"file": "verification/verus/receipt_visibility/proof.rs", "find": "let accepted = retained::same_row(anchor, key, namespace, parsed.unwrap(), recorded, owner);", "replace": "let accepted = retained::same_row(anchor, key, namespace, parsed.unwrap(), recorded, namespace);"}],
+      "expect": [{"file": "verification/verus/receipt_visibility/proof.rs", "function": "check_row", "category": "assertion failed"}]
+    },
+    "provisional_reply_escapes": {
+      "defect": "Allow a provisional answer to bypass outstanding reads.",
+      "mutate": [{"file": "verification/verus/receipt_visibility/round.rs", "find": "assert(reply == Ok(query::Lookup::NeedReads(misses)));", "replace": "assert(reply != Ok(query::Lookup::NeedReads(misses)));"}],
+      "expect": [{"file": "verification/verus/receipt_visibility/round.rs", "function": "suppress", "category": "assertion failed"}]
+    },
+    "installed_history_still_missing": {
+      "defect": "Treat the second fetch as a miss after installing its history.",
+      "mutate": [{"file": "verification/verus/receipt_visibility/round.rs", "find": "assert(complete == Ok(query::Lookup::Found(read)));", "replace": "assert(complete == Ok(query::Lookup::NeedReads(again)));"}],
+      "expect": [{"file": "verification/verus/receipt_visibility/round.rs", "function": "one_round", "category": "assertion failed"}]
+    },
+    "later_bound_masks_difference": {
+      "defect": "Probe at the later lower bound so both histories appear usable.",
+      "mutate": [{"file": "verification/verus/receipt_visibility/round.rs", "find": "let q = Timestamp(a.valid_from.0.min(b.valid_from.0));", "replace": "let q = Timestamp(a.valid_from.0.max(b.valid_from.0));"}],
+      "expect": [{"file": "verification/verus/receipt_visibility/round.rs", "function": "distinguishing_read", "category": "assertion failed"}]
+    },
+    "exclusive_reuse_bound": {
+      "defect": "Reject reuse exactly at the lower bound.",
+      "mutate": [{"file": "verification/verus/receipt_visibility/round.rs", "find": "assert(allowed <==> !(lower matches Some(bound) && bound.0 > query.0));", "replace": "assert(allowed <==> !(lower matches Some(bound) && bound.0 >= query.0));"}],
+      "expect": [{"file": "verification/verus/receipt_visibility/round.rs", "function": "optional_bound", "category": "assertion failed"}]
+    },
+    "regroup_drops_final_charge": {
+      "defect": "Omit the last account from the left grouping.",
+      "mutate": [{"file": "verification/verus/receipt_visibility/round.rs", "find": "left.absorb(c);", "replace": "left.absorb(Account::EMPTY);"}],
+      "expect": [{"file": "verification/verus/receipt_visibility/round.rs", "function": "regroup", "category": "assertion failed"}]
+    },
+    "event_charge_lost": {
+      "defect": "Drop the event charge from the retained receipt cost.",
+      "mutate": [{"file": "verification/verus/receipt_visibility/round.rs", "find": "account.charge(events);", "replace": "account.charge(0);"}],
+      "expect": [{"file": "verification/verus/receipt_visibility/round.rs", "function": "receipt_cost", "category": "assertion failed"}]
+    },
+    "refusal_loses_details": {
+      "defect": "Require the decoded refusal to drop all error details.",
+      "mutate": [{"file": "verification/verus/receipt_visibility/storage.rs", "find": "assert(stamp.stamp() == origin.stamp() && read == tag && body@ == details@);", "replace": "assert(stamp.stamp() == origin.stamp() && read == tag && body@.len() == 0);"}],
+      "expect": [{"file": "verification/verus/receipt_visibility/storage.rs", "function": "recorded_refusal", "category": "assertion failed"}]
+    },
+    "payload_ignores_answer": {
+      "defect": "Treat the same origin as sufficient for equal payloads even when answers differ.",
+      "mutate": [{"file": "verification/verus/receipt_visibility/storage.rs", "find": "ensures (payload(a, x) == payload(b, y)) == (a == b && x == y),", "replace": "ensures (payload(a, x) == payload(b, y)) == (a == b),"}],
+      "expect": [{"file": "verification/verus/receipt_visibility/storage.rs", "function": "origin_is_unique", "category": "postcondition not satisfied"}]
+    },
+    "partial_origin_decodes": {
+      "defect": "Accept a truncated origin as a complete record.",
+      "mutate": [{"file": "verification/verus/receipt_visibility/storage.rs", "find": "assert(out.is_none());", "replace": "assert(out.is_some());"}],
+      "expect": [{"file": "verification/verus/receipt_visibility/storage.rs", "function": "interrupted", "category": "assertion failed"}]
+    },
+    "frame_ignores_fields": {
+      "defect": "Treat frames with the same payload and different receipt fields as equal.",
+      "mutate": [{"file": "verification/verus/receipt_visibility/storage.rs", "find": "ensures (body::frame(p, a) == body::frame(q, b)) == (p == q && a == b),", "replace": "ensures (body::frame(p, a) == body::frame(q, b)) == (p == q),"}],
+      "expect": [{"file": "verification/verus/receipt_visibility/storage.rs", "function": "injective", "category": "postcondition not satisfied"}]
+    },
+    "intent_uses_fingerprint": {
+      "defect": "Authorize publication by comparing the request fingerprint in place of intent.",
+      "mutate": [{"file": "verification/verus/receipt_visibility/storage.rs", "find": "let publish = judge_step::same_commitment(opened.intent, requested);", "replace": "let publish = judge_step::same_commitment(Some(opened.fingerprint), requested);"}],
+      "expect": [{"file": "verification/verus/receipt_visibility/storage.rs", "function": "round_trip", "category": "assertion failed"}]
+    },
+    "retry_skips_recorded_key": {
+      "defect": "Compare the retry key to itself despite a different recorded key.",
+      "mutate": [{"file": "verification/verus/receipt_visibility/storage.rs", "find": "let slot = crate::retry_identity::same_slot(key, caller, recorded_key, opened.namespace);", "replace": "let slot = crate::retry_identity::same_slot(key, caller, key, opened.namespace);"}],
+      "expect": [{"file": "verification/verus/receipt_visibility/storage.rs", "function": "a_key_is_answered_only_for_its_own_caller_and_request", "category": "assertion failed"}]
+    },
+    "failed_writer_returns_frame": {
+      "defect": "Report an encoded frame after the payload writer fails.",
+      "mutate": [{"file": "verification/verus/receipt_visibility/storage.rs", "find": "assert(out is None);", "replace": "assert(out is Some);"}],
+      "expect": [{"file": "verification/verus/receipt_visibility/storage.rs", "function": "failed_write", "category": "assertion failed"}]
+    },
+    "missing_trailing_bytes_accepted": {
+      "defect": "Accept an empty second writer despite a nonzero remaining length.",
+      "mutate": [{"file": "verification/verus/receipt_visibility/storage.rs", "find": "assert(out.is_some() <==> !stop && length == 0 && remaining == 0);", "replace": "assert(out.is_some() <==> !stop && length == 0);"}],
+      "expect": [{"file": "verification/verus/receipt_visibility/storage.rs", "function": "empty_writers", "category": "assertion failed"}]
+    },
+    "word_consumes_tail": {
+      "defect": "Require a matching fixed-width field to consume the entire remaining message.",
+      "mutate": [{"file": "verification/verus/receipt_visibility/storage.rs", "find": "ensures a == b, left == right,", "replace": "ensures a == b, left.len() == 0,"}],
+      "expect": [{"file": "verification/verus/receipt_visibility/storage.rs", "function": "cancel_word", "category": "postcondition not satisfied"}]
+    },
+    "short_suffix_always_bare": {
+      "defect": "Exclude a complete namespace before a missing intent.",
+      "mutate": [{"file": "verification/verus/receipt_visibility/storage.rs", "find": "ensures a == core(b) || a == before_intent(b),", "replace": "ensures a == core(b),"}],
+      "expect": [{"file": "verification/verus/receipt_visibility/storage.rs", "function": "shorter_suffix", "category": "postcondition not satisfied"}]
+    },
+    "frame_prefix_keeps_all_fields": {
+      "defect": "Require every decodable frame prefix to retain both optional fields.",
+      "mutate": [{"file": "verification/verus/receipt_visibility/storage.rs", "find": "ensures p == q, a == b || a == core(b) || a == before_intent(b),", "replace": "ensures p == q, a == b,"}],
+      "expect": [{"file": "verification/verus/receipt_visibility/storage.rs", "function": "prefix", "category": "postcondition not satisfied"}]
+    },
+    "only_full_frame_decodes": {
+      "defect": "Reject cuts at valid optional field boundaries.",
+      "mutate": [{"file": "verification/verus/receipt_visibility/storage.rs", "find": "assert(opened is Some <==> cut == wire@.len() || cut == minimal.len() || cut == without.len());", "replace": "assert(opened is Some <==> cut == wire@.len());"}],
+      "expect": [{"file": "verification/verus/receipt_visibility/storage.rs", "function": "truncation", "category": "assertion failed"}]
+    },
     "missing_namespace_has_presence_tag": {
       "defect": "The input to the receipt digest claims a namespace even when none was supplied.",
       "mutate": [
