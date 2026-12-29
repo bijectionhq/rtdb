@@ -22410,8 +22410,10 @@ rust/crates/native-api/src/grpc/query.rs	require_rank_proof	shell	names the refu
 rust/crates/native-api/src/grpc/query.rs	resources	shell	Borrows the catalog witness and selects the memory owner of the opened target.
 rust/crates/native-api/src/grpc/query.rs	start	shell	Initializes the response encoder and the digest for a paged answer.
 rust/crates/native-api/src/grpc/query.rs	stated_selection	shell	Projects the protobuf identity and selector into admits_selection and returns the original selector or a wire refusal.
+rust/crates/native-api/src/grpc/query.rs	retold_status	shell	Decodes the status and maps late_status to the statement clock or the original transport error.
 rust/crates/native-api/src/grpc/query.rs	statement_text	shell	Maps the absence of a single SQL statement from Query::statement_text to an incorrect-request status.
 rust/crates/native-api/src/grpc/query.rs	still_reads	shell	asks the newest root of a database; an exact replica knows no newer one
+rust/crates/native-api/src/grpc/query.rs	timed_frames	shell	Polls the stream under StatementTime and checks the deadline before yielding each buffered frame.
 rust/crates/native-api/src/grpc/query.rs	v1_query	shell	Streams the schema, encoded batches and trailer under check_target_delivery for each frame.
 rust/crates/native-api/src/grpc/query/sent_rows.rs	digest	shell	Finalizes a clone of the running SHA-256 state without consuming the stream.
 rust/crates/native-api/src/grpc/query/sent_rows.rs	identity_columns	shell	Builds Arrow readers in schema order and retains the reader and column pairs selected by pair.
@@ -22422,6 +22424,7 @@ rust/crates/native-api/src/grpc/session_service.rs	admit_attached	shell	passes t
 rust/crates/native-api/src/grpc/session_service.rs	admit_exact_replica	shell	Checks the requested name, obtains session admission and applies replica_identity and replica_scope before checking the local writer catalog.
 rust/crates/native-api/src/grpc/session_service.rs	advertise	shell	Forwards the mutable capabilities response to advertise_streams for the service features and limits.
 rust/crates/native-api/src/grpc/session_service.rs	asked_right	shell	session_service_step::right_asked decides
+rust/crates/native-api/src/grpc/session_service.rs	begin_statement	shell	Installs a child cancellation token and starts the node statement clock on that token.
 rust/crates/native-api/src/grpc/session_service.rs	call	shell	Reads request admission and the traffic lane before constructing the native call.
 rust/crates/native-api/src/grpc/session_service.rs	changes	shell	builds the call and passes the body to v1_changes
 rust/crates/native-api/src/grpc/session_service.rs	changes_ipc	shell	puts the encapsulated frame into one message

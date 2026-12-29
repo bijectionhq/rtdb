@@ -74,6 +74,29 @@ pub open spec fn clock_of(exact: bool, cut: i64, clock: i64) -> i64 { if exact {
 
 }
 
+/// A typed refusal takes precedence over the transport code after a deadline.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum LateStatus<T> {
+    Typed(T),
+    BareCancellation,
+    Unchanged,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is BareCancellation) <==> (typed is None && cancelled),
+    (out is Unchanged) <==> (typed is None && !cancelled),
+    match typed {
+        Some(error) => out == LateStatus::Typed(error),
+        None => !(out is Typed),
+    },
+))]
+pub(super) fn late_status<T>(typed: Option<T>, cancelled: bool) -> LateStatus<T> {
+    match typed {
+        Some(error) => LateStatus::Typed(error),
+        None => if cancelled { LateStatus::BareCancellation } else { LateStatus::Unchanged },
+    }
+}
+
 /// Whether a batch of parameters is one row.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> rows != 1))]
 pub(super) fn is_single_row(rows: usize) -> bool {

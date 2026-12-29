@@ -44,7 +44,7 @@ mod page_cut;
 use page_cut::{PageCut, page_cut};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod query_step;
-use query_step::{ClaimSource, PageRows};
+use query_step::{ClaimSource, LateStatus, PageRows};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod query_w29_step;
 use query_w29_step::RankRefusal;
@@ -257,13 +257,13 @@ async fn check_issuer(issuer: Option<&ReadTokenIssuer>) -> Result<(), Status> {
 }
 
 fn retold_status(error: Status) -> Status {
-    match rtdb_wire::grpc::decode_status_anomaly(&error) {
-        Some(typed) => rtdb_wire::grpc::anomaly(StatementTime::retold(typed)),
-        None if error.code() == tonic::Code::Cancelled => rtdb_wire::grpc::anomaly(StatementTime::retold(
-            Anomaly::from_code(rtdb_session::errors::CONNECTION_CANCELLED, error.message()),
-        )),
-        None => error,
-    }
+    let typed = rtdb_wire::grpc::decode_status_anomaly(&error);
+    let cause = match query_step::late_status(typed, error.code() == tonic::Code::Cancelled) {
+        LateStatus::Typed(error) => error,
+        LateStatus::BareCancellation => Anomaly::from_code(rtdb_session::errors::CONNECTION_CANCELLED, error.message()),
+        LateStatus::Unchanged => return error,
+    };
+    rtdb_wire::grpc::anomaly(StatementTime::retold(cause))
 }
 
 /// A slow reader can resume after the deadline, even when the next frame is already buffered.
@@ -802,6 +802,15 @@ mod tests {
             assert_eq!(typed.code, rtdb_session::errors::STATEMENT_TIMEOUT);
         }
         assert_eq!(retold_status(Status::unavailable("lost")).code(), tonic::Code::Unavailable);
+    }
+
+    #[test]
+    fn late_cancellation_preserves_a_more_specific_typed_refusal() {
+        let refusal = status::incorrect("invalid query");
+        let mut cancelled = Status::cancelled("cancelled");
+        *cancelled.metadata_mut() = refusal.metadata().clone();
+        let cause = rtdb_wire::grpc::decode_status_anomaly(&retold_status(cancelled)).unwrap();
+        assert_eq!(cause.code, rtdb_wire::grpc::decode_status_anomaly(&refusal).unwrap().code);
     }
 
     #[test]

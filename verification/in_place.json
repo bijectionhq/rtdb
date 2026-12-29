@@ -109202,6 +109202,7 @@
         "rtdb_native_api::grpc::query::query_step::query_progress": "rust/crates/native-api/src/grpc/query/query_step.rs",
         "rtdb_native_api::grpc::query::query_step::reads_at_cut": "rust/crates/native-api/src/grpc/query/query_step.rs",
         "rtdb_native_api::grpc::query::query_step::resumes": "rust/crates/native-api/src/grpc/query/query_step.rs",
+        "rtdb_native_api::grpc::query::query_step::late_status": "rust/crates/native-api/src/grpc/query/query_step.rs",
         "rtdb_native_api::grpc::query::query_step::same_enrollment": "rust/crates/native-api/src/grpc/query/query_step.rs",
         "rtdb_native_api::grpc::query::query_step::serves_exact_read": "rust/crates/native-api/src/grpc/query/query_step.rs",
         "rtdb_native_api::grpc::query::query_step::statement_clock": "rust/crates/native-api/src/grpc/query/query_step.rs",
@@ -109525,6 +109526,20 @@
           "find": "token > 0",
           "replace": "token > 1",
           "defect": "Takes a token of one byte for none."
+        },
+        "native_late_typed": {
+          "function": "rtdb_native_api::grpc::query::query_step::late_status",
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "find": "Some(error) => LateStatus::Typed(error),",
+          "replace": "Some(error) => if cancelled { LateStatus::BareCancellation } else { LateStatus::Typed(error) },",
+          "defect": "Discards a typed refusal when the transport reports cancellation."
+        },
+        "native_late_bare": {
+          "function": "rtdb_native_api::grpc::query::query_step::late_status",
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "find": "None => if cancelled { LateStatus::BareCancellation }",
+          "replace": "None => if !cancelled { LateStatus::BareCancellation }",
+          "defect": "Treats unrelated untyped errors as cancellations."
         },
         "native_same_enrollment": {
           "function": "rtdb_native_api::grpc::query::query_step::same_enrollment",

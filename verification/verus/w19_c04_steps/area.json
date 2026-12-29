@@ -22,6 +22,7 @@
     "proof::query_step::trailer_progress": "rust/crates/native-api/src/grpc/query/query_step.rs",
     "proof::query_step::query_progress": "rust/crates/native-api/src/grpc/query/query_step.rs",
     "proof::query_step::is_single_row": "rust/crates/native-api/src/grpc/query/query_step.rs",
+    "proof::query_step::late_status": "rust/crates/native-api/src/grpc/query/query_step.rs",
     "proof::query_step::same_enrollment": "rust/crates/native-api/src/grpc/query/query_step.rs",
     "proof::query_step::serves_exact_read": "rust/crates/native-api/src/grpc/query/query_step.rs",
     "proof::query_step::lacks_clear_input": "rust/crates/native-api/src/grpc/query/query_step.rs",
@@ -306,6 +307,40 @@
         {
           "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
           "function": "is_single_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "native_late_typed": {
+      "defect": "Discards a typed refusal when the transport reports cancellation.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "find": "Some(error) => LateStatus::Typed(error),",
+          "replace": "Some(error) => if cancelled { LateStatus::BareCancellation } else { LateStatus::Typed(error) },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "function": "late_status",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "native_late_bare": {
+      "defect": "Treats unrelated untyped errors as cancellations.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "find": "None => if cancelled { LateStatus::BareCancellation }",
+          "replace": "None => if !cancelled { LateStatus::BareCancellation }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "function": "late_status",
           "category": "postcondition not satisfied"
         }
       ]
