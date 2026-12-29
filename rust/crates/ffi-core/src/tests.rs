@@ -451,6 +451,21 @@ fn sql_handle_requests_clear_the_output_before_validation_and_lookup() {
 }
 
 #[test]
+fn session_requests_resolve_the_handle_before_reading_messages_or_interpreting_actions() {
+    let missing = RtdbSlice { data: std::ptr::null(), length: 1 };
+    let mut error = 0;
+    for (settings, characteristics) in [(missing, NO_BYTES), (NO_BYTES, missing)] {
+        let status = unsafe { (abi().session_configure)(0, 0, settings, characteristics, &mut error) };
+        assert_eq!(diagnostic(status, error).code, errors::INVALID_HANDLE);
+    }
+    for action in [0, u32::MAX] {
+        let status = unsafe { (abi().session_action)(0, 0, action, &mut error) };
+        assert_eq!(diagnostic(status, error).code, errors::INVALID_HANDLE);
+        assert_eq!(unsafe { (abi().session_action)(0, 0, action, std::ptr::null_mut()) }, status);
+    }
+}
+
+#[test]
 fn statement_execution_initializes_each_result_before_lookup_and_rejects_missing_slots() {
     let mut error = 0;
     let mut cursor = u64::MAX;

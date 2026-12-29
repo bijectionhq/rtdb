@@ -55,7 +55,25 @@ pub(super) fn open(handles: &'static Handles, region: &Arc<EmbeddedRegion>, db_n
     Ok(handles.insert(Handle::Session(session))?)
 }
 
-pub(super) fn configure(
+pub(super) struct Configuration<'a> {
+    pub(super) settings: Option<&'a [u8]>,
+    pub(super) characteristics: Option<&'a [u8]>,
+}
+
+pub(super) fn configure_request<'a>(
+    handles: &'static Handles, session: u64, operation: u64,
+    messages: impl FnOnce() -> Result<Configuration<'a>>,
+) -> Answer<()> {
+    let session = handles.session(session)?;
+    session.region.reads(|| {
+        let running = session.region.calls().enter(&handles.cancellation(operation, &session)?, &session, None);
+        let token = running.token().clone();
+        let messages = messages()?;
+        configure(&session, token, messages.settings, messages.characteristics)
+    })
+}
+
+fn configure(
     session: &Arc<statement::SessionHandle>, token: CancellationToken, settings_bytes: Option<&[u8]>, txn_bytes: Option<&[u8]>,
 ) -> Answer<()> {
     use rtdb_session::session::{

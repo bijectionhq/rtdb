@@ -250,7 +250,7 @@ static ABI: RtdbAbi = RtdbAbi {
     cursor_consumer_error: handle_action::<RtdbAbi, slots::CursorConsumerError>,
     session_open: sql::handle_request::<RtdbSlice, RtdbSlice>,
     session_configure: sql::session_configure,
-    session_action: sql::session_action,
+    session_action: sql::operation_request::<u32>,
     session_commit_result: sql::handle_request::<u64, u32>,
     session_driver_info: handle_result::<RtdbAbi, sql::DriverInfo, _>,
     operation_new: handle_result::<RtdbAbi, sql::NewOperation, _>,
@@ -261,8 +261,8 @@ static ABI: RtdbAbi = RtdbAbi {
     statement_bind_retained: sql::statement_bind::<*mut FFI_ArrowArray, *mut FFI_ArrowSchema>,
     statement_schema: sql::statement_schema::<u32>,
     statement_schema_with_parameters: sql::statement_schema::<*const FFI_ArrowSchema>,
-    statement_query: sql::execute::<sql::Query>,
-    statement_update: sql::execute::<sql::Update>,
+    statement_query: sql::operation_request::<*mut u64>,
+    statement_update: sql::operation_request::<*mut i64>,
 };
 
 #[cfg(feature = "ephemeral")]

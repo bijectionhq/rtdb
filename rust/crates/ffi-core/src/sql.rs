@@ -85,21 +85,15 @@ fn new_statement<'a>(
 pub(crate) unsafe extern "C" fn session_configure(
     session: u64, operation: u64, settings: RtdbSlice, characteristics: RtdbSlice, error: *mut u64,
 ) -> i32 {
+    // SAFETY: the caller lends two immutable spans disjoint from the diagnostic.
+    // Check both lengths even when a null pointer would omit the message.
     unsafe {
-        call::<crate::RtdbAbi>(error, |handles| {
-            let session = handles.session(session)?;
-            session.region.reads(|| {
-                let running = session.region.calls().enter(&handles.cancellation(operation, &session)?, &session, None);
-                let token = running.token().clone();
-                let settings_bytes = bytes(settings)?;
-                let txn_bytes = bytes(characteristics)?;
-                session::configure(
-                    &session, token,
-                    (!settings.data.is_null()).then_some(settings_bytes),
-                    (!characteristics.data.is_null()).then_some(txn_bytes),
-                )
+        call::<crate::RtdbAbi>(error, |handles| session::configure_request(handles, session, operation, || {
+            Ok(session::Configuration {
+                settings: (!settings.data.is_null()).then_some(bytes(settings)?),
+                characteristics: (!characteristics.data.is_null()).then_some(bytes(characteristics)?),
             })
-        })
+        }))
     }
 }
 
@@ -111,13 +105,6 @@ impl crate::slots::HandleCall<u64> for DriverInfo {
 pub(super) enum NewOperation {}
 impl crate::slots::HandleCall<u64> for NewOperation {
     const RUN: crate::slots::Operation<u64> = session::operation;
-}
-
-#[allow(unsafe_code)]
-pub(crate) unsafe extern "C" fn session_action(session: u64, operation: u64, action: u32, error: *mut u64) -> i32 {
-    unsafe {
-        call::<crate::RtdbAbi>(error, |handles| session::action(handles, session, operation, action))
-    }
 }
 
 #[forbid(unsafe_code)]
@@ -256,44 +243,52 @@ where SchemaRequest: From<P> {
     }
 }
 
-type Execute<T> = fn(&'static Handles, &Arc<statement::StatementHandle>, &Running, &mut T) -> Answer<()>;
-
-pub(super) trait Execution {
-    type Output: Copy;
-    const EMPTY: Self::Output;
-    const RUN: Execute<Self::Output>;
+pub(super) enum OperationRequest {
+    SessionAction(u32),
+    Query(*mut u64),
+    Update(*mut i64),
 }
 
-pub(super) enum Query {}
-impl Execution for Query {
-    type Output = u64;
-    const EMPTY: u64 = 0;
-    const RUN: Execute<u64> = |handles, statement, running, out| {
+impl From<u32> for OperationRequest {
+    fn from(action: u32) -> Self { Self::SessionAction(action) }
+}
+
+impl From<*mut u64> for OperationRequest {
+    fn from(cursor: *mut u64) -> Self { Self::Query(cursor) }
+}
+
+impl From<*mut i64> for OperationRequest {
+    fn from(affected: *mut i64) -> Self { Self::Update(affected) }
+}
+
+#[forbid(unsafe_code)]
+fn query(handles: &'static Handles, statement: u64, operation: u64, out: &mut u64) -> Answer<()> {
+    with_statement(handles, statement, operation, |statement, running| {
         statement.session.region.reads(|| {
             *out = handles.insert(Handle::Cursor(statement.query(running.token())?))?;
             Ok(())
         })
-    };
+    })
 }
 
-pub(super) enum Update {}
-impl Execution for Update {
-    type Output = i64;
-    const EMPTY: i64 = -1;
-    const RUN: Execute<i64> = |_, statement, running, affected| {
+#[forbid(unsafe_code)]
+fn update(handles: &'static Handles, statement: u64, operation: u64, affected: &mut i64) -> Answer<()> {
+    with_statement(handles, statement, operation, |statement, running| {
         *affected = statement.session.region.writes(|| statement.update(running.token()))?;
         Ok(())
-    };
+    })
 }
 
 #[allow(unsafe_code)]
-pub(super) unsafe extern "C" fn execute<E: Execution>(statement: u64, operation: u64, out: *mut E::Output, error: *mut u64) -> i32 {
-    // SAFETY: the table lends distinct writable result and diagnostic slots.
-    // Initialize the typed result before lookup and pass only its exclusive borrow to RUN.
+pub(super) unsafe extern "C" fn operation_request<A: Copy>(target: u64, operation: u64, argument: A, error: *mut u64) -> i32
+where OperationRequest: From<A> {
+    // SAFETY: the table supplies an action by value or an exclusive result slot
+    // distinct from the diagnostic. Initialize each result before lookup.
     unsafe {
-        call::<crate::RtdbAbi>(error, |handles| {
-            let out = output(out)?.write(E::EMPTY);
-            with_statement(handles, statement, operation, |statement, running| (E::RUN)(handles, statement, running, out))
+        call::<crate::RtdbAbi>(error, |handles| match OperationRequest::from(argument) {
+            OperationRequest::SessionAction(action) => session::action(handles, target, operation, action),
+            OperationRequest::Query(cursor) => query(handles, target, operation, output(cursor)?.write(0)),
+            OperationRequest::Update(affected) => update(handles, target, operation, output(affected)?.write(-1)),
         })
     }
 }
