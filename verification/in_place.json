@@ -166854,6 +166854,209 @@
         "rtdb_writer::pipeline::writer::stages::publish_order::HeldNow::from_position": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs"
       },
       "controls": {
+        "writer_group_budget_over": {
+          "function": "rtdb_writer::pipeline::writer::submission::group_budget::Intake::over",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/group_budget.rs",
+          "find": "Self { capacity, budget, published: 0 }",
+          "replace": "Self { capacity, budget, published: capacity }",
+          "defect": "Count every intake place as published before the first write."
+        },
+        "writer_group_budget_limit": {
+          "function": "rtdb_writer::pipeline::writer::submission::group_budget::Intake::limit",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/group_budget.rs",
+          "find": "if free < left { free } else { left }",
+          "replace": "if free > left { free } else { left }",
+          "defect": "Admit writes up to the larger of free places and remaining burst budget."
+        },
+        "writer_group_budget_publish": {
+          "function": "rtdb_writer::pipeline::writer::submission::group_budget::Intake::publish",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/group_budget.rs",
+          "find": "self.published = self.published.saturating_add(writes);",
+          "replace": "self.published = writes;",
+          "defect": "Forget places freed by previous publications."
+        },
+        "writer_group_budget_estimate_bytes": {
+          "function": "rtdb_writer::pipeline::writer::submission::group_budget::estimate_bytes",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/group_budget.rs",
+          "find": "None => mutations.saturating_mul(512).saturating_add(1024),",
+          "replace": "None => mutations.saturating_mul(512),",
+          "defect": "Omit the fixed overhead when the canonical size is unknown."
+        },
+        "writer_group_budget_of": {
+          "function": "rtdb_writer::pipeline::writer::submission::group_budget::GroupBudget::of",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/group_budget.rs",
+          "find": "Self { bytes, mutations }",
+          "replace": "Self { bytes: mutations, mutations: bytes }",
+          "defect": "Swap the initial byte and mutation allowances."
+        },
+        "writer_group_budget_charge": {
+          "function": "rtdb_writer::pipeline::writer::submission::group_budget::GroupBudget::charge",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/group_budget.rs",
+          "find": "self.mutations = self.mutations.saturating_sub(mutations);",
+          "replace": "self.mutations = self.mutations.saturating_add(mutations);",
+          "defect": "Increase the mutation allowance when charging a write."
+        },
+        "writer_group_budget_full": {
+          "function": "rtdb_writer::pipeline::writer::submission::group_budget::GroupBudget::full",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/group_budget.rs",
+          "find": "{ self.bytes == 0 || self.mutations == 0 }",
+          "replace": "{ self.bytes == 0 && self.mutations == 0 }",
+          "defect": "Keep taking writes until both allowances are exhausted."
+        },
+        "writer_receipt_span_covers": {
+          "function": "rtdb_writer::pipeline::writer::submission::receipt_span::Examined::covers",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/receipt_span.rs",
+          "find": "{ self.from <= read_at && read_at < self.through }",
+          "replace": "{ self.from <= read_at && read_at <= self.through }",
+          "defect": "Treat the endpoint as a read with a later examined write."
+        },
+        "writer_receipt_span_untouched": {
+          "function": "rtdb_writer::pipeline::writer::submission::receipt_span::Examined::untouched",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/receipt_span.rs",
+          "find": "self.covers(read_at) && self.any <= read_at && match written",
+          "replace": "self.covers(read_at) && match written",
+          "defect": "Reuse a receipt across a later write that may have changed any receipt."
+        },
+        "writer_attempt_failure_write_state": {
+          "function": "rtdb_writer::pipeline::writer::recovery::failure::AttemptFailureKind::write_state",
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
+          "find": "Self::Indefinite | Self::MayHold => WriteState::MaybeHeld,",
+          "replace": "Self::Indefinite | Self::MayHold => WriteState::NotSent,",
+          "defect": "Report a possibly appended batch as unsent."
+        },
+        "writer_attempt_failure_resets_locally": {
+          "function": "rtdb_writer::pipeline::writer::recovery::failure::AttemptFailureKind::resets_locally",
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
+          "find": "&& ctx.serving_at_prefix && !ctx.closed && !ctx.in_doubt\n    }",
+          "replace": "&& ctx.serving_at_prefix && !ctx.closed\n    }",
+          "defect": "Reset locally while an earlier batch is still in doubt."
+        },
+        "writer_attempt_failure_disposition": {
+          "function": "rtdb_writer::pipeline::writer::recovery::failure::AttemptFailureKind::disposition",
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
+          "find": "note_flush_pressure: matches!(refusal, RefusalKind::LogPressure)",
+          "replace": "note_flush_pressure: matches!(refusal, RefusalKind::Other)",
+          "defect": "Signal flush pressure only for unrelated refusals."
+        },
+        "writer_recovery_lasting_passes": {
+          "function": "rtdb_writer::pipeline::writer::recovery::lasting::passes",
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "Kind::Unavailable(UnavailableKind::ReplicationDiffers) => false,",
+          "replace": "Kind::Unavailable(UnavailableKind::ReplicationDiffers) => true,",
+          "defect": "Treat an unchanged replication mismatch as transient."
+        },
+        "writer_recovery_lasting_hears_why": {
+          "function": "rtdb_writer::pipeline::writer::recovery::lasting::hears_why",
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "stopped && matches!(refused, Kind::Route(RouteRefusal::NoWriter | RouteRefusal::NotSeat))",
+          "replace": "stopped && matches!(refused, Kind::Route(RouteRefusal::NoWriter))",
+          "defect": "Withhold the stopped writer's reason on a NotSeat refusal."
+        },
+        "writer_recovery_lasting_stands": {
+          "function": "rtdb_writer::pipeline::writer::recovery::lasting::stands",
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "SpaceAct::Cut => left.same_root && (left.cut || left.live || left.trims),",
+          "replace": "SpaceAct::Cut => left.same_root && (left.cut || left.live),",
+          "defect": "Clear a cut refusal while its trim is still outstanding."
+        },
+        "writer_recovery_lasting_hears_of_space": {
+          "function": "rtdb_writer::pipeline::writer::recovery::lasting::hears_of_space",
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "stuck && matches!(refused, Kind::Busy(BusyKind::Busy)) && matches!(detail, Some(public::FLUSH_PRESSURE))",
+          "replace": "stuck && matches!(refused, Kind::Busy(BusyKind::Busy)) && detail.is_some()",
+          "defect": "Attribute any detailed busy refusal to a full log."
+        },
+        "writer_recovery_lasting_has_settled": {
+          "function": "rtdb_writer::pipeline::writer::recovery::lasting::has_settled",
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "Some(from) => from <= at && at - from >= SETTLES_AFTER,",
+          "replace": "Some(from) => from <= at && at - from > SETTLES_AFTER,",
+          "defect": "Keep the old incident open at the exact settling deadline."
+        },
+        "writer_recovery_lasting_after": {
+          "function": "rtdb_writer::pipeline::writer::recovery::lasting::after",
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "Some(told) => told <= at && at - told < TOLD_AGAIN_AFTER,",
+          "replace": "Some(told) => told <= at && at - told <= TOLD_AGAIN_AFTER,",
+          "defect": "Suppress a due reminder at the end of the quiet period."
+        },
+        "writer_recovery_lasting_judged_next": {
+          "function": "rtdb_writer::pipeline::writer::recovery::lasting::judged_next",
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "if lasts <= again { again } else { lasts }",
+          "replace": "if lasts <= again { lasts } else { again }",
+          "defect": "Schedule the next judgment at the earlier of the two deadlines."
+        },
+        "writer_turns_cut_bar": {
+          "function": "rtdb_writer::pipeline::writer::turns::CutBar::of",
+          "file": "rust/crates/writer/src/pipeline/writer/turns.rs",
+          "find": "Some(true) => Self::Blocking,",
+          "replace": "Some(true) => Self::Beside,",
+          "defect": "Allow concurrent submissions during a blocking cut."
+        },
+        "writer_turns_admit": {
+          "function": "rtdb_writer::pipeline::writer::turns::Gates::admit",
+          "file": "rust/crates/writer/src/pipeline/writer/turns.rs",
+          "find": "CutBar::Beside => !self.pressure,",
+          "replace": "CutBar::Beside => true,",
+          "defect": "Admit writes beside a cut even at the unpublished byte limit."
+        },
+        "writer_turns_turn": {
+          "function": "rtdb_writer::pipeline::writer::turns::Turns::turn",
+          "file": "rust/crates/writer/src/pipeline/writer/turns.rs",
+          "find": "(Self::Planning, WriterEvent::Queued) => Self::Dispatching,",
+          "replace": "(Self::Planning, WriterEvent::Queued) => Self::Keeping,",
+          "defect": "Run upkeep ahead of queued work."
+        },
+        "writer_turns_step": {
+          "function": "rtdb_writer::pipeline::writer::turns::Turns::step",
+          "file": "rust/crates/writer/src/pipeline/writer/turns.rs",
+          "find": "self.turn(message)",
+          "replace": "Self::Planning.turn(message)",
+          "defect": "Process every event from planning even after the writer has ended."
+        },
+        "writer_turns_posture": {
+          "function": "rtdb_writer::pipeline::writer::turns::Turns::posture",
+          "file": "rust/crates/writer/src/pipeline/writer/turns.rs",
+          "find": "Self::Keeping => Posture::Acting(WriterAct::Keep),",
+          "replace": "Self::Keeping => Posture::Resting,",
+          "defect": "Rest while the writer owes an upkeep action."
+        },
+        "writer_turns_rank": {
+          "function": "rtdb_writer::pipeline::writer::turns::Turns::rank",
+          "file": "rust/crates/writer/src/pipeline/writer/turns.rs",
+          "find": "WriterSource::Controls => (true, 5),",
+          "replace": "WriterSource::Controls => (true, 7),",
+          "defect": "Rank controls behind fresh submissions."
+        },
+        "writer_route_step_route": {
+          "function": "rtdb_writer::pipeline::writer::route_step::route",
+          "file": "rust/crates/writer/src/pipeline/writer/route_step.rs",
+          "find": "} else if at.held || (at.missed && !at.passes) {",
+          "replace": "} else if at.held || at.missed {",
+          "defect": "Hold a write that may pass an earlier miss."
+        },
+        "writer_route_step_after_refresh": {
+          "function": "rtdb_writer::pipeline::writer::route_step::Preparation::after_refresh",
+          "file": "rust/crates/writer/src/pipeline/writer/route_step.rs",
+          "find": "(Self::Initial, true) => Self::Refreshed,",
+          "replace": "(_, true) => Self::Refreshed,",
+          "defect": "Allow repeated successful refreshes to avoid pinning the turn."
+        },
+        "writer_cut_attempt_checkpoint_intake": {
+          "function": "rtdb_writer::pipeline::writer::cut_attempt::checkpoint_intake",
+          "file": "rust/crates/writer/src/pipeline/writer/cut_attempt.rs",
+          "find": "CheckpointWork::Trim => Some(CutIntake::Concurrent),",
+          "replace": "CheckpointWork::Trim => if attempt < limit { Some(CutIntake::Concurrent) } else { None },",
+          "defect": "Refuse a trim after exhausting the checkpoint retry limit."
+        },
+        "writer_cut_attempt_closes_intake": {
+          "function": "rtdb_writer::pipeline::writer::cut_attempt::closes_intake",
+          "file": "rust/crates/writer/src/pipeline/writer/cut_attempt.rs",
+          "find": "CutIntake::FinalRetention => true,",
+          "replace": "CutIntake::FinalRetention => finished,",
+          "defect": "Keep intake open during the final retention search."
+        },
         "writer_root_holds_prefix": {
           "function": "rtdb_writer::pipeline::flush::root_step::holds_prefix",
           "file": "rust/crates/writer/src/pipeline/flush/root_step.rs",
