@@ -1995,8 +1995,7 @@ async fn an_add_to_a_counter_reads_the_version_that_stands_and_not_its_history()
         table: BoundedSeats::table(), key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: vec![1] }, column: "note".into(), delta: 1, min: Some(0), max: None,
 
     })], unrestricted());
-    seats.adopt_and_replay(&BoundedSeats::request(2, vec![BoundedSeats::put(1, None, 0)], unrestricted()), 2).await?;
-    for key in 3..=60 {
+    for key in 2..=60 {
         assert_eq!(seats.adopt_and_replay(&add(key), u64::from(key)).await?.outcome, Outcome::Then);
     }
 

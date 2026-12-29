@@ -305,7 +305,9 @@ pub struct EraseScope {
     pub scope_keys: BTreeSet<Vec<u8>>,
 }
 
-/// Checked addition to an existing live Int64 field. Missing endpoints span the i64 domain.
+/// Checked addition to a non-key Int64 column. Missing endpoints span the i64 domain.
+/// A missing or expired row starts at zero and is created with just the key and result, without units or expiry.
+/// On a live row the field must hold an Int64 and all other fields and attachments are preserved.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct AtomicAdd {
     pub table: TableName,

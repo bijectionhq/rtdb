@@ -2,6 +2,7 @@
 
 use rtdb_schema::model::ColumnRules;
 use rtdb_read::filter::{places::each_pair, Predicate, ValidSelect};
+use rtdb_read::summary_witness::aggregate_prefix::typed_value;
 use rtdb_bounds::bound::own_write::Ended;
 use rtdb_submit::{
     submit::{
@@ -26,6 +27,7 @@ use rtdb_index::lifecycle::SectionCoverage;
 use crate::submit::SubmitWork;
 use crate::erase::{open_units::{open_in_ledger, Barred}};
 use rtdb_storage_encoding::row_key::{row_key, split_key, with_row_key};
+use rtdb_storage_encoding::index_key::split_ordered_field;
 use sha2::{Digest as _, Sha256};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -775,7 +777,7 @@ fn unerased(view: &impl Predecessor, closing: &BTreeSet<Vec<u8>>, write: &Write,
 }
 
 /// Refuses a put of a row without a label, null or empty, into a table that a visibility column governs. Every arm that
-/// writes a row comes here: a counter that an add creates states only its place. A row stored without a label stays
+/// writes a row comes here: a new counter can supply a label only through its key. A row stored without a label stays
 /// readable to an unrestricted reader, and can be deleted, erased, or replaced by a row with one.
 /// A series edit does not come here: `rtdb_series::instant::Edit` admits no empty label into any table.
 fn labelled(overlay: &Overlay<'_, impl Predecessor>, write: &Write, mutation: usize) -> Result<(), Refusal> {
@@ -1106,8 +1108,32 @@ impl<'v, V: Predecessor> MutationAt<'_, 'v, V> {
         int64_column(&def, &d.column, mutation)?;
         judged.require_write()?;
         judged.require_read()?;
-        let row = with_row_key(&d.key.prefix, &d.key.suffix, |key| overlay.row(&d.table, key))?
-            .ok_or(Refusal::CounterBound { mutation })?;
+        let row = with_row_key(&d.key.prefix, &d.key.suffix, |key| overlay.row(&d.table, key))?;
+        if let Some(row) = row { return Ok(row); }
+
+        // Only the result of the checked addition enters the overlay. No old fields or attachments survive expiry.
+        let invalid = || Refusal::InvalidMutation { mutation };
+        let mut columns = BTreeMap::from([(d.column.clone(), Value::Int64(0))]);
+        if def.primary_key != ["_id"] {
+            let (first, rest) = def.primary_key.split_first().ok_or_else(invalid)?;
+            let (field, _) = split_ordered_field(&d.key.prefix).ok_or_else(invalid)?;
+            columns.insert(first.clone(), typed_value(field));
+            let mut suffix = d.key.suffix.as_slice();
+            for name in rest {
+                let (field, tail) = split_ordered_field(suffix).ok_or_else(invalid)?;
+                columns.insert(name.clone(), typed_value(field));
+                suffix = tail;
+            }
+        }
+        let mut valid = written(def.valid_time(), None, None, self.identity.time).ok_or_else(invalid)?;
+        if def.valid_time() {
+            for slice in overlay.slices(&d.table, &d.key.encoded())?.iter().filter(|row| row.live_at(judged.time)) {
+                valid = valid.beside(slice.valid, judged.time);
+            }
+        }
+        let row = Row { key: d.key.clone(), units: BTreeSet::new(), valid, expires: None, columns };
+        // Conformance re-encodes the entire address, including the single-column suffix, and requires every non-null field.
+        row.conforms(&def).map_err(|_| invalid())?;
         Ok(row)
     }
 

@@ -1141,7 +1141,8 @@ enum Overflow {
   OVERFLOW_CLAMP = 2;
 }
 
-// Update only an existing live Int64 field. Bounds are inclusive.
+// Add to a live Int64 field, starting from zero if the row is absent or expired.
+// Creation writes only the key and result, without expiry or scope keys. Bounds are inclusive.
 // Missing bounds extend to the respective Int64 limit. Overflow refuses.
 message AtomicAdd {
   optional TypedTable table = 1;

@@ -1716,8 +1716,7 @@ pub fn hot_delta_ordered_cuts<R: Reference>() {
         pair.apply(vec![Mutation::Delete {
             table: table(), key: rtdb_schema::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: 1u32.to_be_bytes().to_vec() }, units: Default::default(),
         }]).await;
-        assert_eq!(pair.submit(vec![delta(1)], vec![]).await,
-            Evidence::Unrecorded(Refusal::CounterBound { mutation: 0 }));
+        cuts.push((pair.apply(vec![delta(1)]).await, 1));
         for (cut, balance) in cuts {
             let Answer::Rows { rows, .. } = pair.page(point(1), Some(cut), false).await.unwrap() else { panic!("rows") };
             assert_eq!(rows[0].0.columns["seq"], Value::Int64(balance));

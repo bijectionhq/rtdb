@@ -840,6 +840,7 @@ fn next_put_image<'a>(
     }).map(|(_, row)| row)
 }
 
+/// The frame carries the resulting image. For creation, `next == delta` witnesses a zero opening even if zero is out of bounds.
 fn check_added_row(add: &adapter::AtomicAdd, row: &typed::Row, time: Timestamp) -> Result<()> {
     let Some(typed::Value::Int64(next)) = row.columns.get(&add.column) else { return Err(invalid_record()); };
     let (min, max) = change_step::add_limits(add.min, add.max);
@@ -1025,18 +1026,20 @@ mod tests {
         let table = TableName::new("app", "stock").unwrap();
         let add = Mutation::AtomicAdd(rtdb_submit::submit::AtomicAdd {
             table: table.clone(), key: rtdb_schema::model::PrimaryKey { prefix: vec![1], suffix: vec![2] }, column: "count".into(),
-            delta: 1, min: Some(0), max: Some(5),
+            delta: 1, min: Some(1), max: Some(5),
         });
         let put = Mutation::Put { table: table.clone(), row: rtdb_submit::submit::PutRow {
             key: rtdb_schema::model::PrimaryKey { prefix: vec![1], suffix: vec![2] }, units: BTreeSet::new(), valid_from: None, valid_to: None,
             expires: None, columns: Default::default(),
         } };
-        let ops = [put, add];
         let image = |value, expires| adapter::Write::Put { table: table.clone(), row: typed::Row {
             key: rtdb_schema::model::PrimaryKey { prefix: vec![1], suffix: vec![2] }, units: BTreeSet::new(), valid: typed::ValidTime::ALWAYS, expires,
             columns: [("count".into(), typed::Value::Int64(value))].into(),
         } };
         let at = Timestamp(10);
+        assert!(check_put_images(std::slice::from_ref(&add), &[image(1, None)], at).is_ok());
+        assert!(check_put_images(std::slice::from_ref(&add), &[image(0, None)], at).is_err());
+        let ops = [put, add];
         assert!(check_put_images(&ops, &[image(4, None), image(5, None)], at).is_ok());
         assert!(check_put_images(&ops, &[image(4, None)], at).is_err());
         assert!(check_put_images(&ops, &[image(4, None), image(6, None)], at).is_err());

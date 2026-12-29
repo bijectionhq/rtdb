@@ -153,10 +153,14 @@ The order rests on the event key, which starts with the ordinal of the write (`r
 The hosted and memory judges give the passive `AtCommit` one assigned time.
 The judge selects the current valid slice and discards expired rows before requiring read access.
 The judge checks the guards at that cut, then reads each mutation through `Overlay` so it sees earlier writes.
-`AtomicAdd` takes a table, the place and id of a live row, an Int64 column, a signed delta and optional inclusive bounds.
-The judge checks write authority and the row’s units.
-A missing or expired row, arithmetic overflow or a result outside the requested interval refuses the batch with `CounterBound`.
-Each successful add records the resulting row without changing its lifetime or units, and returns its exact delta and ordinal.
+`AtomicAdd` takes a table, a primary key, a non-key Int64 column, a signed delta and optional inclusive bounds.
+The judge requires read and write authority before opening the row.
+On a live row it checks the row’s units and changes only the integer.
+On absence or expiry it starts at zero and writes the result with the declared key columns, no units and no expiry.
+The ordinary row and label checks reject a malformed address or any missing required field.
+On a valid-time table the new row covers the interval from the commit to the next live slice, or remains open if none follows.
+Arithmetic overflow or a result outside the requested interval refuses the batch with `CounterBound`.
+Each successful add records one resulting row and returns its exact delta and ordinal.
 
 `guarded_exchange_iff` requires admission on both sides of the exchange for each guard list.
 The row fold then agrees through any common replay suffix, but a reader whose basis splits the two turns can distinguish them.
@@ -642,10 +646,8 @@ Its claim therefore leaves `live_at` empty and carries the clock in `valid_at`.
 One instant for both would be wrong: with the clock, a row that expired between the cut and the clock was shown and its expiry is missed, and with the cut, a node clock ahead of the commit shows a row early and nothing notices.
 A tracked query that still shows a row expired since its cut gets a claim that fails, until a later commit moves the cut.
 The session then resolves the statements again, or refuses the commit with a serialization failure where its client already read inside the transaction.
-An `AtomicAdd` updates one live Int64 field identified by table, place, row id and column.
-The judge adds the signed delta to the current overlay value and checks the inclusive bounds before writing the full row.
-Missing or expired rows, arithmetic overflow and out-of-range results refuse with `CounterBound`.
-The operation preserves expiry, valid time, erasure units and every other field.
+An `AtomicAdd` checks the signed sum against inclusive bounds using the current overlay value or zero for an absent or expired row.
+Replay consumes the resulting live row image at the submitted key and checks that the delta could reach its value within bounds.
 Each success reports its exact delta and mutation ordinal, including a zero delta.
 Retained receipts replay the recorded results at the original cut.
 Both prepare and replay call `StoredReceipt::row` with the erasure units alone.

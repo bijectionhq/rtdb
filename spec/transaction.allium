@@ -29,7 +29,7 @@
 -- Submit judges every guard at the ordered predecessor before applying its single list of mutations.
 -- A guard failure reports the guard ordinal and a typed refusal and leaves every requested mutation unapplied.
 -- To store a separate audit row after a refusal a caller submits a new request under its own retry key.
--- AtomicAdd checks each intermediate signed sum against its inclusive bounds on the live row.
+-- AtomicAdd checks each intermediate signed sum against its inclusive bounds, starting from zero when no live row holds.
 -- Each accepted step reports the exact signed delta and its submitted ordinal, including zero.
 -- A caught-up replacement reads the retained receipt through the retained prefix unless a covering erase or restore removed its body or expiry intervened.
 -- An absent row excludes a decision only through the inspected cut.
@@ -1988,9 +1988,15 @@ invariant ASweepNeverChangesAnAnswer {
 }
 
 rule ApplyAtomicAdd {
-    -- An AtomicAdd requires a readable, live row and an existing non-null Int64 column at the ordered predecessor including earlier operations of this submission.
-    -- It never creates a row or changes its expiry, erasure units, validity or other fields.
-    -- Missing rows, arithmetic overflow and results outside either inclusive endpoint refuse this submission with CounterBound.
+    -- AtomicAdd reads the declared non-key Int64 column at the ordered predecessor including earlier operations of this submission.
+    -- A live row keeps its expiry, erasure units, validity and other fields.
+    -- A successful read finding no live row, including at the expiry deadline, supplies zero.
+    -- Creation writes only the checked result and the declared key fields decoded from the address, without expiry or erasure units.
+    -- An implicit _id needs no key fields.
+    -- An invalid address, missing required field or missing required visibility label refuses with InvalidMutation.
+    -- A backfill applies only to versions that predate a column.
+    -- On a valid-time table creation starts at the commit and ends at the next live slice, if any.
+    -- Arithmetic overflow and results outside either inclusive endpoint refuse this submission with CounterBound.
     -- An absent, null or non-Int64 field on a live row refuses with CounterType for a declared Int64 column.
     -- A put of a vector that is all zero into a column that an active or a live staged index searches by cosine distance refuses with ZeroVector, and so does a definition of such an index over one that the same batch put.
     -- A vector with a component that is not finite refuses in every column.

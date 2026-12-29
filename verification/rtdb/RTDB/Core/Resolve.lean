@@ -492,12 +492,6 @@ private def selectedWrite (port : ProgramPort S V) (s : S) (cell : CounterCell)
   return selected.map fun next =>
     .put cell.table cell.iid cell.valid (port.counterValue s cell next)
 
-private def atomicWrite (port : ProgramPort S V) (s : S) (cell : CounterCell) (spec : AtomicAdd) :
-    Except ProgramRefusal (Option (Op V)) := do
-  let some current ← port.counter s cell | return none
-  return (spec.apply current).map fun next =>
-    .put cell.table cell.iid cell.valid (port.counterValue s cell next)
-
 /-- At a covered point, the installed byte for stock > 1 moves the lower
 bound from zero to one on the result. No such law holds outside the image. -/
 theorem inventory_threshold (cell : CounterCell) (table : List Bool) (capacity stock : Int64)
@@ -521,7 +515,7 @@ def runProgram (port : ProgramPort S V) (s : S) : ProposedOp V → Except Progra
     let selected ← selectedWrite port s cell (inventorySelection cell table capacity)
     return selected.toList
   | .atomicAdd cell spec => do
-    match ← atomicWrite port s cell spec with
+    match ← selectedWrite port s cell (fun current => .ok (spec.apply current)) with
     | none => .error (.counterOutOfBounds cell)
     | some op => .ok [op]
   | .sequence first next => do
@@ -544,11 +538,15 @@ theorem run_inventory_read (port : ProgramPort S V) (s : S) (cell : CounterCell)
   simp only [Bind.bind, Except.bind, Pure.pure, Except.pure]
   cases inventorySelection cell table capacity (current.getD 0) <;> rfl
 
-theorem atomic_add_requires_live_counter (port : ProgramPort S V) (s : S) (cell : CounterCell)
-    (spec : AtomicAdd) (read : port.counter s cell = .ok none) :
-    runProgram port s (.atomicAdd cell spec) = .error (.counterOutOfBounds cell) := by
-  rw [runProgram, atomicWrite, read]
-  rfl
+theorem run_atomic_add_read (port : ProgramPort S V) (s : S) (cell : CounterCell)
+    (spec : AtomicAdd) (current : Option Int64) (read : port.counter s cell = .ok current) :
+    runProgram port s (.atomicAdd cell spec) =
+      match spec.apply (current.getD 0) with
+      | none => .error (.counterOutOfBounds cell)
+      | some next => .ok [.put cell.table cell.iid cell.valid (port.counterValue s cell next)] := by
+  rw [runProgram, selectedWrite, read]
+  simp only [Bind.bind, Except.bind, Pure.pure, Except.pure]
+  cases spec.apply (current.getD 0) <;> rfl
 
 theorem same_writes_same_suffix (port : ProgramPort S V) (s : S) (left right later : ProposedOp V)
     (same : runProgram port s left = runProgram port s right) :

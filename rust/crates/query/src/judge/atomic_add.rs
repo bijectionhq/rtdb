@@ -18,6 +18,7 @@ verus! {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    current == 0 ==> out == (if minimum <= delta && delta <= maximum { Some(delta) } else { None }),
     match out {
         Some(next) => counter_sum_is_bounded(current, delta, minimum, maximum)
             && next as int == current as int + delta as int,
@@ -31,7 +32,10 @@ pub(super) fn checked(current: i64, delta: i64, minimum: i64, maximum: i64) -> O
     }
 }
 /// Whether an add of `delta` that stays within its bounds can have left the counter at `next`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == an_add_reaches(delta, next, minimum, maximum)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == an_add_reaches(delta, next, minimum, maximum),
+    next == delta ==> (out <==> (minimum <= delta && delta <= maximum)),
+))]
 pub fn may_reach(delta: i64, next: i64, minimum: i64, maximum: i64) -> bool {
     let before = next as i128 - delta as i128;
     let reached = next >= minimum && next <= maximum && i64::MIN as i128 <= before && before <= i64::MAX as i128;

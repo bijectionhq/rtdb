@@ -1225,10 +1225,79 @@ fn measured_balance(view: &View, request: &Submit) -> (Result<Resolution, Refusa
 }
 
 #[test]
-fn atomic_add_requires_a_live_integer() {
+fn atomic_add_initializes_absent_and_expired_rows_once_and_checks_each_result() {
+    let add = |delta| Mutation::AtomicAdd(rtdb_submit::submit::AtomicAdd {
+        table: table(), key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"c".to_vec() }, column: "balance".into(),
+        delta, min: Some(2), max: Some(5),
+    });
+    let mut expired = counter_row(4, Some(120));
+    expired.units.insert(b"old".to_vec());
+    for view in [defined(), holding(expired)] {
+        let BatchOutcome::Writes { writes, adds, .. } = outcome(&view, &submit(vec![add(2), add(3)])) else { panic!("writes") };
+        assert_eq!(adds.iter().map(|a| (a.mutation_ordinal, a.effective_delta)).collect::<Vec<_>>(), [(0, 2), (1, 3)]);
+        assert_eq!(writes, [2, 5].map(|balance| Write::Put {
+            table: table(), row: Row { columns: [("balance".into(), Value::Int64(balance))].into(), ..counter_row(balance, None) },
+        }));
+        for delta in [1, 6] {
+            assert_eq!(decide(&view, &submit(vec![add(delta)])).unwrap_err(), Refusal::CounterBound { mutation: 0 });
+        }
+        assert_eq!(decide(&view, &submit(vec![add(5), add(1)])).unwrap_err(), Refusal::CounterBound { mutation: 1 });
+    }
+}
+
+#[test]
+fn atomic_add_reconstructs_declared_key_columns_and_rejects_noncanonical_addresses() {
+    let mut def = def();
+    def.primary_key = vec!["_place".into(), "_key".into()];
+    def.partition_by = Some("_place".into());
+    for (name, ty) in [("_place", ColumnType::Binary), ("_key", ColumnType::Id)] {
+        def.columns.push(ColumnDef { name: name.into(), ty, nullable: false, backfill: None });
+    }
+    let columns = BTreeMap::from([
+        ("_place".into(), Value::Binary(b"p\0".to_vec())),
+        ("_key".into(), Value::Id(b"\0k".to_vec())),
+        ("balance".into(), Value::Int64(-3)),
+    ]);
+    let key = def.primary_address(&columns).unwrap();
+    let view = View { definitions: [(table(), Defined::fresh(def))].into(), ..View::default() };
+    let add = |key| Mutation::AtomicAdd(rtdb_submit::submit::AtomicAdd {
+        table: table(), key, column: "balance".into(), delta: -3, min: None, max: Some(-3),
+    });
+    let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![add(key.clone())])) else { panic!("writes") };
+    assert_eq!(writes, [Write::Put { table: table(), row: Row {
+        key: key.clone(), columns, valid: ValidTime::ALWAYS, expires: None, units: BTreeSet::new(),
+    } }]);
+    let mut malformed = key;
+    malformed.suffix.push(0);
+    assert_eq!(decide(&view, &submit(vec![add(malformed)])).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
+}
+
+#[test]
+fn atomic_add_cannot_invent_required_fields_or_use_historical_backfills() {
+    let mut def = def();
+    let owner = def.columns.iter_mut().find(|column| column.name == "owner").unwrap();
+    owner.nullable = false;
+    owner.backfill = Some(Value::Utf8("prior".into()));
+    let view = View { definitions: [(table(), Defined::fresh(def))].into(), ..View::default() };
+    assert_eq!(decide(&view, &submit(vec![balance_delta(1)])).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
+}
+
+#[test]
+fn atomic_add_creates_from_commit_time_until_the_next_live_slice() {
+    let mut future = counter_row(9, None);
+    future.valid = ValidTime { from: 150, to: None };
+    let mut view = holding(future);
+    view.definitions.insert(table(), Defined::fresh(TableDef { valid_mode: true.into(), ..def() }));
+    let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![balance_delta(0)])) else { panic!("writes") };
+    let [Write::Put { row, .. }] = writes.as_slice() else { panic!("one put") };
+    assert_eq!(row.valid, ValidTime { from: 120, to: Some(150) });
+    assert_eq!(row.columns, BTreeMap::from([("balance".into(), Value::Int64(0))]));
+}
+
+#[test]
+fn atomic_add_requires_an_integer_on_a_live_row() {
     let field = submit(vec![balance_delta(1)]);
-    assert_eq!(decide(&defined(), &field).unwrap_err(), Refusal::CounterBound { mutation: 0 });
-    for value in [None, Some(Value::Null)] {
+    for value in [None, Some(Value::Null), Some(Value::Utf8("1".into()))] {
         let mut row = counter_row(0, None);
         row.columns.remove("balance");
         if let Some(value) = value { row.columns.insert("balance".into(), value); }
@@ -1253,18 +1322,20 @@ fn an_overflowing_prefix_refuses_before_compensation_and_charges_only_reached_ch
 }
 
 #[test]
-fn atomic_add_enforces_both_endpoints_in_order_and_never_revives_an_expired_row() {
+fn atomic_add_enforces_both_endpoints_in_order_and_preserves_a_live_row() {
     let add = |delta| Mutation::AtomicAdd(rtdb_submit::submit::AtomicAdd {
         table: table(), key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"c".to_vec() }, column: "balance".into(),
         delta, min: Some(0), max: Some(10),
     });
-    let view = holding(counter_row(5, Some(121)));
+    let mut live = counter_row(5, Some(121));
+    live.units.insert(b"account".to_vec());
+    let view = holding(live.clone());
     let request = submit(vec![add(-5), add(10), add(0)]);
     let BatchOutcome::Writes { writes, adds, .. } = outcome(&view, &request) else { panic!("writes") };
     assert_eq!(adds.iter().map(|a| (a.mutation_ordinal, a.effective_delta)).collect::<Vec<_>>(), [(0, -5), (1, 10), (2, 0)]);
-    assert_eq!(writes.last(), Some(&Write::Put { table: table(), row: counter_row(10, Some(121)) }));
+    live.columns.insert("balance".into(), Value::Int64(10));
+    assert_eq!(writes.last(), Some(&Write::Put { table: table(), row: live }));
     for delta in [-6, 6] {
         assert_eq!(decide(&view, &submit(vec![add(0), add(delta)])).unwrap_err(), Refusal::CounterBound { mutation: 1 });
     }
-    assert_eq!(decide(&holding(counter_row(5, Some(120))), &request).unwrap_err(), Refusal::CounterBound { mutation: 0 });
 }

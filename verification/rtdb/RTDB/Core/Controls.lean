@@ -154,6 +154,16 @@ theorem inventory_missing_and_unavailable_differ :
       .error (.counterUnavailable counterCell) := by
   exact ⟨rfl, rfl⟩
 
+theorem atomic_add_checks_the_first_sum_only_after_a_successful_read :
+    let missing := { counterPort with counter := fun _ _ => .ok none }
+    let add : Resolve.ProposedOp Int64 := .atomicAdd counterCell ⟨2, 2, 5⟩
+    Resolve.runProgram missing 7 add = .ok [counterWrite 2] ∧
+    Resolve.runProgram missing 7 (.atomicAdd counterCell ⟨1, 2, 5⟩) =
+      .error (.counterOutOfBounds counterCell) ∧
+    Resolve.runProgram { counterPort with counter := fun _ c => .error (.counterUnavailable c) } 7 add =
+      .error (.counterUnavailable counterCell) := by
+  exact ⟨rfl, rfl, rfl⟩
+
 theorem atomic_add_uses_the_overlay_and_refuses_overflow :
     let add : Resolve.ProposedOp Int64 := .atomicAdd counterCell ⟨1, 0, 2⟩
     let overflow : Resolve.AtomicAdd := ⟨1, Int64.minValue, Int64.maxValue⟩

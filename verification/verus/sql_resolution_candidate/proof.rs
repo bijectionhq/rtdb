@@ -11,12 +11,16 @@ fn atomic_add_projects(current: i64, delta: i64, minimum: i64, maximum: i64) -> 
     atomic_add::checked(current, delta, minimum, maximum)
 }
 
-// A replay accepts the counter that a refusing add leaves.
-fn a_checked_add_replays(current: i64, delta: i64, minimum: i64, maximum: i64) {
+// A successful read supplies the live value or, for a missing or expired row, zero.
+fn a_checked_add_replays(live: Option<i64>, delta: i64, minimum: i64, maximum: i64) {
+    let current = match live { Some(value) => value, None => 0 };
     if let Some(next) = atomic_add::checked(current, delta, minimum, maximum) {
         let accepted = atomic_add::may_reach(delta, next, minimum, maximum);
         assert(atomic_add::counter_sum_is_bounded(current, delta, minimum, maximum));
+        assert(live is None ==> next == delta);
         assert(accepted);
+    } else {
+        assert(live is None ==> (delta < minimum || maximum < delta));
     }
 }
 

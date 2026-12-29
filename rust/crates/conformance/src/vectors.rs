@@ -1036,15 +1036,10 @@ impl Fixture {
         let mut def = self.def("counter");
         def.columns = vec![column("n", ColumnType::Int64, false, None)];
         let counter = |place, delta| Mutation::AtomicAdd(add(&def, place, "n", delta));
-        let initial = |place| {
-            let mut opening = row(place, 1, "");
-            opening.columns = [("n".into(), Term::Value(Value::Int64(0)))].into();
-            put(&def, opening)
-        };
         Vector {
             name: "C4 atomic additions are place-keyed and refuse the entire batch on overflow",
             features: &["typed.atomic-add"],
-            setup: vec![self.batch(1, vec![define(&def), initial(HERE), initial(THERE)])],
+            setup: vec![self.batch(1, vec![define(&def)])],
             operation: vec![
                 submit(
                     self.batch(2, vec![counter(HERE, 9), counter(THERE, 2)]),
@@ -1602,10 +1597,7 @@ impl Fixture {
                 submit(self.batch(4, vec![labelled(4), written(5, None)]), invalid(1)),
                 submit(self.batch(5, vec![written(4, Some(Value::Null))]), invalid(0)),
                 submit(self.batch(6, vec![written(4, Some(Value::Binary(vec![])))]), invalid(0)),
-                submit(
-                    self.batch(7, vec![Mutation::AtomicAdd(add(&def, HERE, "n", 1))]),
-                    Expected::Refused(Refusal::CounterBound { mutation: 0 }),
-                ),
+                submit(self.batch(7, vec![Mutation::AtomicAdd(add(&def, HERE, "n", 1))]), invalid(0)),
                 submit(
                     self.batch(8, vec![put(&open, row(HERE, 2, "open")), governed(&open, "label")]),
                     incompatible(1, &open),

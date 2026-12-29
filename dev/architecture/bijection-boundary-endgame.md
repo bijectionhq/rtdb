@@ -152,8 +152,10 @@ That write has its own commit and can fail independently.
 
 `AtomicAdd` names a table, a row key (place and id), a column, a signed delta and inclusive minimum and maximum values.
 Omitted endpoints extend to the Int64 limits.
-The judge updates an existing live integer in submission order and preserves the row's expiry, validity and units.
-A missing or expired row, overflow or an out-of-range sum refuses the batch with `CounterBound`.
+The judge updates a live integer in submission order and preserves the row's expiry, validity and units.
+For a missing or expired row it adds to zero and writes the key columns and result together, without expiry or units.
+Creation requires a schema that admits those columns alone.
+Overflow or an out-of-range sum refuses the batch with `CounterBound`.
 The receipt identifies each successful add by its mutation ordinal and exact delta.
 The table's declared totals charge actual row changes without any client-supplied debit list.
 
