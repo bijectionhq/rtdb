@@ -13967,3 +13967,6 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Replay Verus areas w25_c03_steps, w25_c07_steps, w23_c16_steps and w22_c13_steps, their in-place proofs and controls, and the affected lifecycle and operator callers.
     Refresh the verification census and check the Lean UnreadDisposal references.
   - [ ] Recheck the upstream graph, tool fixtures and shell rules after the Logkeeper reference and persisted-prefix cleanup, root entry-point reconciliation and outstanding fixture updates.
+
+- [ ] Allow clippy::manual_is_multiple_of on keyed oracle module (unverified)
+  `cargo clippy --locked -p rtdb-storage-encoding --all-targets -- -D warnings`.

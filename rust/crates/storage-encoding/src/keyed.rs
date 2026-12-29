@@ -617,6 +617,7 @@ pub fn alter<K, V, M: Rows<K, V>, Change: FnOnce(Option<V>) -> Option<V>>(map: &
 #[path = "keyed/oracle.rs"]
 #[allow(
     clippy::indexing_slicing, clippy::unwrap_used, clippy::manual_map, clippy::manual_range_contains,
+    clippy::manual_is_multiple_of,
     reason = "Verus proves that nothing here panics and prefers explicit matches and comparisons.",
 )]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
