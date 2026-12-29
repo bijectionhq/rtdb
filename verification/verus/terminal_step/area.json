@@ -1,5 +1,5 @@
 {
-  "summary": "What a terminal seal compares before it ends a database in favour of its successor: the whole optional time of the cut, that the successor forks the ordered position without reading it as of an earlier time, and that a split ends a parent past the cut only while nothing after the cut was decided. The version decided through is folded from the records and is an input here. Which answer each recorded birth gets is a match over an exhaustive enum in the caller.",
+  "summary": "A terminal successor forks the selected frontier without reading it as of an earlier time. The recorded cap and published branch must match the ordered time, and the published version must match the ordered cut. The separate split predicate is checked in isolation.",
   "caller_sources": [
     "rust/crates/cell/src/lifecycle/seats/terminal.rs"
   ],
@@ -7,6 +7,11 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::terminal_w50_step::fork_version": "rust/crates/cell/src/lifecycle/seats/terminal/terminal_w50_step.rs",
+    "proof::terminal_w50_step::published_at": "rust/crates/cell/src/lifecycle/seats/terminal/terminal_w50_step.rs",
+    "proof::terminal_w50_step::inherited_prefix": "rust/crates/cell/src/lifecycle/seats/terminal/terminal_w50_step.rs",
+    "proof::laws::successor_birth_and_publication_bind_distinct_coordinates": "verification/verus/terminal_step/laws.rs",
+    "proof::laws::a_fork_at_position_zero_cannot_supply_its_own_birth_packet": "verification/verus/terminal_step/laws.rs",
     "proof::terminal_step::expected_time_holds": "rust/crates/cell/src/decide/terminal_step.rs",
     "proof::terminal_step::forks_at": "rust/crates/cell/src/decide/terminal_step.rs",
     "proof::terminal_step::ends_past_cut": "rust/crates/cell/src/decide/terminal_step.rs",
@@ -16,6 +21,41 @@
     "proof::laws::an_absent_time_meets_only_an_absent_time": "verification/verus/terminal_step/laws.rs"
   },
   "controls": {
+    "reuse_birth_after_local_progress": {
+      "defect": "A fork ignores its applied basis after the first local record.",
+      "mutate": [{"file": "rust/crates/cell/src/lifecycle/seats/terminal/terminal_w50_step.rs", "find": "if forked && recorded == 0 {", "replace": "if forked {"}],
+      "expect": [{"file": "rust/crates/cell/src/lifecycle/seats/terminal/terminal_w50_step.rs", "function": "fork_version", "category": "postcondition not satisfied"}]
+    },
+    "accept_a_later_publication_time": {
+      "defect": "The published branch uses the as-of lower bound in place of exact time equality.",
+      "mutate": [{"file": "rust/crates/cell/src/lifecycle/seats/terminal/terminal_w50_step.rs", "find": "(Some(a), Some(b)) => a == b,", "replace": "(Some(a), Some(b)) => a >= b,"}],
+      "expect": [{"file": "rust/crates/cell/src/lifecycle/seats/terminal/terminal_w50_step.rs", "function": "published_at", "category": "postcondition not satisfied"}]
+    },
+    "shorten_inherited_history_to_the_request": {
+      "defect": "An earlier cut reports only the requested version as inherited.",
+      "mutate": [{"file": "rust/crates/cell/src/lifecycle/seats/terminal/terminal_w50_step.rs", "find": "Some(last) if last >= cut => Some(last),", "replace": "Some(last) if last >= cut => Some(cut),"}],
+      "expect": [{"file": "rust/crates/cell/src/lifecycle/seats/terminal/terminal_w50_step.rs", "function": "inherited_prefix", "category": "postcondition not satisfied"}]
+    },
+    "check_birth_against_the_order": {
+      "defect": "The caller compares the child manifest with the order even when the selected frontier differs.",
+      "mutate": [{"file": "verification/verus/terminal_step/laws.rs", "find": "forks_at(at, as_of, version, time)", "replace": "forks_at(at, as_of, cut, time)"}],
+      "expect": [{"file": "verification/verus/terminal_step/laws.rs", "function": "successor_birth_and_publication_bind_distinct_coordinates", "category": "assertion failed"}]
+    },
+    "check_publication_against_the_birth": {
+      "defect": "The caller accepts a branch at the selected frontier even when it misses the ordered cut.",
+      "mutate": [{"file": "verification/verus/terminal_step/laws.rs", "find": "published_at(published, published_time, cut, time)", "replace": "published_at(published, published_time, version, time)"}],
+      "expect": [{"file": "verification/verus/terminal_step/laws.rs", "function": "successor_birth_and_publication_bind_distinct_coordinates", "category": "assertion failed"}]
+    },
+    "substitute_branch_time_for_the_restore_cap": {
+      "defect": "A matching publication hides a different recorded cap time.",
+      "mutate": [{"file": "verification/verus/terminal_step/laws.rs", "find": "expected_time_holds(time, recorded)", "replace": "expected_time_holds(time, published_time)"}],
+      "expect": [{"file": "verification/verus/terminal_step/laws.rs", "function": "successor_birth_and_publication_bind_distinct_coordinates", "category": "assertion failed"}]
+    },
+    "look_for_the_parent_packet_at_the_local_basis": {
+      "defect": "The caller checks the local basis for inheritance even when the fork selected its birth version.",
+      "mutate": [{"file": "verification/verus/terminal_step/laws.rs", "find": "inherited_prefix(version, Some(birth))", "replace": "inherited_prefix(basis, Some(birth))"}],
+      "expect": [{"file": "verification/verus/terminal_step/laws.rs", "function": "a_fork_at_position_zero_cannot_supply_its_own_birth_packet", "category": "assertion failed"}]
+    },
     "an_unknown_decision_passes": {
       "defect": "A split ends a parent whose head does not say what was decided after the cut.",
       "mutate": [
