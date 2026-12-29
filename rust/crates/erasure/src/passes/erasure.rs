@@ -1069,7 +1069,7 @@ impl Collector {
     /// ends well, since only the next root can end the search, and near the deadline it pages. Its due has to stay.
     ///
     /// An erase by unit takes no unit posting before each living member below the issuer has resolved it. Until then the pass
-    /// fails with [`ERASE_MEMBER_UNRESOLVED`](crate::errors::ERASE_MEMBER_UNRESOLVED) after it rewrote everything else, and near
+    /// fails with [`ERASE_MEMBER_UNRESOLVED`](rtdb_fold_persisted::errors::ERASE_MEMBER_UNRESOLVED) after it rewrote everything else, and near
     /// the deadline [`ErasureIncident::PostingsHeldLate`] names the members.
     ///
     /// A pass that is asked to stop ([`rtdb_effects::act::stops`]) returns after the position it is at. The positions after it
@@ -1604,7 +1604,7 @@ impl Collector {
                 .raise(self.storage.incidents());
             rtdb_reclaim::physical::ERASURE_INCIDENT
         } else {
-            crate::errors::ERASE_MEMBER_UNRESOLVED
+            rtdb_fold_persisted::errors::ERASE_MEMBER_UNRESOLVED
         };
         if matches!(state, PassState::Loaded(_)) { *state = PassState::Blocked(entry.erase_by, reason.name); }
         unresolved.insert(position, waits_for);
@@ -1689,7 +1689,7 @@ impl Collector {
                 format!("Disposal of a previously claimed family member for {issuer}'s erases at {retired_pending:?} has not settled")));
         }
         if !unresolved.is_empty() {
-            return Err(Anomaly::from_code(crate::errors::ERASE_MEMBER_UNRESOLVED,
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ERASE_MEMBER_UNRESOLVED,
                 format!("The unit postings of {issuer}'s erases wait for databases that have not resolved them, so many for each position: {unresolved:?}")));
         }
         if !joined_pending.is_empty() {

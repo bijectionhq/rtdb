@@ -26,6 +26,8 @@ pub const CUT_RETIRED: Code = public::CUT_RETIRED.named(rtdb_value::error::CUT_R
 pub const DEFINITION_HISTORY_FULL: Code = Code::new("rtdb/definition-history-full", Kind::Busy(BusyKind::Busy));
 pub const DELTA: Code = Code::new("rtdb.catalog/delta", Kind::Fault(FaultKind::Internal));
 pub const DELTA_BASE: Code = Code::new("rtdb.catalog/delta-base", Kind::Incorrect(IncorrectKind::Invalid));
+/// A living member of the family has not resolved the erase yet, so the unit postings stay and the pass is not finished.
+pub const ERASE_MEMBER_UNRESOLVED: Code = Code::new("rtdb.multi/erase-member-unresolved", Kind::Busy(BusyKind::Busy));
 pub const ERASURE_PATCH: Code = Code::new("rtdb.multi/erasure-patch", Kind::Fault(FaultKind::Internal));
 pub const EVENT_ROW: Code = Code::new("rtdb.index/event-row", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FEED_RESTORED: Code = Code::new("rtdb/feed-restored", Kind::Conflict(ConflictKind::Conflict));

@@ -13923,3 +13923,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Run `python3 -I -B tools/crate-graph/check.py` and `python3 -I -B tools/crate-graph/tools/test_ideal.py` for the direct contract dependency.
   - [ ] Run Verus with `python3 verification/rtdb/run_area.py w40_c03_steps` and its controls.
     Run `for crate in iam frame-evidence log adapter-services; do python3 verification/in_place.py rust/crates/$crate --verify && python3 verification/in_place.py rust/crates/$crate --controls || break; done`.
+
+- [ ] Pass 29B, shared reclaim refusal and keyset inventory (unverified)
+  - [ ] Check the writer without dev dependencies, the erasure executor, fork and posting-wait cases, and the erased-units shell check with the shared DomainReclaim code.
+  - [ ] Replay keyset_order with the mounted ordered interest key.

@@ -127,6 +127,7 @@ pub trait DomainReclaim: SuccessorSource {
     async fn collect(&self, floor: &Arc<dyn DomainFloor>, log: &Arc<dyn RtdbLog>, database: Uuid) -> Result<()>;
 
     /// Runs the erase jobs `issuer`'s erase ledger owes, judged on `time`.
+    /// [`crate::errors::ERASE_MEMBER_UNRESOLVED`] means unit postings still wait for a living family member.
     async fn run_erasures(&self, floor: &Arc<dyn DomainFloor>, time: &Arc<dyn RtdbLog>, issuer: Uuid) -> Result<()>;
 
     /// Records, for each erase of `issuer` past `masked` that has no receipt, that `database` is about to publish `root` over

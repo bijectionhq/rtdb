@@ -7512,6 +7512,7 @@ rust/crates/scalar/src/lex.rs	join_key	verus	keep	r-w1-core	One key for a row of
 rust/crates/scalar/src/lex.rs	key_reading	verus	keep	r-w1-core	Keys are read back and damaged keys refused (key_reading)	design	active
 rust/crates/scalar/src/lex.rs	key_span	verus	keep	r-w1-core	Shared input of key_span: the lexicographic order of bytes	inferred	active
 rust/crates/scalar/src/lex.rs	keyed_index	verus	keep	r-w2-fold	KEYED-INDEX: row ids in the write's map are ordered by their sixteen bytes	design	active
+rust/crates/changes/src/interest/ordered_key.rs	keyset_order	verus	keep	r-w1-core	The order of positions of an ordered listing (no Lean rule) (keyset_order)	design	active
 rust/crates/scalar/src/lex.rs	keyset_order	verus	keep	r-w1-core	The order of positions of an ordered listing (no Lean rule) (keyset_order)	design	active
 rust/crates/scalar/src/lex.rs	label_lattice	verus	keep	r-w1-core	Stored labels of the pages of a directory (label_lattice)	design	active
 rust/crates/scalar/src/lex.rs	label_slots	verus	keep	r-w1-core	Shared input of label_slots: the lexicographic order of bytes	inferred	active

@@ -258,7 +258,7 @@ impl ErasureWork<'_> {
             Job::RunHere => match self.run_here(issuer).await {
                 // PostingWait only fires after every file (including pending roots) is rewritten and audited;
                 // keeping this root uncovered would deadlock when the unresolved member is this very fork.
-                Err(error) if error.code.name == "rtdb.multi/erase-member-unresolved" => Ok(()),
+                Err(error) if error.code == rtdb_fold_persisted::errors::ERASE_MEMBER_UNRESOLVED => Ok(()),
                 other => other,
             },
             Job::Carried | Job::Withheld => Ok(()),

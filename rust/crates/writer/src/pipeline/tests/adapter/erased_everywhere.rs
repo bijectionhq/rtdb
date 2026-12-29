@@ -250,7 +250,7 @@ impl World {
             for &db in self.members.iter().filter(|db| !without_passes.contains(db)) {
                 match Collector::over(&cell.passes, cell.observer_log()).run_erasures(db).await {
                     Ok(_) => {}
-                    Err(error) if error.code == rtdb_erasure::errors::ERASE_MEMBER_UNRESOLVED => {}
+                    Err(error) if error.code == rtdb_fold_persisted::errors::ERASE_MEMBER_UNRESOLVED => {}
                     Err(error) => panic!("run_erasures({db}) failed: {error:?}"),
                 }
             }

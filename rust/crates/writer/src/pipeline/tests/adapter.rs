@@ -410,7 +410,7 @@ async fn a_fork_whose_evidence_is_gone_records_the_mask_and_tells_an_operator_on
         assert!(matches!(submit(&mut parent, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
         parent.forks().retained_root(None).await.unwrap();
         let waits = rtdb_erasure::Collector::over(&cell.passes, cell.observer_log()).run_erasures(DATABASE).await.unwrap_err();
-        assert_eq!(waits.code, rtdb_erasure::errors::ERASE_MEMBER_UNRESOLVED, "the rows are rewritten, and the postings wait for the fork");
+        assert_eq!(waits.code, rtdb_fold_persisted::errors::ERASE_MEMBER_UNRESOLVED, "the rows are rewritten, and the postings wait for the fork");
 
         let mut child = cell.writer(CHILD, 1).await;
         child.writes().adapter_writer().await.unwrap();
@@ -4900,7 +4900,7 @@ async fn a_pass_leaves_the_posting_until_a_sleeping_fork_has_named_its_own_versi
     let evidence = async || rtdb_erasure::progress::EraseProgressRecords::new(cell.store.as_ref(), &root.options.domain)
         .evidence(DATABASE, position).await.unwrap();
     let waits = pass().await.unwrap_err();
-    assert_eq!(waits.code, rtdb_erasure::errors::ERASE_MEMBER_UNRESOLVED, "{waits:?}");
+    assert_eq!(waits.code, rtdb_fold_persisted::errors::ERASE_MEMBER_UNRESOLVED, "{waits:?}");
     assert!(evidence().await.covered.is_empty(), "nothing is covered while the posting stands");
     assert_eq!(stored_in(&cell, &root, &[adapter_table().table_ref()], UNIT).await, 0, "the root's row is rewritten at once");
 
@@ -5027,7 +5027,7 @@ async fn a_fork_names_a_version_that_a_restore_undid_and_a_pass_emptied_before_i
         root.forks().retained_root(None).await.unwrap();
         let position = newest_erase(&root, DATABASE).await;
         let pass = async || rtdb_erasure::Collector::over(&cell.passes, cell.observer_log()).run_erasures(DATABASE).await;
-        assert_eq!(pass().await.unwrap_err().code, rtdb_erasure::errors::ERASE_MEMBER_UNRESOLVED, "under way: {under_way}");
+        assert_eq!(pass().await.unwrap_err().code, rtdb_fold_persisted::errors::ERASE_MEMBER_UNRESOLVED, "under way: {under_way}");
         assert_eq!(stored_in(&cell, &root, &[adapter_table().table_ref()], UNIT).await, 0, "no value waits for the fork");
 
         if under_way { be_born().await; }

@@ -122,7 +122,7 @@ impl<'a> PostingWait<'a> {
     pub(super) async fn require_nobody(&self) -> Result<()> {
         let members = self.members().await?;
         if super::taken_step::clear_to_write(members.len()) { return Ok(()); }
-        Err(Anomaly::from_code(crate::errors::ERASE_MEMBER_UNRESOLVED,
+        Err(Anomaly::from_code(rtdb_fold_persisted::errors::ERASE_MEMBER_UNRESOLVED,
             format!("{} databases below {} have not resolved its erase, so it leaves the unit postings: {:?}",
                 members.len(), self.issuer, named(&members))))
     }
