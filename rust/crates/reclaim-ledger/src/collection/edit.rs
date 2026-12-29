@@ -84,9 +84,9 @@ pub struct ParkAdmission {
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct StagedRoot {
-    database: u128,
-    epoch: u64,
-    root: RegisteredRoot,
+    pub(super) database: u128,
+    pub(super) epoch: u64,
+    pub(super) root: RegisteredRoot,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -102,6 +102,8 @@ impl<'a> RootEdit<'a> {
             RootEdit::Stage(_) => true,
             RootEdit::Boundary { record, .. } => record.well_formed() && record.evidence is Seal,
             RootEdit::Park(record) => record.well_formed() && record.evidence is Seal,
+            #[cfg(any(test, feature = "test-support"))]
+            RootEdit::Install(_) => false,
         }
     }
 
@@ -112,6 +114,8 @@ impl<'a> RootEdit<'a> {
             RootEdit::Stage(_) => false,
             RootEdit::Boundary { record, .. } => record.observation() == entry,
             RootEdit::Park(record) => record.observation() == entry,
+            #[cfg(any(test, feature = "test-support"))]
+            RootEdit::Install(_) => false,
         }
     }
 
@@ -179,14 +183,6 @@ impl StagedRoot {
     pub fn root(&self) -> RegisteredRoot { self.root }
 }
 
-#[cfg(any(test, feature = "test-support"))]
-impl StagedRoot {
-    /// A test's stand-in for a registration.
-    pub fn fixture(database: uuid::Uuid, epoch: u64, root: RegisteredRoot) -> Self {
-        Self { database: database.as_u128(), epoch, root }
-    }
-}
-
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<'a> RootEdit<'a> {
     /// The root whose upload this edit protects.
@@ -194,7 +190,7 @@ impl<'a> RootEdit<'a> {
         out == match *self {
             RootEdit::Writer { staging, .. } => staging,
             RootEdit::Stage(root) => Some(root),
-            RootEdit::Boundary { .. } | RootEdit::Park(_) => None,
+            _ => None,
         },
     ))]
     pub(super) fn staging(&self) -> Option<RegisteredRoot> {

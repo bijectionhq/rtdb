@@ -193,7 +193,11 @@ proof fn extend(s: Seq<CoveredRoot>, next: CoveredRoot)
         #[trigger] t[i].root.0 < #[trigger] t[j].root.0 by {
         assert(t[i] == s[i]);
         if j < s.len() { assert(t[j] == s[j]); }
-        else if i < s.len() - 1 { assert(s[i].root.0 < s.last().root.0); }
+        else {
+            assert(t[j] == next);
+            if i < s.len() - 1 { assert(s[i].root.0 < s.last().root.0); }
+            else { assert(s[i] == s.last()); }
+        }
     }
 }
 }

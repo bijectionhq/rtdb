@@ -94,6 +94,14 @@ use drop_step::RecordAttempt;
 use edit::{Edited, Refused, RootEdit};
 pub use trim::{RootReadBack, TrimBasis, TrimRefusal};
 
+#[cfg(any(test, feature = "test-support"))]
+impl StagedRoot {
+    /// A test's stand-in for a registration.
+    pub fn fixture(database: uuid::Uuid, epoch: u64, root: RegisteredRoot) -> Self {
+        Self { database: database.as_u128(), epoch, root }
+    }
+}
+
 fn bad_key(key: &ObjectKey, detail: &str) -> Anomaly {
     Anomaly::from_code(crate::errors::COLLECTION_KEY, format!("Malformed collection key {}: {detail}", key.as_str()))
 }
