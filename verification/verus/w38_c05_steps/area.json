@@ -31,7 +31,9 @@
     "proof::laws::a_wider_footprint_misses_nothing": "verification/verus/w38_c05_steps/laws.rs",
     "proof::laws::a_row_needs_a_place_and_an_id": "verification/verus/w38_c05_steps/laws.rs",
     "proof::laws::a_marker_tells_whether_a_run_is_open": "verification/verus/w38_c05_steps/laws.rs",
-    "proof::laws::genesis_and_a_frame_never_prove_one_cut": "verification/verus/w38_c05_steps/laws.rs"
+    "proof::laws::genesis_and_a_frame_never_prove_one_cut": "verification/verus/w38_c05_steps/laws.rs",
+    "proof::authentic_step::birth_matches": "rust/crates/tx/src/restore_proof/authentic_step.rs",
+    "proof::authentic_step::cut_frame_matches": "rust/crates/tx/src/restore_proof/authentic_step.rs"
   },
   "controls": {
     "w38_c05_reach_read_reach": {
@@ -217,6 +219,40 @@
         {
           "file": "rust/crates/submit/src/submit/columnar/placed.rs",
           "function": "placed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_birth_matches_breaks_postcondition": {
+      "defect": "Accepts a fork point at a different time.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/restore_proof/authentic_step.rs",
+          "find": "pub(super) fn birth_matches(child_matches: bool, point: Option<(u64, Option<i64>)>, version: u64, time: Option<i64>) -> bool {\n    child_matches && match point {\n        Some((cut, stamp)) => cut == version && stamp == time,\n        None => is_empty_cut(version, time.is_some()),\n    }\n}",
+          "replace": "pub(super) fn birth_matches(child_matches: bool, point: Option<(u64, Option<i64>)>, version: u64, time: Option<i64>) -> bool {\n    child_matches && match point {\n        Some((cut, _)) => cut == version,\n        None => is_empty_cut(version, time.is_some()),\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/restore_proof/authentic_step.rs",
+          "function": "birth_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_cut_frame_matches_breaks_postcondition": {
+      "defect": "Accepts a frame whose digest did not match.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/restore_proof/authentic_step.rs",
+          "find": "pub(super) fn cut_frame_matches(opening: Option<bool>) -> bool {\n    match opening { Some(equal) => equal, None => false }\n}",
+          "replace": "pub(super) fn cut_frame_matches(opening: Option<bool>) -> bool {\n    match opening { Some(equal) => equal, None => true }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/restore_proof/authentic_step.rs",
+          "function": "cut_frame_matches",
           "category": "postcondition not satisfied"
         }
       ]

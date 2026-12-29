@@ -121,7 +121,10 @@
     "proof::state_step::range_fits": "rust/crates/tx/src/transact/state_step.rs",
     "proof::state_step::plain_adapter_options": "rust/crates/tx/src/transact/state_step.rs",
     "proof::family_typed_step::interval_registry_valid": "rust/crates/tx/src/family/typed_step.rs",
-    "proof::log_entry_step::fork_origin": "rust/crates/tx/src/log_entry_step.rs"
+    "proof::log_entry_step::fork_origin": "rust/crates/tx/src/log_entry_step.rs",
+    "proof::log_entry_step::genesis_admission": "rust/crates/tx/src/log_entry_step.rs",
+    "proof::log_entry_step::genesis_census": "rust/crates/tx/src/log_entry_step.rs",
+    "proof::log_entry_step::reservation_sections": "rust/crates/tx/src/log_entry_step.rs"
   },
   "controls": {
     "tx_retry_decision": {
@@ -1854,6 +1857,57 @@
         {
           "file": "rust/crates/tx/src/log_entry_step.rs",
           "function": "fork_origin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_genesis_admission_breaks_postcondition": {
+      "defect": "Allows an admission at a non-fork genesis.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "find": "pub(crate) fn genesis_admission(forked: bool, empty: Option<bool>) -> bool {\n    match empty { None => true, Some(vacant) => forked && !vacant }\n}",
+          "replace": "pub(crate) fn genesis_admission(forked: bool, empty: Option<bool>) -> bool {\n    match empty { None => true, Some(vacant) => !vacant }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "function": "genesis_admission",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_genesis_census_breaks_postcondition": {
+      "defect": "Allows a census on a fresh line.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "find": "pub(crate) fn genesis_census(forked: bool, snapshot: bool) -> bool {\n    forked || !snapshot\n}",
+          "replace": "pub(crate) fn genesis_census(forked: bool, snapshot: bool) -> bool {\n    forked || snapshot\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "function": "genesis_census",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_reservation_sections_breaks_postcondition": {
+      "defect": "Accepts a restore beside the final reservation batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "find": "pub(crate) fn reservation_sections(empty: bool, ended: bool, batch: bool, restore: bool) -> bool {\n    empty || (ended && batch && !restore)\n}",
+          "replace": "pub(crate) fn reservation_sections(empty: bool, ended: bool, batch: bool, restore: bool) -> bool {\n    empty || (ended && batch)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "function": "reservation_sections",
           "category": "postcondition not satisfied"
         }
       ]

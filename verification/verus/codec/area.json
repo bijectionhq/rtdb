@@ -88,7 +88,9 @@
     "proof::record_frame::split": "rust/crates/tx/src/record_codec/record_frame.rs",
     "proof::record_frame::unpack": "rust/crates/tx/src/record_codec/record_frame.rs",
     "proof::record_frame::decode": "rust/crates/tx/src/record_codec/record_frame.rs",
-    "proof::laws::entry_round_trip": "verification/verus/codec/laws.rs"
+    "proof::laws::entry_round_trip": "verification/verus/codec/laws.rs",
+    "proof::codec_step::record_plan": "rust/crates/tx/src/record_codec/codec_step.rs",
+    "proof::codec_step::payload_plan": "rust/crates/tx/src/record_codec/codec_step.rs"
   },
   "controls": {
     "opened_sections_are_none": {
@@ -1398,6 +1400,40 @@
           "file": "verification/verus/codec/laws.rs",
           "function": "entry_round_trip",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "tx_record_plan_breaks_postcondition": {
+      "defect": "Ignores adjacent bytes when checking the decoded record limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "find": "remaining_bytes(decoded, beside)",
+          "replace": "remaining_bytes(decoded, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "function": "record_plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_payload_plan_breaks_postcondition": {
+      "defect": "Rejects a decodable record before compression can make it fit the payload.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "find": "if !within_room(bytes, decoded) {",
+          "replace": "if !within_room(bytes, payload) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "function": "payload_plan",
+          "category": "postcondition not satisfied"
         }
       ]
     }
