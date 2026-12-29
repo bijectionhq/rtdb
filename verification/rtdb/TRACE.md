@@ -1014,7 +1014,7 @@ The table says what is registered. A run record says what passed.
 | [`effect_kind`](../verus/effect_kind/area.json) | 13 | 16 | `rust/crates/tx/src/record_effect/kind.rs`, `rust/crates/tx/src/record_effect/recorded.rs` |
 | [`element_place`](../verus/element_place/area.json) | 11 | 8 | `rust/crates/format/src/metadata/element_place.rs` |
 | [`embedded_feed`](../verus/embedded_feed/area.json) | 4 | 5 | `rust/crates/embedded/src/session/interests/interest_step.rs` |
-| [`embedded_fold`](../verus/embedded_fold/area.json) | 43 | 47 | `rust/crates/embedded/src/fold_step.rs` |
+| [`embedded_fold`](../verus/embedded_fold/area.json) | 45 | 49 | `rust/crates/embedded/src/fold_step.rs` |
 | [`embedded_log`](../verus/embedded_log/area.json) | 14 | 14 | `rust/crates/embedded/src/log/log_step.rs` |
 | [`embedded_record`](../verus/embedded_record/area.json) | 4 | 4 | `rust/crates/embedded/src/record/record_step.rs` |
 | [`embedded_simulation`](../verus/embedded_simulation/area.json) | 12 | 8 | `rust/crates/embedded/src/simulation/simulation_step.rs` |
