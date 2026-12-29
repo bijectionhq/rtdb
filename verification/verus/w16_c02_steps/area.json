@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for read sets, installation orders, member roles, zone spellings, firing sources and text queries.",
+  "summary": "Pure decisions for read sets, installation orders, writer suspension, member roles, zone spellings, firing sources and text queries.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/persisted/read_set.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/cells.rs",
@@ -36,6 +36,10 @@
     "proof::lifecycle_step::same_id": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
     "proof::lifecycle_step::made_as_asked": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
     "proof::lifecycle_step::names_limit": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
+    "proof::lifecycle_step::freeze_candidate": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
+    "proof::lifecycle_step::holds_writer": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
+    "proof::lifecycle_step::writer_ended": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
+    "proof::lifecycle_step::suspension_parts": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
     "proof::members_step::same_role": "rust/crates/cell-registers/src/records/members/members_step.rs",
     "proof::members_step::drains": "rust/crates/cell-registers/src/records/members/members_step.rs",
     "proof::members_step::serves_cache": "rust/crates/cell-registers/src/records/members/members_step.rs",
@@ -84,6 +88,26 @@
     "proof::laws::a_lost_match_stays_lost": "verification/verus/w16_c02_steps/laws.rs"
   },
   "controls": {
+    "freeze_accepts_another_retry": {
+      "defect": "Accept a suspension receipt for a different retry key of the same length.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs", "find": "if same_id(requested, returned) { Some(receipt) } else { None }", "replace": "if requested.len() == returned.len() { Some(receipt) } else { None }"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs", "function": "freeze_candidate", "category": "postcondition not satisfied"}]
+    },
+    "later_suspension_holds_earlier_writer": {
+      "defect": "Use a suspension from a later writer epoch to confirm the requested epoch.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs", "find": "    suspended == requested", "replace": "    suspended >= requested"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs", "function": "holds_writer", "category": "postcondition not satisfied"}]
+    },
+    "last_retired_writer_stays_live": {
+      "defect": "Treat the inclusive retirement boundary as an active writer epoch.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs", "find": "    ended || requested <= retired_through", "replace": "    ended || requested < retired_through"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs", "function": "writer_ended", "category": "postcondition not satisfied"}]
+    },
+    "complete_suspension_loses_fence": {
+      "defect": "Discard a suspension receipt even when both its scope and fence are present.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs", "find": "(Some(reference), Some(cut)) => Some((reference, cut)),", "replace": "(Some(_), Some(_)) => None,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs", "function": "suspension_parts", "category": "postcondition not satisfied"}]
+    },
     "a_receipt_contributes_a_row": {
       "defect": "A count treats a receipt as an ordinary row.",
       "mutate": [

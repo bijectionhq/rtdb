@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for read cuts, XTQL syntax, lifecycle admission, minted keys, footprint reach and peer lifetimes.",
+  "summary": "Pure decisions for read cuts, XTQL syntax, lifecycle admission, minted keys, footprint reach, lineage signatures and peer lifetimes.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/read.rs",
     "rust/crates/domain/src/retry_identity.rs",
@@ -43,6 +43,7 @@
     "proof::read_step::floor_raised": "rust/crates/fold-persisted/src/read/read_step.rs",
     "proof::minted_step::minted_horizon": "rust/crates/domain/src/retry_identity/minted_step.rs",
     "proof::footprint_step::marker_version": "rust/crates/adapter-services/src/cell/heads/route/footprint/footprint_step.rs",
+    "proof::footprint_step::can_seal_retained": "rust/crates/adapter-services/src/cell/heads/route/footprint/footprint_step.rs",
     "proof::admission_step::fork_answer": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
     "proof::admission_step::founder_reserved": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
     "proof::admission_step::remove_unfinished": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
@@ -95,6 +96,11 @@
     "proof::endpoint_step::refusal_message": "rust/crates/domain/src/endpoint_step.rs"
   },
   "controls": {
+    "challenged_lineage_without_signature": {
+      "defect": "Allow an unsigned retained lineage observation when a challenge is present.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/cell/heads/route/footprint/footprint_step.rs", "find": "    !challenged || signs", "replace": "    challenged || signs"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/cell/heads/route/footprint/footprint_step.rs", "function": "can_seal_retained", "category": "postcondition not satisfied"}]
+    },
     "cell_plan_accepts_foreign_database": {
       "defect": "Treats the plan of another database as the caller\u2019s order.",
       "mutate": [

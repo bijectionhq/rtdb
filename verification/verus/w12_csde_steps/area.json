@@ -91,6 +91,7 @@
     "proof::decide_step::wake_permit_reaches": "rust/crates/cell/src/decide/decide_step.rs",
     "proof::feed_standing_step::feed_standing_kind": "rust/crates/cell-registers/src/feed_standing/step.rs",
     "proof::observed_line_step::observed_line_source": "rust/crates/cell/src/observed_line/observed_line_step.rs",
+    "proof::head_access_step::lineage_readable": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::floor_action": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::owner_feed_name_matches": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::archive_owner": "rust/crates/cell/src/head_access/head_access_step.rs",
@@ -113,6 +114,9 @@
     "proof::head_access_step::signed_binding_terms_valid": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::route_confirmation_matches": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::pool_feed_matches_pool": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "proof::birth_step::check_replay": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
+    "proof::birth_step::published_head": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
+    "proof::birth_step::may_report_birth": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
     "proof::birth_step::fork_refusal": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
     "proof::birth_step::birth_admission_kind": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
     "proof::birth_step::clear_unbound_timer_needed": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
@@ -178,6 +182,26 @@
       "defect": "A reached page is patched again despite an existing overlay.",
       "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs", "find": "    reached && !overlaid\n}", "replace": "    reached\n}"}],
       "expect": [{"file": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs", "function": "patch_original_page", "category": "postcondition not satisfied"}]
+    },
+    "cell_lineage_excludes_parked_logs": {
+      "defect": "Refuse a lineage read when the log is parked and no writer is active.",
+      "mutate": [{"file": "rust/crates/cell/src/head_access/head_access_step.rs", "find": "    parked || writing", "replace": "    writing"}],
+      "expect": [{"file": "rust/crates/cell/src/head_access/head_access_step.rs", "function": "lineage_readable", "category": "postcondition not satisfied"}]
+    },
+    "cell_genesis_replay_checks_publication": {
+      "defect": "Require a publication check on a named genesis replay.",
+      "mutate": [{"file": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs", "find": "    replay && takes_name && !genesis", "replace": "    replay && takes_name"}],
+      "expect": [{"file": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs", "function": "check_replay", "category": "postcondition not satisfied"}]
+    },
+    "cell_unbound_head_counts_as_published": {
+      "defect": "Treat a live but unbound head as evidence of publication.",
+      "mutate": [{"file": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs", "find": "    !(ended || unbound)", "replace": "    !ended"}],
+      "expect": [{"file": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs", "function": "published_head", "category": "postcondition not satisfied"}]
+    },
+    "cell_named_birth_without_evidence": {
+      "defect": "Report a named birth with empty signed evidence.",
+      "mutate": [{"file": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs", "find": "    !takes_name || !empty", "replace": "    takes_name || !empty"}],
+      "expect": [{"file": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs", "function": "may_report_birth", "category": "postcondition not satisfied"}]
     },
     "cell_inconclusive_fork_spent": {
       "defect": "A failed settlement read permanently spends the id of a refused fork.",
