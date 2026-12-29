@@ -755,15 +755,7 @@ fn probe_values<'a, C, W: Ord, O, T, R: Image<C, W, O, T>>(
         }
         at += 1;
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-    proof! {
-        assert forall|x: (C, Shelf<W>), values: W, id: u64| #[trigger] shelves@.contains(x) && #[trigger] named(x.1, values, id)
-            && asks(*image, x.0, values) && all@.contains(id) implies told(*found, id) by {
-            let i = choose|i: int| 0 <= i < shelves@.len() && shelves@[i] == x;
-            assert(named(shelves@[i].1, values, id));
-        }
-    }
-    #[cfg(all(verus_keep_ghost, feature = "verus"))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|x: (C, Shelf<W>), values: W, id: u64| #[trigger] shelves@.contains(x) && #[trigger] named(x.1, values, id)
             && asks(*image, x.0, values) && all@.contains(id) implies told(*found, id) by {

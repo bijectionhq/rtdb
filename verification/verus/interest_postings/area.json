@@ -585,8 +585,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
-          "find": "            None => tell(found, all),\n        }\n        at += 1;\n    }\n    #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]\n    proof! {\n        assert forall|x: (C, Shelf<W>), values",
-          "replace": "            None => {}\n        }\n        at += 1;\n    }\n    #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]\n    proof! {\n        assert forall|x: (C, Shelf<W>), values"
+          "find": "                tell_named(&shelves[at].1, &values, found);\n            }\n            None => tell(found, all),",
+          "replace": "                tell_named(&shelves[at].1, &values, found);\n            }\n            None => {}"
         }
       ],
       "expect": [
