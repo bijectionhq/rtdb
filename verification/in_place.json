@@ -143143,6 +143143,202 @@
           "find": "Anomaly::from_code(self.code(), self.message())",
           "replace": "Anomaly::from_code(INVALID_DATE, self.message())"
         },
+        "storage_id_entity_handle": {
+          "function": "rtdb_storage_encoding::id::entity::EntityId::handle",
+          "file": "rust/crates/storage-encoding/src/id/entity.rs",
+          "find": "Self::Binary(value) => Handle::Binary(value.as_slice()),",
+          "replace": "Self::Binary(value) => Handle::String(value.as_slice()),",
+          "defect": "Treat a binary identity as a string with the same bytes."
+        },
+        "storage_id_entity_handle_bytes": {
+          "function": "rtdb_storage_encoding::id::entity::EntityId::handle_bytes",
+          "file": "rust/crates/storage-encoding/src/id/entity.rs",
+          "find": "bytes.push(tag);",
+          "replace": "bytes.push(0);",
+          "defect": "Encode every identity with the string tag."
+        },
+        "storage_id_entity_is_of_type": {
+          "function": "rtdb_storage_encoding::id::entity::EntityId::is_of_type",
+          "file": "rust/crates/storage-encoding/src/id/entity.rs",
+          "find": "left.parts(&left_word).0 == right.parts(&right_word).0",
+          "replace": "left.parts(&left_word).1.len() == right.parts(&right_word).1.len()",
+          "defect": "Compare payload lengths instead of identity tags."
+        },
+        "storage_id_entity_among": {
+          "function": "rtdb_storage_encoding::id::entity::TypedRange::among",
+          "file": "rust/crates/storage-encoding/src/id/entity.rs",
+          "find": "if !start.is_of_type(end) { return Err(RangeFault::TwoTypes); }",
+          "replace": "if !start.is_of_type(end) { return Err(RangeFault::Empty); }",
+          "defect": "Report mismatched identity types as an empty range."
+        },
+        "storage_id_entity_contains": {
+          "function": "rtdb_storage_encoding::id::entity::TypedRange::contains",
+          "file": "rust/crates/storage-encoding/src/id/entity.rs",
+          "find": "if !reaches(tag, payload, self.start.as_slice()) { return false; }",
+          "replace": "if !reaches(tag, payload, self.start.as_slice()) { return true; }",
+          "defect": "Admit identities below the lower bound."
+        },
+        "storage_id_entity_end": {
+          "function": "rtdb_storage_encoding::id::entity::TypedRange::end",
+          "file": "rust/crates/storage-encoding/src/id/entity.rs",
+          "find": "Some(end) => Some(end.as_slice()),",
+          "replace": "Some(_) => Some(self.start.as_slice()),",
+          "defect": "Expose the lower bound as the upper bound of a bounded range."
+        },
+        "storage_id_entity_stated": {
+          "function": "rtdb_storage_encoding::id::entity::TypedRange::stated",
+          "file": "rust/crates/storage-encoding/src/id/entity.rs",
+          "find": "Ok(Self { start, end })",
+          "replace": "Ok(Self { start, end: None })",
+          "defect": "Drop the upper bound after validating it."
+        },
+        "storage_id_entity_reaches": {
+          "function": "rtdb_storage_encoding::id::entity::reaches",
+          "file": "rust/crates/storage-encoding/src/id/entity.rs",
+          "find": "if bound.is_empty() { return true; }",
+          "replace": "if bound.is_empty() { return false; }",
+          "defect": "Reject every tagged handle at the empty lower bound."
+        },
+        "storage_id_handle_parts": {
+          "function": "rtdb_storage_encoding::id::handle::Handle::parts",
+          "file": "rust/crates/storage-encoding/src/id/handle.rs",
+          "find": "Self::Uuid(bytes) => (3, bytes),",
+          "replace": "Self::Uuid(bytes) => (4, bytes),",
+          "defect": "Give a UUID the binary tag."
+        },
+        "storage_id_handle_split": {
+          "function": "rtdb_storage_encoding::id::handle::Handle::split",
+          "file": "rust/crates/storage-encoding/src/id/handle.rs",
+          "find": "1 => Some(Self::Keyword(payload)),",
+          "replace": "1 => Some(Self::String(payload)),",
+          "defect": "Decode the keyword tag as a string."
+        },
+        "storage_id_handle_word": {
+          "function": "rtdb_storage_encoding::id::handle::Handle::word",
+          "file": "rust/crates/storage-encoding/src/id/handle.rs",
+          "find": "Self::Integer(number) => ordered_instant(number),",
+          "replace": "Self::Integer(number) => ordered_instant(!number),",
+          "defect": "Order the bitwise complement of the integer."
+        },
+        "storage_id_place_is_home": {
+          "function": "rtdb_storage_encoding::id::place::Place::is_home",
+          "file": "rust/crates/storage-encoding/src/id/place.rs",
+          "find": "pub fn is_home(&self) -> bool { matches!(self, Self::Home) }",
+          "replace": "pub fn is_home(&self) -> bool { matches!(self, Self::At(_)) }",
+          "defect": "Treat only explicitly placed rows as home rows."
+        },
+        "storage_id_placed_addresses": {
+          "function": "rtdb_storage_encoding::id::placed::addresses",
+          "file": "rust/crates/storage-encoding/src/id/placed.rs",
+          "find": "Some(place) => place,",
+          "replace": "Some(place) => [place[1], place[0], place[2], place[3]],",
+          "defect": "Swap the first two bytes of a known place before checking the address."
+        },
+        "storage_id_placed_at": {
+          "function": "rtdb_storage_encoding::id::placed::at",
+          "file": "rust/crates/storage-encoding/src/id/placed.rs",
+          "find": "place[0], place[1], place[2], place[3], home[0],",
+          "replace": "place[0], place[1], place[2], place[3], home[4],",
+          "defect": "Duplicate home byte four in the first suffix position."
+        },
+        "storage_id_placement_class_column": {
+          "function": "rtdb_storage_encoding::id::placement_class::PlacementClass::column",
+          "file": "rust/crates/storage-encoding/src/id/placement_class.rs",
+          "find": "Self::PartitionBy { column } => Some(column.as_str()),",
+          "replace": "Self::PartitionBy { .. } => None,",
+          "defect": "Hide the locality column of an ungrouped partition."
+        },
+        "storage_id_placement_class_group": {
+          "function": "rtdb_storage_encoding::id::placement_class::PlacementClass::group",
+          "file": "rust/crates/storage-encoding/src/id/placement_class.rs",
+          "find": "Self::Group { name, .. } => name.as_str(),",
+          "replace": "Self::Group { column, .. } => column.as_str(),",
+          "defect": "Use the locality column as the group name."
+        },
+        "storage_id_placement_class_is_home": {
+          "function": "rtdb_storage_encoding::id::placement_class::PlacementClass::is_home",
+          "file": "rust/crates/storage-encoding/src/id/placement_class.rs",
+          "find": "matches!(self, Self::Home)",
+          "replace": "matches!(self, Self::Home | Self::PartitionBy { .. })",
+          "defect": "Classify ungrouped partitions as home tables."
+        },
+        "storage_id_placement_class_place": {
+          "function": "rtdb_storage_encoding::id::placement_class::PlacementClass::place",
+          "file": "rust/crates/storage-encoding/src/id/placement_class.rs",
+          "find": "if self.is_home() { return Place::Home; }",
+          "replace": "if self.is_home() { return Place::At([0; 4]); }",
+          "defect": "Assign an explicit zero prefix to home rows."
+        },
+        "storage_id_placement_rule_declarable": {
+          "function": "rtdb_storage_encoding::id::placement_class::PlacementClass::declarable",
+          "file": "rust/crates/storage-encoding/src/id/placement_rule.rs",
+          "find": "if bytes.is_empty() { return Err(ClassFault::NoColumn); }",
+          "replace": "if bytes.is_empty() { return Ok(()); }",
+          "defect": "Allow an empty locality column in a declaration."
+        },
+        "storage_id_placement_rule_declarable_in_catalog": {
+          "function": "rtdb_storage_encoding::id::placement_class::PlacementClass::declarable_in_catalog",
+          "file": "rust/crates/storage-encoding/src/id/placement_rule.rs",
+          "find": "if column.as_str() == KEY_PREFIX_COLUMN { return Ok(()); }",
+          "replace": "if column.as_str() == KEY_PREFIX_COLUMN { return Err(ClassFault::InternalColumn); }",
+          "defect": "Reject the catalog's typed key prefix exception."
+        },
+        "storage_id_placement_rule_locality_column": {
+          "function": "rtdb_storage_encoding::id::placement_class::PlacementClass::locality_column",
+          "file": "rust/crates/storage-encoding/src/id/placement_rule.rs",
+          "find": "Some(column) => if column == ID_COLUMN { None } else { Some(column) },",
+          "replace": "Some(column) => if column == KEY_PREFIX_COLUMN { None } else { Some(column) },",
+          "defect": "Suppress the key prefix instead of the identity column."
+        },
+        "storage_id_placement_rule_placed_by": {
+          "function": "rtdb_storage_encoding::id::placement_class::PlacementClass::placed_by",
+          "file": "rust/crates/storage-encoding/src/id/placement_rule.rs",
+          "find": "None => PlacedBy::Home,",
+          "replace": "None => PlacedBy::Id,",
+          "defect": "Place a table without a locality column by identity."
+        },
+        "storage_id_placement_rule_placed_by_id": {
+          "function": "rtdb_storage_encoding::id::placement_class::PlacementClass::placed_by_id",
+          "file": "rust/crates/storage-encoding/src/id/placement_rule.rs",
+          "find": "matches!(self.placed_by(), PlacedBy::Id)",
+          "replace": "matches!(self.placed_by(), PlacedBy::Column)",
+          "defect": "Recognize ordinary locality columns as identity placement."
+        },
+        "storage_id_placement_rule_placed_by_key_place": {
+          "function": "rtdb_storage_encoding::id::placement_class::PlacementClass::placed_by_key_place",
+          "file": "rust/crates/storage-encoding/src/id/placement_rule.rs",
+          "find": "Some(column) => column == KEY_PREFIX_COLUMN,",
+          "replace": "Some(column) => column == ID_COLUMN,",
+          "defect": "Recognize the identity column as the typed key prefix."
+        },
+        "storage_id_placing_addressed": {
+          "function": "rtdb_storage_encoding::id::placing::addressed",
+          "file": "rust/crates/storage-encoding/src/id/placing.rs",
+          "find": "(None, Some(iid)) => Addressed::At(iid),",
+          "replace": "(None, Some(_)) => Addressed::Refused,",
+          "defect": "Refuse a recorded address when the caller supplies none."
+        },
+        "storage_id_table_engine_schema": {
+          "function": "rtdb_storage_encoding::id::table::TableRef::engine_schema",
+          "file": "rust/crates/storage-encoding/src/id/table.rs",
+          "find": "schema == \"store\" || schema == \"xt\"",
+          "replace": "schema == \"store\"",
+          "defect": "Exclude the xt schema from engine ownership."
+        },
+        "storage_id_table_retired_owned_schema": {
+          "function": "rtdb_storage_encoding::id::table::TableRef::retired_owned_schema",
+          "file": "rust/crates/storage-encoding/src/id/table.rs",
+          "find": "is_led_by(schema.as_bytes(), RETIRED_OWNED_SCHEMA_PREFIX.as_bytes())",
+          "replace": "schema == RETIRED_OWNED_SCHEMA_PREFIX",
+          "defect": "Require an exact match for the retired schema prefix."
+        },
+        "storage_id_table_is_led_by": {
+          "function": "rtdb_storage_encoding::id::table::is_led_by",
+          "file": "rust/crates/storage-encoding/src/id/table.rs",
+          "find": "if text.len() < head.len() { return false; }",
+          "replace": "if text.len() <= head.len() { return false; }",
+          "defect": "Reject a prefix equal to the entire text."
+        },
         "borrowed_handle_drops_its_tag": {
           "function": "rtdb_storage_encoding::id::entity::EntityId::handle_parts",
           "file": "rust/crates/storage-encoding/src/id/entity.rs",
