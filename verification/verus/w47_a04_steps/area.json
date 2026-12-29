@@ -30,6 +30,31 @@
     "proof::laws::a_covering_rule_governs_every_object_of_the_mount": "verification/verus/w47_a04_steps/laws.rs"
   },
   "controls": {
+    "w47-a04-skip-first-rule": {
+      "defect": "Ignore the first rule when evaluating expiry in reverse order.",
+      "mutate": [{"file": "verification/verus/w47_a04_steps/laws.rs", "find": "== seconds(shortest(shortest(held, second_enabled, second_covering, second), first_enabled, first_covering, first))", "replace": "== seconds(shortest(held, second_enabled, second_covering, second))"}],
+      "expect": [{"file": "verification/verus/w47_a04_steps/laws.rs", "function": "rule_order_preserves_expiry", "category": "postcondition not satisfied"}]
+    },
+    "w47-a04-force-shorter-expiry": {
+      "defect": "Require even a disabled later rule to shorten expiry.",
+      "mutate": [{"file": "verification/verus/w47_a04_steps/laws.rs", "find": "enabled, covering, next)) <= seconds(days)", "replace": "enabled, covering, next)) < seconds(days)"}],
+      "expect": [{"file": "verification/verus/w47_a04_steps/laws.rs", "function": "enabled_limit_survives_later_rules", "category": "postcondition not satisfied"}]
+    },
+    "w47-a04-exclude-hyphen": {
+      "defect": "Reject a hyphen as a list separator inside a single tag.",
+      "mutate": [{"file": "verification/verus/w47_a04_steps/laws.rs", "find": "ensures tag[i] != 44", "replace": "ensures tag[i] != 45"}],
+      "expect": [{"file": "verification/verus/w47_a04_steps/laws.rs", "function": "single_tag_excludes_list_separators", "category": "postcondition not satisfied"}]
+    },
+    "w47-a04-require-mount-equality": {
+      "defect": "Require every key with the mount prefix to equal the mount.",
+      "mutate": [{"file": "verification/verus/w47_a04_steps/laws.rs", "find": "ensures leads(prefix, key),", "replace": "ensures leads(prefix, key), key == mount,"}],
+      "expect": [{"file": "verification/verus/w47_a04_steps/laws.rs", "function": "a_longer_key_keeps_the_prefix", "category": "postcondition not satisfied"}]
+    },
+    "w47-a04-require-object-tag": {
+      "defect": "Require a tag even for objects under an unconditional rule.",
+      "mutate": [{"file": "verification/verus/w47_a04_steps/laws.rs", "find": "ensures governs(scope, key, tagged, larger, smaller),", "replace": "ensures tagged && governs(scope, key, tagged, larger, smaller),"}],
+      "expect": [{"file": "verification/verus/w47_a04_steps/laws.rs", "function": "a_covering_rule_governs_every_object_of_the_mount", "category": "postcondition not satisfied"}]
+    },
     "w47-a04-open-abort-days": {
       "defect": "A disabled rule tightens the upload lifetime.",
       "mutate": [

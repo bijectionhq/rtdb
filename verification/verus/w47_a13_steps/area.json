@@ -18,6 +18,16 @@
     "proof::laws::overrides_for_one_host_agree": "verification/verus/w47_a13_steps/laws.rs"
   },
   "controls": {
+    "w47-a13-shift-nonletter": {
+      "defect": "Shift a nonletter byte by one in an admitted override.",
+      "mutate": [{"file": "verification/verus/w47_a13_steps/laws.rs", "find": "host[i] == name[i]", "replace": "host[i] == name[i] + 1"}],
+      "expect": [{"file": "verification/verus/w47_a13_steps/laws.rs", "function": "override_preserves_nonletters", "category": "postcondition not satisfied"}]
+    },
+    "w47-a13-require-identical-case": {
+      "defect": "Require byte equality for overrides that differ only in ASCII case.",
+      "mutate": [{"file": "verification/verus/w47_a13_steps/laws.rs", "find": "ensures same_host(first, second)", "replace": "ensures first == second"}],
+      "expect": [{"file": "verification/verus/w47_a13_steps/laws.rs", "function": "overrides_for_one_host_agree", "category": "postcondition not satisfied"}]
+    },
     "w47-a13-admits-server-name": {
       "defect": "Bypasses the host check for an equal-length override.",
       "mutate": [

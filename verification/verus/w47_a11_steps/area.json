@@ -17,6 +17,16 @@
     "proof::laws::only_open_heads_read_without_expiry": "verification/verus/w47_a11_steps/laws.rs"
   },
   "controls": {
+    "w47-a11-probe-open": {
+      "defect": "Classify a head probed for expiry as open.",
+      "mutate": [{"file": "verification/verus/w47_a11_steps/laws.rs", "find": "reads_root(head), head is Sealed", "replace": "reads_root(head), head is Open"}],
+      "expect": [{"file": "verification/verus/w47_a11_steps/laws.rs", "function": "expiry_requires_a_root_read", "category": "postcondition not satisfied"}]
+    },
+    "w47-a11-read-ended": {
+      "defect": "Require a root read without an expiry probe for ended heads.",
+      "mutate": [{"file": "verification/verus/w47_a11_steps/laws.rs", "find": "<==> (head is Open)", "replace": "<==> (head is Ended)"}],
+      "expect": [{"file": "verification/verus/w47_a11_steps/laws.rs", "function": "only_open_heads_read_without_expiry", "category": "postcondition not satisfied"}]
+    },
     "w47-a11-probe-expiry": {
       "defect": "An open head probes for expiring rows.",
       "mutate": [

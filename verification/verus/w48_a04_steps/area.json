@@ -21,6 +21,26 @@
     "proof::laws::live_closure_refines_prefix": "verification/verus/w48_a04_steps/laws.rs"
   },
   "controls": {
+    "w48-a04-exclude-full-batch": {
+      "defect": "Reject an ordinary batch that fills its cap.",
+      "mutate": [{"file": "verification/verus/w48_a04_steps/laws.rs", "find": "0 < size <= cap", "replace": "0 < size < cap"}],
+      "expect": [{"file": "verification/verus/w48_a04_steps/laws.rs", "function": "ordinary_batch_fits", "category": "postcondition not satisfied"}]
+    },
+    "w48-a04-restart-search": {
+      "defect": "Restart the search window after counting a hit.",
+      "mutate": [{"file": "verification/verus/w48_a04_steps/laws.rs", "find": "ensures room(Some(limit), counted, cap, Some(search))", "replace": "ensures room(Some(limit), 0, cap, Some(search))"}],
+      "expect": [{"file": "verification/verus/w48_a04_steps/laws.rs", "function": "search_only_widens_before_first_hit", "category": "postcondition not satisfied"}]
+    },
+    "w48-a04-widen-zero-limit": {
+      "defect": "Open a search batch even when the requested limit is zero.",
+      "mutate": [{"file": "verification/verus/w48_a04_steps/laws.rs", "find": "room(Some(0), 0, cap, Some(search)) == None", "replace": "room(Some(0), 0, cap, Some(search)) == Some(search)"}],
+      "expect": [{"file": "verification/verus/w48_a04_steps/laws.rs", "function": "spent_search_respects_zero_limit", "category": "postcondition not satisfied"}]
+    },
+    "w48-a04-examine-excluded": {
+      "defect": "Examine a live key explicitly excluded by the selection.",
+      "mutate": [{"file": "verification/verus/w48_a04_steps/laws.rs", "find": "ensures selected, examines(None, admitted)", "replace": "ensures selected, examines(Some(false), admitted)"}],
+      "expect": [{"file": "verification/verus/w48_a04_steps/laws.rs", "function": "live_closure_refines_prefix", "category": "postcondition not satisfied"}]
+    },
     "w48-a04-reader-batch-room": {
       "defect": "Widens a spent window after it already counted a result.",
       "mutate": [

@@ -21,6 +21,21 @@
     "proof::laws::retry_preserves_fork_evidence": "verification/verus/w47_a09_steps/laws.rs"
   },
   "controls": {
+    "w47-a09-confuse-cuts": {
+      "defect": "Read the system cut as the valid-time cut.",
+      "mutate": [{"file": "verification/verus/w47_a09_steps/laws.rs", "find": "valid_cut(fork_birth(at, as_of, valid_time)) == valid_time", "replace": "valid_cut(fork_birth(at, as_of, valid_time)) == as_of"}],
+      "expect": [{"file": "verification/verus/w47_a09_steps/laws.rs", "function": "fork_preserves_both_cuts", "category": "postcondition not satisfied"}]
+    },
+    "w47-a09-drop-valid-time": {
+      "defect": "Rebuild a bitemporal fork without its valid-time cut.",
+      "mutate": [{"file": "verification/verus/w47_a09_steps/laws.rs", "find": "fork_birth(at, system_cut(birth), valid_cut(birth)) == birth", "replace": "fork_birth(at, system_cut(birth), None) == birth"}],
+      "expect": [{"file": "verification/verus/w47_a09_steps/laws.rs", "function": "rebuild_fork", "category": "postcondition not satisfied"}]
+    },
+    "w47-a09-ignore-roots": {
+      "defect": "Accept a retry with different roots.",
+      "mutate": [{"file": "verification/verus/w47_a09_steps/laws.rs", "find": "database_matches && roots_match && through == next_through", "replace": "database_matches && through == next_through"}],
+      "expect": [{"file": "verification/verus/w47_a09_steps/laws.rs", "function": "retry_preserves_fork_evidence", "category": "postcondition not satisfied"}]
+    },
     "w47-a09-lineage-fork": {
       "defect": "Drops the valid-time cap of a bitemporal fork.",
       "mutate": [

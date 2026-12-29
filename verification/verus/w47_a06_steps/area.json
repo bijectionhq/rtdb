@@ -18,6 +18,16 @@
     "proof::laws::binary_null_requires_flag": "verification/verus/w47_a06_steps/laws.rs"
   },
   "controls": {
+    "w47-a06-exclude-empty-array": {
+      "defect": "Exclude empty arrays even when both visits match the declared count.",
+      "mutate": [{"file": "verification/verus/w47_a06_steps/laws.rs", "find": "ensures first == second, first == count", "replace": "ensures first == second, first == count, count > 0"}],
+      "expect": [{"file": "verification/verus/w47_a06_steps/laws.rs", "function": "declared_count_is_unique", "category": "postcondition not satisfied"}]
+    },
+    "w47-a06-invert-null-flag": {
+      "defect": "Admit a null element only when the null flag is clear.",
+      "mutate": [{"file": "verification/verus/w47_a06_steps/laws.rs", "find": "admitted(nullable_header(flags), true) <==> flags == 1", "replace": "admitted(nullable_header(flags), true) <==> flags == 0"}],
+      "expect": [{"file": "verification/verus/w47_a06_steps/laws.rs", "function": "binary_null_requires_flag", "category": "postcondition not satisfied"}]
+    },
     "w47-a06-accepts-element": {
       "defect": "Rejects present elements when the header forbids NULL.",
       "mutate": [

@@ -27,6 +27,26 @@
     "proof::laws::latest_change_at_cut_is_included": "verification/verus/w47_a14_steps/laws.rs"
   },
   "controls": {
+    "w47-a14-parse-as-pages": {
+      "defect": "Parse the metadata suffix as a page patch.",
+      "mutate": [{"file": "verification/verus/w47_a14_steps/laws.rs", "find": "recognized(suffix(kind)) == Some(kind)", "replace": "recognized(suffix(kind)) == Some(PatchKind::Pages)"}],
+      "expect": [{"file": "verification/verus/w47_a14_steps/laws.rs", "function": "patch_kind_round_trips", "category": "postcondition not satisfied"}]
+    },
+    "w47-a14-require-meta-suffix": {
+      "defect": "Require the metadata suffix for accepted page patches.",
+      "mutate": [{"file": "verification/verus/w47_a14_steps/laws.rs", "find": "ensures suffix(kind) == name", "replace": "ensures suffix(PatchKind::Metadata) == name"}],
+      "expect": [{"file": "verification/verus/w47_a14_steps/laws.rs", "function": "accepted_suffix_is_canonical", "category": "postcondition not satisfied"}]
+    },
+    "w47-a14-reverse-block-cut": {
+      "defect": "Require the last block change to cover the advanced checkpoint.",
+      "mutate": [{"file": "verification/verus/w47_a14_steps/laws.rs", "find": "covers_history(floor, latest, next), covers_block(change, next)", "replace": "covers_history(floor, latest, next), covers_block(next, change)"}],
+      "expect": [{"file": "verification/verus/w47_a14_steps/laws.rs", "function": "checkpoint_cut_advances", "category": "postcondition not satisfied"}]
+    },
+    "w47-a14-cap-history-at-floor": {
+      "defect": "Use the history floor as the checkpoint for a change at the cut.",
+      "mutate": [{"file": "verification/verus/w47_a14_steps/laws.rs", "find": "covers_history(floor, Some(cut), cut)", "replace": "covers_history(floor, Some(cut), floor)"}],
+      "expect": [{"file": "verification/verus/w47_a14_steps/laws.rs", "function": "latest_change_at_cut_is_included", "category": "postcondition not satisfied"}]
+    },
     "fold-series-projected-image": {
       "defect": "Discard a newly projected block.",
       "mutate": [

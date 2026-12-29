@@ -17,6 +17,21 @@
     "proof::laws::missing_decision_clears_binding": "verification/verus/w47_a10_steps/laws.rs"
   },
   "controls": {
+    "w47-a10-accept-any-decision": {
+      "defect": "Treat an adapter without a decision as evidence for any signed decision.",
+      "mutate": [{"file": "verification/verus/w47_a10_steps/laws.rs", "find": "<==> adapter == Some(Some(decision))", "replace": "<==> (adapter is Some)"}],
+      "expect": [{"file": "verification/verus/w47_a10_steps/laws.rs", "function": "signed_receipt_origin", "category": "postcondition not satisfied"}]
+    },
+    "w47-a10-erase-rebound-receipt": {
+      "defect": "Discard a signed decision on rebinding.",
+      "mutate": [{"file": "verification/verus/w47_a10_steps/laws.rs", "find": "binding(Some(binding(adapter))) == binding(adapter)", "replace": "binding(Some(binding(adapter))) == None"}],
+      "expect": [{"file": "verification/verus/w47_a10_steps/laws.rs", "function": "rebinding_preserves_receipt", "category": "postcondition not satisfied"}]
+    },
+    "w47-a10-retain-missing-decision": {
+      "defect": "Keep a receipt bound when no decision was supplied.",
+      "mutate": [{"file": "verification/verus/w47_a10_steps/laws.rs", "find": "ensures binding(adapter) == None", "replace": "ensures binding(adapter) is Some"}],
+      "expect": [{"file": "verification/verus/w47_a10_steps/laws.rs", "function": "missing_decision_clears_binding", "category": "postcondition not satisfied"}]
+    },
     "w47-a10-receipt-binding": {
       "defect": "Discard a supplied decision from a signed receipt.",
       "mutate": [

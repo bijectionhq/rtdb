@@ -32,6 +32,26 @@
     "proof::provider_w47_step::field_matches": "rust/crates/blob/src/provider/provider_w47_step.rs"
   },
   "controls": {
+    "w47-a01-read-pending": {
+      "defect": "Read a pending receipt instead of a published one.",
+      "mutate": [{"file": "verification/verus/w47_a01_steps/laws.rs", "find": "(abort_for(Some(marker)) is ReadReceipt) <==> (receipt_for(marker, single) is Published)", "replace": "(abort_for(Some(marker)) is ReadReceipt) <==> (receipt_for(marker, single) is Pending)"}],
+      "expect": [{"file": "verification/verus/w47_a01_steps/laws.rs", "function": "abort_reads_only_published_receipts", "category": "postcondition not satisfied"}]
+    },
+    "w47-a01-revoke-claim": {
+      "defect": "Allow an abort to revoke a claimed upload.",
+      "mutate": [{"file": "verification/verus/w47_a01_steps/laws.rs", "find": "abort_for(Some(b'P')) is Unconfirmed", "replace": "abort_for(Some(b'P')) is Revoke"}],
+      "expect": [{"file": "verification/verus/w47_a01_steps/laws.rs", "function": "a_claim_cannot_be_cancelled_or_read_as_success", "category": "postcondition not satisfied"}]
+    },
+    "w47-a01-omit-ready-byte": {
+      "defect": "Let a payload fill the stage without reserving the ready marker.",
+      "mutate": [{"file": "verification/verus/w47_a01_steps/laws.rs", "find": "!fits_stage(maximum as int, maximum as int)", "replace": "fits_stage(maximum as int, maximum as int)"}],
+      "expect": [{"file": "verification/verus/w47_a01_steps/laws.rs", "function": "fork_reserves_the_ready_marker", "category": "postcondition not satisfied"}]
+    },
+    "w47-a01-retry-denial": {
+      "defect": "Classify a policy denial as service unavailability.",
+      "mutate": [{"file": "verification/verus/w47_a01_steps/laws.rs", "find": "!(failure is Denied || failure is Tls || failure is Invalid || failure is TooLarge)", "replace": "!(failure is Tls || failure is Invalid || failure is TooLarge)"}],
+      "expect": [{"file": "verification/verus/w47_a01_steps/laws.rs", "function": "unavailability_excludes_policy_and_request_failures", "category": "postcondition not satisfied"}]
+    },
     "w47-a01-abort-action": {
       "defect": "Discards a completed upload without reading its receipt.",
       "mutate": [

@@ -2231,17 +2231,17 @@ The table says what is registered. A run record says what passed.
 | [`w46_a15_steps`](../verus/w46_a15_steps/area.json) | 5 | 5 | `rust/crates/blob/src/io_lane_w46_step.rs` |
 | [`w46_a16_steps`](../verus/w46_a16_steps/area.json) | 5 | 5 | `rust/crates/adapter-services/src/protocol/interests_w46_step.rs`, `rust/crates/wire/src/analytical_w46_step.rs` |
 | [`w46_c04_steps`](../verus/w46_c04_steps/area.json) | 2 | 3 | `rust/crates/embedded/src/registered/registered_w46_step.rs` |
-| [`w47_a01_steps`](../verus/w47_a01_steps/area.json) | 18 | 14 | `rust/crates/blob/src/provider/provider_w47_step.rs`, `rust/crates/outbound/src/errors/errors_w47_step.rs` |
+| [`w47_a01_steps`](../verus/w47_a01_steps/area.json) | 18 | 18 | `rust/crates/blob/src/provider/provider_w47_step.rs`, `rust/crates/outbound/src/errors/errors_w47_step.rs` |
 | [`w47_a03_steps`](../verus/w47_a03_steps/area.json) | 6 | 6 | `rust/crates/pg-codec/src/text/column_w47_step.rs` |
-| [`w47_a04_steps`](../verus/w47_a04_steps/area.json) | 17 | 13 | `rust/crates/s3/src/open/open_w47_step.rs` |
-| [`w47_a06_steps`](../verus/w47_a06_steps/area.json) | 5 | 3 | `rust/crates/pg-codec/src/arrays_w47_step.rs` |
-| [`w47_a09_steps`](../verus/w47_a09_steps/area.json) | 8 | 5 | `rust/crates/lineage/src/lib_w47_step.rs` |
-| [`w47_a10_steps`](../verus/w47_a10_steps/area.json) | 4 | 1 | `rust/crates/tx/src/transact/state/state_w47_step.rs` |
-| [`w47_a11_steps`](../verus/w47_a11_steps/area.json) | 4 | 2 | `rust/crates/cell/src/lifecycle/birth_maintenance/birth_maintenance_w47_step.rs` |
-| [`w47_a13_steps`](../verus/w47_a13_steps/area.json) | 5 | 3 | `rust/crates/outbound/src/http_client_w47_step.rs` |
-| [`w47_a14_steps`](../verus/w47_a14_steps/area.json) | 12 | 8 | `rust/crates/fold-persisted/src/catalog/successors/patch_w47_step.rs`, `rust/crates/fold-persisted/src/timeseries_store/values/values_w47_step.rs` |
+| [`w47_a04_steps`](../verus/w47_a04_steps/area.json) | 17 | 18 | `rust/crates/s3/src/open/open_w47_step.rs` |
+| [`w47_a06_steps`](../verus/w47_a06_steps/area.json) | 5 | 5 | `rust/crates/pg-codec/src/arrays_w47_step.rs` |
+| [`w47_a09_steps`](../verus/w47_a09_steps/area.json) | 8 | 8 | `rust/crates/lineage/src/lib_w47_step.rs` |
+| [`w47_a10_steps`](../verus/w47_a10_steps/area.json) | 4 | 4 | `rust/crates/tx/src/transact/state/state_w47_step.rs` |
+| [`w47_a11_steps`](../verus/w47_a11_steps/area.json) | 4 | 4 | `rust/crates/cell/src/lifecycle/birth_maintenance/birth_maintenance_w47_step.rs` |
+| [`w47_a13_steps`](../verus/w47_a13_steps/area.json) | 5 | 5 | `rust/crates/outbound/src/http_client_w47_step.rs` |
+| [`w47_a14_steps`](../verus/w47_a14_steps/area.json) | 12 | 12 | `rust/crates/fold-persisted/src/catalog/successors/patch_w47_step.rs`, `rust/crates/fold-persisted/src/timeseries_store/values/values_w47_step.rs` |
 | [`w47_a19_steps`](../verus/w47_a19_steps/area.json) | 4 | 5 | `rust/crates/embedded/src/database/database_w47_step.rs` |
-| [`w48_a04_steps`](../verus/w48_a04_steps/area.json) | 8 | 4 | `rust/crates/fold-persisted/src/persisted/read_set/reader_w48_step.rs` |
+| [`w48_a04_steps`](../verus/w48_a04_steps/area.json) | 8 | 8 | `rust/crates/fold-persisted/src/persisted/read_set/reader_w48_step.rs` |
 | [`w49_a01_steps`](../verus/w49_a01_steps/area.json) | 2 | 1 | `rust/crates/tx/src/transact/adapter_resolve/replay/replay_w49_step.rs` |
 | [`w49_a02_steps`](../verus/w49_a02_steps/area.json) | 2 | 1 | `rust/crates/client/src/evidence/verifier/verifier_w49_step.rs` |
 | [`w49_a03_steps`](../verus/w49_a03_steps/area.json) | 5 | 5 | `rust/crates/cell-registers/src/feed_standing/step.rs` |
