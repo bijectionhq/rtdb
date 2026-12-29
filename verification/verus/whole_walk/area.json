@@ -61,6 +61,40 @@
     "proof::listing::ListContinuation::precedes": "rust/crates/blob/src/object/listing.rs"
   },
   "controls": {
+    "a_late_page_refusal_is_lost": {
+      "defect": "The reader drops the refusal when a page arrives after the listing ends.",
+      "mutate": [
+        {
+          "file": "verification/verus/whole_walk/laws.rs",
+          "find": "        Err(reason) => Some(*reason),",
+          "replace": "        Err(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/whole_walk/laws.rs",
+          "function": "a_page_after_the_end_is_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "disorder_is_mistaken_for_exhaustion": {
+      "defect": "The reader treats a nonadvancing key as the end of the page.",
+      "mutate": [
+        {
+          "file": "verification/verus/whole_walk/laws.rs",
+          "find": "        Some(Err(reason)) => Some(*reason),",
+          "replace": "        Some(Err(_)) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/whole_walk/laws.rs",
+          "function": "disorder_identifies_a_nonadvancing_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_duplicate_digest_disappears_in_the_set": {
       "defect": "The reader coalesces equal adjacent units instead of refusing the stored custody.",
       "mutate": [

@@ -176678,6 +176678,7 @@
         "rtdb_tx::replay::replay_step::publication_reusable_at": "rust/crates/tx/src/replay/replay_step.rs",
         "rtdb_tx::replay::replay_step::renews_staged_binding": "rust/crates/tx/src/replay/replay_step.rs",
         "rtdb_tx::replay::replay_step::restore_marker_order": "rust/crates/tx/src/replay/replay_step.rs",
+        "rtdb_tx::replay::replay_step::retry_scan": "rust/crates/tx/src/replay/replay_step.rs",
         "rtdb_tx::replay::replay_step::resume_state_seeded": "rust/crates/tx/src/replay/replay_step.rs",
         "rtdb_tx::replay::replay_step::root_releases_log": "rust/crates/tx/src/replay/replay_step.rs",
         "rtdb_tx::replay::replay_step::small_record": "rust/crates/tx/src/replay/replay_step.rs",
@@ -181566,6 +181567,13 @@
           "find": "    if marker_micros <= head_time_micros {\n",
           "replace": "    if marker_micros < head_time_micros {\n",
           "defect": "Takes a restore marker at the time of the head for one that advances it."
+        },
+        "retry_scan_exceeds_the_budget": {
+          "function": "rtdb_tx::replay::replay_step::retry_scan",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "    if fenced && !trimmed && used < 32 { Some(used + 1) } else { None }",
+          "replace": "    if fenced && !trimmed && used <= 32 { Some(used + 1) } else { None }",
+          "defect": "A fenced scan retries a thirty-third time at the same unread position."
         },
         "empty_records_seed_a_state": {
           "function": "rtdb_tx::replay::replay_step::resume_state_seeded",
