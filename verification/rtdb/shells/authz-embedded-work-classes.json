@@ -33,7 +33,17 @@
     {
       "paths": ["rust/crates/ffi-core/src/arrow.rs"],
       "require": {
-        "a live Arrow schema release callback prevents reuse of the output": "impl ArrowOutput<'_, '_> \\{\\s*pub\\(super\\) fn is_owned\\(&self\\) -> bool \\{\\s*(?://[^\\n]*\\n\\s*)*#\\[allow\\(unsafe_code\\)\\]\\s*unsafe \\{\\s*match self \\{\\s*Self::Array\\(slot\\) => [^\\n]+,\\s*Self::Schema\\(slot\\) => \\(&raw const \\(\\*slot\\.as_ptr\\(\\)\\.cast::<SchemaHeader>\\(\\)\\)\\.release\\)\\.read\\(\\)\\.is_some\\(\\),\\s*\\}\\s*\\}\\s*\\}\\s*\\}\\s*impl<'call> Output<'call, FFI_ArrowSchema> \\{\\s*pub\\(super\\) fn empty_schema\\(self\\) -> Result<&'call mut MaybeUninit<FFI_ArrowSchema>> \\{\\s*if ArrowOutput::Schema\\(&self\\)\\.is_owned\\(\\) \\{\\s*return Err\\(super::invalid\\(\"Output Arrow schema is still owned\"\\)\\);\\s*\\}\\s*Ok\\(self\\.into_slot\\(\\)\\)\\s*\\}"
+        "the output reads only the initialized Arrow callback": "fn output_owned<H: ExportHeader>\\(slot: &Output<'_, H::Arrow>\\) -> bool \\{\\s*let release = slot\\.as_ptr\\(\\)\\.wrapping_byte_add\\(H::RELEASE_OFFSET\\)\\.cast::<Option<Release<H::Arrow>>>\\(\\);\\s*(?://[^\\n]*\\n\\s*)*#\\[allow\\(unsafe_code\\)\\]\\s*let callback = unsafe \\{ release\\.read\\(\\) \\};\\s*callback\\.is_some\\(\\)\\s*\\}",
+        "the Arrow Array output selects its own release field": "impl Output<'_, FFI_ArrowArray> \\{\\s*pub\\(super\\) fn is_owned\\(&self\\) -> bool \\{ output_owned::<ArrayHeader>\\(self\\) \\}\\s*\\}[\\s\\S]*?unsafe impl ExportHeader for ArrayHeader \\{\\s*const RELEASE_OFFSET: usize = std::mem::offset_of!\\(Self, release\\);",
+        "the Arrow Schema output selects its own release field": "impl Output<'_, FFI_ArrowSchema> \\{\\s*pub\\(super\\) fn is_owned\\(&self\\) -> bool \\{ output_owned::<SchemaHeader>\\(self\\) \\}\\s*\\}[\\s\\S]*?unsafe impl ExportHeader for SchemaHeader \\{\\s*const RELEASE_OFFSET: usize = std::mem::offset_of!\\(Self, release\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/ffi-core/src/lib.rs"],
+      "require": {
+        "the output address comes from the borrowed slot": "pub\\(super\\) fn as_ptr\\(&self\\) -> \\*const T \\{ self\\.0\\.as_ptr\\(\\) \\}",
+        "a live Arrow schema release callback prevents reuse of the output": "impl<'call> Output<'call, FFI_ArrowSchema> \\{\\s*pub\\(super\\) fn empty_schema\\(self\\) -> Result<&'call mut MaybeUninit<FFI_ArrowSchema>> \\{\\s*if self\\.is_owned\\(\\) \\{ return Err\\(invalid\\(\"Output Arrow schema is still owned\"\\)\\); \\}\\s*Ok\\(self\\.0\\)\\s*\\}\\s*\\}",
+        "batch slots require every requested Arrow header to be released": "pub\\(super\\) fn empty_batch\\(self, schema: Option<Output<'call, FFI_ArrowSchema>>\\) -> Result<BatchSlots<'call>> \\{\\s*if self\\.is_owned\\(\\) \\|\\| schema\\.as_ref\\(\\)\\.is_some_and\\(\\|slot\\| slot\\.is_owned\\(\\)\\) \\{\\s*return Err\\(invalid\\(\"Output Arrow structs are still owned\"\\)\\);\\s*\\}\\s*Ok\\(\\(self\\.0, schema\\.map\\(\\|slot\\| slot\\.0\\)\\)\\)\\s*\\}"
       }
     },
     {

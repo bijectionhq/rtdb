@@ -1,4 +1,6 @@
-use std::{borrow::Cow, ffi::{CString, c_char, c_void}, mem::{MaybeUninit, size_of}, sync::Arc};
+use std::{borrow::Cow, ffi::{CString, c_char, c_void}, mem::size_of, sync::Arc};
+#[cfg(test)]
+use std::mem::MaybeUninit;
 use arrow_array::{
     Array, StructArray, cast::AsArray,
     ffi::{FFI_ArrowArray, from_ffi_and_data_type},
@@ -318,33 +320,24 @@ const _: () = {
     assert!(align_of::<SchemaHeader>() == align_of::<FFI_ArrowSchema>());
 };
 
-pub(super) enum ArrowOutput<'a, 'call> {
-    Array(&'a Output<'call, FFI_ArrowArray>),
-    Schema(&'a Output<'call, FFI_ArrowSchema>),
+fn output_owned<H: ExportHeader>(slot: &Output<'_, H::Arrow>) -> bool {
+    let release = slot.as_ptr().wrapping_byte_add(H::RELEASE_OFFSET).cast::<Option<Release<H::Arrow>>>();
+    // SAFETY: ExportHeader locates this exact callback in the matching C layout.
+    // Output guarantees it is initialized and cannot be consumed while borrowed.
+    // No reference to the rest of the possibly uninitialized header is formed.
+    #[allow(unsafe_code)]
+    let callback = unsafe { release.read() };
+    callback.is_some()
 }
 
-impl ArrowOutput<'_, '_> {
-    pub(super) fn is_owned(&self) -> bool {
-        // SAFETY: The call boundary lends the matching repr(C) slot with release initialized.
-        // Output cannot be written or consumed during this borrow. A raw field
-        // address avoids borrowing any uninitialized fields.
-        #[allow(unsafe_code)]
-        unsafe {
-            match self {
-                Self::Array(slot) => (&raw const (*slot.as_ptr().cast::<ArrayHeader>()).release).read().is_some(),
-                Self::Schema(slot) => (&raw const (*slot.as_ptr().cast::<SchemaHeader>()).release).read().is_some(),
-            }
-        }
-    }
+#[forbid(unsafe_code)]
+impl Output<'_, FFI_ArrowArray> {
+    pub(super) fn is_owned(&self) -> bool { output_owned::<ArrayHeader>(self) }
 }
 
-impl<'call> Output<'call, FFI_ArrowSchema> {
-    pub(super) fn empty_schema(self) -> Result<&'call mut MaybeUninit<FFI_ArrowSchema>> {
-        if ArrowOutput::Schema(&self).is_owned() {
-            return Err(super::invalid("Output Arrow schema is still owned"));
-        }
-        Ok(self.into_slot())
-    }
+#[forbid(unsafe_code)]
+impl Output<'_, FFI_ArrowSchema> {
+    pub(super) fn is_owned(&self) -> bool { output_owned::<SchemaHeader>(self) }
 }
 
 #[cfg(test)]
@@ -380,12 +373,13 @@ fn output_ownership_reads_only_the_initialized_callback_of_each_header() {
                 let (_, array, schema, _) = args.split();
                 let array = array.output()?;
                 let schema = schema.output()?;
-                result = Some((ArrowOutput::Array(&array).is_owned(), ArrowOutput::Schema(&schema).is_owned()));
+                let owned = (array.is_owned(), schema.is_owned());
+                result = Some((owned, array.empty_batch(Some(schema)).is_ok()));
                 Ok(())
             })
         };
         assert_eq!(status, 0);
-        assert_eq!(result, Some((array_owned, schema_owned)));
+        assert_eq!(result, Some(((array_owned, schema_owned), !array_owned && !schema_owned)));
     }
 }
 
@@ -488,6 +482,7 @@ fn schema_attachment(
 
 /// # Safety
 /// Self must have the layout and valid bit patterns of Arrow, including its release callback.
+/// `RELEASE_OFFSET` must locate the aligned `Option<Release<Self::Arrow>>` field in that layout.
 /// On a fresh export, slots must enumerate each child and present dictionary exactly once.
 /// Each slot must stay readable and point to a distinct, exclusively owned Arrow subtree
 /// that remains live while other subtrees are visited.
@@ -498,6 +493,7 @@ fn schema_attachment(
 /// the actual C fields without unwinding. The header itself must have no drop glue.
 #[allow(unsafe_code)]
 unsafe trait ExportHeader: Sized + 'static {
+    const RELEASE_OFFSET: usize;
     type Source;
     type Arrow: Send + 'static;
     type Attachment: Send + 'static;
@@ -515,6 +511,7 @@ unsafe trait ExportHeader: Sized + 'static {
 // of that live tree. Empty owns nothing and the accessors borrow direct fields.
 #[allow(unsafe_code)]
 unsafe impl ExportHeader for ArrayHeader {
+    const RELEASE_OFFSET: usize = std::mem::offset_of!(Self, release);
     type Source = ArrayData;
     type Arrow = FFI_ArrowArray;
     type Attachment = Arc<ArrayExport>;
@@ -546,6 +543,7 @@ unsafe impl ExportHeader for ArrayHeader {
 // Empty owns nothing and the accessors borrow direct fields.
 #[allow(unsafe_code)]
 unsafe impl ExportHeader for SchemaHeader {
+    const RELEASE_OFFSET: usize = std::mem::offset_of!(Self, release);
     type Source = Schema;
     type Arrow = FFI_ArrowSchema;
     type Attachment = SchemaAttachment;

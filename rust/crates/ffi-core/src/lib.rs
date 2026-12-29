@@ -321,10 +321,35 @@ mod boundary {
     /// is known to be initialized. Giving up the slot consumes that guarantee.
     pub(super) struct Output<'call, T>(&'call mut MaybeUninit<T>);
 
-    impl<'call, T> Output<'call, T> {
+    #[forbid(unsafe_code)]
+    impl<T> Output<'_, T> {
         pub(super) fn as_ptr(&self) -> *const T { self.0.as_ptr() }
-        pub(super) fn into_slot(self) -> &'call mut MaybeUninit<T> { self.0 }
+    }
+
+    // Arrow headers own release callbacks and cannot take this direct write path.
+    #[forbid(unsafe_code)]
+    impl<'call, T: Copy> Output<'call, T> {
         pub(super) fn write(self, value: T) -> &'call mut T { self.0.write(value) }
+    }
+
+    #[forbid(unsafe_code)]
+    impl<'call> Output<'call, FFI_ArrowSchema> {
+        pub(super) fn empty_schema(self) -> Result<&'call mut MaybeUninit<FFI_ArrowSchema>> {
+            if self.is_owned() { return Err(invalid("Output Arrow schema is still owned")); }
+            Ok(self.0)
+        }
+    }
+
+    type BatchSlots<'a> = (&'a mut MaybeUninit<FFI_ArrowArray>, Option<&'a mut MaybeUninit<FFI_ArrowSchema>>);
+
+    #[forbid(unsafe_code)]
+    impl<'call> Output<'call, FFI_ArrowArray> {
+        pub(super) fn empty_batch(self, schema: Option<Output<'call, FFI_ArrowSchema>>) -> Result<BatchSlots<'call>> {
+            if self.is_owned() || schema.as_ref().is_some_and(|slot| slot.is_owned()) {
+                return Err(invalid("Output Arrow structs are still owned"));
+            }
+            Ok((self.0, schema.map(|slot| slot.0)))
+        }
     }
 
     /// An argument or ordered tuple supplied by the caller. Dispatch may move it but cannot
@@ -767,11 +792,7 @@ fn deliver_cursor_batch(
     handles: &Handles, cursor: u64, out_array: boundary::Output<'_, FFI_ArrowArray>,
     out_schema: Option<boundary::Output<'_, FFI_ArrowSchema>>, has_batch: &mut u32,
 ) -> Answer<()> {
-    if arrow::ArrowOutput::Array(&out_array).is_owned()
-        || out_schema.as_ref().is_some_and(|schema| arrow::ArrowOutput::Schema(schema).is_owned())
-    {
-        return Err(invalid("Output Arrow structs are still owned").into());
-    }
+    let (out_array, out_schema) = out_array.empty_batch(out_schema)?;
     match out_schema {
         Some(out_schema) => handles.cursor_next(cursor, |(array, schema)| {
             out_array.write(array);
