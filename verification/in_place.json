@@ -52489,6 +52489,223 @@
         "rtdb_fold_persisted::unread_cell::unread_cell_step::on_page_number": "rust/crates/fold-persisted/src/unread_cell_step.rs"
       },
       "controls": {
+        "fold_durable_roots_empty_birth_lineage": {
+          "function": "rtdb_fold_persisted::durable_roots::roots_step::empty_birth_lineage",
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "find": "EmptyBirthKind::Successor",
+          "replace": "EmptyBirthKind::Mutable",
+          "defect": "Drops the loss lineage of a mutable successor."
+        },
+        "fold_durable_roots_mark_kind_valid": {
+          "function": "rtdb_fold_persisted::durable_roots::roots_step::mark_kind_valid",
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "find": "let floor_allowed = format_ok && (tag == TAG_FORK || tag == TAG_IMPORTED || tag == TAG_OWING);",
+          "replace": "let floor_allowed = format_ok && (tag == TAG_FORK || tag == TAG_IMPORTED);",
+          "defect": "Rejects a witnessed floor on a well-formed owing root."
+        },
+        "fold_durable_roots_bare_tag_kind": {
+          "function": "rtdb_fold_persisted::durable_roots::roots_step::bare_tag_kind",
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "find": "BareRootTag::Owing",
+          "replace": "BareRootTag::Root",
+          "defect": "Decodes an owing wrapper as an ordinary root."
+        },
+        "fold_durable_roots_needs_fold_encoder": {
+          "function": "rtdb_fold_persisted::durable_roots::roots_step::needs_fold_encoder",
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "find": "    tag == TAG_EMPTY || tag == TAG_FORK",
+          "replace": "    tag == TAG_EMPTY || tag == TAG_FORK || tag == TAG_ROOT",
+          "defect": "Expects a fold encoder before an ordinary root body."
+        },
+        "fold_durable_roots_owing_body_admitted": {
+          "function": "rtdb_fold_persisted::durable_roots::roots_step::owing_body_admitted",
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "find": "    !owed_empty && next_format_ok && (next_tag == TAG_ROOT || next_tag == TAG_FORK)",
+          "replace": "    !owed_empty && next_format_ok && (next_tag == TAG_ROOT || next_tag == TAG_OWING)",
+          "defect": "Admits a nested owing wrapper in place of a fork."
+        },
+        "fold_durable_roots_filtered_slice_bounds": {
+          "function": "rtdb_fold_persisted::durable_roots::roots_step::filtered_slice_bounds",
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "find": "    (filter_len > 0 || is_declared_loss) && filter_len < bytes_len",
+          "replace": "    (filter_len > 0 || is_declared_loss) && filter_len <= bytes_len",
+          "defect": "Lets the filter consume the entire fork body."
+        },
+        "fold_durable_roots_root_position_valid": {
+          "function": "rtdb_fold_persisted::durable_roots::roots_step::root_position_valid",
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "find": "    last_masking <= through",
+          "replace": "    last_masking < through",
+          "defect": "Rejects masking at the root position itself."
+        },
+        "fold_durable_roots_cold_root_time_valid": {
+          "function": "rtdb_fold_persisted::durable_roots::roots_step::cold_root_time_valid",
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "find": "            if t == min_sentinel {",
+          "replace": "            if t == min_sentinel || t == 0 {",
+          "defect": "Discards an epoch timestamp even when it differs from the sentinel."
+        },
+        "fold_durable_roots_cut_basis_kind": {
+          "function": "rtdb_fold_persisted::durable_roots::roots_step::cut_basis_kind",
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "find": "(RootKindTag::Empty | RootKindTag::Imported, BasisKindTag::Empty)",
+          "replace": "(RootKindTag::Empty, BasisKindTag::Empty)",
+          "defect": "Rejects the empty basis of an imported birth."
+        },
+        "fold_durable_roots_parked_publication_valid": {
+          "function": "rtdb_fold_persisted::durable_roots::roots_step::parked_publication_valid",
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "find": "} else if publish_through != image_through {",
+          "replace": "} else if publish_through < image_through {",
+          "defect": "Accepts a publication ahead of the parked image."
+        },
+        "fold_durable_roots_object_position_for": {
+          "function": "rtdb_fold_persisted::durable_roots::roots_step::object_position_for",
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "find": "if is_own {",
+          "replace": "if is_own || own_through > 0 {",
+          "defect": "Names a birth root at a nonzero publication position."
+        },
+        "fold_durable_roots_root_depth_for": {
+          "function": "rtdb_fold_persisted::durable_roots::roots_step::root_depth_for",
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "find": "if carries_depth {",
+          "replace": "if carries_depth && depth > 1 {",
+          "defect": "Flattens the first level of a depth-bearing fork."
+        },
+        "fold_durable_roots_key_within_through": {
+          "function": "rtdb_fold_persisted::durable_roots::roots_step::key_within_through",
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "find": "            Some(p) => p <= lim,",
+          "replace": "            Some(p) => p < lim,",
+          "defect": "Excludes the key at the inclusive upper bound."
+        },
+        "fold_durable_roots_admitted_key_action": {
+          "function": "rtdb_fold_persisted::durable_roots::roots_step::admitted_key_action",
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "find": "if matches_through && !already_listed {",
+          "replace": "if matches_through || !already_listed {",
+          "defect": "Probes an unlisted admission even when it falls beyond the bound."
+        },
+        "fold_durable_roots_birth_admit_rollback": {
+          "function": "rtdb_fold_persisted::durable_roots::roots_step::birth_admit_rollback",
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "find": "    has_borrowed && (is_parent_conflict || is_lineage_unlinked)",
+          "replace": "    has_borrowed && is_parent_conflict && is_lineage_unlinked",
+          "defect": "Requires both failures before releasing a borrowed catalog reference."
+        },
+        "fold_durable_roots_birth_source_required": {
+          "function": "rtdb_fold_persisted::durable_roots::roots_step::birth_source_required",
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "find": "    !settled && is_imported_or_empty_loss",
+          "replace": "    settled && is_imported_or_empty_loss",
+          "defect": "Defers the birth source check until admission has settled."
+        },
+        "fold_durable_roots_inherited_fork_obligations_match": {
+          "function": "rtdb_fold_persisted::durable_roots::roots_step::inherited_fork_obligations_match",
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "find": "if !owed_match {",
+          "replace": "if !owed_match && !frontier_eq {",
+          "defect": "Accepts changed obligations when the frontier agrees."
+        },
+        "fold_durable_roots_staged_opening": {
+          "function": "rtdb_fold_persisted::durable_roots::root_evidence::staged_opening",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "find": "Ok(opening) => Ok(opening.is_some()),",
+          "replace": "Ok(opening) => Ok(opening.is_none()),",
+          "defect": "Reports a missing opening as present."
+        },
+        "fold_durable_roots_staged_puncture": {
+          "function": "rtdb_fold_persisted::durable_roots::root_evidence::staged_puncture",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "find": "Ok(()) | Err((true, _)) => Ok(()),",
+          "replace": "Ok(()) => Ok(()), Err((true, error)) => Err(error),",
+          "defect": "Fails puncture when the unit is already gone."
+        },
+        "fold_durable_roots_same_root": {
+          "function": "rtdb_fold_persisted::durable_roots::root_evidence::same_root",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "find": "left.0 == right.0 && same",
+          "replace": "left.0 <= right.0 && same",
+          "defect": "Identifies an earlier root as a later one with the same digest."
+        },
+        "fold_durable_roots_listed": {
+          "function": "rtdb_fold_persisted::durable_roots::root_evidence::listed",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "find": "if gone_since { Listed::Gone(Some(error)) }",
+          "replace": "if !gone_since { Listed::Gone(Some(error)) }",
+          "defect": "Treats a missing listed root as gone during a newest-root search."
+        },
+        "fold_durable_roots_reads_again": {
+          "function": "rtdb_fold_persisted::durable_roots::root_evidence::reads_again",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "find": "{ reads_made < 2 && can_pass }",
+          "replace": "{ reads_made <= 2 && can_pass }",
+          "defect": "Allows a third read while the permit is held."
+        },
+        "fold_durable_roots_still_owned": {
+          "function": "rtdb_fold_persisted::durable_roots::root_evidence::still_owned",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "find": "Some(root) => same_root(root, searched), None => false",
+          "replace": "Some(root) => same_root(root, searched), None => true",
+          "defect": "Claims the searched root is still owned without a newest root."
+        },
+        "fold_durable_roots_can_put": {
+          "function": "rtdb_fold_persisted::durable_roots::root_evidence::can_put",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "find": "Some((at, supplies)) => at <= epoch && supplies,",
+          "replace": "Some((at, supplies)) => at < epoch && supplies,",
+          "defect": "Blocks a writer in the same epoch as the supplying register."
+        },
+        "fold_durable_roots_borrows": {
+          "function": "rtdb_fold_persisted::durable_roots::root_evidence::borrows",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "find": "Files::Imported { owner } => if owner != child { Borrows::Catalog } else { Borrows::Nothing },",
+          "replace": "Files::Imported { owner } => if owner != child { Borrows::ParentRoot } else { Borrows::Nothing },",
+          "defect": "Attributes a foreign imported catalog to the parent root."
+        },
+        "fold_durable_roots_is_kept": {
+          "function": "rtdb_fold_persisted::durable_roots::root_evidence::is_kept",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "find": "Some(held) => same_root(held, root),",
+          "replace": "Some(held) => held.0 == root.0,",
+          "defect": "Keeps a reference with the right position but the wrong catalog digest."
+        },
+        "fold_durable_roots_inherits_birth": {
+          "function": "rtdb_fold_persisted::durable_roots::root_evidence::inherits_birth",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "find": "Some(lost) => lost != parent, None => false",
+          "replace": "Some(lost) => lost != parent, None => true",
+          "defect": "Inherits a lost birth when no lost database was named."
+        },
+        "fold_durable_roots_hands_on": {
+          "function": "rtdb_fold_persisted::durable_roots::root_evidence::hands_on",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "find": "{ !disposed && recorded && !published }",
+          "replace": "{ !disposed && recorded && published }",
+          "defect": "Hands on a recorded birth after publication."
+        },
+        "fold_durable_roots_floor_above": {
+          "function": "rtdb_fold_persisted::durable_roots::root_evidence::floor_above",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "find": "if cut < floor { Some(floor) }",
+          "replace": "if cut <= floor { Some(floor) }",
+          "defect": "Refuses a fork cut exactly at the higher floor."
+        },
+        "fold_durable_roots_loss_path_admits": {
+          "function": "rtdb_fold_persisted::durable_roots::root_evidence::LossPath::admits",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "find": "None => self.parent == lost && self.ends_in_loss,",
+          "replace": "None => self.parent == lost,",
+          "defect": "Accepts a direct path that does not end in a declared loss."
+        },
+        "fold_durable_roots_ordered": {
+          "function": "rtdb_fold_persisted::durable_roots::root_evidence::ordered",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "find": "if next.0 == 0 {",
+          "replace": "if next.0 == 0 && at > 0 {",
+          "defect": "Permits a zero issuer on the first debt."
+        },
         "fold_name_parts_append_part": {
           "function": "rtdb_fold_persisted::history::group_counts::name_parts::append_part",
           "file": "rust/crates/fold-persisted/src/history/group_counts/name_parts.rs",
