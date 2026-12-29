@@ -176,6 +176,7 @@ theorem link_move_refusal (ended retired quarantined : Bool) (selected : Option 
 #print axioms link_authorizes
 #print axioms link_succeeds
 #print axioms link_covers
+#print axioms link_head_stage
 #print axioms link_stand
 #print axioms link_end_route
 #print axioms link_ends_unplaced

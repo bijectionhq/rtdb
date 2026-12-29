@@ -154,6 +154,13 @@ theorem completed_remote_work_is_bounded (ownPool entitled here : Bool) (works l
 
 def localEnd (own terminal : Bool) : Bool := own && terminal
 
+def poolHolds (named : Option Bool) (terminal : Bool) : Bool :=
+  named.getD terminal
+
+theorem foreign_home_excludes_terminal :
+    poolHolds (some false) true = false := by
+  rfl
+
 def disposed (birthAfterLocalEnd : Option Bool) : Bool := birthAfterLocalEnd == some false
 
 theorem disposal_needs_a_local_end_and_a_missing_birth (own terminal birth : Bool) :

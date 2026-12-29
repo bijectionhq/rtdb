@@ -54,5 +54,12 @@
     "find": "            Some(terminal) => terminal,",
     "replace": "            Some(terminal) => !terminal,",
     "theorem": "link_may_review"
+  },
+  {
+    "name": "terminal_overrides_foreign_pool",
+    "file": "rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs",
+    "find": "Some(matches_pool) => matches_pool,",
+    "replace": "Some(matches_pool) => matches_pool || terminal,",
+    "theorem": "link_pool_holds_spec"
   }
 ]

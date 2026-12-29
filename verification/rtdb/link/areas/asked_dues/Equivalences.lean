@@ -24,6 +24,12 @@ theorem link_ended (own terminal : Bool) :
     ended own terminal ↔ AskedDues.localEnd own terminal = true := by
   cases own <;> cases terminal <;> simp [ended, AskedDues.localEnd]
 
+theorem link_pool_holds_spec (named : Option Bool) (terminal : Bool) :
+    pool_holds_spec named terminal ↔ AskedDues.poolHolds named terminal = true := by
+  cases named with
+  | none => cases terminal <;> simp [pool_holds_spec, AskedDues.poolHolds]
+  | some localPool => cases localPool <;> simp [pool_holds_spec, AskedDues.poolHolds]
+
 theorem link_self_end_spec (observed : Option Bool) :
     self_end_spec observed ↔ AskedDues.selfEnd observed = true := by
   cases observed with
@@ -60,6 +66,7 @@ theorem link_may_review (evidence : AskedDues.Review) :
 
 #print axioms link_remote_request_spec
 #print axioms link_ended
+#print axioms link_pool_holds_spec
 #print axioms link_self_end_spec
 #print axioms link_relative_permitted_spec
 #print axioms link_gone

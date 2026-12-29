@@ -46,6 +46,14 @@ pub(crate) open spec fn ended(own: bool, terminal: bool) -> bool {
     own && terminal
 }
 
+// lean-link: asked_dues = RTDB.Erase.AskedDues.poolHolds
+pub(crate) open spec fn pool_holds_spec(named: Option<bool>, terminal: bool) -> bool {
+    match named {
+        Some(matches_pool) => matches_pool,
+        None => terminal,
+    }
+}
+
 // lean-link: asked_dues = RTDB.Erase.AskedDues.selfEnd
 pub(crate) open spec fn self_end_spec(unrouted_end: Option<bool>) -> bool {
     match unrouted_end {
@@ -152,5 +160,15 @@ pub(crate) fn reviewable(evidence: Review) -> bool {
         Review::Family(same) => same,
         Review::WithoutBirth(head) => matches!(head, Some(true)),
         Review::Covered => true,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> pool_holds_spec(named, terminal),
+))]
+pub(super) fn pool_holds(named: Option<bool>, terminal: bool) -> bool {
+    match named {
+        None => terminal,
+        Some(here) => here,
     }
 }

@@ -75,7 +75,7 @@ impl Seats {
             Some(home) => Some(home.clone()),
             None => self.records.read_route(&self.cell, db).await?.map(|route| route.value.pool),
         };
-        Ok(named.map_or(record.value.standing()?.is_ended(), |named| named == *pool))
+        Ok(asked_dues_step::pool_holds(named.map(|home| home == *pool), record.value.standing()?.is_ended()))
     }
 
     async fn relative_family(&self, asked: &AskedDues) -> Result<bool> {

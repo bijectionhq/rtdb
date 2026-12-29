@@ -6010,6 +6010,7 @@ rust/crates/cell/src/lifecycle/seats.rs	decision_now	shell	Passes the observed e
 rust/crates/cell/src/lifecycle/seats.rs	incident_of	shell	Projects the writer failure for wake::fault_of.
 rust/crates/cell/src/lifecycle/seats.rs	suspension_fence	shell	Projects the fence of the suspension cut.
 rust/crates/cell/src/lifecycle/seats.rs	suspension_scope	shell	Copies the database and writer epoch into the register scope.
+rust/crates/cell/src/lifecycle/seats/asked_dues.rs	holds	shell	Reads standing and, only without a home, the route. Passes the named pool comparison and terminal status to pool_holds.
 rust/crates/cell/src/lifecycle/seats/evidence.rs	frame_at	shell	Reads a record selected by has_record from the archive or the log.
 rust/crates/cell/src/lifecycle/seats/evidence.rs	keep_receipt	shell	Keeps the matching last append or the parked receipt under the current writer epoch.
 rust/crates/cell/src/lifecycle/seats/evidence.rs	kept_packet	shell	Verifies the archived packet selected by is_of_end or rebuilds it from the named receipt.

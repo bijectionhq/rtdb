@@ -16622,6 +16622,7 @@
         "rust/crates/cell/src/tenure.rs"
       ],
       "required": {
+        "rtdb_cell::lifecycle::seats::asked_dues::asked_dues_step::pool_holds": "rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs",
         "rtdb_cell::maintenance::due_runner::runner_step::due_destination": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
         "rtdb_cell::head_evidence::cut_check_step::before_first_writer": "rust/crates/cell/src/head_evidence/cut_check_step.rs",
         "rtdb_cell::head_evidence::cut_check_step::seal_applies": "rust/crates/cell/src/head_evidence/cut_check_step.rs",
@@ -17783,6 +17784,13 @@
         "rtdb_cell::maintenance::executor::collection_step::awake_action": "rust/crates/cell/src/maintenance/executor/collection_step.rs"
       },
       "controls": {
+        "cell_pool_holds": {
+          "function": "rtdb_cell::lifecycle::seats::asked_dues::asked_dues_step::pool_holds",
+          "file": "rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs",
+          "find": "None => terminal,\n        Some(here) => here,",
+          "replace": "None => true,\n        Some(here) => here,",
+          "defect": "Treats an unrouted live database as held by any asking pool."
+        },
         "cell_due_destination": {
           "function": "rtdb_cell::maintenance::due_runner::runner_step::due_destination",
           "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",

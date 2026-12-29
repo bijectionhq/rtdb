@@ -71,7 +71,8 @@
     "proof::laws::replacing_a_reading_keeps_the_slot_visited": "verification/verus/w21_c15_steps/laws.rs",
     "proof::laws::remote_work_is_bounded_even_at_the_edges": "verification/verus/w21_c15_steps/laws.rs",
     "proof::laws::only_covered_work_can_skip_an_unresolved_review": "verification/verus/w21_c15_steps/laws.rs",
-    "proof::laws::disposal_requires_a_local_terminal_observation": "verification/verus/w21_c15_steps/laws.rs"
+    "proof::laws::disposal_requires_a_local_terminal_observation": "verification/verus/w21_c15_steps/laws.rs",
+    "proof::asked_dues_step::pool_holds": "rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs"
   },
   "controls": {
     "decimal_depth_excludes_leaf": {
@@ -852,6 +853,23 @@
         {
           "file": "rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs",
           "function": "reviewable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_pool_holds": {
+      "defect": "Treats an unrouted live database as held by any asking pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs",
+          "find": "None => terminal,\n        Some(here) => here,",
+          "replace": "None => true,\n        Some(here) => here,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs",
+          "function": "pool_holds",
           "category": "postcondition not satisfied"
         }
       ]
