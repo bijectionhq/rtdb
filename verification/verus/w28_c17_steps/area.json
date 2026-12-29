@@ -78,8 +78,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell-registers/src/passes/cadence.rs",
-          "find": "        Some(now)\\n    } else {",
-          "replace": "        Some(since)\\n    } else {"
+          "find": "        Some(now)",
+          "replace": "        Some(since)"
         }
       ],
       "expect": [
