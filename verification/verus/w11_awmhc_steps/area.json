@@ -161,6 +161,71 @@
     "proof::publication_flow_step::check_stage_rights": "rust/crates/writer-index/src/publication_flow_step.rs"
   },
   "controls": {
+    "w11_awmhc_disclose_foreign_end": {
+      "defect": "Disclose the end to a fork whose signed parent differs.",
+      "mutate": [{"file": "verification/verus/w11_awmhc_steps/laws.rs", "find": "replay_end(proof, different_parent, unread, lost)", "replace": "replay_end(proof, true, unread, lost)"}],
+      "expect": [{"file": "verification/verus/w11_awmhc_steps/laws.rs", "function": "an_unrelated_fork_cannot_disclose_its_end", "category": "assertion failed"}]
+    },
+    "w11_awmhc_lose_signed_parent": {
+      "defect": "Discard a matching signed parent before publication.",
+      "mutate": [{"file": "verification/verus/w11_awmhc_steps/laws.rs", "find": "let ours = replay_parent(true, false, Some(true));", "replace": "let ours = replay_parent(true, false, None);"}],
+      "expect": [{"file": "verification/verus/w11_awmhc_steps/laws.rs", "function": "a_signed_parent_preserves_its_end_even_before_publication", "category": "assertion failed"}]
+    },
+    "w11_awmhc_settle_untyped_failure": {
+      "defect": "Handle a mutating failure as a read even when no reason was decoded.",
+      "mutate": [{"file": "verification/verus/w11_awmhc_steps/laws.rs", "find": "handler_unsettled(order, true, valid)", "replace": "handler_unsettled(order, false, valid)"}],
+      "expect": [{"file": "verification/verus/w11_awmhc_steps/laws.rs", "function": "retained_write_status_has_a_reason", "category": "assertion failed"}]
+    },
+    "w11_awmhc_misroute_watch": {
+      "defect": "Route a malformed subscription predicate through the cursor refusal path.",
+      "mutate": [{"file": "verification/verus/w11_awmhc_steps/laws.rs", "find": "let watch = refusal_route::<u8>(RefusalSite::Subscription,", "replace": "let watch = refusal_route::<u8>(RefusalSite::SectionCursor,"}],
+      "expect": [{"file": "verification/verus/w11_awmhc_steps/laws.rs", "function": "predicate_disclosure_depends_on_the_operation", "category": "assertion failed"}]
+    },
+    "w11_awmhc_forget_recording": {
+      "defect": "Forget that the prior append fact was recorded when retrying.",
+      "mutate": [{"file": "verification/verus/w11_awmhc_steps/laws.rs", "find": "exchange_append(recorded, uncertain, changed, second)", "replace": "exchange_append(false, uncertain, changed, second)"}],
+      "expect": [{"file": "verification/verus/w11_awmhc_steps/laws.rs", "function": "exchange_keeps_recorded_facts", "category": "assertion failed"}]
+    },
+    "w11_awmhc_omit_decode_page": {
+      "defect": "Omit the fixed page decode allowance from the root reservation.",
+      "mutate": [{"file": "verification/verus/w11_awmhc_steps/laws.rs", "find": "root_length, 4usize), 4096usize) >= 4096usize", "replace": "root_length, 4usize), 0usize) >= 4096usize"}],
+      "expect": [{"file": "verification/verus/w11_awmhc_steps/laws.rs", "function": "cow_tree_budget_and_walk_sound", "category": "postcondition not satisfied"}]
+    },
+    "w11_awmhc_pass_negative_clock": {
+      "defect": "Pass negative wall readings through the clamp.",
+      "mutate": [{"file": "verification/verus/w11_awmhc_steps/laws.rs", "find": "if raw_millis < 0i64 { 0i64 } else { raw_millis }", "replace": "if raw_millis > 0i64 { 0i64 } else { raw_millis }"}],
+      "expect": [{"file": "verification/verus/w11_awmhc_steps/laws.rs", "function": "hosted_lifecycle_auth_and_replay_sound", "category": "postcondition not satisfied"}]
+    },
+    "w11_awmhc_unregister_last_live": {
+      "defect": "Permit authority removal while one interest remains live.",
+      "mutate": [{"file": "verification/verus/w11_awmhc_steps/laws.rs", "find": "!(false || live_interests == 0usize)", "replace": "!(false || live_interests <= 1usize)"}],
+      "expect": [{"file": "verification/verus/w11_awmhc_steps/laws.rs", "function": "interests_authority_and_scan_sound", "category": "postcondition not satisfied"}]
+    },
+    "w11_awmhc_keep_smaller_cover": {
+      "defect": "Keep the smaller dependency cover at relay.",
+      "mutate": [{"file": "verification/verus/w11_awmhc_steps/laws.rs", "find": "if local >= relayed { local } else { relayed }", "replace": "if local <= relayed { local } else { relayed }"}],
+      "expect": [{"file": "verification/verus/w11_awmhc_steps/laws.rs", "function": "status_effect_and_edep_sound", "category": "postcondition not satisfied"}]
+    },
+    "w11_awmhc_allow_negative_window": {
+      "defect": "Allow a negative window to move the history deadline backward.",
+      "mutate": [{"file": "verification/verus/w11_awmhc_steps/laws.rs", "find": "most >= 0i64,", "replace": "most >= -1i64,"}],
+      "expect": [{"file": "verification/verus/w11_awmhc_steps/laws.rs", "function": "history_pin_eviction_and_window_sound", "category": "postcondition not satisfied"}]
+    },
+    "w11_awmhc_ignore_prior_order": {
+      "defect": "Always use the assigned time even when the previous order is later.",
+      "mutate": [{"file": "verification/verus/w11_awmhc_steps/laws.rs", "find": "let decision = if assigned >= order_time { assigned } else { order_time };", "replace": "let decision = assigned;"}],
+      "expect": [{"file": "verification/verus/w11_awmhc_steps/laws.rs", "function": "publication_flow_key_and_time_sound", "category": "postcondition not satisfied"}]
+    },
+    "w11_awmhc_reuse_decided_position": {
+      "defect": "Admit the last decided position for another reservation.",
+      "mutate": [{"file": "verification/verus/w11_awmhc_steps/laws.rs", "find": "!(position > decided_through)", "replace": "!(position >= decided_through)"}],
+      "expect": [{"file": "verification/verus/w11_awmhc_steps/laws.rs", "function": "speculation_room_and_parallel_sound", "category": "postcondition not satisfied"}]
+    },
+    "w11_awmhc_redate_below_base": {
+      "defect": "Redate output to the slot epoch even when it predates the base version.",
+      "mutate": [{"file": "verification/verus/w11_awmhc_steps/laws.rs", "find": "let epoch = if max_slot_epoch >= base_version { max_slot_epoch } else { base_version };", "replace": "let epoch = max_slot_epoch;"}],
+      "expect": [{"file": "verification/verus/w11_awmhc_steps/laws.rs", "function": "job_plan_split_and_redate_sound", "category": "postcondition not satisfied"}]
+    },
     "a_sibling_family_matches": {
       "defect": "A shorter sibling family is visited without matching its prefix.",
       "mutate": [

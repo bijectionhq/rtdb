@@ -91,6 +91,66 @@
     "proof::laws::charges_and_counts_stop_at_one_end": "verification/verus/w15_c06_steps/laws.rs"
   },
   "controls": {
+    "w15_c06_omit_second_block": {
+      "defect": "Count only the first block when computing the joined extent.",
+      "mutate": [{"file": "verification/verus/w15_c06_steps/laws.rs", "find": "end - start == run_index_step::block_bytes(first + second)", "replace": "end - start == run_index_step::block_bytes(first)"}],
+      "expect": [{"file": "verification/verus/w15_c06_steps/laws.rs", "function": "blocks_that_abut_hold_the_rows_of_both", "category": "postcondition not satisfied"}]
+    },
+    "w15_c06_double_page_storage": {
+      "defect": "Charge the page inventory twice against the original reservation.",
+      "mutate": [{"file": "verification/verus/w15_c06_steps/laws.rs", "find": "run_index_step::prefix_room(d, t, n, p) <= reserved", "replace": "run_index_step::prefix_room(d, t, n, p + p) <= reserved"}],
+      "expect": [{"file": "verification/verus/w15_c06_steps/laws.rs", "function": "a_shorter_prefix_needs_no_more_room", "category": "postcondition not satisfied"}]
+    },
+    "w15_c06_skip_key_start": {
+      "defect": "Start a whole-key match one byte into the key.",
+      "mutate": [{"file": "verification/verus/w15_c06_steps/laws.rs", "find": "assert(probe_step::stands_at(key, key, 0));", "replace": "assert(probe_step::stands_at(key, key, 1));"}],
+      "expect": [{"file": "verification/verus/w15_c06_steps/laws.rs", "function": "a_key_mentions_nothing_and_itself", "category": "assertion failed"}]
+    },
+    "w15_c06_shift_directory_match": {
+      "defect": "Move the matched directory offset when appending a suffix.",
+      "mutate": [{"file": "verification/verus/w15_c06_steps/laws.rs", "find": "assert(probe_step::stands_at(key + rest, needle, at));", "replace": "assert(probe_step::stands_at(key + rest, needle, at + rest.len()));"}],
+      "expect": [{"file": "verification/verus/w15_c06_steps/laws.rs", "function": "a_longer_key_still_mentions", "category": "assertion failed"}]
+    },
+    "w15_c06_repeat_other_count": {
+      "defect": "Count the second contribution twice in the reordered sum.",
+      "mutate": [{"file": "verification/verus/w15_c06_steps/laws.rs", "find": "probe_step::plus(probe_step::plus(total, other), one)", "replace": "probe_step::plus(probe_step::plus(total, other), other)"}],
+      "expect": [{"file": "verification/verus/w15_c06_steps/laws.rs", "function": "counts_add_up_in_any_order", "category": "postcondition not satisfied"}]
+    },
+    "w15_c06_reject_dot": {
+      "defect": "Forbid a dot inside an otherwise valid path segment.",
+      "mutate": [{"file": "verification/verus/w15_c06_steps/laws.rs", "find": "ensures name[i] != 47, name[i] != 0,", "replace": "ensures name[i] != 46, name[i] != 0,"}],
+      "expect": [{"file": "verification/verus/w15_c06_steps/laws.rs", "function": "a_keyring_name_holds_no_separator", "category": "postcondition not satisfied"}]
+    },
+    "w15_c06_allow_slash_digit": {
+      "defect": "Admit the slash immediately below the ASCII decimal digits.",
+      "mutate": [{"file": "verification/verus/w15_c06_steps/laws.rs", "find": "(48 <= #[trigger] name[i] && name[i] <= 57)", "replace": "(47 <= #[trigger] name[i] && name[i] <= 57)"}],
+      "expect": [{"file": "verification/verus/w15_c06_steps/laws.rs", "function": "an_id_names_a_keyring", "category": "assertion failed"}]
+    },
+    "w15_c06_double_at_cap": {
+      "defect": "Double the backoff once more at the saturation threshold.",
+      "mutate": [{"file": "verification/verus/w15_c06_steps/laws.rs", "find": "attempt < 7 ==> keyring_step::bound", "replace": "attempt <= 7 ==> keyring_step::bound"}],
+      "expect": [{"file": "verification/verus/w15_c06_steps/laws.rs", "function": "a_wait_doubles_until_it_stands", "category": "postcondition not satisfied"}]
+    },
+    "w15_c06_require_spare_capacity": {
+      "defect": "Demand unused capacity even for an exact fit.",
+      "mutate": [{"file": "verification/verus/w15_c06_steps/laws.rs", "find": "credit_step::less(capacity, length) >= more", "replace": "credit_step::less(capacity, length) > more"}],
+      "expect": [{"file": "verification/verus/w15_c06_steps/laws.rs", "function": "a_vector_with_room_takes_fewer", "category": "postcondition not satisfied"}]
+    },
+    "w15_c06_charge_phantom_chunk": {
+      "defect": "Require a unit of slack to settle a credit without chunks.",
+      "mutate": [{"file": "verification/verus/w15_c06_steps/laws.rs", "find": "credit_step::gives_back(slack, 0)", "replace": "credit_step::gives_back(slack, 1)"}],
+      "expect": [{"file": "verification/verus/w15_c06_steps/laws.rs", "function": "a_credit_without_chunks_always_settles", "category": "postcondition not satisfied"}]
+    },
+    "w15_c06_lower_activation_floor": {
+      "defect": "Allow the position floor to fall below an excluded activation.",
+      "mutate": [{"file": "verification/verus/w15_c06_steps/laws.rs", "find": "floor <= raised,", "replace": "raised <= floor,"}],
+      "expect": [{"file": "verification/verus/w15_c06_steps/laws.rs", "function": "a_lost_activation_stays_lost", "category": "postcondition not satisfied"}]
+    },
+    "w15_c06_omit_second_charge": {
+      "defect": "Drop the second contribution before capping the charge.",
+      "mutate": [{"file": "verification/verus/w15_c06_steps/laws.rs", "find": "router_maintenance_step::capped(one + other)", "replace": "router_maintenance_step::capped(one)"}],
+      "expect": [{"file": "verification/verus/w15_c06_steps/laws.rs", "function": "charges_and_counts_stop_at_one_end", "category": "postcondition not satisfied"}]
+    },
     "w15_c06_run_index_prefix_matches": {
       "defect": "Takes a prefix longer than the published one.",
       "mutate": [

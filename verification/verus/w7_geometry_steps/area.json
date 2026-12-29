@@ -103,6 +103,61 @@
     "proof::laws::consecutive_ring_edges_are_adjacent": "verification/verus/w7_geometry_steps/laws.rs"
   },
   "controls": {
+    "w7_geometry_drop_point_contact": {
+      "defect": "Exclude a singleton intersection from the retained encounters.",
+      "mutate": [{"file": "verification/verus/w7_geometry_steps/laws.rs", "find": "assert(retained <==> start <= end);", "replace": "assert(retained <==> start < end);"}],
+      "expect": [{"file": "verification/verus/w7_geometry_steps/laws.rs", "function": "encounter_time_cover", "category": "assertion failed"}]
+    },
+    "w7_geometry_forget_first_visit": {
+      "defect": "Reuse the old seam marker when checking for a duplicate.",
+      "mutate": [{"file": "verification/verus/w7_geometry_steps/laws.rs", "find": "let duplicate = fresh_pair(i, j, i, a, b);", "replace": "let duplicate = fresh_pair(i, j, seen, a, b);"}],
+      "expect": [{"file": "verification/verus/w7_geometry_steps/laws.rs", "function": "encounter_pair_once", "category": "assertion failed"}]
+    },
+    "w7_geometry_omit_run_header": {
+      "defect": "Charge only the points of a single run.",
+      "mutate": [{"file": "verification/verus/w7_geometry_steps/laws.rs", "find": "let bytes = trajectory_workspace(points, 1);", "replace": "let bytes = trajectory_workspace(points, 0);"}],
+      "expect": [{"file": "verification/verus/w7_geometry_steps/laws.rs", "function": "trajectory_single_run", "category": "assertion failed"}]
+    },
+    "w7_geometry_reject_exact_cutoff": {
+      "defect": "Require a spare slot even when all interior points fit.",
+      "mutate": [{"file": "verification/verus/w7_geometry_steps/laws.rs", "find": "None => assert(endpoints + above <= limit),", "replace": "None => assert(endpoints + above < limit),"}],
+      "expect": [{"file": "verification/verus/w7_geometry_steps/laws.rs", "function": "trajectory_cutoff_fits", "category": "assertion failed"}]
+    },
+    "w7_geometry_release_zero": {
+      "defect": "Release zero bytes after a successful reservation.",
+      "mutate": [{"file": "verification/verus/w7_geometry_steps/laws.rs", "find": "work_release(used + amount, observed + amount, amount)", "replace": "work_release(used + amount, observed + amount, 0)"}],
+      "expect": [{"file": "verification/verus/w7_geometry_steps/laws.rs", "function": "take_then_release_conserves_bytes", "category": "assertion failed"}]
+    },
+    "w7_geometry_decode_unrelated_code": {
+      "defect": "Decode the caller’s code in place of the newly encoded kind.",
+      "mutate": [{"file": "verification/verus/w7_geometry_steps/laws.rs", "find": "let decoded = Kind::from_wkb_code(encoded);", "replace": "let decoded = Kind::from_wkb_code(code);"}],
+      "expect": [{"file": "verification/verus/w7_geometry_steps/laws.rs", "function": "kind_round_trip", "category": "assertion failed"}]
+    },
+    "w7_geometry_count_outer_twice": {
+      "defect": "Use the container depth for its member.",
+      "mutate": [{"file": "verification/verus/w7_geometry_steps/laws.rs", "find": "let d_m = kind_depth(m);", "replace": "let d_m = kind_depth(code);"}],
+      "expect": [{"file": "verification/verus/w7_geometry_steps/laws.rs", "function": "multipart_depth_exceeds_member_by_one", "category": "assertion failed"}]
+    },
+    "w7_geometry_omit_z_stride": {
+      "defect": "Size a three-dimensional geometry with the two-dimensional stride.",
+      "mutate": [{"file": "verification/verus/w7_geometry_steps/laws.rs", "find": "let b3 = wkb_max_bytes(coordinates, rings, ring_coordinates, true);", "replace": "let b3 = wkb_max_bytes(coordinates, rings, ring_coordinates, false);"}],
+      "expect": [{"file": "verification/verus/w7_geometry_steps/laws.rs", "function": "wkb_3d_exceeds_2d", "category": "assertion failed"}]
+    },
+    "w7_geometry_reverse_subsumption": {
+      "defect": "Reverse the endpoints of the composed declaration relation.",
+      "mutate": [{"file": "verification/verus/w7_geometry_steps/laws.rs", "find": "let r_ac = declaration_within(true, a_large, c_large);", "replace": "let r_ac = declaration_within(true, c_large, a_large);"}],
+      "expect": [{"file": "verification/verus/w7_geometry_steps/laws.rs", "function": "declaration_within_preorder", "category": "assertion failed"}]
+    },
+    "w7_geometry_skip_initial_clamp": {
+      "defect": "Leave the first shift unbounded before clamping again.",
+      "mutate": [{"file": "verification/verus/w7_geometry_steps/laws.rs", "find": "let clamped = shift_clamp(diff);", "replace": "let clamped = diff;"}],
+      "expect": [{"file": "verification/verus/w7_geometry_steps/laws.rs", "function": "ortho_and_clamp_laws", "category": "assertion failed"}]
+    },
+    "w7_geometry_break_ring_closure": {
+      "defect": "Treat the last and first edges as nonadjacent.",
+      "mutate": [{"file": "verification/verus/w7_geometry_steps/laws.rs", "find": "let adj = ring_edges_adjacent(next, i, n);", "replace": "let adj = !ring_edges_adjacent(next, i, n);"}],
+      "expect": [{"file": "verification/verus/w7_geometry_steps/laws.rs", "function": "consecutive_ring_edges_are_adjacent", "category": "assertion failed"}]
+    },
     "geometry_frame_plan": {
       "defect": "Refuses coincident endpoints and accepts antipodal ones.",
       "mutate": [
