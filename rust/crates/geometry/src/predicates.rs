@@ -657,7 +657,7 @@ fn distance_lower_bound(space: &crate::GeometrySpace, a: [f64; 4], b: [f64; 4]) 
             let (a, ar) = ball(a);
             let (b, br) = ball(b);
             let chord = libm::hypot(libm::hypot(a[0] - b[0], a[1] - b[1]), a[2] - b[2]);
-            predicates_w35_step::at_least_nothing(scale * body * vertical.to_radians().max(chord - ar - br) - body * 1e-12)
+            predicates_w35_step::at_least_nothing(body * (scale * vertical.to_radians().max(chord - ar - br) - 1e-12))
         },
     }
 }

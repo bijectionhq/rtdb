@@ -481,44 +481,67 @@ fn golden(mut f: impl FnMut(f64) -> Result<f64, GeometryRefusal>) -> Result<(f64
     Ok(best)
 }
 
-/// The closest pair of positions on two pieces.
-fn witness(space: &GeometrySpace, a: (Pos, Pos), b: (Pos, Pos), work: &mut GeometryWork) -> Result<(Pos, Pos, f64), GeometryRefusal> {
-    work.charge(measurement_step::witness_work())?;
-    if let CoordinateFrame::Cartesian { unit, .. } = &space.frame {
-        let largest = [a.0[0], a.0[1], a.1[0], a.1[1], b.0[0], b.0[1], b.1[0], b.1[1]]
-            .into_iter()
-            .fold(0.0_f64, |most, value| most.max(value.abs()));
-        let (scale, unscale) = if largest > 1e300 { (0.25, 4.0) } else { (1.0, 1.0) };
-        let sa = ([a.0[0] * scale, a.0[1] * scale], [a.1[0] * scale, a.1[1] * scale]);
-        let sb = ([b.0[0] * scale, b.0[1] * scale], [b.1[0] * scale, b.1[1] * scale]);
-        let inner = |s: f64| -> Result<(f64, f64), GeometryRefusal> {
-            let p = along(space, sa, s);
-            golden(|t| {
-                let q = along(space, sb, t);
-                Ok(libm::hypot(p[0] - q[0], p[1] - q[1]))
-            })
-        };
-        let (s, _) = golden(|s| inner(s).map(|(_, d)| d))?;
-        let (t, d) = inner(s)?;
-        let unscaled = |piece: (Pos, Pos), scaled: (Pos, Pos), u: f64| {
-            match measurement_step::piece_end(u <= 0.0, piece.0 == piece.1, u >= 1.0) {
-                PieceEnd::Start => piece.0,
-                PieceEnd::Finish => piece.1,
-                PieceEnd::Interior => {
-                    let p = along(space, scaled, u);
-                    [p[0] * unscale, p[1] * unscale]
-                },
-            }
-        };
-        return Ok((unscaled(a, sa, s), unscaled(b, sb, t), d * unit.metres_per_unit.get() * unscale));
-    }
+fn cartesian_witness(
+    space: &GeometrySpace,
+    unit: f64,
+    a: (Pos, Pos),
+    b: (Pos, Pos),
+) -> Result<(Pos, Pos, f64), GeometryRefusal> {
+    let largest = [a.0[0], a.0[1], a.1[0], a.1[1], b.0[0], b.0[1], b.1[0], b.1[1]]
+        .into_iter()
+        .fold(0.0_f64, |most, value| most.max(value.abs()));
+    let (scale, unscale) = if largest > 1e300 { (0.25, 4.0) } else { (1.0, 1.0) };
+    let sa = ([a.0[0] * scale, a.0[1] * scale], [a.1[0] * scale, a.1[1] * scale]);
+    let sb = ([b.0[0] * scale, b.0[1] * scale], [b.1[0] * scale, b.1[1] * scale]);
     let inner = |s: f64| -> Result<(f64, f64), GeometryRefusal> {
-        let p = along(space, a, s);
-        golden(|t| crate::predicates::space_point_distance(space, p, along(space, b, t)))
+        let p = along(space, sa, s);
+        golden(|t| {
+            let q = along(space, sb, t);
+            Ok(libm::hypot(p[0] - q[0], p[1] - q[1]))
+        })
     };
     let (s, _) = golden(|s| inner(s).map(|(_, d)| d))?;
     let (t, d) = inner(s)?;
-    Ok((along(space, a, s), along(space, b, t), d))
+    let unscaled = |piece: (Pos, Pos), scaled: (Pos, Pos), u: f64| {
+        match measurement_step::piece_end(u <= 0.0, piece.0 == piece.1, u >= 1.0) {
+            PieceEnd::Start => piece.0,
+            PieceEnd::Finish => piece.1,
+            PieceEnd::Interior => {
+                let p = along(space, scaled, u);
+                [p[0] * unscale, p[1] * unscale]
+            },
+        }
+    };
+    Ok((unscaled(a, sa, s), unscaled(b, sb, t), d * unit * unscale))
+}
+
+/// The closest pair of positions on two pieces.
+fn witness(space: &GeometrySpace, a: (Pos, Pos), b: (Pos, Pos), work: &mut GeometryWork) -> Result<(Pos, Pos, f64), GeometryRefusal> {
+    work.charge(measurement_step::witness_work())?;
+    if !space.is_ground() {
+        return Err(crate::invalid("Point coordinates require their declared dimensions"));
+    }
+    match &space.frame {
+        CoordinateFrame::Cartesian { unit, .. } => cartesian_witness(space, unit.metres_per_unit.get(), a, b),
+        CoordinateFrame::Wgs84Sphere { radius_m } => {
+            let inner = |s: f64| -> Result<(f64, f64), GeometryRefusal> {
+                let p = along(space, a, s);
+                golden(|t| Ok(crate::sphere::angle(p, along(space, b, t))))
+            };
+            let (s, _) = golden(|s| inner(s).map(|(_, d)| d))?;
+            let (t, angle) = inner(s)?;
+            Ok((along(space, a, s), along(space, b, t), radius_m.get() * angle))
+        },
+        CoordinateFrame::Wgs84 => {
+            let inner = |s: f64| -> Result<(f64, f64), GeometryRefusal> {
+                let p = along(space, a, s);
+                golden(|t| crate::predicates::space_point_distance(space, p, along(space, b, t)))
+            };
+            let (s, _) = golden(|s| inner(s).map(|(_, d)| d))?;
+            let (t, d) = inner(s)?;
+            Ok((along(space, a, s), along(space, b, t), d))
+        },
+    }
 }
 
 type Piece = (Pos, Pos);
@@ -559,6 +582,9 @@ fn closest_pieces(space: &GeometrySpace, a: &[Piece], b: &[Piece], work: &mut Ge
 /// `deviation_m`, the operands' bounds summed (0 when both are exact), of
 /// the terms' separation, and the witnesses lie on the realizations.
 fn sep(space: &GeometrySpace, left: &Term, right: &Term, work: &mut GeometryWork) -> Result<Value, GeometryRefusal> {
+    if !space.is_ground() {
+        return Err(crate::invalid("Point coordinates require their declared dimensions"));
+    }
     let (a, a_pieces, a_boundary, a_deviation) = sep_pieces(space, left, work)?;
     let (b, b_pieces, b_boundary, b_deviation) = sep_pieces(space, right, work)?;
     if generator_step::nothing_between(a_pieces.len(), b_pieces.len()) {

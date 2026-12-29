@@ -550,4 +550,48 @@ fn sep_refuses_distance_overflow_and_keeps_null_for_empty_operands() {
     assert_eq!(x, [1e308, 0.0]);
     assert_eq!(y, [1e308, 1.0]);
     assert!((d - 1.0).abs() < 1e-9, "{d}");
+
+    // Cartesian XYZ with touching XY projections on a boundary term must refuse rather than drop Z.
+    let planar_xyz = json!({
+        "frame": {"kind": "cartesian", "name": "local", "unit": {"metres_per_unit": 1.0}},
+        "dimensions": {"kind": "xyz", "vertical": "cartesian_axis", "unit": {"metres_per_unit": 1.0}},
+        "segments": "coordinate_linear",
+        "numerics": {"topology": "binary64_exact", "distance_absolute_m": 0.001, "distance_relative": 1e-7}
+    });
+    let z0_line = json!({"type": "LineString", "coordinates": [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]]});
+    let z100_line = json!({"type": "LineString", "coordinates": [[0.0, 0.0, 100.0], [1.0, 0.0, 100.0]]});
+    let xyz_refused = invoke(json!({
+        "operation": "sep",
+        "space": planar_xyz,
+        "left": {"kind": "boundary", "of": value(z0_line)},
+        "right": value(z100_line)
+    }));
+    assert_eq!(xyz_refused["refusal"]["code"], json!("InvalidGeometry"), "{xyz_refused}");
+    assert!(
+        xyz_refused["refusal"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("declared dimensions")),
+        "{xyz_refused}"
+    );
+
+    // Wgs84Sphere with huge radius_m must minimize angle without overflowing non-minimal endpoints.
+    let giant_sphere = json!({
+        "frame": {"kind": "wgs84_sphere", "radius_m": 1e308},
+        "dimensions": {"kind": "xy"},
+        "segments": "great_circle",
+        "numerics": {"topology": "binary64_exact", "distance_absolute_m": 0.001, "distance_relative": 1e-7}
+    });
+    let sphere_line = json!({"type": "LineString", "coordinates": [[0.0, 0.0], [120.0, 0.0]]});
+    let sphere_point = json!({"type": "Point", "coordinates": [120.0, 1e-10]});
+    let sphere_sep = invoke(json!({
+        "operation": "sep",
+        "space": giant_sphere,
+        "left": value(sphere_line),
+        "right": value(sphere_point)
+    }));
+    assert!(sphere_sep.get("refusal").is_none(), "{sphere_sep}");
+    let expected = 1e308_f64 * 1e-10_f64.to_radians();
+    let actual = sphere_sep["value"]["distance_m"].as_f64().expect("finite sphere separation");
+    assert!((actual - expected).abs() / expected < 1e-6, "actual={actual} expected={expected}");
+    assert_eq!(sphere_sep["value"]["witness"], json!([[120.0, 0.0], [120.0, 1e-10]]), "{sphere_sep}");
 }

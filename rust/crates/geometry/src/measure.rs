@@ -198,7 +198,13 @@ pub(crate) fn edge_length(
     work.charge(1)?;
     Ok(match &geometry.space.frame {
         CoordinateFrame::Cartesian { unit, .. } => {
-            libm::hypot(q[0] - p[0], q[1] - p[1]) * unit.metres_per_unit.get()
+            let largest = [p[0], p[1], q[0], q[1]]
+                .into_iter()
+                .fold(0.0_f64, |most, value| most.max(value.abs()));
+            let (scale, unscale) = if largest > 1e300 { (0.25, 4.0) } else { (1.0, 1.0) };
+            libm::hypot(q[0] * scale - p[0] * scale, q[1] * scale - p[1] * scale)
+                * unit.metres_per_unit.get()
+                * unscale
         },
         CoordinateFrame::Wgs84 => arc_length(p, q, work)?,
         // A great-circle edge is the sphere's geodesic.

@@ -18086,6 +18086,7 @@ rust/crates/geometry/src/generator.rs	area_boundary	shell	writes the boundary th
 rust/crates/geometry/src/generator.rs	area_under	shell	sums a Gauss-Legendre quadrature in binary64, which no proof reads
 rust/crates/geometry/src/generator.rs	boundary	shell	writes the boundary that boundary_kind chose
 rust/crates/geometry/src/generator.rs	boundary_pieces	shell	gathers the ring pieces of areas and the ends of open lines
+rust/crates/geometry/src/generator.rs	cartesian_witness	shell	scales extreme Cartesian coordinates and finds the closest pair of positions on two pieces in binary64
 rust/crates/geometry/src/generator.rs	chart	shell	refuses what generator_step does not admit and calls the chart
 rust/crates/geometry/src/generator.rs	chart_direction	shell	refuses what generator_step does not admit and calls the chart
 rust/crates/geometry/src/generator.rs	chart_error	shell	metric_error of the verified measurement_step decides; binary64 bound of the map
