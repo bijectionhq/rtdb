@@ -5,7 +5,6 @@
 //! catalog name its sessions open under. Another node taking the database over ends the attachment; the caller
 //! attaches again.
 
-use rtdb_value::error::public;
 use std::sync::Arc;
 
 use rtdb_cell::agent::Agent;
@@ -21,6 +20,7 @@ use rtdb_wire::admin::v1 as admin;
 use rtdb_store::register::Pool;
 use rtdb_storage_encoding::coord::DatabaseId;
 #[cfg(feature = "servers")]
+use rtdb_value::error::public;
 use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::mpsc;
 

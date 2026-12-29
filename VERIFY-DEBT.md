@@ -14024,3 +14024,5 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Re-establish the retired R88 restart scenario against the scoped Logkeeper backend with logkeeper-testkit.
     A returning quorum must not serve above a recorded loss after restart.
     Served-ledger replay alone does not exercise that backend history.
+
+- [ ] Host imports and trace counts (unverified) — `cargo check --locked -p rtdb-host --no-default-features` and `python3 verification/rtdb/proof_index.py --check`.
