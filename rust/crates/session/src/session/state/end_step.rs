@@ -9,9 +9,8 @@
 use vstd::prelude::*;
 
 /// How a transaction ended.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Ended {
     /// A COMMIT found nothing to write.
     Read,
@@ -34,9 +33,8 @@ pub(super) fn stand_after<T>(before: T, now: T, ended: Ended) -> T {
 }
 
 /// What the session heard of a transaction that it sent.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Heard {
     Decided,
     /// It is certain that nothing was applied, and no decision was recorded.

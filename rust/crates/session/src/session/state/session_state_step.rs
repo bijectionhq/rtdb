@@ -36,9 +36,8 @@ pub fn next_key_open(prev_key_open: bool, is_read_write: bool, declares_key: boo
 }
 
 /// Where `set_characteristics` writes the updated transaction state.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CharacteristicsTarget {
     ReplaceTxn,
     UpdateScope,
@@ -74,9 +73,8 @@ pub fn effective_async_flag(updated: Option<bool>) -> bool {
 }
 
 /// Classification of a writer key lookup after a staged write fails.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyLookupClass {
     Nothing,
     Decided { committed: bool },
@@ -119,9 +117,8 @@ pub fn attach_recorded_tx_id(has_recorded: bool, key_open: bool) -> bool {
 }
 
 /// Source of the statement clock instant during snapshot pinning.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PinClockSource {
     SessionClock,
     OptionClock,
@@ -146,9 +143,8 @@ pub fn pin_clock_source(has_session_clock: bool, has_option_clock: bool) -> PinC
 }
 
 /// How `pin_mode` obtains the snapshot basis from the service.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PinFetchAction {
     TokenOnly,
     FreshPrepare { default_sql_clock: bool },
@@ -183,9 +179,8 @@ pub fn pin_fetch_action(
 }
 
 /// Dispatch step inside `opened_read_basis`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReadBasisDispatch {
     ReadStaged,
     ReusePinned,
@@ -210,9 +205,8 @@ pub fn read_basis_dispatch(is_staged: bool, is_pinned: bool) -> ReadBasisDispatc
 }
 
 /// Where `opened_read_basis` retains a newly pinned snapshot when `at == ReadAt::Fixed`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FixedPinTarget {
     NoRetain,
     OpenNewPinned,
@@ -237,9 +231,8 @@ pub fn fixed_pin_target(is_fixed: bool, txn_open: bool) -> FixedPinTarget {
 }
 
 /// Action to apply a staged operation against the open write transaction.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StageApplyAction {
     StoppedWriting,
     ApplyReturning,
@@ -291,9 +284,8 @@ pub fn should_retry_linearizable(
 }
 
 /// Reply class produced by a writer submission for `last_decision`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SubmitReplyClass {
     Decided,
     NotApplied,
@@ -326,9 +318,8 @@ pub fn submit_needs_default_tz(default_tz_empty: bool) -> bool {
 }
 
 /// Coarse transaction phase used to dispatch `end_by_commit`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CommitPhase {
     Idle,
     Reading,
@@ -337,9 +328,8 @@ pub enum CommitPhase {
 }
 
 /// Action taken by `end_by_commit` on the session's current transaction state.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CommitAction {
     ReturnNoTransaction,
     FinishRead,
@@ -384,9 +374,8 @@ pub fn resolve_commit_async(explicit_async: Option<bool>, option_async: bool) ->
 }
 
 /// Whether a session database change is permitted (`replace_settings`).
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DatabaseChangeGate {
     SameDatabase,
     RejectNotIdle,
@@ -423,9 +412,8 @@ pub fn executes_as_autocommit(auto_commit: bool, txn_open: bool) -> bool {
 }
 
 /// Precheck before staging a `RETURNING` DML statement.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReturningGate {
     MissingSchema,
     HasRetryKey,

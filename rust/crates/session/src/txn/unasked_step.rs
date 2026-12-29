@@ -15,9 +15,8 @@ use rtdb_value::error::Key;
 pub(crate) fn unasked(client_key: bool) -> Key { if client_key { Key::Uncompared } else { Key::Absent } }
 
 /// What a lookup of a client's key found, after a statement of its transaction failed.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Found {
     /// No transaction was decided under it.
     Nothing,

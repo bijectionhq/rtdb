@@ -10,9 +10,8 @@
 use vstd::prelude::*;
 
 /// How far a session's transaction has fixed its basis.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: transaction_basis
 pub(crate) enum Stands {
     Idle,
@@ -30,9 +29,8 @@ pub(crate) enum Stands {
 }
 
 /// Where a read answers from.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: transaction_basis
 pub(crate) enum ReadAt {
     Refused,
@@ -47,9 +45,8 @@ pub(crate) enum ReadAt {
 }
 
 /// What a write transaction does before a client sees a row of it.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: transaction_basis
 pub(crate) enum Confirm {
     /// Opens at a confirmed basis.
@@ -61,9 +58,8 @@ pub(crate) enum Confirm {
 }
 
 /// Whether a transaction takes a write.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: transaction_basis
 pub(crate) enum Stage {
     /// The write makes it a read-write transaction.
@@ -73,9 +69,8 @@ pub(crate) enum Stage {
 }
 
 /// A change of a transaction's characteristics.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: transaction_basis
 pub(crate) enum Declares {
     /// Its time zone alone.
@@ -86,9 +81,8 @@ pub(crate) enum Declares {
 }
 
 /// Whether a transaction takes a change of its characteristics.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: transaction_basis
 pub(crate) enum Shape {
     /// No transaction is open, and none begins by itself.
@@ -103,9 +97,8 @@ pub(crate) enum Shape {
 }
 
 /// What a statement asks of the transaction it runs in.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: transaction_basis
 pub(crate) enum Asks {
     /// COMMIT or ROLLBACK, before it is known what became of the work. No end is refused, so no connection stays failed.
@@ -118,9 +111,8 @@ pub(crate) enum Asks {
 }
 
 /// What a transaction failed by, and so whether its client knows.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: transaction_basis
 pub enum FailedBy {
     /// A statement, whose client was told.
@@ -130,9 +122,8 @@ pub enum FailedBy {
 }
 
 /// What a request in a transaction is answered with.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: transaction_basis
 pub(crate) enum Heard {
     Accepted,
@@ -143,9 +134,8 @@ pub(crate) enum Heard {
 }
 
 /// The time zone that `SET TIME ZONE` moves.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: transaction_basis
 pub(crate) enum Zone {
     Session,
@@ -156,9 +146,8 @@ pub(crate) enum Zone {
 }
 
 /// The rows that a fresh read answers from.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: transaction_basis
 pub(crate) enum Rows {
     /// Those of the cut that a snapshot token names.
@@ -170,9 +159,8 @@ pub(crate) enum Rows {
 }
 
 /// What a transaction's own resolution of its writes came to.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: transaction_basis
 pub(crate) enum Found {
     Writes,
@@ -184,9 +172,8 @@ pub(crate) enum Found {
 }
 
 /// The basis at which writes are judged.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: transaction_basis
 pub(crate) enum JudgedAt {
     /// The basis that the writes were resolved at.
