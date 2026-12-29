@@ -9,7 +9,9 @@ verus! {
 fn a_block_is_cut_from_its_file(file: &[u8], start: u64, metadata: u64, body: u64, data_end: u64)
     requires data_end <= file@.len(),
 {
-    if let Some(block) = FileBlock::new(start, metadata, body, 0..data_end) {
+    let entry = FileBlock::new(start, metadata, body, 0..data_end);
+    if let Some(stored) = &entry {
+        let block = *stored;
         let places = block.within(file.len());
         assert(places is Some);
         if let Some((header, rest)) = places {

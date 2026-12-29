@@ -54,6 +54,23 @@
         }
       ]
     },
+    "complete_tail_reported_short": {
+      "defect": "A complete but invalid tail is reported as missing bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/ipc/src/arrow_tail.rs",
+          "find": "Err(fault) => Err(fault),",
+          "replace": "Err(_) => Err(TailFault::Short),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/ipc/src/arrow_tail.rs",
+          "function": "footer_in",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "footer_in_refuses_a_footer": {
       "defect": "`footer_in` refuses a footer that lies in the bytes.",
       "mutate": [

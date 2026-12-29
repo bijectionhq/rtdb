@@ -17,7 +17,8 @@ use vstd::prelude::*;
 pub const TAIL_BYTES: usize = 10;
 
 /// Why the last bytes of a file name no footer.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum TailFault {
     /// The file is shorter than its last ten bytes.
@@ -61,6 +62,7 @@ pub fn tail_start(length: u64, tail: u64) -> Option<u64> {
 /// The footer of a file of `length` bytes that ends in `tail`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Ok <==> place(length as int, tail@) is Some,
+    !(out matches Err(TailFault::Short)),
     out matches Ok(footer) ==> place(length as int, tail@) == Some((footer.start as int, footer.end as int)),
 ))]
 pub fn footer_place(length: u64, tail: [u8; TAIL_BYTES]) -> Result<Range<u64>, TailFault> {
@@ -80,6 +82,7 @@ pub fn footer_place(length: u64, tail: [u8; TAIL_BYTES]) -> Result<Range<u64>, T
 /// The footer of the whole file `bytes`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Ok <==> bytes@.len() >= 10 && place(bytes@.len() as int, bytes@.skip(bytes@.len() - 10)) is Some,
+    (out matches Err(TailFault::Short)) <==> bytes@.len() < 10,
     out matches Ok(footer) ==> footer.start <= footer.end && footer.end + 10 == bytes@.len()
         && place(bytes@.len() as int, bytes@.skip(bytes@.len() - 10)) == Some((footer.start as int, footer.end as int)),
 ))]
@@ -99,6 +102,20 @@ pub fn footer_in(bytes: &[u8]) -> Result<Range<usize>, TailFault> {
 #[cfg(test)]
 mod tests {
     use super::{TailFault, footer_in, footer_place};
+
+    #[test]
+    fn a_complete_but_invalid_tail_is_never_short() {
+        for (tail, expected) in [
+            (b"\0\0\0\0ARROW2", TailFault::Magic),
+            (b"\0\0\0\x80ARROW1", TailFault::Length),
+            (b"\x01\0\0\0ARROW1", TailFault::Exceeds),
+        ] {
+            let result = footer_in(tail);
+            let fault = *result.as_ref().unwrap_err();
+            assert_eq!(fault, expected);
+            assert_eq!(footer_in(&tail[..9]), Err(TailFault::Short));
+        }
+    }
 
     #[test]
     fn a_footer_ends_before_the_tail_and_starts_inside_the_file() {

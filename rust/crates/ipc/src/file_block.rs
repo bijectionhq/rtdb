@@ -13,7 +13,8 @@ use std::ops::Range;
 use vstd::prelude::*;
 
 /// Blocks compare by where they start.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord))]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct FileBlock {
     start: u64,
@@ -101,7 +102,8 @@ mod tests {
 
     #[test]
     fn a_block_lies_whole_inside_its_region() {
-        let block = FileBlock::new(8, 16, 4, 8..28).unwrap();
+        let entry = FileBlock::new(8, 16, 4, 8..28);
+        let block = *entry.as_ref().unwrap();
         assert_eq!((block.range(), block.metadata()), (8..28, 8..24));
         assert_eq!((block.metadata_length(), block.body_length()), (16, 4));
         assert_eq!(block.within(28), Some((8..24, 24..28)));
