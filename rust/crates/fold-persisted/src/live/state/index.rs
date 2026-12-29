@@ -211,13 +211,23 @@ impl FrozenLive {
 
     /// These rows with every version `erased` hides masked, so that a flush cut writes none of them into an object.
     pub fn masking_erased(&self, erased: &rtdb_fold_core::erasure::LineageErasures, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let (tables, tombstones) = self.mask_frozen_tables(erased, memory)?;
+        self.masked(erased, ErasedPut::Taken, memory)
+    }
+
+    /// [`Self::masking_erased`], but a put that an erase named keeps its `_id` and stays a put. The store still tells of that
+    /// erase, so whoever reads these rows applies the same masks to them.
+    pub fn keeping_keys(&self, erased: &rtdb_fold_core::erasure::LineageErasures, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        self.masked(erased, ErasedPut::Keyed, memory)
+    }
+
+    fn masked(&self, erased: &rtdb_fold_core::erasure::LineageErasures, put: ErasedPut, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let (tables, tombstones) = self.mask_frozen_tables(erased, put, memory)?;
         let sections = self.mask_frozen_sections(erased, &tombstones);
         Ok(Self { tables, sections, ..self.clone() })
     }
 
     fn mask_frozen_tables(
-        &self, erased: &rtdb_fold_core::erasure::LineageErasures, memory: &Arc<MemoryBudget>,
+        &self, erased: &rtdb_fold_core::erasure::LineageErasures, put: ErasedPut, memory: &Arc<MemoryBudget>,
     ) -> Result<(imbl::OrdMap<TableRef, Arc<LiveTable>>, BTreeMap<TableRef, BTreeSet<VersionId>>)> {
         let mut tables = self.tables.clone();
         let mut tombstones: BTreeMap<TableRef, BTreeSet<VersionId>> = BTreeMap::new();
@@ -228,7 +238,7 @@ impl FrozenLive {
             {
                 continue;
             }
-            if let Some((rebuilt, versions)) = live.masking_erased(erased, memory)? {
+            if let Some((rebuilt, versions)) = live.masking_erased(erased, put, memory)? {
                 tables.insert(table.clone(), Arc::new(rebuilt));
                 tombstones.insert(table.clone(), versions);
             }

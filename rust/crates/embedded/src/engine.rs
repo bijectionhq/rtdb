@@ -85,6 +85,8 @@ pub(crate) struct Engine {
     /// What each erase hides, by its position.
     pub(crate) erased: imbl::OrdMap<u64, Erased>,
     pub(crate) checkpoint_floor: Version,
+    /// The cut of the image that this engine was opened from.
+    pub(crate) imaged: Version,
     pub(crate) held: imbl::OrdMap<u64, Vec<Vec<u8>>>,
     pub(crate) key: Zeroizing<Digest>,
 }
@@ -132,7 +134,7 @@ impl Engine {
         let tokens = ReadTokens::new(database.uuid(), keys.clone(), units.ephemeral_custody(), ports.entropy().clone(), names);
         Ok(Self {
             state: TransactState::new(head, memory), storage: Arc::new(Storage { buffers, keys, answers, tokens }),
-            commits: Default::default(), held: Default::default(), checkpoint_floor: Version(0), erases: Default::default(), erased: Default::default(), key,
+            commits: Default::default(), held: Default::default(), checkpoint_floor: Version(0), imaged: Version(0), erases: Default::default(), erased: Default::default(), key,
         })
     }
 

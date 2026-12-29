@@ -449,7 +449,10 @@ impl Standalone {
     ///
     /// A [`Claim`] on a decision that the image covers cannot be settled any more. The retry identity still answers.
     pub fn checkpoint(&mut self) -> io::Result<()> {
-        self.resumed()?.local.checkpoint()
+        let local = &mut self.resumed()?.local;
+        // This host gives up the history below an erase, so that no root names the rows that it took.
+        if let Some(floor) = local.owed_floor()? { local.reclaim(floor)?.map_err(io::Error::other)?; }
+        local.checkpoint()
     }
 
     /// Whether the next submission runs a checkpoint first. A host can run it earlier, while nobody waits.

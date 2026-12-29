@@ -2,6 +2,15 @@
 
 use super::{*, masked_row::{MaskedRow, masked_row}, table_step, time_step::{may_follow, reached}};
 
+/// What a rewrite leaves of a put that an erase named.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::live) enum ErasedPut {
+    /// Nothing that names its row.
+    Taken,
+    /// Its `_id`, and the masks go on hiding it.
+    Keyed,
+}
+
 #[derive(Clone, Debug)]
 pub struct LiveTable {
     pub(super) table: TableRef,
@@ -362,11 +371,18 @@ impl LiveTable {
         &self,
         mut event: PageEvent,
         erased: &LineageErasures,
+        put: ErasedPut,
         is_receipts: bool,
         memory: &Arc<MemoryBudget>,
         tombstones: &mut BTreeSet<VersionId>,
     ) -> Result<(PageEvent, bool)> {
         Self::prepare_event_horizon(&mut event, is_receipts)?;
+        // A put that only a closed unit masks shows it by its units, so without them no reader could tell that it is masked.
+        if put == ErasedPut::Keyed && !is_receipts && Self::named_by_an_erase(erased, &self.table, &event)
+            && let Some(changed) = event.keep_key()
+        {
+            return Ok((event, changed));
+        }
         let deletes = event.op == EventOp::Delete;
         let carries = table_step::mask_carries_payload(deletes, false, event.delete_units().is_some());
         let changed = match masked_row(page_event_mask(erased, &self.table, &event, memory)?, deletes, carries) {
@@ -390,12 +406,24 @@ impl LiveTable {
         Ok((event, changed))
     }
 
+    fn named_by_an_erase(erased: &LineageErasures, table: &TableRef, event: &PageEvent) -> bool {
+        let (header, version) = (event.header(), event.header().version());
+        header.op == EventOp::Put
+            && erased.slot(table, header.iid, header.system_from, version.transaction_version().0, version.ordinal()).is_some()
+    }
+
     fn rebuild_masked_table(&self, events: &[PageEvent], memory: &Arc<MemoryBudget>) -> Result<Self> {
         let mut rebuilt = Self::new(self.table.clone(), self.trie.config());
+        let types = match self.column_types.get("_id") {
+            // A put that keeps its key alone is a document of one column, so every other column can be absent.
+            Some(id) if events.iter().any(PageEvent::is_keyed_only) =>
+                merge_column_types(&self.column_types, &StructFields::from([("_id".into(), id.clone())])),
+            _ => (*self.column_types).clone(),
+        };
         for group in events.chunk_by(|a, b| a.system_from == b.system_from) {
             let [first, ..] = group else { continue };
-            let rows = IndexBatch::copy_page_events(group, &self.column_types, memory)?;
-            let write = TableWrite::new((*self.column_types).clone(), Some(rows)).with_declarations((*self.declared_columns).clone());
+            let rows = IndexBatch::copy_page_events(group, &types, memory)?;
+            let write = TableWrite::new(types.clone(), Some(rows)).with_declarations((*self.declared_columns).clone());
             rebuilt = rebuilt.append(&write, first.system_from)?;
         }
         Ok(rebuilt)
@@ -404,14 +432,14 @@ impl LiveTable {
     /// The mask is asked by the header and the units of a row, and the rows that stay are copied as they lie. So a row with a
     /// cell that no reader decodes stops no erase of another row, and it is itself erased by its id. A row whose units cannot be
     /// read stays, and the flush tells it by name.
-    pub(in crate::live) fn masking_erased(&self, erased: &LineageErasures, memory: &Arc<MemoryBudget>) -> Result<Option<(Self, BTreeSet<VersionId>)>> {
+    pub(in crate::live) fn masking_erased(&self, erased: &LineageErasures, put: ErasedPut, memory: &Arc<MemoryBudget>) -> Result<Option<(Self, BTreeSet<VersionId>)>> {
         let is_receipts = rtdb_fold_core::temporal::time_map::is_receipts_table(&self.table);
         let mut events: Vec<PageEvent> = Vec::new();
         let mut masked = false;
         let mut tombstones = BTreeSet::new();
         for (_, batch) in self.relation.iter() {
             for event in batch.view().page_events()? {
-                let (event, changed) = self.mask_one_event(event, erased, is_receipts, memory, &mut tombstones)?;
+                let (event, changed) = self.mask_one_event(event, erased, put, is_receipts, memory, &mut tombstones)?;
                 masked |= changed;
                 events.push(event);
             }

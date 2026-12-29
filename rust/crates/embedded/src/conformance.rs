@@ -479,27 +479,33 @@ fn recovers_the_shared_contract(schedule: Reopen) {
     const THREADS: usize = 8;
     let share = |thread: usize| {
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-        let mut exercised = 0;
+        let (mut exercised, mut failed) = (0, Vec::new());
         for vector in vectors::<CoreRunner>(Timestamp(10_000_000)).iter().skip(thread).step_by(THREADS) {
             if let Some(reason) = standalone_exclusion(vector) {
                 eprintln!("{} excluded from {schedule:?}: {reason}", vector.name);
                 continue;
             }
-            runtime.block_on(run(&mut CoreRunner::reopening(schedule).unwrap(), vector))
-                .unwrap_or_else(|error| panic!("{} {schedule:?}: {error}", vector.name));
+            let case = || runtime.block_on(run(&mut CoreRunner::reopening(schedule).unwrap(), vector));
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) => failed.push(format!("{}: {error}", vector.name)),
+                Err(_) => failed.push(format!("{}: panicked", vector.name)),
+            }
             if !vector.setup.is_empty() || vector.operation.iter()
                 .any(|step| !matches!(&step.operation, rtdb_conformance::Operation::Evolution { .. }))
             {
                 exercised += 1;
             }
         }
-        exercised
+        (exercised, failed)
     };
-    let exercised: usize = std::thread::scope(|scope| {
+    let shares: Vec<(usize, Vec<String>)> = std::thread::scope(|scope| {
         let shares: Vec<_> = (0..THREADS).map(|thread| scope.spawn(move || share(thread))).collect();
-        shares.into_iter().map(|share| share.join().unwrap()).sum()
+        shares.into_iter().map(|share| share.join().unwrap()).collect()
     });
-    assert!(exercised > 0);
+    let failed: Vec<&String> = shares.iter().flat_map(|(_, failed)| failed).collect();
+    assert!(failed.is_empty(), "{schedule:?}: {failed:#?}");
+    assert!(shares.iter().map(|(exercised, _)| exercised).sum::<usize>() > 0);
 }
 
 #[test]

@@ -177,13 +177,19 @@ impl Local {
     pub fn guard_cut(&self) -> io::Result<(TimedCut, Option<AnswerGuard>)> { Ok((self.db.cut(), Some(self.guard()?))) }
     pub fn current_cut(&self) -> io::Result<TimedCut> { self.guard().map(|_| self.db.cut()) }
     pub fn snapshot(&self) -> io::Result<Engine> { self.guard().map(|_| self.db.clone()) }
+    /// Due by its size, or while a root holds what an erase took: all of it before the first image after the erase, and the key
+    /// of each erased row until an image whose floor has reached the erase.
     pub fn checkpoint_due(&self) -> io::Result<bool> {
         let _guard = self.guard()?;
-        Ok(self.log.compaction_due() || self.erase_target()?.is_some())
+        let unwritten = self.last_erase().is_some_and(|last| fold_step::advances(last.0, self.db.imaged.0));
+        Ok(self.log.compaction_due() || unwritten || self.owed_floor()?.is_some())
     }
 
-    fn erase_target(&self) -> io::Result<Option<Version>> {
-        let Some(last) = self.db.erases.values().map(|at| at.basis.version()).max() else { return Ok(None) };
+    fn last_erase(&self) -> Option<Version> { self.db.erases.values().map(|at| at.basis.version()).max() }
+
+    /// The floor that lets the next image leave out the keys of erased rows, as far as no pin keeps the history below it.
+    pub fn owed_floor(&self) -> io::Result<Option<Version>> {
+        let Some(last) = self.last_erase() else { return Ok(None) };
         if !fold_step::advances(last.0, self.db.checkpoint_floor.0) { return Ok(None); }
         let floor = self.db.plan_floor(last, None).map_err(io::Error::other)?.floor.basis.version();
         Ok(fold_step::advances(floor.0, self.db.checkpoint_floor.0).then_some(floor))
@@ -191,9 +197,6 @@ impl Local {
 
     pub fn checkpoint(&mut self) -> io::Result<()> {
         if !fold_step::exclusive(Arc::strong_count(&self.answering)) { return Err(io::ErrorKind::ResourceBusy.into()); }
-        if let Some(target) = self.erase_target()? {
-            self.reclaim(target)?.map_err(io::Error::other)?;
-        }
         let tip = self.log.tip();
         let snapshot = Image::capture(&self.db, tip).map_err(io::Error::other)?;
         let image = encode(&snapshot)?;

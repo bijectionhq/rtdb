@@ -415,6 +415,8 @@ pub struct PageEvent {
     pub retry_horizon: Option<Timestamp>,
     /// Whether the event still shows its protected evidence: a delete's units and its entity key.
     pub(crate) retains_admission: bool,
+    /// Whether the event shows its `_id` alone of its document ([`Self::keep_key`]).
+    pub(crate) keyed_only: bool,
     /// `document_bytes`, once asked for, since compaction charges an event's document at each stage it passes.
     pub(crate) bytes: std::sync::OnceLock<usize>,
 }
@@ -465,7 +467,7 @@ impl<'a> PutRef<'a> {
                 LogicalType::Nothing => Ok(Value::Undefined),
                 stored => rtdb_columnar::read_value_as(stored, field, array.as_ref(), self.offset),
             },
-            None => Ok(match ty { LogicalType::Nothing => Value::Undefined, _ => Value::Null }),
+            None => Ok(absent(ty)),
         }
     }
     pub(crate) fn position(self, name: &str) -> Option<usize> { self.stored(name).map(|(position, ..)| position) }
@@ -482,6 +484,9 @@ impl<'a> PutRef<'a> {
         self.array.fields().iter().all(|column| fields.contains_key(column.name()))
     }
 }
+
+/// What a document tells of a column that it does not have.
+fn absent(ty: &LogicalType) -> Value { match ty { LogicalType::Nothing => Value::Undefined, _ => Value::Null } }
 
 /// A borrowed event with its document addressed within an Arrow batch.
 pub struct EventRef<'a> {
@@ -611,6 +616,20 @@ impl PageEvent {
         self.op = op;
     }
 
+    /// Leaves an erased put its `_id` alone, and says whether it showed another cell before. `None` where it names no row by one.
+    pub fn keep_key(&mut self) -> Option<bool> {
+        let put = self.put_ref()?;
+        put.stored("_id")?;
+        let more = !self.keyed_only && put.array.fields().iter().enumerate().any(|(index, field)| {
+            field.name() != "_id" && put.array.column(index).is_valid(put.offset)
+        });
+        self.keyed_only = true;
+        self.retains_admission = false;
+        Some(more)
+    }
+
+    pub fn is_keyed_only(&self) -> bool { self.keyed_only }
+
     /// The bytes the event's document decodes to at most, which encoding its cells may hold at once.
     pub fn document_bytes(&self) -> Result<usize> {
         if let Some(bytes) = self.bytes.get() { return Ok(*bytes); }
@@ -648,6 +667,8 @@ impl PageEvent {
         Ok(None)
     }
 
+    fn shows(&self, name: &str) -> bool { !self.keyed_only || name == "_id" }
+
     fn put_ref(&self) -> Option<PutRef<'_>> {
         let (Some((array, types)), EventOp::Put) = (&self.page.put, self.op) else { return None; };
         Some(PutRef { array, types: PutFieldTypes::Ordered(types), offset: self.offset })
@@ -668,14 +689,15 @@ impl EncodedEvent for PageEvent {
     }
     fn retry_horizon(&self) -> Option<Timestamp> { self.retry_horizon }
     fn put_within(&self, fields: &StructFields<LogicalType>) -> bool {
-        self.put_ref().is_none_or(|put| put.within(fields))
+        self.put_ref().is_none_or(|put| if self.keyed_only { fields.contains_key("_id") } else { put.within(fields) })
     }
     fn put_cell(&self, name: &str, ty: &LogicalType) -> Result<std::borrow::Cow<'_, Value>> {
         let put = self.put_ref().ok_or_else(|| invalid("Only a put event has document cells"))?;
+        if !self.shows(name) { return Ok(std::borrow::Cow::Owned(absent(ty))); }
         put.value(name, ty).map(std::borrow::Cow::Owned)
     }
     fn put_column(&self, name: &str) -> Option<PutColumn<'_>> {
-        self.put_ref().map(|put| put.column(name))
+        self.put_ref().map(|put| if self.shows(name) { put.column(name) } else { PutColumn::Absent })
     }
 }
 

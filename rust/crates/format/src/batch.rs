@@ -311,7 +311,7 @@ impl EventBatch {
                 position,
                 commit_position: positions.map_or(0, |positions| positions.value(row)),
                 valid_time, op, recency: recency.map(|times| timestamp_at(times, row)).transpose()?, origin, retry_horizon,
-                retains_admission: op != EventOp::Redacted, bytes: std::sync::OnceLock::new() })
+                retains_admission: op != EventOp::Redacted, keyed_only: false, bytes: std::sync::OnceLock::new() })
         })
     }
     /// The dense union of each row's operation, whose put leg holds its document.

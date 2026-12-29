@@ -327,6 +327,37 @@ fn an_erased_unit_stays_closed_and_its_rows_stay_hidden_across_checkpoints_and_o
     }
 }
 
+/// Until the floor reaches an erase, the feed and the retained cuts below it name its rows. So an image keeps their keys and
+/// nothing else of them.
+#[test]
+fn an_image_keeps_the_key_of_an_erased_row_until_the_floor_reaches_the_erase() {
+    use crate::{checkpoint::Image, local::encode};
+
+    let parent = tempfile::tempdir().unwrap();
+    let mut database = Standalone::open_local(parent.path().join("db"), config()).unwrap();
+    let mut secret = put_of(2, "a secret", b"unit/ada");
+    let Mutation::Put { row, .. } = &mut secret else { panic!("a put") };
+    row.key.suffix = b"the key of ada".to_vec();
+    let submit = |database: &mut Standalone, request: &Submit, now: i64| {
+        let local = &mut database.resumed().unwrap().local;
+        assert!(matches!(local.submit_witnessed(request, PRINCIPAL, &DecisionScope::unrestricted(), Timestamp(now)).unwrap().outcome, Ok(Evidence::Applied { .. })));
+    };
+    let holds = |database: &Standalone, text: &[u8]| {
+        let image = encode(&Image::capture(&database.snapshot().unwrap(), database.tip().unwrap()).unwrap()).unwrap();
+        image.windows(text.len()).any(|window| window == text)
+    };
+    submit(&mut database, &request(1, vec![define(), secret]), START);
+    assert!(holds(&database, b"a secret") && holds(&database, b"the key of ada"));
+    submit(&mut database, &request(2, vec![erase(b"unit/ada")]), START + 1_000);
+    let local = &mut database.resumed().unwrap().local;
+    assert!(local.checkpoint_due().unwrap());
+    local.checkpoint().unwrap();
+    assert!(!holds(&database, b"a secret") && holds(&database, b"the key of ada"));
+    assert!(database.checkpoint_due().unwrap());
+    database.checkpoint().unwrap();
+    assert!(!holds(&database, b"the key of ada") && !database.checkpoint_due().unwrap());
+}
+
 #[test]
 fn an_erase_waits_for_an_answer_that_is_still_being_delivered_and_then_ends() {
     let parent = tempfile::tempdir().unwrap();

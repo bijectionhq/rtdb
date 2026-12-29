@@ -6,14 +6,14 @@ use rtdb_arrow_ipc::{reader::StreamReader, writer::StreamWriter};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_fold_persisted::{
-    BaseHead, HeadExtension, live::{FrozenLive, LiveTable, IndexBatch, StagedWrite, TableWrite}, persisted::rebuild_census,
+    BaseHead, HeadExtension, snapshot::Snapshot, live::{FrozenLive, LiveTable, IndexBatch, StagedWrite, TableWrite}, persisted::rebuild_census,
 };
 use rtdb_format::event::{EncodedEvent, PageEvent};
 use crate::decision_log::Tip;
 use rtdb_history::Entry;
 use rtdb_index::section::IndexDelta;
 use rtdb_storage_encoding::{
-    coord::{TimedCut, Version}, hash::Digest, id::TableRef, logical::LogicalType, ordered::StructFields,
+    coord::{TimedCut, Version}, hash::Digest, id::{PlacementClass, TableRef}, logical::LogicalType, ordered::StructFields,
     position::TransactionKey, schema::Schema,
 };
 use rtdb_tx::transact::TransactState;
@@ -24,6 +24,8 @@ use crate::{engine::{Engine, invalid}, erased::Erased, fold_step};
 
 #[derive(Serialize, Deserialize)]
 struct Table {
+    /// A dropped name keeps it, so no definition tells it.
+    placement: PlacementClass,
     types: StructFields<LogicalType>,
     declarations: StructFields<LogicalType>,
     stream: Option<Vec<u8>>,
@@ -57,12 +59,15 @@ impl Image {
         let mut tables = BTreeMap::new();
         let mut batches = BTreeMap::new();
         let memory = db.state.memory();
-        if let Some(hi) = head.live().latest_completed_tx() {
-            let frozen = head.live().seal_merged()?.freeze(hi)?
-                .masking_erased(head.snapshot().lineage_erasures(), memory)?.masking_own_erases(memory)?;
-            capture_frozen(&frozen, memory, &mut batches, &mut tables)?;
-        }
         let floor = db.retained_floor().0;
+        if let Some(hi) = head.live().latest_completed_tx() {
+            // An erase below the floor is told to nobody any more, so its rows lose their keys too.
+            let mut settled = LineageErasures::default();
+            for (&at, erased) in db.erased.range(..=floor) { erased.mask(&mut settled, db.id().0, at); }
+            let frozen = head.live().seal_merged()?.freeze(hi)?
+                .masking_erased(&settled, memory)?.keeping_keys(head.snapshot().lineage_erasures(), memory)?;
+            capture_frozen(&frozen, head.snapshot(), memory, &mut batches, &mut tables)?;
+        }
         let commits = db.commits.iter().filter(|(at, _)| fold_step::retained(**at, floor)).map(|(&at, &commit)| (at, commit)).collect();
         let answers = db.held.iter().filter(|(at, _)| fold_step::retained(**at, floor)).map(|(&at, bodies)| (at, bodies.clone())).collect();
         let erased = db.erased.iter().filter_map(|(&at, erased)| erased.in_image(at, floor).map(|kept| (at, kept))).collect();
@@ -86,13 +91,14 @@ impl Image {
             let catalog = head.catalog().with_floor_raised(floor.time);
             head = head.with_catalog(Arc::new(catalog));
         }
+        head = head.with_lineage_erasures(restore_masks(&self.erased, db.id().0));
         if !fold_step::is_genesis(tip.version.0) {
             let mut census = rebuild_census(&head, db.buffers(), &memory, cut).await?;
             census.advance_moment_time(head.meta.census_fold().moment_time());
             head = head.with_census(census);
         }
-        let masks = restore_masks(&self.erased, db.id().0);
-        db.state = TransactState::new(head.with_lineage_erasures(masks), memory);
+        db.state = TransactState::new(head, memory);
+        db.imaged = tip.version;
         db.erased = self.erased;
         db.commits = self.commits;
         db.erases = self.erases;
@@ -112,7 +118,7 @@ fn restore_masks(erases: &imbl::OrdMap<u64, Erased>, issuer: [u8; 16]) -> Arc<Li
 }
 
 impl Table {
-    fn capture(table: &LiveTable, memory: &Arc<MemoryBudget>) -> Result<Self> {
+    fn capture(table: &LiveTable, placement: PlacementClass, memory: &Arc<MemoryBudget>) -> Result<Self> {
         // A table's physical batches can have different schemas. Unify their cells using the fold's own copier.
         let mut events = Vec::new();
         for batch in table.batches() { events.extend(batch.view().page_events()?); }
@@ -129,19 +135,19 @@ impl Table {
             Some(bytes)
         };
         Ok(Self {
-            types: table.column_types().clone(), declarations: table.declared_columns().clone(), stream,
+            placement, types: table.column_types().clone(), declarations: table.declared_columns().clone(), stream,
         })
     }
 }
 
 fn capture_frozen(
-    frozen: &FrozenLive, memory: &Arc<MemoryBudget>, batches: &mut BTreeMap<u64, Batch>, tables: &mut BTreeMap<TableRef, Table>,
+    frozen: &FrozenLive, snapshot: &Snapshot, memory: &Arc<MemoryBudget>, batches: &mut BTreeMap<u64, Batch>, tables: &mut BTreeMap<TableRef, Table>,
 ) -> Result<()> {
     for (&at, batch) in frozen.batches() {
         batches.insert(at, Batch { time: batch.t, labels: batch.labels.clone(), index: Default::default() });
     }
     for (name, table) in frozen.tables() {
-        tables.insert(name.clone(), Table::capture(table, memory)?);
+        tables.insert(name.clone(), Table::capture(table, snapshot.placement(name).clone(), memory)?);
         for (key, section) in frozen.sections(name) {
             for entry in section.entries() {
                 let batch = batches.get_mut(&entry.at).ok_or_else(invalid)?;
@@ -174,7 +180,8 @@ fn table_writes(tables: BTreeMap<TableRef, Table>, version: Version, memory: &Ar
             let batch = if events.is_empty() { None } else {
                 Some(IndexBatch::copy_page_events(&events, &table.types, memory)?)
             };
-            let write = TableWrite::new(table.types.clone(), batch).with_declarations(table.declarations.clone());
+            let write = TableWrite::new(table.types.clone(), batch).with_declarations(table.declarations.clone())
+                .with_placement(table.placement.clone());
             writes.entry(position).or_default().insert(name.clone(), write);
         }
     }

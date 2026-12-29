@@ -377,7 +377,7 @@ fn a_live_table_keeps_one_page_layout_and_drops_a_closed_delete_s_units_before_a
     }
     let mut erased = rtdb_fold_core::erasure::LineageErasures::default();
     erased.close_units([rtdb_storage_encoding::key_id::KeyId::of(b"closed").0], Timestamp(3));
-    let (masked, tombstones) = live.masking_erased(&erased, &memory).unwrap().expect("the closed unit is dropped");
+    let (masked, tombstones) = live.masking_erased(&erased, ErasedPut::Taken, &memory).unwrap().expect("the closed unit is dropped");
     assert!(tombstones.is_empty() && !masked.carries_delete_units());
     assert_eq!(masked.row_count(), live.row_count());
 }
@@ -427,7 +427,7 @@ fn a_row_with_a_cell_that_no_reader_decodes_is_kept_and_erased_like_any_other() 
         let mut erased = LineageErasures::default();
         let mark = rtdb_fold_core::erasure::EraseMark { time: Timestamp(2), version: 2, ordinal: 0 };
         erased.erase_through(&table, Iid([row; 16]), mark);
-        let (masked, _) = live.masking_erased(&erased, &memory).unwrap().expect("one row is erased");
+        let (masked, _) = live.masking_erased(&erased, ErasedPut::Taken, &memory).unwrap().expect("one row is erased");
         assert_eq!(masked.row_count(), live.row_count());
         let batches = masked.relation().iter().map(|(_, batch)| Arc::clone(batch)).collect::<Vec<_>>();
         batches.iter().flat_map(|batch| (0..batch.len()).map(move |at| {

@@ -639,7 +639,7 @@ mod chunk_tests {
         assert_eq!(live.erases().unwrap(), vec![(iid, mark(2))]);
         let mut erased = rtdb_fold_core::erasure::LineageErasures::default();
         erased.add(&rtdb_fold_core::erasure::ErasedSubjects { t_e: Timestamp(2), version: 0, tables: BTreeMap::from([(docs.clone(), BTreeMap::from([(iid, 0)]))]), versions: BTreeMap::new() });
-        let (masked, _) = live.masking_erased(&erased, &memory).unwrap().expect("the put before the erase is masked");
+        let (masked, _) = live.masking_erased(&erased, crate::live::state::ErasedPut::Taken, &memory).unwrap().expect("the put before the erase is masked");
         assert_eq!(masked.erases().unwrap(), vec![(iid, mark(1)), (iid, mark(2))], "the version after the erase is new data");
     }
 

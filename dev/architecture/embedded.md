@@ -322,6 +322,10 @@ An opening also drops the keys of an image that was sealed and never stored.
 An erase hides its rows, and closes its units, from the decision that takes it on, before any read or later decision sees the head.
 A hosted database reads what its erases hide from an erase ledger, and an embedded database has none.
 Its engine keeps it beside the head, and every image carries it by digests alone: whole while the image retains a cut below the erase, and the closed units for good.
+The first image after an erase holds nothing of an erased row but its key, which the row history of each retained cut and the feed still need.
+The key goes with the image whose floor has reached the erase, and until then the erase is pending.
+A checkpoint of the writer raises no floor. The database handle raises it to the newest erase before it checkpoints, as far as no pin keeps the history.
+An image also carries the placement of each table, since a dropped name keeps its placement and has no definition.
 An erase that the checkpoint settles gets its date from a stopwatch started after the last step, so the date never precedes the removal.
 If that time cannot be read, the removal stands and the erase stays pending until a later checkpoint dates it.
 The next opening finds what an interrupted checkpoint left and completes the steps before it answers.
