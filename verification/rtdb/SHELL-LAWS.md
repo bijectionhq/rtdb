@@ -438,6 +438,15 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Frame authentication after the opaque payload cutover
+
+In 0981922318 the seal began authenticating the appended payload.
+`seal-evidence` checks that receipts re-encode the envelope and pass the original bytes to verification.
+Signed tips translate both positions through the aligned header of the verified opening.
+`frame-facts` requires authentication with the payload before constructing a verified opening.
+`frame-commitment` checks the database, position, opening and applicable version before checking inclusion of the payload tag under the segment key.
+The separate header and leaf commitment still binds the plaintext.
+
 ## Terminal cut time and successor evidence
 
 `terminal-cut-time` follows the parked position into the standing record that supplies the time reported by Heads.

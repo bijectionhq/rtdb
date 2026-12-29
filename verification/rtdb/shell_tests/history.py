@@ -2572,8 +2572,8 @@ class HistoryShellTests(ShellCase):
             ("frame-facts", "every aligned projection refuses uninstalled critical frames typed",
              "if header.requires_extension() {", ("if false {",)),
             ("frame-facts", "a verified opening has private fields and is built after seal authentication",
-             "crate::writer_evidence::authenticate_frame(genesis, seal, &opening, path, at, replication)?;",
-             ("", "crate::writer_evidence::authenticate_frame(genesis, seal, &opening, path, at, Replication::LocalSingleKeeper)?;")),
+             "crate::writer_evidence::authenticate_frame(genesis, seal, &opening, payload, path, at, replication)?;",
+             ("", "crate::writer_evidence::authenticate_frame(genesis, seal, &opening, payload, path, at, Replication::LocalSingleKeeper)?;")),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         for projection, answer, unread in (
@@ -2615,6 +2615,17 @@ class HistoryShellTests(ShellCase):
             )
 
     def test_frame_reads_check_the_signed_opening_and_do_not_reseal(self):
+        for original, replacement in (
+            ("parsed.database != genesis.log_ref.log.0.to_be_bytes()", "false"),
+            ("|| parsed.at != at.0", ""),
+            ("|| parsed.stored.opening != *self", ""),
+            ("if version.0 != parsed.version {", "if false {"),
+            ("if FrameHeader::decode(&encoded)? != self.header {", "if false {"),
+            ("let tag = crate::stored_frame::opaque_tag(payload);", "let tag = self.commitment()?;"),
+        ):
+            self.check_rejected_replacements(
+                "frame-commitment", "certificate openings must name the segment whose seal they open", original, (replacement,),
+            )
         for law, original, replacement in (
             ("certificate openings must name the segment whose seal they open",
              "self.header.segment().0, genesis.id().0, self.batch_position", "genesis.id().0, genesis.id().0, self.batch_position"),
@@ -2627,10 +2638,10 @@ class HistoryShellTests(ShellCase):
             ("point and packet placement bind the signed span and the birth identity",
              "seal.last.0, index, birth.is_some()", "seal.last.0, index, false"),
             ("certificate openings must name the segment whose seal they open",
-             "genesis.well_formed_with_replication(replication), &commitment,",
-             "genesis.well_formed_with_replication(rtdb_log::physical::Replication::LocalSingleKeeper), &commitment,"),
+             "genesis.well_formed_with_replication(replication), &tag,",
+             "genesis.well_formed_with_replication(logkeeper_contract::Replication::LocalSingleKeeper), &tag,"),
             ("certificate openings must name the segment whose seal they open",
-             "path.opens(seal, commitment)\n                    && ", ""),
+             "path.opens(seal, tag)\n                    && ", ""),
             ("certificate openings must name the segment whose seal they open",
              "header.last_allowed, header.id(), &header.segment_key)", "header.last_allowed, seal.segment_id, &header.segment_key)"),
             ("the erased answer and decision cut name the requested database",
