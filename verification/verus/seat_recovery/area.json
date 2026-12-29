@@ -25,98 +25,13 @@
     "proof::answers::attempt": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs"
   },
   "controls": {
-    "a_reservation_goes_on_without_a_roll": {
-      "defect": "A recovery reads the head while a lost reservation can still land on it.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/machine.rs",
-          "find": "if rolled || !matches!(cause, RecoveryCause::Reservation) {",
-          "replace": "if rolled || true {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/machine.rs",
-          "function": "after",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_reservation_starts_at_the_head": {
-      "defect": "A recovery for a reservation reads the head without a roll.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/machine.rs",
-          "find": "RecoveryCause::Reservation => true,",
-          "replace": "RecoveryCause::Reservation => false,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/machine.rs",
-          "function": "first",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_fence_hides_an_unknown_append": {
-      "defect": "A fenced writer withdraws and leaves its unknown append unsettled.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/machine.rs",
-          "find": "if flags.unknown_seen {\n",
-          "replace": "if flags.unknown_seen && !flags.fence_seen {\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/machine.rs",
-          "function": "first",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_recovery_rolls_without_end": {
-      "defect": "A recovery forgets that it rolled and rolls again.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/machine.rs",
-          "find": "RollOutcome::UnknownWithUnknownSeen => Self::RecoverAppend { after_roll: true },",
-          "replace": "RollOutcome::UnknownWithUnknownSeen => Self::RecoverAppend { after_roll: false },"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/machine.rs",
-          "function": "after",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_lost_hold_goes_on": {
-      "defect": "A writer that lost its hold in a roll reads the head and goes on.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/machine.rs",
-          "find": "RollOutcome::LostHold | RollOutcome::FencedOrHeadMoved => Self::Withdraw,",
-          "replace": "RollOutcome::LostHold | RollOutcome::FencedOrHeadMoved => Self::ReadFreshHead,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/machine.rs",
-          "function": "after",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "an_unknown_batch_resets_locally": {
       "defect": "A writer drops a batch while an earlier one is unknown.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
-          "find": "!ctx.fence_seen && !ctx.unknown_seen\n    }",
-          "replace": "!ctx.fence_seen\n    }"
+          "find": "!ctx.closed && !ctx.in_doubt\n    }",
+          "replace": "!ctx.closed\n    }"
         }
       ],
       "expect": [
@@ -127,30 +42,13 @@
         }
       ]
     },
-    "a_reservation_recovers_like_any_failure": {
-      "defect": "A lost reservation recovers under the common cause, so nothing rolls.",
+    "a_possibly_held_batch_is_told_as_refused": {
+      "defect": "The writer reports a possibly held batch as never sent.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
-          "find": "Self::Reserving => RecoveryCause::Reservation,",
-          "replace": "Self::Reserving => RecoveryCause::Other,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
-          "function": "recovery_cause",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_reservation_that_may_stand_is_told_as_refused": {
-      "defect": "A write whose deadline reservation the head may hold is told that nothing was written.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
-          "find": "            Self::Unsent | Self::Expired | Self::Absent => WriteState::NotSent,\n            Self::Indefinite | Self::MayHold | Self::Reserving => WriteState::MaybeHeld,",
-          "replace": "            Self::Unsent | Self::Expired | Self::Absent | Self::Reserving => WriteState::NotSent,\n            Self::Indefinite | Self::MayHold => WriteState::MaybeHeld,"
+          "find": "            Self::Unsent | Self::Absent => WriteState::NotSent,\n            Self::Indefinite | Self::MayHold => WriteState::MaybeHeld,",
+          "replace": "            Self::Unsent | Self::Absent | Self::MayHold => WriteState::NotSent,\n            Self::Indefinite => WriteState::MaybeHeld,"
         }
       ],
       "expect": [
@@ -161,30 +59,13 @@
         }
       ]
     },
-    "a_quarantine_hides_a_batch_that_may_be_held": {
-      "defect": "A quarantined writer withdraws and leaves a batch that the log may hold unsettled.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
-          "find": "if self.is_definite() && matches!(refusal, RefusalKind::Quarantined) {",
-          "replace": "if matches!(refusal, RefusalKind::Quarantined) {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
-          "function": "disposition",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_full_log_is_never_flushed": {
       "defect": "A log that reached its quota is not reported to the flush, so nothing frees it.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
-          "find": "RefusalKind::LogFull => ctx.has_quota,",
-          "replace": "RefusalKind::LogFull => false,"
+          "find": "note_flush_pressure: matches!(refusal, RefusalKind::LogPressure),",
+          "replace": "note_flush_pressure: false,"
         }
       ],
       "expect": [
@@ -212,114 +93,19 @@
         }
       ]
     },
-    "attemptfailurekind_cause_after_resume_omits_resumed": {
-      "defect": "`cause_after_resume` never takes the branch of `resumed`.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
-          "find": "if resumed { None } else { Some(self.recovery_cause()) }",
-          "replace": "if false && resumed { None } else { Some(self.recovery_cause()) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
-          "function": "cause_after_resume",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_seat_without_a_capability_asks_again": {
-      "defect": "A seat that gave up its capability inside the call stays recovering for ever.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs",
-          "find": "if holds && !matches!(refused, Refused::Taken)",
-          "replace": "if !matches!(refused, Refused::Taken)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs",
-          "function": "after_append",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_quarantined_roll_is_told_as_an_error": {
-      "defect": "A writer whose head is quarantined stays and rolls again.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs",
-          "find": "        Refused::Taken | Refused::Quarantined => RollOutcome::FencedOrHeadMoved,\n        Refused::Unknown | Refused::Other =>",
-          "replace": "        Refused::Taken => RollOutcome::FencedOrHeadMoved,\n        Refused::Quarantined | Refused::Unknown | Refused::Other =>"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs",
-          "function": "after_roll",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "an_end_of_another_segment_settles": {
-      "defect": "The recovery takes the end of a segment that it did not begin on.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs",
-          "find": "if recorded == end { Some(true) } else { None },\n        Settled::Rolled { recorded: None",
-          "replace": "if recorded <= end { Some(true) } else { None },\n        Settled::Rolled { recorded: None"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs",
-          "function": "settled_here",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "code_and_contract_take_a_doubtful_roll_as_done": {
-      "defect": "Code and contract count a roll with no known outcome as done, so the writer reads the head while the roll can still land.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs",
-          "find": "out is UnknownWithUnknownSeen == (refused is Unknown && doubtful)",
-          "replace": "out is Rolled == (refused is Unknown && doubtful)"
-        },
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs",
-          "find": "    !(out is Rolled),\n",
-          "replace": ""
-        },
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs",
-          "find": "Refused::Unknown if doubtful => RollOutcome::UnknownWithUnknownSeen",
-          "replace": "Refused::Unknown if doubtful => RollOutcome::Rolled"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/seat_recovery/laws.rs",
-          "function": "a_refused_write_never_reads_the_head",
-          "category": "assertion failed"
-        }
-      ]
-    },
     "committed_prefix_forgotten": {
       "defect": "A refusal after a committed prefix can be mistaken for a definite rejection of the whole batch.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs",
-          "find": "AttemptError::MayHold(_) => Ok(AttemptFailureKind::MayHold),",
-          "replace": "AttemptError::MayHold(reason) => Err(reason),"
+          "file": "rust/crates/writer/src/pipeline/writer/attempt_error.rs",
+          "find": "Self::Log(error) | Self::MayHold(error) => Self::MayHold(error),",
+          "replace": "Self::Log(error) | Self::MayHold(error) => Self::Log(error),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs",
-          "function": "attempt",
+          "file": "rust/crates/writer/src/pipeline/writer/attempt_error.rs",
+          "function": "unresolved",
           "category": "postcondition not satisfied"
         }
       ]

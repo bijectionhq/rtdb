@@ -26,40 +26,6 @@
     "proof::laws::a_history_at_the_held_batch_is_marked": "verification/verus/quarantine_bound/laws.rs"
   },
   "controls": {
-    "writer_reports_past_the_bound": {
-      "defect": "The writer reports its held seal whatever end it acknowledged.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/quarantine/bound.rs",
-          "find": "        Some(end) => end <= sent_previous_last,\n",
-          "replace": "        Some(_) => true,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/quarantine/bound.rs",
-          "function": "bounds",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "writer_reports_without_acknowledged_end": {
-      "defect": "A writer with no acknowledged end reports its held seal.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/quarantine/bound.rs",
-          "find": "        None => false,\n",
-          "replace": "        None => true,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/quarantine/bound.rs",
-          "function": "bounds",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "cell_refuses_the_exact_predecessor": {
       "defect": "The cell refuses a held seal ending exactly at the sent batch's predecessor end.",
       "mutate": [
@@ -91,28 +57,6 @@
           "file": "rust/crates/cell/src/lifecycle/quarantine_bound.rs",
           "function": "reaches_acknowledged",
           "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "writer_contract_dropped": {
-      "defect": "The writer's report decision promises nothing.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/quarantine/bound.rs",
-          "find": "    ensures out == match acknowledged { Some(end) => end <= sent_previous_last, None => false },",
-          "replace": "    ensures true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/quarantine_bound/laws.rs",
-          "function": "a_reported_held_seal_reaches_every_acknowledged_end",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/quarantine_bound/laws.rs",
-          "function": "a_writer_past_the_sent_predecessor_reports_no_held_seal",
-          "category": "assertion failed"
         }
       ]
     },

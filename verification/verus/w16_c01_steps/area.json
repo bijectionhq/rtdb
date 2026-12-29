@@ -684,19 +684,19 @@
         }
       ]
     },
-    "check_seal_without_quorum": {
-      "defect": "`check_seal` no longer asks for `quorum`.",
+    "check_packet_requires_quorum_for_replay": {
+      "defect": "A replay without a quorum request still needs a commit packet.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
-          "find": "if quorum && evidence.is_none() {",
-          "replace": "if evidence.is_none() {"
+          "find": "if found || (replayed && !quorum) {",
+          "replace": "if found {"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
-          "function": "check_seal",
+          "function": "check_packet",
           "category": "postcondition not satisfied"
         }
       ]

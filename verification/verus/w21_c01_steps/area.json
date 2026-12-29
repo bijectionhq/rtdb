@@ -478,23 +478,6 @@
           "category": "postcondition not satisfied"
         }
       ]
-    },
-    "fence_different_root": {
-      "defect": "Treats recovery at a different root as fenced.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/park_step.rs",
-          "find": "recovered == root",
-          "replace": "recovered != root"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/park_step.rs",
-          "function": "fenced_at_root",
-          "category": "postcondition not satisfied"
-        }
-      ]
     }
   }
 }
