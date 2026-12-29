@@ -498,27 +498,32 @@ fn box_cover([west, south, east, north]: [f64; 4]) -> (Kind, Coords) {
 fn finish_extent_bounds(
     bounds: Option<[f64; 4]>, samples: &[f64], samples_overflowed: bool, work: &mut GeometryWork,
 ) -> Result<(Kind, Coords)> {
-    Ok(match bounds {
-        None => (Kind::Polygon, Coords::Empty),
-        Some([west, south, east, north]) => {
-            // Compare longitudes away from the poles, and keep a complete
-            // turn distinct from the single meridian at its seam.
-            use super::spatial_step::Envelope;
-            let aligned = arcs::direction([west, 0.0]) == arcs::direction([longitude(east), 0.0]);
-            let short = eastward_span(west, east) < 180.0;
-            // A gap too narrow to tell its sides apart leaves a complete turn.
-            let (west, east) = spatial_step::extent_longitudes_step(short, aligned, (west, east), (-180.0, 180.0));
-            let lo = [west, south];
-            let hi = [west, north];
-            let level = arcs::direction(lo) == arcs::direction(hi);
-            match spatial_step::envelope_step(short, aligned, level, north - south >= 180.0) {
-                Envelope::Point => (Kind::Point, Coords::Point(lo)),
-                Envelope::Meridian => (Kind::LineString, Coords::Points(vec![lo, hi])),
-                Envelope::PoleToPole => (Kind::LineString, Coords::Points(vec![lo, [west, 0.0], hi])),
-                Envelope::Parallel => work.scoped(|work| envelope_parallel(samples, samples_overflowed, west, east, south, work))?,
-                Envelope::Area => box_cover([west, south, east, north]),
-            }
-        }
+    match bounds {
+        None => Ok((Kind::Polygon, Coords::Empty)),
+        Some(bounds) => drawn_extent(bounds, samples, samples_overflowed, work),
+    }
+}
+
+/// What the extent of a geometry with these bounds is drawn as.
+fn drawn_extent(
+    [west, south, east, north]: [f64; 4], samples: &[f64], samples_overflowed: bool, work: &mut GeometryWork,
+) -> Result<(Kind, Coords)> {
+    // Compare longitudes away from the poles, and keep a complete
+    // turn distinct from the single meridian at its seam.
+    use super::spatial_step::Envelope;
+    let aligned = arcs::direction([west, 0.0]) == arcs::direction([longitude(east), 0.0]);
+    let short = eastward_span(west, east) < 180.0;
+    // A gap too narrow to tell its sides apart leaves a complete turn.
+    let (west, east) = spatial_step::extent_longitudes_step(short, aligned, (west, east), (-180.0, 180.0));
+    let lo = [west, south];
+    let hi = [west, north];
+    let level = arcs::direction(lo) == arcs::direction(hi);
+    Ok(match spatial_step::envelope_step(short, aligned, level, north - south >= 180.0) {
+        Envelope::Point => (Kind::Point, Coords::Point(lo)),
+        Envelope::Meridian => (Kind::LineString, Coords::Points(vec![lo, hi])),
+        Envelope::PoleToPole => (Kind::LineString, Coords::Points(vec![lo, [west, 0.0], hi])),
+        Envelope::Parallel => work.scoped(|work| envelope_parallel(samples, samples_overflowed, west, east, south, work))?,
+        Envelope::Area => box_cover([west, south, east, north]),
     })
 }
 

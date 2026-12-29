@@ -146,10 +146,7 @@ impl BoxRegion {
     /// A geometry of few vertices that holds every position of the box: a polygon, whose sides may pass a little outside the
     /// box where [`geometry`](Self::geometry) follows them, a line along the equator or a meridian, or a point.
     pub fn cover(self) -> Geometry {
-        let shape = predicates_step::box_shape(self.south == self.north, self.one_meridian() || self.is_pole());
-        let round = predicates_step::goes_round(self.west == -180.0, self.east == 180.0);
-        let span = predicates_step::band(self.south > -90.0, self.north < 90.0);
-        let (kind, coords) = match predicates_step::cover_step(shape, self.south == 0.0, round, span) {
+        let (kind, coords) = match self.cover_drawing() {
             CoverDrawing::Exact => return self.geometry(),
             CoverDrawing::Equator => cover::equator(self.west, self.east),
             CoverDrawing::PadParallel => {
@@ -162,6 +159,14 @@ impl BoxRegion {
             CoverDrawing::Area => cover::area([self.west, self.south, self.east, self.north]),
         };
         Geometry::new(kind, coords, crate::GeometrySpace::wgs84_xy())
+    }
+
+    /// What [`cover`](Self::cover) draws for the box.
+    fn cover_drawing(self) -> CoverDrawing {
+        let shape = predicates_step::box_shape(self.south == self.north, self.one_meridian() || self.is_pole());
+        let round = predicates_step::goes_round(self.west == -180.0, self.east == 180.0);
+        let span = predicates_step::band(self.south > -90.0, self.north < 90.0);
+        predicates_step::cover_step(shape, self.south == 0.0, round, span)
     }
 
     /// The one position of a box without width or height; a pole is written at longitude 0.

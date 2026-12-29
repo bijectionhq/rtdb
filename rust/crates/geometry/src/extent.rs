@@ -566,16 +566,19 @@ fn band_candidates(geometry: &Geometry) -> [Option<Band>; 2] {
             let [rings] = polygons.as_slice() else { return [None; 2]; };
             [band_of_rings(rings).map(|(south, north)| Band { drawing: Drawing::Box, south, north }), None]
         }
-        Coords::Lines(rings) if geometry.kind == Kind::Polygon => {
-            let latitude = |ring: &Vec<Pos>| ring.first().map(|p| p[1]);
-            let (Some(first), Some(last)) = (rings.first().and_then(latitude), rings.last().and_then(latitude)) else {
-                return [None; 2];
-            };
-            let (a, b) = extent_step::cover_bands_step(rings.len(), first, last, first < last, (-90.0, 90.0));
-            [a, b].map(|bounds| bounds.map(|(south, north)| Band { drawing: Drawing::Cover, south, north }))
-        }
+        Coords::Lines(rings) if geometry.kind == Kind::Polygon => covers_of_rings(rings),
         _ => [None; 2],
     }
+}
+
+/// The bands whose `BoxRegion::cover` draws rings that start at the latitudes of these.
+fn covers_of_rings(rings: &[Vec<Pos>]) -> [Option<Band>; 2] {
+    let latitude = |ring: &Vec<Pos>| ring.first().map(|p| p[1]);
+    let (Some(first), Some(last)) = (rings.first().and_then(latitude), rings.last().and_then(latitude)) else {
+        return [None; 2];
+    };
+    let (a, b) = extent_step::cover_bands_step(rings.len(), first, last, first < last, (-90.0, 90.0));
+    [a, b].map(|bounds| bounds.map(|(south, north)| Band { drawing: Drawing::Cover, south, north }))
 }
 
 /// The latitudes of a band that `BoxRegion::geometry` draws with these rings. The southern

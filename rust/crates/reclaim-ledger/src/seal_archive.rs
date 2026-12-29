@@ -448,6 +448,11 @@ impl<'a> Archive<'a> {
         let (Some(first), Some(last)) = (wanted.first(), wanted.last()) else { return Ok(Vec::new()); };
         let start = first.bytes.start;
         let bytes = reader.read(start..last.bytes.end).await?;
+        self.page_packets(range, &wanted, start, &bytes)
+    }
+
+    /// The packets that `wanted` places in `bytes`, which start at `start` of the pack.
+    fn page_packets(&self, range: PackRange, wanted: &[&pack::Slot], start: u64, bytes: &Bytes) -> Result<Vec<CommittedPacket>> {
         let mut next = None;
         wanted.iter().map(|slot| {
             let (from, to) = ((slot.bytes.start - start) as usize, (slot.bytes.end - start) as usize);
