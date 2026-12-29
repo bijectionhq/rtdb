@@ -329,8 +329,8 @@ impl<G> Plan<'_, G> {
         }
 
         let mut builder = FlatBufferBuilder::new();
-        let nodes = builder.create_vector(&descriptors.nodes);
-        let buffers = builder.create_vector(&descriptors.buffers);
+        let nodes = rtdb_arrow_ipc::create_struct_vector(&mut builder, &descriptors.nodes);
+        let buffers = rtdb_arrow_ipc::create_struct_vector(&mut builder, &descriptors.buffers);
         let counts = (!descriptors.counts.is_empty()).then(|| builder.create_vector(&descriptors.counts));
         let compression = batch.compression().map(|compression| {
             rtdb_arrow_ipc::BodyCompression::create(
@@ -700,8 +700,8 @@ mod tests {
 
     fn metadata(nodes: &[FieldNode], buffers: &[rtdb_arrow_ipc::Buffer], compressed: bool) -> Vec<u8> {
         let mut builder = FlatBufferBuilder::new();
-        let nodes = builder.create_vector(nodes);
-        let buffers = builder.create_vector(buffers);
+        let nodes = rtdb_arrow_ipc::create_struct_vector(&mut builder, nodes);
+        let buffers = rtdb_arrow_ipc::create_struct_vector(&mut builder, buffers);
         let compression = compressed.then(|| {
             rtdb_arrow_ipc::BodyCompression::create(
                 &mut builder,

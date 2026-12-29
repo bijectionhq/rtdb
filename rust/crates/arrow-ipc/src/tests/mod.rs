@@ -76,10 +76,29 @@ fn ipc_fixed_structs_preserve_little_endian_layout_and_padding() {
 }
 
 #[test]
+fn block_vector_aligns_after_a_scalar_and_preserves_every_wire_byte() {
+    let mut builder = flatbuffers::FlatBufferBuilder::new();
+    builder.push(42_u32);
+    let mut first = crate::Block::new(0x0102_0304_0506_0708, -3, 24);
+    first.0[12..16].copy_from_slice(&[1, 2, 3, 4]);
+    let second = crate::Block::new(32, 16, 48);
+    let vector = crate::create_struct_vector(&mut builder, &[first, second]);
+    builder.finish(vector, None);
+    let bytes = builder.finished_data();
+    let prefix = u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize;
+    let start = prefix + 4;
+    assert_eq!(start % 8, 0);
+    assert_eq!(&bytes[prefix..start], &2_u32.to_le_bytes());
+    assert_eq!(&bytes[start..start + 24], &first.0);
+    assert_eq!(&bytes[start + 24..start + 48], &second.0);
+    assert_eq!(&bytes[start + 48..], &[0, 0, 0, 0, 42, 0, 0, 0]);
+}
+
+#[test]
 fn fixed_struct_vectors_borrow_each_verified_element_at_its_wire_stride() {
     fn check<T>(items: [T; 2])
     where
-        T: flatbuffers::Push<Output = T>
+        T: crate::fixed::FixedStruct
             + flatbuffers::SimpleToVerifyInSlice
             + zerocopy::FromBytes
             + zerocopy::KnownLayout
@@ -90,7 +109,7 @@ fn fixed_struct_vectors_borrow_each_verified_element_at_its_wire_stride() {
             + 'static,
     {
         let mut builder = flatbuffers::FlatBufferBuilder::new();
-        let vector = builder.create_vector(&items);
+        let vector = crate::create_struct_vector(&mut builder, &items);
         builder.finish(vector, None);
         let bytes = builder.finished_data();
         let mut storage = vec![0u8; bytes.len() + 1];
@@ -145,8 +164,8 @@ fn struct_vector_bounds_the_declared_prefix_before_borrowing() {
 fn footer_vector_slots_distinguish_empty_and_populated_blocks() {
     let mut builder = flatbuffers::FlatBufferBuilder::new();
     let blocks = [crate::Block::new(0, 8, 24), crate::Block::new(32, 16, 48)];
-    let batches = builder.create_vector(&blocks);
-    let dictionaries = builder.create_vector::<crate::Block>(&[]);
+    let batches = crate::create_struct_vector(&mut builder, &blocks);
+    let dictionaries = crate::create_struct_vector::<crate::Block>(&mut builder, &[]);
     let footer = crate::Footer::create(&mut builder, &crate::FooterArgs {
         dictionaries: Some(dictionaries),
         recordBatches: Some(batches),
@@ -210,7 +229,7 @@ fn footer_schema_borrows_shared_fields_and_verifies_each_vector_offset() {
 #[test]
 fn batch_vector_slots_preserve_absent_buffers_and_borrow_nodes() {
     let mut builder = flatbuffers::FlatBufferBuilder::new();
-    let nodes = builder.create_vector(&[crate::FieldNode::new(12, 3)]);
+    let nodes = crate::create_struct_vector(&mut builder, &[crate::FieldNode::new(12, 3)]);
     let batch = crate::RecordBatch::create(&mut builder, &crate::RecordBatchArgs {
         nodes: Some(nodes),
         ..Default::default()
@@ -230,8 +249,8 @@ fn batch_vector_slots_preserve_absent_buffers_and_borrow_nodes() {
 #[test]
 fn dictionary_data_borrows_batch_vectors_and_rejects_a_broken_child_table() {
     let mut builder = flatbuffers::FlatBufferBuilder::new();
-    let nodes = builder.create_vector(&[crate::FieldNode::new(12, 3)]);
-    let buffers = builder.create_vector(&[crate::Buffer::new(8, 24)]);
+    let nodes = crate::create_struct_vector(&mut builder, &[crate::FieldNode::new(12, 3)]);
+    let buffers = crate::create_struct_vector(&mut builder, &[crate::Buffer::new(8, 24)]);
     let counts = builder.create_vector(&[2_i64]);
     let batch = crate::RecordBatch::create(&mut builder, &crate::RecordBatchArgs {
         length: 12,
@@ -347,6 +366,7 @@ fn tensor_strides_borrow_the_declared_words() {
     });
     builder.finish(tensor, None);
     let tensor = crate::root_as_tensor(builder.finished_data()).unwrap();
+    assert_eq!(tensor.data(), &data);
     assert!(tensor.shape().iter().map(|axis| axis.name()).eq([None, Some("column")]));
     assert!(tensor.strides().unwrap().iter().eq([8, 4]));
 }
@@ -377,8 +397,10 @@ fn sparse_coordinate_strides_read_the_index_matrix_layout() {
     });
     builder.finish(tensor, None);
     let tensor = crate::root_as_sparse_tensor(builder.finished_data()).unwrap();
+    assert_eq!(tensor.data(), &data);
     assert!(tensor.shape().into_iter().map(|axis| axis.size()).eq([2, 2]));
     let coo = tensor.sparseIndex_as_sparse_tensor_index_coo().unwrap();
+    assert_eq!(coo.indicesBuffer(), &indices);
     assert!(coo.indicesStrides().unwrap().iter().eq([4, 12]));
 }
 
@@ -409,8 +431,8 @@ fn sparse_fiber_vector_slots_keep_pointer_index_and_axis_order_distinct() {
     let shape = builder.create_vector(&[dim, dim]);
     let int = crate::Int::create(&mut builder, &crate::IntArgs { bitWidth: 32, is_signed: true });
     let index = crate::Int::create(&mut builder, &crate::IntArgs { bitWidth: 16, is_signed: false });
-    let pointers = builder.create_vector(&[crate::Buffer::new(0, 8)]);
-    let indices = builder.create_vector(&[crate::Buffer::new(8, 4), crate::Buffer::new(16, 4)]);
+    let pointers = crate::create_struct_vector(&mut builder, &[crate::Buffer::new(0, 8)]);
+    let indices = crate::create_struct_vector(&mut builder, &[crate::Buffer::new(8, 4), crate::Buffer::new(16, 4)]);
     let axes = builder.create_vector(&[1_i32, 0]);
     let csf = crate::SparseTensorIndexCSF::create(&mut builder, &crate::SparseTensorIndexCSFArgs {
         indptrType: Some(int),

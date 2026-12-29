@@ -2314,8 +2314,8 @@ mod tests {
         // create RecordBatch buffer metadata with invalid buffer count
         // Int32Array needs 2 buffers (validity + data) but we provide only 1
         let mut fbb = FlatBufferBuilder::new();
-        let nodes = fbb.create_vector(&[FieldNode::new(2, 0)]);
-        let buffers = fbb.create_vector(&[crate::Buffer::new(0, 8)]);
+        let nodes = crate::create_struct_vector(&mut fbb, &[FieldNode::new(2, 0)]);
+        let buffers = crate::create_struct_vector(&mut fbb, &[crate::Buffer::new(0, 8)]);
         let batch_offset = RecordBatch::create(
             &mut fbb,
             &RecordBatchArgs {
@@ -2360,8 +2360,8 @@ mod tests {
         use flatbuffers::FlatBufferBuilder;
 
         let mut fbb = FlatBufferBuilder::new();
-        let nodes = fbb.create_vector(nodes);
-        let buffers = fbb.create_vector(buffers);
+        let nodes = crate::create_struct_vector(&mut fbb, nodes);
+        let buffers = crate::create_struct_vector(&mut fbb, buffers);
         let views = views.map(|views| fbb.create_vector(views));
         let batch = crate::RecordBatch::create(&mut fbb, &RecordBatchArgs {
             length: rows, nodes: Some(nodes), buffers: Some(buffers), compression: None, variadicBufferCounts: views,
@@ -2445,11 +2445,11 @@ mod tests {
         // Legacy arrow-rs versions wrote empty offsets buffers for empty list arrays.
         // Keep reader compatibility with such files by accepting a 0-byte offsets buffer.
         let mut fbb = FlatBufferBuilder::new();
-        let nodes = fbb.create_vector(&[
+        let nodes = crate::create_struct_vector(&mut fbb, &[
             FieldNode::new(0, 0), // list node
             FieldNode::new(0, 0), // child int32 node
         ]);
-        let buffers = fbb.create_vector(&[
+        let buffers = crate::create_struct_vector(&mut fbb, &[
             crate::Buffer::new(0, 0), // list validity
             crate::Buffer::new(0, 0), // list offsets (legacy empty buffer)
             crate::Buffer::new(0, 0), // child validity
@@ -2503,11 +2503,11 @@ mod tests {
         // Legacy arrow-rs versions wrote empty offsets buffers for empty Utf8/Binary arrays.
         // Keep reader compatibility with such files by accepting 0-byte offsets buffers.
         let mut fbb = FlatBufferBuilder::new();
-        let nodes = fbb.create_vector(&[
+        let nodes = crate::create_struct_vector(&mut fbb, &[
             FieldNode::new(0, 0), // utf8 node
             FieldNode::new(0, 0), // binary node
         ]);
-        let buffers = fbb.create_vector(&[
+        let buffers = crate::create_struct_vector(&mut fbb, &[
             crate::Buffer::new(0, 0), // utf8 validity
             crate::Buffer::new(0, 0), // utf8 offsets (legacy empty buffer)
             crate::Buffer::new(0, 0), // utf8 values

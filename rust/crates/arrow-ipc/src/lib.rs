@@ -44,7 +44,7 @@
 )]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![warn(missing_docs)]
-#![deny(unsafe_code)]
+#![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 pub mod compression;
 pub mod convert;
@@ -71,6 +71,45 @@ pub use self::r#gen::Message::*;
 pub use self::r#gen::Schema::*;
 pub use self::r#gen::SparseTensor::*;
 pub use self::r#gen::Tensor::*;
+
+mod fixed {
+    pub trait FixedStruct: zerocopy::IntoBytes + zerocopy::Immutable + 'static {}
+
+    impl FixedStruct for super::Block {}
+    impl FixedStruct for super::FieldNode {}
+    impl FixedStruct for super::Buffer {}
+}
+
+/// Writes a vector of Arrow IPC [Block], [FieldNode] or [Buffer] structs.
+pub fn create_struct_vector<'a, T: fixed::FixedStruct>(
+    builder: &mut flatbuffers::FlatBufferBuilder<'a, impl flatbuffers::Allocator>,
+    items: &[T],
+) -> flatbuffers::WIPOffset<flatbuffers::Vector<'a, T>> {
+    use zerocopy::IntoBytes;
+
+    const { assert!(size_of::<T>().is_multiple_of(8)) };
+    let (words, _) = items.as_bytes().as_chunks::<8>();
+    // The builder prepends each word. Preserve the entire wire image, including Block padding.
+    builder.start_vector::<u64>(words.len());
+    for word in words.iter().rev() {
+        builder.push(u64::from_le_bytes(*word));
+    }
+    // Alignment is in words, but the vector prefix counts complete structs.
+    let offset = builder.end_vector::<u64>(items.len());
+    flatbuffers::WIPOffset::new(offset.value())
+}
+
+impl Buffer {
+    pub(crate) fn push_slot(
+        &self,
+        builder: &mut flatbuffers::FlatBufferBuilder<'_, impl flatbuffers::Allocator>,
+        slot: flatbuffers::VOffsetT,
+    ) {
+        // The vtable points at the first word of the inline struct, written last.
+        builder.push(self.length());
+        builder.push_slot_always(slot, self.offset());
+    }
+}
 
 const ARROW_MAGIC: [u8; 6] = [b'A', b'R', b'R', b'O', b'W', b'1'];
 const CONTINUATION_MARKER: [u8; 4] = [0xff; 4];

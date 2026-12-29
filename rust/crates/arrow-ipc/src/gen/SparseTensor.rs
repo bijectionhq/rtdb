@@ -348,8 +348,7 @@ impl<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> SparseTensorIndexCOOBuilder<'a,
     }
     #[inline]
     pub fn add_indicesBuffer(&mut self, indicesBuffer: &Buffer) {
-        self.fbb_
-            .push_slot_always::<&Buffer>(SparseTensorIndexCOO::VT_INDICESBUFFER, indicesBuffer);
+        indicesBuffer.push_slot(self.fbb_, SparseTensorIndexCOO::VT_INDICESBUFFER);
     }
     #[inline]
     pub fn add_isCanonical(&mut self, isCanonical: bool) {
@@ -553,8 +552,7 @@ impl<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> SparseMatrixIndexCSXBuilder<'a,
     }
     #[inline]
     pub fn add_indptrBuffer(&mut self, indptrBuffer: &Buffer) {
-        self.fbb_
-            .push_slot_always::<&Buffer>(SparseMatrixIndexCSX::VT_INDPTRBUFFER, indptrBuffer);
+        indptrBuffer.push_slot(self.fbb_, SparseMatrixIndexCSX::VT_INDPTRBUFFER);
     }
     #[inline]
     pub fn add_indicesType(&mut self, indicesType: flatbuffers::WIPOffset<Int<'b>>) {
@@ -565,8 +563,7 @@ impl<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> SparseMatrixIndexCSXBuilder<'a,
     }
     #[inline]
     pub fn add_indicesBuffer(&mut self, indicesBuffer: &Buffer) {
-        self.fbb_
-            .push_slot_always::<&Buffer>(SparseMatrixIndexCSX::VT_INDICESBUFFER, indicesBuffer);
+        indicesBuffer.push_slot(self.fbb_, SparseMatrixIndexCSX::VT_INDICESBUFFER);
     }
     #[inline]
     pub fn new(
@@ -1252,8 +1249,7 @@ impl<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> SparseTensorBuilder<'a, 'b, A> 
     }
     #[inline]
     pub fn add_data(&mut self, data: &Buffer) {
-        self.fbb_
-            .push_slot_always::<&Buffer>(SparseTensor::VT_DATA, data);
+        data.push_slot(self.fbb_, SparseTensor::VT_DATA);
     }
     #[inline]
     pub fn new(

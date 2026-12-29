@@ -27,7 +27,7 @@ use std::{cmp::Ordering, mem};
 
 // struct Block, aligned to 8
 #[repr(transparent)]
-#[derive(Clone, Copy, PartialEq, zerocopy::FromBytes, zerocopy::KnownLayout, zerocopy::Immutable, zerocopy::Unaligned)]
+#[derive(Clone, Copy, PartialEq, zerocopy::FromBytes, zerocopy::IntoBytes, zerocopy::KnownLayout, zerocopy::Immutable, zerocopy::Unaligned)]
 pub struct Block(pub [u8; 24]);
 impl Default for Block {
     fn default() -> Self {
@@ -45,20 +45,6 @@ impl core::fmt::Debug for Block {
 }
 
 impl flatbuffers::SimpleToVerifyInSlice for Block {}
-impl<'b> flatbuffers::Push for Block {
-    type Output = Block;
-    /// # Safety
-    /// The builder must provide at least `Self::size()` bytes aligned to `Self::alignment()`.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
-        dst[..self.0.len()].copy_from_slice(&self.0);
-    }
-    #[inline]
-    fn alignment() -> flatbuffers::PushAlignment {
-        flatbuffers::PushAlignment::new(8)
-    }
-}
 
 impl<'a> flatbuffers::Verifiable for Block {
     #[inline]

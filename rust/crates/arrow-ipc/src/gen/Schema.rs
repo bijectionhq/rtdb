@@ -924,7 +924,7 @@ impl flatbuffers::SimpleToVerifyInSlice for Endianness {}
 /// A Buffer represents a single contiguous memory segment
 // struct Buffer, aligned to 8
 #[repr(transparent)]
-#[derive(Clone, Copy, PartialEq, zerocopy::FromBytes, zerocopy::KnownLayout, zerocopy::Immutable, zerocopy::Unaligned)]
+#[derive(Clone, Copy, PartialEq, zerocopy::FromBytes, zerocopy::IntoBytes, zerocopy::KnownLayout, zerocopy::Immutable, zerocopy::Unaligned)]
 pub struct Buffer(pub [u8; 16]);
 impl Default for Buffer {
     fn default() -> Self {
@@ -941,20 +941,6 @@ impl core::fmt::Debug for Buffer {
 }
 
 impl flatbuffers::SimpleToVerifyInSlice for Buffer {}
-impl<'b> flatbuffers::Push for Buffer {
-    type Output = Buffer;
-    /// # Safety
-    /// The builder must provide at least `Self::size()` bytes aligned to `Self::alignment()`.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
-        dst[..self.0.len()].copy_from_slice(&self.0);
-    }
-    #[inline]
-    fn alignment() -> flatbuffers::PushAlignment {
-        flatbuffers::PushAlignment::new(8)
-    }
-}
 
 impl<'a> flatbuffers::Verifiable for Buffer {
     #[inline]

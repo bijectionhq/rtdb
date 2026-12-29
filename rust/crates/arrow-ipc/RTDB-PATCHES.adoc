@@ -63,4 +63,8 @@ Fixed structs use safe little-endian byte conversions and bounded slice copies.
 Inline tensor buffers and fixed vector elements borrow the checked prefix through `zerocopy::FromBytes`.
 The derived traits check that the wire structs admit every byte pattern, permit shared reads and have alignment one.
 The reader checks column counts, types and row counts against the projected schema.
-The crate denies unsafe code except in the three fixed struct `Push` methods.
+The crate forbids unsafe code.
+`create_struct_vector` writes the complete wire bytes of blocks, field nodes and buffers as little-endian words in reverse builder order.
+The vector length counts structs and includes no padding between elements.
+Tensor builders write the inline buffer length first and record the slot at its offset word.
+FlatBuffers 26.12.11 aligns 64-bit scalars to eight bytes on the wire even on targets with narrower native alignment.

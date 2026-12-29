@@ -416,8 +416,8 @@ fn build_uncompressed_batch_message(
 
     // Immutable-object retries require the FlatBuffer bytes produced by Arrow's native StreamWriter.
     let mut builder = flatbuffers::FlatBufferBuilder::new();
-    let descriptors = builder.create_vector(&descriptors);
-    let nodes = builder.create_vector(&nodes);
+    let descriptors = rtdb_arrow_ipc::create_struct_vector(&mut builder, &descriptors);
+    let nodes = rtdb_arrow_ipc::create_struct_vector(&mut builder, &nodes);
     let mut batch = rtdb_arrow_ipc::RecordBatchBuilder::new(&mut builder);
     batch.add_length(ipc_length(rows)?);
     batch.add_nodes(nodes);

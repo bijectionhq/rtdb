@@ -568,8 +568,8 @@ impl IpcDataGenerator {
         arrow_data.extend_from_slice(&PADDING[..pad_len]);
 
         // write data
-        let buffers = fbb.create_vector(&buffers);
-        let nodes = fbb.create_vector(&nodes);
+        let buffers = crate::create_struct_vector(&mut fbb, &buffers);
+        let nodes = crate::create_struct_vector(&mut fbb, &nodes);
         let variadic_buffer = if variadic_buffer_counts.is_empty() {
             None
         } else {
@@ -659,8 +659,8 @@ impl IpcDataGenerator {
         arrow_data.extend_from_slice(&PADDING[..pad_len]);
 
         // write data
-        let buffers = fbb.create_vector(&buffers);
-        let nodes = fbb.create_vector(&nodes);
+        let buffers = crate::create_struct_vector(&mut fbb, &buffers);
+        let nodes = crate::create_struct_vector(&mut fbb, &nodes);
         let variadic_buffer = if variadic_buffer_counts.is_empty() {
             None
         } else {
@@ -1172,8 +1172,8 @@ impl<W: Write> FileWriter<W> {
         write_continuation(&mut self.writer, &self.write_options, 0)?;
 
         let mut fbb = FlatBufferBuilder::new();
-        let dictionaries = fbb.create_vector(&self.dictionary_blocks);
-        let record_batches = fbb.create_vector(&self.record_blocks);
+        let dictionaries = crate::create_struct_vector(&mut fbb, &self.dictionary_blocks);
+        let record_batches = crate::create_struct_vector(&mut fbb, &self.record_blocks);
 
         // dictionaries are already written, so we can reset dictionary tracker to reuse for schema
         self.dictionary_tracker.clear();

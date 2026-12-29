@@ -228,9 +228,9 @@ impl RecordSpans {
             Ok(descriptor)
         }).collect::<Result<Vec<_>>>()?;
         let mut builder = flatbuffers::FlatBufferBuilder::new();
-        let buffers = builder.create_vector(&buffers);
+        let buffers = rtdb_arrow_ipc::create_struct_vector(&mut builder, &buffers);
         // Use Arrow's FlatBuffer construction order for byte-exact spill and receipt framing.
-        let nodes = builder.create_vector(&self.nodes);
+        let nodes = rtdb_arrow_ipc::create_struct_vector(&mut builder, &self.nodes);
         let mut batch = rtdb_arrow_ipc::RecordBatchBuilder::new(&mut builder);
         batch.add_length(i64::try_from(self.rows).map_err(invalid)?);
         batch.add_nodes(nodes);

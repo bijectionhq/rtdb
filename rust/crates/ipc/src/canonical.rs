@@ -333,8 +333,8 @@ fn encode_schema<'b>(
 fn file_footer(schema: &Schema, blocks: &[rtdb_arrow_ipc::Block]) -> Result<Vec<u8>> {
     let mut builder = FlatBufferBuilder::new();
     let schema = encode_schema(&mut builder, schema)?;
-    let dictionaries = builder.create_vector::<rtdb_arrow_ipc::Block>(&[]);
-    let batches = builder.create_vector(blocks);
+    let dictionaries = rtdb_arrow_ipc::create_struct_vector::<rtdb_arrow_ipc::Block>(&mut builder, &[]);
+    let batches = rtdb_arrow_ipc::create_struct_vector(&mut builder, blocks);
     let mut table = rtdb_arrow_ipc::FooterBuilder::new(&mut builder);
     table.add_schema(schema);
     table.add_dictionaries(dictionaries);
@@ -844,8 +844,8 @@ impl Body {
     /// FlatBuffer construction order matches `RecordSpans::metadata()` byte-for-byte.
     fn message_of_length(&self, rows: usize, length: i64) -> Result<Vec<u8>> {
         let mut builder = FlatBufferBuilder::new();
-        let buffers = builder.create_vector(&self.buffers);
-        let nodes = builder.create_vector(&self.nodes);
+        let buffers = rtdb_arrow_ipc::create_struct_vector(&mut builder, &self.buffers);
+        let nodes = rtdb_arrow_ipc::create_struct_vector(&mut builder, &self.nodes);
         let mut table = rtdb_arrow_ipc::RecordBatchBuilder::new(&mut builder);
         table.add_length(i64::try_from(rows).map_err(invalid)?);
         table.add_nodes(nodes);

@@ -1,7 +1,4 @@
 # Files with unsafe Rust: path, sites by kind, premise, why it stands. Read by unsafe_sites.py.
-rust/crates/arrow-ipc/src/gen/File.rs	fn=1	unsafe-memory	Push copies the initialized 24-byte Block into a builder slot aligned to eight bytes.
-rust/crates/arrow-ipc/src/gen/Message.rs	fn=1	unsafe-memory	Push copies the initialized 16-byte FieldNode into a builder slot aligned to eight bytes.
-rust/crates/arrow-ipc/src/gen/Schema.rs	fn=1	unsafe-memory	Push copies the initialized 16-byte Buffer into a builder slot aligned to eight bytes.
 rust/crates/budget/src/arena.rs	block=4	unsafe-memory	Aligned bumps reserve disjoint storage. Each trait object pointer retains the concrete value's drop glue. Exclusive reset drops each recorded value once before freeing chunks with their original allocator and layout.
 rust/crates/budget/src/credit.rs	block=5 fn=4 impl=1	unsafe-memory	BudgetAlloc clones share credit and forward allocation, resizing and deallocation to Global with unchanged layouts. Freezing consumes the vector and transfers its pointer, initialized length and capacity unchanged to a single Global owner after reserving its charge.
 rust/crates/guidance/src/lib.rs	block=1 fn=1 export=2	unsafe-caller	LLVM lends one exclusive aligned guard section through initialization. The edge hook receives a nullable shared reference to a live initialized slot that remains immutable through the hit. These are the sole definitions of the two sancov hooks.
