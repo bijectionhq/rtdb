@@ -11773,6 +11773,7 @@ rust/crates/writer/src/pipeline/cut_evidence.rs	position_holder	verus	keep	r-w1-
 rust/crates/writer/src/pipeline/cut_evidence.rs	prefix_run	verus	keep	r-w1-core	What a new writer adds to the archive's index (prefix_run)	design	active
 rust/crates/writer/src/pipeline/cut_evidence.rs	reclaim_kernel	verus	retire	r-w3-reclaim	No longer an input of reclaim_kernel	design	retired
 rust/crates/writer/src/pipeline/cut_evidence.rs	retained_watch_ack	verus	keep	r-w2-fold	Caller input for retained_watch_ack Verus contract: the evidence calls ask packs::archived with the first position the archive lacks, and the stand names the fenced segments	design	active
+rust/crates/writer/src/pipeline/cut_evidence.rs	seal_index	verus	keep	r-w1-core	The writer checks every record of the segment prefix before skipping stored packs	design	active
 rust/crates/writer/src/pipeline/cut_evidence.rs	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	inferred	active
 rust/crates/writer/src/pipeline/cut_evidence.rs	shown_run	verus	keep	r-w1-core	Which evidence shows that a record committed (shown_run)	design	active
 rust/crates/writer/src/pipeline/cut_evidence.rs	w29_c07_steps	verus	keep	r-w1-core	W29-C07: Pure decisions for historical cuts, birth evidence, filtered fork births, encounter covers and disposal records. (w29_c07_steps)	inferred	active
@@ -11780,6 +11781,7 @@ rust/crates/writer/src/pipeline/cut_evidence.rs	w30_c10_steps	verus	keep	r-w1-co
 rust/crates/writer/src/pipeline/cut_evidence.rs	w41_c04_steps	verus	keep	r-w1-core	W41-C04: Pure decisions for stored votes, fork orders and their plans, given-up heads, replaced roots, versions in effect and the receipts of session writes. (w41_c04_steps)	inferred	active
 rust/crates/writer/src/pipeline/cut_evidence.rs	w9_we_steps	verus	keep	r-w1-core	W9-WE-1..7: pure verified decision steps and state machines for effects (guidance, deterministic), erasure (passes/erasure/plan, passes/erasure), and writer (pipeline/cut_evidence, pipeline/writer/decisions, pipeline/writer/submission) (w9_we_steps)	inferred	active
 rust/crates/writer/src/pipeline/cut_evidence.rs	whole_walk	verus	keep	r-w1-core	A walk over every page of a listing or every position of a span: nothing skipped, nothing twice, and a real end (whole_walk)	inferred	active
+rust/crates/writer/src/pipeline/cut_evidence/archive_prefix.rs	seal_index	verus	keep	r-w1-core	The inclusive range from the segment base through the requested record	design	active
 rust/crates/writer/src/pipeline/cut_evidence/birth_run.rs	birth_run	verus	keep	r-w1-core	Whether the segment that can hold a birth may lose its keys (birth_run)	design	active
 rust/crates/writer/src/pipeline/cut_evidence/births_run.rs	births_run	verus	keep	r-w1-core	Which births prove an ancestry (births_run)	design	active
 rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w29_step.rs	w29_c07_steps	verus	keep	r-w1-core	W29-C07: Pure decisions for historical cuts, birth evidence, filtered fork births, encounter covers and disposal records. (w29_c07_steps)	design	active
@@ -11965,6 +11967,7 @@ rust/crates/writer/src/pipeline/restore.rs	restore_path	verus	keep	r-w1-core	Whi
 rust/crates/writer/src/pipeline/restore.rs	restore_spans	verus	keep	r-w1-core	An interrupted restore's evidence is settled before the next restore, so the head hides exactly what the log undid [N-T, A9]	design	active
 rust/crates/writer/src/pipeline/restore.rs	restored_erase	verus	keep	r-w1-core	An erase reaches a restored database (restored_erase)	design	active
 rust/crates/writer/src/pipeline/restore.rs	rewind_run	verus	keep	r-w1-core	What stands before a restore makes the record that goes back (rewind_run)	design	active
+rust/crates/writer/src/pipeline/restore.rs	seal_index	verus	keep	r-w1-core	Restore asks the archive for the prefix through its recorded position	design	active
 rust/crates/writer/src/pipeline/restore.rs	show_run	verus	keep	r-w1-core	In which order a decided rewind becomes the head that everybody reads: the head is shown over a whole restore only (show_run)	design	active
 rust/crates/writer/src/pipeline/restore.rs	succession	verus	keep	r-w1-core	RTDB.Lineage succession: every debt at a cut is taken over with its timer, named as lost or ended with a reason (inherit, timers, takes_over) (succession)	design	active
 rust/crates/writer/src/pipeline/restore.rs	system_time	verus	keep	r-w6-tenure	Caller input for system_time Verus contract	design	active

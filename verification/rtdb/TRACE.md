@@ -1581,7 +1581,7 @@ The table says what is registered. A run record says what passed.
 | [`schema_text`](../verus/schema_text/area.json) | 24 | 24 | `rust/crates/format/src/batch_ipc/schema_text.rs` |
 | [`scope_ceiling`](../verus/scope_ceiling/area.json) | 4 | 2 | `rust/crates/submit/src/submit/scope_ceiling.rs` |
 | [`scope_verdict`](../verus/scope_verdict/area.json) | 24 | 21 | `rust/crates/cell-bridge/src/standing_admission/step.rs`, `rust/crates/tx-contract/src/writer_admission/scope_step.rs`, `rust/crates/tx-contract/src/writer_admission/seat_grant.rs` |
-| [`seal_index`](../verus/seal_index/area.json) | 9 | 17 | `rust/crates/reclaim-ledger/src/seal_archive/index_step.rs` |
+| [`seal_index`](../verus/seal_index/area.json) | 11 | 20 | `rust/crates/reclaim-ledger/src/seal_archive/index_step.rs`, `rust/crates/writer/src/pipeline/cut_evidence/archive_prefix.rs` |
 | [`sealed_boundary`](../verus/sealed_boundary/area.json) | 4 | 2 | `rust/crates/writer/src/pipeline/fork/sealed_step.rs` |
 | [`sealed_place`](../verus/sealed_place/area.json) | 11 | 7 | `rust/crates/seal/src/place.rs` |
 | [`seam_cuts`](../verus/seam_cuts/area.json) | 17 | 14 | `rust/crates/geometry/src/arcs/seam.rs` |

@@ -1,9 +1,7 @@
-#[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
 use rtdb_value::error::public;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_log::physical::{BatchSeal, Checkpoint, HeldVotes, Cause, SegmentGenesis, SegmentRef};
-use rtdb_reclaim_ledger::{collection::{CollectionRecords, LogRetirement, TrimBasis, TrimEvidence, TrimRefusal}, seal_archive::{AccountedHistory, Archive, PackRange, SegmentRange}};
+use rtdb_reclaim_ledger::{collection::{CollectionRecords, LogRetirement, TrimBasis, TrimEvidence, TrimRefusal}, seal_archive::{AccountedHistory, Archive, SegmentRange}};
 use rtdb_log::seal_pack::{self, malformed as invalid_evidence};
 use rtdb_log::{DatabaseLog, RtdbLog, log_error, segment_log::commitment::StoredFrame};
 use rtdb_log::{sealed_frame::{SealedBirth, SealedFrame}, writer_seal::WriterSeal};
@@ -25,6 +23,8 @@ use rtdb_unit_store::{publication::UploadTag, unit_store::LineageStore};
 use rtdb_storage_encoding::coord::{Cut, DatabaseId, Lsn, Version, WriterEpoch};
 use std::sync::Arc;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod archive_prefix;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod birth_run;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -67,6 +67,7 @@ pub use home_archive::{HOME_OWNER,
 };
 
 const ARCHIVE_PAGE: usize = 128;
+pub(super) use archive_prefix::archive_range;
 pub(super) use packs::PACK_RECORDS;
 #[cfg(test)]
 pub(crate) use packs::{ERASURE_RESERVE_RECORDS, KEPT_EVIDENCE_QUOTAS};
@@ -1296,16 +1297,6 @@ async fn pack_seals(
         }
     }
     Ok(seals)
-}
-
-/// The inclusive prefix to look up, from the segment base through the requested record.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out.first == base,
-        out.last == through,
-))]
-pub(super) fn archive_range(base: Lsn, through: Lsn) -> PackRange {
-    PackRange { first: base, last: through }
 }
 
 impl super::WriterCore {

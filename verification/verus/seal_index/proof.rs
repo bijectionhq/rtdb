@@ -1,10 +1,11 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_storage_encoding;
+extern crate self as rtdb_reclaim_ledger;
 
 use vstd::prelude::*;
 
-/// The declaration that both files read. They look into its position alone.
+/// The index and writer inspect only the physical position.
 pub mod coord {
     use vstd::prelude::*;
 
@@ -17,6 +18,11 @@ pub mod coord {
 // The area `segment_collection` verifies this one.
 #[path = "../../../rust/crates/reclaim-ledger/src/seal_archive/kept.rs"]
 mod kept;
+pub mod seal_archive {
+    pub use crate::kept::PackRange;
+}
+#[path = "../../../rust/crates/writer/src/pipeline/cut_evidence/archive_prefix.rs"]
+mod archive_prefix;
 #[path = "../../../rust/crates/reclaim-ledger/src/seal_archive/index_step.rs"]
 mod index_step;
 

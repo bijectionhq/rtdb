@@ -1,11 +1,23 @@
 //! The archive of seals names each pack once and loses none.
 
+use super::archive_prefix::archive_range;
 use super::index_step::{Place, let_go, ordered, place, seek};
-use super::kept::Entry;
+use super::kept::{Entry, accounted, first_missing};
 use crate::coord::Lsn;
 use vstd::prelude::*;
 
 verus! {
+
+/// A writer can skip only positions accounted for by a stored pack or the retired prefix.
+fn writer_prefix_skips_no_gap(packs: &[Entry], retired: Lsn, base: Lsn, through: Lsn) -> (out: Option<Lsn>)
+    ensures
+        out is None ==> forall|at: u64| base.0 <= at <= through.0 ==>
+            #[trigger] accounted(packs@, retired.0, at),
+        out matches Some(next) ==> base.0 <= next.0 <= through.0
+            && forall|at: u64| base.0 <= at < next.0 ==> #[trigger] accounted(packs@, retired.0, at),
+{
+    first_missing(packs, retired, archive_range(base, through))
+}
 
 /// SEAL-INDEX-1: the pack that the search names is the only one that can hold the position.
 fn no_other_pack_holds_it(packs: &[Entry], retired: Lsn, position: Lsn) -> (at: usize)

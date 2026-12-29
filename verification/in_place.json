@@ -154265,7 +154265,6 @@
     },
     "rust/crates/writer": {
       "in_part": [
-        "rust/crates/writer/src/pipeline/cut_evidence.rs",
         "rust/crates/writer/src/pipeline/writer/stages/answer.rs"
       ],
       "required": {
@@ -154349,7 +154348,7 @@
         "rtdb_writer::pipeline::bound_seed::bound_seed_step::visible_seed": "rust/crates/writer/src/pipeline/bound_seed_step.rs",
         "rtdb_writer::pipeline::bound_seed::bound_seed_w33_step::is_pending": "rust/crates/writer/src/pipeline/bound_seed_w33_step.rs",
         "rtdb_writer::pipeline::bound_seed::bound_seed_w33_step::stays_clean": "rust/crates/writer/src/pipeline/bound_seed_w33_step.rs",
-        "rtdb_writer::pipeline::cut_evidence::archive_range": "rust/crates/writer/src/pipeline/cut_evidence.rs",
+        "rtdb_writer::pipeline::cut_evidence::archive_prefix::archive_range": "rust/crates/writer/src/pipeline/cut_evidence/archive_prefix.rs",
         "rtdb_writer::pipeline::cut_evidence::birth_run::BirthRun::step": "rust/crates/writer/src/pipeline/cut_evidence/birth_run.rs",
         "rtdb_writer::pipeline::cut_evidence::birth_run::begin": "rust/crates/writer/src/pipeline/cut_evidence/birth_run.rs",
         "rtdb_writer::pipeline::cut_evidence::births_run::BirthsRun::step": "rust/crates/writer/src/pipeline/cut_evidence/births_run.rs",
@@ -159848,15 +159847,15 @@
           "defect": "Passes over the link whose commit is the position itself."
         },
         "archive_prefix_skips_earlier_records": {
-          "function": "rtdb_writer::pipeline::cut_evidence::archive_range",
-          "file": "rust/crates/writer/src/pipeline/cut_evidence.rs",
+          "function": "rtdb_writer::pipeline::cut_evidence::archive_prefix::archive_range",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/archive_prefix.rs",
           "find": "PackRange { first: base, last: through }",
           "replace": "PackRange { first: through, last: through }",
           "defect": "Checks only the last record of a multi-record prefix."
         },
         "archive_prefix_stops_at_base": {
-          "function": "rtdb_writer::pipeline::cut_evidence::archive_range",
-          "file": "rust/crates/writer/src/pipeline/cut_evidence.rs",
+          "function": "rtdb_writer::pipeline::cut_evidence::archive_prefix::archive_range",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/archive_prefix.rs",
           "find": "PackRange { first: base, last: through }",
           "replace": "PackRange { first: base, last: base }",
           "defect": "Checks only the first record of a multi-record prefix."

@@ -1,5 +1,5 @@
 {
-  "summary": "The index of the archived packs. What it takes in and what it lets go leaves an index that can be read back, in which no two packs hold one position, and the search names the only pack that can hold a position. Premises: whole_prefix (area segment_collection) says how many packs may be let go, and the index changes by its tag.",
+  "summary": "The index of the archived packs. What it takes in and what it lets go leaves an index that can be read back, in which no two packs hold one position, and the search names the only pack that can hold a position. The writer asks the index for the entire inclusive prefix, so a successful lookup accounts for every position from the segment base through the requested record. Premises: whole_prefix (area segment_collection) says how many packs may be let go, and the index changes by its tag.",
   "flags": [
     "--edition",
     "2024",
@@ -8,7 +8,9 @@
     "silent"
   ],
   "caller_sources": [
-    "rust/crates/reclaim-ledger/src/seal_archive.rs"
+    "rust/crates/reclaim-ledger/src/seal_archive.rs",
+    "rust/crates/writer/src/pipeline/cut_evidence.rs",
+    "rust/crates/writer/src/pipeline/restore.rs"
   ],
   "required_functions": {
     "proof::index_step::sound": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
@@ -19,7 +21,9 @@
     "proof::laws::no_other_pack_holds_it": "verification/verus/seal_index/laws.rs",
     "proof::laws::no_position_is_held_twice": "verification/verus/seal_index/laws.rs",
     "proof::laws::the_mark_passes_no_pack_that_stays": "verification/verus/seal_index/laws.rs",
-    "proof::index_step::accounts": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs"
+    "proof::index_step::accounts": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
+    "proof::archive_prefix::archive_range": "rust/crates/writer/src/pipeline/cut_evidence/archive_prefix.rs",
+    "proof::laws::writer_prefix_skips_no_gap": "verification/verus/seal_index/laws.rs"
   },
   "controls": {
     "an_index_with_a_pack_twice_is_read": {
@@ -312,6 +316,57 @@
         {
           "file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
           "function": "accounts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "archive_prefix_skips_earlier_records": {
+      "defect": "Checks only the last record of a multi-record prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/archive_prefix.rs",
+          "find": "PackRange { first: base, last: through }",
+          "replace": "PackRange { first: through, last: through }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/archive_prefix.rs",
+          "function": "archive_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "archive_prefix_stops_at_base": {
+      "defect": "Checks only the first record of a multi-record prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/archive_prefix.rs",
+          "find": "PackRange { first: base, last: through }",
+          "replace": "PackRange { first: base, last: base }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/archive_prefix.rs",
+          "function": "archive_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_queries_only_the_end": {
+      "defect": "A lookup at the last record alone can miss a gap earlier in the prefix.",
+      "mutate": [
+        {
+          "file": "verification/verus/seal_index/laws.rs",
+          "find": "first_missing(packs, retired, archive_range(base, through))",
+          "replace": "first_missing(packs, retired, archive_range(through, through))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seal_index/laws.rs",
+          "function": "writer_prefix_skips_no_gap",
           "category": "postcondition not satisfied"
         }
       ]
