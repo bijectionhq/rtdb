@@ -50573,6 +50573,9 @@
         }
       },
       "required": {
+        "rtdb_fold_persisted::erasure::read_op::feed_name": "rust/crates/fold-persisted/src/erasure/read_op.rs",
+        "rtdb_fold_persisted::erasure::read_op::redacted_put": "rust/crates/fold-persisted/src/erasure/read_op.rs",
+        "rtdb_fold_persisted::erasure::read_op::stored_operation": "rust/crates/fold-persisted/src/erasure/read_op.rs",
         "rtdb_fold_persisted::obligations::disposal_step::attested": "rust/crates/fold-persisted/src/obligations/disposal_step.rs",
         "rtdb_fold_persisted::expiry_entries::expiry_entries_step::nominated": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
         "rtdb_fold_persisted::expiry_entries::expiry_entries_step::evict_latest": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
@@ -52468,6 +52471,24 @@
         "rtdb_fold_persisted::unread_cell::unread_cell_step::on_page_number": "rust/crates/fold-persisted/src/unread_cell_step.rs"
       },
       "controls": {
+        "A recovered row name is lost when a redacted put has no recorded name.": {
+          "function": "rtdb_fold_persisted::erasure::read_op::feed_name",
+          "file": "rust/crates/fold-persisted/src/erasure/read_op.rs",
+          "find": "Some(key) => Some(key),",
+          "replace": "Some(key) => recorded,"
+        },
+        "A redacted put cannot supply its row name.": {
+          "function": "rtdb_fold_persisted::erasure::read_op::redacted_put",
+          "file": "rust/crates/fold-persisted/src/erasure/read_op.rs",
+          "find": "EventMask::Redact => put,",
+          "replace": "EventMask::Redact => None,"
+        },
+        "A redaction leaves the original stored payload.": {
+          "function": "rtdb_fold_persisted::erasure::read_op::stored_operation",
+          "file": "rust/crates/fold-persisted/src/erasure/read_op.rs",
+          "find": "EventMask::Redact => Some(redacted),",
+          "replace": "EventMask::Redact => Some(original),"
+        },
         "A closed log at a different position authorizes disposal.": {
           "function": "rtdb_fold_persisted::obligations::disposal_step::attested",
           "file": "rust/crates/fold-persisted/src/obligations/disposal_step.rs",

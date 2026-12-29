@@ -11,6 +11,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::read_op::feed_name": "rust/crates/fold-persisted/src/erasure/read_op.rs",
+    "proof::read_op::redacted_put": "rust/crates/fold-persisted/src/erasure/read_op.rs",
+    "proof::read_op::stored_operation": "rust/crates/fold-persisted/src/erasure/read_op.rs",
     "proof::read_op::disclose": "rust/crates/fold-persisted/src/erasure/read_op.rs",
     "proof::read_op::attachment_closed": "rust/crates/fold-persisted/src/erasure/read_op.rs",
     "proof::laws::stored_disclosure": "verification/verus/masked_row/laws.rs",
@@ -35,6 +38,57 @@
     "proof::laws::a_masked_read_discloses_only_the_permitted_operation": "verification/verus/masked_row/laws.rs"
   },
   "controls": {
+    "fold_feed_name": {
+      "defect": "A recovered row name is lost when a redacted put has no recorded name.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/erasure/read_op.rs",
+          "find": "Some(key) => Some(key),",
+          "replace": "Some(key) => recorded,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/erasure/read_op.rs",
+          "function": "feed_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_redacted_put": {
+      "defect": "A redacted put cannot supply its row name.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/erasure/read_op.rs",
+          "find": "EventMask::Redact => put,",
+          "replace": "EventMask::Redact => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/erasure/read_op.rs",
+          "function": "redacted_put",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_stored_operation": {
+      "defect": "A redaction leaves the original stored payload.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/erasure/read_op.rs",
+          "find": "EventMask::Redact => Some(redacted),",
+          "replace": "EventMask::Redact => Some(original),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/erasure/read_op.rs",
+          "function": "stored_operation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "redaction_is_disclosed": {
       "defect": "A restricted reader sees a redaction instead of a deletion.",
       "mutate": [

@@ -604,8 +604,7 @@ class TransactionShellTests(ShellCase):
              "            ).await?;\n            self.handle.require_current_family(&InflightBasis::of(&head)).await?;\n            Ok(page)",
              ("            ).await?;\n            Ok(page)",)),
             ("captured-erasure", "a decoded redaction preserves its original event without the payload",
-             "EventMask::Erase => None,\n        EventMask::Delete => Some(StoredEvent { operation: StoredOperation::DELETE, ..event }),\n        EventMask::Redact => Some(StoredEvent { operation: StoredOperation::Redacted, ..event })",
-             ("Some(StoredEvent { operation: StoredOperation::DELETE, ..event })",)),
+             "masked_as(stored_event_mask(masks, table, &event), event)", ("Some(event)",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

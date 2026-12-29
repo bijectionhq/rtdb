@@ -40,7 +40,7 @@
         "rust/crates/fold-persisted/src/erasure.rs"
       ],
       "require": {
-        "a masked assertion replaces the entire stored operation without disclosing its payload": "pub fn masked_stored_event\\([^{}]*\\) -> Option<StoredEvent> \\{[^{}]*\\{[^{}]*EventMask::Delete => Some\\(StoredEvent \\{ operation: StoredOperation::DELETE, \\.\\.event \\}\\),\\s*EventMask::Redact => Some\\(StoredEvent \\{ operation: StoredOperation::Redacted, \\.\\.event \\}\\),"
+        "a masked assertion replaces the entire stored operation without disclosing its payload": "(?s)pub\\s+fn\\s+masked_stored_event\\(masks:\\s+&LineageErasures,\\s+table:\\s+&TableRef,\\s+event:\\s+StoredEvent\\)\\s+->\\s+Option<StoredEvent>\\s+\\{\\s+masked_as\\(stored_event_mask\\(masks,\\s+table,\\s+&event\\),\\s+event\\)\\s+\\}.*?fn\\s+masked_as\\(mask:\\s+EventMask,\\s+event:\\s+StoredEvent\\)\\s+->\\s+Option<StoredEvent>\\s+\\{\\s+let\\s+operation\\s+=\\s+read_op::stored_operation\\(mask,\\s+event\\.operation,\\s+StoredOperation::DELETE,\\s+StoredOperation::Redacted\\)\\?;\\s+Some\\(StoredEvent\\s+\\{\\s+operation,\\s+\\.\\.event\\s+\\}\\)"
       }
     },
     {

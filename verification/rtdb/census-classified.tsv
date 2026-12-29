@@ -13966,9 +13966,10 @@ rust/crates/fold-persisted/src/erasure.rs	hidden	shell	Projects the complete Ver
 rust/crates/fold-persisted/src/erasure.rs	hides_put_header	shell	Uses event_mask on the attachment-free range and tests the resulting read_op::slot.
 rust/crates/fold-persisted/src/erasure.rs	hides_stored_event	shell	tests for a masking slot selected by stored_event_slot
 rust/crates/fold-persisted/src/erasure.rs	mask_page_for_compaction	shell	Applies the captured EventMask to the page and passes the original digest and page to redact under erasure-removal.
+rust/crates/fold-persisted/src/erasure.rs	masked_as	shell	Reassembles the original coordinates with the operation selected by read_op::stored_operation.
 rust/crates/fold-persisted/src/erasure.rs	masked_event_op	shell	passes the captured mask to read_op::operation
+rust/crates/fold-persisted/src/erasure.rs	masked_feed_event	shell	Decodes the binary _id from the put admitted by redacted_put and installs feed_name on the event returned by masked_as.
 rust/crates/fold-persisted/src/erasure.rs	masked_router_sections	shell	Maps the exact and marked router model IDs in the erase ledger to their section identities.
-rust/crates/fold-persisted/src/erasure.rs	masked_stored_event	shell	Applies the four stored_event_mask outcomes to the original event, stripping admission for both replacements under captured-erasure.
 rust/crates/fold-persisted/src/erasure.rs	page_event_mask	shell	propagates catalog errors to captured_mask and passes readable evidence to known_units
 rust/crates/fold-persisted/src/erasure.rs	project_read_event	shell	Supplies the stored operation, admission and table-wide access comparison to disclose.
 rust/crates/fold-persisted/src/erasure.rs	project_read_op	shell	projects all-row access into read_op::told

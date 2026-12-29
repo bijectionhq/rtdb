@@ -40,6 +40,44 @@ pub(super) fn attachment_closed<E>(read: Result<bool, E>) -> bool {
     match read { Ok(closed) => closed, Err(_) => true }
 }
 
+/// The same event coordinates survive either replacement, but none of the old operation does.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    mask is Retain ==> out == Some(original),
+    mask is Erase <==> out is None,
+    mask is Delete ==> out == Some(delete),
+    mask is Redact ==> out == Some(redacted),
+))]
+pub(super) fn stored_operation<T>(mask: EventMask, original: T, delete: T, redacted: T) -> Option<T> {
+    match mask {
+        EventMask::Retain => Some(original),
+        EventMask::Erase => None,
+        EventMask::Delete => Some(delete),
+        EventMask::Redact => Some(redacted),
+    }
+}
+
+/// Only a redacted put supplies its cells for recovering the removed row's name.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if mask is Redact { put } else { None },
+))]
+pub(super) fn redacted_put<T>(mask: EventMask, put: Option<T>) -> Option<T> {
+    match mask {
+        EventMask::Redact => put,
+        EventMask::Retain | EventMask::Erase | EventMask::Delete => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    recovered is Some ==> out == recovered,
+    recovered is None ==> out == recorded,
+))]
+pub(super) fn feed_name<T>(recovered: Option<T>, recorded: Option<T>) -> Option<T> {
+    match recovered {
+        Some(key) => Some(key),
+        None => recorded,
+    }
+}
+
 /// Which attachments a row still needs after checking the exact coordinate.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, Eq, PartialEq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -85,6 +123,20 @@ pub(super) fn slot(mask: EventMask) -> Option<Slot> {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_redacted_put_can_replace_the_recorded_feed_name() {
+        for (mask, operation, name) in [
+            (EventMask::Retain, Some(1), Some(4)),
+            (EventMask::Erase, None, Some(4)),
+            (EventMask::Delete, Some(2), Some(4)),
+            (EventMask::Redact, Some(3), Some(5)),
+        ] {
+            assert_eq!(stored_operation(mask, 1, 2, 3), operation);
+            assert_eq!(feed_name(redacted_put(mask, Some(5)), Some(4)), name);
+            assert_eq!(feed_name(redacted_put(mask, None), Some(4)), Some(4));
+        }
+    }
 
     #[test]
     fn only_a_restricted_redaction_replaces_the_operation() {

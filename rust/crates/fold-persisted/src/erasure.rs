@@ -149,24 +149,21 @@ pub fn masked_stored_event(masks: &LineageErasures, table: &TableRef, event: Sto
 /// holds the image, because a delete names none and the erase tells the same reader of the row.
 pub(crate) fn masked_feed_event(masks: &LineageErasures, table: &TableRef, event: StoredEvent) -> Option<StoredEvent> {
     let mask = stored_event_mask(masks, table, &event);
-    let named = match (&event.operation, mask) {
-        (StoredOperation::Put(cells), EventMask::Redact) => match cells.get("_id") {
-            Some(Value::Binary(key) | Value::FixedSizeBinary(key)) => Some(Arc::from(key.as_slice())),
-            _ => None,
-        },
+    let put = match &event.operation {
+        StoredOperation::Put(cells) => Some(cells),
         _ => None,
     };
+    let named = read_op::redacted_put(mask, put).and_then(|cells| match cells.get("_id") {
+        Some(Value::Binary(key) | Value::FixedSizeBinary(key)) => Some(Arc::from(key.as_slice())),
+        _ => None,
+    });
     let masked = masked_as(mask, event)?;
-    Some(StoredEvent { entity_key: named.or(masked.entity_key), ..masked })
+    Some(StoredEvent { entity_key: read_op::feed_name(named, masked.entity_key), ..masked })
 }
 
 fn masked_as(mask: EventMask, event: StoredEvent) -> Option<StoredEvent> {
-    match mask {
-        EventMask::Retain => Some(event),
-        EventMask::Erase => None,
-        EventMask::Delete => Some(StoredEvent { operation: StoredOperation::DELETE, ..event }),
-        EventMask::Redact => Some(StoredEvent { operation: StoredOperation::Redacted, ..event }),
-    }
+    let operation = read_op::stored_operation(mask, event.operation, StoredOperation::DELETE, StoredOperation::Redacted)?;
+    Some(StoredEvent { operation, ..event })
 }
 
 /// Router sections masked by the lineage erase ledger, including entries of surviving versions.

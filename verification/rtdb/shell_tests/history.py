@@ -1289,10 +1289,10 @@ class HistoryShellTests(ShellCase):
             ("an attachment-only match redacts after checking the exact event coordinate",
              "Ok(EventMask::of(header.op, slot, closed))", "Ok(EventMask::of(header.op, None, closed))"),
             ("an exact tombstone keeps the original valid slice and discards the payload",
-             "EventMask::Delete => Some(StoredEvent { operation: StoredOperation::DELETE, ..event }),\n"
-             "        EventMask::Redact => Some(StoredEvent { operation: StoredOperation::Redacted, ..event }),",
-             "EventMask::Delete => Some(StoredEvent { operation: StoredOperation::DELETE, ..event }),\n"
-             "        EventMask::Redact => Some(event),"),
+             "read_op::stored_operation(mask, event.operation, StoredOperation::DELETE, StoredOperation::Redacted)?",
+             "event.operation"),
+            ("an exact tombstone keeps the original valid slice and discards the payload",
+             "read_op::feed_name(named, masked.entity_key)", "masked.entity_key"),
             ("the retained batch feed keeps a masked delete as a payload-free delete",
              "rtdb_fold_persisted::erasure::masked_stored_event(erased, &table, event)", "Some(event)"),
             ("projected histories read needed unit attachments and return the requested projection",
@@ -3060,6 +3060,8 @@ class HistoryShellTests(ShellCase):
              "file.clip_event(event)", "Some(event)"),
             ("every wanted row reaches the lineage mask after file clipping",
              "if history.is_raw()", "if true"),
+            ("every wanted row reaches the lineage mask after file clipping",
+             "masked_feed_event(erased, table, event)", "Some(event)"),
             (offer, "history.erase(header);", ""),
             (offer, "history.leave_unread(header, columns);", ""),
             (offer, "if older { history.leave_older(); }", ""),
