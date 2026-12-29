@@ -13,6 +13,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::auth_step::a_value_has_one_place": "rust/crates/flight-sql/src/auth_step.rs",
+    "proof::auth_step::a_cookie_is_passed": "rust/crates/flight-sql/src/auth_step.rs",
     "proof::auth_step::is_blank": "rust/crates/flight-sql/src/auth_step.rs",
     "proof::auth_step::sign_at": "rust/crates/flight-sql/src/auth_step.rs",
     "proof::auth_step::first_shown": "rust/crates/flight-sql/src/auth_step.rs",
@@ -37,6 +39,36 @@
     "proof::laws::bound_parent_keeps_the_suffix": "verification/verus/w26_c05_steps/laws.rs"
   },
   "controls": {
+    "cookie_keeps_trailing_blanks": {
+      "defect": "Extend the trimmed value to the end of the cookie even when it has trailing blanks.",
+      "mutate": [{"file":"rust/crates/flight-sql/src/auth_step.rs","find":"assert(last == end);","replace":"assert(limit == end);"}],
+      "expect": [{"file":"rust/crates/flight-sql/src/auth_step.rs","function":"a_value_has_one_place","category":"assertion failed"}]
+    },
+    "cookie_skips_next_candidate": {
+      "defect": "Exclude the next cookie from the search before inspecting its value.",
+      "mutate": [{"file":"rust/crates/flight-sql/src/auth_step.rs","find":"ensures none_before(bytes, name, limit + 1),","replace":"ensures none_before(bytes, name, limit + 1), none_before(bytes, name, limit + 2),"}],
+      "expect": [{"file":"rust/crates/flight-sql/src/auth_step.rs","function":"a_cookie_is_passed","category":"postcondition not satisfied"}]
+    },
+    "qualified_parent_requires_prefix": {
+      "defect": "Exclude a separator at byte zero even though the parent can be empty.",
+      "mutate": [{"file":"verification/verus/w26_c05_steps/laws.rs","find":"ensures left == right,","replace":"ensures left == right, left > 0,"}],
+      "expect": [{"file":"verification/verus/w26_c05_steps/laws.rs","function":"a_name_has_one_first_dot","category":"postcondition not satisfied"}]
+    },
+    "search_skips_first_cookie": {
+      "defect": "Treat the cookie at byte zero as already ruled out.",
+      "mutate": [{"file":"verification/verus/w26_c05_steps/laws.rs","find":"auth_step::none_before(bytes, name, 0)","replace":"auth_step::none_before(bytes, name, 1)"}],
+      "expect": [{"file":"verification/verus/w26_c05_steps/laws.rs","function":"nothing_is_passed_before_the_header","category":"postcondition not satisfied"}]
+    },
+    "value_excludes_equals": {
+      "defect": "Treat an equals sign inside a cookie value as a cookie separator.",
+      "mutate": [{"file":"verification/verus/w26_c05_steps/laws.rs","find":"ensures bytes[at] != 59,","replace":"ensures bytes[at] != 61,"}],
+      "expect": [{"file":"verification/verus/w26_c05_steps/laws.rs","function":"a_value_ends_with_its_cookie","category":"postcondition not satisfied"}]
+    },
+    "column_excludes_last_day": {
+      "defect": "Exclude the last representable day from the inclusive interval.",
+      "mutate": [{"file":"verification/verus/w26_c05_steps/laws.rs","find":"ensures bind_step::fits_column(day),","replace":"ensures bind_step::fits_column(day) && day < 2_147_483_647,"}],
+      "expect": [{"file":"verification/verus/w26_c05_steps/laws.rs","function":"a_day_between_two_that_fit_fits","category":"postcondition not satisfied"}]
+    },
     "w26_c05_skip_put": {
       "defect": "A put no longer contributes its attachment units.",
       "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/read_set/cells_step.rs","find":"        Some(cells) => Some((iid, cells)),","replace":"        Some(cells) => None,"}],
