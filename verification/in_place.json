@@ -16622,6 +16622,8 @@
         "rust/crates/cell/src/tenure.rs"
       ],
       "required": {
+        "rtdb_cell::observed::observation_step::position_source": "rust/crates/cell/src/observed/observation_step.rs",
+        "rtdb_cell::disposable::disposable_step::eligible": "rust/crates/cell/src/disposable/disposable_step.rs",
         "rtdb_cell::handoff::handoff_step::contains_prefix": "rust/crates/cell/src/handoff_step.rs",
         "rtdb_cell::agent::residency::attachment_step::successor_key": "rust/crates/cell/src/agent/residency/attachment_step.rs",
         "rtdb_cell::lifecycle::seats::restore::restore_step::recheck": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs",
@@ -17788,6 +17790,20 @@
         "rtdb_cell::maintenance::executor::collection_step::awake_action": "rust/crates/cell/src/maintenance/executor/collection_step.rs"
       },
       "controls": {
+        "cell_position_source": {
+          "function": "rtdb_cell::observed::observation_step::position_source",
+          "file": "rust/crates/cell/src/observed/observation_step.rs",
+          "find": "if let Some(at) = end { return Position::Known(at); }",
+          "replace": "if let Some(at) = end { if at > 0 { return Position::Known(at); } }",
+          "defect": "Lets a local log override an unborn retirement at position zero."
+        },
+        "cell_eligible": {
+          "function": "rtdb_cell::disposable::disposable_step::eligible",
+          "file": "rust/crates/cell/src/disposable/disposable_step.rs",
+          "find": "(Recorded::Unborn, _) => Some(Over::Unborn),",
+          "replace": "(Recorded::Unborn, _) => None,",
+          "defect": "Leaves an unborn retirement without disposal authority."
+        },
         "cell_contains_prefix": {
           "function": "rtdb_cell::handoff::handoff_step::contains_prefix",
           "file": "rust/crates/cell/src/handoff_step.rs",

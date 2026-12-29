@@ -33,4 +33,7 @@ mod collection_step;
 use claim_step::FireOutcome;
 use succession::Stage;
 
+#[path = "../../../rust/crates/cell/src/disposable/disposable_step.rs"]
+mod disposable_step;
+
 fn main() {}

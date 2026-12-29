@@ -9,32 +9,39 @@ use rtdb_storage_encoding::coord::DatabaseId;
 use rtdb_store::register::Db;
 use rtdb_value::error::Result;
 
-/// How a database ended whose data goes.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Over {
-    /// Its last record is at `end`.
-    Dropped { end: u64, order: DropOrder },
-    /// Nothing was ever born under the id. A birth that lost to the retirement can have left a log.
-    Unborn,
-}
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod disposable_step;
+pub(crate) use disposable_step::Over;
 
 /// A database that its standing gives to disposal.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Disposable {
     pub(crate) db: Db,
-    pub(crate) over: Over,
+    pub(crate) over: Over<DropOrder>,
 }
 
 impl Disposable {
     /// `None` for a live database, for one whose data another database carries on, and for a lost one.
     pub fn of(db: Db, record: &StandingRecord) -> Result<Option<Self>> {
-        let over = match (record.standing()?, record.end_order()) {
-            (Standing::Ended(TerminalDecision::Dropped { end_position }), Some(EndingOrder::Drop(order))) =>
-                Over::Dropped { end: end_position, order: order.clone() },
-            (Standing::Ended(TerminalDecision::Unborn), _) => Over::Unborn,
-            (Standing::Ended(_) | Standing::Live { .. }, _) => return Ok(None),
+        use disposable_step::Recorded;
+        let recorded = match record.standing()? {
+            Standing::Live { .. } => Recorded::Live,
+            Standing::Ended(TerminalDecision::Unborn) => Recorded::Unborn,
+            Standing::Ended(TerminalDecision::Dropped { end_position }) => Recorded::Dropped(end_position),
+            Standing::Ended(TerminalDecision::Sealed { .. }) => Recorded::Sealed,
+            Standing::Ended(TerminalDecision::Lost { .. }) => Recorded::Lost,
         };
-        Ok(Some(Self { db, over }))
+        let order = match record.end_order() {
+            Some(EndingOrder::Drop(order)) => Some(order),
+            Some(EndingOrder::Successor(_)) | None => None,
+        };
+        Ok(disposable_step::eligible(recorded, order).map(|over| Self {
+            db,
+            over: match over {
+                Over::Unborn => Over::Unborn,
+                Over::Dropped { end, order } => Over::Dropped { end, order: order.clone() },
+            },
+        }))
     }
 
     pub fn database(&self) -> Db { self.db }

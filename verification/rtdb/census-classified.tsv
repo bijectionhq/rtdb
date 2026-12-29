@@ -5373,6 +5373,7 @@ rust/crates/cell/src/decide.rs	wake	shell	thin orchestration/IO shell delegating
 rust/crates/cell/src/decide.rs	wake_refused	shell	thin orchestration/IO shell delegating pure decisions to decide_step and verified kernels
 rust/crates/cell/src/decide/quiet_window.rs	admit	shell	rate_inflated supplies the longest wait and loss_budget_fits judges it against ACT_TIMEOUT before mapping refusal
 rust/crates/cell/src/disposable.rs	drop_record	shell	Projects the record from a dropped database.
+rust/crates/cell/src/disposable.rs	of	shell	Projects the standing and drop order for eligible and clones only the authorized order.
 rust/crates/cell/src/disposable.rs	ordered_version	shell	Projects the expected version from an ordered drop basis.
 rust/crates/cell/src/disposable.rs	retire_orphan_log	shell	Asks the log administrator to retire the unborn log when it exists.
 rust/crates/cell/src/disposal.rs	checked	shell	Reads the log and fork evidence for EndedDatabase::checked or retires the orphan log.
@@ -6075,10 +6076,13 @@ rust/crates/cell/src/observed.rs	left	shell	Passes standing and log absence to l
 rust/crates/cell/src/observed.rs	life	shell	Translates Standing::is_ended to the corresponding HeadLife.
 rust/crates/cell/src/observed.rs	of	shell	Maps the location from locate_log to the corresponding log state and preserves its payload.
 rust/crates/cell/src/observed.rs	parked_end	shell	Passes the parked cut to StandingRecord::parked_at.
+rust/crates/cell/src/observed.rs	position	shell	Projects the terminal position and log state for position_source and reads the keeper tip only on AskTip.
 rust/crates/cell/src/observed.rs	reached	shell	Projects the observed cut and revision into the head bounded by standing_bound.
 rust/crates/cell/src/observed.rs	read	shell	Reads standing before log state and submits the observed bound to require_at.
 rust/crates/cell/src/observed.rs	stage	shell	Supplies the terminal and parked facts to head_stage.
 rust/crates/cell/src/observed.rs	writer	shell	Projects the record seat only from the Writing variant.
+rust/crates/cell/src/observed_line.rs	unreadable	shell	Constructs the typed seal refusal for an unreadable root.
+rust/crates/cell/src/peer/node.rs	served_log	shell	Borrows the configured revocations log or reports the missing served claims port.
 rust/crates/cell/src/pool_ceiling.rs	covers_only	shell	checks exclusivity through covers_only with the parsed pool ceiling
 rust/crates/cell/src/pool_ceiling.rs	covers_pool	shell	projects the pool name and cell-wide authority into covers
 rust/crates/cell/src/lifecycle/placed_caller.rs	not_admitted	shell	constructs ACCESS_DENIED for an inadmissible order

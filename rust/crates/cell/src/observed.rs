@@ -124,11 +124,22 @@ impl Observed {
 
     /// The last position of the database. It asks the keepers only while a writer has the log.
     pub async fn position(&self, log: &ScopedLog) -> Result<Lsn> {
-        match (&self.standing, &self.log) {
-            (Standing::Ended(decision), _) => Ok(Lsn(end_position(decision))),
-            (_, LogPlace::Parked { through, .. } | LogPlace::Over { through }) => Ok(*through),
-            (_, LogPlace::Writing(_)) => log.log.tip(DatabaseId::from(self.db.0)).await.map_err(StorageRefusal::anomaly),
-            (_, LogPlace::Returning | LogPlace::Absent) => Err(StorageRefusal::NotFound.anomaly()),
+        use observation_step::{LogPosition, Position};
+        let end = match &self.standing {
+            Standing::Ended(decision) => Some(end_position(decision)),
+            Standing::Live { .. } => None,
+        };
+        let local = match &self.log {
+            LogPlace::Writing(_) => LogPosition::Writing,
+            LogPlace::Parked { through, .. } => LogPosition::Parked(through.0),
+            LogPlace::Over { through } => LogPosition::Over(through.0),
+            LogPlace::Returning => LogPosition::Returning,
+            LogPlace::Absent => LogPosition::Absent,
+        };
+        match observation_step::position_source(end, local) {
+            Position::Known(at) => Ok(Lsn(at)),
+            Position::AskTip => log.log.tip(DatabaseId::from(self.db.0)).await.map_err(StorageRefusal::anomaly),
+            Position::Missing => Err(StorageRefusal::NotFound.anomaly()),
         }
     }
 }

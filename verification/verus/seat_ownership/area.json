@@ -88,7 +88,8 @@
     "proof::observation_step::left_pool": "rust/crates/cell/src/observed/observation_step.rs",
     "proof::observation_step::head_stage": "rust/crates/cell/src/observed/observation_step.rs",
     "proof::receipt_step::has_record": "rust/crates/cell/src/lifecycle/seats/evidence/receipt_step.rs",
-    "proof::receipt_step::cut_proven": "rust/crates/cell/src/lifecycle/seats/evidence/receipt_step.rs"
+    "proof::receipt_step::cut_proven": "rust/crates/cell/src/lifecycle/seats/evidence/receipt_step.rs",
+    "proof::observation_step::position_source": "rust/crates/cell/src/observed/observation_step.rs"
   },
   "controls": {
     "due_retry_waits_an_extra_tick": {
@@ -1398,6 +1399,23 @@
         {
           "file": "rust/crates/cell/src/lifecycle/seats/evidence/receipt_step.rs",
           "function": "cut_proven",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_position_source": {
+      "defect": "Lets a local log override an unborn retirement at position zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/observed/observation_step.rs",
+          "find": "if let Some(at) = end { return Position::Known(at); }",
+          "replace": "if let Some(at) = end { if at > 0 { return Position::Known(at); } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/observed/observation_step.rs",
+          "function": "position_source",
           "category": "postcondition not satisfied"
         }
       ]

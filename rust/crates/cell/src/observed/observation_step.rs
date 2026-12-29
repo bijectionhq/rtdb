@@ -57,3 +57,38 @@ pub(super) fn left_pool(ended: bool, absent: bool) -> bool {
 pub(super) fn head_stage(ended: bool, parked: bool) -> Stage {
     if ended { Stage::End } else if parked { Stage::Cold } else { Stage::Hot }
 }
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum LogPosition {
+    Writing,
+    Parked(u64),
+    Over(u64),
+    Returning,
+    Absent,
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Position {
+    Known(u64),
+    AskTip,
+    Missing,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match end {
+        Some(at) => Position::Known(at),
+        None => match log {
+            LogPosition::Writing => Position::AskTip,
+            LogPosition::Parked(at) | LogPosition::Over(at) => Position::Known(at),
+            LogPosition::Returning | LogPosition::Absent => Position::Missing,
+        },
+    },
+))]
+pub(super) fn position_source(end: Option<u64>, log: LogPosition) -> Position {
+    if let Some(at) = end { return Position::Known(at); }
+    match log {
+        LogPosition::Parked(at) | LogPosition::Over(at) => Position::Known(at),
+        LogPosition::Writing => Position::AskTip,
+        LogPosition::Returning | LogPosition::Absent => Position::Missing,
+    }
+}
