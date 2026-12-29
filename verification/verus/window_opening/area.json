@@ -18,6 +18,21 @@
     "proof::laws::an_open_window_starts_at_or_below_the_witness": "verification/verus/window_opening/laws.rs"
   },
   "controls": {
+    "forget_first_deadline": {
+      "defect": "The next part starts a fresh resolution without the first deadline.",
+      "mutate": [{"file": "verification/verus/window_opening/laws.rs", "find": "resolution_deadline(current, next_bound, family, Some(first))", "replace": "resolution_deadline(current, next_bound, family, None)"}],
+      "expect": [{"file": "verification/verus/window_opening/laws.rs", "function": "a_later_part_cannot_restart_a_resolution", "category": "assertion failed"}]
+    },
+    "wait_one_tick_too_long": {
+      "defect": "The wait ends one tick after the opening.",
+      "mutate": [{"file": "verification/verus/window_opening/laws.rs", "find": "assert(lower + delay == opens);", "replace": "assert(lower + delay == opens + 1);"}],
+      "expect": [{"file": "verification/verus/window_opening/laws.rs", "function": "the_wait_reaches_the_opening", "category": "assertion failed"}]
+    },
+    "opening_excludes_equality": {
+      "defect": "An open window must start strictly before the witnessed lower bound.",
+      "mutate": [{"file": "verification/verus/window_opening/laws.rs", "find": "opens < ends && opens <= lower", "replace": "opens < ends && opens < lower"}],
+      "expect": [{"file": "verification/verus/window_opening/laws.rs", "function": "an_open_window_starts_at_or_below_the_witness", "category": "assertion failed"}]
+    },
     "a_later_part_restarts_the_deadline": {
       "defect": "A member ignores an earlier deadline from the first local part.",
       "mutate": [

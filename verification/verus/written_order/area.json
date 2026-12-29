@@ -36,6 +36,16 @@
     "proof::laws::min_and_max_take_only_what_has_a_place": "verification/verus/written_order/laws.rs"
   },
   "controls": {
+    "minimum_is_also_maximum": {
+      "defect": "The transitive winner must also win in the opposite direction.",
+      "mutate": [{"file": "verification/verus/written_order/laws.rs", "find": "ensures stands(a, c, minimum),", "replace": "ensures stands(a, c, minimum), stands(a, c, !minimum),"}],
+      "expect": [{"file": "verification/verus/written_order/laws.rs", "function": "standing_carries_over", "category": "postcondition not satisfied"}]
+    },
+    "tied_ends_need_equal_lengths": {
+      "defect": "Two equal sets of rows must have the same multiplicities in total.",
+      "mutate": [{"file": "verification/verus/written_order/laws.rs", "find": "ensures placed(x), placed(y), written(x, y) == Ordering::Equal,", "replace": "ensures placed(x), placed(y), written(x, y) == Ordering::Equal, a.len() == b.len(),"}],
+      "expect": [{"file": "verification/verus/written_order/laws.rs", "function": "two_ends_tie", "category": "postcondition not satisfied"}]
+    },
     "a_decimal_has_no_places": {
       "defect": "All decimals that tie are one form.",
       "mutate": [

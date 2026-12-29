@@ -13,6 +13,16 @@
     "proof::laws::a_seen_definition_does_not_count": "verification/verus/whole_change/laws.rs"
   },
   "controls": {
+    "last_restore_omitted": {
+      "defect": "The restore search stops before the last mark.",
+      "mutate": [{"file": "verification/verus/whole_change/laws.rs", "find": "one_counts(restores, marked, restores.len() as int, since)", "replace": "one_counts(restores, marked, restores.len() as int - 1, since)"}],
+      "expect": [{"file": "verification/verus/whole_change/laws.rs", "function": "a_restore_after_the_basis_counts", "category": "postcondition not satisfied"}]
+    },
+    "basis_definition_counts": {
+      "defect": "A definition exactly at the basis counts as a later change.",
+      "mutate": [{"file": "verification/verus/whole_change/laws.rs", "find": "ensures !counted(Some(at), since),", "replace": "ensures counted(Some(at), since) == (at == since),"}],
+      "expect": [{"file": "verification/verus/whole_change/laws.rs", "function": "a_seen_definition_does_not_count", "category": "postcondition not satisfied"}]
+    },
     "a_restore_is_not_counted": {
       "defect": "A restore after the basis is no change of the table.",
       "mutate": [

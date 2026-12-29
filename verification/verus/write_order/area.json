@@ -23,6 +23,26 @@
     "proof::laws::the_last_write_is_told": "verification/verus/write_order/laws.rs"
   },
   "controls": {
+    "prefix_includes_new_batches": {
+      "defect": "The old prefix is also required to cover every newly appended batch.",
+      "mutate": [{"file": "verification/verus/write_order/laws.rs", "find": "events_at(earlier, batches) == events_at(now, batches),", "replace": "events_at(earlier, batches) == events_at(now, batches),\n        through_batch(earlier, batches) == through_batch(now, now.len() as int),"}],
+      "expect": [{"file": "verification/verus/write_order/laws.rs", "function": "a_later_batch_moves_no_earlier_row", "category": "postcondition not satisfied"}]
+    },
+    "event_required_after_batch": {
+      "defect": "Every remaining batch must have a later event.",
+      "mutate": [{"file": "verification/verus/write_order/laws.rs", "find": "ensures preceding[at] <= events,", "replace": "ensures preceding[at] < events,"}],
+      "expect": [{"file": "verification/verus/write_order/laws.rs", "function": "no_event_after", "category": "postcondition not satisfied"}]
+    },
+    "event_required_before_batch": {
+      "defect": "Every remaining batch must follow an event beyond the saved position.",
+      "mutate": [{"file": "verification/verus/write_order/laws.rs", "find": "ensures written.events <= preceding[at],", "replace": "ensures written.events < preceding[at],"}],
+      "expect": [{"file": "verification/verus/write_order/laws.rs", "function": "no_event_before", "category": "postcondition not satisfied"}]
+    },
+    "empty_batch_suffix_forbidden": {
+      "defect": "The suffix must advance by at least one batch even at the saved position.",
+      "mutate": [{"file": "verification/verus/write_order/laws.rs", "find": "ensures before(preceding, WritePosition { events, batches: upto })", "replace": "ensures written.batches < upto, before(preceding, WritePosition { events, batches: upto })"}],
+      "expect": [{"file": "verification/verus/write_order/laws.rs", "function": "batches_follow", "category": "postcondition not satisfied"}]
+    },
     "a_batch_is_already_read": {
       "defect": "A fresh transaction read skips its first batch.",
       "mutate": [

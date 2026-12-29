@@ -26,6 +26,26 @@
     "proof::laws::a_commit_retains_the_new_slots_once": "verification/verus/whole_answer/laws.rs"
   },
   "controls": {
+    "zero_count_rejected": {
+      "defect": "A signed count must be strictly positive.",
+      "mutate": [{"file": "verification/verus/whole_answer/laws.rs", "find": "count <==> value >= 0", "replace": "count <==> value > 0"}],
+      "expect": [{"file": "verification/verus/whole_answer/laws.rs", "function": "signed_measure_domains", "category": "assertion failed"}]
+    },
+    "first_page_counted_twice": {
+      "defect": "The split merge adds the first page again in place of the second.",
+      "mutate": [{"file": "verification/verus/whole_answer/laws.rs", "find": "merge_count(prefix.unwrap(), second)", "replace": "merge_count(prefix.unwrap(), first)"}],
+      "expect": [{"file": "verification/verus/whole_answer/laws.rs", "function": "two_count_pages_fit_together", "category": "assertion failed"}]
+    },
+    "swapped_group_widths": {
+      "defect": "The caller checks the measure width against the number of keys and vice versa.",
+      "mutate": [{"file": "verification/verus/whole_answer/laws.rs", "find": "matches_width(keys, measures, width)", "replace": "matches_width(measures, keys, width)"}],
+      "expect": [{"file": "verification/verus/whole_answer/laws.rs", "function": "accepted_terms_address_each_group", "category": "assertion failed"}]
+    },
+    "replacement_charge_lost": {
+      "defect": "The returned bytes omit the charge for replaced slots.",
+      "mutate": [{"file": "verification/verus/whole_answer/laws.rs", "find": "returned + added == pending + replaced", "replace": "returned + added == pending"}],
+      "expect": [{"file": "verification/verus/whole_answer/laws.rs", "function": "a_commit_retains_the_new_slots_once", "category": "assertion failed"}]
+    },
     "zero_count_is_negative": {
       "defect": "A legitimate empty count is rejected.",
       "mutate": [{"file": "rust/crates/read/src/query/group_limits.rs", "find": "if value < 0 { Term::Negative }", "replace": "if value <= 0 { Term::Negative }"}],

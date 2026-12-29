@@ -23,6 +23,26 @@
     "proof::laws::write_instants": "verification/verus/written_valid_time/laws.rs"
   },
   "controls": {
+    "unit_interval_refused": {
+      "defect": "A nonempty write must span more than one tick.",
+      "mutate": [{"file": "verification/verus/written_valid_time/laws.rs", "find": "==> from.0 < to.0,", "replace": "==> from.0 + 1 < to.0,"}],
+      "expect": [{"file": "verification/verus/written_valid_time/laws.rs", "function": "a_written_row_holds_somewhere", "category": "postcondition not satisfied"}]
+    },
+    "last_commit_has_duration": {
+      "defect": "An implicit interval at the last timestamp is reported as a nonempty write.",
+      "mutate": [{"file": "verification/verus/written_valid_time/laws.rs", "find": "time.0 == i64::MAX ==> holds_over(None, time) == Written::Empty", "replace": "time.0 == i64::MAX ==> holds_over(None, time) == Written::Over(time, time)"}],
+      "expect": [{"file": "verification/verus/written_valid_time/laws.rs", "function": "a_write_without_a_valid_time_holds_from_its_commit", "category": "postcondition not satisfied"}]
+    },
+    "empty_literal_forbidden": {
+      "defect": "Every literal interval must have positive duration.",
+      "mutate": [{"file": "verification/verus/written_valid_time/laws.rs", "find": "!(holds_over(Some(ValidTime::Literal(interval)), first) is OutOfRange),", "replace": "!(holds_over(Some(ValidTime::Literal(interval)), first) is OutOfRange),\n        !(holds_over(Some(ValidTime::Literal(interval)), first) is Empty),"}],
+      "expect": [{"file": "verification/verus/written_valid_time/laws.rs", "function": "a_literal_does_not_follow_the_commit", "category": "postcondition not satisfied"}]
+    },
+    "literal_replaced_by_commit_time": {
+      "defect": "The second write drops its admitted literal and uses the commit time.",
+      "mutate": [{"file": "verification/verus/written_valid_time/laws.rs", "find": "let b = written(Some(valid), second);", "replace": "let b = written(None, second);"}],
+      "expect": [{"file": "verification/verus/written_valid_time/laws.rs", "function": "literal_admission_fixes_the_write", "category": "assertion failed"}]
+    },
     "chronon_conversion_drops_the_message": {
       "defect": "The marker conversion strips the overflow explanation.",
       "mutate": [
