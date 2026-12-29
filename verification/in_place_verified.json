@@ -3792,7 +3792,7 @@
       }
     },
     "rust/crates/cow-tree": {
-      "source": "9b92ca1914ff8cdabae421709e14d13c192d273a777a77dd8bb9e30155a65262",
+      "source": "60c9c3960c5a82fb9e1ba74f1494ceb2c8c095a3c0c020b4601494568d393cea",
       "functions": {
         "rust/crates/cow-tree/src/cow_page/cow_page_step.rs": {
           "18": "rtdb_cow_tree::cow_page::cow_page_step::is_leaf",
@@ -3838,13 +3838,13 @@
           "268": "rtdb_cow_tree::cow_tree_step::unclosed_page_descend"
         },
         "rust/crates/cow-tree/src/split_step.rs": {
-          "151": "rtdb_cow_tree::split_step::ceil_div",
-          "176": "rtdb_cow_tree::split_step::cut_balanced",
-          "257": "rtdb_cow_tree::split_step::join_runs",
-          "276": "rtdb_cow_tree::split_step::full",
-          "308": "rtdb_cow_tree::split_step::join_step",
-          "346": "rtdb_cow_tree::split_step::placement",
-          "379": "rtdb_cow_tree::split_step::top"
+          "153": "rtdb_cow_tree::split_step::ceil_div",
+          "178": "rtdb_cow_tree::split_step::cut_balanced",
+          "261": "rtdb_cow_tree::split_step::join_runs",
+          "280": "rtdb_cow_tree::split_step::full",
+          "312": "rtdb_cow_tree::split_step::join_step",
+          "350": "rtdb_cow_tree::split_step::placement",
+          "383": "rtdb_cow_tree::split_step::top"
         }
       }
     },
@@ -4613,7 +4613,7 @@
       }
     },
     "rust/crates/dr-recovery": {
-      "source": "ad5bbef1338bdf6c15b24d0effbef153594adf4524778b84d84e93e0a3825cd1",
+      "source": "f66b1b5bffbaace45b884305eff8347db1cc68bcb3ba6e1a60c92e4dbaf5cb04",
       "functions": {
         "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs": {
           "44": "rtdb_dr_recovery::family_head::erase_seal::erase_seal_step::erase_reached",
@@ -4676,9 +4676,6 @@
           "32": "rtdb_dr_recovery::family_head::recovery::witness::exposure_slot::naming",
           "48": "rtdb_dr_recovery::family_head::recovery::witness::exposure_slot::gives_up"
         },
-        "rust/crates/dr-recovery/src/family_head/recovery/witness/key.rs": {
-          "31": "rtdb_dr_recovery::family_head::recovery::witness::key::spell"
-        },
         "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs": {
           "178": "rtdb_dr_recovery::family_head::recovery::witness::record_step::grant_step",
           "196": "rtdb_dr_recovery::family_head::recovery::witness::record_step::publication_advances",
@@ -4698,9 +4695,12 @@
           "365": "rtdb_dr_recovery::family_head::recovery::witness::record_step::bucket_registration",
           "380": "rtdb_dr_recovery::family_head::recovery::witness::record_step::bucket_closure",
           "396": "rtdb_dr_recovery::family_head::recovery::witness::record_step::bucket_floor",
-          "407": "rtdb_dr_recovery::family_head::recovery::witness::record_step::statement_step",
-          "415": "rtdb_dr_recovery::family_head::recovery::witness::record_step::tenure_named",
-          "425": "rtdb_dr_recovery::family_head::recovery::witness::record_step::check_tenure"
+          "407": "rtdb_dr_recovery::family_head::recovery::witness::record_step::tenure_holds",
+          "416": "rtdb_dr_recovery::family_head::recovery::witness::record_step::tenure_intersection",
+          "426": "rtdb_dr_recovery::family_head::recovery::witness::record_step::statement_step",
+          "434": "rtdb_dr_recovery::family_head::recovery::witness::record_step::tenure_named",
+          "444": "rtdb_dr_recovery::family_head::recovery::witness::record_step::check_tenure",
+          "460": "rtdb_dr_recovery::family_head::recovery::witness::record_step::tenure_result_step"
         },
         "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs": {
           "78": "rtdb_dr_recovery::family_head::recovery::witness_step::certificate_scope_step",
@@ -8925,7 +8925,7 @@
       }
     },
     "rust/crates/iam": {
-      "source": "1d158af79608866ef3105595a1ae84f02b5a9d7dc6d2c491f4ab3997fe5723ca",
+      "source": "13d33c9b9da23110a2c0fefb83ec85881135ed824804167f70842a972eaf9f33",
       "functions": {
         "rust/crates/iam/src/acts/acts_w43_step.rs": {
           "13": "rtdb_iam::acts::Act::right"
@@ -9161,11 +9161,12 @@
       }
     },
     "rust/crates/identity-issuer": {
-      "source": "0a86329b3334a9833ae99bc14e89c142507e3011827191e4c74ad47d0c5985a7",
+      "source": "5bc0803658ed8ff2a57daae263d3c6df5ae87d27bb3524ed609877938b45debd",
       "functions": {
         "rust/crates/identity-issuer/src/issuer_step.rs": {
           "37": "rtdb_identity_issuer::issuer_step::client_domain_choice",
-          "49": "rtdb_identity_issuer::issuer_step::cell_name_valid"
+          "49": "rtdb_identity_issuer::issuer_step::cell_name_valid",
+          "57": "rtdb_identity_issuer::issuer_step::runtime_status_ok"
         }
       }
     },
