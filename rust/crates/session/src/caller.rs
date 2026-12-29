@@ -1,6 +1,9 @@
 use std::sync::Arc;
 use uuid::Uuid;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod binding;
+
 /// Ownership tag distinguishing anonymous vs authenticated callers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CallerOwner {
@@ -19,8 +22,11 @@ impl CallerOwner {
 
     pub fn binding_prefix(self) -> String {
         match self {
-            Self::Anonymous => "anon:".to_owned(),
-            Self::Authenticated(id) => format!("auth:{id}:"),
+            Self::Anonymous => binding::prefix(None),
+            Self::Authenticated(id) => {
+                let mut buffer = Uuid::encode_buffer();
+                binding::prefix(Some(id.hyphenated().encode_lower(&mut buffer)))
+            }
         }
     }
 }
@@ -39,6 +45,7 @@ mod tests {
     #[test]
     fn owner_prefix_delimits_the_session_binding() {
         assert_eq!(CallerOwner::anonymous().binding_prefix(), "anon:");
+        assert_eq!(CallerOwner::Authenticated(Uuid::from_bytes([0xab; 16])).binding_prefix(), "auth:abababab-abab-abab-abab-abababababab:");
         assert_eq!(CallerOwner::Authenticated(Uuid::nil()).binding_prefix(), "auth:00000000-0000-0000-0000-000000000000:");
     }
 }

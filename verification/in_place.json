@@ -143689,6 +143689,7 @@
         "rtdb_session::analytical::slice_step::id_slices": "rust/crates/session/src/analytical/slice_step.rs",
         "rtdb_session::analytical::slice_step::inhabited": "rust/crates/session/src/analytical/slice_step.rs",
         "rtdb_session::analytical::slice_step::slice_end": "rust/crates/session/src/analytical/slice_step.rs",
+        "rtdb_session::caller::binding::prefix": "rust/crates/session/src/caller/binding.rs",
         "rtdb_session::capture::capture_step::asks_anew": "rust/crates/session/src/capture/capture_step.rs",
         "rtdb_session::capture::capture_step::begin": "rust/crates/session/src/capture/capture_step.rs",
         "rtdb_session::capture::capture_step::cleared": "rust/crates/session/src/capture/capture_step.rs",
@@ -143982,6 +143983,7 @@
         "rtdb_session::statement_settings::token_step::at_admission": "rust/crates/session/src/statement_settings/token_step.rs",
         "rtdb_session::statement_settings::token_step::clears_token": "rust/crates/session/src/statement_settings/token_step.rs",
         "rtdb_session::statement_settings::token_step::once_admitted": "rust/crates/session/src/statement_settings/token_step.rs",
+        "rtdb_session::statement_time::settlement::settle": "rust/crates/session/src/statement_time/settlement.rs",
         "rtdb_session::txn::access_step::has_access": "rust/crates/session/src/txn/access_step.rs",
         "rtdb_session::txn::access_step::lone_opens": "rust/crates/session/src/txn/access_step.rs",
         "rtdb_session::txn::access_step::opens": "rust/crates/session/src/txn/access_step.rs",
@@ -144042,6 +144044,41 @@
           "find": "Self::ReadWrite { key } => key.as_ref(),",
           "replace": "Self::ReadWrite { .. } => None,",
           "defect": "Lose the retry key declared for a read-write transaction."
+        },
+        "session_anonymous_is_authenticated": {
+          "function": "rtdb_session::caller::binding::prefix",
+          "file": "rust/crates/session/src/caller/binding.rs",
+          "find": "let tag = \"anon:\";",
+          "replace": "let tag = \"auth:\";",
+          "defect": "Anonymous callers use the authenticated namespace."
+        },
+        "session_owner_loses_identity": {
+          "function": "rtdb_session::caller::binding::prefix",
+          "file": "rust/crates/session/src/caller/binding.rs",
+          "find": "text.push_str(id);",
+          "replace": "text.push_str(\"\");",
+          "defect": "The binding omits the authenticated UUID."
+        },
+        "session_owner_loses_delimiter": {
+          "function": "rtdb_session::caller::binding::prefix",
+          "file": "rust/crates/session/src/caller/binding.rs",
+          "find": "text.push_str(\":\");",
+          "replace": "text.push_str(\"\");",
+          "defect": "The UUID runs into the next binding field."
+        },
+        "session_early_error_retold": {
+          "function": "rtdb_session::statement_time::settlement::settle",
+          "file": "rust/crates/session/src/statement_time/settlement.rs",
+          "find": "Err(error) if elapsed =>",
+          "replace": "Err(error) if !elapsed =>",
+          "defect": "The protocol translates early errors and skips expired ones."
+        },
+        "session_late_error_kept": {
+          "function": "rtdb_session::statement_time::settlement::settle",
+          "file": "rust/crates/session/src/statement_time/settlement.rs",
+          "find": "Err(error) if elapsed => Settlement::Retell(error),",
+          "replace": "Err(error) if elapsed => Settlement::Keep(Err(error)),",
+          "defect": "An expired error bypasses the protocol translator."
         },
         "a_conflict_after_a_read_resolves_again": {
           "function": "rtdb_session::txn::basis::resolves_again",

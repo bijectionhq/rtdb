@@ -27245,6 +27245,9 @@ rust/crates/session/src/analytical.rs	new	shell	IidRange translates inhabited in
 rust/crates/session/src/analytical.rs	partition_uniform	shell	has_slice admits the first index before id_slices divides the space and each pair is written in big-endian order
 rust/crates/session/src/analytical.rs	validate	shell	has_slice checks the index and IidRange::new admits any supplied bounds
 rust/crates/session/src/engine_snapshot.rs	admitted_snapshot	shell	passes the admitted read to DatabaseSnapshot::admitted
+rust/crates/session/src/caller.rs	anonymous	shell	constructs the fixed Anonymous variant without drawing an identity
+rust/crates/session/src/caller.rs	binding_prefix	shell	renders the UUID in lowercase hyphenated form for binding::prefix
+rust/crates/session/src/caller.rs	from_entropy	shell	draws a UUID and maps entropy failure to the typed refusal
 rust/crates/session/src/capture.rs	clock_floor	shell	projects the recorded time of a held read
 rust/crates/session/src/capture.rs	clone	shell	Preserves the capture variant and clones only its Arc
 rust/crates/session/src/capture.rs	cut	shell	Forwards to the cut of the stored capture
@@ -27512,6 +27515,7 @@ rust/crates/session/src/node_runtime.rs	admit_retained_statement	shell	passes th
 rust/crates/session/src/node_runtime.rs	attach	shell	builds the attachment and passes it to attach_hosted
 rust/crates/session/src/node_runtime.rs	attach_hosted	shell	ensure_open decides; then the placement attaches; open callees: ensure_open (this file)
 rust/crates/session/src/node_runtime.rs	attached	shell	asks the catalog for the name
+rust/crates/session/src/node_runtime.rs	begin_stateless_statement	shell	samples the monotonic clock and starts StatementTime with the configured timeout and supplied work token
 rust/crates/session/src/node_runtime.rs	build_query_admission	shell	builds the catalog of one database and passes it to QueryAdmission::new
 rust/crates/session/src/node_runtime.rs	cancelled	shell	builds one refusal
 rust/crates/session/src/node_runtime.rs	close_without_run	shell	shuts the node down and closes the catalog
@@ -28046,6 +28050,8 @@ rust/crates/session/src/statement_settings.rs	stated	shell	is_stated decides; na
 rust/crates/session/src/statement_time.rs	check	shell	turns the result of the deadline check into the statement timeout anomaly
 rust/crates/session/src/statement_time.rs	lapsed	shell	samples the monotonic clock for Limit::lapsed
 rust/crates/session/src/statement_time.rs	retold	shell	report_timeout selects the original anomaly or the statement timeout
+rust/crates/session/src/statement_time.rs	run_retold	shell	supplies the session error translator to run_retold_with
+rust/crates/session/src/statement_time.rs	run_retold_with	shell	awaits settlement and invokes the protocol translator only when settlement::settle returns Retell
 rust/crates/session/src/statement_time.rs	timed_out	shell	constructs the fixed StatementTime stop with NotSent and STATEMENT_TIMEOUT
 rust/crates/session/src/txn.rs	admit	shell	Budget::allows decides; passes the refusal of finish_cancelled or finish_budget_lapsed
 rust/crates/session/src/txn.rs	finish	shell	client_step::ending and tells_wait decide; words the anomaly

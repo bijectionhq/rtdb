@@ -3,8 +3,11 @@
 use std::{future::Future, sync::Arc, time::Duration};
 
 mod limit;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod settlement;
 
 use limit::Limit;
+use settlement::Settlement;
 use bijection_effects::{Monotonic, Tick};
 use rtdb_value::{ending::{Stop, WriteState}, error::{Anomaly, InterruptedKind, Kind, Result}};
 use tokio_util::sync::CancellationToken;
@@ -64,9 +67,10 @@ impl StatementTime {
     pub async fn run_retold_with<T, E>(
         &self, retell: impl FnOnce(E) -> E, step: impl Future<Output = std::result::Result<T, E>>,
     ) -> std::result::Result<T, E> {
-        match self.run(step).await {
-            (result, true) => result.map_err(retell),
-            (result, false) => result,
+        let (result, elapsed) = self.run(step).await;
+        match settlement::settle(result, elapsed) {
+            Settlement::Keep(result) => result,
+            Settlement::Retell(error) => Err(retell(error)),
         }
     }
 
@@ -133,6 +137,19 @@ mod tests {
             let unknown = time.run_retold::<()>(async { Err(cancelled.with_prior_use_unknown()) }).await.unwrap_err();
             assert!(unknown.prior_use_unknown());
             assert_eq!(time.run_retold(async { Ok(7) }).await.unwrap(), 7);
+        });
+    }
+
+    #[test]
+    fn a_success_after_deadline_cancellation_bypasses_the_error_translator() {
+        on_virtual_time(|clock| async move {
+            let work = CancellationToken::new();
+            let time = StatementTime::start(Some(LIMIT), clock.now(), clock, work.clone());
+            let result = time.run_retold_with(|_: u8| 9, async {
+                work.cancelled().await;
+                Ok(7)
+            }).await;
+            assert_eq!(result, Ok(7));
         });
     }
 

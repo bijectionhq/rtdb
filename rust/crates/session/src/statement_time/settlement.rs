@@ -1,0 +1,28 @@
+//! Only an error from a step that ran out of time reaches the protocol's error translator.
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Settlement<T, E> {
+    Keep(Result<T, E>),
+    Retell(E),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match result {
+        Ok(value) => out == Settlement::Keep(Ok(value)),
+        Err(error) => if elapsed {
+            out == Settlement::Retell(error)
+        } else {
+            out == Settlement::Keep(Err(error))
+        },
+    },
+))]
+pub(super) fn settle<T, E>(result: Result<T, E>, elapsed: bool) -> Settlement<T, E> {
+    match result {
+        Err(error) if elapsed => Settlement::Retell(error),
+        Err(error) => Settlement::Keep(Err(error)),
+        Ok(value) => Settlement::Keep(Ok(value)),
+    }
+}
