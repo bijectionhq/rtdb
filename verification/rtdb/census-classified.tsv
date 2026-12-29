@@ -13970,6 +13970,7 @@ rust/crates/fold-persisted/src/erasure.rs	masked_as	shell	Reassembles the origin
 rust/crates/fold-persisted/src/erasure.rs	masked_event_op	shell	passes the captured mask to read_op::operation
 rust/crates/fold-persisted/src/erasure.rs	masked_feed_event	shell	Decodes the binary _id from the put admitted by redacted_put and installs feed_name on the event returned by masked_as.
 rust/crates/fold-persisted/src/erasure.rs	masked_router_sections	shell	Maps the exact and marked router model IDs in the erase ledger to their section identities.
+rust/crates/fold-persisted/src/erasure.rs	masked_stored_event	shell	Passes the mask read by stored_event_mask and the unchanged event to masked_as.
 rust/crates/fold-persisted/src/erasure.rs	page_event_mask	shell	propagates catalog errors to captured_mask and passes readable evidence to known_units
 rust/crates/fold-persisted/src/erasure.rs	project_read_event	shell	Supplies the stored operation, admission and table-wide access comparison to disclose.
 rust/crates/fold-persisted/src/erasure.rs	project_read_op	shell	projects all-row access into read_op::told
@@ -15628,6 +15629,7 @@ rust/crates/fold-persisted/src/persisted/read_set/feed.rs	missing_source	shell	p
 rust/crates/fold-persisted/src/persisted/read_set/feed.rs	named	shell	takes the signed rows or those that changed finds, and reads them
 rust/crates/fold-persisted/src/persisted/read_set/feed.rs	named_key	shell	Decodes binary _id values, then maps a missing put key refused by resolved_name to inconsistent_key.
 rust/crates/fold-persisted/src/persisted/read_set/feed.rs	named_row	shell	names_one_row decides
+rust/crates/fold-persisted/src/persisted/read_set/feed.rs	names	shell	Projects the stored operation through row_name without reading cells and delegates the count decision to names_version.
 rust/crates/fold-persisted/src/persisted/read_set/feed.rs	nominate	shell	takes the key of each put that lies in the intervals
 rust/crates/fold-persisted/src/persisted/read_set/feed.rs	nominated	shell	runs the two passes over one set of sources and confirms each row
 rust/crates/fold-persisted/src/persisted/read_set/feed.rs	nomination_room	shell	adds up the room of the routes and intervals
