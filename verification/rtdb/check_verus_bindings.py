@@ -5,6 +5,7 @@ evidence `run.py` gates on) and at least one mutation control, and carries no re
 count; every source file the harness includes through `#[path]` or `mod` exists; every `required_functions` entry
 and every control's `expect` entry names a staged file that still defines that function; and every control's
 `find` string occurs exactly once in its staged file, as `run.py`'s `replace_once` requires.
+Each control must mutate at least one source and name at least one expected failure.
 """
 
 import argparse
@@ -84,7 +85,13 @@ def area_problems(root, manifest):
         if text is not None and not defines_function(text, name):
             problems.append(f"{area.name}: required function {qualified} is not defined in {relative}")
     for control, spec in config.get("controls", {}).items():
-        for mutation in spec.get("mutate", []):
+        mutations = spec.get("mutate")
+        expectations = spec.get("expect")
+        if not mutations:
+            problems.append(f"{area.name}: control {control} has no mutation")
+        if not expectations:
+            problems.append(f"{area.name}: control {control} has no expected failure")
+        for mutation in mutations or []:
             text = read(mutation["file"], f"{area.name} control {control}")
             if text is None:
                 continue
@@ -94,7 +101,7 @@ def area_problems(root, manifest):
                 problems.append(
                     f"{area.name}: control {control} find matches {count} times in {mutation['file']}: {first!r}"
                 )
-        for expected in spec.get("expect", []):
+        for expected in expectations or []:
             if "file" not in expected or "function" not in expected:
                 continue
             name = expected["function"].rpartition("::")[2]
@@ -212,6 +219,24 @@ class BindingTests(unittest.TestCase):
             root, area, _ = self.fixture(directory)
             self.rewrite_manifest(area, lambda manifest: manifest.update(controls={}))
             self.assertTrue(any("has no mutation control" in p for p in check(root)))
+
+    def test_empty_control_fails_even_alongside_a_bound_control(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, area, _ = self.fixture(directory)
+            self.rewrite_manifest(area, lambda manifest: manifest["controls"].update(
+                empty={"mutate": [], "expect": []},
+            ))
+            self.assertCountEqual(check(root), [
+                "sample: control empty has no mutation",
+                "sample: control empty has no expected failure",
+            ])
+
+    def test_control_requires_both_mutation_and_expected_failure(self):
+        for key, reason in (("mutate", "mutation"), ("expect", "expected failure")):
+            with self.subTest(key=key), tempfile.TemporaryDirectory() as directory:
+                root, area, _ = self.fixture(directory)
+                self.rewrite_manifest(area, lambda manifest: manifest["controls"]["flip"].pop(key))
+                self.assertEqual(check(root), [f"sample: control flip has no {reason}"])
 
     def test_retired_verified_count_fails(self):
         with tempfile.TemporaryDirectory() as directory:
