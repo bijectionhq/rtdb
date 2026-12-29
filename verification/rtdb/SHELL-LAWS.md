@@ -439,6 +439,12 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Retirement records after a transfer
+
+After `08cd3e45d5c`, `shared-reach` and `reclaim-wiring` keep transferred objects out of the deletion list.
+A transfer keeps work pending for final disposal, a reader in the same database or a page in the owner's directory.
+The controls remove each condition, use the reader's directory, keep every record or overwrite an earlier wait.
+
 ## Punctures at the parked cut
 
 After `08cd3e45d5c`, `durable-writes`, `registered-retained-roots`, `restore-chain`, `seat-roll` and `terminal-successor` require `prepare_rest` to log punctures after coverage and before opening the checkpoint.

@@ -1763,6 +1763,25 @@ class ReclamationShellTests(ShellCase):
             ("pub enum EraseProgress {",),
         )
 
+    def test_transferred_objects_preserve_outstanding_retirement_work(self):
+        for shell, law in (
+            ("shared-reach", "an exact object the same record adds stays out of collection"),
+            ("reclaim-wiring", "retirement settlement refreshes the roots and deletes only on the kernel Delete, with every reader but a finally retired owner"),
+        ):
+            self.check_rejected_replacements(
+                shell, law, "at.is_none() || reader == db || own_page",
+                ("reader == db || own_page", "at.is_none() || own_page", "at.is_none() || reader == db", "true"),
+            )
+            self.check_rejected_replacements(
+                shell, law, "key.as_str().starts_with(page_directory(database_id(db))?.as_str())",
+                ("key.as_str().starts_with(page_directory(database_id(reader))?.as_str())",),
+            )
+            self.check_rejected_replacements(shell, law, "*left |= keeps_record", ("*left = keeps_record", "*left |= false"))
+        self.check_rejected_replacements(
+            "reclaim-wiring", "no file goes before the object of a released root",
+            "*left |= keeps_record", ("*left = keeps_record",),
+        )
+
     def test_reclaim_wiring_decides_every_removal_in_the_kernel_over_projected_coverage(self):
         shell = "reclaim-wiring"
         self.check_rejected_replacements(
@@ -1789,7 +1808,7 @@ class ReclamationShellTests(ShellCase):
              "_ => return Ok(Reader::Absent(self.root_set.since())),"),
             ("retirement settlement refreshes the roots and deletes only on the kernel Delete, with every reader but a finally retired owner",
              ("RemovalDecision::Delete(_) | RemovalDecision::Keep(KeepReason::LiveClaim) => ProbeDecision::Wait,"),
-             "RemovalDecision::Delete(_) | RemovalDecision::Keep(KeepReason::LiveClaim) => ProbeDecision::Transferred,"),
+             "RemovalDecision::Delete(_) | RemovalDecision::Keep(KeepReason::LiveClaim) => ProbeDecision::Transferred { keeps_record: false },"),
             ("retirement settlement refreshes the roots and deletes only on the kernel Delete, with every reader but a finally retired owner",
              ("            if originals.holds(&key) {\n                left = true;\n                continue;\n            }\n"), ""),
             ("retirement settlement refreshes the roots and deletes only on the kernel Delete, with every reader but a finally retired owner",
