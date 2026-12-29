@@ -3,6 +3,7 @@
 use std::{sync::Arc, time::Duration};
 
 use parking_lot::Mutex;
+use rtdb_domain::MEMORY_POOL;
 use rtdb_database::{DatabaseHandle, attached::LocalAttachments};
 use rtdb_history::attachment::{placement::AttachmentGeneration, access::AttachmentAccess};
 use rtdb_fold_persisted::{durable_roots::{self, ColdImage}, meta::DEFAULT_HISTORY_WINDOW};
@@ -16,9 +17,6 @@ use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
 use super::{dues::{Dues, Duty, NOW}, storage::{Storage, random}};
-
-/// The pool that a cursor or a page token of this database names.
-const POOL: &str = "local";
 
 /// The time from a commit to the pass that compacts it, so that one pass serves many commits.
 const PASS_AFTER: Duration = Duration::from_secs(30);
@@ -112,7 +110,7 @@ impl SeatKeeper {
         let generation = AttachmentGeneration { database: DatabaseId::from(self.storage.database), writer_epoch: seated.epoch };
         LocalAttachments::attach(
             &self.node, self.catalog.to_string(), Arc::clone(&seated.handle), generation, permit, AttachmentAccess::Open,
-            POOL.to_owned(), seated.feed_key.clone(),
+            MEMORY_POOL.to_owned(), seated.feed_key.clone(),
         ).await
     }
 

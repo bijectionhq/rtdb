@@ -18,6 +18,17 @@ use crate::membership::{Membership, PoolView};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod envelope_step;
 
+/// What the log of each database of the cell may hold, as every node of its pools is configured.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LogLimits {
+    /// The retained bytes of one database.
+    pub quota_bytes: u64,
+    pub max_record_bytes: usize,
+}
+
+/// Log capacity of each database in a memory-backed pool.
+pub const DEFAULT_POOL_LIMITS: LogLimits = LogLimits { quota_bytes: 1 << 30, max_record_bytes: 1 << 20 };
+
 /// Protects room for rising load while distributing births across the eligible pools.
 const ADMISSION_FREE_SHARE: f64 = 0.15;
 

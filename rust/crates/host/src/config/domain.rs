@@ -9,6 +9,8 @@ use domain_w29_step::{Pace, signed_rate, stated_rate, unpaced};
 
 use std::{path::PathBuf, time::Duration};
 
+use rtdb_fold_core::erasure::policy::{DEFAULT_ERASE_INFLIGHT, ERASE_REWRITE_BOUND, ERASE_REWRITE_THROUGHPUT, ERASE_WINDOW};
+
 use super::yaml::{Yaml, YamlFields};
 use rtdb_value::error::{Anomaly, Result};
 
@@ -53,10 +55,10 @@ impl Default for DomainSettings {
         Self {
             collection_interval: Duration::from_secs(COLLECTION_INTERVAL_SECS),
             job_interval: Duration::from_secs(JOB_INTERVAL_SECS),
-            erase_inflight: Duration::from_secs(ERASE_INFLIGHT_SECS),
+            erase_inflight: DEFAULT_ERASE_INFLIGHT,
             legal_erasure_bound: Duration::from_secs(LEGAL_ERASURE_BOUND_SECS),
-            erase_rewrite_bound: Duration::from_secs(ERASE_REWRITE_BOUND_SECS),
-            erase_window: Duration::from_secs(ERASE_WINDOW_SECS),
+            erase_rewrite_bound: ERASE_REWRITE_BOUND,
+            erase_window: ERASE_WINDOW,
             erase_rewrite_throughput: ERASE_REWRITE_THROUGHPUT,
             erase_ledger_bytes: None,
             erase_retirement: None,
@@ -69,11 +71,7 @@ impl Default for DomainSettings {
 
 const COLLECTION_INTERVAL_SECS: u64 = 10 * 60;
 const JOB_INTERVAL_SECS: u64 = 30;
-const ERASE_INFLIGHT_SECS: u64 = 60 * 60;
 const LEGAL_ERASURE_BOUND_SECS: u64 = rtdb_domain::erasure_time::LEGAL_ERASURE_BOUND.as_secs();
-const ERASE_REWRITE_BOUND_SECS: u64 = 28 * 24 * 60 * 60;
-const ERASE_WINDOW_SECS: u64 = 24 * 60 * 60;
-const ERASE_REWRITE_THROUGHPUT: u64 = 64 << 20;
 const DEFAULT_COLD_WARM_WINDOW_DAYS: u32 = 14;
 
 /// `domainStorage.coldTier`: cold-tier Parquet promotion settings for aged historical `r<date>` runs.
@@ -245,10 +243,10 @@ impl DomainSettings {
         let mut fields = YamlFields::new(value, "domainStorage")?;
         let collection_interval = duration(&mut fields, "collectionInterval", COLLECTION_INTERVAL_SECS)?;
         let job_interval = duration(&mut fields, "jobInterval", JOB_INTERVAL_SECS)?;
-        let erase_inflight = duration(&mut fields, "eraseInflight", ERASE_INFLIGHT_SECS)?;
+        let erase_inflight = duration(&mut fields, "eraseInflight", DEFAULT_ERASE_INFLIGHT.as_secs())?;
         let legal_erasure_bound = duration(&mut fields, "legalErasureBound", LEGAL_ERASURE_BOUND_SECS)?;
-        let erase_rewrite_bound = duration(&mut fields, "eraseRewriteBound", ERASE_REWRITE_BOUND_SECS)?;
-        let erase_window = duration(&mut fields, "eraseWindow", ERASE_WINDOW_SECS)?;
+        let erase_rewrite_bound = duration(&mut fields, "eraseRewriteBound", ERASE_REWRITE_BOUND.as_secs())?;
+        let erase_window = duration(&mut fields, "eraseWindow", ERASE_WINDOW.as_secs())?;
         let erase_rewrite_throughput = rewrite_throughput(&mut fields)?;
         let erase_ledger_bytes = ledger_bytes(&mut fields)?;
         let plaintext_cache = fields.take_nullable("plaintextCache").map(PlaintextCacheSettings::decode).transpose()?;

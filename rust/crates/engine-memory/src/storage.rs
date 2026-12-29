@@ -11,13 +11,13 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_erasure::{CollectionParts, DomainCollection};
 use rtdb_effects::Effects;
 use rtdb_erase_ledger::erase_ledger::MaskingMarks;
-use rtdb_fold_core::erasure::{ERASE_REWRITE_BOUND, EraseInflight, ErasurePolicy};
+use rtdb_fold_core::erasure::{EraseInflight, ErasurePolicy, policy::{DEFAULT_ERASE_INFLIGHT, ERASE_REWRITE_BOUND}};
 use rtdb_fold_persisted::durable_roots::ParentRoots;
 use rtdb_keys::{
     KeyService, keyrings::{LineageSecrets as KeyHomeSecrets, PublicationKeyHome, UnitKeyrings, key_runtime},
     lineage::LineageSecrets, memory::LocalKeyService,
 };
-use rtdb_domain::{names::{CellName, DomainName, PoolName}, placement::PoolId, storage_domain::StorageDomain};
+use rtdb_domain::{MEMORY_CELL, MEMORY_DOMAIN, MEMORY_POOL, names::{CellName, DomainName, PoolName}, placement::PoolId, storage_domain::StorageDomain};
 use rtdb_log::{Adapter, RtdbLog};
 use rtdb_maintenance::{MergeConfig, jobs::{DomainJobs, JobDispatcher, JobReply, JobRequest, JobWorkers, Renewals}};
 use rtdb_observe::{Incident, IncidentSink};
@@ -30,13 +30,6 @@ use uuid::Uuid;
 
 use super::{dues::Dues, standing::MemoryStandings};
 
-/// The cell, the storage domain and the pool of the database. No other process reads these names.
-const CELL: &str = "memory";
-const DOMAIN: &str = "memory";
-const POOL: &str = "local";
-
-/// How long after an erase a read that began before it may still hold its rows.
-const ERASE_INFLIGHT: Duration = Duration::from_secs(60 * 60);
 const DISPOSAL_PACE: Duration = Duration::from_secs(10 * 60);
 
 /// Where the log is kept.
@@ -72,7 +65,7 @@ impl Keys {
         let primary = rtdb_keys::memory::memory_bucket("primary");
         let secondary = rtdb_keys::memory::memory_bucket("secondary");
         let kms = rtdb_keys::memory::memory_kms(&rtdb_keys::random_key(effects.entropy().as_ref())?, Arc::clone(effects.entropy()));
-        let home = PublicationKeyHome::open(DOMAIN, primary, secondary, key_runtime(effects)).await.map_err(unfit)?;
+        let home = PublicationKeyHome::open(MEMORY_DOMAIN, primary, secondary, key_runtime(effects)).await.map_err(unfit)?;
         Ok(Self { kms, home: Arc::new(home) })
     }
 
@@ -95,7 +88,7 @@ fn unfit(what: impl std::fmt::Display) -> Anomaly {
 
 fn group() -> Result<GroupRef> {
     let named = || {
-        Some(GroupRef { cluster: ClusterId::new(CELL)?, owner: GroupId::new(ScopeId::new(DOMAIN)?, OwnerGroup::new(POOL)?) })
+        Some(GroupRef { cluster: ClusterId::new(MEMORY_CELL)?, owner: GroupId::new(ScopeId::new(MEMORY_DOMAIN)?, OwnerGroup::new(MEMORY_POOL)?) })
     };
     named().ok_or_else(|| unfit("its names are not valid"))
 }
@@ -153,17 +146,17 @@ impl Storage {
         let keeper = create(medium, effects, scratch).await?;
         let log: Arc<dyn RtdbLog> = Arc::new(Adapter::bind(keeper.clone()));
 
-        let domain = StorageDomain::new(DOMAIN)?;
+        let domain = StorageDomain::new(MEMORY_DOMAIN)?;
         let incidents: Arc<dyn IncidentSink> = Arc::new(LoggedIncidents);
-        let (opened, objects) = MemoryBlobStore::with_capacity(DOMAIN, storage_bytes)
-            .open_with_retirement(Arc::clone(effects.monotonic()), Arc::clone(effects.entropy()), &StorageRoot::parse("data/memory")?)?;
+        let (opened, objects) = MemoryBlobStore::with_capacity(MEMORY_DOMAIN, storage_bytes)
+            .open_with_retirement(Arc::clone(effects.monotonic()), Arc::clone(effects.entropy()), &StorageRoot::parse(&format!("data/{MEMORY_DOMAIN}"))?)?;
         let keyrings = keys.units(effects);
         let (units, spaces) = UnitStore::open_provider(scratch, opened, Arc::clone(&keyrings), PlaintextTier::Off)?;
         let units = units.with_damage_told_to(Arc::clone(&incidents));
         let registers = RegisterStore::new(spaces.registers);
         let families = rtdb_unit_store::birth_records::StorageKeys::new(Arc::new(units.clone()), Arc::clone(keyrings.lineages()?));
         let lineage_secrets: Arc<dyn LineageSecrets> = Arc::new(families);
-        let inflight = EraseInflight::new(ERASE_INFLIGHT, ERASE_REWRITE_BOUND)?;
+        let inflight = EraseInflight::new(DEFAULT_ERASE_INFLIGHT, ERASE_REWRITE_BOUND)?;
         let settings = DatabaseSettings {
             erase_ledger_bytes: rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES.min(memory.limit_bytes() as u64 / 4),
             ..DatabaseSettings::placed(
@@ -175,7 +168,7 @@ impl Storage {
         let service: Arc<dyn KeyService> = service;
         let standings = Arc::new(MemoryStandings::new(database));
         let collection = Arc::new(DomainCollection::new(rtdb_erasure::ByReachability::new(retirement), CollectionParts {
-            cell: Cell::new(CELL),
+            cell: Cell::new(MEMORY_CELL),
             domain: domain.clone(),
             units: units.clone(),
             keys: Arc::clone(&service),
@@ -186,10 +179,10 @@ impl Storage {
             objects: ObjectRetirement::new(Arc::new(objects)),
             standings: standings.clone(),
         })?);
-        let marks = MaskingMarks::new(registers, DOMAIN.to_owned(), Arc::clone(units.keys().clock()));
+        let marks = MaskingMarks::new(registers, MEMORY_DOMAIN.to_owned(), Arc::clone(units.keys().clock()));
         let opener = DatabaseOpener::new(OpenerParts {
             log: Arc::clone(&log),
-            place: PoolPlace { cell: CellName::try_from(CELL.to_owned())?, pool: PoolId { domain: DomainName::try_from(DOMAIN.to_owned())?, name: PoolName::try_from(POOL.to_owned())? } },
+            place: PoolPlace { cell: CellName::try_from(MEMORY_CELL.to_owned())?, pool: PoolId { domain: DomainName::try_from(MEMORY_DOMAIN.to_owned())?, name: PoolName::try_from(MEMORY_POOL.to_owned())? } },
             standings,
             interpreters: OpenerInterpreters::aligned(),
             domain: domain.clone(),

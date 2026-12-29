@@ -9,6 +9,9 @@ use rtdb_domain::erasure_time::LEGAL_ERASURE_BOUND;
 
 use super::{LineageErasures, bound_step};
 
+/// How long a read begun before an erase may still hold its rows by default.
+pub const DEFAULT_ERASE_INFLIGHT: Duration = Duration::from_secs(60 * 60);
+
 /// What the erase job is given past an erase's in-flight deadline to land its rewrite and its punctures.
 pub const ERASE_REWRITE_BOUND: Duration = Duration::from_secs(28 * 24 * 60 * 60);
 
@@ -97,7 +100,7 @@ impl ErasurePolicy {
 pub struct EraseInflight(Duration);
 
 impl EraseInflight {
-    pub const DEFAULT: Self = Self(Duration::from_secs(60 * 60));
+    pub const DEFAULT: Self = Self(DEFAULT_ERASE_INFLIGHT);
     pub const MIN: Duration = Duration::from_secs(60);
     pub const MAX: Duration = Duration::from_secs(24 * 60 * 60);
     /// The share of `T_INFLIGHT` an erase's acknowledgement leaves to the delivery of answers captured before the erase

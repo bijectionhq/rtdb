@@ -299,7 +299,8 @@ async fn one_edge_port_splices_pgwire_and_relays_authorized_http2_rpcs() {
     use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, SanType};
     use rtdb_adapter_api::peer::directory::v1::PoolEnvelopeRequest;
     use rtdb_domain::names::{CellName};
-    use rtdb_host::{assemble::assemble, memory::{MEMORY_CELL, MemoryMedia}, spec::{IngressSections, ProcessSpec, Role}};
+    use rtdb_domain::MEMORY_CELL;
+    use rtdb_host::{assemble::assemble, memory::MemoryMedia, spec::{IngressSections, ProcessSpec, Role}};
     use rtdb_identity::ingress::ClientPoolTrust;
     use rtdb_auth::token::{DatabaseToken, DatabaseClaims};
     use rtdb_trust::acl::{Coverage, PoolCeiling};

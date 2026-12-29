@@ -55,3 +55,8 @@ pub mod traffic_lane;
 pub mod typed_tables;
 pub mod witness;
 pub mod witness_key;
+
+/// Names used to bootstrap an in-memory database.
+pub const MEMORY_CELL: &str = "memory";
+pub const MEMORY_DOMAIN: &str = "memory";
+pub const MEMORY_POOL: &str = "local";

@@ -86,13 +86,7 @@ impl LocalListener {
     pub fn grpc(&self) -> Option<SocketAddr> { self.grpc }
 }
 
-/// What the log of each database of the cell may hold, as every node of its pools is configured.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LogLimits {
-    /// The retained bytes of one database.
-    pub quota_bytes: u64,
-    pub max_record_bytes: usize,
-}
+pub use rtdb_cell_membership::pool_envelope::LogLimits;
 
 /// A node's sections.
 pub struct NodeSections {

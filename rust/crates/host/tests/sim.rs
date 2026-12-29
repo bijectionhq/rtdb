@@ -31,12 +31,12 @@ use bijection_effects::{Skew, Skewed, WallClock, WallTime};
 use rtdb_buggify::{BuggifyConfig, BuggifyGuard, BuggifyReport, BuggifySweepStats};
 use rtdb_effects::{deterministic::CallFault, deterministic::CallPolicy, deterministic::CallRule, deterministic::DeterministicEffects, deterministic::FaultPlan, deterministic::Occurrence, deterministic::ProcessIdentity, deterministic::Seed, deterministic::SiteFilter, deterministic::StreamPolicy, deterministic::TraceEntry, deterministic::TraceKind, deterministic::TraceOutcome};
 use rtdb_guidance::replay;
+use rtdb_domain::MEMORY_CELL;
 use rtdb_host::{
     assemble::assemble,
     config::NodeConfiguration,
     driver::HostExit,
     handle::HostHandle,
-    memory::MEMORY_CELL,
     providers::Providers,
     spec::{ControlSections, FollowerSections, NodeSections, ProcessSpec, Role, WorkerSections},
 };

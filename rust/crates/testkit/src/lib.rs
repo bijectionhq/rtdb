@@ -16,9 +16,10 @@ use rtdb_client::{
     admin::{AdminConfig, CreateDatabase, Login}, api::{Anomaly, DatabaseId},
 };
 use rtdb_effects::deterministic::{Consultation, DeterministicEffects, FaultPlan, ProcessIdentity, Seed, SiteFilter, StreamFault};
+use rtdb_domain::MEMORY_CELL;
 use rtdb_host::{
     assemble::assemble, errors::{INVALID_NODE_CONFIG, NOT_SERVED}, handle::HostHandle,
-    memory::{MEMORY_CELL, MemoryMedia}, spec::Role,
+    memory::MemoryMedia, spec::Role,
 };
 use rtdb_log::SourceId;
 use rtdb_net::faulty::Faulty;

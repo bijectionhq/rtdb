@@ -13895,3 +13895,6 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - [ ] Pass 29B, monotonic read deadlines (unverified)
   - [ ] Check the default and persisted query features, adapter-feeds, database, writer, embedded and session consumers.
   - [ ] Run applied-watch closure and deterministic deadline tests, replica progress and feed cancellation tests, timed query work tests and affected read shell controls.
+
+- [ ] Pass 29B, in-memory bootstrap (unverified)
+  - [ ] Check domain, cell-membership, fold-core, host, testkit and engine-memory, including host YAML defaults, memory bootstrap and the pool limits used by host fixtures.

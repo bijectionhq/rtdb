@@ -19,7 +19,8 @@ use rtdb_identity::local::LocalAuthority;
 use rtdb_keys::memory::LocalKeyService;
 use rtdb_identity::UrnSubjectCodec;
 use rtdb_net::{MemoryNetwork, Network};
-use rtdb_domain::storage_domain::StorageDomain;
+use rtdb_cell_membership::pool_envelope::{DEFAULT_POOL_LIMITS, LogLimits};
+use rtdb_domain::{MEMORY_CELL, MEMORY_DOMAIN, storage_domain::StorageDomain};
 use rtdb_value::error::{Anomaly, Result};
 use rustls::pki_types::CertificateDer;
 
@@ -28,19 +29,10 @@ use crate::providers::{
     Providers, StorageMedia, WorkerProviders,
 };
 use crate::resources::KeyHomeMedia;
-use crate::spec::{ControlSections, LogLimits, NodeSections, ProcessSpec, Role};
-
-/// The cell every process over memory media belongs to.
-pub const MEMORY_CELL: &str = "memory";
+use crate::spec::{ControlSections, NodeSections, ProcessSpec, Role};
 
 mod logs;
 pub use logs::{LogCluster, ProcessLogs};
-
-/// The storage domain of memory media.
-const MEMORY_DOMAIN: &str = "memory";
-
-/// What a process over memory media takes as its log limits.
-const LIMITS: LogLimits = LogLimits { quota_bytes: 1 << 30, max_record_bytes: 1 << 20 };
 
 /// How long a certificate the memory authority issues stays valid; each process renews at a third of it.
 const CERTIFICATE_LIFETIME: Duration = Duration::from_secs(60 * 60);
@@ -252,7 +244,7 @@ impl MemoryMedia {
 
     /// The log limits of every process over these media.
     pub fn limits(&self) -> LogLimits {
-        LIMITS
+        DEFAULT_POOL_LIMITS
     }
 
     /// Settings for the Control process that commissions databases in an ephemeral cell.
