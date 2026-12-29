@@ -20,6 +20,7 @@
     "proof::relation_node::RelationNode::rewrite_step": "rust/crates/plan/src/relation/relation_node.rs",
     "proof::edges::changed_inputs_step": "rust/crates/plan/src/rewrite/edges.rs",
     "proof::projection_step::shape_step": "rust/crates/plan/src/physical/projection_step.rs",
+    "proof::projection_step::planned_step": "rust/crates/plan/src/physical/projection_step.rs",
     "proof::projection_step::operator_step": "rust/crates/plan/src/physical/projection_step.rs",
     "proof::projection_step::layout_step": "rust/crates/plan/src/physical/projection_step.rs",
     "proof::projection_step::numeric_storage_step": "rust/crates/plan/src/physical/projection_step.rs",
@@ -130,6 +131,11 @@
       "defect": "Lowering a binary relation with no special strategy discards its second input.",
       "mutate": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "find": "ChildInputs::Pair(_, _) => Lowering::Binary,", "replace": "ChildInputs::Pair(_, _) => Lowering::Unary,"}],
       "expect": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "function": "shape_step", "category": "postcondition not satisfied"}]
+    },
+    "physical_scan_drops_selected_path": {
+      "defect": "A scan with a selected access path is lowered as a plain operator.",
+      "mutate": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "find": "(Node::Scan(scan), Shape::Scan(path)) => Planned::Scan(source(scan), *path),", "replace": "(Node::Scan(_), Shape::Scan(_)) => Planned::Plain,"}],
+      "expect": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "function": "planned_step", "category": "postcondition not satisfied"}]
     },
     "physical_projection_replaces_extend": {
       "defect": "An extension loses its inherited columns by becoming a projection.",

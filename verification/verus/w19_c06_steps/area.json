@@ -19,6 +19,7 @@
   "required_functions": {
     "proof::schema_step::like_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::dependent_scopes": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+    "proof::schema_step::check_inputs_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::output_type": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::null_extend": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::projection_fields": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
@@ -114,6 +115,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "runtime_checks_only_first_input": {
+      "defect": "A successful first input hides a type refusal in a later input.",
+      "mutate": [{"file":"rust/crates/query-operators/src/runtime_schema/schema_step.rs","find":"while at < items.len() {","replace":"while at < items.len() && at == 0 {"}],
+      "expect": [{"file":"rust/crates/query-operators/src/runtime_schema/schema_step.rs","function":"check_inputs_step","category":"postcondition not satisfied"}]
     },
     "dependent_scope_omits_input": {
       "defect": "A dependent query sees the parent of its own input at depth zero.",

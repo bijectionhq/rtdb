@@ -28,6 +28,7 @@
     "proof::seal_step::finish_seal": "rust/crates/adapter-api/src/evidence/seal_step.rs",
     "proof::literals_step::prepared_step": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::gather_row": "rust/crates/query-operators/src/literals/literals_step.rs",
+    "proof::literals_step::probe_rows_step": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::singleton": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::literal_offset": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::measure_cell": "rust/crates/query-operators/src/literals/literals_step.rs",
@@ -170,6 +171,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "values_probe_turns_refusal_into_decline": {
+      "defect": "The page probe returns a decline when the first unaccepted row raised an error.",
+      "mutate": [{"file":"rust/crates/query-operators/src/literals/literals_step.rs","find":"if !matches!(answer, Ok(true)) { return answer; }","replace":"if !matches!(answer, Ok(true)) { return Ok(false); }"}],
+      "expect": [{"file":"rust/crates/query-operators/src/literals/literals_step.rs","function":"probe_rows_step","category":"postcondition not satisfied"}]
     },
     "values_gather_ignores_ragged_row": {
       "defect": "A ragged row reaches the copy step.",
