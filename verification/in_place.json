@@ -54668,6 +54668,223 @@
           "replace": "ensures schema == s, table == t, rule == r, group == g, epoch != e,",
           "defect": "Requires identical count keys to carry different epochs."
         },
+        "fold_decided_at": {
+          "function": "rtdb_fold_persisted::history::decided_through::newest::DecidedThrough::at",
+          "file": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
+          "find": "Self(Some(version))",
+          "replace": "Self(None)",
+          "defect": "Discard the supplied decision version at initialization."
+        },
+        "fold_decided_is_known": {
+          "function": "rtdb_fold_persisted::history::decided_through::newest::DecidedThrough::is_known",
+          "file": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
+          "find": "self.0.is_some()",
+          "replace": "self.0.is_none()",
+          "defect": "Report an unknown decision version as known."
+        },
+        "fold_decided_decide": {
+          "function": "rtdb_fold_persisted::history::decided_through::newest::DecidedThrough::decide",
+          "file": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
+          "find": "if newest.0 >= version.0 { return; }",
+          "replace": "if newest.0 <= version.0 { return; }",
+          "defect": "Keep the older decision when two versions differ."
+        },
+        "fold_decided_payload": {
+          "function": "rtdb_fold_persisted::history::decided_through::newest::DecidedThrough::payload",
+          "file": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
+          "find": "Some(write_one(version.0))",
+          "replace": "Some(write_one(0u64))",
+          "defect": "Serialize every known decision as version zero."
+        },
+        "fold_decided_read_payload": {
+          "function": "rtdb_fold_persisted::history::decided_through::newest::DecidedThrough::read_payload",
+          "file": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
+          "find": "Ok(Self::at(Version(version)))",
+          "replace": "Ok(if version == 0u64 { Self(None) } else { Self::at(Version(version)) })",
+          "defect": "Decode a recorded version zero as an unknown decision."
+        },
+        "fold_index_rows_inherited": {
+          "function": "rtdb_fold_persisted::history::index_rows::record::IndexRows::inherited",
+          "file": "rust/crates/fold-persisted/src/history/index_rows/record.rs",
+          "find": "if parent_whole { Self(None) } else { Self(Some(false)) }",
+          "replace": "if parent_whole { Self(None) } else { Self(Some(true)) }",
+          "defect": "Mark a fork as complete when its parent lacks index entries."
+        },
+        "fold_index_rows_is_known": {
+          "function": "rtdb_fold_persisted::history::index_rows::record::IndexRows::is_known",
+          "file": "rust/crates/fold-persisted/src/history/index_rows/record.rs",
+          "find": "self.0.is_some()",
+          "replace": "matches!(self.0, Some(true))",
+          "defect": "Treat a recorded absence of index entries as unknown."
+        },
+        "fold_index_rows_payload": {
+          "function": "rtdb_fold_persisted::history::index_rows::record::IndexRows::payload",
+          "file": "rust/crates/fold-persisted/src/history/index_rows/record.rs",
+          "find": "Some(write_one(whole))",
+          "replace": "Some(write_one(!whole))",
+          "defect": "Invert the index completeness bit on write."
+        },
+        "fold_index_rows_read_payload": {
+          "function": "rtdb_fold_persisted::history::index_rows::record::IndexRows::read_payload",
+          "file": "rust/crates/fold-persisted/src/history/index_rows/record.rs",
+          "find": "Ok(Self(Some(whole)))",
+          "replace": "Ok(if whole { Self(Some(true)) } else { Self(None) })",
+          "defect": "Drop an explicit false flag when reading the section."
+        },
+        "fold_group_steps_count_at": {
+          "function": "rtdb_fold_persisted::history::group_steps::count_at",
+          "file": "rust/crates/fold-persisted/src/history/group_steps.rs",
+          "find": "if time.0 <= at.0 { sum += step as i128; }",
+          "replace": "if time.0 < at.0 { sum += step as i128; }",
+          "defect": "Exclude steps at the exact query instant."
+        },
+        "fold_group_steps_add": {
+          "function": "rtdb_fold_persisted::history::group_steps::add",
+          "file": "rust/crates/fold-persisted/src/history/group_steps.rs",
+          "find": "held[at] = (time, sum);",
+          "replace": "held[at] = (time, step);",
+          "defect": "Overwrite the previous delta at a shared instant."
+        },
+        "fold_group_steps_add_all": {
+          "function": "rtdb_fold_persisted::history::group_steps::add_all",
+          "file": "rust/crates/fold-persisted/src/history/group_steps.rs",
+          "find": "let time = if time.0 < floor.0 { Timestamp(i64::MIN) } else { time };",
+          "replace": "let time = if time.0 > floor.0 { Timestamp(i64::MIN) } else { time };",
+          "defect": "Move future steps before the floor so they count too early."
+        },
+        "fold_group_steps_merge": {
+          "function": "rtdb_fold_persisted::history::group_steps::merge",
+          "file": "rust/crates/fold-persisted/src/history/group_steps.rs",
+          "find": "if step != 0 { merged.push((time, step)); }",
+          "replace": "merged.push((time, step));",
+          "defect": "Keep zero deltas when opposite steps cancel."
+        },
+        "fold_placed_range_bounds": {
+          "function": "rtdb_fold_persisted::history::placement_values::range::PlacedRange::bounds",
+          "file": "rust/crates/fold-persisted/src/history/placement_values/range.rs",
+          "find": "Some((start as u64 * PLACE, end))",
+          "replace": "Some((start as u64, end))",
+          "defect": "Use an unscaled place prefix as the first cell."
+        },
+        "fold_placed_range_holds": {
+          "function": "rtdb_fold_persisted::history::placement_values::range::PlacedRange::holds",
+          "file": "rust/crates/fold-persisted/src/history/placement_values/range.rs",
+          "find": "start <= cell && (cell as u128) < end",
+          "replace": "start <= cell && (cell as u128) <= end",
+          "defect": "Include the first cell beyond the range."
+        },
+        "fold_standing_stands": {
+          "function": "rtdb_fold_persisted::history::reservation::standing::stands",
+          "file": "rust/crates/fold-persisted/src/history/reservation/standing.rs",
+          "find": "    sequence > incarnation && now.0 < lapse",
+          "replace": "    sequence > incarnation && now.0 <= lapse",
+          "defect": "Keep a turn valid at its lapse instant."
+        },
+        "fold_standing_charge": {
+          "function": "rtdb_fold_persisted::history::reservation::standing::charge",
+          "file": "rust/crates/fold-persisted/src/history/reservation/standing.rs",
+          "find": "None => now.micros_until(Timestamp(lapse)),",
+          "replace": "None => 0,",
+          "defect": "Charge nothing for remaining time when the grant is unspecified."
+        },
+        "fold_open_erases_with_name": {
+          "function": "rtdb_fold_persisted::history::erasure::open::with_name",
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "find": "if after < at && at <= through { named.push(at); }",
+          "replace": "if after <= at && at <= through { named.push(at); }",
+          "defect": "Include the excluded lower endpoint among erase names."
+        },
+        "fold_open_erases_through": {
+          "function": "rtdb_fold_persisted::history::erasure::open::Entry::through",
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "find": "fn through(self) -> u64 {\n        match self.observation { Observation::Admitted(_) => self.start, Observation::CompactedThrough(end) => end }",
+          "replace": "fn through(self) -> u64 {\n        match self.observation { Observation::Admitted(_) => self.start, Observation::CompactedThrough(_) => self.start }",
+          "defect": "Report the start of a compacted erase span as its end."
+        },
+        "fold_open_erases_stays": {
+          "function": "rtdb_fold_persisted::history::erasure::open::Entry::stays",
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "find": "if now <= self.deadline { return true; }",
+          "replace": "if now < self.deadline { return true; }",
+          "defect": "Let a compacted erase expire at its deadline."
+        },
+        "fold_open_erases_restored": {
+          "function": "rtdb_fold_persisted::history::erasure::open::OpenErases::restored",
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "find": "if entries.len() > OPEN_ERASURES { return None; }",
+          "replace": "if entries.len() >= OPEN_ERASURES { return None; }",
+          "defect": "Reject a well-formed list at exactly the capacity limit."
+        },
+        "fold_open_erases_closed": {
+          "function": "rtdb_fold_persisted::history::erasure::open::OpenErases::closed",
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "find": "fn closed(&self) -> Option<u64> { self.closed }",
+          "replace": "fn closed(&self) -> Option<u64> { None }",
+          "defect": "Hide a recorded closed prefix."
+        },
+        "fold_open_erases_newest": {
+          "function": "rtdb_fold_persisted::history::erasure::open::OpenErases::newest",
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "find": "match self.closed { Some(closed) => closed, None => 0 }",
+          "replace": "0",
+          "defect": "Forget the newest closed erase when no open entries remain."
+        },
+        "fold_open_erases_after": {
+          "function": "rtdb_fold_persisted::history::erasure::open::OpenErases::after",
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "find": "if position <= self.newest() { return None; }",
+          "replace": "if position < self.newest() { return None; }",
+          "defect": "Admit a duplicate of the newest erase position."
+        },
+        "fold_open_erases_told_above": {
+          "function": "rtdb_fold_persisted::history::erasure::open::OpenErases::told_above",
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "find": "if position < entry.through() {",
+          "replace": "if position <= entry.through() {",
+          "defect": "Report an admitted erase at the query position itself."
+        },
+        "fold_open_erases_named": {
+          "function": "rtdb_fold_persisted::history::erasure::open::OpenErases::named",
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "find": "named = with_name(named, closed, after, through);",
+          "replace": "named = with_name(named, closed, after, after);",
+          "defect": "Omit the closed prefix endpoint from every requested interval."
+        },
+        "fold_open_erases_deadline_at": {
+          "function": "rtdb_fold_persisted::history::erasure::open::OpenErases::deadline_at",
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "find": "if self.entries[n].start <= position {",
+          "replace": "if self.entries[n].start < position {",
+          "defect": "Skip the deadline of an erase starting exactly at the lookup position."
+        },
+        "fold_open_erases_earliest_below": {
+          "function": "rtdb_fold_persisted::history::erasure::open::OpenErases::earliest_below",
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "find": "Some(earliest) => entry.deadline < earliest, None => true",
+          "replace": "Some(earliest) => entry.deadline > earliest, None => true",
+          "defect": "Select the latest eligible deadline."
+        },
+        "fold_open_erases_last_effect": {
+          "function": "rtdb_fold_persisted::history::erasure::open::last_effect",
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "find": "if through <= shared { return Some(through); }",
+          "replace": "if through <= shared { return Some(shared); }",
+          "defect": "Extend the effect past the requested cut on shared history."
+        },
+        "fold_open_erases_last_reflection": {
+          "function": "rtdb_fold_persisted::history::erasure::open::last_reflection",
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "find": "let out = match above { Some(at) => Some(at), None => below };",
+          "replace": "let out = match above { Some(at) => Some(at), None => None };",
+          "defect": "Lose the lower reflection when no upper reflection exists."
+        },
+        "fold_open_erases_last_erase": {
+          "function": "rtdb_fold_persisted::history::erasure::open::last_erase",
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "find": "if mark.is_some() { mark } else { Some(at) }",
+          "replace": "if mark.is_some() { mark } else { None }",
+          "defect": "Drop an erase that no restore undid."
+        },
         "fold_group_steps_total_splits": {
           "function": "rtdb_fold_persisted::history::group_steps::total_splits",
           "file": "rust/crates/fold-persisted/src/history/group_steps.rs",
