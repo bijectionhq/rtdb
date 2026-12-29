@@ -1,5 +1,4 @@
 hazard	path	verdict	items	basis	reason
-ensures	rust/crates/fold-persisted/src/live/coverage.rs	accepted	Leaving::unpublished		Compiled only for tests or with `test-support`, which no Verus area sets.
 ensures	verification/rtdb/dependencies/packet_cover/natives.rs	accepted	SegmentGenesis::id SegmentHeader::id chain_base verify_signature		Stands for the hash or the signature check of Logkeeper with that name. It promises nothing, so no proof takes anything from it.
 ensures	verification/verus/interest_keys/proof.rs	accepted	plain_components		It promises nothing and never answers here, so no proof takes anything from the numbers of a vector.
 ensures	verification/verus/join_key/proof.rs	accepted	plain_components		It promises nothing and never answers here, so no proof takes anything from the numbers of a vector.

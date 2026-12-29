@@ -332,6 +332,7 @@ fn live_index_structural_sharing_preserves_batches_times_and_absorb_boundaries()
 
     let absorbed = live.absorb(tx(60)).unwrap();
     assert_eq!(absorbed.flushed(), Some(tx(60)));
+    assert_eq!(absorbed.owed_times(), None);
     assert_eq!(absorbed.batches().len(), 60);
     assert_eq!(absorbed.batch_times().len(), 60);
     assert_eq!(absorbed.batches().keys().copied().min(), Some(61));

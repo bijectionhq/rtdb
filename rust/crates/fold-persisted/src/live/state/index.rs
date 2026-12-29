@@ -581,10 +581,16 @@ impl LiveIndex {
         Ok(next)
     }
 
-    /// Drops the rows and batch times at or below `hi`, which no file need hold.
+    /// Simulates a completed flush through `hi` with no outstanding tables and all batch times written.
     #[cfg(any(test, feature = "test-support"))]
     pub fn absorb(&self, hi: TransactionKey) -> Result<LiveIndex> {
-        self.leave_at(hi, Leaving::unpublished(position(hi)?))
+        use crate::live::coverage::{Extent, decide};
+
+        let cut = position(hi)?;
+        let times = Extent { oldest: None, flushed: Some(cut) };
+        let leaving = decide(DatabaseId([0; 16]), times, &[], cut).leaving
+            .expect("an empty table list owes no table file");
+        self.leave_at(hi, leaving)
     }
 
     /// The absorbed cut while a batch time at or below it is in no file, which the next cut freezes even with no row.

@@ -243,10 +243,6 @@ impl Leaving {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.times()))]
     pub fn timed(&self) -> u64 { self.timed }
 
-    /// A cut that no catalog of any database was asked about, for a test that publishes no file.
-    #[cfg(any(test, feature = "test-support"))]
-    pub(crate) fn unpublished(through: u64) -> Self { Self { database: DatabaseId([0; 16]), through, timed: through } }
-
     /// Which segments stay: those above the cut. A segment that the cut would split refuses the step, since the rows above
     /// the cut are in no file.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
