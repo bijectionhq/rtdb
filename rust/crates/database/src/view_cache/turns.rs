@@ -5,7 +5,6 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_log::{RoundJoin, join_round};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -54,7 +53,7 @@ impl<C> Turns<C> {
         },
     ))]
     pub(super) fn enter<J, F: FnOnce() -> C, L: FnOnce(&C) -> J>(&mut self, extra: bool, channel: F, listen: L) -> Option<(u64, J)> {
-        if let RoundJoin::Send = join_round(self.waiting.is_some(), self.running) {
+        if self.waiting.is_none() && !self.running {
             self.running = true;
             return None;
         }

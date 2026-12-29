@@ -332,6 +332,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_refresh_skips_waiting_joiners": {
+      "defect": "A new arrival starts a refresh while a round already waits.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/view_cache/turns.rs",
+          "find": "if self.waiting.is_none() && !self.running {",
+          "replace": "if !self.running {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/view_cache/turns.rs",
+          "function": "enter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refresh_starts_while_busy": {
+      "defect": "A new arrival starts a second refresh while the first is running.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/view_cache/turns.rs",
+          "find": "if self.waiting.is_none() && !self.running {",
+          "replace": "if self.waiting.is_none() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/view_cache/turns.rs",
+          "function": "enter",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
