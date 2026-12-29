@@ -358,6 +358,23 @@
         }
       ]
     },
+    "fresh_masks_already_have_a_taken_posting": {
+      "defect": "The binding starts with a posting marked as taken before it reads any ledger entry.",
+      "mutate": [
+        {
+          "file": "verification/verus/bound_erases/laws.rs",
+          "find": "ErasedIids::default()",
+          "replace": "let mut masks = ErasedIids::default();\n    let _ = masks.taken.insert(Iid([0; 16]), Timestamp(0));\n    masks"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bound_erases/laws.rs",
+          "function": "nothing_is_erased",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_empty_masks_record_an_erase": {
       "defect": "Fresh masks record a posting taken by another database before any erase.",
       "mutate": [
