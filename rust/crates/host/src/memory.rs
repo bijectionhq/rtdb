@@ -29,7 +29,7 @@ use crate::providers::{
     Certification, ControlProviders, FollowerProviders, DomainMedia, IngressProviders, Keys, NodeProviders, OpenedObjects,
     Providers, StorageMedia, WorkerProviders,
 };
-use crate::resources::KeyHomeMedia;
+use crate::KeyHomeMedia;
 use crate::spec::{ControlSections, NodeSections, ProcessSpec, Role};
 
 mod logs;

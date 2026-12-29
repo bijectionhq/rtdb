@@ -1070,7 +1070,7 @@
       "model": "HostLifecycle",
       "test": "rust/crates/host/src/reactors.rs::concurrent_connections_stay_on_accepting_threads_until_shutdown"
     },
-    "rust/crates/host-config/src/resources.rs::roll_step": {
+    "rust/crates/host/src/resources.rs::roll_step": {
       "model": "Stepping",
       "test": "rust/crates/telemetry/src/metrics/step.rs::an_observed_counter_steps_by_what_its_total_grew"
     },

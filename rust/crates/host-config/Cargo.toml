@@ -39,10 +39,7 @@ verus = [
     "rtdb-keys/verus",
     "rtdb-maintenance/verus",
     "rtdb-net/verus",
-    "rtdb-observe/verus",
     "rtdb-outbound/verus",
-    "rtdb-read-tiers/verus",
-    "rtdb-reclaim/verus",
     "rtdb-reclaim-ledger/verus",
     "rtdb-scratch/verus",
     "rtdb-sql?/verus",
@@ -50,19 +47,15 @@ verus = [
     "rtdb-store/verus",
     "rtdb-telemetry/verus",
     "rtdb-trust/verus",
-    "rtdb-unit-store/verus",
     "rtdb-value/verus",
     "rtdb-wire/verus",
     "rtdb-writer/verus",
 ]
 
 [dependencies]
-async-trait.workspace = true
 bijection-effects.workspace = true
 bijection-object-store.workspace = true
 chrono = { workspace = true, optional = true }
-fs2.workspace = true
-parking_lot.workspace = true
 regex.workspace = true
 rtdb-adapter-services = { workspace = true, optional = true }
 rtdb-auth = { workspace = true, features = ["oidc"] }
@@ -85,10 +78,7 @@ rtdb-identity-records.workspace = true
 rtdb-keys = { workspace = true, features = ["key-home"] }
 rtdb-maintenance.workspace = true
 rtdb-net = { workspace = true, features = ["tls"] }
-rtdb-observe.workspace = true
 rtdb-outbound = { workspace = true, features = ["aws"] }
-rtdb-read-tiers.workspace = true
-rtdb-reclaim.workspace = true
 rtdb-reclaim-ledger.workspace = true
 rtdb-scratch.workspace = true
 rtdb-sql = { workspace = true, optional = true }
@@ -96,7 +86,6 @@ rtdb-storage-encoding.workspace = true
 rtdb-store.workspace = true
 rtdb-telemetry.workspace = true
 rtdb-trust.workspace = true
-rtdb-unit-store = { workspace = true, features = ["key-home"] }
 rtdb-value.workspace = true
 rtdb-wire.workspace = true
 rtdb-writer.workspace = true

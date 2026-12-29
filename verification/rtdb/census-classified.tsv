@@ -19760,16 +19760,16 @@ rust/crates/host/src/read_demand.rs	width	shell	follower_width of the busier min
 rust/crates/host-config/src/resources.rs	due_signing_keys	shell	checks the three names and hands the buckets to DueSigningKeys::new
 rust/crates/host-config/src/resources.rs	home	shell	opens the publication key home over both storages once and keeps it
 rust/crates/host-config/src/resources.rs	keyrings	shell	opens the pool lineage over the publication home; open callees: home (this file)
-rust/crates/host-config/src/resources.rs	metrics	shell	requests live rows
 rust/crates/host-config/src/resources.rs	new	shell	binds the key media and runtime to the domain
 rust/crates/host-config/src/resources.rs	node_home	shell	pairs the opened home with the second bucket
-rust/crates/host-config/src/resources.rs	open_disk_cache	shell	opens and registers the cache with the chosen capacity source
-rust/crates/host-config/src/resources.rs	reclaim_incidents	shell	chains incident sources into the registry
-rust/crates/host-config/src/resources.rs	register_disk_cache	shell	reserves and registers the cache metrics provider
-rust/crates/host-config/src/resources.rs	rows	shell	reads gauges and projects observed counters into reserved rows
-rust/crates/host-config/src/resources.rs	sample_step	shell	requests rolled rows
 rust/crates/host-config/src/resources.rs	secondary	shell	clones the secondary bucket as a bucket port
 rust/crates/host-config/src/resources.rs	session_state_keys	shell	checks the three names and hands the buckets to SessionStateKeys::new
+rust/crates/host/src/resources.rs	metrics	shell	requests live rows
+rust/crates/host/src/resources.rs	open_disk_cache	shell	opens and registers the cache with the chosen capacity source
+rust/crates/host/src/resources.rs	reclaim_incidents	shell	chains incident sources into the registry
+rust/crates/host/src/resources.rs	register_disk_cache	shell	reserves and registers the cache metrics provider
+rust/crates/host/src/resources.rs	rows	shell	reads gauges and projects observed counters into reserved rows
+rust/crates/host/src/resources.rs	sample_step	shell	requests rolled rows
 rust/crates/host/src/runtime.rs	assemble	shell	Pairs listener and exporter handles with the drivers owned by the server.
 rust/crates/host/src/runtime.rs	assign_slice_uris	shell	cycles through selected and distinct static URIs
 rust/crates/host/src/runtime.rs	close	shell	closes each configured exporter

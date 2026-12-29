@@ -8,6 +8,7 @@ pub(crate) const ATTACH_ROLE: Code = Code::new("rtdb.host/attach-role", Kind::In
 pub(crate) const CELL_TRUST: Code = Code::new("rtdb.host/cell-trust", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub(crate) const COMPONENT: Code = Code::new("rtdb.host/component", Kind::Fault(FaultKind::Internal));
 pub(crate) const COMPONENT_STOPPED: Code = Code::new("rtdb.server/component-stopped", Kind::Fault(FaultKind::Internal));
+pub(crate) const DISK_CACHE: Code = Code::new("rtdb.server/disk-cache", Kind::Unavailable(UnavailableKind::Unavailable));
 /// A read follower was asked for a write or a change feed, which stay on the database's writer.
 pub(crate) const FOLLOWER_READS_ONLY: Code = Code::new("rtdb.host/follower-reads-only", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub(crate) const HEALTH_INVALID_CONFIG: Code = Code::new("rtdb.health/invalid-config", Kind::Incorrect(IncorrectKind::Invalid));

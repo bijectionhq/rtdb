@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/format-keys/src/ordered_index_key.rs",
     "rust/crates/query-scan/src/scan_parts.rs",
-    "rust/crates/host-config/src/resources.rs",
+    "rust/crates/host/src/resources.rs",
     "rust/crates/resolve/src/lower/dml.rs",
     "rust/crates/host/src/runtime.rs",
     "rust/crates/lang/src/pg_catalog.rs"
@@ -59,14 +59,14 @@
     "proof::scan_parts_step::ordered": "rust/crates/query-scan/src/scan_parts_step.rs",
     "proof::scan_parts_step::take_once": "rust/crates/query-scan/src/scan_parts_step.rs",
     "proof::scan_parts_step::advance": "rust/crates/query-scan/src/scan_parts_step.rs",
-    "proof::resources_step::capacity": "rust/crates/host-config/src/resources_step.rs",
-    "proof::resources_step::reservation": "rust/crates/host-config/src/resources_step.rs",
-    "proof::resources_step::free_bytes": "rust/crates/host-config/src/resources_step.rs",
-    "proof::resources_step::gauge_values": "rust/crates/host-config/src/resources_step.rs",
-    "proof::resources_step::elapsed_ms": "rust/crates/host-config/src/resources_step.rs",
-    "proof::resources_step::traffic": "rust/crates/host-config/src/resources_step.rs",
-    "proof::resources_step::observations": "rust/crates/host-config/src/resources_step.rs",
-    "proof::resources_step::step_sample": "rust/crates/host-config/src/resources_step.rs",
+    "proof::resources_step::capacity": "rust/crates/host/src/resources_step.rs",
+    "proof::resources_step::reservation": "rust/crates/host/src/resources_step.rs",
+    "proof::resources_step::free_bytes": "rust/crates/host/src/resources_step.rs",
+    "proof::resources_step::gauge_values": "rust/crates/host/src/resources_step.rs",
+    "proof::resources_step::elapsed_ms": "rust/crates/host/src/resources_step.rs",
+    "proof::resources_step::traffic": "rust/crates/host/src/resources_step.rs",
+    "proof::resources_step::observations": "rust/crates/host/src/resources_step.rs",
+    "proof::resources_step::step_sample": "rust/crates/host/src/resources_step.rs",
     "proof::dml_step::content_column": "rust/crates/resolve/src/lower/dml_step.rs",
     "proof::dml_step::gap_document": "rust/crates/resolve/src/lower/dml_step.rs",
     "proof::dml_step::gap_order": "rust/crates/resolve/src/lower/dml_step.rs",
@@ -360,14 +360,14 @@
       "defect": "Ignores the volume ratio.",
       "mutate": [
         {
-          "file": "rust/crates/host-config/src/resources_step.rs",
+          "file": "rust/crates/host/src/resources_step.rs",
           "find": "None => Capacity::VolumeRatio,",
           "replace": "None => Capacity::Fixed(0),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host-config/src/resources_step.rs",
+          "file": "rust/crates/host/src/resources_step.rs",
           "function": "capacity",
           "category": "postcondition not satisfied"
         }
@@ -377,14 +377,14 @@
       "defect": "Undercharges a row sample.",
       "mutate": [
         {
-          "file": "rust/crates/host-config/src/resources_step.rs",
+          "file": "rust/crates/host/src/resources_step.rs",
           "find": "Storage::Rows => 4096",
           "replace": "Storage::Rows => 512"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host-config/src/resources_step.rs",
+          "file": "rust/crates/host/src/resources_step.rs",
           "function": "reservation",
           "category": "postcondition not satisfied"
         }
@@ -394,14 +394,14 @@
       "defect": "Reverses the sign of spare capacity.",
       "mutate": [
         {
-          "file": "rust/crates/host-config/src/resources_step.rs",
+          "file": "rust/crates/host/src/resources_step.rs",
           "find": "maximum as i128 - used as i128",
           "replace": "used as i128 - maximum as i128"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host-config/src/resources_step.rs",
+          "file": "rust/crates/host/src/resources_step.rs",
           "function": "free_bytes",
           "category": "postcondition not satisfied"
         }
@@ -411,14 +411,14 @@
       "defect": "Swaps used and maximum capacity.",
       "mutate": [
         {
-          "file": "rust/crates/host-config/src/resources_step.rs",
+          "file": "rust/crates/host/src/resources_step.rs",
           "find": "(used, free_bytes(maximum, used), maximum)",
           "replace": "(maximum, free_bytes(maximum, used), used)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host-config/src/resources_step.rs",
+          "file": "rust/crates/host/src/resources_step.rs",
           "function": "gauge_values",
           "category": "postcondition not satisfied"
         }
@@ -428,14 +428,14 @@
       "defect": "Resets a saturated sample time.",
       "mutate": [
         {
-          "file": "rust/crates/host-config/src/resources_step.rs",
+          "file": "rust/crates/host/src/resources_step.rs",
           "find": "{ i64::MAX } else",
           "replace": "{ 0 } else"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host-config/src/resources_step.rs",
+          "file": "rust/crates/host/src/resources_step.rs",
           "function": "elapsed_ms",
           "category": "postcondition not satisfied"
         }
@@ -445,14 +445,14 @@
       "defect": "Attributes network reads to writes.",
       "mutate": [
         {
-          "file": "rust/crates/host-config/src/resources_step.rs",
+          "file": "rust/crates/host/src/resources_step.rs",
           "find": "[misses, read, written, unkept]",
           "replace": "[misses, written, read, unkept]"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host-config/src/resources_step.rs",
+          "file": "rust/crates/host/src/resources_step.rs",
           "function": "traffic",
           "category": "postcondition not satisfied"
         }
@@ -462,14 +462,14 @@
       "defect": "Reports zeroes when the cache is gone.",
       "mutate": [
         {
-          "file": "rust/crates/host-config/src/resources_step.rs",
+          "file": "rust/crates/host/src/resources_step.rs",
           "find": "None => [None; 4],",
           "replace": "None => [Some(0); 4],"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host-config/src/resources_step.rs",
+          "file": "rust/crates/host/src/resources_step.rs",
           "function": "observations",
           "category": "postcondition not satisfied"
         }
@@ -479,14 +479,14 @@
       "defect": "Swaps live and rolled samples.",
       "mutate": [
         {
-          "file": "rust/crates/host-config/src/resources_step.rs",
+          "file": "rust/crates/host/src/resources_step.rs",
           "find": "matches!(sample, Sample::Step)",
           "replace": "matches!(sample, Sample::Live)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host-config/src/resources_step.rs",
+          "file": "rust/crates/host/src/resources_step.rs",
           "function": "step_sample",
           "category": "postcondition not satisfied"
         }

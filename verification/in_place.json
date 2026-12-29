@@ -95457,6 +95457,14 @@
         "rtdb_host::read_demand::read_demand_step::ReadMinute::record": "rust/crates/host/src/read_demand_step.rs",
         "rtdb_host::read_demand::read_demand_step::roll": "rust/crates/host/src/read_demand_step.rs",
         "rtdb_host::read_demand::read_demand_step::tracked": "rust/crates/host/src/read_demand_step.rs",
+        "rtdb_host::resources::resources_step::capacity": "rust/crates/host/src/resources_step.rs",
+        "rtdb_host::resources::resources_step::elapsed_ms": "rust/crates/host/src/resources_step.rs",
+        "rtdb_host::resources::resources_step::free_bytes": "rust/crates/host/src/resources_step.rs",
+        "rtdb_host::resources::resources_step::gauge_values": "rust/crates/host/src/resources_step.rs",
+        "rtdb_host::resources::resources_step::observations": "rust/crates/host/src/resources_step.rs",
+        "rtdb_host::resources::resources_step::reservation": "rust/crates/host/src/resources_step.rs",
+        "rtdb_host::resources::resources_step::step_sample": "rust/crates/host/src/resources_step.rs",
+        "rtdb_host::resources::resources_step::traffic": "rust/crates/host/src/resources_step.rs",
         "rtdb_host::runtime::runtime_step::finish": "rust/crates/host/src/runtime_step.rs",
         "rtdb_host::runtime::runtime_step::has_slices": "rust/crates/host/src/runtime_step.rs",
         "rtdb_host::runtime::runtime_step::include_endpoint": "rust/crates/host/src/runtime_step.rs",
@@ -95685,6 +95693,54 @@
           "find": "    stated\n}",
           "replace": "    Vec::new()\n}",
           "defect": "States nothing."
+        },
+        "w20_c16_resources_capacity": {
+          "function": "rtdb_host::resources::resources_step::capacity",
+          "file": "rust/crates/host/src/resources_step.rs",
+          "find": "None => Capacity::VolumeRatio,",
+          "replace": "None => Capacity::Fixed(0),"
+        },
+        "w20_c16_resources_elapsed_ms": {
+          "function": "rtdb_host::resources::resources_step::elapsed_ms",
+          "file": "rust/crates/host/src/resources_step.rs",
+          "find": "{ i64::MAX } else",
+          "replace": "{ 0 } else"
+        },
+        "w20_c16_resources_free_bytes": {
+          "function": "rtdb_host::resources::resources_step::free_bytes",
+          "file": "rust/crates/host/src/resources_step.rs",
+          "find": "maximum as i128 - used as i128",
+          "replace": "used as i128 - maximum as i128"
+        },
+        "w20_c16_resources_gauge_values": {
+          "function": "rtdb_host::resources::resources_step::gauge_values",
+          "file": "rust/crates/host/src/resources_step.rs",
+          "find": "(used, free_bytes(maximum, used), maximum)",
+          "replace": "(maximum, free_bytes(maximum, used), used)"
+        },
+        "w20_c16_resources_observations": {
+          "function": "rtdb_host::resources::resources_step::observations",
+          "file": "rust/crates/host/src/resources_step.rs",
+          "find": "None => [None; 4],",
+          "replace": "None => [Some(0); 4],"
+        },
+        "w20_c16_resources_reservation": {
+          "function": "rtdb_host::resources::resources_step::reservation",
+          "file": "rust/crates/host/src/resources_step.rs",
+          "find": "Storage::Rows => 4096",
+          "replace": "Storage::Rows => 512"
+        },
+        "w20_c16_resources_step_sample": {
+          "function": "rtdb_host::resources::resources_step::step_sample",
+          "file": "rust/crates/host/src/resources_step.rs",
+          "find": "matches!(sample, Sample::Step)",
+          "replace": "matches!(sample, Sample::Live)"
+        },
+        "w20_c16_resources_traffic": {
+          "function": "rtdb_host::resources::resources_step::traffic",
+          "file": "rust/crates/host/src/resources_step.rs",
+          "find": "[misses, read, written, unkept]",
+          "replace": "[misses, written, read, unkept]"
         },
         "w20_c16_runtime_finish": {
           "function": "rtdb_host::runtime::runtime_step::finish",
@@ -96557,14 +96613,6 @@
         "rtdb_host_config::providers::providers_step::routing_name": "rust/crates/host-config/src/providers_step.rs",
         "rtdb_host_config::providers::providers_step::storage_name": "rust/crates/host-config/src/providers_step.rs",
         "rtdb_host_config::providers::providers_step::worker_name": "rust/crates/host-config/src/providers_step.rs",
-        "rtdb_host_config::resources::resources_step::capacity": "rust/crates/host-config/src/resources_step.rs",
-        "rtdb_host_config::resources::resources_step::elapsed_ms": "rust/crates/host-config/src/resources_step.rs",
-        "rtdb_host_config::resources::resources_step::free_bytes": "rust/crates/host-config/src/resources_step.rs",
-        "rtdb_host_config::resources::resources_step::gauge_values": "rust/crates/host-config/src/resources_step.rs",
-        "rtdb_host_config::resources::resources_step::observations": "rust/crates/host-config/src/resources_step.rs",
-        "rtdb_host_config::resources::resources_step::reservation": "rust/crates/host-config/src/resources_step.rs",
-        "rtdb_host_config::resources::resources_step::step_sample": "rust/crates/host-config/src/resources_step.rs",
-        "rtdb_host_config::resources::resources_step::traffic": "rust/crates/host-config/src/resources_step.rs",
         "rtdb_host_config::spec::listener_step::bound": "rust/crates/host-config/src/spec/listener_step.rs",
         "rtdb_host_config::spec::listener_step::earlier": "rust/crates/host-config/src/spec/listener_step.rs",
         "rtdb_host_config::spec::listener_step::faces_network": "rust/crates/host-config/src/spec/listener_step.rs",
@@ -96935,54 +96983,6 @@
           "file": "rust/crates/host-config/src/config/authentication_step.rs",
           "find": "    if argon { Some(PasswordKind::Argon2id) } else if bcrypt { Some(PasswordKind::BCrypt) } else { None }\n",
           "replace": "    if argon { Some(PasswordKind::Argon2id) } else if !bcrypt { Some(PasswordKind::BCrypt) } else { None }\n"
-        },
-        "w20_c16_resources_capacity": {
-          "function": "rtdb_host_config::resources::resources_step::capacity",
-          "file": "rust/crates/host-config/src/resources_step.rs",
-          "find": "None => Capacity::VolumeRatio,",
-          "replace": "None => Capacity::Fixed(0),"
-        },
-        "w20_c16_resources_elapsed_ms": {
-          "function": "rtdb_host_config::resources::resources_step::elapsed_ms",
-          "file": "rust/crates/host-config/src/resources_step.rs",
-          "find": "{ i64::MAX } else",
-          "replace": "{ 0 } else"
-        },
-        "w20_c16_resources_free_bytes": {
-          "function": "rtdb_host_config::resources::resources_step::free_bytes",
-          "file": "rust/crates/host-config/src/resources_step.rs",
-          "find": "maximum as i128 - used as i128",
-          "replace": "used as i128 - maximum as i128"
-        },
-        "w20_c16_resources_gauge_values": {
-          "function": "rtdb_host_config::resources::resources_step::gauge_values",
-          "file": "rust/crates/host-config/src/resources_step.rs",
-          "find": "(used, free_bytes(maximum, used), maximum)",
-          "replace": "(maximum, free_bytes(maximum, used), used)"
-        },
-        "w20_c16_resources_observations": {
-          "function": "rtdb_host_config::resources::resources_step::observations",
-          "file": "rust/crates/host-config/src/resources_step.rs",
-          "find": "None => [None; 4],",
-          "replace": "None => [Some(0); 4],"
-        },
-        "w20_c16_resources_reservation": {
-          "function": "rtdb_host_config::resources::resources_step::reservation",
-          "file": "rust/crates/host-config/src/resources_step.rs",
-          "find": "Storage::Rows => 4096",
-          "replace": "Storage::Rows => 512"
-        },
-        "w20_c16_resources_step_sample": {
-          "function": "rtdb_host_config::resources::resources_step::step_sample",
-          "file": "rust/crates/host-config/src/resources_step.rs",
-          "find": "matches!(sample, Sample::Step)",
-          "replace": "matches!(sample, Sample::Live)"
-        },
-        "w20_c16_resources_traffic": {
-          "function": "rtdb_host_config::resources::resources_step::traffic",
-          "file": "rust/crates/host-config/src/resources_step.rs",
-          "find": "[misses, read, written, unkept]",
-          "replace": "[misses, written, read, unkept]"
         },
         "w21_c11_domain_active_policy": {
           "function": "rtdb_host_config::config::domain::domain_step::active_policy",

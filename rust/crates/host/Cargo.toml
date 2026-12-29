@@ -89,6 +89,7 @@ verus = [
     "rtdb-outbound/verus",
     "rtdb-pool-feed?/verus",
     "rtdb-read-tiers/verus",
+    "rtdb-reclaim/verus",
     "rtdb-reclaim-ledger/verus",
     "rtdb-recovery-proof/verus",
     "rtdb-served/verus",
@@ -118,6 +119,7 @@ rcgen = { version = "=0.14.10", optional = true }
 tempfile = { workspace = true, optional = true }
 rtdb-domain.workspace = true
 rtdb-frame-evidence.workspace = true
+rtdb-reclaim.workspace = true
 rtdb-reclaim-ledger.workspace = true
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 rtdb-recovery-proof.workspace = true
@@ -136,6 +138,7 @@ rtdb-value.workspace = true
 rtdb-host-config = { workspace = true, features = ["role-sql"] }
 rtdb-keys = { workspace = true, features = ["key-home"] }
 rtdb-unit-store = { workspace = true, features = ["key-home"] }
+fs2.workspace = true
 parking_lot.workspace = true
 logkeeper = { workspace = true, optional = true }
 logkeeper-contract = { workspace = true, optional = true }
@@ -193,7 +196,6 @@ rustix = { version = "1", features = ["thread"] }
 [dev-dependencies]
 bijection-object-store.workspace = true
 rtdb-format.workspace = true
-rtdb-reclaim.workspace = true
 serde_json.workspace = true
 rtdb-lang.workspace = true
 url.workspace = true

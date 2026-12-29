@@ -30,7 +30,7 @@ pub mod memory;
 #[path = "../tests/support/mod.rs"]
 pub mod simulation;
 pub use rtdb_host_config::{config, providers, spec, KeyHomeMedia, NodeKeyHome};
-use rtdb_host_config::resources;
+mod resources;
 pub mod process;
 mod keeper_time;
 mod proof_clock;

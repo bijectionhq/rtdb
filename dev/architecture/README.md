@@ -815,6 +815,7 @@ The sole test exception is the regional recovery fixture in `rtdb-cell`, which u
   The host enables `role-sql` for the SQL implementation and forwards its server and Flight SQL features.
   Node and query options live in `rtdb-budget::options` so decoding needs no session.
 - `rtdb-host` connects cell and session ports to listeners, and manages startup, exporters and teardown over the `Providers` it is given; one `HostDriver` Active Object supervises each process and alone writes its `HostLifecycle` Monitor Object, and its passive `HostHandle` drains, kills and attaches databases.
+  The host opens the disk cache and registers its metrics and the reclamation incident sources.
   The host reads per-opener replay counters from `rtdb-tx-contract`.
   Its direct dependency on `rtdb-tx` is restricted to tests.
   `assemble(ProcessSpec, Providers)` is the one way to obtain a running process; `Providers` is the only thing that differs between production and test, and `MemoryMedia` builds one cell's shared memory media and each process's `Providers` over them.
