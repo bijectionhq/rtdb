@@ -60,6 +60,7 @@ spec fn moved(left: Left, step: Step) -> Left {
     }
 }
 
+#[verifier::opaque]
 spec fn history(left: Left, steps: Seq<Step>) -> Left
     decreases steps.len(),
 {
@@ -86,6 +87,7 @@ proof fn an_undecided_hold_is_in_the_slot_or_on_the_record(left: Left, steps: Se
     }),
     decreases steps.len(),
 {
+    reveal(history);
     if steps.len() > 0 {
         an_undecided_hold_is_in_the_slot_or_on_the_record(left, steps.drop_last());
         only_a_closed_mark_frees(left, steps.drop_last());
@@ -99,6 +101,7 @@ proof fn only_a_closed_mark_frees(left: Left, steps: Seq<Step>)
     ensures !history(left, steps).closed ==> history(left, steps).in_slot,
     decreases steps.len(),
 {
+    reveal(history);
     if steps.len() > 0 {
         only_a_closed_mark_frees(left, steps.drop_last());
     }
@@ -114,6 +117,7 @@ proof fn nothing_is_freed_before_the_pass_is_due(left: Left, steps: Seq<Step>)
     }),
     decreases steps.len(),
 {
+    reveal(history);
     if steps.len() > 0 {
         nothing_is_freed_before_the_pass_is_due(left, steps.drop_last());
     }

@@ -31,6 +31,7 @@ spec fn taken(head: Head, write: Reaches) -> Head {
     }
 }
 
+#[verifier::opaque]
 spec fn history(head: Head, writes: Seq<Reaches>) -> Head
     decreases writes.len(),
 {
@@ -44,6 +45,7 @@ proof fn a_head_never_goes_back(head: Head, writes: Seq<Reaches>)
         head.lost_to is Some ==> history(head, writes) == head,
     decreases writes.len(),
 {
+    reveal(history);
     if writes.len() > 0 {
         a_head_never_goes_back(head, writes.drop_last());
     }

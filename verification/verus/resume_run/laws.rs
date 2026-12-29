@@ -49,6 +49,7 @@ spec fn taken<R, F>(record: Record, write: Reaches<R, F>) -> Record {
     }
 }
 
+#[verifier::opaque]
 spec fn history<R, F>(record: Record, writes: Seq<Reaches<R, F>>) -> Record
     decreases writes.len(),
 {
@@ -70,6 +71,7 @@ proof fn a_resume_seats_one_successor_whoever_sends_it<R, F>(begun: int, record:
     ensures one_successor(begun, history(record, writes)),
     decreases writes.len(),
 {
+    reveal(history);
     if writes.len() > 0 {
         let before = writes.drop_last();
         assert forall|i: int| 0 <= i < before.len() implies sent(begun, #[trigger] before[i]) by {

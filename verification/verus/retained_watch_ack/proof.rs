@@ -1035,6 +1035,7 @@ spec fn step_of(group: Settled) -> (u64, u64) { (group.end().0, group.tenure().0
 
 /// The acknowledged end of the writer of epoch `epoch` after the run: the left fold of production's one step
 /// `publish_order::ack_move` (Lean `SuccessorCut.ackedEnd`, the fold of `ackMove`, link area `acknowledged_end`).
+#[verifier::opaque]
 spec fn acked_end(start: u64, epoch: u64, run: Seq<AckStep>) -> u64
     decreases run.len(),
 {
@@ -1060,6 +1061,7 @@ fn acknowledge_step(
 {
     let out = confirmed.acknowledge(Some(epoch), acknowledged);
     proof {
+        reveal(acked_end);
         let next = run@.push((Some(epoch.0), step_of(confirmed.group())));
         assert(next.drop_last() =~= run@);
         assert(next.last() == (Some(epoch.0), step_of(confirmed.group())));
@@ -1073,6 +1075,7 @@ proof fn acked_monotone(start: u64, epoch: u64, run: Seq<AckStep>, k: int)
     ensures acked_end(start, epoch, run.take(k)) <= acked_end(start, epoch, run),
     decreases run.len(),
 {
+    reveal(acked_end);
     if k < run.len() {
         acked_monotone(start, epoch, run.drop_last(), k);
         assert(run.drop_last().take(k) =~= run.take(k));
@@ -1087,6 +1090,7 @@ proof fn acked_frozen(start: u64, epoch: u64, before: Seq<AckStep>, after: Seq<A
     ensures acked_end(start, epoch, before + after) == acked_end(start, epoch, before),
     decreases after.len(),
 {
+    reveal(acked_end);
     if after.len() == 0 {
         assert(before + after =~= before);
     } else {
@@ -1101,6 +1105,7 @@ proof fn acked_frozen(start: u64, epoch: u64, before: Seq<AckStep>, after: Seq<A
 }
 
 /// The seat after a run of events.
+#[verifier::opaque]
 spec fn seat_after(s: SeatModel, evs: Seq<SeatEvent>) -> SeatModel
     decreases evs.len(),
 {
@@ -1108,6 +1113,7 @@ spec fn seat_after(s: SeatModel, evs: Seq<SeatEvent>) -> SeatModel
 }
 
 /// The acknowledgement steps of a run of events, one per event.
+#[verifier::opaque]
 spec fn seat_trace(s: SeatModel, evs: Seq<SeatEvent>) -> Seq<AckStep>
     decreases evs.len(),
 {
@@ -1180,6 +1186,7 @@ proof fn seat_owned_after(s: SeatModel, evs: Seq<SeatEvent>)
     ensures seat_owned(seat_after(s, evs)),
     decreases evs.len(),
 {
+    reveal(seat_after);
     if evs.len() > 0 {
         seat_owned_after(s, evs.drop_last());
         seat_owned_step(seat_after(s, evs.drop_last()), evs.last());
@@ -1221,6 +1228,7 @@ proof fn seat_trace_len(s: SeatModel, evs: Seq<SeatEvent>)
     ensures seat_trace(s, evs).len() == evs.len(),
     decreases evs.len(),
 {
+    reveal(seat_trace);
     if evs.len() > 0 {
         seat_trace_len(s, evs.drop_last());
     }
@@ -1234,6 +1242,8 @@ proof fn seat_gone_after(s: SeatModel, evs: Seq<SeatEvent>, epoch: u64)
         forall|i: int| 0 <= i < evs.len() ==> (#[trigger] seat_trace(s, evs)[i]).0 != Some(epoch),
     decreases evs.len(),
 {
+    reveal(seat_after);
+    reveal(seat_trace);
     if evs.len() > 0 {
         let prior = evs.drop_last();
         seat_gone_after(s, prior, epoch);
@@ -1256,6 +1266,8 @@ proof fn seat_split(s: SeatModel, a: Seq<SeatEvent>, b: Seq<SeatEvent>)
         seat_trace(s, a + b) == seat_trace(s, a) + seat_trace(seat_after(s, a), b),
     decreases b.len(),
 {
+    reveal(seat_after);
+    reveal(seat_trace);
     if b.len() == 0 {
         assert(a + b =~= a);
         assert(seat_trace(s, a) + seat_trace(seat_after(s, a), b) =~= seat_trace(s, a));
@@ -1288,7 +1300,7 @@ proof fn final_acknowledgement(start: u64, epoch: u64, before: Seq<SeatEvent>, a
     assert(whole.drop_last() =~= before);
     assert(whole.last() == SeatEvent::Withdraw);
     let gone = seat_step(at, SeatEvent::Withdraw);
-    assert(seat_after(fresh, whole) == gone);
+    assert(seat_after(fresh, whole) == gone) by { reveal(seat_after); }
     assert(seat_gone(gone, epoch));
     seat_gone_after(gone, after, epoch);
     seat_trace_len(gone, after);
@@ -1296,7 +1308,7 @@ proof fn final_acknowledgement(start: u64, epoch: u64, before: Seq<SeatEvent>, a
     seat_split(fresh, whole, after);
     let head = seat_trace(fresh, before);
     let tail = seq![(None::<u64>, (0u64, 0u64))] + seat_trace(gone, after);
-    assert(seat_trace(fresh, whole) == head.push((None::<u64>, (0u64, 0u64))));
+    assert(seat_trace(fresh, whole) == head.push((None::<u64>, (0u64, 0u64)))) by { reveal(seat_trace); }
     assert(seat_trace(fresh, whole + after) =~= head + tail);
     assert forall|i: int| 0 <= i < tail.len() implies (#[trigger] tail[i]).0 != Some(epoch) by {
         if i > 0 {
