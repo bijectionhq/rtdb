@@ -30,7 +30,7 @@ pub mod SparseTensor;
 #[allow(clippy::all)]
 pub mod Tensor;
 
-/// A raw Table exposes both vtable header words even when it has no fields.
+/// A table view exposes both vtable header words even when it has no fields.
 /// FlatBuffers checks the declared vtable range but accepts a shorter header.
 #[inline]
 fn visit_table<'v, 'opts, 'buf>(
@@ -50,27 +50,43 @@ fn visit_table<'v, 'opts, 'buf>(
 /// The slice starts at the slot itself, where forward offsets are based.
 #[inline]
 fn slot_tail<'a>(
-    table: &flatbuffers::Table<'a>,
+    table: &WireTable<'a>,
     slot: flatbuffers::VOffsetT,
 ) -> Option<&'a [u8]> {
-    let offset = usize::from(table.vtable().get(slot));
-    if offset == 0 {
-        return None;
-    }
-    Some(&table.buf()[table.loc() + offset..])
+    Some(&table.buf[table.position(slot)?..])
 }
 
 /// A verified table whose fields can be read entirely through checked byte slices.
 /// Keep the original buffer because a shared vtable can precede the parent slot.
-#[derive(Clone, Copy, PartialEq)]
-struct WireTable<'a> {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WireTable<'a> {
     buf: &'a [u8],
     loc: usize,
 }
 
-impl<'a> From<flatbuffers::Table<'a>> for WireTable<'a> {
-    fn from(table: flatbuffers::Table<'a>) -> Self {
-        Self { buf: table.buf(), loc: table.loc() }
+/// Exactly the vtable extent checked by the parent verifier.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WireVTable<'a>(&'a [u8]);
+
+impl<'a> WireVTable<'a> {
+    pub fn as_bytes(&self) -> &'a [u8] {
+        self.0
+    }
+
+    pub fn num_fields(&self) -> usize {
+        self.0.len() / size_of::<flatbuffers::VOffsetT>() - 2
+    }
+
+    pub fn object_inline_num_bytes(&self) -> usize {
+        usize::from(self.get(2))
+    }
+
+    /// FlatBuffers uses zero both for omitted fields and for slots past the end.
+    #[inline]
+    pub fn get(&self, slot: flatbuffers::VOffsetT) -> flatbuffers::VOffsetT {
+        self.0.get(usize::from(slot)..)
+            .and_then(|tail| tail.first_chunk())
+            .map_or(0, |word| u16::from_le_bytes(*word))
     }
 }
 
@@ -91,34 +107,34 @@ impl<'a> WireTable<'a> {
         Ok(wrap(Self { buf, loc }))
     }
 
-    /// Check only the raw layout here. Typed wrappers rely on their parent
-    /// or root verifier for the schema of the fields they expose.
-    #[inline]
-    #[allow(unsafe_code)]
-    fn raw(self) -> flatbuffers::Table<'a> {
-        let opts = flatbuffers::VerifierOptions::default();
-        let mut verifier = flatbuffers::Verifier::new(&opts, self.buf);
-        visit_table(&mut verifier, self.loc).expect("verified table header").finish();
-        // SAFETY: visit_table checked the signed offset at this position and
-        // the complete vtable it points to in the same immutable buffer.
-        unsafe { flatbuffers::Table::new(self.buf, self.loc) }
+    pub fn buf(&self) -> &'a [u8] {
+        self.buf
     }
 
+    pub fn loc(&self) -> usize {
+        self.loc
+    }
+
+    /// A shared vtable may follow this object, in which case the distance is negative.
+    /// The verifier checked both the signed offset and the extent in this same buffer.
     #[inline]
-    fn union_table(&self, slot: flatbuffers::VOffsetT) -> Option<flatbuffers::Table<'a>> {
-        self.child(slot).map(Self::raw)
+    pub fn vtable(&self) -> WireVTable<'a> {
+        let distance = i32::from_le_bytes(*self.buf[self.loc..].first_chunk().expect("verified table offset"));
+        let magnitude = distance.unsigned_abs() as usize;
+        let start = if distance < 0 {
+            self.loc.checked_add(magnitude)
+        } else {
+            self.loc.checked_sub(magnitude)
+        }.expect("verified vtable position");
+        let tail = &self.buf[start..];
+        let len = u16::from_le_bytes(*tail.first_chunk().expect("verified vtable length"));
+        WireVTable(&tail[..usize::from(len)])
     }
 
     #[inline]
     fn position(&self, slot: flatbuffers::VOffsetT) -> Option<usize> {
-        // The parent verified the schema. Ask FlatBuffers only for this slot's
-        // absolute position, without following a typed pointer or walking children.
-        let opts = flatbuffers::VerifierOptions::default();
-        let mut verifier = flatbuffers::Verifier::new(&opts, self.buf);
-        let mut table = verifier.visit_table(self.loc).expect("verified table");
-        let pos = table.deref(slot).expect("verified vtable entry");
-        table.finish();
-        pos
+        let offset = self.vtable().get(slot);
+        (offset != 0).then(|| self.loc.checked_add(usize::from(offset)).expect("verified field position"))
     }
 
     #[inline]
@@ -153,7 +169,7 @@ pub struct TableVector<'a, T> {
 
 impl<'a, T: Copy> TableVector<'a, T> {
     fn from_slot(
-        table: &flatbuffers::Table<'a>,
+        table: &WireTable<'a>,
         slot: flatbuffers::VOffsetT,
         wrap: fn(WireTable<'a>) -> T,
     ) -> Option<Self> {
@@ -250,8 +266,7 @@ where
     T: zerocopy::FromBytes + zerocopy::KnownLayout + zerocopy::Immutable + zerocopy::Unaligned,
 {
     #[inline]
-    fn from_slot(table: impl Into<WireTable<'a>>, slot: flatbuffers::VOffsetT) -> Option<Self> {
-        let table = table.into();
+    fn from_slot(table: WireTable<'a>, slot: flatbuffers::VOffsetT) -> Option<Self> {
         let bytes = &table.buf[table.position(slot)?..];
         Some(Self::from_offset(bytes).expect("verified struct vector"))
     }
@@ -308,14 +323,13 @@ impl<'a, T> IntoIterator for &StructVector<'a, T> {
 /// SimpleToVerifyInSlice checks the whole range without walking the elements.
 #[inline]
 fn fixed_vector_slot<'a, T>(
-    table: impl Into<WireTable<'a>>,
+    table: WireTable<'a>,
     slot: flatbuffers::VOffsetT,
 ) -> Option<flatbuffers::Vector<'a, T>>
 where
     T: flatbuffers::SimpleToVerifyInSlice + flatbuffers::Follow<'a> + 'a,
 {
     const { assert!(align_of::<T>() <= align_of::<flatbuffers::UOffsetT>()) };
-    let table = table.into();
     let bytes = &table.buf[table.position(slot)?..];
     // The parent already enforced its caller's size limit. This flat vector
     // has no nested offsets, so its extent is bounded by the original buffer.
@@ -340,8 +354,7 @@ pub struct I64Vector<'a, T = i64> {
 
 impl<'a, T: From<i64>> I64Vector<'a, T> {
     #[inline]
-    fn from_slot(table: impl Into<WireTable<'a>>, slot: flatbuffers::VOffsetT) -> Option<Self> {
-        let table = table.into();
+    fn from_slot(table: WireTable<'a>, slot: flatbuffers::VOffsetT) -> Option<Self> {
         let bytes = &table.buf[table.position(slot)?..];
         let offset = u32::from_le_bytes(*bytes.first_chunk().expect("verified vector offset"));
         let (length, data) = bytes[offset as usize..]
@@ -392,26 +405,6 @@ impl<T: From<i64> + core::fmt::Debug> core::fmt::Debug for I64Vector<'_, T> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_list().entries(self.iter()).finish()
     }
-}
-
-/// Only an absent slot uses the schema default.
-/// The verifier has checked the full width of every present scalar.
-#[inline]
-fn scalar_bytes<const N: usize>(
-    table: &flatbuffers::Table<'_>,
-    slot: flatbuffers::VOffsetT,
-) -> Option<[u8; N]> {
-    let bytes = slot_tail(table, slot)?;
-    Some(*bytes.first_chunk::<N>().expect("verified scalar slot"))
-}
-
-/// FlatBuffers counts UTF-8 bytes, excluding the trailing terminator.
-#[inline]
-fn string_slot<'a>(
-    table: &flatbuffers::Table<'a>,
-    slot: flatbuffers::VOffsetT,
-) -> Option<&'a str> {
-    Some(string_at(slot_tail(table, slot)?))
 }
 
 #[inline]

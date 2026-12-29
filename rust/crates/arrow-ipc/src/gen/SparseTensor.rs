@@ -226,7 +226,7 @@ pub enum SparseTensorIndexCOOOffset {}
 /// (row-major order), and it does not have duplicated entries.  Otherwise,
 /// the indices may not be sorted, or may have duplicated entries.
 pub struct SparseTensorIndexCOO<'a> {
-    _tab: flatbuffers::Table<'a>,
+    _tab: super::WireTable<'a>,
 }
 
 impl<'a> SparseTensorIndexCOO<'a> {
@@ -277,7 +277,7 @@ impl<'a> SparseTensorIndexCOO<'a> {
     /// (SciPy employs column-major order for its coo_matrix).
     #[inline]
     pub fn isCanonical(&self) -> bool {
-        super::scalar_bytes::<1>(&self._tab, SparseTensorIndexCOO::VT_ISCANONICAL)
+        self._tab.scalar::<1>(SparseTensorIndexCOO::VT_ISCANONICAL)
             .is_some_and(|[byte]| byte != 0)
     }
 }
@@ -392,7 +392,7 @@ pub enum SparseMatrixIndexCSXOffset {}
 
 /// Compressed Sparse format, that is matrix-specific.
 pub struct SparseMatrixIndexCSX<'a> {
-    _tab: flatbuffers::Table<'a>,
+    _tab: super::WireTable<'a>,
 }
 
 impl<'a> SparseMatrixIndexCSX<'a> {
@@ -427,7 +427,7 @@ impl<'a> SparseMatrixIndexCSX<'a> {
     /// Which axis, row or column, is compressed
     #[inline]
     pub fn compressedAxis(&self) -> SparseMatrixCompressedAxis {
-        super::scalar_bytes(&self._tab, SparseMatrixIndexCSX::VT_COMPRESSEDAXIS)
+        self._tab.scalar(SparseMatrixIndexCSX::VT_COMPRESSEDAXIS)
             .map_or(SparseMatrixCompressedAxis::Row, |bytes| SparseMatrixCompressedAxis(i16::from_le_bytes(bytes)))
     }
     /// The type of values in indptrBuffer
@@ -609,7 +609,7 @@ pub enum SparseTensorIndexCSFOffset {}
 
 /// Compressed Sparse Fiber (CSF) sparse tensor index.
 pub struct SparseTensorIndexCSF<'a> {
-    _tab: flatbuffers::Table<'a>,
+    _tab: super::WireTable<'a>,
 }
 
 impl<'a> SparseTensorIndexCSF<'a> {
@@ -879,7 +879,7 @@ pub enum SparseTensorOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
 pub struct SparseTensor<'a> {
-    _tab: flatbuffers::Table<'a>,
+    _tab: super::WireTable<'a>,
 }
 
 impl<'a> super::Message::Message<'a> {
@@ -927,15 +927,15 @@ impl<'a> SparseTensor<'a> {
 
     #[inline]
     pub fn type_type(&self) -> Type {
-        super::scalar_bytes::<1>(&self._tab, SparseTensor::VT_TYPE_TYPE)
+        self._tab.scalar::<1>(SparseTensor::VT_TYPE_TYPE)
             .map_or(Type::NONE, |[byte]| Type(byte))
     }
     /// The type of data contained in a value cell.
     /// Currently only fixed-width value types are supported,
     /// no strings or nested types.
     #[inline]
-    pub fn type_(&self) -> flatbuffers::Table<'a> {
-        super::WireTable::from(self._tab).union_table(Self::VT_TYPE_).expect("required sparse tensor value type")
+    pub fn type_(&self) -> super::WireTable<'a> {
+        self._tab.child(Self::VT_TYPE_).expect("required sparse tensor value type")
     }
     /// The dimensions of the tensor, optionally named.
     #[inline]
@@ -945,18 +945,18 @@ impl<'a> SparseTensor<'a> {
     /// The number of non-zero values in a sparse tensor.
     #[inline]
     pub fn non_zero_length(&self) -> i64 {
-        super::scalar_bytes(&self._tab, SparseTensor::VT_NON_ZERO_LENGTH)
+        self._tab.scalar(SparseTensor::VT_NON_ZERO_LENGTH)
             .map_or(0, i64::from_le_bytes)
     }
     #[inline]
     pub fn sparseIndex_type(&self) -> SparseTensorIndex {
-        super::scalar_bytes::<1>(&self._tab, SparseTensor::VT_SPARSEINDEX_TYPE)
+        self._tab.scalar::<1>(SparseTensor::VT_SPARSEINDEX_TYPE)
             .map_or(SparseTensorIndex::NONE, |[byte]| SparseTensorIndex(byte))
     }
     /// Sparse tensor index
     #[inline]
-    pub fn sparseIndex(&self) -> flatbuffers::Table<'a> {
-        super::WireTable::from(self._tab).union_table(Self::VT_SPARSEINDEX).expect("required sparse tensor index")
+    pub fn sparseIndex(&self) -> super::WireTable<'a> {
+        self._tab.child(Self::VT_SPARSEINDEX).expect("required sparse tensor index")
     }
     /// The location and size of the tensor's data
     #[inline]
@@ -1130,7 +1130,7 @@ impl flatbuffers::Verifiable for SparseTensor<'_> {
                             "Type::LargeListView",
                             pos,
                         ),
-                    // Even an unknown tag exposes a raw table.
+                    // Even an unknown tag exposes a table view.
                     // Null has no fields, so its verifier checks just the table layout.
                     _ => v.verify_union_variant::<flatbuffers::ForwardsUOffset<Null>>(
                         "unknown union table",
@@ -1164,7 +1164,7 @@ impl flatbuffers::Verifiable for SparseTensor<'_> {
                             "SparseTensorIndex::SparseTensorIndexCSF",
                             pos,
                         ),
-                    // Even an unknown tag exposes a raw table.
+                    // Even an unknown tag exposes a table view.
                     // Null has no fields, so its verifier checks just the table layout.
                     _ => v.verify_union_variant::<flatbuffers::ForwardsUOffset<Null>>(
                         "unknown union table",
@@ -1611,7 +1611,7 @@ pub fn root_as_sparse_tensor_with_opts<'b, 'o>(
     opts: &'o flatbuffers::VerifierOptions,
     buf: &'b [u8],
 ) -> Result<SparseTensor<'b>, flatbuffers::InvalidFlatbuffer> {
-    super::WireTable::root(opts, buf, 0, |table| SparseTensor { _tab: table.raw() })
+    super::WireTable::root(opts, buf, 0, |_tab| SparseTensor { _tab })
 }
 #[inline]
 /// Verifies, with the given verifier options, that a buffer of
@@ -1621,7 +1621,7 @@ pub fn size_prefixed_root_as_sparse_tensor_with_opts<'b, 'o>(
     opts: &'o flatbuffers::VerifierOptions,
     buf: &'b [u8],
 ) -> Result<SparseTensor<'b>, flatbuffers::InvalidFlatbuffer> {
-    super::WireTable::root(opts, buf, flatbuffers::SIZE_SIZEPREFIX, |table| SparseTensor { _tab: table.raw() })
+    super::WireTable::root(opts, buf, flatbuffers::SIZE_SIZEPREFIX, |_tab| SparseTensor { _tab })
 }
 #[inline]
 pub fn finish_sparse_tensor_buffer<'a, 'b, A: flatbuffers::Allocator + 'a>(

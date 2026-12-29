@@ -38,7 +38,7 @@ pub struct TensorDim<'a> {
 
 impl<'a> TensorDim<'a> {
     pub(super) fn shape(
-        table: &flatbuffers::Table<'a>,
+        table: &super::WireTable<'a>,
         slot: flatbuffers::VOffsetT,
     ) -> Option<super::TableVector<'a, Self>> {
         super::TableVector::from_slot(table, slot, |_tab| Self { _tab })
@@ -141,7 +141,7 @@ pub enum TensorOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
 pub struct Tensor<'a> {
-    _tab: flatbuffers::Table<'a>,
+    _tab: super::WireTable<'a>,
 }
 
 impl<'a> super::Message::Message<'a> {
@@ -185,14 +185,14 @@ impl<'a> Tensor<'a> {
 
     #[inline]
     pub fn type_type(&self) -> Type {
-        super::scalar_bytes::<1>(&self._tab, Tensor::VT_TYPE_TYPE)
+        self._tab.scalar::<1>(Tensor::VT_TYPE_TYPE)
             .map_or(Type::NONE, |[byte]| Type(byte))
     }
     /// The type of data contained in a value cell. Currently only fixed-width
     /// value types are supported, no strings or nested types
     #[inline]
-    pub fn type_(&self) -> flatbuffers::Table<'a> {
-        super::WireTable::from(self._tab).union_table(Self::VT_TYPE_).expect("required tensor value type")
+    pub fn type_(&self) -> super::WireTable<'a> {
+        self._tab.child(Self::VT_TYPE_).expect("required tensor value type")
     }
     /// The dimensions of the tensor, optionally named
     #[inline]
@@ -347,7 +347,7 @@ impl flatbuffers::Verifiable for Tensor<'_> {
                             "Type::LargeListView",
                             pos,
                         ),
-                    // Even an unknown tag exposes a raw table.
+                    // Even an unknown tag exposes a table view.
                     // Null has no fields, so its verifier checks just the table layout.
                     _ => v.verify_union_variant::<flatbuffers::ForwardsUOffset<Null>>(
                         "unknown union table",
@@ -739,7 +739,7 @@ pub fn root_as_tensor_with_opts<'b, 'o>(
     opts: &'o flatbuffers::VerifierOptions,
     buf: &'b [u8],
 ) -> Result<Tensor<'b>, flatbuffers::InvalidFlatbuffer> {
-    super::WireTable::root(opts, buf, 0, |table| Tensor { _tab: table.raw() })
+    super::WireTable::root(opts, buf, 0, |_tab| Tensor { _tab })
 }
 #[inline]
 /// Verifies, with the given verifier options, that a buffer of
@@ -749,7 +749,7 @@ pub fn size_prefixed_root_as_tensor_with_opts<'b, 'o>(
     opts: &'o flatbuffers::VerifierOptions,
     buf: &'b [u8],
 ) -> Result<Tensor<'b>, flatbuffers::InvalidFlatbuffer> {
-    super::WireTable::root(opts, buf, flatbuffers::SIZE_SIZEPREFIX, |table| Tensor { _tab: table.raw() })
+    super::WireTable::root(opts, buf, flatbuffers::SIZE_SIZEPREFIX, |_tab| Tensor { _tab })
 }
 #[inline]
 pub fn finish_tensor_buffer<'a, 'b, A: flatbuffers::Allocator + 'a>(

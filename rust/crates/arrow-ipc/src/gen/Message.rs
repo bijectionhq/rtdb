@@ -834,18 +834,18 @@ pub enum MessageOffset {}
 /// }
 /// ```
 pub struct Message<'a> {
-    _tab: flatbuffers::Table<'a>,
+    _tab: super::WireTable<'a>,
 }
 
 impl<'a> Message<'a> {
     #[inline]
     pub(crate) fn from_buffer(message: &'a crate::convert::MessageBuffer) -> Self {
         let (buf, loc) = message.verified_root();
-        Self { _tab: super::WireTable { buf, loc }.raw() }
+        Self { _tab: super::WireTable { buf, loc } }
     }
 
     /// Borrow the verified table to locate fields in the original IPC bytes.
-    pub fn table(&self) -> &flatbuffers::Table<'a> {
+    pub fn table(&self) -> &super::WireTable<'a> {
         &self._tab
     }
 
@@ -875,21 +875,21 @@ impl<'a> Message<'a> {
 
     #[inline]
     pub fn version(&self) -> MetadataVersion {
-        super::scalar_bytes(&self._tab, Message::VT_VERSION)
+        self._tab.scalar(Message::VT_VERSION)
             .map_or(MetadataVersion::V1, |bytes| MetadataVersion(i16::from_le_bytes(bytes)))
     }
     #[inline]
     pub fn header_type(&self) -> MessageHeader {
-        super::scalar_bytes::<1>(&self._tab, Message::VT_HEADER_TYPE)
+        self._tab.scalar::<1>(Message::VT_HEADER_TYPE)
             .map_or(MessageHeader::NONE, |[byte]| MessageHeader(byte))
     }
     #[inline]
-    pub fn header(&self) -> Option<flatbuffers::Table<'a>> {
-        super::WireTable::from(self._tab).union_table(Self::VT_HEADER)
+    pub fn header(&self) -> Option<super::WireTable<'a>> {
+        self._tab.child(Self::VT_HEADER)
     }
     #[inline]
     pub fn bodyLength(&self) -> i64 {
-        super::scalar_bytes(&self._tab, Message::VT_BODYLENGTH)
+        self._tab.scalar(Message::VT_BODYLENGTH)
             .map_or(0, i64::from_le_bytes)
     }
     #[inline]
@@ -902,7 +902,7 @@ impl<'a> Message<'a> {
         if self.header_type() != MessageHeader::DictionaryBatch {
             return None;
         }
-        let _tab = super::WireTable::from(self._tab).child(Self::VT_HEADER)?;
+        let _tab = self._tab.child(Self::VT_HEADER)?;
         Some(DictionaryBatch { _tab })
     }
 
@@ -911,7 +911,7 @@ impl<'a> Message<'a> {
         if self.header_type() != MessageHeader::RecordBatch {
             return None;
         }
-        let _tab = super::WireTable::from(self._tab).child(Self::VT_HEADER)?;
+        let _tab = self._tab.child(Self::VT_HEADER)?;
         Some(RecordBatch { _tab })
     }
 }
@@ -957,7 +957,7 @@ impl flatbuffers::Verifiable for Message<'_> {
                             "MessageHeader::SparseTensor",
                             pos,
                         ),
-                    // Even an unknown tag exposes a raw table.
+                    // Even an unknown tag exposes a table view.
                     // Null has no fields, so its verifier checks just the table layout.
                     _ => v.verify_union_variant::<flatbuffers::ForwardsUOffset<Null>>(
                         "unknown union table",
@@ -1134,7 +1134,7 @@ pub fn root_as_message_with_opts<'b, 'o>(
     opts: &'o flatbuffers::VerifierOptions,
     buf: &'b [u8],
 ) -> Result<Message<'b>, flatbuffers::InvalidFlatbuffer> {
-    super::WireTable::root(opts, buf, 0, |table| Message { _tab: table.raw() })
+    super::WireTable::root(opts, buf, 0, |_tab| Message { _tab })
 }
 #[inline]
 /// Verifies, with the given verifier options, that a buffer of
@@ -1144,7 +1144,7 @@ pub fn size_prefixed_root_as_message_with_opts<'b, 'o>(
     opts: &'o flatbuffers::VerifierOptions,
     buf: &'b [u8],
 ) -> Result<Message<'b>, flatbuffers::InvalidFlatbuffer> {
-    super::WireTable::root(opts, buf, flatbuffers::SIZE_SIZEPREFIX, |table| Message { _tab: table.raw() })
+    super::WireTable::root(opts, buf, flatbuffers::SIZE_SIZEPREFIX, |_tab| Message { _tab })
 }
 #[inline]
 pub fn finish_message_buffer<'a, 'b, A: flatbuffers::Allocator + 'a>(

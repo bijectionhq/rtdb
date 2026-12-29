@@ -117,7 +117,7 @@ pub enum FooterOffset {}
 /// Arrow File metadata
 ///
 pub struct Footer<'a> {
-    _tab: flatbuffers::Table<'a>,
+    _tab: super::WireTable<'a>,
 }
 
 impl<'a> Footer<'a> {
@@ -151,12 +151,12 @@ impl<'a> Footer<'a> {
 
     #[inline]
     pub fn version(&self) -> MetadataVersion {
-        super::scalar_bytes(&self._tab, Footer::VT_VERSION)
+        self._tab.scalar(Footer::VT_VERSION)
             .map_or(MetadataVersion::V1, |bytes| MetadataVersion(i16::from_le_bytes(bytes)))
     }
     #[inline]
     pub(super) fn schema_table(&self) -> Option<super::WireTable<'a>> {
-        super::WireTable::from(self._tab).child(Self::VT_SCHEMA)
+        self._tab.child(Self::VT_SCHEMA)
     }
     #[inline]
     pub fn dictionaries(&self) -> Option<super::StructVector<'a, Block>> {
@@ -310,7 +310,7 @@ pub fn root_as_footer_with_opts<'b, 'o>(
     opts: &'o flatbuffers::VerifierOptions,
     buf: &'b [u8],
 ) -> Result<Footer<'b>, flatbuffers::InvalidFlatbuffer> {
-    super::WireTable::root(opts, buf, 0, |table| Footer { _tab: table.raw() })
+    super::WireTable::root(opts, buf, 0, |_tab| Footer { _tab })
 }
 #[inline]
 /// Verifies, with the given verifier options, that a buffer of
@@ -320,7 +320,7 @@ pub fn size_prefixed_root_as_footer_with_opts<'b, 'o>(
     opts: &'o flatbuffers::VerifierOptions,
     buf: &'b [u8],
 ) -> Result<Footer<'b>, flatbuffers::InvalidFlatbuffer> {
-    super::WireTable::root(opts, buf, flatbuffers::SIZE_SIZEPREFIX, |table| Footer { _tab: table.raw() })
+    super::WireTable::root(opts, buf, flatbuffers::SIZE_SIZEPREFIX, |_tab| Footer { _tab })
 }
 #[inline]
 pub fn finish_footer_buffer<'a, 'b, A: flatbuffers::Allocator + 'a>(

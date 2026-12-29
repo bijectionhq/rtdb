@@ -970,7 +970,7 @@ impl<'a> flatbuffers::Verifiable for Buffer {
 impl<'a> Buffer {
     #[inline]
     pub(super) fn from_slot(
-        table: &flatbuffers::Table<'a>,
+        table: &super::WireTable<'a>,
         slot: flatbuffers::VOffsetT,
     ) -> &'a Self {
         super::fixed_struct(super::slot_tail(table, slot).expect("required Buffer slot"))
@@ -1013,7 +1013,7 @@ pub enum NullOffset {}
 
 /// These are stored in the flatbuffer in the Type union below
 pub struct Null<'a> {
-    _tab: flatbuffers::Table<'a>,
+    _tab: super::WireTable<'a>,
 }
 
 impl<'a> Null<'a> {
@@ -1079,7 +1079,7 @@ pub enum Struct_Offset {}
 /// (according to the physical memory layout). We used Struct_ here as
 /// Struct is a reserved word in Flatbuffers
 pub struct Struct_<'a> {
-    _tab: flatbuffers::Table<'a>,
+    _tab: super::WireTable<'a>,
 }
 
 impl<'a> Struct_<'a> {
@@ -1142,7 +1142,7 @@ pub enum ListOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
 pub struct List<'a> {
-    _tab: flatbuffers::Table<'a>,
+    _tab: super::WireTable<'a>,
 }
 
 impl<'a> List<'a> {
@@ -1207,7 +1207,7 @@ pub enum LargeListOffset {}
 /// Same as List, but with 64-bit offsets, allowing to represent
 /// extremely large data values.
 pub struct LargeList<'a> {
-    _tab: flatbuffers::Table<'a>,
+    _tab: super::WireTable<'a>,
 }
 
 impl<'a> LargeList<'a> {
@@ -1273,7 +1273,7 @@ pub enum ListViewOffset {}
 /// sizes allowing for writes in any order and sharing of child values among
 /// list values.
 pub struct ListView<'a> {
-    _tab: flatbuffers::Table<'a>,
+    _tab: super::WireTable<'a>,
 }
 
 impl<'a> ListView<'a> {
@@ -1338,7 +1338,7 @@ pub enum LargeListViewOffset {}
 /// Same as ListView, but with 64-bit offsets and sizes, allowing to represent
 /// extremely large data values.
 pub struct LargeListView<'a> {
-    _tab: flatbuffers::Table<'a>,
+    _tab: super::WireTable<'a>,
 }
 
 impl<'a> LargeListView<'a> {
@@ -1403,7 +1403,7 @@ pub enum FixedSizeListOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
 pub struct FixedSizeList<'a> {
-    _tab: flatbuffers::Table<'a>,
+    _tab: super::WireTable<'a>,
 }
 
 impl<'a> FixedSizeList<'a> {
@@ -1422,7 +1422,7 @@ impl<'a> FixedSizeList<'a> {
     /// Number of list items per value
     #[inline]
     pub fn listSize(&self) -> i32 {
-        super::scalar_bytes(&self._tab, FixedSizeList::VT_LISTSIZE)
+        self._tab.scalar(FixedSizeList::VT_LISTSIZE)
             .map_or(0, i32::from_le_bytes)
     }
 }
@@ -1513,7 +1513,7 @@ pub enum MapOffset {}
 /// for Map can make Map an alias for List. The "layout" attribute for the Map
 /// field must have the same contents as a List.
 pub struct Map<'a> {
-    _tab: flatbuffers::Table<'a>,
+    _tab: super::WireTable<'a>,
 }
 
 impl<'a> Map<'a> {
@@ -1532,7 +1532,7 @@ impl<'a> Map<'a> {
     /// Set to true if the keys within each value are sorted
     #[inline]
     pub fn keysSorted(&self) -> bool {
-        super::scalar_bytes::<1>(&self._tab, Map::VT_KEYSSORTED)
+        self._tab.scalar::<1>(Map::VT_KEYSSORTED)
             .is_some_and(|[byte]| byte != 0)
     }
 }
@@ -1600,7 +1600,7 @@ pub enum UnionOffset {}
 /// optionally typeIds provides an indirection between the child offset and the type id
 /// for each child `typeIds[offset]` is the id used in the type vector
 pub struct Union<'a> {
-    _tab: flatbuffers::Table<'a>,
+    _tab: super::WireTable<'a>,
 }
 
 impl<'a> Union<'a> {
@@ -1622,7 +1622,7 @@ impl<'a> Union<'a> {
 
     #[inline]
     pub fn mode(&self) -> UnionMode {
-        super::scalar_bytes(&self._tab, Union::VT_MODE)
+        self._tab.scalar(Union::VT_MODE)
             .map_or(UnionMode::Sparse, |bytes| UnionMode(i16::from_le_bytes(bytes)))
     }
     #[inline]
@@ -1713,8 +1713,8 @@ impl<'a> Int<'a> {
     pub const VT_IS_SIGNED: flatbuffers::VOffsetT = 6;
 
     #[inline]
-    pub(super) fn required_index(table: flatbuffers::Table<'a>, slot: flatbuffers::VOffsetT) -> Self {
-        let _tab = super::WireTable::from(table).child(slot).expect("required index type");
+    pub(super) fn required_index(table: super::WireTable<'a>, slot: flatbuffers::VOffsetT) -> Self {
+        let _tab = table.child(slot).expect("required index type");
         Self { _tab }
     }
 
@@ -1810,7 +1810,7 @@ pub enum FloatingPointOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
 pub struct FloatingPoint<'a> {
-    _tab: flatbuffers::Table<'a>,
+    _tab: super::WireTable<'a>,
 }
 
 impl<'a> FloatingPoint<'a> {
@@ -1828,7 +1828,7 @@ impl<'a> FloatingPoint<'a> {
 
     #[inline]
     pub fn precision(&self) -> Precision {
-        super::scalar_bytes(&self._tab, FloatingPoint::VT_PRECISION)
+        self._tab.scalar(FloatingPoint::VT_PRECISION)
             .map_or(Precision::HALF, |bytes| Precision(i16::from_le_bytes(bytes)))
     }
 }
@@ -1897,7 +1897,7 @@ pub enum Utf8Offset {}
 
 /// Unicode with UTF-8 encoding
 pub struct Utf8<'a> {
-    _tab: flatbuffers::Table<'a>,
+    _tab: super::WireTable<'a>,
 }
 
 impl<'a> Utf8<'a> {
@@ -1961,7 +1961,7 @@ pub enum BinaryOffset {}
 
 /// Opaque binary data
 pub struct Binary<'a> {
-    _tab: flatbuffers::Table<'a>,
+    _tab: super::WireTable<'a>,
 }
 
 impl<'a> Binary<'a> {
@@ -2026,7 +2026,7 @@ pub enum LargeUtf8Offset {}
 /// Same as Utf8, but with 64-bit offsets, allowing to represent
 /// extremely large data values.
 pub struct LargeUtf8<'a> {
-    _tab: flatbuffers::Table<'a>,
+    _tab: super::WireTable<'a>,
 }
 
 impl<'a> LargeUtf8<'a> {
@@ -2091,7 +2091,7 @@ pub enum LargeBinaryOffset {}
 /// Same as Binary, but with 64-bit offsets, allowing to represent
 /// extremely large data values.
 pub struct LargeBinary<'a> {
-    _tab: flatbuffers::Table<'a>,
+    _tab: super::WireTable<'a>,
 }
 
 impl<'a> LargeBinary<'a> {
@@ -2163,7 +2163,7 @@ pub enum Utf8ViewOffset {}
 /// Since it uses a variable number of data buffers, each Field with this type
 /// must have a corresponding entry in `variadicBufferCounts`.
 pub struct Utf8View<'a> {
-    _tab: flatbuffers::Table<'a>,
+    _tab: super::WireTable<'a>,
 }
 
 impl<'a> Utf8View<'a> {
@@ -2233,7 +2233,7 @@ pub enum BinaryViewOffset {}
 /// Since it uses a variable number of data buffers, each Field with this type
 /// must have a corresponding entry in `variadicBufferCounts`.
 pub struct BinaryView<'a> {
-    _tab: flatbuffers::Table<'a>,
+    _tab: super::WireTable<'a>,
 }
 
 impl<'a> BinaryView<'a> {
@@ -2298,7 +2298,7 @@ pub enum FixedSizeBinaryOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
 pub struct FixedSizeBinary<'a> {
-    _tab: flatbuffers::Table<'a>,
+    _tab: super::WireTable<'a>,
 }
 
 impl<'a> FixedSizeBinary<'a> {
@@ -2317,7 +2317,7 @@ impl<'a> FixedSizeBinary<'a> {
     /// Number of bytes per value
     #[inline]
     pub fn byteWidth(&self) -> i32 {
-        super::scalar_bytes(&self._tab, FixedSizeBinary::VT_BYTEWIDTH)
+        self._tab.scalar(FixedSizeBinary::VT_BYTEWIDTH)
             .map_or(0, i32::from_le_bytes)
     }
 }
@@ -2383,7 +2383,7 @@ pub enum BoolOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
 pub struct Bool<'a> {
-    _tab: flatbuffers::Table<'a>,
+    _tab: super::WireTable<'a>,
 }
 
 impl<'a> Bool<'a> {
@@ -2451,7 +2451,7 @@ pub enum RunEndEncodedOffset {}
 /// each corresponding index in the values child array ends.
 /// Like list/struct types, the value array can be of any type.
 pub struct RunEndEncoded<'a> {
-    _tab: flatbuffers::Table<'a>,
+    _tab: super::WireTable<'a>,
 }
 
 impl<'a> RunEndEncoded<'a> {
@@ -2520,12 +2520,12 @@ pub enum DecimalOffset {}
 /// are used. The representation uses the endianness indicated
 /// in the Schema.
 pub struct Decimal<'a> {
-    _tab: flatbuffers::Table<'a>,
+    _tab: super::WireTable<'a>,
 }
 
 impl<'a> Decimal<'a> {
     /// Borrow the verified table to locate fields in the original IPC bytes.
-    pub fn table(&self) -> &flatbuffers::Table<'a> {
+    pub fn table(&self) -> &super::WireTable<'a> {
         &self._tab
     }
 
@@ -2548,20 +2548,20 @@ impl<'a> Decimal<'a> {
     /// Total number of decimal digits
     #[inline]
     pub fn precision(&self) -> i32 {
-        super::scalar_bytes(&self._tab, Decimal::VT_PRECISION)
+        self._tab.scalar(Decimal::VT_PRECISION)
             .map_or(0, i32::from_le_bytes)
     }
     /// Number of digits after the decimal point "."
     #[inline]
     pub fn scale(&self) -> i32 {
-        super::scalar_bytes(&self._tab, Decimal::VT_SCALE)
+        self._tab.scalar(Decimal::VT_SCALE)
             .map_or(0, i32::from_le_bytes)
     }
     /// Number of bits per value. The only accepted widths are 128 and 256.
     /// We use bitWidth for consistency with Int::bitWidth.
     #[inline]
     pub fn bitWidth(&self) -> i32 {
-        super::scalar_bytes(&self._tab, Decimal::VT_BITWIDTH)
+        self._tab.scalar(Decimal::VT_BITWIDTH)
             .map_or(128, i32::from_le_bytes)
     }
 }
@@ -2650,7 +2650,7 @@ pub enum DateOffset {}
 ///   leap seconds), where the values are evenly divisible by 86400000
 /// * Days (32 bits) since the UNIX epoch
 pub struct Date<'a> {
-    _tab: flatbuffers::Table<'a>,
+    _tab: super::WireTable<'a>,
 }
 
 impl<'a> Date<'a> {
@@ -2668,7 +2668,7 @@ impl<'a> Date<'a> {
 
     #[inline]
     pub fn unit(&self) -> DateUnit {
-        super::scalar_bytes(&self._tab, Date::VT_UNIT)
+        self._tab.scalar(Date::VT_UNIT)
             .map_or(DateUnit::MILLISECOND, |bytes| DateUnit(i16::from_le_bytes(bytes)))
     }
 }
@@ -2748,7 +2748,7 @@ pub enum TimeOffset {}
 /// measurements with leap seconds will need to be corrected when ingesting
 /// into Arrow (for example by replacing the value 86400 with 86399).
 pub struct Time<'a> {
-    _tab: flatbuffers::Table<'a>,
+    _tab: super::WireTable<'a>,
 }
 
 impl<'a> Time<'a> {
@@ -2768,12 +2768,12 @@ impl<'a> Time<'a> {
 
     #[inline]
     pub fn unit(&self) -> TimeUnit {
-        super::scalar_bytes(&self._tab, Time::VT_UNIT)
+        self._tab.scalar(Time::VT_UNIT)
             .map_or(TimeUnit::MILLISECOND, |bytes| TimeUnit(i16::from_le_bytes(bytes)))
     }
     #[inline]
     pub fn bitWidth(&self) -> i32 {
-        super::scalar_bytes(&self._tab, Time::VT_BITWIDTH)
+        self._tab.scalar(Time::VT_BITWIDTH)
             .map_or(32, i32::from_le_bytes)
     }
 }
@@ -2952,7 +2952,7 @@ pub enum TimestampOffset {}
 /// was UTC; for example, the naive date-time "January 1st 1970, 00h00" would
 /// be encoded as timestamp value 0.
 pub struct Timestamp<'a> {
-    _tab: flatbuffers::Table<'a>,
+    _tab: super::WireTable<'a>,
 }
 
 impl<'a> Timestamp<'a> {
@@ -2974,7 +2974,7 @@ impl<'a> Timestamp<'a> {
 
     #[inline]
     pub fn unit(&self) -> TimeUnit {
-        super::scalar_bytes(&self._tab, Timestamp::VT_UNIT)
+        self._tab.scalar(Timestamp::VT_UNIT)
             .map_or(TimeUnit::SECOND, |bytes| TimeUnit(i16::from_le_bytes(bytes)))
     }
     /// The timezone is an optional string indicating the name of a timezone,
@@ -2989,7 +2989,7 @@ impl<'a> Timestamp<'a> {
     /// the data (see above).
     #[inline]
     pub fn timezone(&self) -> Option<&'a str> {
-        super::string_slot(&self._tab, Timestamp::VT_TIMEZONE)
+        self._tab.string(Timestamp::VT_TIMEZONE)
     }
 }
 
@@ -3067,7 +3067,7 @@ pub enum IntervalOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
 pub struct Interval<'a> {
-    _tab: flatbuffers::Table<'a>,
+    _tab: super::WireTable<'a>,
 }
 
 impl<'a> Interval<'a> {
@@ -3085,7 +3085,7 @@ impl<'a> Interval<'a> {
 
     #[inline]
     pub fn unit(&self) -> IntervalUnit {
-        super::scalar_bytes(&self._tab, Interval::VT_UNIT)
+        self._tab.scalar(Interval::VT_UNIT)
             .map_or(IntervalUnit::YEAR_MONTH, |bytes| IntervalUnit(i16::from_le_bytes(bytes)))
     }
 }
@@ -3151,7 +3151,7 @@ pub enum DurationOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
 pub struct Duration<'a> {
-    _tab: flatbuffers::Table<'a>,
+    _tab: super::WireTable<'a>,
 }
 
 impl<'a> Duration<'a> {
@@ -3169,7 +3169,7 @@ impl<'a> Duration<'a> {
 
     #[inline]
     pub fn unit(&self) -> TimeUnit {
-        super::scalar_bytes(&self._tab, Duration::VT_UNIT)
+        self._tab.scalar(Duration::VT_UNIT)
             .map_or(TimeUnit::MILLISECOND, |bytes| TimeUnit(i16::from_le_bytes(bytes)))
     }
 }
@@ -3243,7 +3243,7 @@ pub struct KeyValue<'a> {
 
 impl<'a> KeyValue<'a> {
     pub(super) fn metadata(
-        table: &flatbuffers::Table<'a>,
+        table: &super::WireTable<'a>,
         slot: flatbuffers::VOffsetT,
     ) -> Option<super::TableVector<'a, Self>> {
         super::TableVector::from_slot(table, slot, |_tab| Self { _tab })
@@ -3504,12 +3504,12 @@ pub enum FieldOffset {}
 /// A field represents a named column in a record / row batch or child of a
 /// nested type.
 pub struct Field<'a> {
-    _tab: flatbuffers::Table<'a>,
+    _tab: super::WireTable<'a>,
 }
 
 #[cfg(test)]
 pub(crate) fn root_as_field(buf: &[u8]) -> Result<Field, flatbuffers::InvalidFlatbuffer> {
-    super::WireTable::root(&Default::default(), buf, 0, |table| Field { _tab: table.raw() })
+    super::WireTable::root(&Default::default(), buf, 0, |_tab| Field { _tab })
 }
 
 impl<'a> Field<'a> {
@@ -3550,35 +3550,35 @@ impl<'a> Field<'a> {
     /// Name is not required, in i.e. a List
     #[inline]
     pub fn name(&self) -> Option<&'a str> {
-        super::string_slot(&self._tab, Field::VT_NAME)
+        self._tab.string(Field::VT_NAME)
     }
     /// Whether or not this field can contain nulls. Should be true in general.
     #[inline]
     pub fn nullable(&self) -> bool {
-        super::scalar_bytes::<1>(&self._tab, Field::VT_NULLABLE)
+        self._tab.scalar::<1>(Field::VT_NULLABLE)
             .is_some_and(|[byte]| byte != 0)
     }
     #[inline]
     pub fn type_type(&self) -> Type {
-        super::scalar_bytes::<1>(&self._tab, Field::VT_TYPE_TYPE)
+        self._tab.scalar::<1>(Field::VT_TYPE_TYPE)
             .map_or(Type::NONE, |[byte]| Type(byte))
     }
     /// This is the type of the decoded value if the field is dictionary encoded.
     #[inline]
-    pub fn type_(&self) -> Option<flatbuffers::Table<'a>> {
-        super::WireTable::from(self._tab).union_table(Self::VT_TYPE_)
+    pub fn type_(&self) -> Option<super::WireTable<'a>> {
+        self._tab.child(Self::VT_TYPE_)
     }
     /// Present only if the field is dictionary encoded.
     #[inline]
     pub fn dictionary(&self) -> Option<DictionaryEncoding<'a>> {
-        let _tab = super::WireTable::from(self._tab).child(Self::VT_DICTIONARY)?;
+        let _tab = self._tab.child(Self::VT_DICTIONARY)?;
         Some(DictionaryEncoding { _tab })
     }
     fn vector(
-        table: &flatbuffers::Table<'a>,
+        table: &super::WireTable<'a>,
         slot: flatbuffers::VOffsetT,
     ) -> Option<super::TableVector<'a, Self>> {
-        super::TableVector::from_slot(table, slot, |field| Self { _tab: field.raw() })
+        super::TableVector::from_slot(table, slot, |_tab| Self { _tab })
     }
 
     /// children apply only to nested data types like Struct, List and Union. For
@@ -3604,8 +3604,8 @@ macro_rules! type_accessor {
                 return None;
             }
             // Field has an optional type slot. Both tensor formats require it.
-            let table: Option<flatbuffers::Table<'a>> = self.type_().into();
-            table.map(|table| $variant { _tab: table.into() })
+            let table: Option<super::WireTable<'a>> = self.type_().into();
+            table.map(|_tab| $variant { _tab })
         }
     };
 }
@@ -3790,7 +3790,7 @@ impl flatbuffers::Verifiable for Field<'_> {
                             "Type::LargeListView",
                             pos,
                         ),
-                    // Even an unknown tag exposes a raw table.
+                    // Even an unknown tag exposes a table view.
                     // Null has no fields, so its verifier checks just the table layout.
                     _ => v.verify_union_variant::<flatbuffers::ForwardsUOffset<Null>>(
                         "unknown union table",
@@ -4195,13 +4195,13 @@ pub enum SchemaOffset {}
 /// ----------------------------------------------------------------------
 /// A Schema describes the columns in a row batch
 pub struct Schema<'a> {
-    _tab: flatbuffers::Table<'a>,
+    _tab: super::WireTable<'a>,
 }
 
 impl<'a> super::File::Footer<'a> {
     #[inline]
     pub fn schema(&self) -> Option<Schema<'a>> {
-        Some(Schema { _tab: self.schema_table()?.raw() })
+        Some(Schema { _tab: self.schema_table()? })
     }
 }
 
@@ -4217,7 +4217,7 @@ impl<'a> super::Message::Message<'a> {
 
 impl<'a> Schema<'a> {
     /// Borrow the verified table to locate fields in the original IPC bytes.
-    pub fn table(&self) -> &flatbuffers::Table<'a> {
+    pub fn table(&self) -> &super::WireTable<'a> {
         &self._tab
     }
 
@@ -4250,7 +4250,7 @@ impl<'a> Schema<'a> {
     /// if endianness doesn't match the underlying system then the vectors need to be converted
     #[inline]
     pub fn endianness(&self) -> Endianness {
-        super::scalar_bytes(&self._tab, Schema::VT_ENDIANNESS)
+        self._tab.scalar(Schema::VT_ENDIANNESS)
             .map_or(Endianness::Little, |bytes| Endianness(i16::from_le_bytes(bytes)))
     }
     #[inline]
@@ -4398,7 +4398,7 @@ pub fn root_as_schema_with_opts<'b, 'o>(
     opts: &'o flatbuffers::VerifierOptions,
     buf: &'b [u8],
 ) -> Result<Schema<'b>, flatbuffers::InvalidFlatbuffer> {
-    super::WireTable::root(opts, buf, 0, |table| Schema { _tab: table.raw() })
+    super::WireTable::root(opts, buf, 0, |_tab| Schema { _tab })
 }
 #[inline]
 /// Verifies, with the given verifier options, that a buffer of
@@ -4408,7 +4408,7 @@ pub fn size_prefixed_root_as_schema_with_opts<'b, 'o>(
     opts: &'o flatbuffers::VerifierOptions,
     buf: &'b [u8],
 ) -> Result<Schema<'b>, flatbuffers::InvalidFlatbuffer> {
-    super::WireTable::root(opts, buf, flatbuffers::SIZE_SIZEPREFIX, |table| Schema { _tab: table.raw() })
+    super::WireTable::root(opts, buf, flatbuffers::SIZE_SIZEPREFIX, |_tab| Schema { _tab })
 }
 #[inline]
 pub fn finish_schema_buffer<'a, 'b, A: flatbuffers::Allocator + 'a>(

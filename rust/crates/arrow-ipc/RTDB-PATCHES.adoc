@@ -30,24 +30,24 @@ Replace this crate with `arrow-ipc` when the pinned Arrow release offers the che
 The module `compression` is public. `CompressionCodec::compress`, `CompressionCodec::decompress_into_room` and `Lz4Blocks` give one compressed buffer to a caller that reads a message without building its arrays, so no other crate decodes an Arrow buffer with a codec of its own.
 Generated FlatBuffers wrappers keep their tables private so safe code cannot substitute a table verified for a different type.
 The generated modules omit unchecked root readers and constructors accepting arbitrary tables.
-Typed union accessors check the tag before wrapping the verified parent's raw union table in the module that owns the wrapper.
+Typed union accessors check the tag before wrapping the verified parent's union table in the module that owns the wrapper.
 Root readers resolve the forward offset with the caller's verifier and run the target type's `Verifiable` implementation at that position before wrapping it.
 Size-prefixed roots keep the full buffer for alignment checks and resolve the offset relative to the word after the prefix.
 Projection reads standalone descriptors through `root_as_record_batch`.
 No generated table implements `Follow`.
 `RecordBatch` verifies and wraps its optional `BodyCompression` table, and `Field` does the same for `DictionaryEncoding`.
-Their accessors use the FlatBuffers verifier to locate slots in the original buffer, preserving shared vtables on either side of the table.
+Their accessors resolve signed offsets in the original buffer, preserving shared vtables on either side of the table.
 Dictionary and sparse index types follow the slot's little-endian forward offset with checked addition.
 Typed record and dictionary batch headers follow checked offsets in the original message buffer.
 Standalone record batches and dictionary data use the same checked slot reader for scalars, vectors and compression.
 Fields and both tensor formats share one mapping from type tags to wrappers.
-`MessageBuffer` retains the verified root position with its immutable buffer and rechecks the table header on each borrow.
+`MessageBuffer` retains the verified root position with its immutable buffer and reuses that pair on each borrow.
 The conversion module forbids unsafe code.
 Message, Schema and Decimal expose shared table references for locating fields.
-An unrecognized union tag still requires a structurally valid table because raw union accessors can follow its offset.
+An unrecognized union tag still requires a structurally valid table because union accessors can follow its offset.
 Every table verifier checks the vtable's object size word even for an empty table, whose inline object still contains a signed offset.
-Raw union accessors follow checked slot-relative offsets in the original buffer.
-They share one checked raw table constructor with the standalone table readers.
+Union accessors and standalone table readers expose `WireTable` views of the original buffer.
+`WireVTable` limits slot reads to complete words inside the verified vtable extent.
 Scalar table accessors read bounded little-endian slices at verified vtable offsets and use schema defaults only for absent slots.
 String accessors follow the slot-relative offset and borrow the length-prefixed bytes through checked UTF-8 conversion.
 Custom metadata and tensor shapes use a borrowed `TableVector` of four-byte offsets.
@@ -63,4 +63,4 @@ Fixed structs use safe little-endian byte conversions and bounded slice copies.
 Inline tensor buffers and fixed vector elements borrow the checked prefix through `zerocopy::FromBytes`.
 The derived traits check that the wire structs admit every byte pattern, permit shared reads and have alignment one.
 The reader checks column counts, types and row counts against the projected schema.
-The crate denies unsafe code except in the three fixed struct `Push` methods and the checked raw table constructor.
+The crate denies unsafe code except in the three fixed struct `Push` methods.

@@ -1,5 +1,4 @@
 # Files with unsafe Rust: path, sites by kind, premise, why it stands. Read by unsafe_sites.py.
-rust/crates/arrow-ipc/src/gen/mod.rs	block=1	unsafe-memory	WireTable checks the signed offset and complete vtable header and extent in the same immutable buffer before constructing a raw table.
 rust/crates/arrow-ipc/src/gen/File.rs	fn=1	unsafe-memory	Push copies the initialized 24-byte Block into a builder slot aligned to eight bytes.
 rust/crates/arrow-ipc/src/gen/Message.rs	fn=1	unsafe-memory	Push copies the initialized 16-byte FieldNode into a builder slot aligned to eight bytes.
 rust/crates/arrow-ipc/src/gen/Schema.rs	fn=1	unsafe-memory	Push copies the initialized 16-byte Buffer into a builder slot aligned to eight bytes.

@@ -1065,7 +1065,8 @@ pub(crate) fn get_fb_dictionary<'a>(
 /// An owned container for a validated [`Message`]
 ///
 /// Keep the root position returned by [`crate::root_as_message`] together with
-/// the immutable bytes it verified. Each borrow checks only the table header.
+/// the immutable bytes it verified.
+/// Each borrow reuses that position in the same buffer.
 #[derive(Clone)]
 pub struct MessageBuffer {
     buf: Buffer,
@@ -1127,6 +1128,29 @@ mod tests {
         assert_eq!(message.table().loc(), loc);
         assert_eq!(message.bodyLength(), 42);
         assert!(message.header_as_schema().is_some());
+    }
+
+    #[test]
+    fn message_reads_a_following_vtable_only_within_its_declared_extent() {
+        let bytes = [
+            4u8, 0, 0, 0,
+            0xf8, 0xff, 0xff, 0xff, 4, 0, 0, 0,
+            6, 0, 8, 0, 4, 0,
+            4, 0,
+        ];
+        let message = crate::root_as_message(&bytes).unwrap();
+        let vtable = message.table().vtable();
+        assert!(std::ptr::eq(vtable.as_bytes(), &bytes[12..18]));
+        assert_eq!(vtable.num_fields(), 1);
+        assert_eq!(vtable.object_inline_num_bytes(), 8);
+        assert_eq!(vtable.get(crate::Message::VT_VERSION), 4);
+        assert_eq!(vtable.get(crate::Message::VT_HEADER_TYPE), 0);
+        assert_eq!(vtable.get(u16::MAX), 0);
+        assert_eq!(message.version(), crate::MetadataVersion::V5);
+        assert_eq!(message.header_type(), crate::MessageHeader::NONE);
+        let retained = MessageBuffer::try_new(Buffer::from(bytes.to_vec())).unwrap();
+        assert_eq!(retained.as_ref().version(), message.version());
+        assert!(crate::root_as_message(&bytes[..17]).is_err());
     }
 
     #[test]
