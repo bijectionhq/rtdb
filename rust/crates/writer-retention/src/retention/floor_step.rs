@@ -35,6 +35,7 @@ pub open spec fn same_holds(frozen: Frozen) -> bool {
 }
 
 /// The lowest of `readable` and the first `n` holds.
+#[verifier::opaque]
 pub open spec fn lowest(readable: u64, holds: Seq<u64>, n: int) -> u64
     decreases n,
 {
@@ -68,6 +69,7 @@ pub open spec fn stands_over(decided: Option<u64>, at: u64) -> bool {
 }
 
 /// The lowest of `after` and the first `n` birth cuts that hold.
+#[verifier::opaque]
 pub open spec fn lane(after: Option<u64>, decided: Option<u64>, births: Seq<u64>, n: int) -> Option<u64>
     decreases n,
 {
@@ -171,6 +173,8 @@ pub fn holds_stand(frozen: Frozen) -> bool {
 pub fn kept_floor(readable: u64, holds: &[u64], raised: Option<u64>) -> u64 {
     let mut held = readable;
     let mut i = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(lowest(readable, holds@, 0) == readable) by { reveal(lowest); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= holds.len(),
@@ -178,6 +182,8 @@ pub fn kept_floor(readable: u64, holds: &[u64], raised: Option<u64>) -> u64 {
         decreases holds.len() - i,
     ))]
     while i < holds.len() {
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal(lowest); }
         if holds[i] < held { held = holds[i]; }
         i += 1;
     }
@@ -193,6 +199,8 @@ pub fn kept_floor(readable: u64, holds: &[u64], raised: Option<u64>) -> u64 {
 pub fn lowest_lane(after: Option<u64>, decided: Option<u64>, births: &[u64]) -> Option<u64> {
     let mut held = after;
     let mut i = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(lane(after, decided, births@, 0) == after) by { reveal(lane); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= births.len(),
@@ -200,6 +208,8 @@ pub fn lowest_lane(after: Option<u64>, decided: Option<u64>, births: &[u64]) -> 
         decreases births.len() - i,
     ))]
     while i < births.len() {
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal(lane); }
         let at = births[i];
         let stands = match decided {
             Some(decided) => decided <= at,

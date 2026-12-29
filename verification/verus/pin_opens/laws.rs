@@ -26,6 +26,7 @@ proof fn the_lowest_is_at_most_a_hold(readable: u64, holds: Seq<u64>, n: int, j:
     ensures lowest(readable, holds, n) <= holds[j],
     decreases n,
 {
+    reveal(lowest);
     if j < n - 1 { the_lowest_is_at_most_a_hold(readable, holds, n - 1, j); }
 }
 

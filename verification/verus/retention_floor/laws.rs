@@ -24,12 +24,13 @@ proof fn the_lowest_is_below_each(readable: u64, holds: Seq<u64>, n: int, j: int
     ensures lowest(readable, holds, n) <= holds[j], lowest(readable, holds, n) <= readable,
     decreases n,
 {
+    reveal(lowest);
     if j < n - 1 {
         the_lowest_is_below_each(readable, holds, n - 1, j);
     } else if n > 1 {
         the_lowest_is_below_each(readable, holds, n - 1, 0);
     } else {
-        reveal_with_fuel(lowest, 2);
+        assert(lowest(readable, holds, 0) == readable);
     }
 }
 
@@ -46,6 +47,7 @@ proof fn a_standing_birth_is_held(after: Option<u64>, decided: Option<u64>, birt
     ensures lane(after, decided, births, n) is Some, lane(after, decided, births, n)->0 <= births[j],
     decreases n,
 {
+    reveal(lane);
     if j < n - 1 {
         a_standing_birth_is_held(after, decided, births, n - 1, j);
     }
@@ -72,6 +74,7 @@ proof fn a_later_decision_ends_every_birth_hold(after: Option<u64>, decided: Opt
     ensures lane(after, decided, births, n) == after,
     decreases n,
 {
+    reveal(lane);
     if n > 0 {
         a_later_decision_ends_every_birth_hold(after, decided, births, n - 1);
         assert(!stands_over(decided, births[n - 1]));
@@ -83,6 +86,7 @@ proof fn the_lane_only_falls(after: Option<u64>, decided: Option<u64>, births: S
     ensures lane(after, decided, births, n) is Some, lane(after, decided, births, n)->0 <= after->0,
     decreases n,
 {
+    reveal(lane);
     if n > 0 {
         the_lane_only_falls(after, decided, births, n - 1);
     }
