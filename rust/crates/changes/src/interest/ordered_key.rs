@@ -96,6 +96,7 @@ proof fn held_values_compare_alike(raw: Keys<Value>, a: Seq<Value>, b: Seq<Value
     ensures settled(beside(raw, a, b), len) == settled(beside(under(raw.down), a, b), len),
     decreases len,
 {
+    reveal(settled);
     if len > 0 {
         held_values_compare_alike(raw, a, b, len - 1);
         assert(placed(a[len - 1]) && placed(b[len - 1]));

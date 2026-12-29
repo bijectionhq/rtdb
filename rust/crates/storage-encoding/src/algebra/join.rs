@@ -92,6 +92,7 @@ pub proof fn join_rises<T>(on: Join<T>, a: T, b: T, more_a: T, more_b: T)
 }
 
 /// What stands at `start` after each of `marks` raised it in turn.
+#[verifier::opaque]
 pub open spec fn raised_by<T>(on: Join<T>, start: T, marks: Seq<T>) -> T
     decreases marks.len(),
 {
@@ -106,6 +107,7 @@ pub proof fn raises_cover<T>(on: Join<T>, start: T, marks: Seq<T>)
         forall|i: int| 0 <= i < marks.len() ==> covers(on, raised_by(on, start, marks), #[trigger] marks[i]),
     decreases marks.len(),
 {
+    reveal(raised_by);
     let top = raised_by(on, start, marks);
     if marks.len() == 0 {
         covers_itself(on, start);
@@ -132,6 +134,7 @@ pub proof fn raises_are_least<T>(on: Join<T>, start: T, marks: Seq<T>, high: T)
     ensures covers(on, high, raised_by(on, start, marks)),
     decreases marks.len(),
 {
+    reveal(raised_by);
     if marks.len() > 0 {
         let rest = marks.drop_last();
         assert forall|i: int| 0 <= i < rest.len() implies covers(on, high, #[trigger] rest[i]) by {

@@ -64,6 +64,7 @@ proof fn alike_steps_settle_alike(one: Steps, other: Steps, len: int)
     ensures settled(one, len) == settled(other, len),
     decreases len,
 {
+    reveal(settled);
     if len > 0 {
         assert(one(len - 1) == other(len - 1));
         alike_steps_settle_alike(one, other, len - 1);

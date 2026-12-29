@@ -152,6 +152,7 @@ proof fn equal_steps_settle(steps: Steps, len: int)
     ensures settled(steps, len) == Ordering::Equal,
     decreases len,
 {
+    reveal(settled);
     if len > 0 {
         equal_steps_settle(steps, len - 1);
         assert(steps(len - 1).0 == Ordering::Equal);

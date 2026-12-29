@@ -82,6 +82,10 @@ pub fn joined(held: u64, more: u64) -> u64 { held | more }
 pub fn marks_of(tags: &[Tag]) -> u64 {
     let mut held = 0u64;
     let mut at = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(raised_by(unions(), 0u64, marks(tags@.take(0))) == 0u64) by { reveal(raised_by); }
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant at <= tags@.len(), held == raised_by(unions(), 0u64, marks(tags@.take(at as int))),
         decreases tags@.len() - at,
@@ -92,6 +96,7 @@ pub fn marks_of(tags: &[Tag]) -> u64 {
             let next = marks(tags@.take(at + 1));
             assert(next.drop_last() =~= marks(tags@.take(at as int)));
             assert(next.last() == mark(tags@[at as int]@[0]));
+            assert(raised_by(unions(), 0u64, next) == join(unions(), held, next.last())) by { reveal(raised_by); }
         }
         held = joined(held, tag_mark(&tags[at]));
         at += 1;

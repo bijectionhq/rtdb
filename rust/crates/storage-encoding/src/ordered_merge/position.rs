@@ -61,6 +61,7 @@ pub open spec fn read_back(len: int, values: int, place: bool, start: bool) -> O
 pub type Steps = spec_fn(int) -> (Ordering, bool);
 
 /// The first `len` steps settle as their first difference does. A step is a comparison and whether its key descends.
+#[verifier::opaque]
 pub open spec fn settled(steps: Steps, len: int) -> Ordering
     decreases len,
 {
@@ -77,6 +78,7 @@ pub proof fn a_difference_stays(steps: Steps, at: int, len: int)
     ensures settled(steps, len) == settled(steps, at),
     decreases len - at,
 {
+    reveal(settled);
     if at < len { a_difference_stays(steps, at, len - 1); }
 }
 
@@ -121,6 +123,7 @@ pub proof fn a_mirrored_comparison<V>(keys: Keys<V>, a: Seq<V>, b: Seq<V>, len: 
     ensures settled(beside(keys, a, b), len) == reversed(settled(beside(keys, b, a), len)),
     decreases len,
 {
+    reveal(settled);
     if len > 0 {
         a_mirrored_comparison(keys, a, b, len - 1);
         assert((keys.ord)(a[len - 1], b[len - 1]) == reversed((keys.ord)(b[len - 1], a[len - 1])));
@@ -138,6 +141,7 @@ pub proof fn a_chained_comparison<V>(keys: Keys<V>, a: Seq<V>, b: Seq<V>, c: Seq
             == (settled(beside(keys, a, b), len) == Ordering::Equal && settled(beside(keys, b, c), len) == Ordering::Equal),
     decreases len,
 {
+    reveal(settled);
     if len > 0 {
         a_chained_comparison(keys, a, b, c, len - 1);
         let (x, y, z) = (a[len - 1], b[len - 1], c[len - 1]);
@@ -276,6 +280,10 @@ impl Ties {
 ))]
 pub fn settle<F: Fn(usize) -> (Ordering, bool)>(len: usize, step: F) -> Ordering {
     let mut at: usize = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|steps: Steps| #[trigger] settled(steps, 0) == Ordering::Equal by { reveal(settled); }
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             forall|i: usize| i < len ==> #[trigger] step.requires((i,)),
@@ -290,6 +298,7 @@ pub fn settle<F: Fn(usize) -> (Ordering, bool)>(len: usize, step: F) -> Ordering
             assert(step.ensures((at,), (next, descending)));
             assert forall|steps: Steps| #[trigger] answers(step, len as int, steps) implies
                 settled(steps, at + 1) == refined(Ordering::Equal, next, descending) by {
+                reveal(settled);
                 assert(steps(at as int) == (next, descending));
             }
         }

@@ -538,7 +538,8 @@ fn position<V: Cell, R: Fn(&Column) -> V>(order: &[OrderKey], key: &Keyset, read
         }) by {
             let steps = beside_key(order@, key.0@, row);
             if given > keys {
-                assert(settled(steps, keys + 1) == refined(settled(steps, keys as int), steps(keys as int).0, steps(keys as int).1));
+                assert(settled(steps, keys + 1) == refined(settled(steps, keys as int), steps(keys as int).0, steps(keys as int).1))
+                    by { reveal(settled); }
             }
         }
     }
