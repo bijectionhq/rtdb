@@ -214,8 +214,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
-          "find": "rows: 0",
-          "replace": "rows: 1"
+          "find": "fn none() -> Self { Self { rows: 0, bytes: 0 } }",
+          "replace": "fn none() -> Self { Self { rows: 1, bytes: 0 } }"
         }
       ],
       "expect": [

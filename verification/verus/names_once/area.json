@@ -72,8 +72,8 @@
       "mutate": [
         {
           "file": "rust/crates/session/src/statement/join_step.rs",
-          "find": "_ => false",
-          "replace": "_ => true"
+          "find": "match (earlier, next) {\n        (Some(earlier), Some(next)) => !earlier && !next,\n        _ => false,",
+          "replace": "match (earlier, next) {\n        (Some(earlier), Some(next)) => !earlier && !next,\n        _ => true,"
         }
       ],
       "expect": [

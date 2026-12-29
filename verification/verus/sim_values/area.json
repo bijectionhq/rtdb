@@ -647,8 +647,8 @@
       "mutate": [
         {
           "file": "verification/verus/sim_values/proof.rs",
-          "find": "{ self.0 }",
-          "replace": "{ self.0 / 1000 }"
+          "find": "fn as_nanos(&self) -> (out: u128)\n        ensures out == self.0,\n    { self.0 }",
+          "replace": "fn as_nanos(&self) -> (out: u128)\n        ensures out == self.0,\n    { self.0 / 1000 }"
         }
       ],
       "expect": [

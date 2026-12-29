@@ -118,8 +118,8 @@
       "mutate": [
         {
           "file": "rust/crates/format-keys/src/log_record/scope_step.rs",
-          "find": "return at;",
-          "replace": "return 0;"
+          "find": "if left[at] != right[at] {\n            return at;",
+          "replace": "if left[at] != right[at] {\n            return 0;"
         }
       ],
       "expect": [
@@ -152,8 +152,8 @@
       "mutate": [
         {
           "file": "rust/crates/aws-dr/src/key_bucket_step.rs",
-          "find": "return at;",
-          "replace": "return start;"
+          "find": "if bytes[at] == 58 {\n            return at;",
+          "replace": "if bytes[at] == 58 {\n            return start;"
         }
       ],
       "expect": [

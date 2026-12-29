@@ -54,8 +54,8 @@
       "mutate": [
         {
           "file": "rust/crates/seal/src/chunk_nonce.rs",
-          "find": "next: 0 }",
-          "replace": "next: 1 }"
+          "find": "fn new() -> Self {\n        Self { next: 0 }",
+          "replace": "fn new() -> Self {\n        Self { next: 1 }"
         }
       ],
       "expect": [

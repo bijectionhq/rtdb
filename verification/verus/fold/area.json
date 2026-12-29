@@ -2588,8 +2588,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/replay/charges.rs",
-          "find": "held: 0",
-          "replace": "held: 1"
+          "find": "fn empty() -> Charges {\n    Charges { rows: VecDeque::new(), held: 0 }",
+          "replace": "fn empty() -> Charges {\n    Charges { rows: VecDeque::new(), held: 1 }"
         }
       ],
       "expect": [

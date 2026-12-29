@@ -184,8 +184,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/id/entity.rs",
-          "find": "{ self.0 }",
-          "replace": "{ String::new() }"
+          "find": "fn into_text(self) -> String { self.0 }",
+          "replace": "fn into_text(self) -> String { String::new() }"
         }
       ],
       "expect": [

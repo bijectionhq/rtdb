@@ -795,8 +795,8 @@
       "mutate": [
         {
           "file": "rust/crates/query-operators/src/apply/apply_step.rs",
-          "find": "else { 0 }",
-          "replace": "else { buffers }"
+          "find": "if buffers <= total { total - buffers } else { 0 }",
+          "replace": "if buffers <= total { total - buffers } else { buffers }"
         }
       ],
       "expect": [
@@ -1186,8 +1186,8 @@
       "mutate": [
         {
           "file": "rust/crates/query/src/operators/operators_step.rs",
-          "find": "else { 0 }",
-          "replace": "else { prefix }"
+          "find": "if offset <= prefix { prefix - offset } else { 0 }",
+          "replace": "if offset <= prefix { prefix - offset } else { prefix }"
         }
       ],
       "expect": [
