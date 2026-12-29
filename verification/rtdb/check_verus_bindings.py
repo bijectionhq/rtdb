@@ -3,8 +3,8 @@
 For each `verification/verus/*/area.json`: the area names at least one `required_functions` entry (the solver
 evidence `run.py` gates on) and at least one mutation control, and carries no retired `min_verified_functions`
 count; every source file the harness includes through `#[path]` or `mod` exists; every `required_functions` entry
-and every control's `expect` entry names a file that still defines that function; and every control's `find` string
-occurs exactly once in its file, as `run.py`'s `replace_once` requires.
+and every control's `expect` entry names a staged file that still defines that function; and every control's
+`find` string occurs exactly once in its staged file, as `run.py`'s `replace_once` requires.
 """
 
 import argparse
@@ -16,7 +16,8 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-PATH_ATTRIBUTE = re.compile(r'#\s*\[\s*path\s*=\s*"([^"]+)"\s*\]\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+\s*;')
+PATH_ATTRIBUTE = re.compile(r'#\s*\[\s*path\s*=\s*"([^"]+)"\s*\]')
+PATH_MOD = re.compile(PATH_ATTRIBUTE.pattern + r'\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+\s*;')
 PLAIN_MOD = re.compile(r'^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;', re.M)
 
 
@@ -24,42 +25,51 @@ def defines_function(source, name):
     return re.search(r'\bfn\s+' + re.escape(name) + r'\b', source) is not None
 
 
-def read(root, relative, problems, context):
-    path = root / relative
-    if not path.is_file():
-        problems.append(f"{context}: {relative} does not exist")
-        return None
-    return path.read_text()
-
-
-def harness_problems(root, area):
+def harness_sources(root, area):
+    """Follow the same local Rust files and transitive path attributes as run.py's verus_paths."""
+    root, area = root.resolve(), area.resolve()
     problems = []
     pending = sorted(area.glob("*.rs"))
-    seen = set()
+    sources = {}
     while pending:
         source = pending.pop()
-        if source in seen:
+        relative = source.relative_to(root).as_posix()
+        if relative in sources:
             continue
-        seen.add(source)
-        text = source.read_text()
+        sources[relative] = text = source.read_text()
         for included in PATH_ATTRIBUTE.findall(text):
             target = (source.parent / included).resolve()
-            if not target.is_file():
-                problems.append(f"{area.name}: {source.relative_to(root)} includes missing {included}")
+            if not target.is_relative_to(root):
+                problems.append(f"{area.name}: {relative} includes {included} outside the repository")
+            elif not target.is_file():
+                problems.append(f"{area.name}: {relative} includes missing {included}")
             else:
                 pending.append(target)
         if source.parent == area:
-            stripped = PATH_ATTRIBUTE.sub("", text)
+            stripped = PATH_MOD.sub("", text)
             for name in PLAIN_MOD.findall(stripped):
                 if not (area / f"{name}.rs").is_file() and not (area / name / "mod.rs").is_file():
-                    problems.append(f"{area.name}: {source.relative_to(root)} declares `mod {name};` with no file")
+                    problems.append(f"{area.name}: {relative} declares `mod {name};` with no file")
+    return sources, problems
+
+
+def harness_problems(root, area):
+    _, problems = harness_sources(root, area)
     return problems
 
 
 def area_problems(root, manifest):
     area = manifest.parent
     config = json.loads(manifest.read_text())
-    problems = harness_problems(root, area)
+    sources, problems = harness_sources(root, area)
+
+    def read(relative, context):
+        if relative not in sources:
+            reason = "is not staged by the harness" if (root / relative).is_file() else "does not exist"
+            problems.append(f"{context}: {relative} {reason}")
+            return None
+        return sources[relative]
+
     if not config.get("required_functions"):
         problems.append(f"{area.name}: names no required function, so its baseline gates on no solver evidence")
     if not config.get("controls"):
@@ -70,12 +80,12 @@ def area_problems(root, manifest):
         problems.append(f"{area.name}: carries the retired min_verified_functions count; name required_functions")
     for qualified, relative in config.get("required_functions", {}).items():
         name = qualified.rpartition("::")[2]
-        text = read(root, relative, problems, f"{area.name} required {qualified}")
+        text = read(relative, f"{area.name} required {qualified}")
         if text is not None and not defines_function(text, name):
             problems.append(f"{area.name}: required function {qualified} is not defined in {relative}")
     for control, spec in config.get("controls", {}).items():
         for mutation in spec.get("mutate", []):
-            text = read(root, mutation["file"], problems, f"{area.name} control {control}")
+            text = read(mutation["file"], f"{area.name} control {control}")
             if text is None:
                 continue
             count = text.count(mutation["find"])
@@ -88,7 +98,7 @@ def area_problems(root, manifest):
             if "file" not in expected or "function" not in expected:
                 continue
             name = expected["function"].rpartition("::")[2]
-            text = read(root, expected["file"], problems, f"{area.name} control {control} expect")
+            text = read(expected["file"], f"{area.name} control {control} expect")
             if text is not None and not defines_function(text, name):
                 problems.append(
                     f"{area.name}: control {control} expects function {expected['function']}, "
@@ -156,6 +166,33 @@ class BindingTests(unittest.TestCase):
             problems = check(root)
             self.assertTrue(any("includes missing" in p for p in problems), problems)
             self.assertTrue(any("step.rs does not exist" in p for p in problems), problems)
+
+    def test_existing_unmounted_source_cannot_supply_evidence_or_controls(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, area, _ = self.fixture(directory)
+            (area / "proof.rs").write_text("mod laws;\n")
+            problems = check(root)
+            for context in ("required proof::step::decide", "control flip", "control flip expect"):
+                self.assertIn(f"sample {context}: {self.SOURCE} is not staged by the harness", problems)
+
+    def test_outside_path_is_not_a_staged_source(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, area, _ = self.fixture(Path(directory) / "repo")
+            (Path(directory) / "outside.rs").write_text("fn decide() {}\n")
+            (area / "proof.rs").write_text('#[path = "../../../../outside.rs"]\nmod step;\n')
+            self.assertTrue(any("outside the repository" in p for p in check(root)))
+
+    def test_transitive_path_with_verifier_attribute_is_staged(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, area, source = self.fixture(directory)
+            parent = source.with_name("parent.rs")
+            parent.write_text('#[path = "step.rs"]\n#[cfg_attr(verus_keep_ghost, verifier::verify)]\nmod step;\n')
+            harness = area / "proof.rs"
+            harness.write_text(harness.read_text().replace("step.rs", "parent.rs").replace("mod step;", "mod parent;"))
+            self.rewrite_manifest(area, lambda manifest: manifest.update(
+                required_functions={"proof::parent::step::decide": self.SOURCE},
+            ))
+            self.assertEqual(check(root), [])
 
     def rewrite_manifest(self, area, change):
         manifest = json.loads((area / "area.json").read_text())

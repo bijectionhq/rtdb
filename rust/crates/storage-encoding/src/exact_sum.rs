@@ -17,33 +17,46 @@
 //! It is exact under any order, batching and retraction, and a surface narrows
 //! its [`Total`] once, at the end, never per addition.
 
+#[path = "exact_sum/answer.rs"]
 mod answer;
+#[path = "exact_sum/coefficient.rs"]
 pub mod coefficient;
+#[path = "exact_sum/coefficients.rs"]
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod coefficients;
+#[path = "exact_sum/decimal_words.rs"]
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod decimal_words;
+#[path = "exact_sum/digits.rs"]
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod digits;
+#[path = "exact_sum/exact_sum_w29_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod exact_sum_w29_step;
+#[path = "exact_sum/magnitude.rs"]
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod magnitude;
+#[path = "exact_sum/nearest.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod nearest;
+#[path = "exact_sum/product.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod product;
+#[path = "exact_sum/ratio.rs"]
 mod ratio;
+#[path = "exact_sum/state.rs"]
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod state;
+#[path = "exact_sum/sum_step.rs"]
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod sum_step;
+#[path = "exact_sum/wide.rs"]
 mod wide;
 
 pub use coefficients::CoefficientSum;
