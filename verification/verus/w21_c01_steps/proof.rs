@@ -16,6 +16,8 @@ pub mod logical {
 mod columns_step;
 #[path = "../../../rust/crates/tx/src/index_settlement_step.rs"]
 mod index_settlement_step;
+#[path = "../../../rust/crates/log/src/adapter_step.rs"]
+mod adapter_step;
 #[path = "../../../rust/crates/writer/src/pipeline/park_step.rs"]
 mod park_step;
 #[path = "../../../rust/crates/writer/src/record_protection_step.rs"]

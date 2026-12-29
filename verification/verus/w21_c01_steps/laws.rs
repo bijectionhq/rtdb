@@ -1,5 +1,7 @@
-//! What the steps of the four production callers give together.
+//! What the production steps give together.
 
+use crate::adapter_step::{parkable, parked_as_asked};
+use crate::park_step::{Reply, Rest, masked_through, of_tenure, rest};
 use crate::{columns_step, index_settlement_step, logical::{ScalarType, TimeUnit}, park_step, record_protection_step};
 use crate::record_protection_step::Evidence;
 use vstd::prelude::*;
@@ -97,20 +99,39 @@ proof fn a_root_masks_nothing_above_its_end(masking: u64, end: u64)
 {
 }
 
-/// Two bytes with the same text are the same byte, so the text of a vote gives back its bytes.
-proof fn the_text_of_a_byte_names_it(one: int, other: int)
-    requires
-        0 <= one < 256,
-        0 <= other < 256,
-        record_protection_step::digit(one / 16) == record_protection_step::digit(other / 16),
-        record_protection_step::digit(one % 16) == record_protection_step::digit(other % 16),
-    ensures one == other,
-{
-    assert(0 <= one / 16 < 16 && 0 <= other / 16 < 16);
-    assert(0 <= one % 16 < 16 && 0 <= other % 16 < 16);
-    assert(one / 16 == other / 16 && one % 16 == other % 16);
-    assert(one == 16 * (one / 16) + one % 16);
-    assert(other == 16 * (other / 16) + other % 16);
+fn a_parked_root_covers_its_masking_record(
+    without_image: bool, through: u64, masking: u64, sealed: u64, same_root: bool,
+) {
+    let admitted = parkable(without_image, through);
+    let confirmed = parked_as_asked(sealed, through, same_root);
+    let last = masked_through(masking, through);
+    assert(admitted && confirmed <==> !without_image && through < u64::MAX && sealed == through && same_root);
+    assert(admitted && confirmed ==> last <= sealed && last <= masking);
+    assert(admitted && confirmed && masking <= sealed ==> last == masking);
+}
+
+fn only_a_refusal_preserving_authority_keeps_the_writer(ends: bool) {
+    let parked = rest(Reply::Parked);
+    let unknown = rest(Reply::Unknown);
+    let refused = rest(Reply::Refused { ends });
+    assert(parked is Leaves);
+    assert(unknown is Leaves);
+    assert(refused is Stays <==> !ends);
+}
+
+fn a_tenure_includes_its_first_epoch_and_every_roll(won: u64, earlier: u64, later: u64) {
+    let first = of_tenure(won, won);
+    let before = of_tenure(earlier, won);
+    let after = of_tenure(later, won);
+    assert(first);
+    assert(earlier < won ==> !before);
+    assert(before && earlier <= later ==> after);
+}
+
+fn two_accepted_headers_for_one_payload_agree_on_its_digest(a: [u8; 32], b: [u8; 32], digest: [u8; 32]) {
+    let left = record_protection_step::sealed_header((), a, digest);
+    let right = record_protection_step::sealed_header((), b, digest);
+    assert(left is Some && right is Some ==> a == b);
 }
 
 }

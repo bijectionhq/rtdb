@@ -1,8 +1,10 @@
 {
-  "summary": "Pure decisions for stored column types, settlement of index entries, parks, kept votes, restore marker placement and record key release.",
+  "summary": "Pure decisions for stored column types, settlement of index entries, park admission and confirmation, writer tenure, sealed headers, restore marker placement and record key release.",
   "caller_sources": [
     "rust/crates/format/src/columns.rs",
+    "rust/crates/log/src/writer.rs",
     "rust/crates/tx/src/index_settlement.rs",
+    "rust/crates/writer/src/home_log.rs",
     "rust/crates/writer/src/pipeline/park.rs",
     "rust/crates/writer/src/record_protection.rs"
   ],
@@ -32,20 +34,18 @@
     "proof::index_settlement_step::grown": "rust/crates/tx/src/index_settlement_step.rs",
     "proof::index_settlement_step::fits_record": "rust/crates/tx/src/index_settlement_step.rs",
     "proof::index_settlement_step::exceeded_room": "rust/crates/tx/src/index_settlement_step.rs",
-    "proof::park_step::finds_moving_tail": "rust/crates/writer/src/pipeline/park_step.rs",
+    "proof::adapter_step::parkable": "rust/crates/log/src/adapter_step.rs",
+    "proof::adapter_step::parked_as_asked": "rust/crates/log/src/adapter_step.rs",
+    "proof::park_step::rest": "rust/crates/writer/src/pipeline/park_step.rs",
     "proof::park_step::masked_through": "rust/crates/writer/src/pipeline/park_step.rs",
     "proof::park_step::root_moved": "rust/crates/writer/src/pipeline/park_step.rs",
-    "proof::park_step::still_seated": "rust/crates/writer/src/pipeline/park_step.rs",
-    "proof::park_step::follows_install": "rust/crates/writer/src/pipeline/park_step.rs",
-    "proof::park_step::holds_tail": "rust/crates/writer/src/pipeline/park_step.rs",
+    "proof::park_step::of_tenure": "rust/crates/writer/src/pipeline/park_step.rs",
     "proof::record_protection_step::opening_failure_step": "rust/crates/writer/src/record_protection_step.rs",
     "proof::record_protection_step::checked_opening": "rust/crates/writer/src/record_protection_step.rs",
     "proof::record_protection_step::sealed_header": "rust/crates/writer/src/record_protection_step.rs",
     "proof::laws::an_unclassified_error_survives_both_decisions": "verification/verus/w21_c01_steps/laws.rs",
     "proof::laws::only_the_exact_verified_opening_is_available": "verification/verus/w21_c01_steps/laws.rs",
     "proof::laws::sealing_preserves_both_parts_or_neither": "verification/verus/w21_c01_steps/laws.rs",
-    "proof::record_protection_step::hex_digit": "rust/crates/writer/src/record_protection_step.rs",
-    "proof::record_protection_step::hex_pair": "rust/crates/writer/src/record_protection_step.rs",
     "proof::record_protection_step::marker_fits": "rust/crates/writer/src/record_protection_step.rs",
     "proof::record_protection_step::may_puncture": "rust/crates/writer/src/record_protection_step.rs",
     "proof::laws::one_marker_has_one_location": "verification/verus/w21_c01_steps/laws.rs",
@@ -57,8 +57,10 @@
     "proof::laws::routers_are_read_where_they_are_needed": "verification/verus/w21_c01_steps/laws.rs",
     "proof::laws::fewer_rows_need_no_more_room": "verification/verus/w21_c01_steps/laws.rs",
     "proof::laws::a_root_masks_nothing_above_its_end": "verification/verus/w21_c01_steps/laws.rs",
-    "proof::laws::the_text_of_a_byte_names_it": "verification/verus/w21_c01_steps/laws.rs",
-    "proof::park_step::fenced_at_root": "rust/crates/writer/src/pipeline/park_step.rs"
+    "proof::laws::a_parked_root_covers_its_masking_record": "verification/verus/w21_c01_steps/laws.rs",
+    "proof::laws::only_a_refusal_preserving_authority_keeps_the_writer": "verification/verus/w21_c01_steps/laws.rs",
+    "proof::laws::a_tenure_includes_its_first_epoch_and_every_roll": "verification/verus/w21_c01_steps/laws.rs",
+    "proof::laws::two_accepted_headers_for_one_payload_agree_on_its_digest": "verification/verus/w21_c01_steps/laws.rs"
   },
   "controls": {
     "writer_opening_fault_releases": {
@@ -393,6 +395,36 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "park_without_a_successor_position": {
+      "defect": "The writer parks at the last representable position.",
+      "mutate": [{"file": "rust/crates/log/src/adapter_step.rs", "find": "    !without_image && through != u64::MAX\n", "replace": "    !without_image\n"}],
+      "expect": [{"file": "rust/crates/log/src/adapter_step.rs", "function": "parkable", "category": "postcondition not satisfied"}]
+    },
+    "park_at_a_later_end": {
+      "defect": "The adapter accepts a seal beyond the exact root cut.",
+      "mutate": [{"file": "rust/crates/log/src/adapter_step.rs", "find": "    sealed == through && same_root\n", "replace": "    sealed >= through && same_root\n"}],
+      "expect": [{"file": "rust/crates/log/src/adapter_step.rs", "function": "parked_as_asked", "category": "postcondition not satisfied"}]
+    },
+    "park_confirmation_forgets_the_root": {
+      "defect": "The adapter promises the requested position alone, so the writer cannot establish which image was installed.",
+      "mutate": [{"file": "rust/crates/log/src/adapter_step.rs", "find": "ensures out <==> sealed == through && same_root", "replace": "ensures out ==> sealed == through"}],
+      "expect": [{"file": "verification/verus/w21_c01_steps/laws.rs", "function": "a_parked_root_covers_its_masking_record", "category": "assertion failed"}]
+    },
+    "unknown_park_keeps_the_writer": {
+      "defect": "The writer continues after a park whose outcome is unknown.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/park_step.rs", "find": "Reply::Parked | Reply::Unknown | Reply::Refused { ends: true } => Rest::Leaves,", "replace": "Reply::Unknown => Rest::Stays, Reply::Parked | Reply::Refused { ends: true } => Rest::Leaves,"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/park_step.rs", "function": "rest", "category": "postcondition not satisfied"}]
+    },
+    "refusal_loses_a_live_writer": {
+      "defect": "A refusal that leaves authority intact withdraws the writer.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/park_step.rs", "find": "Reply::Refused { ends: false } => Rest::Stays,", "replace": "Reply::Refused { ends: false } => Rest::Leaves,"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/park_step.rs", "function": "rest", "category": "postcondition not satisfied"}]
+    },
+    "roll_ends_the_tenure": {
+      "defect": "A frame written after a roll no longer belongs to the tenure.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/park_step.rs", "find": "    epoch >= won\n", "replace": "    epoch == won\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/park_step.rs", "function": "of_tenure", "category": "postcondition not satisfied"}]
     },
     "w21_c01_park_masked_through": {
       "defect": "Lets a root name a masking record above its end.",
