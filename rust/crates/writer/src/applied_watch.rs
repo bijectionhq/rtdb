@@ -6,6 +6,11 @@ use rtdb_value::error::{Anomaly, Result};
 use std::sync::Arc;
 use tokio::sync::watch;
 
+#[path = "applied_watch_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod applied_watch_step;
+use applied_watch_step as step;
+
 /// Wakes for what this handle of the database applied. It asks the log nothing, so on a handle that only reads it wakes when
 /// that handle refreshes.
 #[derive(Clone)]
@@ -36,6 +41,6 @@ impl AppliedWatch {
 
     /// Waits until the database has applied `target`.
     pub async fn reaches(&mut self, target: Lsn) -> Result<()> {
-        self.applied.wait_for(|applied| *applied >= target).await.map(drop).map_err(closed)
+        self.applied.wait_for(|applied| step::reached(applied.0, target.0)).await.map(drop).map_err(closed)
     }
 }

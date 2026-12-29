@@ -156884,6 +156884,27 @@
         "rust/crates/writer/src/pipeline/writer/stages/answer.rs"
       ],
       "required": {
+        "rtdb_writer::witnessed_time::witnessed_time_step::advances": "rust/crates/writer/src/witnessed_time_step.rs",
+        "rtdb_writer::witnessed_time::witnessed_time_step::can_fold": "rust/crates/writer/src/witnessed_time_step.rs",
+        "rtdb_writer::witnessed_time::witnessed_time_step::committed": "rust/crates/writer/src/witnessed_time_step.rs",
+        "rtdb_writer::witnessed_time::witnessed_time_step::after_reseal": "rust/crates/writer/src/witnessed_time_step.rs",
+        "rtdb_writer::witnessed_time::witnessed_time_step::after_withdrawal": "rust/crates/writer/src/witnessed_time_step.rs",
+        "rtdb_writer::witnessed_time::witnessed_time_step::recorded_floor": "rust/crates/writer/src/witnessed_time_step.rs",
+        "rtdb_writer::witnessed_time::witnessed_time_step::still_pending": "rust/crates/writer/src/witnessed_time_step.rs",
+        "rtdb_writer::applied_watch::applied_watch_step::reached": "rust/crates/writer/src/applied_watch_step.rs",
+        "rtdb_writer::home_log::home_log_step::owes_verdict": "rust/crates/writer/src/home_log_step.rs",
+        "rtdb_writer::home_log::home_log_step::in_doubt": "rust/crates/writer/src/home_log_step.rs",
+        "rtdb_writer::home_log::home_log_step::closed_after_send": "rust/crates/writer/src/home_log_step.rs",
+        "rtdb_writer::home_log::home_log_step::owns_append": "rust/crates/writer/src/home_log_step.rs",
+        "rtdb_writer::home_log::home_log_step::withheld_end": "rust/crates/writer/src/home_log_step.rs",
+        "rtdb_writer::home_log::home_log_step::advances_last": "rust/crates/writer/src/home_log_step.rs",
+        "rtdb_writer::home_log::home_log_step::settled_end": "rust/crates/writer/src/home_log_step.rs",
+        "rtdb_writer::home_log::home_log_step::before_claim": "rust/crates/writer/src/home_log_step.rs",
+        "rtdb_writer::pipeline::kept_packets::kept_packets_step::retain_commit": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+        "rtdb_writer::pipeline::kept_packets::kept_packets_step::owed_through": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+        "rtdb_writer::pipeline::kept_packets::kept_packets_step::close_pack": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+        "rtdb_writer::pipeline::kept_packets::kept_packets_step::archive_frontier": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+        "rtdb_writer::pipeline::kept_packets::kept_packets_step::needs_full_pack": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
         "rtdb_writer::acknowledged::Acknowledged::before": "rust/crates/writer/src/acknowledged.rs",
         "rtdb_writer::acknowledged::Acknowledged::confirms": "rust/crates/writer/src/acknowledged.rs",
         "rtdb_writer::acknowledged::Acknowledged::for_waiters": "rust/crates/writer/src/acknowledged.rs",
@@ -157804,6 +157825,153 @@
           "find": "if quota >= 4 { quota / 4 } else { 1 }",
           "replace": "if quota >= 4 { quota / 2 } else { 1 }",
           "defect": "Asks for relief at half the quota instead of one quarter."
+        },
+        "witnessed_time_step_advances": {
+          "function": "rtdb_writer::witnessed_time::witnessed_time_step::advances",
+          "file": "rust/crates/writer/src/witnessed_time_step.rs",
+          "find": "{ match latest { None => true, Some(bound) => sample > bound } }",
+          "replace": "{ match latest { None => true, Some(bound) => sample >= bound } }",
+          "defect": "Replaces a pending witness on an equal reading."
+        },
+        "witnessed_time_step_can_fold": {
+          "function": "rtdb_writer::witnessed_time::witnessed_time_step::can_fold",
+          "file": "rust/crates/writer/src/witnessed_time_step.rs",
+          "find": "{ match carrier { None => true, Some(position) => position == at } }",
+          "replace": "{ match carrier { None => true, Some(position) => position != at } }",
+          "defect": "Folds an in-flight reading into a different entry."
+        },
+        "witnessed_time_step_committed": {
+          "function": "rtdb_writer::witnessed_time::witnessed_time_step::committed",
+          "file": "rust/crates/writer/src/witnessed_time_step.rs",
+          "find": "{ match carrier { None => false, Some(at) => from <= at && at <= through } }",
+          "replace": "{ match carrier { None => false, Some(at) => from <= at && at < through } }",
+          "defect": "Leaves the final committed witness pending."
+        },
+        "witnessed_time_step_after_reseal": {
+          "function": "rtdb_writer::witnessed_time::witnessed_time_step::after_reseal",
+          "file": "rust/crates/writer/src/witnessed_time_step.rs",
+          "find": "{ match carrier { Some(position) if position == at => None, _ => carrier } }",
+          "replace": "{ match carrier { Some(position) if position != at => None, _ => carrier } }",
+          "defect": "Clears the carrier of a different entry."
+        },
+        "witnessed_time_step_after_withdrawal": {
+          "function": "rtdb_writer::witnessed_time::witnessed_time_step::after_withdrawal",
+          "file": "rust/crates/writer/src/witnessed_time_step.rs",
+          "find": "{ match carrier { Some(position) if position > head => None, _ => carrier } }",
+          "replace": "{ match carrier { Some(position) if position >= head => None, _ => carrier } }",
+          "defect": "Withdraws the carrier at the surviving head."
+        },
+        "witnessed_time_step_recorded_floor": {
+          "function": "rtdb_writer::witnessed_time::witnessed_time_step::recorded_floor",
+          "file": "rust/crates/writer/src/witnessed_time_step.rs",
+          "find": "{\n    match (replayed, head) {\n        (Some(a), Some(b)) => if a < b { head } else { replayed },\n        (None, _) => head,\n        (_, None) => replayed,\n    }\n}",
+          "replace": "{\n    match (replayed, head) {\n        (Some(a), Some(b)) => if a > b { head } else { replayed },\n        (None, _) => head,\n        (_, None) => replayed,\n    }\n}",
+          "defect": "Resumes from the older of two recorded bounds."
+        },
+        "witnessed_time_step_still_pending": {
+          "function": "rtdb_writer::witnessed_time::witnessed_time_step::still_pending",
+          "file": "rust/crates/writer/src/witnessed_time_step.rs",
+          "find": "{ match recorded { None => true, Some(bound) => bound < pending } }",
+          "replace": "{ match recorded { None => true, Some(bound) => bound <= pending } }",
+          "defect": "Repeats a witness already recorded at the replay floor."
+        },
+        "applied_watch_step_reached": {
+          "function": "rtdb_writer::applied_watch::applied_watch_step::reached",
+          "file": "rust/crates/writer/src/applied_watch_step.rs",
+          "find": "{ applied >= target }",
+          "replace": "{ applied > target }",
+          "defect": "Waits past the requested position."
+        },
+        "home_log_step_owes_verdict": {
+          "function": "rtdb_writer::home_log::home_log_step::owes_verdict",
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "find": "{ claims != 0 || withheld }",
+          "replace": "{ claims != 0 && withheld }",
+          "defect": "Ignores a withheld answer without an outstanding claim."
+        },
+        "home_log_step_in_doubt": {
+          "function": "rtdb_writer::home_log::home_log_step::in_doubt",
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "find": "{ sending > 0 || owes }",
+          "replace": "{ sending > 0 && owes }",
+          "defect": "Treats an unanswered send as settled."
+        },
+        "home_log_step_closed_after_send": {
+          "function": "rtdb_writer::home_log::home_log_step::closed_after_send",
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "find": "{ closed || !observed }",
+          "replace": "{ closed || observed }",
+          "defect": "Keeps the seat open after a send loses its answer."
+        },
+        "home_log_step_owns_append": {
+          "function": "rtdb_writer::home_log::home_log_step::owns_append",
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "find": "{ !closed && same_database }",
+          "replace": "{ closed && same_database }",
+          "defect": "Accepts an append on a closed seat."
+        },
+        "home_log_step_withheld_end": {
+          "function": "rtdb_writer::home_log::home_log_step::withheld_end",
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "find": "{ match previous { Some(end) if end > through => end, _ => through } }",
+          "replace": "{ match previous { Some(end) if end < through => end, _ => through } }",
+          "defect": "Loses the later withheld position when an older answer arrives."
+        },
+        "home_log_step_advances_last": {
+          "function": "rtdb_writer::home_log::home_log_step::advances_last",
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "find": "{ match last { None => true, Some(previous) => previous < at } }",
+          "replace": "{ match last { None => true, Some(previous) => previous > at } }",
+          "defect": "Replaces the last committed append with an earlier one."
+        },
+        "home_log_step_settled_end": {
+          "function": "rtdb_writer::home_log::home_log_step::settled_end",
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "find": "Some(at) => Some(withheld_end(withheld, at)),",
+          "replace": "Some(at) => Some(at),",
+          "defect": "Forgets a withheld commit beyond the last admitted claim."
+        },
+        "home_log_step_before_claim": {
+          "function": "rtdb_writer::home_log::home_log_step::before_claim",
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "find": "{ earlier < incoming }",
+          "replace": "{ earlier <= incoming }",
+          "defect": "Inserts a claim after claims at the same position."
+        },
+        "kept_packets_step_retain_commit": {
+          "function": "rtdb_writer::pipeline::kept_packets::kept_packets_step::retain_commit",
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "find": "{ held || !forgettable(last, archived) }",
+          "replace": "{ held && !forgettable(last, archived) }",
+          "defect": "Drops an unarchived proof after its frames leave memory."
+        },
+        "kept_packets_step_owed_through": {
+          "function": "rtdb_writer::pipeline::kept_packets::kept_packets_step::owed_through",
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "find": "{ last <= through && !forgettable(last, archived) }",
+          "replace": "{ last < through && !forgettable(last, archived) }",
+          "defect": "Omits the commit ending at the requested archive position."
+        },
+        "kept_packets_step_close_pack": {
+          "function": "rtdb_writer::pipeline::kept_packets::kept_packets_step::close_pack",
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "find": "{\n    match following {\n        None => true,\n        Some(first) => !continues(last, first) || full(records, bytes),\n    }\n}",
+          "replace": "{\n    match following {\n        None => true,\n        Some(first) => continues(last, first) || full(records, bytes),\n    }\n}",
+          "defect": "Combines noncontiguous commits into a short pack."
+        },
+        "kept_packets_step_archive_frontier": {
+          "function": "rtdb_writer::pipeline::kept_packets::kept_packets_step::archive_frontier",
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "find": "{ if through > archived { through } else { archived } }",
+          "replace": "{ if through < archived { through } else { archived } }",
+          "defect": "Moves the archive frontier backwards."
+        },
+        "kept_packets_step_needs_full_pack": {
+          "function": "rtdb_writer::pipeline::kept_packets::kept_packets_step::needs_full_pack",
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "find": "{ !short && end == count }",
+          "replace": "{ !short && end != count }",
+          "defect": "Defers interior packs instead of the open tail."
         },
         "forget_incoming_packet_size": {
           "function": "rtdb_writer::pipeline::kept_packets::kept_packets_step::remaining",

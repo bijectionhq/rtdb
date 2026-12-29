@@ -9,6 +9,11 @@ use rtdb_domain::{lapse::{DurableTimeFact, SafeLowerBound, WitnessedLower}, time
 use rtdb_storage_encoding::coord::Lsn;
 use rtdb_tx::record_codec::FoldedWitness;
 
+#[path = "witnessed_time_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod witnessed_time_step;
+use witnessed_time_step as step;
+
 #[derive(Default)]
 pub struct WitnessedTime {
     state: Mutex<State>,
@@ -52,7 +57,7 @@ impl WitnessedTime {
     pub(crate) fn observe(&self, through: Lsn, window: TimeWindow) {
         let Some(folded) = FoldedWitness::sampled(through, window) else { return };
         let mut state = self.state();
-        if state.latest.is_some_and(|held| held.as_micros() >= folded.safe_lower().as_micros()) { return; }
+        if !step::advances(state.latest.map(SafeLowerBound::as_micros), folded.safe_lower().as_micros()) { return; }
         state.raise(Some(folded.safe_lower()));
         state.pending = Some(Pending { folded, carried_at: None });
     }
@@ -60,7 +65,7 @@ impl WitnessedTime {
     /// The reading that an entry sealed at `at` folds. An entry that is sealed again folds the same one.
     pub(crate) fn unfolded(&self, at: Lsn) -> Vec<FoldedWitness> {
         let mut state = self.state();
-        let Some(pending) = state.pending.as_mut().filter(|pending| pending.carried_at.is_none_or(|carrier| carrier == at))
+        let Some(pending) = state.pending.as_mut().filter(|pending| step::can_fold(pending.carried_at.map(|lsn| lsn.0), at.0))
             else { return Vec::new() };
         pending.carried_at = Some(at);
         vec![pending.folded.clone()]
@@ -69,19 +74,24 @@ impl WitnessedTime {
     /// The entries at `from..=through` committed.
     pub(crate) fn committed(&self, from: Lsn, through: Lsn) {
         let mut state = self.state();
-        if state.pending.as_ref().is_some_and(|pending| pending.carried_at.is_some_and(|at| (from..=through).contains(&at))) {
+        let carrier = state.pending.as_ref().and_then(|pending| pending.carried_at);
+        if step::committed(carrier.map(|lsn| lsn.0), from.0, through.0) {
             state.pending = None;
         }
     }
 
     /// The entry at `at` was sealed again without a reading.
     pub(crate) fn uncarry(&self, at: Lsn) {
-        if let Some(pending) = &mut self.state().pending { pending.carried_at = pending.carried_at.filter(|carrier| *carrier != at); }
+        if let Some(pending) = &mut self.state().pending {
+            pending.carried_at = step::after_reseal(pending.carried_at.map(|lsn| lsn.0), at.0).map(Lsn);
+        }
     }
 
     /// The entries above `head` were withdrawn. Their reading goes into a later one.
     pub(crate) fn discard_carried_above(&self, head: Lsn) {
-        if let Some(pending) = &mut self.state().pending { pending.carried_at = pending.carried_at.filter(|carrier| *carrier <= head); }
+        if let Some(pending) = &mut self.state().pending {
+            pending.carried_at = step::after_withdrawal(pending.carried_at.map(|lsn| lsn.0), head.0).map(Lsn);
+        }
     }
 
     /// Resumes from what a replay of the committed log knows of time. A reading that the log records already is not folded
@@ -89,9 +99,9 @@ impl WitnessedTime {
     pub(crate) fn resume(&self, replayed: Option<DurableTimeFact>, head: Option<WitnessedLower>) {
         let mut state = self.state();
         state.resume(replayed, head);
-        let recorded = replayed.map(|fact| fact.safe_lower_us()).max(head.map(WitnessedLower::as_micros));
+        let recorded = step::recorded_floor(replayed.map(|fact| fact.safe_lower_us()), head.map(WitnessedLower::as_micros));
         state.pending = state.pending.take()
-            .filter(|pending| recorded.is_none_or(|bound| bound < pending.folded.safe_lower().as_micros()))
+            .filter(|pending| step::still_pending(recorded, pending.folded.safe_lower().as_micros()))
             .map(|pending| Pending { carried_at: None, ..pending });
     }
 

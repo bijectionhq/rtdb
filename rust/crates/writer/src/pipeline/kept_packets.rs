@@ -81,11 +81,11 @@ impl Kept {
 
     fn forget(&mut self) {
         let archived = self.archived.0;
-        self.commits.retain(|commit| commit.held.is_some() || !step::forgettable(commit.last.0, archived));
+        self.commits.retain(|commit| step::retain_commit(commit.held.is_some(), commit.last.0, archived));
     }
 
     fn unarchived(&self, through: Lsn) -> impl Iterator<Item = &Commit> {
-        self.commits.iter().filter(move |commit| commit.last <= through && !step::forgettable(commit.last.0, self.archived.0))
+        self.commits.iter().filter(move |commit| step::owed_through(commit.last.0, self.archived.0, through.0))
     }
 }
 
@@ -96,8 +96,8 @@ fn packs(commits: &[Commit]) -> Vec<Range<usize>> {
     for (at, commit) in commits.iter().enumerate() {
         records += commit.records();
         bytes += commit.bytes;
-        let broken = commits.get(at + 1).is_none_or(|next| !step::continues(commit.last.0, next.first.0));
-        if broken || step::full(records, bytes) {
+        let following = commits.get(at + 1).map(|next| next.first.0);
+        if step::close_pack(commit.last.0, following, records, bytes) {
             packs.push(start..at + 1);
             (start, records, bytes) = (at + 1, 0, 0);
         }
@@ -149,7 +149,7 @@ impl KeptPackets {
 
     fn archived(&self, through: Lsn) {
         let mut kept = self.kept();
-        kept.archived = kept.archived.max(through);
+        kept.archived = Lsn(step::archive_frontier(kept.archived.0, through.0));
         kept.forget();
     }
 
@@ -208,15 +208,19 @@ impl ArchiveFeed {
             commit.last > retired
                 && !indexed.iter().any(|(start, end)| step::covered(commit.first.0, commit.last.0, start.0, end.0))
         });
-        if owed.is_empty() { self.kept.archived(end); }
-        for pack in packs(&owed) {
-            let commits = owed.get(pack.clone()).unwrap_or_default();
+        if owed.is_empty() { self.kept.archived(end); return Ok(()); }
+        self.archive_packs(&archive, &owed, short).await
+    }
+
+    async fn archive_packs(&self, archive: &Archive<'_>, owed: &[Commit], short: bool) -> Result<()> {
+        for pack in packs(owed) {
+            let Some(commits) = owed.get(pack.clone()) else { continue };
             let Some(last) = commits.last().map(|commit| commit.last) else { continue };
-            let open = pack.end == owed.len();
-            if !short && open && !step::full(commits.iter().map(Commit::records).sum(), commits.iter().map(|commit| commit.bytes).sum()) {
+            if step::needs_full_pack(short, pack.end, owed.len())
+                && !step::full(commits.iter().map(Commit::records).sum(), commits.iter().map(|commit| commit.bytes).sum()) {
                 break;
             }
-            self.archive_pack(&archive, commits).await?;
+            self.archive_pack(archive, commits).await?;
             self.kept.archived(last);
         }
         Ok(())

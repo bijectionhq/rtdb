@@ -54,3 +54,33 @@ pub(crate) fn full(records: u64, bytes: usize) -> bool { records >= PACK_RECORDS
 pub(crate) fn covered(first: u64, last: u64, start: u64, end: u64) -> bool {
     contains(start, end, first) && contains(start, end, last)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (!(last <= archived && !held)),
+))]
+pub(super) fn retain_commit(held: bool, last: u64, archived: u64) -> bool { held || !forgettable(last, archived) }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (archived < last <= through),
+))]
+pub(super) fn owed_through(last: u64, archived: u64, through: u64) -> bool { last <= through && !forgettable(last, archived) }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (!(following matches Some(first) && next(last, first)) || records >= PACK_RECORDS || bytes >= PACK_BYTES),
+))]
+pub(super) fn close_pack(last: u64, following: Option<u64>, records: u64, bytes: usize) -> bool {
+    match following {
+        None => true,
+        Some(first) => !continues(last, first) || full(records, bytes),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if archived >= through { archived } else { through }),
+))]
+pub(super) fn archive_frontier(archived: u64, through: u64) -> u64 { if through > archived { through } else { archived } }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (!(short || end != count)),
+))]
+pub(super) fn needs_full_pack(short: bool, end: usize, count: usize) -> bool { !short && end == count }

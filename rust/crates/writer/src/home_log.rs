@@ -17,6 +17,11 @@ use tokio::sync::{Notify, oneshot};
 
 use crate::{cell_fence::{self, CellFence}, log_end::LedNow, witnessed_time::WitnessedTime};
 
+#[path = "home_log_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod home_log_step;
+use home_log_step as step;
+
 /// The authority of one tenure of a writer: the epoch of the generation that its takeover won. It stands until the writer
 /// leaves the seat. A roll moves the generation, whose epoch its records carry, and never the authority.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -136,7 +141,7 @@ struct Held {
 }
 
 impl Held {
-    fn owes_a_verdict(&self) -> bool { !self.unsettled.is_empty() || self.withheld.is_some() }
+    fn owes_a_verdict(&self) -> bool { step::owes_verdict(self.unsettled.len(), self.withheld.is_some()) }
 }
 
 /// What became of one batch.
@@ -182,7 +187,7 @@ impl Drop for Sending {
     fn drop(&mut self) {
         let mut held = self.seat.held();
         held.sending -= 1;
-        held.closed |= !self.observed;
+        held.closed = step::closed_after_send(held.closed, self.observed);
         drop(held);
         self.seat.answered.notify_waiters();
     }
@@ -222,13 +227,13 @@ impl LogSeat {
 
     /// Whether this seat sent what `append` names and still takes appends.
     pub(crate) fn owns(&self, append: &VerifiedAppend) -> bool {
-        !self.closed() && append.cursor().database() == self.database()
+        step::owns_append(self.closed(), append.cursor().database() == self.database())
     }
 
     /// Whether the log may hold a batch that the writer was told nothing of.
     pub(crate) fn in_doubt(&self) -> bool {
         let held = self.held();
-        held.sending > 0 || held.owes_a_verdict()
+        step::in_doubt(held.sending, held.owes_a_verdict())
     }
 
     /// Whether the log may hold a batch of which no answer came. A send that is still under way is not one.
@@ -259,7 +264,7 @@ impl LogSeat {
     pub(crate) async fn admits_answer(&self, append: &VerifiedAppend) -> bool {
         let Err(why) = self.fence.admits().await else { return true };
         let mut held = self.held();
-        held.withheld = held.withheld.max(Some(append.cursor().through()));
+        held.withheld = Some(Lsn(step::withheld_end(held.withheld.map(|lsn| lsn.0), append.cursor().through().0)));
         held.closed |= why == WriteRefusal::Fenced;
         false
     }
@@ -295,7 +300,9 @@ impl LogSeat {
             AppendOutcome::Committed(verified) => {
                 let mut held = self.held();
                 held.key_refused = false;
-                if held.last.as_ref().is_none_or(|last| last.at() < verified.at()) { held.last = Some(verified.clone()); }
+                if step::advances_last(held.last.as_ref().map(|last| last.at().0), verified.at().0) {
+                    held.last = Some(verified.clone());
+                }
                 Landing::Committed(verified)
             }
             AppendOutcome::Refused(why) => {
@@ -305,7 +312,7 @@ impl LogSeat {
             AppendOutcome::NeedsRoll(_) => Landing::Rolled,
             AppendOutcome::Unknown(claim) => {
                 let mut held = self.held();
-                let place = held.unsettled.partition_point(|earlier| earlier.at() < claim.at());
+                let place = held.unsettled.partition_point(|earlier| step::before_claim(earlier.at().0, claim.at().0));
                 held.unsettled.insert(place, claim);
                 Landing::Unknown
             }
@@ -336,9 +343,16 @@ impl LogSeat {
                 WriteRefusal::Unwitnessed => Unsettled::Pending(error),
             });
         }
-        let mut landed = None;
+        self.settle_claims().await
+    }
+
+    async fn settle_claims(&self) -> std::result::Result<Option<Lsn>, Unsettled> {
+        let mut landed: Option<Lsn> = None;
         loop {
-            let Some(claim) = self.held().unsettled.first().cloned() else { return Ok(landed.max(self.held().withheld.take())) };
+            let Some(claim) = self.held().unsettled.first().cloned() else {
+                let withheld = self.held().withheld.take();
+                return Ok(step::settled_end(landed.map(|lsn| lsn.0), withheld.map(|lsn| lsn.0)).map(Lsn));
+            };
             match self.writer.settle(&claim).await.map_err(unsettled)? {
                 Settlement::Admitted => landed = Some(claim.through()),
                 Settlement::Excluded => {}

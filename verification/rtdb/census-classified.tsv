@@ -37088,6 +37088,9 @@ rust/crates/writer-retention/src/retention.rs	recorded_time	shell	passes the cal
 rust/crates/writer-retention/src/retention.rs	standing	shell	reads the versions around the moment; the restore record says which of them survived
 rust/crates/writer-retention/src/retention.rs	standing_at	shell	queries the first instant after the opening for search_opening and selects the version by holds_opening
 rust/crates/writer-retention/src/retention.rs	still_applies	shell	Projects the history and holds into Frozen for same_log and holds_stand.
+rust/crates/writer/src/applied_watch.rs	changed	shell	Polls the watch before the deadline sleep and maps channel closure to the database error.
+rust/crates/writer/src/applied_watch.rs	closed	shell	Maps a watch receive failure to the fixed database-closed anomaly.
+rust/crates/writer/src/applied_watch.rs	reaches	shell	Waits on the applied receiver with the inclusive reached predicate and maps channel closure.
 rust/crates/writer/src/erasure_time.rs	witnessed_lower	shell	keeps one keeper witness for each database and gives its lower bound, or none where the witness fails; open callees: witness (log)
 rust/crates/writer/src/errors.rs	birth_evidence_missing	shell	builds one fixed refusal, BIRTH_EVIDENCE_MISSING
 rust/crates/writer/src/errors.rs	writer_epoch_stale	shell	Attaches the current held scope to WRITER_EPOCH_STALE after the caller rejects the epoch
@@ -37095,6 +37098,13 @@ rust/crates/writer/src/exact_mirror.rs	capture	shell	captures the mask evidence 
 rust/crates/writer/src/exact_mirror.rs	ledgers_unchanged	shell	delegates the freshness check to the captured masking evidence
 rust/crates/writer/src/exact_mirror.rs	probe	shell	checks the captured database and cut under the guard and projects the retained head after releasing it
 rust/crates/writer/src/exact_mirror.rs	projected	shell	initializes the reader projection once with the captured masks
+rust/crates/writer/src/home_log.rs	admits_answer	shell	Rechecks the cell fence and records the withheld frontier with withheld_end on refusal, closing the seat on fencing.
+rust/crates/writer/src/home_log.rs	drop	shell	Updates the send count and applies closed_after_send under the seat lock before waking waiters.
+rust/crates/writer/src/home_log.rs	landed	shell	Awaits the append reply and reports a dropped sender as an unknown landing.
+rust/crates/writer/src/home_log.rs	observe	shell	Dispatches backend outcomes, records the latest commit via advances_last and inserts unresolved claims at the before_claim boundary.
+rust/crates/writer/src/home_log.rs	quiet	shell	Registers the wake before reading the outstanding send count and waits while sends remain.
+rust/crates/writer/src/home_log.rs	settle	shell	Waits for outstanding sends and checks the seat and cell fence before passing outstanding claims to settle_claims.
+rust/crates/writer/src/home_log.rs	settle_claims	shell	Asks the writer about claims in order, removes each decided claim and returns settled_end after the last verdict.
 rust/crates/writer/src/opener.rs	admit_pending	shell	passes the call on with its own arguments
 rust/crates/writer/src/opener.rs	aligned	shell	names the interpreters of this build
 rust/crates/writer/src/opener.rs	anchor	shell	places a given anchor under the lineage keys, or answers the home place
@@ -37816,6 +37826,15 @@ rust/crates/writer/src/pipeline/kept_evidence.rs	floor_raised	shell	Forwards onl
 rust/crates/writer/src/pipeline/kept_evidence.rs	get	shell	Reads the shared erasure reserve count with a relaxed atomic load
 rust/crates/writer/src/pipeline/kept_evidence.rs	measure_evidence	shell	Uses can_measure to start a single archive scan and installs successful measurements through measured under the stock lock.
 rust/crates/writer/src/pipeline/kept_evidence.rs	set	shell	Stores the append authority’s erasure reserve count with a relaxed atomic store
+rust/crates/writer/src/pipeline/kept_packets.rs	archive_owed	shell	Serializes archivers and filters the snapshot against retirement and covered ranges before handing the remainder to archive_packs.
+rust/crates/writer/src/pipeline/kept_packets.rs	archive_pack	shell	Collects packets and publishes the storage keys before publishing the archive index.
+rust/crates/writer/src/pipeline/kept_packets.rs	archive_packs	shell	Walks the pack boundaries, applies needs_full_pack and full to the tail and advances the frontier after each successful publication.
+rust/crates/writer/src/pipeline/kept_packets.rs	forget	shell	Retains deque entries according to retain_commit with the captured archive frontier.
+rust/crates/writer/src/pipeline/kept_packets.rs	holding	shell	Searches newest first with contains and clones the packet only if its frames remain resident.
+rust/crates/writer/src/pipeline/kept_packets.rs	make_room	shell	Releases the oldest reservation while evict requests space and then prunes forgotten proofs.
+rust/crates/writer/src/pipeline/kept_packets.rs	packet	shell	Clones resident frames or reads the range and verifies the reconstructed packet with its retained proof.
+rust/crates/writer/src/pipeline/kept_packets.rs	packs	shell	Accumulates record and byte totals and emits each range where close_pack finishes it.
+rust/crates/writer/src/pipeline/kept_packets.rs	unarchived	shell	Filters the ordered commit deque by owed_through with the current archive frontier.
 rust/crates/writer/src/pipeline/lineage_masks.rs	apply_lineage_mask_part	shell	Opens one family reading after closure, uses resolved_mark to select the prefix and forwards only the unchanged prefix from after_models to record_lineage_mask.
 rust/crates/writer/src/pipeline/lineage_masks.rs	apply_lineage_masks	shell	makes mask records until there is none to make
 rust/crates/writer/src/pipeline/lineage_masks.rs	confirm_recorded_masks	shell	refreshes the ledgers between begin_refresh and confirms on the captured mark
@@ -39081,6 +39100,12 @@ rust/crates/writer/src/token_keys.rs	invalid_metadata	shell	Forms the one anomal
 rust/crates/writer/src/token_keys.rs	path	shell	takes the key of the write
 rust/crates/writer/src/token_keys.rs	unavailable	shell	Forms the one anomaly for an authority without a key.
 rust/crates/writer/src/token_keys.rs	write	shell	Names the object of a token key by its database and number.
+rust/crates/writer/src/witnessed_time.rs	committed	shell	Clears the pending witness under the lock when committed accepts its carrier in the acknowledged range.
+rust/crates/writer/src/witnessed_time.rs	discard_carried_above	shell	Applies after_withdrawal to the pending carrier under the state lock.
+rust/crates/writer/src/witnessed_time.rs	observe	shell	Samples a folded witness and installs it under the state lock only when advances accepts the reading.
+rust/crates/writer/src/witnessed_time.rs	resume	shell	Raises the state from replay and head facts and uses recorded_floor and still_pending to retain only a newer uncarried witness.
+rust/crates/writer/src/witnessed_time.rs	uncarry	shell	Applies after_reseal to the pending carrier under the state lock.
+rust/crates/writer/src/witnessed_time.rs	unfolded	shell	Uses can_fold under the state lock and binds the returned witness to the sealing position.
 rust/crates/xtql/src/ast.rs	anonymous_function	shell	names the parameters that anonymous_parameters counted
 rust/crates/xtql/src/ast.rs	anonymous_index	shell	reads the number of a placeholder; slot decides
 rust/crates/xtql/src/ast.rs	anonymous_parameters	shell	walks the form; needed decides how many parameters it takes
