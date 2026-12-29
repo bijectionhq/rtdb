@@ -82,6 +82,56 @@
     "proof::laws::segment_order_cannot_change_the_row_count": "verification/verus/w22_c11_steps/laws.rs"
   },
   "controls": {
+    "root_compares_version_to_itself": {
+      "defect": "Admit a recovery image without matching its version to the certified bound.",
+      "mutate": [{"file": "verification/verus/w22_c11_steps/laws.rs", "find": "root_step::same_basis_spec(database, version, bound)", "replace": "root_step::same_basis_spec(database, version, version)"}],
+      "expect": [{"file": "verification/verus/w22_c11_steps/laws.rs", "function": "a_root_keeps_the_whole_certified_cut", "category": "postcondition not satisfied"}]
+    },
+    "root_discards_filter": {
+      "defect": "Treat a filtered image at the certified time as a whole image.",
+      "mutate": [{"file": "verification/verus/w22_c11_steps/laws.rs", "find": "root_step::whole_point(root_step::exact_cut(basis, time, certified), filtered)", "replace": "root_step::whole_point(root_step::exact_cut(basis, time, certified), false)"}],
+      "expect": [{"file": "verification/verus/w22_c11_steps/laws.rs", "function": "a_filtered_or_retimed_image_is_refused", "category": "postcondition not satisfied"}]
+    },
+    "retry_assumes_empty": {
+      "defect": "Accept a matching birth as sufficient evidence that the head is still empty.",
+      "mutate": [{"file": "verification/verus/w22_c11_steps/laws.rs", "find": "requires root_step::retry(matching, empty)", "replace": "requires root_step::retry(matching, true)"}],
+      "expect": [{"file": "verification/verus/w22_c11_steps/laws.rs", "function": "a_retry_needs_both_birth_facts", "category": "postcondition not satisfied"}]
+    },
+    "erase_checks_end_as_tenure": {
+      "defect": "Use the exclusive range end to certify an owner with zero tenure.",
+      "mutate": [{"file": "verification/verus/w22_c11_steps/laws.rs", "find": "erase_seal_step::positioned(database, tenure)", "replace": "erase_seal_step::positioned(database, end)"}],
+      "expect": [{"file": "verification/verus/w22_c11_steps/laws.rs", "function": "an_admitted_range_has_an_owner_and_a_first_entry", "category": "postcondition not satisfied"}]
+    },
+    "seal_forgets_pending_sources": {
+      "defect": "Clear the outstanding source count before deciding whether the target suffices.",
+      "mutate": [{"file": "verification/verus/w22_c11_steps/laws.rs", "find": "erase_seal_step::at_target(count, owed)", "replace": "erase_seal_step::at_target(0, owed)"}],
+      "expect": [{"file": "verification/verus/w22_c11_steps/laws.rs", "function": "no_target_only_seal_with_unregistered_sources", "category": "postcondition not satisfied"}]
+    },
+    "failed_read_becomes_absence": {
+      "defect": "Turn a read error into a successful empty lookup and report a missing head.",
+      "mutate": [{"file": "verification/verus/w22_c11_steps/laws.rs", "find": "first_read::<u64, ()>(Err(()), told)", "replace": "first_read::<u64, ()>(Ok(None), told)"}],
+      "expect": [{"file": "verification/verus/w22_c11_steps/laws.rs", "function": "unheld_sweep", "category": "assertion failed"}]
+    },
+    "resume_trusts_request_cursor": {
+      "defect": "Treat an unchecked request cursor as already admitted.",
+      "mutate": [{"file": "verification/verus/w22_c11_steps/laws.rs", "find": "pool_feed_step::needs_proof(Some(false))", "replace": "pool_feed_step::needs_proof(Some(true))"}],
+      "expect": [{"file": "verification/verus/w22_c11_steps/laws.rs", "function": "resumed_sweep", "category": "assertion failed"}]
+    },
+    "advance_by_clock_spread": {
+      "defect": "Add the wider clock spread when computing the earliest sweep boundary.",
+      "mutate": [{"file": "verification/verus/w22_c11_steps/laws.rs", "find": "pool_feed_step::bounded(now - wide)", "replace": "pool_feed_step::bounded(now + wide)"}],
+      "expect": [{"file": "verification/verus/w22_c11_steps/laws.rs", "function": "a_wider_spread_cannot_advance_a_sweep", "category": "postcondition not satisfied"}]
+    },
+    "cache_under_other_address": {
+      "defect": "Populate a different file's cache entry with the resolved slot.",
+      "mutate": [{"file": "verification/verus/w22_c11_steps/laws.rs", "find": "sources_step::cached(sources_step::resolved(address, Some(slot)), other)", "replace": "sources_step::cached(sources_step::resolved(other, Some(slot)), other)"}],
+      "expect": [{"file": "verification/verus/w22_c11_steps/laws.rs", "function": "a_file_lookup_populates_only_its_own_cache_entry", "category": "postcondition not satisfied"}]
+    },
+    "repeat_segment_after_reordering": {
+      "defect": "Count the second segment twice when accumulating segments in reverse order.",
+      "mutate": [{"file": "verification/verus/w22_c11_steps/laws.rs", "find": "sources_step::total(sources_step::total(rows as int, b as int), a as int)", "replace": "sources_step::total(sources_step::total(rows as int, b as int), b as int)"}],
+      "expect": [{"file": "verification/verus/w22_c11_steps/laws.rs", "function": "segment_order_cannot_change_the_row_count", "category": "postcondition not satisfied"}]
+    },
     "w22_c11_erase_seal_exact_mark": {
       "defect": "An erase exactly at the mark can be applied twice.",
       "mutate": [
