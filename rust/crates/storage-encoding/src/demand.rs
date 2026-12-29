@@ -15,6 +15,7 @@ use rtdb_scalar::word_bits::{bit, marked, needed, no_bit_of_zero, one_form};
 verus! {
 
 /// How many of the rows below `row` ask.
+#[verifier::opaque]
 pub open spec fn rank(asking: Seq<u64>, row: int) -> int
     decreases row,
 {
@@ -26,6 +27,7 @@ pub proof fn rank_grows(asking: Seq<u64>, row: int, later: int)
     ensures rank(asking, row) <= rank(asking, later),
     decreases later - row,
 {
+    reveal(rank);
     if row < later { rank_grows(asking, row, later - 1); }
 }
 
@@ -51,6 +53,8 @@ fn asks(words: &[u64], row: usize) -> bool { (words[row / 64] >> ((row % 64) as 
 pub fn places(asking: &[u64], len: usize, count: usize) -> Vec<usize> {
     let mut out: Vec<usize> = Vec::with_capacity(count);
     let mut row = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(rank(asking@, 0) == 0) by { reveal(rank); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             row <= len <= 64 * asking@.len(),
@@ -62,6 +66,11 @@ pub fn places(asking: &[u64], len: usize, count: usize) -> Vec<usize> {
         decreases len - row,
     ))]
     while row < len {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(rank(asking@, row + 1) == rank(asking@, row as int) + if bit(asking@, row as int) { 1int } else { 0 })
+                by { reveal(rank); }
+        }
         if asks(asking, row) { out.push(row); }
         row += 1;
     }
@@ -84,6 +93,8 @@ pub fn lift(asking: &[u64], len: usize, decided: &[u64], count: usize) -> Option
     let mut rows: Vec<u64> = Vec::with_capacity(len / 64 + 1);
     let mut row = 0;
     let mut next = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(rank(asking@, 0) == 0) by { reveal(rank); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             row <= len <= 64 * asking@.len(),
@@ -98,6 +109,11 @@ pub fn lift(asking: &[u64], len: usize, decided: &[u64], count: usize) -> Option
         decreases len - row,
     ))]
     while row < len {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(rank(asking@, row + 1) == rank(asking@, row as int) + if bit(asking@, row as int) { 1int } else { 0 })
+                by { reveal(rank); }
+        }
         if row % 64 == 0 {
             #[cfg(verus_keep_ghost)]
             proof! {

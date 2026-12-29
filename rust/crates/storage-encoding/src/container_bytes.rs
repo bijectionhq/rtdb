@@ -50,6 +50,7 @@ pub open spec fn doublings_left(slots: int, entries: int) -> int {
 }
 
 /// The first of `slots`, twice as many, and so on, of which seven eighths hold `entries`.
+#[verifier::opaque]
 pub open spec fn slots_from(slots: int, entries: int) -> int
     decreases doublings_left(slots, entries),
 {
@@ -72,6 +73,7 @@ pub proof fn slots_never_fall(slots: int, entries: int)
     ensures slots_from(slots, entries) >= slots,
     decreases doublings_left(slots, entries),
 {
+    reveal(slots_from);
     if !(slots < 16 || slots / 8 * 7 >= entries) { slots_never_fall(2 * slots, entries); }
 }
 
@@ -80,6 +82,7 @@ pub proof fn fewer_entries_need_no_more_slots(slots: int, fewer: int, entries: i
     ensures slots_from(slots, fewer) <= slots_from(slots, entries),
     decreases doublings_left(slots, entries),
 {
+    reveal(slots_from);
     if !(slots < 16 || slots / 8 * 7 >= entries) {
         if slots / 8 * 7 >= fewer {
             slots_never_fall(slots, entries);
@@ -146,6 +149,14 @@ pub fn hash_table(entries: usize, entry: usize) -> Option<Claim> {
         decreases doublings_left(slots as int, entries as int),
     ))]
     while slots / 8 * 7 < entries {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|n: int| entries <= n implies
+                #[trigger] slots_from(16, n) == slots_from(2 * slots, n) by {
+                reveal(slots_from);
+                assert(slots_from(16, n) == slots_from(slots as int, n));
+            }
+        }
         match slots.checked_mul(2) {
             Some(more) => slots = more,
             None => return None,
@@ -158,7 +169,7 @@ pub fn hash_table(entries: usize, entry: usize) -> Option<Claim> {
     let claim = Claim { entries: slots / 8 * 7, bytes };
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert(slots_from(16, claim.entries as int) == slots);
+        assert(slots_from(16, claim.entries as int) == slots) by { reveal(slots_from); }
         assert(claim.bytes == hash_table_bound(claim.entries as int, entry as int));
         assert forall|n: int| n <= claim.entries implies claim.bytes >= #[trigger] hash_table_bound(n, entry as int) by {
             a_table_pays_for_fewer_entries(n, claim.entries as int, entry as int);

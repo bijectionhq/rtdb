@@ -63,6 +63,7 @@ spec fn reached<C>(of: spec_fn(C) -> u32, cells: Seq<Option<C>>) -> bool {
 }
 
 /// How many of the first `to` slots are taken.
+#[verifier::opaque]
 spec fn count<C>(cells: Seq<Option<C>>, to: nat) -> nat
     decreases to,
 {
@@ -114,6 +115,7 @@ proof fn counted<C>(cells: Seq<Option<C>>, to: nat)
         (forall|at: int| 0 <= at < to ==> #[trigger] taken(cells, at)) ==> count(cells, to) == to,
     decreases to,
 {
+    reveal(count);
     if to > 0 {
         counted(cells, (to - 1) as nat);
         if forall|at: int| 0 <= at < to ==> #[trigger] taken(cells, at) { assert(taken(cells, to - 1)); }
@@ -125,6 +127,7 @@ proof fn counted_one_more<C>(cells: Seq<Option<C>>, at: int, cell: C, to: nat)
     ensures count(cells.update(at, Some(cell)), to) == count(cells, to) + if at < to { 1nat } else { 0 },
     decreases to,
 {
+    reveal(count);
     if to > 0 {
         counted_one_more(cells, at, cell, (to - 1) as nat);
         if to - 1 != at { assert(cells.update(at, Some(cell))[to - 1] == cells[to - 1]); }
@@ -136,6 +139,7 @@ proof fn counted_none<C>(cells: Seq<Option<C>>, to: nat)
     ensures count(cells, to) == 0,
     decreases to,
 {
+    reveal(count);
     if to > 0 { counted_none(cells, (to - 1) as nat); assert(!taken(cells, to - 1)); }
 }
 
@@ -455,6 +459,8 @@ impl<C: Copy> SlotTable<C> {
             let ghost w_of = choose|of: HashModel<C>| self.sound(of)
                 && forall|cell: C, hash: u32| #[trigger] call_ensures(hash_of, (cell,), hash) && self.holds(cell) ==> hash == of(cell);
         }
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(count(self.cells@, 0) == 0) by { reveal(count); } }
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
                 self.sound(w_of),
@@ -486,6 +492,8 @@ impl<C: Copy> SlotTable<C> {
             #[cfg(verus_keep_ghost)]
             proof! {
                 let cells = self.cells@;
+                assert(count(cells, (at + 1) as nat) == count(cells, at as nat) + if taken(cells, at as int) { 1nat } else { 0 })
+                    by { reveal(count); }
                 assert forall|cell: C| #[trigger] wide.holds(cell) <==> stored(cells, at + 1, cell) by {
                     assert(before.holds(cell) <==> stored(cells, at as int, cell));
                     if stored(cells, at + 1, cell) {
@@ -508,6 +516,7 @@ pub open spec fn mixed(word: u64) -> u64 {
     b ^ (b >> 31)
 }
 
+#[verifier::opaque]
 pub open spec fn prefix_hash(bytes: Seq<u8>, count: int) -> u64
     decreases count,
 {
@@ -533,6 +542,8 @@ pub fn word_hash(word: u64) -> u64 {
 pub fn bytes_hash(bytes: &[u8]) -> u64 {
     let mut hash = 0xcbf2_9ce4_8422_2325u64;
     let mut at = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(hash == prefix_hash(bytes@, 0)) by { reveal(prefix_hash); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant at <= bytes@.len(), hash == prefix_hash(bytes@, at as int),
         decreases bytes@.len() - at,
@@ -542,6 +553,7 @@ pub fn bytes_hash(bytes: &[u8]) -> u64 {
         at = at + 1;
         #[cfg(verus_keep_ghost)]
         proof! {
+            reveal(prefix_hash);
             assert(prefix_hash(bytes@, at as int) ==
                 (prefix_hash(bytes@, at - 1) ^ (bytes@[at - 1] as u64)).wrapping_mul(0x0000_0100_0000_01b3u64));
         }
