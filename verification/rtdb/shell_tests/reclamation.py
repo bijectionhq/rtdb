@@ -2214,10 +2214,10 @@ class ReclamationShellTests(ShellCase):
             ("a scoped drop must name the writer held by the suspension",
              "WriterAdmission::Suspended { scope, .. } => Some(scope.writer_epoch),", "WriterAdmission::Suspended { .. } => None,"),
             ("a scoped drop must name the writer held by the suspension",
-             "!drop_writer_step(named, committed.writer_epoch, suspended, barred)", "false"),
+             "!drop_writer_step(named, observed.writer_epoch(), suspended, barred)", "false"),
             ("a scoped drop must name the writer held by the suspension",
-             "takes_no_suspension(committed.standing.is_quarantined(), unparkable, suspended.is_some())",
-             "takes_no_suspension(committed.standing.is_quarantined(), unparkable, false)"),
+             "takes_no_suspension(observed.standing.is_quarantined(), unparkable, suspended.is_some())",
+             "takes_no_suspension(observed.standing.is_quarantined(), unparkable, false)"),
             ("a named delete requires a head revision before its receipt",
              "if !matches!(record.basis, rtdb_cell_registers::records::DropBasis::Ordered { .. }) {", "if false {"),
         ):

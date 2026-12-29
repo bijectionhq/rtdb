@@ -540,8 +540,11 @@ class ControlPlaneShellTests(ShellCase):
              'name.map(|name| capability.binds_name(name.as_str()))',
              'name.map(|_| true)'),
             ("a drop is judged before the suspension is marked, so a refused one leaves it as it was",
-             'self.judge_drop(db, version, &committed, unparkable, evidence)?;',
+             'self.judge_drop(&observed, unparkable, evidence)?;',
              ""),
+            ("a drop is judged before the suspension is marked, so a refused one leaves it as it was",
+             "observed.standing.relied_on_by(SuspensionOrder::Drop, next_version)?",
+             "observed.standing.relied_on_by(SuspensionOrder::Drop, version)?"),
             ("a rebuild that finds a suspension marks it before it learns the fence",
              "current.relied_on_by(identity.began_by.freeze(), next_version)?",
              "None"),
@@ -2710,11 +2713,6 @@ class ControlPlaneShellTests(ShellCase):
             evidence, ("// omitted",),
         )
         self.check_rejected_replacements(
-            "drop-deadline", "Drop selects its evidence at the exact keeper predecessor",
-            "predecessor: committed.version(), database: db, cut: through.0, over_restore: None, evidence: evidence.clone(),",
-            ("predecessor: committed.version() + 1, database: db, cut: through.0, over_restore: None, evidence: evidence.clone(),",),
-        )
-        self.check_rejected_replacements(
             "drop-deadline", "the drop plan records drop evidence and seals via SealPlan::for_drop",
             "Told::Checked(Box::new(SealPlan::for_drop(",
             ("Told::Checked(Box::new(SealPlan::unbracketed(",),
@@ -2731,6 +2729,37 @@ class ControlPlaneShellTests(ShellCase):
                        "            SealOp::Drop {\n"
                        "                expected_version: view.version,"),),
         )
+
+    def test_drop_and_loss_evidence_belong_to_the_compared_standing(self):
+        select = "Drop selects its evidence at the exact standing revision"
+        recover = "Drop keeps the order and recovers its scope from the ended revision"
+        write = "the end stores the order and clears the seat under the observed tag"
+        loss = "Loss evidence binds the standing version, the end cut and the named successor"
+        for law, original, mutant in (
+            (select, "DropScope::observed(observed.version(), &observed.standing)",
+             "DropScope::observed(observed.version() + 1, &observed.standing)"),
+            (select, "return if observed.standing.is_unbound()", "return if true"),
+            (select, "self.judge_drop(&observed, unparkable, &evidence)?;", ""),
+            (select, "observed.parked_end().map_or(through.0, |end| end.last_masking)", "0"),
+            (select, "&observed.record, through.0, order", "&observed.record, 0, order"),
+            (recover, "=> Some(evidence_digest),", "=> None,"),
+            (recover, "pool_heads_step::drop_predecessor(ended)", "ended"),
+            (recover, "ordered(version, order)", "ordered(0, order)"),
+            (write, "end_order: Some(order), seat: None", "end_order: None, seat: None"),
+            (write, "order.decision(through)", "order.decision(0)"),
+            (write, "let next = prior.value.ended(through, order)?;\n        let key = key(cell, prior.value.database)?;\n"
+             "        self.standings().cas(Expected::at(&key, Some(&prior.tag))?, &next).await",
+             "let next = prior.value.ended(through, order)?;\n        let key = key(cell, prior.value.database)?;\n"
+             "        self.standings().cas(Expected::at(&key, None)?, &next).await"),
+            ("a quarantined Drop recovers the revision immediately before the end", "ended.saturating_sub(1)", "ended"),
+            (loss, "row.revision() != version", "false"),
+            (loss, "end_position: intent.through", "end_position: 0"),
+            (loss, "order.successor == intent.successor", "true"),
+            (loss, "order.evidence.is_complete()", "true"),
+            ("Loss requires the same standing and successor and complete evidence",
+             "same_standing && same_successor && complete", "same_successor && complete"),
+        ):
+            self.check_rejected_replacements("drop-deadline", law, original, (mutant,))
 
     def test_drop_record_cannot_replace_the_first_deadline(self):
         for law, original, mutant in (
@@ -2932,8 +2961,6 @@ class ControlPlaneShellTests(ShellCase):
             ("an unborn end keeps the birth record that another pool reserved",
              "        // Only an unborn id proves that nothing",
              "        let birth = records.named(cell, db).await?.map(|record| record.value);\n        // Only an unborn id proves that nothing"),
-            ('Loss evidence binds the standing version, the end cut and the named successor',
-             'order.successor != intent.successor', 'false'),
             ("a fence bars a birth in every pool of its storage domain",
              "is_retired_unborn(&refusal), ObservedHead::RetiredUnborn, refusal,",
              "false, ObservedHead::RetiredUnborn, refusal,"),
@@ -4431,6 +4458,19 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
 
+    def test_open_drop_fences_the_log_before_comparing_the_tip(self):
+        for law, original, mutant in (
+            ("an undisputed Drop takes over the open log only where no writer can park",
+             "super::seats::take_log(&self.own, observed).await.map_err(MutationError::anomaly)?;", ""),
+            ("takeover adopts a returning log and opens a writer otherwise",
+             "log.log.adopt(id).await", "log.log.open_writer(id).await"),
+            ("only quarantine or a last hot log admits a direct end from Hot",
+             "} else if last {\n                EndRoute::LastHot", "} else if true {\n                EndRoute::LastHot"),
+            ("an unsuspended scoped ledger order cannot cross a commit since opening",
+             "!suspended && opened_at < tip", "!suspended && opened_at > tip"),
+        ):
+            self.check_rejected_replacements("terminal-successor", law, original, (mutant,))
+
     def test_terminal_successor_and_expected_time_keep_their_full_coordinates(self):
         for law, original, changes in (
             ("an open local head must park and only sealed heads classify as parked",
@@ -4504,15 +4544,15 @@ class ControlPlaneShellTests(ShellCase):
             ("a seat reads the way below the head before any seal replaces it, and the seal is over that head",
              "if !way.is_of(decided.version) {", ("if false {",)),
             # A key home that can be repaired would end a database, or an operator would have no way to its end.
-            ("an undisputed Drop from Open fences the segment and is admitted only where no writer can park",
+            ("an undisputed Drop takes over the open log only where no writer can park",
              "match (ledger_word(unread_ledgers(unread.as_ref()), !waits_for_counters(evidence)), unread) {",
              ("match (ledger_word(unread_ledgers(unread.as_ref()), true), unread) {",
               "match (ledger_word(unread_ledgers(unread.as_ref()), false), unread) {")),
-            ("an undisputed Drop from Open fences the segment and is admitted only where no writer can park",
-             "(LedgerWord::NotNow, Some(refused)) => Err(super::seats::counters_unread(db, refused)),", ("(LedgerWord::NotNow, Some(_)) => Ok(None),",)),
+            ("an undisputed Drop takes over the open log only where no writer can park",
+             "(LedgerWord::NotNow, Some(refused)) => Err(super::seats::counters_unread(observed.db, refused)),", ("(LedgerWord::NotNow, Some(_)) => Ok(None),",)),
             ("an order over a head that nobody can suspend ends only an epoch without a commit",
-             "may_precede_commits(unparkable, suspended, decided, tail.is_some(), committed.sealed_at != committed.writer_epoch)",
-             ("may_precede_commits(unparkable, suspended, decided, tail.is_some(), false)", "false")),
+             "may_precede_commits(unparkable, suspended, record.origin.scope_epoch.is_some(), opened_at.0, tip.0)",
+             ("may_precede_commits(unparkable, suspended, record.origin.scope_epoch.is_some(), tip.0, tip.0)", "false")),
             ("a seat asks for a lost entry and for one that cannot be read",
              "None => self.unread_entry(db, head).await,", ("None => Ok(None),",)),
             ("a listed entry under a mark at no position refuses every open unless it opens or is gone",
@@ -4557,9 +4597,9 @@ class ControlPlaneShellTests(ShellCase):
              "None => lost_entry(store, &self.domain, self, issuer).await?.map_or(Ok(None), Err),", ("None => Ok(None),",)),
             ("another node's writer is gone only by its exact advertisement, for the selected version and writer",
              "if !absence.names(version, writer) { return Ok(None); }", ("",)),
-            ("an undisputed Drop from Open fences the segment and is admitted only where no writer can park",
-             "matches!(&selected, DropScope::Quarantined { .. }), unparkable.is_some(),",
-             ("matches!(&selected, DropScope::Quarantined { .. }), true,",)),
+            ("an undisputed Drop takes over the open log only where no writer can park",
+             "end_route(observed.stage(), observed.standing.is_quarantined(), unparkable.is_some())",
+             ("end_route(observed.stage(), observed.standing.is_quarantined(), true)",)),
             ("a Drop without a corroborated held batch binds its incident and ends only at a tail that Logkeeper certifies",
              "of_this: incident.database == db, named: named == Some(&incident.digest()),", ("of_this: true, named: true,",)),
             ("a Drop without a corroborated held batch binds its incident and ends only at a tail that Logkeeper certifies",
@@ -4572,8 +4612,8 @@ class ControlPlaneShellTests(ShellCase):
             ("a Drop without a corroborated held batch binds its incident and ends only at a tail that Logkeeper certifies",
              "Err(Cause::InvalidFence) if guessed => Ok(place_run::Told::NotLast),",
              ("Err(_) if guessed => Ok(place_run::Told::NotLast),",)),
-            ("an undisputed Drop from Open fences the segment and is admitted only where no writer can park",
-             "let late = order_may_precede_commits(committed, unparkable, evidence, tail.as_ref());", ("let late = false;",)),
+            ("an undisputed Drop takes over the open log only where no writer can park",
+             "if order_may_precede_commits(&observed, unparkable, &evidence, tip) {", ("if false {",)),
             ("a cut with no batch time returns absence",
              "if !asked::has_predecessor_range(version.0) { return Ok(None); }\n    let head = with_batches(head).await?;",
              ("if !asked::has_predecessor_range(version.0) { return Err(unretained()); }\n    let head = with_batches(head).await?;",

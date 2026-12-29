@@ -110,7 +110,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`disposal-tombstone`](shells/disposal-tombstone.json) | 45 | 5 | - | `adapter-services`, `cell-registers`, `cell`, `erasure`, `reclaim-ledger`, `reclaim`, `unit-store`, every crate |
 | [`distance-rings`](shells/distance-rings.json) | 2 | 0 | - | `query`, `read` |
 | [`domain-rendezvous`](shells/domain-rendezvous.json) | 4 | 0 | - | `domain` |
-| [`drop-deadline`](shells/drop-deadline.json) | 52 | 8 | - | `adapter-services`, `cell-membership`, `cell-registers`, `cell`, `deploy-config`, `deploy`, `erasure`, `file-rewrite`, `fold-persisted`, `gc`, `host`, `maintenance`, `restore-plan`, `tx`, `writer` |
+| [`drop-deadline`](shells/drop-deadline.json) | 56 | 8 | - | `adapter-services`, `cell-membership`, `cell-registers`, `cell`, `deploy-config`, `deploy`, `erasure`, `file-rewrite`, `fold-persisted`, `gc`, `host`, `maintenance`, `restore-plan`, `tx`, `writer` |
 | [`due-report`](shells/due-report.json) | 55 | 1 | - | `cell`, `erasure`, `fold-persisted`, `history`, `writer` |
 | [`durable-writes`](shells/durable-writes.json) | 14 | 12 | - | `catalog`, `fold-persisted`, `reclaim-ledger`, `tx`, `writer`, every crate |
 | [`embedded-reservation`](shells/embedded-reservation.json) | 3 | 0 | - | `tx-contract`, `tx` |
@@ -407,7 +407,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`terminal-disposal`](shells/terminal-disposal.json) | 23 | 0 | - | `cell`, `erasure`, `keys`, `reclaim`, `unit-store`, `writer` |
 | [`terminal-principal-revocations`](shells/terminal-principal-revocations.json) | 21 | 0 | - | `cell-bridge`, `cell-registers`, `domain`, `fold-persisted`, `iam`, `identity` |
 | [`terminal-split`](shells/terminal-split.json) | 8 | 0 | - | `cell-registers`, `cell`, `fold-persisted` |
-| [`terminal-successor`](shells/terminal-successor.json) | 56 | 3 | - | `cell-registers`, `cell`, `erase-ledger`, `erasure`, `fold-persisted`, `history`, `unit-store`, `writer`, every crate |
+| [`terminal-successor`](shells/terminal-successor.json) | 59 | 3 | - | `cell-registers`, `cell`, `erase-ledger`, `erasure`, `fold-persisted`, `history`, `unit-store`, `writer`, every crate |
 | [`terraform-outputs`](shells/terraform-outputs.json) | 0 | 0 | `terraform_outputs` | `**/terraform` |
 | [`text-labels`](shells/text-labels.json) | 5 | 0 | - | `tx` |
 | [`text-scoring`](shells/text-scoring.json) | 23 | 0 | - | `text` |
@@ -438,6 +438,17 @@ Every section after this one records what became of an earlier law at the commit
 | [`xact-grouped`](shells/xact-grouped.json) | 2 | 0 | - | `writer` |
 
 <!-- end index: live-shells -->
+
+## Drop and Loss at the observed standing
+
+`lifecycle-receipts` checks that Drop judges the order before marking a suspension as relied on.
+`suspension` compares the named writer with the epoch held by that suspension.
+`terminal-successor` follows the ledger decision through takeover of a writing or returning log.
+The pool reads the tip after takeover and refuses a scoped order that could precede a commit in the unsuspended epoch.
+
+`drop-deadline` follows the parked cut or the tip through the write that stores the order and clears the seat against the observed tag.
+Reading a quarantined Drop recovers the digest and the revision immediately before that write.
+Reading a Loss requires the requested revision, the stored end position, the same successor and complete evidence.
 
 ## Suspensions and the writer seat
 

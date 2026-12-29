@@ -297,7 +297,7 @@
         "rust/crates/cell/src/lifecycle/pool_heads.rs"
       ],
       "require": {
-        "a drop is judged before the suspension is marked, so a refused one leaves it as it was": "async fn rely_for_drop\\([\\s\\S]*?let committed = self\\.expect\\(db, version\\)\\.await\\?;\\s*let unparkable = unparkable\\(db, &committed, ledgers, evidence\\)\\.await\\?;\\s*self\\.judge_drop\\(db, version, &committed, unparkable, evidence\\)\\?;[\\s\\S]*?relied_on_by\\(rtdb_cell_registers::records::SuspensionOrder::Drop, next_version\\)\\? else"
+        "a drop is judged before the suspension is marked, so a refused one leaves it as it was": "pub\\(super\\) async fn rely_for_drop\\(&self, db: Db, version: u64, evidence: &DropEvidence, ledgers: LedgerReads<'_>\\) -> Result<\\(u64, Standing\\)> \\{\\s*let observed = self\\.expect\\(db, version\\)\\.await\\?;\\s*let unparkable = unparkable\\(&observed, ledgers, evidence\\)\\.await\\?;\\s*self\\.judge_drop\\(&observed, unparkable, evidence\\)\\?;\\s*if observed\\.standing\\.is_quarantined\\(\\) \\{ return Ok\\(\\(version, observed\\.standing\\)\\); \\}\\s*let next_version = next_u64\\(version, exhausted\\)\\?;\\s*let Some\\(next\\) = observed\\.standing\\.relied_on_by\\(SuspensionOrder::Drop, next_version\\)\\? else \\{\\s*return Ok\\(\\(version, observed\\.standing\\)\\);\\s*\\};\\s*match self\\.commit_standing\\(db, version, &next\\)\\.await\\? \\{\\s*SealOutcome::Sealed \\{ version, \\.\\. \\} => Ok\\(\\(version, next\\)\\),\\s*SealOutcome::Equivocated\\(_\\) => Err\\(quarantined\\(db\\)\\),\\s*\\}\\s*\\}"
       }
     },
     {

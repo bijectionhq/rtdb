@@ -174,7 +174,7 @@
         "rust/crates/cell/src/lifecycle/pool_heads.rs"
       ],
       "require": {
-        "a scoped drop must name the writer held by the suspension": "let Some\\(named\\) = record\\.origin\\.scope_epoch else \\{ return Ok\\(\\(\\)\\) \\};\\s*let suspended = match committed\\.standing\\.writer_admission\\(\\) \\{\\s*WriterAdmission::Suspended \\{ scope, \\.\\. \\} => Some\\(scope\\.writer_epoch\\),\\s*WriterAdmission::Serving \\{ \\.\\. \\} => None,\\s*\\};\\s*let barred = takes_no_suspension\\(committed\\.standing\\.is_quarantined\\(\\), unparkable, suspended\\.is_some\\(\\)\\);\\s*if !drop_writer_step\\(named, committed\\.writer_epoch, suspended, barred\\) \\{\\s*return Err\\(rtdb_writer::errors::writer_epoch_stale\\("
+        "a scoped drop must name the writer held by the suspension": "if \\*scope != DropScope::observed\\(observed\\.version\\(\\), &observed\\.standing\\) \\{ return Err\\(quarantined\\(db\\)\\); \\}\\s*let Some\\(named\\) = record\\.origin\\.scope_epoch else \\{ return Ok\\(\\(\\)\\) \\};\\s*let suspended = match observed\\.standing\\.writer_admission\\(\\) \\{\\s*WriterAdmission::Suspended \\{ scope, \\.\\. \\} => Some\\(scope\\.writer_epoch\\),\\s*WriterAdmission::Serving \\{ \\.\\. \\} => None,\\s*\\};\\s*let barred = takes_no_suspension\\(observed\\.standing\\.is_quarantined\\(\\), unparkable, suspended\\.is_some\\(\\)\\);\\s*if !drop_writer_step\\(named, observed\\.writer_epoch\\(\\), suspended, barred\\) \\{\\s*return Err\\(rtdb_writer::errors::writer_epoch_stale\\(\\s*&self\\.address\\(db\\), drop_epoch_for\\(suspended, observed\\.writer_epoch\\(\\)\\),\\s*format!\\(\"The drop of \\{db\\} names a writer epoch that is not frozen or has moved\"\\),\\s*\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)"
       }
     },
     {
