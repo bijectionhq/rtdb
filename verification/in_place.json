@@ -32798,6 +32798,7 @@
         "rtdb_columnar::row_runs::RowRuns::rows": "rust/crates/columnar/src/row_runs.rs",
         "rtdb_columnar::row_runs::RowRuns::start": "rust/crates/columnar/src/row_runs.rs",
         "rtdb_columnar::row_runs::RowRuns::stepping": "rust/crates/columnar/src/row_runs.rs",
+        "rtdb_columnar::row_runs::RowRuns::with_capacity": "rust/crates/columnar/src/row_runs.rs",
         "rtdb_columnar::row_runs::additional_runs": "rust/crates/columnar/src/row_runs.rs",
         "rtdb_columnar::row_runs::filled_runs": "rust/crates/columnar/src/row_runs.rs",
         "rtdb_columnar::row_runs::offset": "rust/crates/columnar/src/row_runs.rs",
@@ -33304,6 +33305,13 @@
           "find": "presence(rows.saturating_sub(hidden), combined.saturating_sub(hidden))",
           "replace": "presence(rows.saturating_sub(hidden), combined)",
           "defect": "Counts hidden nulls against the visible rows."
+        },
+        "columnar_reserved_slots_count_as_runs": {
+          "function": "rtdb_columnar::row_runs::RowRuns::with_capacity",
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "find": "out.size() == 0, out.total() == 0, out.items().len() == 0,\n    ))]\n    pub fn with_capacity",
+          "replace": "out.size() == runs, out.total() == 0, out.items().len() == 0,\n    ))]\n    pub fn with_capacity",
+          "defect": "The constructor promises a run for each reserved slot."
         },
         "columnar_runs_count": {
           "function": "rtdb_columnar::row_runs::RowRuns::count",

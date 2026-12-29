@@ -19,6 +19,16 @@ fn minimum_growth(count: usize, capacity: usize, target: usize, proposed: usize)
     }
 }
 
+/// The first run starts at row zero regardless of how many slots the page reserved.
+fn first_run_after_reservation(slots: usize, rows: usize, page: usize, row: usize) -> (out: (usize, usize))
+    requires row < rows,
+    ensures out == (0usize, row),
+{
+    let mut runs = RowRuns::with_capacity(slots);
+    let _ = runs.push(rows, page);
+    runs.place(row)
+}
+
 /// No row lies in two runs, so what is kept for a run is kept for each of its rows once.
 proof fn one_run_holds_a_row<T>(runs: RowRuns<T>, a: int, b: int, row: int)
     requires runs.well(), runs.holds(a, row), runs.holds(b, row),

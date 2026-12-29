@@ -110,6 +110,12 @@ impl<T> RowRuns<T> {
     ))]
     pub fn new() -> Self { Self { runs: Vec::new() } }
 
+    /// Reserving room for runs leaves the row sequence empty.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out.well(), out.size() == 0, out.total() == 0, out.items().len() == 0,
+    ))]
+    pub fn with_capacity(runs: usize) -> Self { Self { runs: Vec::with_capacity(runs) } }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.size()))]
     pub fn count(&self) -> usize { self.runs.len() }
 
@@ -343,8 +349,6 @@ impl<T> RowRuns<T> {
     /// The memory of one run.
     pub const RUN_BYTES: usize = size_of::<RowRun<T>>();
 
-    pub fn with_capacity(runs: usize) -> Self { Self { runs: Vec::with_capacity(runs) } }
-
     pub fn full_capacity(&self) -> Option<usize> { filled_runs(self.count(), self.runs.capacity()) }
 
     /// Ask the allocator for enough space to hold `runs` runs in all.
@@ -371,6 +375,15 @@ mod tests {
         assert_eq!(runs.full_capacity(), None);
         runs.reserve_to(0);
         assert_eq!((runs.count(), runs.rows()), (1, 3));
+    }
+
+    #[test]
+    fn reserved_slots_do_not_shift_the_first_row() {
+        let mut runs = RowRuns::with_capacity(3);
+        assert_eq!((runs.count(), runs.rows(), runs.full_capacity()), (0, 0, None));
+        assert!(runs.push(2, 'a'));
+        assert_eq!(runs.place(0), (0, 0));
+        assert_eq!(runs.place(1), (0, 1));
     }
 
     #[test]

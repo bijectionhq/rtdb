@@ -17,6 +17,8 @@
     "proof::row_runs::additional_runs": "rust/crates/columnar/src/row_runs.rs",
     "proof::laws::minimum_growth": "verification/verus/row_runs/laws.rs",
     "proof::row_runs::RowRuns::new": "rust/crates/columnar/src/row_runs.rs",
+    "proof::row_runs::RowRuns::with_capacity": "rust/crates/columnar/src/row_runs.rs",
+    "proof::laws::first_run_after_reservation": "verification/verus/row_runs/laws.rs",
     "proof::row_runs::RowRuns::count": "rust/crates/columnar/src/row_runs.rs",
     "proof::row_runs::RowRuns::rows": "rust/crates/columnar/src/row_runs.rs",
     "proof::row_runs::RowRuns::start": "rust/crates/columnar/src/row_runs.rs",
@@ -36,6 +38,15 @@
     "proof::laws::an_added_run_moves_no_row": "verification/verus/row_runs/laws.rs"
   },
   "controls": {
+    "reserved_slots_shift_the_first_run": {
+      "defect": "A page records an empty run for its reserved slots before adding the first real run.",
+      "mutate": [{
+        "file": "verification/verus/row_runs/laws.rs",
+        "find": "let mut runs = RowRuns::with_capacity(slots);",
+        "replace": "let mut runs = RowRuns::with_capacity(slots); let _ = runs.push(0, page);"
+      }],
+      "expect": [{"file": "verification/verus/row_runs/laws.rs", "function": "first_run_after_reservation", "category": "postcondition not satisfied"}]
+    },
     "runs_grow_too_early": {
       "defect": "A spare slot causes the existing allocation to be replaced.",
       "mutate": [{"file": "rust/crates/columnar/src/row_runs.rs", "find": "if count == capacity { Some(capacity) }", "replace": "if count <= capacity { Some(capacity) }"}],
