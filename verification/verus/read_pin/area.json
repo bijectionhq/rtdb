@@ -7,6 +7,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::a_temporary_reader_preserves_the_bucket": "verification/verus/read_pin/laws.rs",
+    "proof::laws::a_full_bucket_still_tracks_the_floor": "verification/verus/read_pin/laws.rs",
     "proof::pin_step::earlier": "rust/crates/writer/src/pipeline/read_pins/pin_step.rs",
     "proof::laws::floors_compose": "verification/verus/read_pin/laws.rs",
     "proof::pin_step::join": "rust/crates/writer/src/pipeline/read_pins/pin_step.rs",
@@ -15,6 +17,55 @@
     "proof::laws::the_last_pin_frees_the_version": "verification/verus/read_pin/laws.rs"
   },
   "controls": {
+    "the_first_reader_counts_twice": {
+      "defect": "Retain the version after its only reader leaves.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/read_pins/pin_step.rs",
+        "find": "held is None ==> out.pins == 1",
+        "replace": "held is None ==> out.pins == 2"
+      }, {
+        "file": "rust/crates/writer/src/pipeline/read_pins/pin_step.rs",
+        "find": "None => Held { pins: 1, time }",
+        "replace": "None => Held { pins: 2, time }"
+      }],
+      "expect": [{"file": "verification/verus/read_pin/laws.rs", "function": "the_last_pin_frees_the_version", "category": "assertion failed"}]
+    },
+    "a_departure_keeps_its_count": {
+      "defect": "Leave a phantom reader in every shared bucket after a departure.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/read_pins/pin_step.rs",
+        "find": "left.pins == held.pins - 1",
+        "replace": "left.pins == held.pins"
+      }, {
+        "file": "rust/crates/writer/src/pipeline/read_pins/pin_step.rs",
+        "find": "pins: held.pins - 1, time: held.time",
+        "replace": "pins: held.pins, time: held.time"
+      }],
+      "expect": [{"file": "verification/verus/read_pin/laws.rs", "function": "a_temporary_reader_preserves_the_bucket", "category": "assertion failed"}]
+    },
+    "a_full_bucket_restarts_at_one": {
+      "defect": "Reset a saturated count so that the next departure could free a shared version.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/read_pins/pin_step.rs",
+        "find": "held.pins == usize::MAX ==> out.pins == usize::MAX",
+        "replace": "held.pins == usize::MAX ==> out.pins == 1"
+      }, {
+        "file": "rust/crates/writer/src/pipeline/read_pins/pin_step.rs",
+        "find": "{ held.pins + 1 } else { held.pins }",
+        "replace": "{ held.pins + 1 } else { 1 }"
+      }],
+      "expect": [{"file": "verification/verus/read_pin/laws.rs", "function": "a_full_bucket_still_tracks_the_floor", "category": "assertion failed"}]
+    },
+    "an_earlier_new_reader_is_ignored": {
+      "defect": "Keep the old time when a joining reader needs earlier history.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/read_pins/pin_step.rs", "find": "time: earlier(held.time, time)", "replace": "time: held.time"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/read_pins/pin_step.rs", "function": "join", "category": "postcondition not satisfied"}]
+    },
+    "the_other_version_is_ignored": {
+      "defect": "Use only the surviving bucket when computing the floor across versions.",
+      "mutate": [{"file": "verification/verus/read_pin/laws.rs", "find": "earlier(elsewhere, held.time)", "replace": "earlier(held.time, held.time)"}],
+      "expect": [{"file": "verification/verus/read_pin/laws.rs", "function": "floors_compose", "category": "assertion failed"}]
+    },
     "a_version_hides_an_earlier_pin": {
       "defect": "The reduction discards the earliest time in favor of a later version.",
       "mutate": [{"file": "rust/crates/writer/src/pipeline/read_pins/pin_step.rs", "find": "if right < left { right } else { left }", "replace": "if right > left { right } else { left }"}],
