@@ -32595,6 +32595,188 @@
         "rtdb_columnar::values_step::union_struct_count_valid": "rust/crates/columnar/src/values_step.rs"
       },
       "controls": {
+        "columnar_ambiguous_leg": {
+          "function": "rtdb_columnar::union_legs::only_one",
+          "file": "rust/crates/columnar/src/union_legs.rs",
+          "find": "return None;\n                }\n                None => { found = Some(at); }",
+          "replace": "return Some(one);\n                }\n                None => { found = Some(at); }",
+          "defect": "Selects the first fitting leg when a second leg also fits."
+        },
+        "columnar_short_leg_map": {
+          "function": "rtdb_columnar::union_legs::LegMap::new",
+          "file": "rust/crates/columnar/src/union_legs.rs",
+          "find": "while to.len() < IDS { to.push(None); }",
+          "replace": "while to.len() < IDS - 1 { to.push(None); }",
+          "defect": "Leaves the highest leg ID outside the new map."
+        },
+        "columnar_duplicate_leg_target": {
+          "function": "rtdb_columnar::union_legs::LegMap::tell",
+          "file": "rust/crates/columnar/src/union_legs.rs",
+          "find": "if self.back(to).is_some() { return false; }",
+          "replace": "if self.back(to).is_some() { return true; }",
+          "defect": "Reports success when another leg already owns the target."
+        },
+        "columnar_leg_zero_missing": {
+          "function": "rtdb_columnar::union_legs::LegMap::there",
+          "file": "rust/crates/columnar/src/union_legs.rs",
+          "find": "if leg < 0 { return None; }",
+          "replace": "if leg <= 0 { return None; }",
+          "defect": "Hides the mapping for leg zero."
+        },
+        "columnar_reverse_leg_target": {
+          "function": "rtdb_columnar::union_legs::LegMap::back",
+          "file": "rust/crates/columnar/src/union_legs.rs",
+          "find": "return Some(at as i8);",
+          "replace": "return Some(to);",
+          "defect": "Returns the target ID instead of the source ID for a remapped leg."
+        },
+        "columnar_leg_count_capped_by_rows": {
+          "function": "rtdb_columnar::union_legs::LegPicks::new",
+          "file": "rust/crates/columnar/src/union_legs.rs",
+          "find": "while picks.len() < legs { picks.push(Vec::new()); }",
+          "replace": "while picks.len() < legs && picks.len() < rows { picks.push(Vec::new()); }",
+          "defect": "Drops legs when fewer rows are reserved than there are legs."
+        },
+        "columnar_full_leg_success": {
+          "function": "rtdb_columnar::union_legs::LegPicks::push",
+          "file": "rust/crates/columnar/src/union_legs.rs",
+          "find": "if at >= MOST_CELLS { return false; }",
+          "replace": "if at >= MOST_CELLS { return true; }",
+          "defect": "Reports a successful append to a full leg without recording the cell."
+        },
+        "columnar_lost_leg_offsets": {
+          "function": "rtdb_columnar::union_legs::LegPicks::finish",
+          "file": "rust/crates/columnar/src/union_legs.rs",
+          "find": "(self.picks, self.ids, self.offsets)",
+          "replace": "(self.picks, self.ids, Vec::new())",
+          "defect": "Discards the offsets needed to read the recorded cells."
+        },
+        "columnar_run_zero_start": {
+          "function": "rtdb_columnar::picks::run_of",
+          "file": "rust/crates/columnar/src/picks.rs",
+          "find": "Some((page, start..end))",
+          "replace": "Some((page, 0..end))",
+          "defect": "Extends a contiguous run backwards to row zero."
+        },
+        "columnar_pick_past_end": {
+          "function": "rtdb_columnar::picks::all_held",
+          "file": "rust/crates/columnar/src/picks.rs",
+          "find": "page >= pages || row >= length(page)",
+          "replace": "page >= pages || row > length(page)",
+          "defect": "Accepts a row whose index equals the page length."
+        },
+        "columnar_span_repeats_start": {
+          "function": "rtdb_columnar::picks::laid_out",
+          "file": "rust/crates/columnar/src/picks.rs",
+          "find": "out.push((page, row));",
+          "replace": "out.push((page, start));",
+          "defect": "Repeats the first row for every pick in a span."
+        },
+        "columnar_unrenamed_pick": {
+          "function": "rtdb_columnar::picks::by_first_use",
+          "file": "rust/crates/columnar/src/picks.rs",
+          "find": "out.push((slot, row));",
+          "replace": "out.push((page, row));",
+          "defect": "Keeps the original page number after compacting pages into slots."
+        },
+        "columnar_page_global_position": {
+          "function": "rtdb_columnar::picks::by_page",
+          "file": "rust/crates/columnar/src/picks.rs",
+          "find": "places.push(parts[page].len());",
+          "replace": "places.push(at);",
+          "defect": "Records the global pick index as its position within a page."
+        },
+        "columnar_empty_picks_absent": {
+          "function": "rtdb_columnar::picks::NullFilled::new",
+          "file": "rust/crates/columnar/src/picks.rs",
+          "find": "picks: Vec::with_capacity(rows), absent: false",
+          "replace": "picks: Vec::with_capacity(rows), absent: true",
+          "defect": "Marks an empty selection as containing an absent row."
+        },
+        "columnar_synthetic_page_as_source": {
+          "function": "rtdb_columnar::picks::NullFilled::push",
+          "file": "rust/crates/columnar/src/picks.rs",
+          "find": "if own.0 >= self.pages { return false; }",
+          "replace": "if own.0 > self.pages { return false; }",
+          "defect": "Accepts the synthetic null page as a source of present rows."
+        },
+        "columnar_lost_absence": {
+          "function": "rtdb_columnar::picks::NullFilled::finish",
+          "file": "rust/crates/columnar/src/picks.rs",
+          "find": "(self.picks, self.absent)",
+          "replace": "(self.picks, false)",
+          "defect": "Denies that the selection contains a null even after an absent row."
+        },
+        "columnar_hint_reports_append": {
+          "function": "rtdb_columnar::picks::place_of",
+          "file": "rust/crates/columnar/src/picks.rs",
+          "find": "same(&names[at], &name) { return (at, false); }",
+          "replace": "same(&names[at], &name) { return (at, true); }",
+          "defect": "Reports an append when the hint reuses an existing name."
+        },
+        "columnar_bits_exact_fit": {
+          "function": "rtdb_columnar::page::Bits::check",
+          "file": "rust/crates/columnar/src/page.rs",
+          "find": "bit_run::bytes_for(end) > bytes.len()",
+          "replace": "bit_run::bytes_for(end) >= bytes.len()",
+          "defect": "Rejects a bitmap that fits exactly in its backing bytes."
+        },
+        "columnar_inverted_validity_bit": {
+          "function": "rtdb_columnar::page::Bits::get",
+          "file": "rust/crates/columnar/src/page.rs",
+          "find": "& 1u8 == 1u8",
+          "replace": "& 1u8 == 0u8",
+          "defect": "Reads a set validity bit as false."
+        },
+        "columnar_bits_empty_slice": {
+          "function": "rtdb_columnar::page::Bits::slice",
+          "file": "rust/crates/columnar/src/page.rs",
+          "find": "if from > to || to > self.len { return None; }",
+          "replace": "if from >= to || to > self.len { return None; }",
+          "defect": "Rejects a valid empty bitmap slice."
+        },
+        "columnar_page_long_bitmap": {
+          "function": "rtdb_columnar::page::Page::check",
+          "file": "rust/crates/columnar/src/page.rs",
+          "find": "if valid.len != cells.len()",
+          "replace": "if valid.len < cells.len()",
+          "defect": "Accepts more validity flags than cells."
+        },
+        "columnar_page_byte_length": {
+          "function": "rtdb_columnar::page::Page::len",
+          "file": "rust/crates/columnar/src/page.rs",
+          "find": "pub fn len(self) -> usize { self.cells.len() }",
+          "replace": "pub fn len(self) -> usize { bit_run::bytes_for(self.cells.len()) }",
+          "defect": "Reports the bitmap byte count as the page row count."
+        },
+        "columnar_page_terminal_slice": {
+          "function": "rtdb_columnar::page::Page::slice",
+          "file": "rust/crates/columnar/src/page.rs",
+          "find": "if from > to || to > self.cells.len()",
+          "replace": "if from > to || to >= self.cells.len()",
+          "defect": "Rejects a slice ending exactly at the page boundary."
+        },
+        "columnar_page_all_valid_null_count": {
+          "function": "rtdb_columnar::page::Page::put",
+          "file": "rust/crates/columnar/src/page.rs",
+          "find": "return 0;",
+          "replace": "return self.cells.len();",
+          "defect": "Counts every cell as missing on the all-valid path."
+        },
+        "columnar_texts_empty_page": {
+          "function": "rtdb_columnar::page::Texts::check",
+          "file": "rust/crates/columnar/src/page.rs",
+          "find": "if offsets.len() == 0 { return Err(Flaw::Offsets); }",
+          "replace": "if offsets.len() <= 1 { return Err(Flaw::Offsets); }",
+          "defect": "Rejects a zero-row text page with its sole boundary offset."
+        },
+        "columnar_leg_row_past_end": {
+          "function": "rtdb_columnar::page::leg_row",
+          "file": "rust/crates/columnar/src/page.rs",
+          "find": "if at < rows { Some((id, at)) } else { None }",
+          "replace": "if at <= rows { Some((id, at)) } else { None }",
+          "defect": "Accepts the first position beyond the selected child."
+        },
         "columnar_frame_metadata_length": {
           "function": "rtdb_columnar::ipc::message_frame::MessageFrame::metadata_length",
           "file": "rust/crates/columnar/src/ipc/message_frame.rs",
