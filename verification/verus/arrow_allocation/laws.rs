@@ -123,6 +123,7 @@ proof fn copies_are_no_debt(buffers: Seq<(int, int)>, misplaced: bool)
     ensures 0 <= copies(buffers, misplaced),
     decreases buffers.len(),
 {
+    reveal(copies);
     if buffers.len() > 0 {
         let before = buffers.drop_last();
         assert forall|i: int| 0 <= i < before.len() implies 0 <= (#[trigger] before[i]).1 by { assert(before[i] == buffers[i]); }
@@ -165,6 +166,7 @@ proof fn sums_are_no_debt(frames: Seq<(int, int, bool, bool)>)
     ensures 0 <= summed(frames).storage,
     decreases frames.len(),
 {
+    reveal(summed);
     if frames.len() > 0 {
         let before = frames.drop_last();
         assert forall|i: int| 0 <= i < before.len() implies 0 <= (#[trigger] before[i]).0 && 0 <= before[i].1 by {
@@ -181,6 +183,7 @@ proof fn every_message_is_paid(frames: Seq<(int, int, bool, bool)>, at: int)
     ensures frames[at].0 <= summed(frames).storage, frames[at].1 <= summed(frames).scratch,
     decreases frames.len(),
 {
+    reveal(summed);
     let before = frames.drop_last();
     assert forall|i: int| 0 <= i < before.len() implies 0 <= (#[trigger] before[i]).0 && 0 <= before[i].1 by {
         assert(before[i] == frames[i]);

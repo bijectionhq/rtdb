@@ -60,6 +60,7 @@ pub open spec fn block_of(body: int) -> int { rounded(body) + 2 * BLOCK_ALIGNMEN
 pub open spec fn in_place(start: int) -> bool { start % (WIDEST_VALUE as int) == 0 }
 
 /// One copy of each buffer, or only of those that cannot be read in place. A buffer is its offset and its length.
+#[verifier::opaque]
 pub open spec fn copies(buffers: Seq<(int, int)>, misplaced: bool) -> int
     decreases buffers.len(),
 {
@@ -83,6 +84,7 @@ pub open spec fn block_total(described: int, body: int, buffers: Seq<(int, int)>
 pub struct Sums { pub storage: int, pub scratch: int, pub pages: int, pub dictionaries: int }
 
 /// A message is its storage, its scratch, whether it is a page, and whether it is a dictionary.
+#[verifier::opaque]
 pub open spec fn summed(frames: Seq<(int, int, bool, bool)>) -> Sums
     decreases frames.len(),
 {
@@ -101,6 +103,7 @@ pub open spec fn summed(frames: Seq<(int, int, bool, bool)>) -> Sums
 }
 
 /// What stays of the messages of a COPY file, and its largest record. A message is its bound and whether it is a record.
+#[verifier::opaque]
 pub open spec fn copy_summed(base: int, messages: Seq<(int, bool)>) -> (int, int)
     decreases messages.len(),
 {
@@ -114,6 +117,7 @@ pub open spec fn copy_summed(base: int, messages: Seq<(int, bool)>) -> (int, int
 }
 
 /// Each page is its bound and eight times its encoded bytes.
+#[verifier::opaque]
 pub open spec fn pages_total(bounds: Seq<usize>, encoded: Seq<usize>, count: int) -> int
     decreases count,
 {
@@ -125,6 +129,7 @@ pub proof fn pages_only_add(bounds: Seq<usize>, encoded: Seq<usize>, some: int, 
     ensures 0 <= pages_total(bounds, encoded, some) <= pages_total(bounds, encoded, all),
     decreases all,
 {
+    reveal(pages_total);
     if some < all {
         pages_only_add(bounds, encoded, some, all - 1);
     } else if all > 0 {
@@ -287,6 +292,8 @@ pub fn full_bound(opening: usize, bounds: &[usize], encoded: &[usize]) -> Option
     if bounds.len() != encoded.len() { return None; }
     let mut held = opening;
     let mut at = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(pages_total(bounds@, encoded@, 0) == 0) by { reveal(pages_total); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= bounds@.len(), bounds@.len() == encoded@.len(),
@@ -295,7 +302,13 @@ pub fn full_bound(opening: usize, bounds: &[usize], encoded: &[usize]) -> Option
     ))]
     while at < bounds.len() {
         #[cfg(verus_keep_ghost)]
-        proof! { pages_only_add(bounds@, encoded@, at + 1, bounds@.len() as int); }
+        proof! {
+            assert(pages_total(bounds@, encoded@, at + 1)
+                == pages_total(bounds@, encoded@, at as int) + bounds@[at as int] + 8 * encoded@[at as int]) by {
+                reveal(pages_total);
+            }
+            pages_only_add(bounds@, encoded@, at + 1, bounds@.len() as int);
+        }
         held = match addressed(held as u128 + bounds[at] as u128 + 8 * encoded[at] as u128) {
             Some(bytes) => bytes,
             None => return None,
@@ -313,6 +326,8 @@ impl BlockCopies {
         None => block_of(body as int) > usize::MAX,
     }))]
     pub fn of(body: usize) -> Option<Self> {
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal(copies); }
         let rounded = match buffer_allocation(body) { Some(bytes) => bytes, None => return None };
         match rounded.checked_add(2 * BLOCK_ALIGNMENT) {
             Some(block) => Some(Self { block, misplaced: 0, lent: 0 }),
@@ -337,6 +352,7 @@ impl BlockCopies {
                 copies(buffers.push((start as int, length as int)), false) == self.lent + rounded(length as int)
                 && copies(buffers.push((start as int, length as int)), true)
                     == self.misplaced + if in_place(start as int) { 0 } else { rounded(length as int) } by {
+                reveal(copies);
                 assert(buffers.push((start as int, length as int)).drop_last() =~= buffers);
             }
         }
@@ -430,7 +446,11 @@ impl FrameCost {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl StreamCost {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.sums() == summed(Seq::empty())))]
-    pub fn none() -> Self { Self { storage: 0, scratch: 0, pages: 0, dictionaries: 0 } }
+    pub fn none() -> Self {
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal(summed); }
+        Self { storage: 0, scratch: 0, pages: 0, dictionaries: 0 }
+    }
 
     /// The sums after one more message.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -452,6 +472,7 @@ impl StreamCost {
                     pages: self.pages + if page { 1int } else { 0 },
                     dictionaries: self.dictionaries + if dictionary { 1int } else { 0 },
                 }) by {
+                reveal(summed);
                 assert(frames.push((frame.parts().0, frame.parts().1, page, dictionary)).drop_last() =~= frames);
             }
         }
@@ -489,7 +510,11 @@ impl StreamCost {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl CopyCost {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.sums() == copy_summed(base as int, Seq::empty())))]
-    pub fn of(base: usize) -> Self { Self { permanent: base, record: 0 } }
+    pub fn of(base: usize) -> Self {
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal(copy_summed); }
+        Self { permanent: base, record: 0 }
+    }
 
     /// The sums after one more message.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -505,6 +530,7 @@ impl CopyCost {
                 copy_summed(base, messages.push((bound as int, record)))
                     == (if record { (self.permanent as int, larger(self.record as int, bound as int)) }
                         else { (self.permanent + bound, self.record as int) }) by {
+                reveal(copy_summed);
                 assert(messages.push((bound as int, record)).drop_last() =~= messages);
             }
         }
