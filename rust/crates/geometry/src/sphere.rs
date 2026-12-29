@@ -105,15 +105,17 @@ pub(crate) fn point_arc_angle(p: Pos, a: Pos, b: Pos) -> f64 {
     let n = n.map(|x| x / length);
     // The foot of p on the arc's circle lies inside the arc when it is on
     // the inner side of both end planes.
-    let foot = sphere_step::axes().map(|i| pv[i] - dot(pv, n) * n[i]);
-    if !sphere_step::can_project(norm(foot) == 0.0) {
+    let d_n = dot(pv, n);
+    let foot = sphere_step::axes().map(|i| pv[i] - d_n * n[i]);
+    let foot_len = norm(foot);
+    if !sphere_step::can_project(foot_len == 0.0) {
         return ends;
     }
     if sphere_step::between_planes(
         dot(crate::arcs::arc_normal(da, foot), n) >= 0.0,
         dot(crate::arcs::arc_normal(foot, db), n) >= 0.0,
     ) {
-        let off = libm::asin(dot(pv, n).abs().min(1.0));
+        let off = libm::atan2(d_n.abs(), foot_len);
         return off.min(ends);
     }
     ends
@@ -161,5 +163,14 @@ mod tests {
             assert!((dist - 78_624.691).abs() < 100.0, "{ends:?}: {dist}");
         }
         Ok(())
+    }
+
+    #[test]
+    fn point_arc_angle_preserves_precision_near_right_angle() {
+        let got = point_arc_angle([45.0, 89.999_999_9], [0.0, 0.0], [90.0, 0.0]);
+        let endpoint = angle([45.0, 89.999_999_9], [0.0, 0.0]);
+        let expected = std::f64::consts::FRAC_PI_2 - (90.0 - 89.999_999_9_f64).to_radians();
+        assert!((got - expected).abs() < 1e-14, "{got} vs {expected}");
+        assert!(got < endpoint, "{got} vs {endpoint}");
     }
 }

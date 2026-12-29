@@ -328,15 +328,17 @@ fn crossing_lon(ends: [arcs::Vector; 2], span: [f64; 2], lat: f64, climbing: boo
 /// The fraction of an arc at its highest point (`upper`) or its lowest one,
 /// when that lies between its ends.
 fn summit_fraction(ends: [arcs::Vector; 2], upper: bool) -> Option<f64> {
-    let (a, b) = (arcs::unit(ends[0]), arcs::unit(ends[1]));
-    let normal = vector::cross(a, b);
-    if normal == [0.0; 3] {
+    let normal = arcs::arc_normal(ends[0], ends[1]);
+    let length = libm::hypot(libm::hypot(normal[0], normal[1]), normal[2]);
+    let omega = libm::atan2(length, vector::dot(ends[0], ends[1]));
+    if !(length > 0.0 && omega > 0.0) {
         return None;
     }
+    let a = arcs::unit(ends[0]);
     // z = a.z cos θ + t.z sin θ along the arc, with t the unit tangent at a.
-    let tangent = vector::cross(arcs::unit(normal), a);
+    let tangent = vector::cross(normal.map(|v| v / length), a);
     let sign = if upper { 1.0 } else { -1.0 };
-    let fraction = libm::atan2(sign * tangent[2], sign * a[2]) / arcs::angle(a, b);
+    let fraction = libm::atan2(sign * tangent[2], sign * a[2]) / omega;
     (fraction > 0.0 && fraction < 1.0).then_some(fraction)
 }
 
@@ -562,5 +564,8 @@ mod tests {
             assert!(crossings([-60.0, 45.0 * side], [60.0, 45.0 * side], 64.0 * side).is_empty());
             assert!(crossings([-60.0, 45.0 * side], [60.0, 45.0 * side], 44.0 * side).is_empty());
         }
+        let polar_bow = [arcs::direction([0.0, 1e-165]), arcs::direction([180.0, 1e-165])];
+        let summit = summit_fraction(polar_bow, true).expect("nearly antipodal summit");
+        assert!((summit - 0.5).abs() < 1e-9, "{summit}");
     }
 }

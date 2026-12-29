@@ -357,8 +357,8 @@ impl PreparedGeometry {
         let (Some(a), Some(b)) = (left.first(), right.first()) else {
             return Err(crate::invalid("Empty geometry has no distance"));
         };
-        let best = super::space_point_distance(&self.space, a.0, b.0)?;
-        self.edge_tree().closest_pairs(
+        let best = super::space_point_distance(&self.space, a.0, b.0).unwrap_or(f64::INFINITY);
+        let distance = self.edge_tree().closest_pairs(
             other.edge_tree(),
             best,
             |left, right| super::distance_lower_bound(&self.space, left, right),
@@ -366,7 +366,8 @@ impl PreparedGeometry {
                 super::space_segment_distance(&self.space, left[a], right[b], best, work)
             },
             work,
-        )
+        )?;
+        super::representable(distance)
     }
 
     pub fn classify(

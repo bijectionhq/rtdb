@@ -275,8 +275,8 @@ fn widest_angle(centre: &[f64; 3], points: &[[f64; 3]]) -> f64 {
     points
         .iter()
         .map(|p| {
-            let c = cross(*p, *centre);
-            libm::atan2(dot(c, c).sqrt(), dot(*p, *centre))
+            let c = crate::arcs::arc_normal(*p, *centre);
+            libm::atan2(libm::hypot(libm::hypot(c[0], c[1]), c[2]), dot(*p, *centre))
         })
         .fold(0.0, f64::max)
 }
@@ -454,5 +454,19 @@ mod tests {
                 ring.reverse();
             }
         }
+    }
+
+    #[test]
+    fn bounding_cap_keeps_sub_underflow_triangles_non_degenerate() {
+        let triangle = Geometry::new(
+            Kind::Polygon,
+            Coords::Lines(vec![vec![[0.0, 0.0], [1e-161, 0.0], [0.0, 1e-161], [0.0, 0.0]]]),
+            GeometrySpace::wgs84_xy(),
+        );
+        let cap = bounding_cap(&triangle, &mut GeometryWork::default()).unwrap();
+        let BoundingCap::Cap { radius_m, .. } = cap else {
+            panic!("expected non-degenerate cap, got {cap:?}")
+        };
+        assert!(radius_m > 0.0, "{radius_m}");
     }
 }

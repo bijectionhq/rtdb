@@ -196,7 +196,7 @@ fn foot_on_arc(p: arcs::Vector, a: arcs::Vector, b: arcs::Vector) -> Option<(f64
     let before_end = vector::dot(arcs::arc_normal(foot, b), n) >= 0.0;
     line_step::foot_counts(foot_len > 0.0, past_start, before_end).then(|| {
         let along = sphere::angle_between(a, foot.map(|v| v / foot_len));
-        (libm::asin(d_n.abs().min(1.0)), (along / omega).clamp(0.0, 1.0))
+        (libm::atan2(d_n.abs(), foot_len), (along / omega).clamp(0.0, 1.0))
     })
 }
 
@@ -403,6 +403,25 @@ mod tests {
         );
         let oblique_loc = line_locate_point(&oblique, &pole, &mut work)?.expect("oblique located");
         assert!((oblique_loc - 89.9 / 180.0).abs() < 1e-4, "{oblique_loc}");
+        Ok(())
+    }
+
+    #[test]
+    fn near_polar_sphere_points_locate_interior_foot_on_equatorial_arc() -> Result<(), GeometryRefusal> {
+        let mut work = GeometryWork::default();
+        let sphere = GeometrySpace::wgs84_sphere(6_371_000.0).expect("sphere");
+        let equator = Geometry::new(
+            Kind::LineString,
+            Coords::Points(vec![[0.0, 0.0], [90.0, 0.0]]),
+            sphere.clone(),
+        );
+        let mid = Geometry::new(Kind::Point, Coords::Point([45.0, 89.999_999_9]), sphere.clone());
+        let mid_loc = line_locate_point(&equator, &mid, &mut work)?.expect("near-polar midpoint");
+        assert!((mid_loc - 0.5).abs() < 1e-9, "{mid_loc}");
+
+        let third = Geometry::new(Kind::Point, Coords::Point([30.0, 89.999_999]), sphere);
+        let third_loc = line_locate_point(&equator, &third, &mut work)?.expect("near-polar third");
+        assert!((third_loc - 1.0 / 3.0).abs() < 1e-6, "{third_loc}");
         Ok(())
     }
 }

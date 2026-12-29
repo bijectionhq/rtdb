@@ -443,14 +443,18 @@ pub fn distance(
 fn reference_segment_distance(
     a: &Geometry, right: &[(Pos, Pos)], work: &mut GeometryWork,
 ) -> Result<f64, GeometryRefusal> {
+    let left = segments(a);
+    if left.is_empty() || right.is_empty() {
+        return Ok(f64::INFINITY);
+    }
     let mut best = f64::INFINITY;
-    for left in segments(a) {
+    for left in left {
         for &right in right {
             work.charge(1)?;
             best = space_segment_distance(&a.space, left, right, best, work)?;
         }
     }
-    Ok(best)
+    representable(best)
 }
 
 /// Classify a known radius independently of the physical index's classes.
@@ -767,6 +771,12 @@ fn end_distance(space: &crate::GeometrySpace, p: Pos, edge: (Pos, Pos)) -> Resul
     if let Some(radius) = space.frame.sphere_radius_m() {
         return Ok(radius * crate::sphere::point_arc_angle(p, edge.0, edge.1));
     }
+    space.validate_kernel()?;
+    if !space.is_ground() {
+        return Err(crate::invalid(
+            "Point coordinates require their declared dimensions",
+        ));
+    }
     let largest = [p[0], p[1], edge.0[0], edge.0[1], edge.1[0], edge.1[1]]
         .into_iter()
         .fold(0.0_f64, |most, value| most.max(value.abs()));
@@ -776,13 +786,17 @@ fn end_distance(space: &crate::GeometrySpace, p: Pos, edge: (Pos, Pos)) -> Resul
     let b = [edge.1[0] * scale, edge.1[1] * scale];
     let d = [b[0] - a[0], b[1] - a[1]];
     let length = libm::hypot(d[0], d[1]);
-    if predicates_w35_step::is_one_position(length) {
-        return space_point_distance(space, p, a).and_then(|value| representable(value * unscale));
-    }
-    let unit = [d[0] / length, d[1] / length];
-    let t = ((p[0] - a[0]) * unit[0] + (p[1] - a[1]) * unit[1]).clamp(0.0, length);
-    let foot = [a[0] + t * unit[0], a[1] + t * unit[1]];
-    space_point_distance(space, p, foot).and_then(|value| representable(value * unscale))
+    let target = if predicates_w35_step::is_one_position(length) {
+        a
+    } else {
+        let unit = [d[0] / length, d[1] / length];
+        let t = ((p[0] - a[0]) * unit[0] + (p[1] - a[1]) * unit[1]).clamp(0.0, length);
+        [a[0] + t * unit[0], a[1] + t * unit[1]]
+    };
+    let crate::CoordinateFrame::Cartesian { unit, .. } = &space.frame else {
+        return Ok(point_distance(p, target) * unscale);
+    };
+    Ok(libm::hypot(p[0] - target[0], p[1] - target[1]) * unit.metres_per_unit.get() * unscale)
 }
 
 /// Point distance, including explicitly scaled Cartesian height ordinates.
@@ -855,6 +869,67 @@ mod tests {
         let point = Geometry::new(Kind::Point, Coords::Point([0.0, 1.0]), space);
         let found = distance(&line, &point, &mut GeometryWork::default())?;
         assert!((found - 1.0).abs() < 1e-9, "{found}");
+        Ok(())
+    }
+
+    #[test]
+    fn cartesian_distance_ignores_non_minimal_endpoint_overflow_and_refuses_true_overflow()
+    -> Result<(), GeometryRefusal> {
+        use super::prepared::{Preparation, PreparedGeometry};
+
+        let space = GeometrySpace {
+            frame: CoordinateFrame::Cartesian {
+                name: "local".into(),
+                unit: LinearUnit::metre(),
+            },
+            segments: SegmentModel::CoordinateLinear,
+            ..GeometrySpace::wgs84_xy()
+        };
+        let mut work = GeometryWork::default();
+
+        let line = Geometry::new(
+            Kind::LineString,
+            Coords::Points(vec![[-1e308, 0.0], [1e308, 0.0]]),
+            space.clone(),
+        );
+        let near_end = Geometry::new(Kind::Point, Coords::Point([1e308, 1.0]), space.clone());
+        let d_line = distance(&line, &near_end, &mut work)?;
+        assert!((d_line - 1.0).abs() < 1e-9, "{d_line}");
+        for preparation in [Preparation::Metric, Preparation::Topology] {
+            let p_line = PreparedGeometry::new(line.clone(), preparation, &mut work)?;
+            let p_point = PreparedGeometry::new(near_end.clone(), preparation, &mut work)?;
+            let d_prep = p_line.distance(&p_point, &mut work)?;
+            assert!((d_prep - 1.0).abs() < 1e-9, "{d_prep}");
+        }
+
+        let mp = Geometry::new(
+            Kind::MultiPoint,
+            Coords::MultiPoint(vec![Some([-1e308, 0.0]), Some([1e308, 0.0])]),
+            space.clone(),
+        );
+        let d_mp = distance(&mp, &near_end, &mut work)?;
+        assert!((d_mp - 1.0).abs() < 1e-9, "{d_mp}");
+        let p_mp = PreparedGeometry::new(mp, Preparation::Metric, &mut work)?;
+        let p_near = PreparedGeometry::new(near_end, Preparation::Metric, &mut work)?;
+        let d_mp_prep = p_mp.distance(&p_near, &mut work)?;
+        assert!((d_mp_prep - 1.0).abs() < 1e-9, "{d_mp_prep}");
+
+        let west = Geometry::new(Kind::Point, Coords::Point([-1e308, 0.0]), space.clone());
+        let east = Geometry::new(Kind::Point, Coords::Point([1e308, 0.0]), space.clone());
+        let err = distance(&west, &east, &mut work).expect_err("infinite point distance");
+        assert!(err.message.contains("Distance exceeds the numerical domain"), "{err:?}");
+
+        let west_mp = Geometry::new(
+            Kind::MultiPoint,
+            Coords::MultiPoint(vec![Some([-1e308, 0.0])]),
+            space,
+        );
+        let err_mp = distance(&west_mp, &east, &mut work).expect_err("infinite multipoint distance");
+        assert!(err_mp.message.contains("Distance exceeds the numerical domain"), "{err_mp:?}");
+        let p_west_mp = PreparedGeometry::new(west_mp, Preparation::Metric, &mut work)?;
+        let p_east = PreparedGeometry::new(east, Preparation::Metric, &mut work)?;
+        let err_prep = p_west_mp.distance(&p_east, &mut work).expect_err("infinite prepared distance");
+        assert!(err_prep.message.contains("Distance exceeds the numerical domain"), "{err_prep:?}");
         Ok(())
     }
 }

@@ -259,7 +259,10 @@ fn capped_hull(
     work: &mut GeometryWork,
 ) -> Result<Geometry, GeometryRefusal> {
     let centre = match bounding_cap(value, work)? {
-        BoundingCap::Degenerate => return single_hull(value, &unique, work),
+        BoundingCap::Degenerate => match unique.first() {
+            Some(&(pos, _)) if unique.len() >= 3 => pos,
+            _ => return single_hull(value, &unique, work),
+        },
         BoundingCap::Extent => return Err(non_hemispherical()),
         BoundingCap::Cap { centre, .. } => centre,
     };
@@ -473,6 +476,22 @@ mod tests {
             &mut work,
         )?;
         assert!(convex_hull(&antipodal, &mut work).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn spherical_convex_hull_preserves_sub_underflow_triangles() -> Result<(), GeometryRefusal> {
+        let mut work = GeometryWork::default();
+        let wgs84 = GeometrySpace::wgs84_xy();
+        for text in [
+            "POLYGON ((0 0, 1e-161 0, 0 1e-161, 0 0))",
+            "MULTIPOINT ((0 0), (1e-161 0), (0 1e-161))",
+        ] {
+            let input = crate::wkt::decode_with_work(text, &wgs84, &crate::STANDARD, &mut work)?;
+            let hull = convex_hull(&input, &mut work)?;
+            assert_eq!(hull.kind, Kind::Polygon, "{text}: {:?}", hull.coords);
+            assert!(covered_by(&input, &hull, &mut work)?, "{text}: {:?}", hull.coords);
+        }
         Ok(())
     }
 }
