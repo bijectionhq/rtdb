@@ -154,6 +154,8 @@ mod tests {
     struct Next;
     struct Bell;
 
+    impl crate::actor::contract::Law<Next, Bell> for Count {}
+
     impl ActorCore<Next, Bell> for Count {
         fn step(self, Next: Next) -> (Self, Vec<Bell>) {
             match self.0 {

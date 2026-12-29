@@ -180,6 +180,8 @@ mod tests {
     #[derive(Default)]
     struct Waits(Vec<News>);
 
+    impl contract::Law<News, u64> for Waits {}
+
     impl ActorCore<News, u64> for Waits {
         fn step(mut self, message: News) -> (Self, Vec<u64>) {
             let started = match message {

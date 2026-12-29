@@ -13,10 +13,9 @@
 #[cfg(verus_keep_ghost)]
 use vstd::{multiset::Multiset, prelude::*};
 
+/// The message and effect types for which a core states its invariant.
 #[cfg(not(verus_keep_ghost))]
-pub trait Law<M, E> {}
-#[cfg(not(verus_keep_ghost))]
-impl<M, E, C> Law<M, E> for C {}
+pub trait Law<M, E>: Sized {}
 
 #[cfg(verus_keep_ghost)]
 verus! {

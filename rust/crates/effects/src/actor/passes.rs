@@ -9,9 +9,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use super::contract::ActorCore;
-#[cfg(verus_keep_ghost)]
-use super::contract::Law;
+use super::contract::{ActorCore, Law};
 #[cfg(verus_keep_ghost)]
 use vstd::{multiset::Multiset, prelude::*};
 
@@ -43,6 +41,9 @@ pub enum PassNews {
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct StartPass;
+
+#[cfg(not(verus_keep_ghost))]
+impl Law<PassNews, StartPass> for Passes {}
 
 #[cfg(verus_keep_ghost)]
 verus! {

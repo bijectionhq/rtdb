@@ -1,6 +1,13 @@
 use super::*;
 use crate::actor::tla::{Tla, transitions};
 
+#[test]
+fn the_pass_law_determines_its_message_and_effect_types() {
+    fn infer<M, E>(_: impl Law<M, E>) {}
+
+    infer(Passes::Resting);
+}
+
 fn told(news: impl IntoIterator<Item = PassNews>) -> (Passes, usize) {
     news.into_iter().fold((Passes::Resting, 0), |(passes, starts), news| {
         let (passes, started) = passes.step(news);

@@ -13,9 +13,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod rounds_step;
 
-use rtdb_effects::actor::contract::ActorCore;
-#[cfg(verus_keep_ghost)]
-use rtdb_effects::actor::contract::Law;
+use rtdb_effects::actor::contract::{ActorCore, Law};
 #[cfg(verus_keep_ghost)]
 use vstd::{multiset::Multiset, prelude::*};
 
@@ -42,6 +40,9 @@ pub(super) enum RoundNews {
     Due(Round),
     Ended,
 }
+
+#[cfg(not(verus_keep_ghost))]
+impl Law<RoundNews, Round> for Rounds {}
 
 #[cfg(verus_keep_ghost)]
 verus! {

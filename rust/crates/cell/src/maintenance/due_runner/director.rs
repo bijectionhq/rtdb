@@ -14,9 +14,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
-use rtdb_effects::actor::{contract::ActorCore, passes::{PassNews, Passes}};
-#[cfg(verus_keep_ghost)]
-use rtdb_effects::actor::contract::Law;
+use rtdb_effects::actor::{contract::{ActorCore, Law}, passes::{PassNews, Passes}};
 #[cfg(verus_keep_ghost)]
 use vstd::{
     laws_cmp::{obeys_cmp, obeys_cmp_ord, obeys_cmp_partial_ord, obeys_partial_cmp_spec_properties},
@@ -77,6 +75,9 @@ pub(super) enum DirectorStart<K, H, S> {
     /// Tell the worker of the shard to start no further fire.
     Revoke(K),
 }
+
+#[cfg(not(verus_keep_ghost))]
+impl<K: Ord + Clone, H: Default, S> Law<DirectorNews<K, H, S>, DirectorStart<K, H, S>> for Director<K, H> {}
 
 #[cfg(verus_keep_ghost)]
 verus! {
