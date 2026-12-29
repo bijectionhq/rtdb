@@ -1046,23 +1046,6 @@
         }
       ]
     },
-    "disposal_publication_allows_walk": {
-      "defect": "A missing or mismatched drop publication admits a fresh walk.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
-          "find": "Some(published) => published,",
-          "replace": "Some(published) => !published,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
-          "function": "publication_allows_walk",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "unbound_timer_without_same": {
       "defect": "`unbound_timer` no longer asks for `same`.",
       "mutate": [

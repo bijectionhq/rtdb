@@ -1,5 +1,5 @@
 {
-  "summary": "The order in which a committed erase is told to its database's descendants. The masking mark rises only over an entry that is written, with what follows it armed and the subtree settled, and a publisher without a seat checks its tenure in between. The publication leaves the family's fence only once the mark reached the erase.",
+  "summary": "The order in which a committed erase is told to its database's descendants. The masking mark rises only over an entry that is written, with what follows it armed and the subtree settled. The publication leaves the family's fence only once the mark reached the erase.",
   "flags": [
     "--edition",
     "2024",
@@ -18,23 +18,6 @@
     "proof::laws::a_told_erase_is_marked_and_leaves_no_publication": "verification/verus/owed_run/laws.rs"
   },
   "controls": {
-    "a_publisher_forgets_that_it_is_watched": {
-      "defect": "A publisher without a seat goes on as one that has it.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/owed_run.rs",
-          "find": "OwedRun { at, watched, stage: Stage::Entering }",
-          "replace": "{ let _ = watched; OwedRun { at, watched: false, stage: Stage::Entering } }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/owed_run.rs",
-          "function": "begin",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_mark_below_the_erase_ends_the_publication": {
       "defect": "The publication goes although the mark that was read is below the erase.",
       "mutate": [
@@ -52,30 +35,13 @@
         }
       ]
     },
-    "a_publisher_without_a_seat_marks_unchecked": {
-      "defect": "A recovery raises the mark without a look at whether the database left its tenure.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/owed_run.rs",
-          "find": "Told::Settled(publication)) => if watched {",
-          "replace": "Told::Settled(publication)) => if false {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/owed_run.rs",
-          "function": "step",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "an_entry_without_its_dues": {
       "defect": "The subtree settles right after the entry, and nothing runs after the erase.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/erasure/owed_run.rs",
-          "find": "(Stage::Entering, Told::Done) => Next::Ask(Ask::Arm { at }, OwedRun { at, watched, stage: Stage::Arming }),",
-          "replace": "(Stage::Entering, Told::Done) => Next::Ask(Ask::Settle { at }, OwedRun { at, watched, stage: Stage::Settling }),"
+          "find": "(Stage::Entering, Told::Done) => Next::Ask(Ask::Arm { at }, OwedRun { at, stage: Stage::Arming }),",
+          "replace": "(Stage::Entering, Told::Done) => Next::Ask(Ask::Settle { at }, OwedRun { at, stage: Stage::Settling }),"
         }
       ],
       "expect": [

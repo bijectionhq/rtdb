@@ -1,5 +1,5 @@
 {
-  "summary": "What an append may add to the retained log. limit gives the ceiling of each class and stock the retained bytes once a group joins them, or nothing where the group must wait for a flush. The ceilings rise with the class, so client work leaves a flush the room between its ceiling and the flush ceiling. Link area log_headroom proves the ceiling equal to Lean RTDB.Writer.LogHeadroom.ceiling and the stock to RTDB.Writer.RecordCharge.admitWord. LogBudget refuses client work while the keepers are crowded or the kept evidence is full, and never holds back for either what the writer owes.",
+  "summary": "What an append may add to the retained log. limit gives the ceiling of each class and stock the retained bytes once a group joins them, or nothing where the group must wait for a flush. The ceilings rise with the class, so client work leaves a flush the room between its ceiling and the flush ceiling. Link area log_headroom proves the ceiling equal to Lean RTDB.Writer.LogHeadroom.ceiling and the stock to RTDB.Writer.RecordCharge.admitWord. LogBudget refuses client work when the kept evidence is full, but that limit never holds back work the writer owes.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline.rs",
     "rust/crates/writer/src/pipeline/writer/append.rs"
@@ -71,13 +71,13 @@
         }
       ]
     },
-    "crowded_keepers_hold_a_flush": {
-      "defect": "A flush waits for the space that only it can free.",
+    "full_evidence_holds_a_flush": {
+      "defect": "A flush waits for evidence space reserved for client work.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/log_budget.rs",
-          "find": "if self.crowded && append.can_wait() { return",
-          "replace": "if self.crowded { return"
+          "find": "let erasures_past_limit = if append.can_wait() {",
+          "replace": "let erasures_past_limit = if append.can_wait() || matches!(append, LogAppend::Flush) {"
         }
       ],
       "expect": [
