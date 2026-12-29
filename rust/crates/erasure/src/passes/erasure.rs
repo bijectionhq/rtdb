@@ -479,12 +479,13 @@ impl ErasureStorage {
         Ok(active)
     }
 
-    /// Answers a `read` of the ledger of `issuer`, and raises [`ErasureIncident::LedgerShort`] where it met damage or an object
-    /// that this build does not understand. No retry of this build ends either, and the work that asked waits for it.
+    /// Answers a `read` of the ledger of `issuer`, and raises [`ErasureIncident::LedgerShort`] where it met damage, or an object
+    /// or a register that this build does not understand. No retry of this build ends either, and the work that asked waits
+    /// for it.
     pub(crate) fn told_of_ledger<T>(&self, issuer: Uuid, read: Result<T>) -> Result<T> {
         read.inspect_err(|error| {
             if crate::storage::storage_step::ledger_short(
-                error.code == rtdb_erase_ledger::errors::ERASE_LEDGER,
+                error.code.is_one_of(&[rtdb_erase_ledger::errors::ERASE_LEDGER, rtdb_store::errors::CODEC]),
                 rtdb_erase_ledger::failed_read::FailedRead::of(error) == rtdb_erase_ledger::failed_read::FailedRead::Lost,
             ) {
                 self.raise_ledger_short(issuer, error, crate::storage::storage_step::refusal(error.message.clone(), String::new()));

@@ -271,7 +271,7 @@ async fn a_damaged_head_of_a_retirement_journal_is_told() {
         let Err(refused) = cell.erasure.active_erases(DATABASE).await else {
             panic!("expected damaged retirement journal head to refuse");
         };
-        assert_eq!(refused.code, rtdb_erase_ledger::errors::ERASE_LEDGER);
+        assert_eq!(refused.code, rtdb_store::errors::CODEC);
         assert_eq!(short(), told);
     }
 }
