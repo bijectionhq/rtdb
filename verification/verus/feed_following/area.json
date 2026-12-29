@@ -11,11 +11,60 @@
   ],
   "required_functions": {
     "proof::following::Following::new": "rust/crates/pool-feed/src/following.rs",
+    "proof::following::Following::end": "rust/crates/pool-feed/src/following.rs",
+    "proof::following::Following::ending": "rust/crates/pool-feed/src/following.rs",
+    "proof::following::Following::settling": "rust/crates/pool-feed/src/following.rs",
+    "proof::following::Following::step": "rust/crates/pool-feed/src/following.rs",
     "proof::exclusive::every_turn_keeps_the_invariant": "rust/crates/effects/src/actor/exclusive.rs",
     "proof::following::Following::turn": "rust/crates/pool-feed/src/following.rs",
     "proof::laws::no_run_outlasts_its_refusals": "verification/verus/feed_following/laws.rs"
   },
   "controls": {
+    "driver_pauses_without_a_refusal": {
+      "defect": "The driver starts a pause after every turn, even when the refusal count is zero.",
+      "mutate": [{
+        "file": "rust/crates/pool-feed/src/following.rs",
+        "find": "        self.turn(message)\n",
+        "replace": "        Self { phase: Phase::Pausing, ..self.turn(message) }\n"
+      }],
+      "expect": [{"file": "rust/crates/pool-feed/src/following.rs", "function": "step", "category": "postcondition not satisfied"}]
+    },
+    "cancellation_interrupts_delivery": {
+      "defect": "Cancellation discards a page while the subscriber is taking it in.",
+      "mutate": [{
+        "file": "rust/crates/pool-feed/src/following.rs",
+        "find": "(Phase::Reading | Phase::Waiting | Phase::Pausing, FeedNews::Cancelled)",
+        "replace": "(Phase::Reading | Phase::Waiting | Phase::Pausing | Phase::Delivering { .. }, FeedNews::Cancelled)"
+      }],
+      "expect": [{"file": "rust/crates/pool-feed/src/following.rs", "function": "turn", "category": "postcondition not satisfied"}]
+    },
+    "pause_ignores_cancellation": {
+      "defect": "A subscription stays in backoff after its owner cancels it.",
+      "mutate": [{
+        "file": "rust/crates/pool-feed/src/following.rs",
+        "find": "(Phase::Reading | Phase::Waiting | Phase::Pausing, FeedNews::Cancelled)",
+        "replace": "(Phase::Reading | Phase::Waiting, FeedNews::Cancelled)"
+      }],
+      "expect": [{"file": "rust/crates/pool-feed/src/following.rs", "function": "turn", "category": "postcondition not satisfied"}]
+    },
+    "late_news_restarts_an_ended_feed": {
+      "defect": "A late wakeup reopens an ended subscription.",
+      "mutate": [{
+        "file": "rust/crates/pool-feed/src/following.rs",
+        "find": "(Phase::Waiting, FeedNews::Waited) => Self { phase: Phase::Reading, refusals: 0, ..self },",
+        "replace": "(Phase::Waiting | Phase::Ended(_), FeedNews::Waited) => Self { phase: Phase::Reading, refusals: 0, ..self },"
+      }],
+      "expect": [{"file": "rust/crates/pool-feed/src/following.rs", "function": "turn", "category": "postcondition not satisfied"}]
+    },
+    "penultimate_refusal_ends_the_feed": {
+      "defect": "The subscription gives up with one attempt still available.",
+      "mutate": [{
+        "file": "rust/crates/pool-feed/src/following.rs",
+        "find": "if self.refusals >= self.most || self.most - self.refusals == 1 {",
+        "replace": "if self.refusals >= self.most || self.most - self.refusals <= 2 {"
+      }],
+      "expect": [{"file": "rust/crates/pool-feed/src/following.rs", "function": "turn", "category": "postcondition not satisfied"}]
+    },
     "a_feed_has_no_retry": {
       "defect": "the limit of the refusals is zero",
       "mutate": [
