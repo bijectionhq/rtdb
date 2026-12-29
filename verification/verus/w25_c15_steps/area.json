@@ -15,6 +15,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::moving_keeps_the_old_floor": "verification/verus/w25_c15_steps/laws.rs",
     "proof::zone_map_step::reuse": "rust/crates/index/src/zone_map_step.rs",
     "proof::zone_map_step::placed": "rust/crates/index/src/zone_map_step.rs",
     "proof::zone_map_step::interval": "rust/crates/index/src/zone_map_step.rs",
@@ -49,6 +50,46 @@
     "proof::parked_floor_step::admit_root": "rust/crates/writer-retention/src/parked_floor_step.rs"
   },
   "controls": {
+    "w25_c15_region_fits": {
+      "defect": "Reject a region that exactly fills the remaining byte budget.",
+      "mutate": [{"file": "rust/crates/domain/src/claim/footprint/limits.rs", "find": "upper <= MAX_REGION_BYTES - name - lower", "replace": "upper < MAX_REGION_BYTES - name - lower"}],
+      "expect": [{"file": "rust/crates/domain/src/claim/footprint/limits.rs", "function": "region_fits", "category": "postcondition not satisfied"}]
+    },
+    "w25_c15_bound_size": {
+      "defect": "Charge an absent bound as one byte.",
+      "mutate": [{"file": "rust/crates/domain/src/claim/claim_step.rs", "find": "    match length { Some(n) => n, None => 0 }\n", "replace": "    match length { Some(n) => n, None => 1 }\n"}],
+      "expect": [{"file": "rust/crates/domain/src/claim/claim_step.rs", "function": "bound_size", "category": "postcondition not satisfied"}]
+    },
+    "w25_c15_compare": {
+      "defect": "Sort a longer key before its matching prefix.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "    left.len().cmp(&right.len())\n", "replace": "    right.len().cmp(&left.len())\n"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "compare", "category": "postcondition not satisfied"}]
+    },
+    "w25_c15_unbounded_range_still_needs_measurement": {
+      "defect": "Skip measurement when both bounds are absent.",
+      "mutate": [{"file": "verification/verus/w25_c15_steps/laws.rs", "find": "range::encoded_too_large(Some(encoded))", "replace": "range::encoded_too_large(None)"}],
+      "expect": [{"file": "verification/verus/w25_c15_steps/laws.rs", "function": "unbounded_range_still_needs_measurement", "category": "assertion failed"}]
+    },
+    "w25_c15_equal_bounds_survive_but_reversed_bounds_do_not": {
+      "defect": "Exchange the lower and upper bounds during admission.",
+      "mutate": [{"file": "verification/verus/w25_c15_steps/laws.rs", "find": "let check = range::range_check(index, Some(lower), Some(upper));", "replace": "let check = range::range_check(index, Some(upper), Some(lower));"}],
+      "expect": [{"file": "verification/verus/w25_c15_steps/laws.rs", "function": "equal_bounds_survive_but_reversed_bounds_do_not", "category": "assertion failed"}]
+    },
+    "w25_c15_a_missing_measurement_never_certifies_the_final_footprint": {
+      "defect": "Treat a missing footprint measurement as zero bytes.",
+      "mutate": [{"file": "verification/verus/w25_c15_steps/laws.rs", "find": "limits::footprint_fits(None)", "replace": "limits::footprint_fits(Some(0))"}],
+      "expect": [{"file": "verification/verus/w25_c15_steps/laws.rs", "function": "a_missing_measurement_never_certifies_the_final_footprint", "category": "assertion failed"}]
+    },
+    "w25_c15_numeric_and_temporal_overflow_share_only_the_range_class": {
+      "defect": "Classify an invalid date as a temporal overflow.",
+      "mutate": [{"file": "verification/verus/w25_c15_steps/laws.rs", "find": "errors_step::number(false) == errors_step::time(false)", "replace": "errors_step::number(false) == errors_step::time(true)"}],
+      "expect": [{"file": "verification/verus/w25_c15_steps/laws.rs", "function": "numeric_and_temporal_overflow_share_only_the_range_class", "category": "postcondition not satisfied"}]
+    },
+    "w25_c15_moving_keeps_the_old_floor": {
+      "defect": "Project the witness while a move is in progress.",
+      "mutate": [{"file": "verification/verus/w25_c15_steps/laws.rs", "find": "parked_floor_step::permitted(true, witness)", "replace": "parked_floor_step::permitted(false, witness)"}],
+      "expect": [{"file": "verification/verus/w25_c15_steps/laws.rs", "function": "moving_keeps_the_old_floor", "category": "postcondition not satisfied"}]
+    },
     "w25_c15_unbounded_cost": {
       "defect": "Charges an absent endpoint as one byte.",
       "mutate": [
