@@ -67,6 +67,7 @@ proof fn one_more_among<T>(deltas: Seq<(Version, T)>, names: spec_fn(T) -> bool,
 
 /// One result of applying `op` to exactly the first `count` deltas, in order.
 /// This relation needs no interpretation of the masks, or even a deterministic operation.
+#[verifier::opaque]
 pub(super) open spec fn applied<T, F: Fn(T, &T) -> T>(
     op: F, first: T, deltas: Seq<(Version, T)>, count: int, out: T,
 ) -> bool
@@ -89,6 +90,7 @@ proof fn one_more_step<T, F: Fn(T, &T) -> T>(
         call_ensures(op, (prev, &deltas[count].1), out),
     ensures applied(op, first, deltas, count + 1, out),
 {
+    reveal(applied);
     assert(call_ensures(op, (prev, &deltas[(count + 1) - 1].1), out)
         && applied(op, first, deltas, (count + 1) - 1, prev));
     assert(exists|held: T| #[trigger] call_ensures(op, (held, &deltas[(count + 1) - 1].1), out)
@@ -109,6 +111,7 @@ proof fn joined_rows<T, J: Fn(T, &T) -> T>(
         names(out) == prefix_masked(names(first), naming(deltas, names), count),
     decreases count,
 {
+    reveal(applied);
     if count > 0 {
         let prev = choose|prev: T| #[trigger] call_ensures(join, (prev, &deltas[count - 1].1), out)
             && applied(join, first, deltas, count - 1, prev);
@@ -137,6 +140,7 @@ proof fn remaining_rows<T, L: Fn(T, &T) -> T>(
     ensures names(out) == (names(first) && !among(deltas, names, count)),
     decreases count,
 {
+    reveal(applied);
     if count > 0 {
         let prev = choose|prev: T| #[trigger] call_ensures(less, (prev, &deltas[count - 1].1), out)
             && applied(less, first, deltas, count - 1, prev);
@@ -231,6 +235,8 @@ pub(super) proof fn a_reader_misses_what_was_retracted_by_its_opening<T>(
 pub(super) fn gathered<T, J: Fn(T, &T) -> T>(base: T, deltas: &Deltas<T>, cut: Version, join: J) -> T {
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost list = deltas.list(); let ghost first = base; }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(applied(join, first, list, 0, first)) by { reveal(applied); } }
     let seen = deltas.seen(cut);
     let mut out = base;
     let mut at = 0usize;
@@ -283,6 +289,8 @@ fn still_seen<T, L: Fn(T, &T) -> T>(base: &T, deltas: &Deltas<T>, cut: Version, 
     let mut out = less(more, base);
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost first = out; }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(applied(less, first, list, 0, first)) by { reveal(applied); } }
     let mut at = 0usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
@@ -395,6 +403,8 @@ pub(super) fn record<T, L: Fn(T, &T) -> T, J: FnOnce(T, T) -> T, C: Fn(&T) -> us
 pub(super) fn folded<T, J: Fn(T, &T) -> T>(base: T, deltas: &mut Deltas<T>, floor: Version, join: J) -> T {
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost before = deltas.list(); let ghost first = base; }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(applied(join, first, before, 0, first)) by { reveal(applied); } }
     let taken = deltas.take_through(floor);
     let mut out = base;
     let mut at = 0usize;

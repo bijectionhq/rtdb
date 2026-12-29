@@ -38,6 +38,7 @@ pub open spec fn shown(cell: Option<&[u8]>) -> Option<Seq<u8>> {
 }
 
 /// How many of the rows from `from` up to `to` hold a value.
+#[verifier::opaque]
 pub open spec fn present_among(present: Seq<bool>, from: int, to: int) -> nat
     decreases to - from,
 {
@@ -53,6 +54,7 @@ pub proof fn a_count_speaks_of_each_row(present: Seq<bool>, from: int, to: int)
         present_among(present, from, to) == to - from ==> forall|row: int| from <= row < to ==> #[trigger] present[row],
     decreases to - from,
 {
+    reveal(present_among);
     if from < to { a_count_speaks_of_each_row(present, from, to - 1); }
 }
 
@@ -215,6 +217,11 @@ pub(crate) fn number_bounds<E, F: Fn(usize) -> Result<Option<u64>, E>>(
 pub(crate) fn count_present<E, F: Fn(usize) -> Result<bool, E>>(from: usize, to: usize, is_present: F) -> Result<usize, E> {
     let mut count = 0usize;
     let mut row = from;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|present: Seq<bool>| #[trigger] reads_present(from, to, is_present, present) implies
+            present_among(present, from as int, from as int) == 0 by { reveal(present_among); }
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             from <= row <= to,
@@ -231,6 +238,7 @@ pub(crate) fn count_present<E, F: Fn(usize) -> Result<bool, E>>(from: usize, to:
         proof! {
             assert forall|present: Seq<bool>| #[trigger] reads_present(from, to, is_present, present) implies
                 count == present_among(present, from as int, row + 1) by {
+                reveal(present_among);
                 assert(present[row as int] == found);
             }
         }
