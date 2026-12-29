@@ -411,7 +411,8 @@ fn retain_schema(schema: &mut FFI_ArrowSchema, reservation: Arc<MemoryReservatio
     Ok(())
 }
 /// # Safety
-/// The pointer is null or an array that [`attach_export_owner`] prepared.
+/// A non-null pointer lends exclusive access to an array prepared by [`attach_export_owner`].
+/// A live array still carries its unique lease and this callback as a pair.
 #[allow(unsafe_code)]
 unsafe extern "C" fn release_array(pointer: *mut FFI_ArrowArray) {
     // SAFETY: a set `release` means that the lease was not taken back yet. It then gets arrow-rs's own fields again,
@@ -427,10 +428,13 @@ unsafe extern "C" fn release_array(pointer: *mut FFI_ArrowArray) {
     }));
 }
 /// # Safety
-/// The pointer is null or a schema that [`retain_schema`] prepared.
+/// A non-null pointer lends exclusive access to a schema prepared by [`retain_schema`].
+/// A live schema still carries its unique lease and this callback as a pair.
 #[allow(unsafe_code)]
 unsafe extern "C" fn release_schema(pointer: *mut FFI_ArrowSchema) {
-    // SAFETY: as for `release_array`.
+    // SAFETY: a live header owns the Box installed by retain_schema. Restore the
+    // original format and callback pair before calling Arrow, keeping the replacement
+    // string and reservation alive until it returns. A cleared callback owns no lease.
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
         let Some(schema) = pointer.as_mut() else { return; };
         if schema.release().is_none() { return; }
@@ -445,7 +449,7 @@ unsafe extern "C" fn release_schema(pointer: *mut FFI_ArrowSchema) {
 
 mod foreign {
     use super::{FFI_ArrowSchema, Result, schema_header};
-    use super::super::invalid;
+    use super::super::{add, invalid};
 
     /// Only a producer borrow or a descendant of that borrow can supply this view.
     #[derive(Clone, Copy)]
@@ -467,6 +471,34 @@ mod foreign {
         }
 
         pub(super) fn as_ffi(&self) -> &'a FFI_ArrowSchema { self.0 }
+
+        #[allow(unsafe_code)]
+        pub(super) fn visit_metadata(self, mut visit: impl FnMut(&[u8], bool) -> Result<()>) -> Result<()> {
+            let base = schema_header(self.0).metadata.cast::<u8>();
+            if base.is_null() { return Ok(()); }
+            let mut offset = 0;
+            let mut take = |length: usize| -> Result<&'a [u8]> {
+                let next = add(offset, length)?;
+                // SAFETY: borrow guarantees one immutable allocation through the first
+                // invalid prefix. We take exactly one prefix or its nonnegative payload,
+                // in order, and stop on error. Byte slices require no word alignment.
+                let bytes = unsafe { std::slice::from_raw_parts(base.wrapping_add(offset), length) };
+                offset = next;
+                Ok(bytes)
+            };
+            let prefix = |bytes: &[u8], error: &'static str| -> Result<usize> {
+                let word = i32::from_ne_bytes(bytes.try_into().map_err(|_| invalid(error))?);
+                usize::try_from(word).map_err(|_| invalid(error))
+            };
+            let count = prefix(take(size_of::<i32>())?, "Arrow metadata has a negative entry count")?;
+            for _ in 0..count {
+                for is_key in [true, false] {
+                    let length = prefix(take(size_of::<i32>())?, "Arrow metadata has a negative string length")?;
+                    visit(take(length)?, is_key)?;
+                }
+            }
+            Ok(())
+        }
 
         pub(super) fn dictionary(self) -> Result<Option<Self>> {
             if !schema_header(self.0).dictionary.is_aligned() {
@@ -515,7 +547,7 @@ fn foreign_schema_bound(schema: ForeignSchema<'_>, depth: usize) -> Result<usize
         // SAFETY: the producer's strings end in NUL.
         if !pointer.is_null() { bytes = super::add(bytes, super::mul(unsafe { CStr::from_ptr(pointer) }.to_bytes().len(), 8)?)?; }
     }
-    visit_foreign_metadata(schema, |text, _| {
+    schema.visit_metadata(|text, _| {
         bytes = super::add(bytes, super::add(super::mul(text.len(), 8)?, 256)?)?;
         Ok(())
     })?;
@@ -528,37 +560,9 @@ fn foreign_schema_bound(schema: ForeignSchema<'_>, depth: usize) -> Result<usize
     Ok(bytes)
 }
 
-#[allow(unsafe_code)]
-fn visit_foreign_metadata(schema: ForeignSchema<'_>, mut visit: impl FnMut(&[u8], bool) -> Result<()>) -> Result<()> {
-    let base = schema_header(schema.as_ffi()).metadata.cast::<u8>();
-    if base.is_null() { return Ok(()); }
-    let prefix = |offset: &mut usize, error: &'static str| -> Result<usize> {
-        let next = super::add(*offset, size_of::<i32>())?;
-        // SAFETY: the cursor starts at the count or follows a complete prefix
-        // or payload. ForeignSchema lends each such word, even at odd offsets.
-        let word = unsafe { base.wrapping_add(*offset).cast::<i32>().read_unaligned() };
-        *offset = next;
-        usize::try_from(word).map_err(|_| super::invalid(error))
-    };
-    let mut offset = 0;
-    let count = prefix(&mut offset, "Arrow metadata has a negative entry count")?;
-    for _ in 0..count {
-        for is_key in [true, false] {
-            let length = prefix(&mut offset, "Arrow metadata has a negative string length")?;
-            let next = super::add(offset, length)?;
-            // SAFETY: the producer supplies `length` readable bytes immediately after
-            // the length field in the same live metadata allocation.
-            let text = unsafe { std::slice::from_raw_parts(base.wrapping_add(offset), length) };
-            visit(text, is_key)?;
-            offset = next;
-        }
-    }
-    Ok(())
-}
-
 /// Arrow's schema parser can skip metadata on dictionary value nodes.
 fn foreign_schema_needs_carrier(schema: ForeignSchema<'_>, dictionary_order: &mut Vec<bool>) -> Result<bool> {
-    visit_foreign_metadata(schema, |text, is_key| {
+    schema.visit_metadata(|text, is_key| {
         let text = std::str::from_utf8(text).map_err(|error| arrow_error(error.into()))?;
         if is_key && reserved_decimal_key(text) {
             return Err(super::invalid("External Arrow metadata uses a reserved decimal key"));
@@ -970,7 +974,7 @@ fn c_schema_metadata_stops_at_the_first_negative_prefix() {
             ForeignSchema::borrow(&schema)
         };
         let mut keys = 0;
-        let result = visit_foreign_metadata(root, |text, is_key| {
+        let result = root.visit_metadata(|text, is_key| {
             assert!(is_key);
             assert_eq!(text, b"k");
             keys += 1;
@@ -979,6 +983,33 @@ fn c_schema_metadata_stops_at_the_first_negative_prefix() {
         assert!(result.is_err());
         assert_eq!(keys, expected_keys);
     }
+}
+
+#[cfg(test)]
+#[test]
+#[allow(unsafe_code)]
+fn c_schema_metadata_visits_binary_and_empty_fields_in_wire_order() {
+    let mut metadata = 2i32.to_ne_bytes().to_vec();
+    let fields = [b"a".as_slice(), b"\0\xff", b"xyz", b""];
+    for field in fields {
+        metadata.extend_from_slice(&(field.len() as i32).to_ne_bytes());
+        metadata.extend_from_slice(field);
+    }
+    let mut schema = FFI_ArrowSchema::empty();
+    // SAFETY: the empty header has no release callback and the immutable vector
+    // holds both complete entries for the entire visit.
+    let root = unsafe {
+        (*std::ptr::from_mut(&mut schema).cast::<SchemaHeader>()).metadata = metadata.as_ptr().cast();
+        ForeignSchema::borrow(&schema)
+    };
+    let mut expected = fields.into_iter().enumerate();
+    root.visit_metadata(|bytes, is_key| {
+        let (index, field) = expected.next().unwrap();
+        assert_eq!(is_key, index % 2 == 0);
+        assert_eq!(bytes, field);
+        Ok(())
+    }).unwrap();
+    assert!(expected.next().is_none());
 }
 
 #[cfg(test)]
