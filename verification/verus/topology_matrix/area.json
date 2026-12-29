@@ -46,6 +46,81 @@
     "proof::laws::a_symbol_names_one_dimension": "verification/verus/topology_matrix/laws.rs"
   },
   "controls": {
+    "law_disjoint_as_intersection": {
+      "defect": "Use the intersection verdict for disjointness.",
+      "mutate": [{"file": "verification/verus/topology_matrix/laws.rs", "find": "let apart = evaluate_matrix(cells, left, right, Predicate::Disjoint);", "replace": "let apart = evaluate_matrix(cells, left, right, Predicate::Intersects);"}],
+      "expect": [{"file": "verification/verus/topology_matrix/laws.rs", "function": "disjoint_is_no_intersection", "category": "assertion failed"}]
+    },
+    "law_touch_as_intersection": {
+      "defect": "Treat an interior overlap as a boundary touch.",
+      "mutate": [{"file": "verification/verus/topology_matrix/laws.rs", "find": "let touches = evaluate_matrix(cells, left, right, Predicate::Touches);", "replace": "let touches = evaluate_matrix(cells, left, right, Predicate::Intersects);"}],
+      "expect": [{"file": "verification/verus/topology_matrix/laws.rs", "function": "a_named_relation_meets", "category": "assertion failed"}]
+    },
+    "law_one_way_equality": {
+      "defect": "Declare equality on one-way coverage.",
+      "mutate": [{"file": "verification/verus/topology_matrix/laws.rs", "find": "let equals = evaluate_matrix(cells, left, right, Predicate::Equals);", "replace": "let equals = evaluate_matrix(cells, left, right, Predicate::Covers);"}],
+      "expect": [{"file": "verification/verus/topology_matrix/laws.rs", "function": "covers_both_ways_is_equal", "category": "assertion failed"}]
+    },
+    "law_reverse_to_disjoint": {
+      "defect": "Ask about disjointness when reversing an intersection query.",
+      "mutate": [{"file": "verification/verus/topology_matrix/laws.rs", "find": "evaluate_matrix(other, right, left, Predicate::Intersects)", "replace": "evaluate_matrix(other, right, left, Predicate::Disjoint)"}],
+      "expect": [{"file": "verification/verus/topology_matrix/laws.rs", "function": "a_symmetric_predicate_has_one_answer", "category": "assertion failed"}]
+    },
+    "law_keep_direction": {
+      "defect": "Reverse the shapes without reversing a directional predicate.",
+      "mutate": [{"file": "verification/verus/topology_matrix/laws.rs", "find": "evaluate_matrix(other, right, left, turned_question)", "replace": "evaluate_matrix(other, right, left, predicate)"}],
+      "expect": [{"file": "verification/verus/topology_matrix/laws.rs", "function": "a_question_turns_with_its_shapes", "category": "assertion failed"}]
+    },
+    "law_partial_intersection_only": {
+      "defect": "Use intersection for every predicate on the partially read matrix.",
+      "mutate": [{"file": "verification/verus/topology_matrix/laws.rs", "find": "evaluate_matrix(seen, left, right, predicate)", "replace": "evaluate_matrix(seen, left, right, Predicate::Intersects)"}],
+      "expect": [{"file": "verification/verus/topology_matrix/laws.rs", "function": "unread_regions_change_no_answer", "category": "assertion failed"}]
+    },
+    "law_empty_disjoint_as_contains": {
+      "defect": "Answer disjointness with containment for empty shapes.",
+      "mutate": [{"file": "verification/verus/topology_matrix/laws.rs", "find": "Predicate::Disjoint.apart(left_empty, right_empty)", "replace": "Predicate::Contains.apart(left_empty, right_empty)"}],
+      "expect": [{"file": "verification/verus/topology_matrix/laws.rs", "function": "empty_shapes_keep_the_laws", "category": "assertion failed"}]
+    },
+    "law_shortcut_always_disjoint": {
+      "defect": "Return the disjoint verdict for every separated-shape query.",
+      "mutate": [{"file": "verification/verus/topology_matrix/laws.rs", "find": "predicate.apart(false, false)", "replace": "Predicate::Disjoint.apart(false, false)"}],
+      "expect": [{"file": "verification/verus/topology_matrix/laws.rs", "function": "the_short_answer_is_that_of_the_matrix", "category": "assertion failed"}]
+    },
+    "law_omit_right_points": {
+      "defect": "Ignore points unique to the right set when deciding equality.",
+      "mutate": [{"file": "verification/verus/topology_matrix/laws.rs", "find": "point_cells(common, left_alone, right_alone)", "replace": "point_cells(common, left_alone, false)"}],
+      "expect": [{"file": "verification/verus/topology_matrix/laws.rs", "function": "point_sets_are_equal_where_neither_is_alone", "category": "assertion failed"}]
+    },
+    "law_repeat_original_turn": {
+      "defect": "Transpose the original matrix twice independently and leave it transposed.",
+      "mutate": [{"file": "verification/verus/topology_matrix/laws.rs", "find": "let twice = turned_matrix(&once);", "replace": "let twice = turned_matrix(cells);"}],
+      "expect": [{"file": "verification/verus/topology_matrix/laws.rs", "function": "two_turns_are_none", "category": "assertion failed"}]
+    },
+    "law_swap_sample_axes": {
+      "defect": "Write the first sample to the transposed cell in the reverse traversal.",
+      "mutate": [{"file": "verification/verus/topology_matrix/laws.rs", "find": "note(&mut other, i, j, first)", "replace": "note(&mut other, j, i, first)"}],
+      "expect": [{"file": "verification/verus/topology_matrix/laws.rs", "function": "samples_have_no_order", "category": "assertion failed"}]
+    },
+    "law_reuse_dimension": {
+      "defect": "Encode the first dimension again for the second symbol.",
+      "mutate": [{"file": "verification/verus/topology_matrix/laws.rs", "find": "let other = symbol(b);", "replace": "let other = symbol(a);"}],
+      "expect": [{"file": "verification/verus/topology_matrix/laws.rs", "function": "a_symbol_names_one_dimension", "category": "assertion failed"}]
+    },
+    "law_omit_boundary_points": {
+      "defect": "Drop zero-dimensional contacts with the boundary.",
+      "mutate": [{"file": "verification/verus/topology_matrix/laws.rs", "find": "if full[0][1] >= 0", "replace": "if full[0][1] > 0"}],
+      "expect": [{"file": "verification/verus/topology_matrix/laws.rs", "function": "where_points_lie_tells_all", "category": "assertion failed"}]
+    },
+    "law_force_separation": {
+      "defect": "Take the separated-shape shortcut even when shapes are near.",
+      "mutate": [{"file": "verification/verus/topology_matrix/laws.rs", "find": "way(predicate, near, left, right)", "replace": "way(predicate, false, left, right)"}],
+      "expect": [{"file": "verification/verus/topology_matrix/laws.rs", "function": "a_known_answer_is_that_of_the_matrix", "category": "assertion failed"}]
+    },
+    "law_discard_point_membership": {
+      "defect": "Classify an isolated member point as outside the shape.",
+      "mutate": [{"file": "verification/verus/topology_matrix/laws.rs", "find": "place(area, beside, directions, is_point)", "replace": "place(area, beside, directions, false)"}],
+      "expect": [{"file": "verification/verus/topology_matrix/laws.rs", "function": "a_part_puts_its_points_in_the_shape", "category": "assertion failed"}]
+    },
     "a_common_boundary_is_no_contact": {
       "defect": "Two areas that share only a boundary do not intersect.",
       "mutate": [

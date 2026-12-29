@@ -43,6 +43,71 @@
     "proof::laws::a_shared_search_never_clears_an_unfinished_read": "verification/verus/unnamed_row/laws.rs"
   },
   "controls": {
+    "law_assume_empty_roots": {
+      "defect": "Excuse a relative whose final root reading is missing.",
+      "mutate": [{"file": "verification/verus/unnamed_row/laws.rs", "find": "relative_gone(false, None)", "replace": "relative_gone(false, Some(false))"}],
+      "expect": [{"file": "verification/verus/unnamed_row/laws.rs", "function": "a_live_root_keeps_the_relative_in_the_search", "category": "assertion failed"}]
+    },
+    "law_finish_shared_read": {
+      "defect": "Clear an incomplete shared search when no miss has yet been found.",
+      "mutate": [{"file": "verification/verus/unnamed_row/laws.rs", "find": "shared_findings(missed, unfinished)", "replace": "shared_findings(missed, false)"}],
+      "expect": [{"file": "verification/verus/unnamed_row/laws.rs", "function": "a_shared_search_never_clears_an_unfinished_read", "category": "assertion failed"}]
+    },
+    "law_skip_carrying_file": {
+      "defect": "Skip an unattached file that may carry the unit.",
+      "mutate": [{"file": "verification/verus/unnamed_row/laws.rs", "find": "is_read(true, attached, true)", "replace": "is_read(true, attached, false)"}],
+      "expect": [{"file": "verification/verus/unnamed_row/laws.rs", "function": "every_file_that_may_carry_the_unit_is_read", "category": "assertion failed"}]
+    },
+    "law_reverse_coverage": {
+      "defect": "Reverse the coverage comparison and skip roots newer than the erase.",
+      "mutate": [{"file": "verification/verus/unnamed_row/laws.rs", "find": "is_asked(covers, erased_at)", "replace": "is_asked(erased_at, covers)"}],
+      "expect": [{"file": "verification/verus/unnamed_row/laws.rs", "function": "the_first_root_past_the_erase_is_asked", "category": "assertion failed"}]
+    },
+    "law_leave_rows_owed": {
+      "defect": "Keep the row obligation open at the last entry.",
+      "mutate": [{"file": "verification/verus/unnamed_row/laws.rs", "find": "answers_for_rows(units, false)", "replace": "answers_for_rows(units, true)"}],
+      "expect": [{"file": "verification/verus/unnamed_row/laws.rs", "function": "the_last_entry_answers_for_the_rows", "category": "assertion failed"}]
+    },
+    "law_waive_missing_search": {
+      "defect": "Excuse a live relative without a covering search.",
+      "mutate": [{"file": "verification/verus/unnamed_row/laws.rs", "find": "search_owed(units, false, erased_at, searched, false)", "replace": "search_owed(units, false, erased_at, searched, true)"}],
+      "expect": [{"file": "verification/verus/unnamed_row/laws.rs", "function": "no_receipt_without_a_search_past_the_erase", "category": "assertion failed"}]
+    },
+    "law_credit_failed_audit": {
+      "defect": "Count a covering read after a failed audit.",
+      "mutate": [{"file": "verification/verus/unnamed_row/laws.rs", "find": "search_credit(passed, read)", "replace": "search_credit(true, read)"}],
+      "expect": [{"file": "verification/verus/unnamed_row/laws.rs", "function": "only_a_passing_audit_clears_the_search", "category": "assertion failed"}]
+    },
+    "law_promote_old_root": {
+      "defect": "Credit an old first root with reaching the erase position.",
+      "mutate": [{"file": "verification/verus/unnamed_row/laws.rs", "find": "read_through(None, first, erased_at)", "replace": "read_through(None, erased_at, erased_at)"}],
+      "expect": [{"file": "verification/verus/unnamed_row/laws.rs", "function": "a_pass_over_older_roots_leaves_the_search_owed", "category": "assertion failed"}]
+    },
+    "law_reset_coverage": {
+      "defect": "Lose an earlier covering root when the next root is older.",
+      "mutate": [{"file": "verification/verus/unnamed_row/laws.rs", "find": "read_through(read, after, erased_at)", "replace": "read_through(None, after, erased_at)"}],
+      "expect": [{"file": "verification/verus/unnamed_row/laws.rs", "function": "one_root_past_the_erase_ends_the_search", "category": "assertion failed"}]
+    },
+    "law_ignore_upload": {
+      "defect": "Allow an open upload to survive issuer closure.",
+      "mutate": [{"file": "verification/verus/unnamed_row/laws.rs", "find": "issuer_is_over(true, claims_closed, open_upload, roots)", "replace": "issuer_is_over(true, claims_closed, false, roots)"}],
+      "expect": [{"file": "verification/verus/unnamed_row/laws.rs", "function": "an_issuer_that_is_not_over_keeps_the_search_owed", "category": "assertion failed"}]
+    },
+    "law_ignore_listing": {
+      "defect": "Close an issuer whose only remaining roots are listed.",
+      "mutate": [{"file": "verification/verus/unnamed_row/laws.rs", "find": "roots_remain(live, pending, birth, listed);\n    let over", "replace": "roots_remain(live, pending, birth, 0);\n    let over"}],
+      "expect": [{"file": "verification/verus/unnamed_row/laws.rs", "function": "every_root_source_blocks_the_end", "category": "assertion failed"}]
+    },
+    "law_clear_fork_debt": {
+      "defect": "Mark a closing fork as searched despite outstanding work.",
+      "mutate": [{"file": "verification/verus/unnamed_row/laws.rs", "find": "by_own_entry(closes, owed)", "replace": "by_own_entry(closes, false)"}],
+      "expect": [{"file": "verification/verus/unnamed_row/laws.rs", "function": "a_fork_without_its_own_search_keeps_the_search_owed", "category": "assertion failed"}]
+    },
+    "law_omit_second_read": {
+      "defect": "Ignore forks first seen in the second scope reading.",
+      "mutate": [{"file": "verification/verus/unnamed_row/laws.rs", "find": "nothing_left(true, issuer, judged, again)", "replace": "nothing_left(true, issuer, judged, &[])"}],
+      "expect": [{"file": "verification/verus/unnamed_row/laws.rs", "function": "a_fork_that_was_born_during_the_search_keeps_it_owed", "category": "assertion failed"}]
+    },
     "an_unread_relative_is_counted_as_gone": {
       "defect": "A relative whose end was never witnessed is excused from the search.",
       "mutate": [

@@ -39,6 +39,86 @@
     "proof::told_end::terminal_look_step": "rust/crates/head-look/src/told_end.rs"
   },
   "controls": {
+    "law_invent_drop_record": {
+      "defect": "Supply a nonexistent drop record for a silent head.",
+      "mutate": [{"file": "verification/verus/told_end/laws.rs", "find": "told_end(end, false, loss, name)", "replace": "told_end(end, true, loss, name)"}],
+      "expect": [{"file": "verification/verus/told_end/laws.rs", "function": "a_drop_needs_its_proof", "category": "assertion failed"}]
+    },
+    "law_discard_terminal_name": {
+      "defect": "Read every continuing terminal as an unnamed drop.",
+      "mutate": [{"file": "verification/verus/told_end/laws.rs", "find": "told_end(read_end(kind), false, loss, name)", "replace": "told_end(read_end(EndKind::Terminal { named: false }), false, loss, name)"}],
+      "expect": [{"file": "verification/verus/told_end/laws.rs", "function": "data_that_lives_on_is_no_drop", "category": "assertion failed"}]
+    },
+    "law_name_dropped_head": {
+      "defect": "Give the dropped head a successor and suppress its drop.",
+      "mutate": [{"file": "verification/verus/told_end/laws.rs", "find": "read_end(EndKind::Terminal { named: false })", "replace": "read_end(EndKind::Terminal { named: true })"}],
+      "expect": [{"file": "verification/verus/told_end/laws.rs", "function": "a_dropped_head_is_told", "category": "assertion failed"}]
+    },
+    "law_decide_pending_loss": {
+      "defect": "Report a pending loss before the name confirms its seal.",
+      "mutate": [{"file": "verification/verus/told_end/laws.rs", "find": "EndRead::Silent, false, LossRead::Pending, name", "replace": "EndRead::Silent, false, LossRead::Decided, name"}],
+      "expect": [{"file": "verification/verus/told_end/laws.rs", "function": "a_pending_loss_waits_for_its_seal", "category": "assertion failed"}]
+    },
+    "law_assume_coverage": {
+      "defect": "Give an admitted reader evidence outside its coverage.",
+      "mutate": [{"file": "verification/verus/told_end/laws.rs", "find": "hears_end(same_birth, audience, covered)", "replace": "hears_end(same_birth, audience, true)"}],
+      "expect": [{"file": "verification/verus/told_end/laws.rs", "function": "the_birth_key_alone_admits_nobody", "category": "assertion failed"}]
+    },
+    "law_admit_unrecorded": {
+      "defect": "Treat a missing audience record as admission.",
+      "mutate": [{"file": "verification/verus/told_end/laws.rs", "find": "hears_end(same_birth, AudienceRead::Unrecorded, covered)", "replace": "hears_end(same_birth, AudienceRead::Admits, covered)"}],
+      "expect": [{"file": "verification/verus/told_end/laws.rs", "function": "an_unrecorded_audience_hears_nothing", "category": "assertion failed"}]
+    },
+    "law_forget_birth": {
+      "defect": "Lose the matching birth of an admitted reader.",
+      "mutate": [{"file": "verification/verus/told_end/laws.rs", "find": "hears_end(true, AudienceRead::Admits, true)", "replace": "hears_end(false, AudienceRead::Admits, true)"}],
+      "expect": [{"file": "verification/verus/told_end/laws.rs", "function": "an_admitted_reader_hears_the_end", "category": "assertion failed"}]
+    },
+    "law_disclose_statement": {
+      "defect": "Disclose a head statement to an unheard caller.",
+      "mutate": [{"file": "verification/verus/told_end/laws.rs", "find": "state_end(false, look, kept)", "replace": "state_end(true, look, kept)"}],
+      "expect": [{"file": "verification/verus/told_end/laws.rs", "function": "an_unheard_caller_learns_nothing", "category": "assertion failed"}]
+    },
+    "law_invent_head_read": {
+      "defect": "Sign an end by fabricating a successful head read.",
+      "mutate": [{"file": "verification/verus/told_end/laws.rs", "find": "state_end(heard, look, kept)", "replace": "state_end(heard, HeadLook::Read(EndRead::Ended), kept)"}],
+      "expect": [{"file": "verification/verus/told_end/laws.rs", "function": "a_record_alone_is_not_signed", "category": "assertion failed"}]
+    },
+    "law_sign_drop": {
+      "defect": "Sign a drop for a head that did not report one.",
+      "mutate": [{"file": "verification/verus/told_end/laws.rs", "find": "state_end(heard, HeadLook::Read(end), kept)", "replace": "state_end(heard, HeadLook::Read(EndRead::Dropped), kept)"}],
+      "expect": [{"file": "verification/verus/told_end/laws.rs", "function": "only_a_dropped_head_is_signed_as_dropped", "category": "assertion failed"}]
+    },
+    "law_ignore_fact_conflict": {
+      "defect": "Hide contradictory facts when the recorded end kind agrees.",
+      "mutate": [{"file": "verification/verus/told_end/laws.rs", "find": "KeptEnd::Recorded { kind, same_facts }", "replace": "KeptEnd::Recorded { kind, same_facts: true }"}],
+      "expect": [{"file": "verification/verus/told_end/laws.rs", "function": "a_contradiction_is_reported", "category": "assertion failed"}]
+    },
+    "law_require_record": {
+      "defect": "Withhold a witnessed end when no separate record exists.",
+      "mutate": [{"file": "verification/verus/told_end/laws.rs", "find": "state_end(true, HeadLook::Read(end), KeptEnd::Unrecorded)", "replace": "state_end(false, HeadLook::Read(end), KeptEnd::Unrecorded)"}],
+      "expect": [{"file": "verification/verus/told_end/laws.rs", "function": "a_stated_end_is_signed", "category": "assertion failed"}]
+    },
+    "law_ignore_position": {
+      "defect": "Accept a different end position at the requested version.",
+      "mutate": [{"file": "verification/verus/told_end/laws.rs", "find": "head_version: Some(version), position: Some(position)", "replace": "head_version: Some(version), position: None"}],
+      "expect": [{"file": "verification/verus/told_end/laws.rs", "function": "an_end_elsewhere_exits_with_another_code", "category": "assertion failed"}]
+    },
+    "law_position_as_version": {
+      "defect": "Compare the requested version against the log position.",
+      "mutate": [{"file": "verification/verus/told_end/laws.rs", "find": "head_version: Some(at.head_version), position: Some(at.position)", "replace": "head_version: Some(at.position), position: Some(at.position)"}],
+      "expect": [{"file": "verification/verus/told_end/laws.rs", "function": "a_stated_place_is_found", "category": "assertion failed"}]
+    },
+    "law_default_position_zero": {
+      "defect": "Constrain an unspecified end position to zero.",
+      "mutate": [{"file": "verification/verus/told_end/laws.rs", "find": "own_look(root, NamedPlace::default())", "replace": "own_look(root, NamedPlace { head_version: None, position: Some(0) })"}],
+      "expect": [{"file": "verification/verus/told_end/laws.rs", "function": "an_unqualified_look_accepts_any_end_place", "category": "assertion failed"}]
+    },
+    "law_lose_successor": {
+      "defect": "Discard the successor of a settled loss.",
+      "mutate": [{"file": "verification/verus/told_end/laws.rs", "find": "successor: Some(next), order: None", "replace": "successor: None, order: None"}],
+      "expect": [{"file": "verification/verus/told_end/laws.rs", "function": "a_loss_preserves_its_successor", "category": "assertion failed"}]
+    },
     "unnamed_version_requires_zero": {
       "defect": "A look without coordinates refuses a nonzero head version.",
       "mutate": [
