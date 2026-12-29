@@ -2904,3 +2904,108 @@ pub(super) fn set_walk(model: &[u32], front: &[u32], back: &[u32]) -> bool {
         && ordered_set_failure(front, model).is_none()
         && reverse_set_failure(front, back).is_none()
 }
+
+// Probe the first excluded key and the far end of the key space.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (map.held(24u32) is None && map.held(u32::MAX) is None),
+))]
+pub(super) fn outside_map<M: Tables<u32, u32>>(map: &M) -> bool {
+    read_value(map, 24).is_none() && read_value(map, u32::MAX).is_none()
+}
+
+// A map has only one value per key, unlike the duplicate-bearing list fixture.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match (first, filtered) {
+        (None, _) => filtered is None,
+        (Some(a), _) => if a.1 % 2 == 1 { filtered == first }
+            else { filtered is Some ==> a.0 < filtered->Some_0.0 && filtered->Some_0.1 % 2 == 1 },
+    }),
+))]
+pub(super) fn filtered_map_hit(first: Option<(u32, u32)>, filtered: Option<(u32, u32)>) -> bool {
+    match (first, filtered) {
+        (None, hit) => hit.is_none(),
+        (Some((_, value)), _) if value % 2 == 1 => first == filtered,
+        (Some((key, _)), Some((next, value))) => key < next && value % 2 == 1,
+        (Some(_), None) => true,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (before != after && old_min is Some && old_min == new_min),
+))]
+pub(super) fn reordered_duplicates(
+    before: Option<u32>, after: Option<u32>, old_min: Option<(u32, u32)>, new_min: Option<(u32, u32)>,
+) -> bool {
+    before != after && old_min.is_some() && old_min == new_min
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (1 <= key <= 4 && value == 10 * key),
+))]
+pub(super) fn trace_payload(key: i32, value: i32) -> bool {
+    key >= 1 && key <= 4 && value == key * 10
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires step < 168,
+    ensures out == (key == (step * 7) % 24 && prior == shared_before(step as nat, key)
+        && map.held(key) == prior),
+))]
+pub(super) fn shared_before_edit<M: Tables<u32, u32>>(map: &M, step: u32, key: u32, prior: Option<u32>) -> bool {
+    key == map_key(step) && prior == shared_value(step, key) && read_value(map, key) == prior
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires step < 96,
+    ensures out == (key == (step * 7) % 24 && map.held(key) == last_visit(step as int, (key * 7) % 24, 24)),
+))]
+pub(super) fn standard_before_edit<M: Tables<u32, u32>>(map: &M, step: u32, key: u32) -> bool {
+    key == map_key(step) && standard_snapshot_key(map, step, key)
+}
+
+// Only the unbounded start and inclusive maximum can yield all three instants.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (third == (if after is None && through == i64::MAX { Some(i64::MAX) } else { None })
+        && fourth is None),
+))]
+pub(super) fn time_tail(after: Option<i64>, through: i64, third: Option<i64>, fourth: Option<i64>) -> bool {
+    let full = after.is_none() && through == i64::MAX;
+    fourth.is_none() && third == (if full { Some(i64::MAX) } else { None })
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match result { Ok(_) => false, Err(v) => held == Some(v) }),
+))]
+pub(super) fn alias_refusal(held: Option<u32>, result: Result<(), u32>) -> bool {
+    match result { Ok(()) => false, Err(value) => held == Some(value) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires step < 60,
+    ensures out == (item == (step * 5) % 11 && observed == present_before(step, item)
+        && observed == prior@.contains(item)),
+))]
+pub(super) fn set_before_edit(prior: &[u32], step: u32, item: u32, observed: bool) -> bool {
+    item == set_item(step) && set_snapshot_item(prior, step, item, observed)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (sentinel && !past_end && !maximum),
+))]
+pub(super) fn set_boundary(sentinel: bool, past_end: bool, maximum: bool) -> bool {
+    sentinel && !past_end && !maximum
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (size == 0 && !first && !sibling && !retained && !last),
+))]
+pub(super) fn cleared_pairs(size: usize, first: bool, sibling: bool, retained: bool, last: bool) -> bool {
+    size == 0 && cleared_selection(first, sibling) && cleared_selection(retained, last)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (removed && !present && empty),
+))]
+pub(super) fn last_member_removed(removed: bool, present: bool, empty: bool) -> bool {
+    removed && !present && empty
+}
