@@ -218,21 +218,6 @@ pub mod v1 {
         use rtdb_wire::told::field::Refused;
         use rtdb_storage_encoding::reach::{Reach, limit_of, reach};
 
-        impl HistoryWindow {
-            /// The window from `not_before` on and until `before`. An end without a limit is said to have none.
-            pub fn between(not_before: Option<i64>, before: Option<i64>) -> Self { crate::carried::window_message(not_before, before) }
-
-            /// The window of a write that may land at any time.
-            pub fn open() -> Self { Self::between(None, None) }
-
-            /// The two limits of `window`. A window that was left out is refused, and so is one that leaves out an end.
-            pub fn limits(window: Option<&Self>) -> Result<(Option<i64>, Option<i64>), Refused> {
-                let window = rtdb_wire::told::field::present("within", window)?;
-                let crate::carried::Ends { from, to } = crate::carried::window(window);
-                Ok((limit_of("within.start", from)?, limit_of("within.end", to)?))
-            }
-        }
-
         /// Which database a call is for: the one of an id, or whichever one has the name. A call that says neither is refused.
         macro_rules! identities {
             ($($module:ident, $field:literal;)*) => {$(

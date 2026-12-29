@@ -299,7 +299,6 @@ rust/crates/adapter-api/src/lib.rs	held_conditions	shell	Folds the three submitt
 rust/crates/adapter-api/src/lib.rs	named_database	shell	gives the id of the one variant that holds one
 rust/crates/adapter-api/src/lib.rs	new	shell	a refusal without a recorded cut
 rust/crates/adapter-api/src/lib.rs	of	shell	one variant for a value and one for none
-rust/crates/adapter-api/src/lib.rs	open	shell	asks for a window without either end
 rust/crates/adapter-api/src/lib.rs	placed	shell	gives each argument the field of its own name
 rust/crates/adapter-api/src/lib.rs	program	shell	Projects query_list and the selector into query_program, or folds every guard and mutation with include_operation for transaction_program.
 rust/crates/adapter-api/src/lib.rs	recorded	shell	a refusal with its recorded cut, which is never uncertain

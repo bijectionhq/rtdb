@@ -13,7 +13,8 @@ use vstd::prelude::*;
 
 use bytes::Bytes;
 use rtdb_submit::submit::Instant;
-use rtdb_storage_encoding::reach::{reach, Reach};
+use rtdb_storage_encoding::needed::{present, Refused};
+use rtdb_storage_encoding::reach::{limit_of, reach, Reach};
 use crate::{
     peer::observation::v1::{RegionLoss, RestoreRequest},
     v1::tables::{
@@ -214,6 +215,46 @@ pub fn window_message(not_before: Option<i64>, before: Option<i64>) -> HistoryWi
     HistoryWindow {
         start: Some(match reach(not_before) { Reach::Everything => Start::FromAny(Empty {}), Reach::To(at) => Start::NotBefore(at) }),
         end: Some(match reach(before) { Reach::Everything => End::ToAny(Empty {}), Reach::To(at) => End::Before(at) }),
+    }
+}
+
+impl HistoryWindow {
+    /// The window from `not_before` on and until `before`. An end without a limit is said to have none.
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+        rtdb_storage_encoding::reach::says(window_says(out).from, not_before),
+        rtdb_storage_encoding::reach::says(window_says(out).to, before),
+    ))]
+    pub fn between(not_before: Option<i64>, before: Option<i64>) -> Self { window_message(not_before, before) }
+
+    /// The window of a write that may land at any time.
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+        window_says(out).from == Some(Reach::Everything),
+        window_says(out).to == Some(Reach::Everything),
+    ))]
+    pub fn open() -> Self { Self::between(None, None) }
+
+    /// The two limits of `window`. A window that was left out is refused, and so is one that leaves out an end.
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+        match window {
+            None => out matches Err(e) && e.field == "within",
+            Some(wire) => {
+                let ends = window_says(*wire);
+                if ends.from is None {
+                    out matches Err(e) && e.field == "within.start"
+                } else if ends.to is None {
+                    out matches Err(e) && e.field == "within.end"
+                } else {
+                    out matches Ok(pair)
+                        && rtdb_storage_encoding::reach::says(ends.from, pair.0)
+                        && rtdb_storage_encoding::reach::says(ends.to, pair.1)
+                }
+            },
+        },
+    ))]
+    pub fn limits(window: Option<&Self>) -> Result<(Option<i64>, Option<i64>), Refused> {
+        let window = present("within", window)?;
+        let Ends { from, to } = self::window(window);
+        Ok((limit_of("within.start", from)?, limit_of("within.end", to)?))
     }
 }
 

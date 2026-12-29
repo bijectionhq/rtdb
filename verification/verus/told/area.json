@@ -101,6 +101,9 @@
     "proof::carried::restore": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::window": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::window_message": "rust/crates/adapter-api/src/carried.rs",
+    "proof::messages::v1::tables::HistoryWindow::between": "rust/crates/adapter-api/src/carried.rs",
+    "proof::messages::v1::tables::HistoryWindow::open": "rust/crates/adapter-api/src/carried.rs",
+    "proof::messages::v1::tables::HistoryWindow::limits": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::bound": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::retract": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::bound_message": "rust/crates/adapter-api/src/carried.rs",
@@ -675,6 +678,11 @@
           "file": "verification/verus/told/laws.rs",
           "function": "a_window_crosses",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "limits",
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -727,6 +735,11 @@
           "file": "verification/verus/told/laws.rs",
           "function": "silence_reaches_nothing",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "limits",
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -794,6 +807,74 @@
         {
           "file": "rust/crates/adapter-api/src/carried.rs",
           "function": "window_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "between_reverses_bounds": {
+      "defect": "The constructor exchanges the two time bounds.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "Self { window_message(not_before, before) }",
+          "replace": "Self { window_message(before, not_before) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "between",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "open_starts_at_zero": {
+      "defect": "An open window excludes times before zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "Self::between(None, None)",
+          "replace": "Self::between(Some(0), None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "limits_repeats_start": {
+      "defect": "The reader uses the lower bound for both limits.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "limit_of(\"within.end\", to)?",
+          "replace": "limit_of(\"within.end\", from)?"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "limits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "limits_misnames_missing_start": {
+      "defect": "A missing start is reported as a missing end.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "limit_of(\"within.start\", from)?",
+          "replace": "limit_of(\"within.end\", from)?"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "limits",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1055,6 +1136,11 @@
           "file": "verification/verus/told/laws.rs",
           "function": "a_window_crosses",
           "category": "precondition not satisfied"
+        },
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "limits",
+          "category": "postcondition not satisfied"
         }
       ]
     },
