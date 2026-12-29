@@ -402,14 +402,16 @@ impl SessionState {
     /// Lets go of the session's floor in its database once `read` was refused because a restore undid it. The client is told
     /// of the restore once, and its next read sees the restored history.
     fn told_undone_floor<T>(&mut self, read: Result<T>) -> Result<T> {
-        let Err(refusal) = &read else { return read };
-        let Some(held) = &self.read_floor else { return read };
+        let Some((refusal, held)) = session_state_step::undo_candidate(read.as_ref(), self.read_floor.as_ref()) else {
+            return read;
+        };
         // A floor that cannot be placed stays: the client then hears of the restore again, and loses no floor by it.
         let Some(floor) = session_state_step::placed_cut(self.service.placed_floor(&held.value)) else { return read };
         if !names_undone(refusal, floor) { return read; }
         let mut kept = held.value.clone();
         kept.forget(&floor.database_id());
-        self.read_floor = (!kept.is_empty()).then(|| HeldReadFloor::charge(kept, self.service.memory())).transpose()?;
+        self.read_floor = session_state_step::retained_floor(kept.is_empty(), kept)
+            .map(|floor| HeldReadFloor::charge(floor, self.service.memory())).transpose()?;
         read
     }
     /// What the writer decided of the last transaction that this session sent. None if its outcome is not known.
@@ -579,7 +581,8 @@ impl SessionState {
         let timezone = settings.timezone().to_owned();
         let settings = settings.with_database(self.settings().database()).with_timezone(&timezone)?;
         if let Some(current) = &self.read_floor { read_floor.merge(&current.value); }
-        let read_floor = (!read_floor.is_empty()).then(|| HeldReadFloor::charge(read_floor, self.service.memory())).transpose()?;
+        let read_floor = session_state_step::retained_floor(read_floor.is_empty(), read_floor)
+            .map(|floor| HeldReadFloor::charge(floor, self.service.memory())).transpose()?;
         let preparations = prepared.into_iter().map(|(name, image)| {
             let preparation = SqlPreparation::charge(&name, image, None, self.service.memory())?;
             Ok((name, preparation))
@@ -621,9 +624,8 @@ impl SessionState {
         session_state_step::reported_read_only(self.txn.is_open(), self.txn.is_read_only(), next == Opens::ReadOnly)
     }
     pub fn check_begin(&self) -> Result<()> {
-        self.require_usable_transaction()?;
-        if self.txn.is_open() { return Err(Anomaly::from_code(crate::errors::TX_ALREADY_OPEN, "transaction already started")); }
-        Ok(())
+        session_state_step::begin_gate(self.require_usable_transaction(), self.txn.is_open())
+            .map_err(|error| error.unwrap_or_else(|| Anomaly::from_code(crate::errors::TX_ALREADY_OPEN, "transaction already started")))
     }
     pub fn begin_with(&mut self, settings: TransactionSettings) -> Result<()> {
         let left = self.key_left_by(&settings);
@@ -735,7 +737,10 @@ impl SessionState {
     /// Fails the open transaction after an error that its client is told, releasing its reads and buffered writes; it refuses work until it is rolled back. An
     /// implicit one that has not opened has nothing to refuse, and ends here with its settings put back.
     pub fn fail_transaction(&mut self) {
-        if self.txn.is_open() { self.txn.fail(FailedBy::Statement); } else { self.abandon(); }
+        match session_state_step::statement_failure(self.txn.is_open()) {
+            session_state_step::StatementFailure::FailTransaction => self.txn.fail(FailedBy::Statement),
+            session_state_step::StatementFailure::AbandonUnit => self.abandon(),
+        }
     }
     /// Fails the open transaction by `error` of a write, which the client is told as this returns it. A client that repeats a
     /// transaction whose write always fails would never come to the commit that asks for its key, so the key is looked up here.
@@ -1116,11 +1121,14 @@ impl SessionState {
     /// Opens a read-write transaction's snapshot at its first statement, where the service resolves statements as they
     /// run.
     async fn open_writing(&mut self, mode: WriteReadMode) -> Result<()> {
-        let options = match &self.txn {
-            TxnState::Writing(WriteTxn { buffer, options, open: None, .. }) if buffer.is_empty() => SubmitOptions {
-                default_tz: self.effective_timezone().to_owned(), system_time: options.system_time, user: self.service.user().map(str::to_owned), user_metadata: None,
-            },
-            _ => return Ok(()),
+        let unopened = match &self.txn {
+            TxnState::Writing(WriteTxn { buffer, options, open: None, .. }) => Some((options, buffer.is_empty())),
+            _ => None,
+        };
+        let Some(options) = session_state_step::first_write(unopened) else { return Ok(()) };
+        let options = SubmitOptions {
+            default_tz: self.effective_timezone().to_owned(), system_time: options.system_time,
+            user: self.service.user().map(str::to_owned), user_metadata: None,
         };
         self.require_live_clock()?;
         self.service.check_submission_basis(self.database(), self.effective_read_floor())?;

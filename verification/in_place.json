@@ -149064,7 +149064,16 @@
         "rtdb_session::txn::unasked_step::ends_as_rollback": "rust/crates/session/src/txn/unasked_step.rs",
         "rtdb_session::txn::unasked_step::stays_open": "rust/crates/session/src/txn/unasked_step.rs",
         "rtdb_session::txn::unasked_step::unasked": "rust/crates/session/src/txn/unasked_step.rs",
-        "rtdb_session::txn::undecided::after_undecided": "rust/crates/session/src/txn/undecided.rs"
+        "rtdb_session::txn::undecided::after_undecided": "rust/crates/session/src/txn/undecided.rs",
+        "rtdb_session::txn::client_step::client_identity": "rust/crates/session/src/txn/client_step.rs",
+        "rtdb_session::txn::client_step::send_result": "rust/crates/session/src/txn/client_step.rs",
+        "rtdb_session::admission::admission_step::replica_tenant": "rust/crates/session/src/admission/admission_step.rs",
+        "rtdb_session::admission::admission_step::erasure_target": "rust/crates/session/src/admission/admission_step.rs",
+        "rtdb_session::session::state::session_state_step::undo_candidate": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::session::state::session_state_step::retained_floor": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::session::state::session_state_step::first_write": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::session::state::session_state_step::statement_failure": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::session::state::session_state_step::begin_gate": "rust/crates/session/src/session/state/session_state_step.rs"
       },
       "controls": {
         "session_unresolved_key_defect": {
@@ -151636,6 +151645,69 @@
           "find": "        (Fate::Transient, Cause::EraseHeld) => Next::Stop,\n        _ => match fate.turn() {",
           "replace": "        (Fate::Transient, Cause::EraseHeld) => Next::Again,\n        _ => match fate.turn() {",
           "defect": "Tries again while an erase holds the write."
+        },
+        "session_client_identity_defect": {
+          "function": "rtdb_session::txn::client_step::client_identity",
+          "file": "rust/crates/session/src/txn/client_step.rs",
+          "find": "        Ok(Some(identity)) => Ok(identity),",
+          "replace": "        Ok(Some(_)) => Err(None),",
+          "defect": "Reject a valid bounded identity as perpetual."
+        },
+        "session_send_result_defect": {
+          "function": "rtdb_session::txn::client_step::send_result",
+          "file": "rust/crates/session/src/txn/client_step.rs",
+          "find": "        Some(outcome) => Ok(outcome),",
+          "replace": "        Some(_) => Err(()),",
+          "defect": "Report cancellation after a completed send."
+        },
+        "session_replica_tenant_defect": {
+          "function": "rtdb_session::admission::admission_step::replica_tenant",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "    if admitted { Ok(()) } else { Err(()) }",
+          "replace": "    if admitted { Err(()) } else { Ok(()) }",
+          "defect": "Allow an excluded tenant to proceed to replica authorization."
+        },
+        "session_erasure_target_defect": {
+          "function": "rtdb_session::admission::admission_step::erasure_target",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "    if erases { Some(database) } else { None }",
+          "replace": "    if erases { None } else { Some(database) }",
+          "defect": "Skip the additional database check on erasure."
+        },
+        "session_undo_candidate_defect": {
+          "function": "rtdb_session::session::state::session_state_step::undo_candidate",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "        (Err(refusal), Some(floor)) => Some((refusal, floor)),",
+          "replace": "        (Err(_), Some(_)) => None,",
+          "defect": "Skip placement lookup after a refused read with a held floor."
+        },
+        "session_retained_floor_defect": {
+          "function": "rtdb_session::session::state::session_state_step::retained_floor",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "    if empty { None } else { Some(floor) }",
+          "replace": "    if empty { Some(floor) } else { None }",
+          "defect": "Discard a nonempty floor after merging or pruning it."
+        },
+        "session_first_write_defect": {
+          "function": "rtdb_session::session::state::session_state_step::first_write",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "        Some((options, true)) => Some(options),",
+          "replace": "        Some((_, true)) => None,",
+          "defect": "Skip the initial snapshot of an unopened write."
+        },
+        "session_statement_failure_defect": {
+          "function": "rtdb_session::session::state::session_state_step::statement_failure",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "    if txn_open { StatementFailure::FailTransaction } else { StatementFailure::AbandonUnit }",
+          "replace": "    if txn_open { StatementFailure::AbandonUnit } else { StatementFailure::FailTransaction }",
+          "defect": "Abandon an open transaction instead of marking it failed."
+        },
+        "session_begin_gate_defect": {
+          "function": "rtdb_session::session::state::session_state_step::begin_gate",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "        Ok(()) if txn_open => Err(None),",
+          "replace": "        Ok(()) if txn_open => Ok(()),",
+          "defect": "Permit a nested BEGIN on a usable transaction."
         }
       }
     },

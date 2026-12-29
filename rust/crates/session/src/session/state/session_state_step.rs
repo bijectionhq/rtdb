@@ -707,3 +707,69 @@ pub(super) fn default_sql_instant<T>(use_default: bool, now: T) -> Option<T> {
 pub(super) fn live_write_clock(fixed: bool) -> Result<(), ()> {
     if fixed { Err(()) } else { Ok(()) }
 }
+
+/// Only a failed read with a held floor needs a placement lookup.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match (read, held) {
+        (Err(refusal), Some(floor)) => out == Some((refusal, floor)),
+        _ => out is None,
+    },
+))]
+pub(super) fn undo_candidate<T, E, F>(read: Result<T, E>, held: Option<F>) -> Option<(E, F)> {
+    match (read, held) {
+        (Err(refusal), Some(floor)) => Some((refusal, floor)),
+        _ => None,
+    }
+}
+
+/// A merged or pruned floor keeps a reservation only while it has entries.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    empty ==> out is None,
+    !empty ==> out == Some(floor),
+))]
+pub(super) fn retained_floor<T>(empty: bool, floor: T) -> Option<T> {
+    if empty { None } else { Some(floor) }
+}
+
+/// Only the first statement of an unopened write may create its snapshot.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match unopened {
+        Some((options, empty)) => if empty { out == Some(options) } else { out is None },
+        None => out is None,
+    },
+))]
+pub(super) fn first_write<T>(unopened: Option<(T, bool)>) -> Option<T> {
+    match unopened {
+        Some((options, true)) => Some(options),
+        Some((_, false)) | None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) enum StatementFailure {
+    FailTransaction,
+    AbandonUnit,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is FailTransaction <==> txn_open,
+    out is AbandonUnit <==> !txn_open,
+))]
+pub(super) fn statement_failure(txn_open: bool) -> StatementFailure {
+    if txn_open { StatementFailure::FailTransaction } else { StatementFailure::AbandonUnit }
+}
+
+/// An existing refusal takes precedence over a nested BEGIN.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match usable {
+        Err(error) => out == Err(Some(error)),
+        Ok(()) => if txn_open { out == Err(None) } else { out is Ok },
+    },
+))]
+pub(super) fn begin_gate<E>(usable: Result<(), E>, txn_open: bool) -> Result<(), Option<E>> {
+    match usable {
+        Err(error) => Err(Some(error)),
+        Ok(()) if txn_open => Err(None),
+        Ok(()) => Ok(()),
+    }
+}

@@ -173,3 +173,33 @@ pub(super) fn statement_budget_ns(timeout: Option<u128>) -> u128 {
         None => 0,
     }
 }
+
+/// Only a bounded identity can become a session retry key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match bounded {
+        Err(error) => out == Err(Some(error)),
+        Ok(Some(identity)) => out == Ok(identity),
+        Ok(None) => out == Err(None),
+    },
+))]
+pub(super) fn client_identity<T, E>(bounded: Result<Option<T>, E>) -> Result<T, Option<E>> {
+    match bounded {
+        Err(error) => Err(Some(error)),
+        Ok(Some(identity)) => Ok(identity),
+        Ok(None) => Err(None),
+    }
+}
+
+/// A completed send keeps its outcome, including a non-deciding reply.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match reply {
+        Some(outcome) => out == Ok(outcome),
+        None => out is Err,
+    },
+))]
+pub(super) fn send_result<T>(reply: Option<T>) -> Result<T, ()> {
+    match reply {
+        Some(outcome) => Ok(outcome),
+        None => Err(()),
+    }
+}

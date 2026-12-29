@@ -126,9 +126,8 @@ impl ServiceAdmission {
     ) -> Result<ReplicaAdmission<'a>> {
         admission_step::replica_start(cancellation.is_cancelled())
             .map_err(|()| Anomaly::from_code(crate::errors::CONNECTION_CANCELLED, "The replica read was cancelled"))?;
-        if !target.access.admits(principal.tenant_member()) {
-            return Err(catalog_not_admitted());
-        }
+        admission_step::replica_tenant(target.access.admits(principal.tenant_member()))
+            .map_err(|()| catalog_not_admitted())?;
         let scoped = principal.role_session().map(|capability| (capability, capability.cell() == &target.cell));
         let authority = if let Some(capability) = admission_step::replica_capability(scoped).map_err(|()| catalog_not_admitted())? {
             capability.authorize_database(
@@ -298,8 +297,8 @@ impl Admitted<'_> {
         let needed = RightSet::of_write(WritePath::Native, WriteUse {
             erases: request.uses_erasure(), writes: request.uses_other_writes(), reads: request.reads_rows(),
         });
-        if needed.contains(Right::Erase) {
-            ports.principal.require_erasure(ports.database.name())?;
+        if let Some(database) = admission_step::erasure_target(needed.contains(Right::Erase), ports.database) {
+            ports.principal.require_erasure(database.name())?;
         }
         Ok((needed, authorize_principal(ports.principal, ports.database, needed, ports.node.now())?))
     }

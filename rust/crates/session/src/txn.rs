@@ -76,14 +76,14 @@ impl ClientKey {
     /// Decodes canonical ledger bytes into a bounded [`ClientKey`]. Perpetual or malformed bytes are refused: a session
     /// key never outlives its own horizon.
     pub fn new(bytes: Vec<u8>) -> Result<Self> {
-        let decoded = rtdb_domain::retry_key::validate_key(&bytes)?;
-        match decoded {
-            RetryIdentity::Bounded(identity) => Ok(Self { identity }),
-            RetryIdentity::Perpetual(_) => Err(Anomaly::from_code(
-                crate::errors::INVALID_CLIENT_KEY,
-                "A client retry key must carry its horizon",
-            )),
-        }
+        let bounded = rtdb_domain::retry_key::validate_key(&bytes).map(|decoded| match decoded {
+            RetryIdentity::Bounded(identity) => Some(identity),
+            RetryIdentity::Perpetual(_) => None,
+        });
+        let identity = client_step::client_identity(bounded).map_err(|error| error.unwrap_or_else(|| {
+            Anomaly::from_code(crate::errors::INVALID_CLIENT_KEY, "A client retry key must carry its horizon")
+        }))?;
+        Ok(Self { identity })
     }
 
     /// A new key for one logical transaction, valid until `not_after`, under a non-zero `nonce` of 16 to 56 bytes.
@@ -376,7 +376,7 @@ impl Submitting {
                 outcome
             } => Some(reply),
         };
-        reply.ok_or_else(|| self.machine.finish_cancelled())
+        client_step::send_result(reply).map_err(|()| self.machine.finish_cancelled())
     }
 
     /// The call ends undecided with `error`, which reports the key's outcome unknown once any send's fate was unknown.

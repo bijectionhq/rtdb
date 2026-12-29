@@ -139,3 +139,21 @@ pub(super) fn authorized_request<T, A, E>(request: T, authorization: Result<A, E
         Err(refusal) => Err(refusal),
     }
 }
+
+/// Tenant exclusion stops both configured and capability-based replica reads.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ok <==> admitted,
+    out is Err <==> !admitted,
+))]
+pub(super) fn replica_tenant(admitted: bool) -> Result<(), ()> {
+    if admitted { Ok(()) } else { Err(()) }
+}
+
+/// Erasure requires a separate check on the same database as the write.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    erases ==> out == Some(database),
+    !erases ==> out is None,
+))]
+pub(super) fn erasure_target<T>(erases: bool, database: T) -> Option<T> {
+    if erases { Some(database) } else { None }
+}
