@@ -1,11 +1,14 @@
 {
-  "summary": "What the records of a fork, a drop, a loss, a suspension and a member say, and how long they stand. The database standing checks the evidence of an end and fences stale writers and competing edits.",
+  "summary": "What the records of a fork, a drop, a loss, a suspension and a member say, and how long they stand. The database standing checks the evidence of an end and fences stale writers and competing edits. A pending move fences the end and ordinary seating. Committed frames govern restore retries and floor advances, and a clean pass respects outstanding leases.",
   "caller_sources": [
     "rust/crates/cell-registers/src/records/drop.rs",
     "rust/crates/cell-registers/src/records/loss.rs",
     "rust/crates/cell-registers/src/records/names.rs",
     "rust/crates/cell-registers/src/records/members.rs",
     "rust/crates/cell-registers/src/records/database_standing.rs",
+    "rust/crates/cell-registers/src/records/pending_move.rs",
+    "rust/crates/cell-registers/src/records/last_restore.rs",
+    "rust/crates/cell-registers/src/records/retained_history.rs",
     "rust/crates/cell-registers/src/standing/mod.rs"
   ],
   "flags": [
@@ -14,6 +17,12 @@
     "life_step",
     "--verify-module",
     "database_standing_step",
+    "--verify-module",
+    "pending_move_step",
+    "--verify-module",
+    "last_restore_step",
+    "--verify-module",
+    "retained_history_step",
     "--verify-module",
     "laws"
   ],
@@ -36,7 +45,17 @@
     "proof::database_standing_step::may_seat": "rust/crates/cell-registers/src/records/database_standing_step.rs",
     "proof::database_standing_step::retention": "rust/crates/cell-registers/src/records/database_standing_step.rs",
     "proof::database_standing_step::finish": "rust/crates/cell-registers/src/records/database_standing_step.rs",
-    "proof::database_standing_step::may_refuse_move": "rust/crates/cell-registers/src/records/database_standing_step.rs"
+    "proof::database_standing_step::may_refuse_move": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+    "proof::pending_move_step::begin": "rust/crates/cell-registers/src/records/pending_move_step.rs",
+    "proof::pending_move_step::takes_event": "rust/crates/cell-registers/src/records/pending_move_step.rs",
+    "proof::pending_move_step::takes_writer": "rust/crates/cell-registers/src/records/pending_move_step.rs",
+    "proof::last_restore_step::project": "rust/crates/cell-registers/src/records/last_restore_step.rs",
+    "proof::last_restore_step::may_give_up": "rust/crates/cell-registers/src/records/last_restore_step.rs",
+    "proof::last_restore_step::surviving_mark": "rust/crates/cell-registers/src/records/last_restore_step.rs",
+    "proof::last_restore_step::give_up": "rust/crates/cell-registers/src/records/last_restore_step.rs",
+    "proof::retained_history_step::raise": "rust/crates/cell-registers/src/records/retained_history_step.rs",
+    "proof::retained_history_step::release": "rust/crates/cell-registers/src/records/retained_history_step.rs",
+    "proof::retained_history_step::stamp": "rust/crates/cell-registers/src/records/retained_history_step.rs"
   },
   "controls": {
     "a_drop_names_no_writer": {
@@ -392,6 +411,176 @@
         {
           "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
           "function": "may_refuse_move",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "different_move_stands": {
+      "defect": "Treats a competing move as a retry of the recorded move.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/pending_move_step.rs",
+          "find": "if held { return if same { Begin::Stands } else { Begin::Other }; }",
+          "replace": "if held { return if !same { Begin::Stands } else { Begin::Other }; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/pending_move_step.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "end_during_a_move": {
+      "defect": "Admits the end event while the destination can still adopt the log.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/pending_move_step.rs",
+          "find": "    !(moving && ends)",
+          "replace": "    !(moving && !ends)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/pending_move_step.rs",
+          "function": "takes_event",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "seat_an_unrelated_writer_during_a_move": {
+      "defect": "Admits a writer that does not finish the pending move.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/pending_move_step.rs",
+          "find": "    !moving || finishes",
+          "replace": "    !moving || !finishes"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/pending_move_step.rs",
+          "function": "takes_writer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_accepts_its_own_frame_as_source": {
+      "defect": "Accepts a restore whose source includes the restore frame itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/last_restore_step.rs",
+          "find": "if source >= frame { return Projection::Damaged; }",
+          "replace": "if source > frame { return Projection::Damaged; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/last_restore_step.rs",
+          "function": "project",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "abandon_a_committed_restore": {
+      "defect": "Gives up a committed restore while the database is live.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/last_restore_step.rs",
+          "find": "    !committed && !ended",
+          "replace": "    !ended"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/last_restore_step.rs",
+          "function": "may_give_up",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erase_unrelated_mark": {
+      "defect": "Drops the mark of a different retry after a restore.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/last_restore_step.rs",
+          "find": "    if same_retry { None } else { mark }",
+          "replace": "    if same_retry { mark } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/last_restore_step.rs",
+          "function": "surviving_mark",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reject_repeated_abandonment": {
+      "defect": "Refuses a retry already given up.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/last_restore_step.rs",
+          "find": "if marked { return GiveUp::Stands; }",
+          "replace": "if marked { return GiveUp::Refused; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/last_restore_step.rs",
+          "function": "give_up",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "raise_past_an_uncovered_frame": {
+      "defect": "Checks the image against the old floor and misses an uncovered frame of the new floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/retained_history_step.rs",
+          "find": "Some(through) if through < at => Raise::Uncovered,",
+          "replace": "Some(through) if through < stored => Raise::Uncovered,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/retained_history_step.rs",
+          "function": "raise",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "collect_before_leases_end": {
+      "defect": "Settles a pending pass even while its leases are live.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/retained_history_step.rs",
+          "find": "if at > candidate || !ended { return Release::Unchanged; }",
+          "replace": "if at > candidate { return Release::Unchanged; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/retained_history_step.rs",
+          "function": "release",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "overfill_lineage_ledger": {
+      "defect": "Adds a new namespace at capacity.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/retained_history_step.rs",
+          "find": "if count < limit { Stamp::Insert }",
+          "replace": "if count <= limit { Stamp::Insert }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/retained_history_step.rs",
+          "function": "stamp",
           "category": "postcondition not satisfied"
         }
       ]
