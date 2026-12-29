@@ -5549,11 +5549,11 @@ async fn a_derived_job_reads_its_roots_definitions_under_the_chains_erasures() {
 #[tokio::test]
 async fn a_node_that_cached_a_unit_reads_it_as_erased_within_a_key_lease_of_its_keyrings_retirement_on_another() {
     use rtdb_keys::keyrings::L_KEY;
-    use rtdb_unit_store::plaintext_cache::{PageLock, PlaintextCacheConfig, PlaintextTier};
+    use rtdb_unit_store::plaintext_cache::{MmapMut, PageLock, PlaintextCacheConfig, PlaintextTier};
     struct Granted;
     impl PageLock for Granted {
-        fn lock(&self, _: &[u8]) -> std::io::Result<()> { Ok(()) }
-        fn unlock(&self, _: &[u8]) {}
+        fn lock(&self, _: &MmapMut) -> std::io::Result<()> { Ok(()) }
+        fn unlock(&self, _: &MmapMut) {}
     }
     let cell = Cell::new();
     cell.create(DATABASE).await;

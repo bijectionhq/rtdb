@@ -16,7 +16,7 @@
 use std::{collections::BTreeMap, io::Read, path::PathBuf, sync::Arc};
 
 use bytes::Bytes;
-use memmap2::MmapMut;
+pub use memmap2::MmapMut;
 use zeroize::Zeroize;
 use {rtdb_budget::memory::MemoryBudget, rtdb_budget::memory::MemoryReservation, rtdb_keys::keyrings::RangeLease, rtdb_keys::names::LineageId};
 use rtdb_scratch::{ScratchFile, ScratchRegion};
@@ -52,10 +52,10 @@ pub struct SpillConfig {
     pub bytes: u64,
 }
 
-/// Locks memory against paging.
+/// Locks the entire cache mapping against paging until the cache clears it.
 pub trait PageLock: Send + Sync {
-    fn lock(&self, bytes: &[u8]) -> std::io::Result<()>;
-    fn unlock(&self, bytes: &[u8]);
+    fn lock(&self, mapping: &MmapMut) -> std::io::Result<()>;
+    fn unlock(&self, mapping: &MmapMut);
 }
 
 /// `mlock(2)`, refused where the platform has none.
@@ -63,26 +63,22 @@ pub struct SystemPageLock;
 
 impl PageLock for SystemPageLock {
     #[cfg(any(target_os = "linux", target_vendor = "apple"))]
-    #[allow(unsafe_code)]
-    fn lock(&self, bytes: &[u8]) -> std::io::Result<()> {
-        // SAFETY: the range is a live allocation the caller keeps for as long as it stays locked.
-        if unsafe { libc::mlock(bytes.as_ptr().cast(), bytes.len()) } == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
+    fn lock(&self, mapping: &MmapMut) -> std::io::Result<()> {
+        mapping.lock()
     }
 
     #[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
-    fn lock(&self, _: &[u8]) -> std::io::Result<()> {
+    fn lock(&self, _: &MmapMut) -> std::io::Result<()> {
         Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "No mlock on this platform"))
     }
 
     #[cfg(any(target_os = "linux", target_vendor = "apple"))]
-    #[allow(unsafe_code)]
-    fn unlock(&self, bytes: &[u8]) {
-        // SAFETY: as for `lock`; unlocking a range never invalidates it.
-        unsafe { libc::munlock(bytes.as_ptr().cast(), bytes.len()) };
+    fn unlock(&self, mapping: &MmapMut) {
+        let _ = mapping.unlock();
     }
 
     #[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
-    fn unlock(&self, _: &[u8]) {}
+    fn unlock(&self, _: &MmapMut) {}
 }
 
 /// The allocation and its budget charge travel together when a caller clones or slices the bytes.
@@ -133,10 +129,9 @@ fn hugepage_advice_preserves_all_bytes() {
 }
 
 #[cfg(any(target_os = "linux", target_vendor = "apple"))]
-#[allow(unsafe_code)]
 fn query_page_size() -> Option<usize> {
-    // SAFETY: sysconf takes only the platform's page-size selector and returns a scalar.
-    usize::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).ok().filter(|&size| size != 0)
+    let size = rustix::param::page_size();
+    (size != 0 && isize::try_from(size).is_ok()).then_some(size)
 }
 
 #[allow(clippy::expect_used, reason = "No supported system runs without a page size, and locks need the true one.")]
@@ -628,15 +623,47 @@ mod tests {
     struct Refused;
 
     impl PageLock for Refused {
-        fn lock(&self, _: &[u8]) -> std::io::Result<()> { Err(std::io::Error::other("RLIMIT_MEMLOCK")) }
-        fn unlock(&self, _: &[u8]) {}
+        fn lock(&self, _: &MmapMut) -> std::io::Result<()> { Err(std::io::Error::other("RLIMIT_MEMLOCK")) }
+        fn unlock(&self, _: &MmapMut) {}
     }
 
     struct Granted;
 
     impl PageLock for Granted {
-        fn lock(&self, _: &[u8]) -> std::io::Result<()> { Ok(()) }
-        fn unlock(&self, _: &[u8]) {}
+        fn lock(&self, _: &MmapMut) -> std::io::Result<()> { Ok(()) }
+        fn unlock(&self, _: &MmapMut) {}
+    }
+
+    #[test]
+    fn the_last_reader_releases_the_charge_and_the_cache_zeroizes_before_unlock() {
+        #[derive(Default)]
+        struct Tracked(parking_lot::Mutex<Option<usize>>);
+        impl PageLock for Tracked {
+            fn lock(&self, mapping: &MmapMut) -> std::io::Result<()> {
+                assert_eq!(mapping.len(), 2 * page_size());
+                assert!(self.0.lock().replace(mapping.as_ptr().addr()).is_none());
+                Ok(())
+            }
+            fn unlock(&self, mapping: &MmapMut) {
+                assert_eq!(self.0.lock().take(), Some(mapping.as_ptr().addr()));
+                assert!(mapping.iter().all(|&byte| byte == 0));
+            }
+        }
+
+        let tracked = Arc::new(Tracked::default());
+        let lock: Arc<dyn PageLock> = tracked.clone();
+        let memory = MemoryBudget::new(2 * page_size());
+        let mut plaintext = Plaintext::allocate(page_size() + 1, &memory, Some(&lock), false).unwrap();
+        plaintext.bytes_mut().fill(0xa5);
+        let bytes = Bytes::from_owner(plaintext);
+        let reader = bytes.slice(page_size()..);
+        drop(bytes);
+        assert!(tracked.0.lock().is_some());
+        assert_eq!(memory.used_bytes(), 2 * page_size());
+        assert_eq!(reader.as_ref(), &[0xa5]);
+        drop(reader);
+        assert!(tracked.0.lock().is_none());
+        assert_eq!(memory.used_bytes(), 0);
     }
 
     fn config(memory_bytes: usize, spill: Option<SpillConfig>, swap_encrypted: bool) -> PlaintextCacheConfig {

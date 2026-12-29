@@ -3212,11 +3212,11 @@ mod tests {
 
     /// A store whose keyrings lease on a clock the test moves, keeping plaintext in a cache.
     async fn cached_store() -> (Raw, UnitStore, Arc<ManualLeaseClock>) {
-        use crate::plaintext_cache::{PageLock, PlaintextCacheConfig};
+        use crate::plaintext_cache::{MmapMut, PageLock, PlaintextCacheConfig};
         struct Granted;
         impl PageLock for Granted {
-            fn lock(&self, _: &[u8]) -> std::io::Result<()> { Ok(()) }
-            fn unlock(&self, _: &[u8]) {}
+            fn lock(&self, _: &MmapMut) -> std::io::Result<()> { Ok(()) }
+            fn unlock(&self, _: &MmapMut) {}
         }
         let clock = Arc::new(ManualLeaseClock::default());
         let keys = memory_keyrings(clock.clone()).unwrap();

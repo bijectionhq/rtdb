@@ -1048,6 +1048,7 @@ entity PublicationReceipt {
 -- Local puncture, lease eviction and expiry revoke dependent entries and a fill started before invalidation cannot restore them.
 -- A patched view or an uncommitted directory takes the ordinary authenticated read path without decoded retention.
 -- Each locked plaintext cache allocation owns its pages and memory charge until the last reader releases it.
+-- The cache locks the whole mapping before filling it and clears the plaintext before unlocking that same mapping.
 -- A spill read authenticates into zeroized, charged memory and rechecks the original lease and cache revocation before delivery.
 -- A unit rejects column ordinals that cannot be represented distinctly in its chunk table.
 -- Unit upload retries authenticate the existing ciphertext incrementally before accepting its plaintext digest.
