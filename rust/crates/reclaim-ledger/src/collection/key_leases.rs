@@ -237,7 +237,7 @@ pub(super) fn latest<D: Copy, M: Fn(D) -> i64>(
     rows: &[Lease<D>], micros: M,
 ) -> Option<D> {
     #[cfg(verus_keep_ghost)]
-    let at: Ghost<Reading<D, i64>> = verus_exec_expr! { Ghost(result_of(micros)) };
+    proof_decl! { let ghost at: Reading<D, i64> = result_of(micros); }
     #[cfg(verus_keep_ghost)]
     proof! { total_projects(micros); }
     if rows.is_empty() { return None; }
@@ -245,8 +245,8 @@ pub(super) fn latest<D: Copy, M: Fn(D) -> i64>(
     let mut i: usize = 1;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            1 <= i <= rows@.len(), projects(micros, at@), given(rows@, last),
-            forall|k: int| 0 <= k < i ==> at@((#[trigger] rows@[k]).lease_deadline) <= at@(last),
+            1 <= i <= rows@.len(), projects(micros, at), given(rows@, last),
+            forall|k: int| 0 <= k < i ==> at((#[trigger] rows@[k]).lease_deadline) <= at(last),
         decreases rows@.len() - i,
     ))]
     while i < rows.len() {
@@ -271,7 +271,7 @@ pub(super) fn merged<D: Copy, P: Fn(D) -> bool, M: Fn(D) -> i64 + Copy>(
     held: &[Lease<D>], incoming: &[Lease<D>], past: P, micros: M,
 ) -> Vec<Lease<D>> {
     #[cfg(verus_keep_ghost)]
-    let ended: Ghost<Reading<D, bool>> = verus_exec_expr! { Ghost(result_of(past)) };
+    proof_decl! { let ghost ended: Reading<D, bool> = result_of(past); }
     #[cfg(verus_keep_ghost)]
     let at: Ghost<Reading<D, i64>> = verus_exec_expr! { Ghost(result_of(micros)) };
     #[cfg(verus_keep_ghost)]
@@ -283,8 +283,8 @@ pub(super) fn merged<D: Copy, P: Fn(D) -> bool, M: Fn(D) -> i64 + Copy>(
     let mut i: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            i <= held@.len(), projects(past, ended@), projects(micros, at@), sorted(rows@),
-            forall|k: int| 0 <= k < i && !(ended@)((#[trigger] held@[k]).lease_deadline) ==> covered(rows@, held@[k], at@),
+            i <= held@.len(), projects(past, ended), projects(micros, at@), sorted(rows@),
+            forall|k: int| 0 <= k < i && !ended((#[trigger] held@[k]).lease_deadline) ==> covered(rows@, held@[k], at@),
             forall|d: D| #[trigger] given(rows@, d) ==> given(held@, d),
         decreases held@.len() - i,
     ))]
@@ -297,7 +297,7 @@ pub(super) fn merged<D: Copy, P: Fn(D) -> bool, M: Fn(D) -> i64 + Copy>(
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             j <= incoming@.len(), projects(micros, at@), sorted(rows@),
-            forall|k: int| 0 <= k < held@.len() && !(ended@)((#[trigger] held@[k]).lease_deadline) ==> covered(rows@, held@[k], at@),
+            forall|k: int| 0 <= k < held@.len() && !ended((#[trigger] held@[k]).lease_deadline) ==> covered(rows@, held@[k], at@),
             forall|k: int| 0 <= k < j ==> covered(rows@, #[trigger] incoming@[k], at@),
             forall|d: D| #[trigger] given(rows@, d) ==> given(held@, d) || given(incoming@, d),
         decreases incoming@.len() - j,
@@ -332,14 +332,14 @@ pub(super) fn erase_waits<D: Copy, P: Fn(D) -> bool>(
     rows: &[Lease<D>], reflected_at: u64, bound: u64, past: P,
 ) -> bool {
     #[cfg(verus_keep_ghost)]
-    let ended: Ghost<Reading<D, bool>> = verus_exec_expr! { Ghost(result_of(past)) };
+    proof_decl! { let ghost ended: Reading<D, bool> = result_of(past); }
     #[cfg(verus_keep_ghost)]
     proof! { total_projects(past); }
     let mut i: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            i <= rows@.len(), projects(past, ended@),
-            forall|k: int| 0 <= k < i ==> !reaches((#[trigger] rows@[k]).scope, reflected_at, bound) || (ended@)(rows@[k].lease_deadline),
+            i <= rows@.len(), projects(past, ended),
+            forall|k: int| 0 <= k < i ==> !reaches((#[trigger] rows@[k]).scope, reflected_at, bound) || ended(rows@[k].lease_deadline),
         decreases rows@.len() - i,
     ))]
     while i < rows.len() {
@@ -359,14 +359,14 @@ pub(super) fn every_erase_waits<D: Copy, P: Fn(D) -> bool>(
     rows: &[Lease<D>], past: P,
 ) -> bool {
     #[cfg(verus_keep_ghost)]
-    let ended: Ghost<Reading<D, bool>> = verus_exec_expr! { Ghost(result_of(past)) };
+    proof_decl! { let ghost ended: Reading<D, bool> = result_of(past); }
     #[cfg(verus_keep_ghost)]
     proof! { total_projects(past); }
     let mut i: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            i <= rows@.len(), projects(past, ended@),
-            forall|k: int| 0 <= k < i ==> !((#[trigger] rows@[k]).scope is Unbounded) || (ended@)(rows@[k].lease_deadline),
+            i <= rows@.len(), projects(past, ended),
+            forall|k: int| 0 <= k < i ==> !((#[trigger] rows@[k]).scope is Unbounded) || ended(rows@[k].lease_deadline),
         decreases rows@.len() - i,
     ))]
     while i < rows.len() {

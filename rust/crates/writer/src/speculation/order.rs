@@ -484,7 +484,7 @@ pub(super) fn withdraw_from<B, M>(
         }
     }
     #[cfg(verus_keep_ghost)]
-    let tail = verus_exec_expr! { Ghost(dropped@) };
+    proof_decl! { let ghost tail = dropped@; }
     dropped.reverse();
     #[cfg(verus_keep_ghost)]
     proof! {
@@ -492,7 +492,7 @@ pub(super) fn withdraw_from<B, M>(
             &&& #[trigger] dropped@[i] == old(q)@[q@.len() + i].parts().0
             &&& old(q)@[q@.len() + i].cut_value().basis.version.0 >= position
         } by {
-            assert(dropped@[i] == tail@[tail@.len() - 1 - i]);
+            assert(dropped@[i] == tail[tail.len() - 1 - i]);
         }
         assert(withdrawn(old(q)@, q@.len(), dropped@, position));
     }

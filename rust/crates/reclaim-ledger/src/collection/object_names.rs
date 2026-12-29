@@ -134,14 +134,14 @@ pub(super) fn none_reserved<T: Copy, K, R: Asked<K>, F: Fn(T) -> K + Copy>(
     items: &[T], reserved: &R, name: F,
 ) -> bool {
     #[cfg(verus_keep_ghost)]
-    let by: Ghost<Names<T, K>> = verus_exec_expr! { Ghost(result_of(name)) };
+    proof_decl! { let ghost key_of: Names<T, K> = result_of(name); }
     #[cfg(verus_keep_ghost)]
     proof! { total_names(name); }
     let mut at: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            at <= items@.len(), names(name, by@),
-            forall|i: int| 0 <= i < at ==> !reserved.has((by@)(#[trigger] items@[i])),
+            at <= items@.len(), names(name, key_of),
+            forall|i: int| 0 <= i < at ==> !reserved.has(key_of(#[trigger] items@[i])),
         decreases items@.len() - at,
     ))]
     while at < items.len() {
@@ -171,7 +171,7 @@ pub(super) fn join<T: Copy, K: Copy, U: Copy, S: Asked<T> + Grouped<T>, R: Asked
     one: Side<'_, T, K, U>, other: Side<'_, T, K, U>, name: F,
 ) -> Option<Joined<S, R, V>> {
     #[cfg(verus_keep_ghost)]
-    let by: Ghost<Names<T, K>> = verus_exec_expr! { Ghost(result_of(name)) };
+    proof_decl! { let ghost key_of: Names<T, K> = result_of(name); }
     let mut reserved = R::none();
     take_in(&mut reserved, one.reserved);
     take_in(&mut reserved, other.reserved);
@@ -181,7 +181,7 @@ pub(super) fn join<T: Copy, K: Copy, U: Copy, S: Asked<T> + Grouped<T>, R: Asked
         #[cfg(verus_keep_ghost)]
         proof! {
             let items = if first { other.added@ } else { one.added@ };
-            let i = choose|i: int| 0 <= i < items.len() && reserved.has((by@)(#[trigger] items[i]));
+            let i = choose|i: int| 0 <= i < items.len() && reserved.has(key_of(#[trigger] items[i]));
             assert(items.contains(items[i]));
             assert(in_either(one.added@, other.added@, items[i]));
         }
@@ -198,10 +198,10 @@ pub(super) fn join<T: Copy, K: Copy, U: Copy, S: Asked<T> + Grouped<T>, R: Asked
     take_in(&mut seals, other.seals);
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert forall|x: T| #[trigger] added.has(x) implies !reserved.has((by@)(x)) by {
+        assert forall|x: T| #[trigger] added.has(x) implies !reserved.has(key_of(x)) by {
             let items = if one.added@.contains(x) { one.added@ } else { other.added@ };
             let i = choose|i: int| 0 <= i < items.len() && #[trigger] items[i] == x;
-            assert(!reserved.has((by@)(items[i])));
+            assert(!reserved.has(key_of(items[i])));
         }
     }
     Some(Joined { retired, added, reserved, seals })

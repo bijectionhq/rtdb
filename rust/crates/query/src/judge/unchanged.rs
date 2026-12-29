@@ -308,9 +308,10 @@ pub fn unchanged_conflict<R, E, Reads: Fn(&R) -> Seen, Chooses: Fn(&R) -> Result
     question: &Question, shown: Shown<'_, R>, since: u64, predecessor: u64, reads: Reads, chooses: Chooses,
 ) -> Result<Option<u64>, Option<E>> {
     #[cfg(verus_keep_ghost)]
-    let seen: Ghost<Sees<R>> = verus_exec_expr! { Ghost(seen_of(reads)) };
-    #[cfg(verus_keep_ghost)]
-    let chosen: Ghost<Picks<R>> = verus_exec_expr! { Ghost(chosen_of(chooses)) };
+    proof_decl! {
+        let ghost seen: Sees<R> = seen_of(reads);
+        let ghost chosen: Picks<R> = chosen_of(chooses);
+    }
     #[cfg(verus_keep_ghost)]
     proof! { total_tells(reads, chooses); }
     let mut image: Option<u64> = None;
@@ -318,10 +319,10 @@ pub fn unchanged_conflict<R, E, Reads: Fn(&R) -> Seen, Chooses: Fn(&R) -> Result
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             index <= shown.images@.len(),
-            tells(reads, chooses, seen@, chosen@),
+            tells(reads, chooses, seen, chosen),
             forall|i: int| 0 <= i < index && since < (#[trigger] shown.images@[i]).0
                 && (image matches Some(first) ==> shown.images@[i].0 < first)
-                ==> !hit(*question, Ask::Changed, seen@, chosen@, shown.images@[i].1),
+                ==> !hit(*question, Ask::Changed, seen, chosen, shown.images@[i].1),
         decreases shown.images@.len() - index,
     ))]
     while index < shown.images.len() {
@@ -345,8 +346,8 @@ pub fn unchanged_conflict<R, E, Reads: Fn(&R) -> Seen, Chooses: Fn(&R) -> Result
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             index <= shown.expiring@.len(),
-            tells(reads, chooses, seen@, chosen@),
-            !expired ==> forall|i: int| 0 <= i < index ==> !hit(*question, Ask::Expired, seen@, chosen@, #[trigger] shown.expiring@[i]),
+            tells(reads, chooses, seen, chosen),
+            !expired ==> forall|i: int| 0 <= i < index ==> !hit(*question, Ask::Expired, seen, chosen, #[trigger] shown.expiring@[i]),
         decreases shown.expiring@.len() - index,
     ))]
     while index < shown.expiring.len() {
@@ -364,8 +365,8 @@ pub fn unchanged_conflict<R, E, Reads: Fn(&R) -> Seen, Chooses: Fn(&R) -> Result
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             index <= shown.stored@.len(),
-            tells(reads, chooses, seen@, chosen@),
-            !moved ==> forall|i: int| 0 <= i < index ==> !hit(*question, Ask::Moved, seen@, chosen@, #[trigger] shown.stored@[i]),
+            tells(reads, chooses, seen, chosen),
+            !moved ==> forall|i: int| 0 <= i < index ==> !hit(*question, Ask::Moved, seen, chosen, #[trigger] shown.stored@[i]),
         decreases shown.stored@.len() - index,
     ))]
     while index < shown.stored.len() {
@@ -386,17 +387,17 @@ pub fn unchanged_conflict<R, E, Reads: Fn(&R) -> Seen, Chooses: Fn(&R) -> Result
     proof! {
         if conflict is None {
             assert forall|image: (u64, R)| shown.images@.contains(image) && since < image.0
-                implies !#[trigger] hit(*question, Ask::Changed, seen@, chosen@, image.1) by {
+                implies !#[trigger] hit(*question, Ask::Changed, seen, chosen, image.1) by {
                 let i = choose|i: int| 0 <= i < shown.images@.len() && #[trigger] shown.images@[i] == image;
                 assert(shown.images@[i].0 == image.0);
             }
-            assert forall|row: R| shown.expiring@.contains(row) implies !#[trigger] hit(*question, Ask::Expired, seen@, chosen@, row) by {
+            assert forall|row: R| shown.expiring@.contains(row) implies !#[trigger] hit(*question, Ask::Expired, seen, chosen, row) by {
                 let i = choose|i: int| 0 <= i < shown.expiring@.len() && #[trigger] shown.expiring@[i] == row;
-                assert(!hit(*question, Ask::Expired, seen@, chosen@, shown.expiring@[i]));
+                assert(!hit(*question, Ask::Expired, seen, chosen, shown.expiring@[i]));
             }
-            assert forall|row: R| shown.stored@.contains(row) implies !#[trigger] hit(*question, Ask::Moved, seen@, chosen@, row) by {
+            assert forall|row: R| shown.stored@.contains(row) implies !#[trigger] hit(*question, Ask::Moved, seen, chosen, row) by {
                 let i = choose|i: int| 0 <= i < shown.stored@.len() && #[trigger] shown.stored@[i] == row;
-                assert(!hit(*question, Ask::Moved, seen@, chosen@, shown.stored@[i]));
+                assert(!hit(*question, Ask::Moved, seen, chosen, shown.stored@[i]));
             }
         }
     }

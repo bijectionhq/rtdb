@@ -113,12 +113,12 @@ impl Anomaly {
     pub(super) fn with_known(mut self, key: &str, known: Option<Value>) -> Self {
         if let Some(value) = known {
             #[cfg(verus_keep_ghost)]
-            let before = verus_exec_expr! { Ghost(self.context) };
+            proof_decl! { let ghost before = self.context; }
             let name = key.to_owned();
             let previous = self.context.insert(name, value);
             #[cfg(verus_keep_ghost)]
             proof! {
-                assert(btree_map_insert_ensures(&before@, &self.context, name, value, previous));
+                assert(btree_map_insert_ensures(&before, &self.context, name, value, previous));
             }
         }
         self

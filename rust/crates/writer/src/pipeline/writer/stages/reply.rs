@@ -47,16 +47,16 @@ pub(crate) fn unique(
 ) -> Option<Receipt> {
     let version = position.checked_add_signed(offset)?;
     #[cfg(verus_keep_ghost)]
-    let eligible = verus_exec_expr! { Ghost(same_receipt(database, offset, position, *requested)) };
+    proof_decl! { let ghost eligible = same_receipt(database, offset, position, *requested); }
     let mut found: Option<usize> = None;
     let mut i = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             version as int == position + offset,
             i <= rows.len(),
-            eligible@ == same_receipt(database, offset, position, *requested),
+            eligible == same_receipt(database, offset, position, *requested),
             found matches Some(j) ==> j < i,
-            forall|j: int| 0 <= j < i ==> ((eligible@)(#[trigger] rows@[j]) == (found == Some(j as usize))),
+            forall|j: int| 0 <= j < i ==> (eligible(#[trigger] rows@[j]) == (found == Some(j as usize))),
         decreases rows.len() - i,
     ))]
     while i < rows.len() {
@@ -64,15 +64,15 @@ pub(crate) fn unique(
         let same = same_key(&row.key, requested);
         let original = row.original_at(database, version);
         #[cfg(verus_keep_ghost)]
-        proof! { assert((eligible@)(*row) == (same && original)); }
+        proof! { assert(eligible(*row) == (same && original)); }
         if same && original {
             if found.is_some() {
                 #[cfg(verus_keep_ghost)]
                 proof! {
                     let chosen = found.unwrap() as int;
-                    assert((eligible@)(rows@[chosen]));
-                    assert forall|j: int| !#[trigger] only(rows@, eligible@, j) by {
-                        if only(rows@, eligible@, j) {
+                    assert(eligible(rows@[chosen]));
+                    assert forall|j: int| !#[trigger] only(rows@, eligible, j) by {
+                        if only(rows@, eligible, j) {
                             assert(chosen == j);
                             assert(j == i);
                         }
@@ -86,7 +86,7 @@ pub(crate) fn unique(
     }
     let j = found?;
     #[cfg(verus_keep_ghost)]
-    proof! { assert(only(rows@, eligible@, j as int)); }
+    proof! { assert(only(rows@, eligible, j as int)); }
     let mut rows = rows;
     Some(rows.swap_remove(j))
 }
