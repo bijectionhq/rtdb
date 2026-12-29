@@ -76,7 +76,7 @@ pub use flush::Parked;
 use flush::FlushCut;
 use log_budget::{LogAppend, LogBudget, Short};
 pub use flush::page_cache;
-pub use writer::{PlannedPublisher, WriterHandle, WriterStatus};
+pub use writer::{PlannedPublisher, RegionExposure, WriterHandle, WriterStatus};
 
 pub(super) fn registered(
     publish: &rtdb_catalog::publish::RootPublish,

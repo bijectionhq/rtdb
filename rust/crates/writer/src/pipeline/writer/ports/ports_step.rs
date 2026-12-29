@@ -44,6 +44,16 @@ pub fn local_head_covers_floors(position: u64, restorable_floor: u64, ack_positi
     position >= restorable_floor && position >= ack_position
 }
 
+/// Computes the exposed unbacked version lag `ack_version.saturating_sub(covered)`.
+#[cfg_attr(verus_keep_ghost, verus_spec(lag =>
+    ensures
+        (ack_version >= covered) ==> (lag == ack_version - covered),
+        (ack_version < covered) ==> (lag == 0),
+))]
+pub fn region_exposure_versions(ack_version: u64, covered: u64) -> u64 {
+    if ack_version >= covered { ack_version - covered } else { 0 }
+}
+
 /// Whether `WriterHandle::committed_masks` can refresh directly off the live snapshot without queueing.
 #[cfg_attr(verus_keep_ghost, verus_spec(live =>
     ensures

@@ -21,7 +21,7 @@ use uuid::Uuid;
 mod opener_step;
 
 use rtdb_writer_retention::{parked_floor::{ParkedFloor, ParkedFloorParts}, standing::Standings};
-use crate::home_log::HomeLog;
+use crate::{cell_fence::CellFence, home_log::HomeLog};
 use crate::pipeline::{WriterCore, seat::{ReadHead, TerminalRead}};
 use crate::{WriterOptions, WriterHandle};
 pub use crate::policy::{RestoreTimeFenceReader, ReservationLimitsReader, ReservationPolicy};
@@ -109,6 +109,9 @@ pub struct PoolPorts {
     /// Control's live reservation charging limits, read when the writer admits a new grant.
     pub reservation_policy: ReservationPolicy,
     pub principal_revocations: Option<Arc<dyn crate::PrincipalRevocationReader>>,
+    /// Says whether another region replaced this cell, and what a loss of the region would leave. Every append and every answer
+    /// of a reader asks it.
+    pub write_fence: Option<Arc<dyn rtdb_domain::write_fence::CellWriteFence>>,
 }
 
 impl PoolPorts {
@@ -120,6 +123,7 @@ impl PoolPorts {
             restore_time_fence_reader: None,
             reservation_policy: ReservationPolicy::Fixed(None),
             principal_revocations: None,
+            write_fence: None,
         }
     }
 }
@@ -418,8 +422,13 @@ impl DatabaseOpener {
             legal_erasure_bound: self.settings.legal_erasure_bound,
             erase_inflight: self.settings.erase_inflight,
         };
-        WriterCore::open(options, HomeLog::new(Arc::clone(&self.log), self.record_codec(db_id, founder)))
+        WriterCore::open(options, HomeLog::new(Arc::clone(&self.log), self.record_codec(db_id, founder), self.fence()))
     }
+
+    fn fence(&self) -> CellFence { CellFence::new(self.place.cell.clone(), self.ports.write_fence.clone()) }
+
+    /// Refuses where the cell may not write now, as an append would. The caller asks before it takes a log over.
+    pub async fn admit_write(&self) -> Result<()> { self.fence().admits().await.map_err(crate::cell_fence::refused) }
 
     fn record_codec(&self, database: Uuid, founder: Uuid) -> rtdb_tx::record_codec::RecordCodec {
         rtdb_tx::record_codec::RecordCodec::new(database, self.frame_facts(), self.interpreters.records)

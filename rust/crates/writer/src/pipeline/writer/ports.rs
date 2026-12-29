@@ -6,6 +6,7 @@ use rtdb_fold_persisted::history::DbHead;
 use rtdb_fold_persisted::{census::TableTotals, persisted::{history::{ForkFrom, RestorableRange}}, durable_roots::ColdImage, restorable_floor::RestorableFloor};
 use rtdb_catalog::Decision;
 use rtdb_history::lineage::restore::RestoreScopeChange;
+use rtdb_domain::region_answer::RegionServed;
 use rtdb_log::{CommittedPacket, DurableRoot, Generation, RtdbLog, StorageRefusal, Writer};
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, HistoryPinState, PinClass};
@@ -972,7 +973,32 @@ impl WriterHandle {
 
     /// Reads the masking marks in force for a captured read or its release, including this database's own ledger.
     /// While the writer serves a live snapshot, refreshes on the caller's task without queueing a write barrier.
-    pub async fn read_masks(&self) -> Result<std::sync::Arc<rtdb_fold_core::erasure::LineageErasures>> {
+    /// A cell that was replaced has no masks in force: the replacement orders erases that no ledger here shows.
+    /// So the masks come with the evidence that the region still answers, which clears one answer checked against them.
+    pub async fn read_masks(&self) -> Result<(std::sync::Arc<rtdb_fold_core::erasure::LineageErasures>, RegionServed)> {
+        let masks = self.committed_masks().await?;
+        let region = self.require_region()?;
+        Ok((masks, region))
+    }
+
+    /// Refuses every answer of a cell that another region replaced or may have replaced. A caller asks after it computed the
+    /// answer. A database outside every cell always passes.
+    pub fn require_region(&self) -> Result<RegionServed> { self.log.fence().require_region() }
+
+    /// What the loss of the region would cost this database now. `None` while no writer serves here, and in a cell that
+    /// ships no recovery image, where a loss costs everything.
+    pub fn region_exposure(&self) -> Option<RegionExposure> {
+        let snapshot = self.snapshot.borrow().clone()?;
+        let coverage = self.log.fence().coverage(uuid::Uuid::from_bytes(self.database_id))?;
+        let (covered, census_us) = coverage.recoverable();
+        let covered = covered.unwrap_or_else(|| super::decisions::inherited(snapshot.decision.acknowledged_meta()));
+        Some(RegionExposure {
+            versions: ports_step::region_exposure_versions(snapshot.decision.acknowledged_cut().basis.version().0, covered),
+            census_us,
+        })
+    }
+
+    async fn committed_masks(&self) -> Result<std::sync::Arc<rtdb_fold_core::erasure::LineageErasures>> {
         let closed = self.input.is_closed();
         let snapshot = if closed { None } else { self.snapshot.borrow().clone() };
         let is_live = snapshot.as_ref().is_some_and(|s| s.decision.is_live());
@@ -1279,9 +1305,11 @@ impl WriterHandle {
         self.call_control(|reply| WriterControl::TableTotalsAt { time, reply }).await
     }
 
-    /// Whether an answer read at the recorded head stands: no erase is ahead of its masks.
-    pub async fn confirm_recorded_masks(&self, recorded: u64) -> Result<bool> {
-        self.call_control(|reply| WriterControl::ConfirmRecordedMasks { recorded, reply }).await
+    /// The evidence that clears an answer read at the recorded head, or `None` where an erase is ahead of its masks.
+    pub async fn confirm_recorded_masks(&self, recorded: u64) -> Result<Option<RegionServed>> {
+        let confirmed = self.call_control(|reply| WriterControl::ConfirmRecordedMasks { recorded, reply }).await?;
+        let region = self.require_region()?;
+        Ok(confirmed.then_some(region))
     }
 
     pub async fn retention_floor(&self, witnessed: Option<rtdb_domain::lapse::WitnessedLower>) -> Result<RestorableFloor> {

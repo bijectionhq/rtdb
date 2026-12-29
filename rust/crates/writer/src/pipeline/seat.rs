@@ -626,7 +626,7 @@ impl SeatLifecycle<'_> {
 
     async fn lease_writer(&mut self, writer: Writer) -> Result<WriterLease> {
         if writer.database() != self.database.db_log.database_id() { return Err(rtdb_log::errors::no_writer()); }
-        let seat = LogSeat::new(Arc::clone(self.database.log()), writer, Arc::clone(&self.database.seat.witnessed));
+        let seat = LogSeat::new(&self.database.db_log, writer, Arc::clone(&self.database.seat.witnessed));
         let writer_epoch = seat.authority();
         let (root, tip) = bijection_effects::join2(self.database.installed_root(), self.database.db_log.tip()).await;
         let ((installed, root), through) = (root?, tip?);

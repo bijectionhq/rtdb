@@ -6,7 +6,7 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use futures::FutureExt;
-use rtdb_domain::time::TimeOracle;
+use rtdb_domain::{time::TimeOracle, write_fence::WriteRefusal};
 use rtdb_log::{
     AppendBatch, AppendOutcome, Claim, Generation, MutationError, RtdbLog, Settlement, State, StorageRefusal, VerifiedAppend, Writer,
 };
@@ -15,7 +15,7 @@ use rtdb_tx::record_codec::RecordCodec;
 use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::{Notify, oneshot};
 
-use crate::{log_end::LedNow, witnessed_time::WitnessedTime};
+use crate::{cell_fence::{self, CellFence}, log_end::LedNow, witnessed_time::WitnessedTime};
 
 /// The authority of one tenure of a writer: the epoch of the generation that its takeover won. It stands until the writer
 /// leaves the seat. A roll moves the generation, whose epoch its records carry, and never the authority.
@@ -35,16 +35,18 @@ impl AppendAuthority {
 pub struct HomeLog {
     log: Arc<dyn RtdbLog>,
     codec: RecordCodec,
+    fence: CellFence,
     seat: Option<Arc<LogSeat>>,
 }
 
 impl HomeLog {
-    pub(crate) fn new(log: Arc<dyn RtdbLog>, codec: RecordCodec) -> Self { Self { log, codec, seat: None } }
+    pub(crate) fn new(log: Arc<dyn RtdbLog>, codec: RecordCodec, fence: CellFence) -> Self { Self { log, codec, fence, seat: None } }
 
     pub fn log(&self) -> &Arc<dyn RtdbLog> { &self.log }
     pub fn codec(&self) -> &RecordCodec { &self.codec }
     pub fn database(&self) -> uuid::Uuid { self.codec.database() }
     pub fn database_id(&self) -> DatabaseId { self.codec.database_id() }
+    pub(crate) fn fence(&self) -> &CellFence { &self.fence }
     pub(crate) fn seat(&self) -> Option<&Arc<LogSeat>> { self.seat.as_ref() }
 
     pub(crate) fn seated(&self, seat: LogSeat) -> Self { Self { seat: Some(Arc::new(seat)), ..self.clone() } }
@@ -92,6 +94,7 @@ pub struct LogSeat {
     /// The generation that the takeover won.
     won: Generation,
     log: Arc<dyn RtdbLog>,
+    fence: CellFence,
     pub(crate) witnessed: Arc<WitnessedTime>,
     held: Mutex<Held>,
     /// A send answered.
@@ -104,12 +107,19 @@ struct Held {
     sending: usize,
     /// In the order of their positions.
     unsettled: Vec<Claim>,
+    /// The end of the appends that the log committed and that nobody was told of, because the cell could not show then that it
+    /// may still write.
+    withheld: Option<Lsn>,
     /// The seat takes no more appends.
     closed: bool,
     /// The log refused the key of this process on its last append.
     key_refused: bool,
     /// The last append that the log committed for this seat.
     last: Option<VerifiedAppend>,
+}
+
+impl Held {
+    fn owes_a_verdict(&self) -> bool { !self.unsettled.is_empty() || self.withheld.is_some() }
 }
 
 /// What became of one batch.
@@ -162,10 +172,11 @@ impl Drop for Sending {
 }
 
 impl LogSeat {
-    pub(crate) fn new(log: Arc<dyn RtdbLog>, writer: Writer, witnessed: Arc<WitnessedTime>) -> Self {
+    pub(crate) fn new(home: &HomeLog, writer: Writer, witnessed: Arc<WitnessedTime>) -> Self {
         let generation = writer.generation();
-        let held = Mutex::new(Held { generation, sending: 0, unsettled: Vec::new(), closed: false, key_refused: false, last: None });
-        Self { writer, won: generation, log, witnessed, held, answered: Notify::new() }
+        let held = Mutex::new(Held { generation, sending: 0, unsettled: Vec::new(), withheld: None, closed: false, key_refused: false, last: None });
+        let (log, fence) = (Arc::clone(home.log()), home.fence().clone());
+        Self { writer, won: generation, log, fence, witnessed, held, answered: Notify::new() }
     }
 
     fn held(&self) -> MutexGuard<'_, Held> { self.held.lock().unwrap_or_else(PoisonError::into_inner) }
@@ -196,11 +207,11 @@ impl LogSeat {
     /// Whether the log may hold a batch that the writer was told nothing of.
     pub(crate) fn in_doubt(&self) -> bool {
         let held = self.held();
-        held.sending > 0 || !held.unsettled.is_empty()
+        held.sending > 0 || held.owes_a_verdict()
     }
 
     /// Whether the log may hold a batch of which no answer came. A send that is still under way is not one.
-    pub(crate) fn unsettled(&self) -> bool { !self.held().unsettled.is_empty() }
+    pub(crate) fn unsettled(&self) -> bool { self.held().owes_a_verdict() }
 
     /// Whether the log refuses the key of this process. The hold stands, and appends go on once the key is accepted again.
     pub(crate) fn key_refused(&self) -> bool { self.held().key_refused }
@@ -214,6 +225,19 @@ impl LogSeat {
     pub(crate) fn close(&self) { self.held().closed = true; }
 
     pub(crate) fn closed(&self) -> bool { self.held().closed }
+
+    /// Asks whether the cell may send a batch now.
+    pub(crate) async fn admits(&self) -> std::result::Result<(), WriteRefusal> { self.fence.admits().await }
+
+    /// Asks again once the log committed `append`, before anybody is told of it. The region can have been replaced while the
+    /// batch was on its way, and then the replacement may have gone on without it. The outcome is unknown after a refusal.
+    pub(crate) async fn admits_answer(&self, append: &VerifiedAppend) -> bool {
+        let Err(why) = self.fence.admits().await else { return true };
+        let mut held = self.held();
+        held.withheld = held.withheld.max(Some(append.cursor().through()));
+        held.closed |= why == WriteRefusal::Fenced;
+        false
+    }
 
     /// Sends `batch` behind every batch that was sent before it.
     pub(crate) fn send(self: &Arc<Self>, generation: Generation, batch: AppendBatch) -> std::result::Result<InFlight, StorageRefusal> {
@@ -275,9 +299,17 @@ impl LogSeat {
     pub(crate) async fn settle(&self) -> std::result::Result<Option<Lsn>, Unsettled> {
         self.quiet().await;
         if self.closed() { return Err(Unsettled::Never(StorageRefusal::Fenced.anomaly())); }
+        if !self.unsettled() { return Ok(None); }
+        if let Err(why) = self.fence.admits().await {
+            let error = cell_fence::refused(why);
+            return Err(match why {
+                WriteRefusal::Fenced => Unsettled::Never(error),
+                WriteRefusal::Unwitnessed => Unsettled::Pending(error),
+            });
+        }
         let mut landed = None;
         loop {
-            let Some(claim) = self.held().unsettled.first().cloned() else { return Ok(landed) };
+            let Some(claim) = self.held().unsettled.first().cloned() else { return Ok(landed.max(self.held().withheld.take())) };
             match self.writer.settle(&claim).await.map_err(unsettled)? {
                 Settlement::Admitted => landed = Some(claim.through()),
                 Settlement::Excluded => {}

@@ -22,7 +22,8 @@ use rtdb_effects::plan::{drive, lent};
 use rtdb_history::LogWork;
 use rtdb_log::{AppendBatch, CommittedPacket, Generation, StorageRefusal, VerifiedAppend};
 use rtdb_tx::{log_entry::CapturedFrame, record_codec::{FrameSlot, PreparedFrame, RecordCodec}};
-use crate::home_log::{HomeLog, InFlight, Landing, LogSeat};
+use rtdb_domain::write_fence::WriteRefusal;
+use crate::{cell_fence, home_log::{HomeLog, InFlight, Landing, LogSeat}};
 use rtdb_unit_store::lineage::fork_fence::{FenceGate, GateCheck, GateTicket};
 
 impl Append {
@@ -544,6 +545,15 @@ impl Authority {
             Ok(ready) => ready,
             Err(error) => return Sending::Refused(AttemptError::BeforeAppend(error), Some(Box::new(batch))),
         };
+        // The last question before the send, since every earlier step can take a while.
+        if let Err(why) = self.seat.admits().await {
+            if let Some(ticket) = ticket { ticket.unsent(); }
+            let error = match why {
+                WriteRefusal::Fenced => AttemptError::Log(StorageRefusal::Fenced),
+                WriteRefusal::Unwitnessed => AttemptError::BeforeAppend(cell_fence::refused(why)),
+            };
+            return Sending::Refused(error, Some(Box::new(batch)));
+        }
         let sent = batch.append_batch().and_then(|records| self.seat.send(generation, records));
         match sent {
             Ok(flight) => {
@@ -611,7 +621,10 @@ impl Authority {
                 }
             };
             match landing {
-                Landing::Committed(verified) => batch.acknowledge(verified, &seat),
+                Landing::Committed(verified) => match seat.admits_answer(&verified).await {
+                    true => batch.acknowledge(verified, &seat),
+                    false => Err(AppendFailed::Unknown(AttemptError::MayHold(StorageRefusal::Transient))),
+                },
                 Landing::Refused(why) => Err(AppendFailed::Definite { error: AttemptError::Log(why), batch: Box::new(batch) }),
                 Landing::Rolled => Err(AppendFailed::Rolled(Box::new(batch))),
                 Landing::Unknown => Err(AppendFailed::Unknown(AttemptError::MayHold(StorageRefusal::Transient))),

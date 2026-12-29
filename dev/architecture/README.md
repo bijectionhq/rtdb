@@ -142,7 +142,7 @@ Its `lapse` module owns when a leased claim ends. It stands here and not in `rtd
 Its `claim::reads` module owns the `ClaimReads` accumulator for one transaction's reads, `claim::footprint` the passive bounded claim footprint used by bound plans, and `admission::client_tag` the tag that a client's admission is bound to.
 Its `claim::evidence` module owns the claim that a query's caller carries and the evidence behind it. `rtdb-token-issuer` seals and opens the token.
 Its `cell` module owns the ownership key of a row (`Cell`) and the ranges over it, `pool::need` what still needs a pool that is asked to retire, and `erase_observation` what a caller may conclude from the erase dependency beside an answer.
-Its `region_answer` module owns whether a cell in regional recovery may answer, and `RegionServed`, the evidence of it. `rtdb-log` alone calls `admit_region`, over what the cell's write fence says, and the readers only take the value.
+Its `region_answer` module owns whether a cell in regional recovery may answer, and `RegionServed`, the evidence of it. `rtdb-writer` alone calls `admit_region`, over what the cell's write fence says, and the readers only take the value.
 Its `liveness` module owns the rule of when a row with an expiry is live, and `typed_tables` the names of the typed tables and what a name alone decides, for the layers that read a page or a catalog entry without its typed definition.
 `rtdb-schema` owns table, column and index declarations, their validation and evolution, row images and instant samples.
 Its `errors` module declares the refusals of declarations, typed requests and the rows that they read, for every crate above it.

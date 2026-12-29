@@ -22,6 +22,8 @@ mod decisions_w32_step;
 mod resolution_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod member_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod uncovered;
 pub(in crate::pipeline) use member_step::fewer_rows;
 use member_step::{brings_forward, evidence_charge, smaller_part};
 
@@ -372,26 +374,50 @@ impl GroupClock {
     }
 }
 
+/// The version a database starts from when no certified cut holds it: its commits above that are its own.
+pub(super) fn inherited(meta: &rtdb_fold_persisted::history::DbHead) -> u64 {
+    meta.inherited_birth_version().map_or(0, |version| version.0)
+}
+
 impl WriteView<'_> {
     /// Reserves unpublished room after receipt lookup and before assigning time.
     /// The reservation stays live until the batch applies.
     pub(in crate::pipeline) fn admit(&self, request: &GuardedWrite) -> Result<Admission> {
         self.database.require_admitted(transact_kind(request))?;
         self.require_available_for_admission()?;
+        self.require_covered(request, 0)?;
         self.reserve_unpublished(request.tables().iter(), request.admission_bytes()?, Throttle::unless_erasing(request))
     }
 
+    /// `ahead` counts the members of the same wave admitted before this one, which the pipeline does not hold yet.
     pub(super) fn admit_prepared(
-        &self, request: &GuardedWrite, prepared: Option<&Prefetched>,
+        &self, request: &GuardedWrite, prepared: Option<&Prefetched>, ahead: usize,
     ) -> Result<(Admission, bool)> {
         self.database.require_admitted(transact_kind(request))?;
         self.require_available_for_admission()?;
+        self.require_covered(request, ahead)?;
         if let Some(resolved) = prepared.and_then(|prepared| prepared.resolved.as_ref())
             && let Some(bytes) = resolved.admission_bytes(request)
         {
             return Ok((self.reserve_unpublished(resolved.tables().iter(), bytes, Throttle::unless_erasing(request))?, true));
         }
         Ok((self.reserve_unpublished(request.tables().iter(), request.admission_bytes()?, Throttle::unless_erasing(request))?, false))
+    }
+
+    /// Refuses a write that would take the database further above its newest certified cut than the cell lets the loss of
+    /// its region cost ([`uncovered`]). It counts versions, so the records that RTDB writes for itself count too.
+    /// An erasure passes: a legal duty does not wait for a recovery image.
+    fn require_covered(&self, request: &GuardedWrite, ahead: usize) -> Result<()> {
+        let coverage = self.database.db_log.fence().coverage(self.database.options.database);
+        let Some((coverage, limit)) = coverage.and_then(|coverage| Some((coverage, coverage.limit?.get()))) else { return Ok(()) };
+        if matches!(transact_kind(request), RequestKind::Erasure) { return Ok(()); }
+        let writer = self.database.seat.phase.serving().ok_or_else(no_writer)?;
+        let head = writer.pipeline.predecessor().basis.version().0;
+        let covered = coverage.covered.unwrap_or_else(|| inherited(writer.pipeline.meta()));
+        if uncovered::admits_uncovered(head, ahead as u64, covered, limit) { return Ok(()); }
+        Err(Anomaly::from_code(rtdb_log::errors::REGION_UNCOVERED, format!(
+            "The newest recovery image covers version {covered} and the head is at {head}: the loss of the region would cost more than the {limit} commits this cell allows",
+        )))
     }
 
     /// A family erase resolution is an erasure: a suspended database admits it, and an ordered park can resolve
@@ -784,7 +810,7 @@ impl Writes<'_> {
         let family_mask_read = pass.closure.as_ref().map_err(Clone::clone)?;
         let authority = order.authority();
         let features = pass.features;
-        let (admission, request_matched) = self.database.write_view().admit_prepared(request, prefetched.as_ref())?;
+        let (admission, request_matched) = self.database.write_view().admit_prepared(request, prefetched.as_ref(), 0)?;
         let writer_epoch = self.database.authority()?;
         let stream = self.database.require_prefix()?.stream;
         let member_clock = pass.clock.acquire_for_member(
@@ -937,7 +963,7 @@ impl Writes<'_> {
             return Ok(None);
         }
         if self.database.check_local_turn(request, window.reservation_now)?.is_some() { return Ok(None); }
-        let (admission, request_matched) = self.database.write_view().admit_prepared(request, Some(prepared))?;
+        let (admission, request_matched) = self.database.write_view().admit_prepared(request, Some(prepared), prefix.candidates.len())?;
         if !request_matched { return Ok(None); }
         let Some(writer) = self.database.seat.phase.serving() else { return Ok(None) };
         window.fund_candidate(writer, input, prefix, prepared, resolved, admission, index)
