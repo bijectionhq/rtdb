@@ -42,7 +42,8 @@ mod carried {
     pub struct RetainedAnomaly(pub Vec<u8>);
     pub struct WriteBuffer(pub Vec<u8>);
     pub struct WriteOptions(pub Vec<u8>);
-    pub struct OpenWrite(pub bool);
+    /// The confirmation bit read by OpenWrite::is_confirmed from its staged write.
+    pub struct OpenWrite { pub confirmed: bool }
     pub struct ClaimReads(pub Vec<u8>);
     pub struct LogQueryCapture<A>(pub Option<A>);
     pub struct TransactionCapture<A> { pub attachment: Option<A>, pub claim_reads: Arc<ClaimReads> }
@@ -79,7 +80,7 @@ mod carried {
     }
 
     impl OpenWrite {
-        pub fn is_confirmed(&self) -> (out: bool) { self.0 }
+        pub fn is_confirmed(&self) -> (out: bool) ensures out == self.confirmed { self.confirmed }
     }
 
     /// The phases that `status` answers. Its exhaustive use compiles against this declaration and the crate's.
@@ -87,7 +88,7 @@ mod carried {
     }
 }
 use carried::{ClaimReads, ClientKey, Duration, HeldReadFloor, LogQueryCapture, ReadOptions, RetainedBasis, Scope, Tick, TransactionCapture, WriteBuffer, WriteOptions};
-mod connection { pub use crate::carried::OpenWrite; }
+mod session_write { pub use crate::carried::OpenWrite; }
 pub mod diagnostic { pub use crate::carried::RetainedAnomaly; }
 #[path = "../../../rust/crates/tx-contract/src/transaction_result/outcome.rs"]
 mod outcome;

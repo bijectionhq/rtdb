@@ -104,7 +104,10 @@ impl TxnState {
             ReadPin::Declared(_) => out is Declared,
             ReadPin::Pinned { .. } => out is Pinned,
         },
-        TxnState::Writing(txn) => if txn.open is None { out == (Stands::Unopened { keyed: txn.key is Some }) } else { out is Staged },
+        TxnState::Writing(txn) => match txn.open {
+            None => out == (Stands::Unopened { keyed: txn.key is Some }),
+            Some(open) => out == (Stands::Staged { confirmed: open.confirmed }),
+        },
         TxnState::Failed(_) => out is Failed,
     }))]
     pub(super) fn stands(&self) -> Stands {

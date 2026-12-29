@@ -26,6 +26,7 @@
     "proof::carried::Tick::checked_add": "verification/verus/session_values/proof.rs",
     "proof::carried::Scope::clone": "verification/verus/session_values/proof.rs",
     "proof::carried::Duration::is_zero": "verification/verus/session_values/proof.rs",
+    "proof::carried::OpenWrite::is_confirmed": "verification/verus/session_values/proof.rs",
     "proof::submission_key::SubmissionKey::identity": "rust/crates/session/src/txn/submission_key.rs",
     "proof::submission_key::SubmissionKey::resumable": "rust/crates/session/src/txn/submission_key.rs",
     "proof::characteristics::TxnCharacteristics::read_only": "rust/crates/session/src/txn/characteristics.rs",
@@ -74,6 +75,40 @@
     "proof::timeout_step::shown_micros": "rust/crates/session/src/settings/timeout_step.rs"
   },
   "controls": {
+    "an_open_write_always_reports_confirmation": {
+      "defect": "An open write reports an unconfirmed basis as confirmed.",
+      "mutate": [
+        {
+          "file": "verification/verus/session_values/proof.rs",
+          "find": "{ self.confirmed }",
+          "replace": "{ true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/session_values/proof.rs",
+          "function": "is_confirmed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_staged_write_loses_confirmation": {
+      "defect": "The session reports a confirmed staged write as unconfirmed.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/phase.rs",
+          "find": "Stands::Staged { confirmed: open.is_confirmed() }",
+          "replace": "Stands::Staged { confirmed: false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/phase.rs",
+          "function": "stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_aborted_transaction_loses_its_retained_refusal": {
       "defect": "An abort with a recorded refusal appears to have none.",
       "mutate": [{"file":"rust/crates/tx-contract/src/transaction_result/outcome.rs","find":"Self::Aborted { error, .. } => error.as_ref(),","replace":"Self::Aborted { error, .. } => None,"}],
