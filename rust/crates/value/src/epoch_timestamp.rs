@@ -29,23 +29,30 @@ pub(crate) fn no_following_chronon() -> Anomaly {
     Anomaly::from_code(crate::errors::TIME_OVERFLOW, "Timestamp has no following chronon")
 }
 
-#[cfg(all(verus_keep_ghost, feature = "verus"))]
+#[cfg(verus_keep_ghost)]
 verus! {
+// The refusal contract leaves the wording open, so it does not determine a unique Anomaly.
 impl vstd::std_specs::convert::FromSpecImpl<crate::timestamp::NoFollowingChronon> for Anomaly {
     open spec fn obeys_from_spec() -> bool { false }
     closed spec fn from_spec(_: crate::timestamp::NoFollowingChronon) -> Self { arbitrary() }
 }
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl From<crate::timestamp::NoFollowingChronon> for Anomaly {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.raised_by(crate::errors::TIME_OVERFLOW),
+        out.message is Some,
+    ))]
     fn from(_: crate::timestamp::NoFollowingChronon) -> Self { no_following_chronon() }
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 #[test]
 fn epoch_floor_preserves_both_limits_and_refusal_priority() {
-    assert_eq!(Anomaly::from(Timestamp::MAX.next().unwrap_err()).code, crate::errors::TIME_OVERFLOW);
+    let refusal = Anomaly::from(Timestamp::MAX.next().unwrap_err());
+    assert_eq!(refusal.code, crate::errors::TIME_OVERFLOW);
+    assert!(refusal.message.is_some());
     for at in [Timestamp::MIN, Timestamp(-1), Timestamp(0), Timestamp::MAX] {
         let (seconds, nanos) = at.epoch_parts();
         assert_eq!(from_epoch_parts(seconds, nanos + 999).unwrap(), at);

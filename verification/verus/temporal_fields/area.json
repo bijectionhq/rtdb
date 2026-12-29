@@ -54,6 +54,7 @@
     "proof::yearly::is_calm": "rust/crates/storage-encoding/src/zone/yearly.rs",
     "proof::yearly::offset_at": "rust/crates/storage-encoding/src/zone/yearly.rs",
     "proof::epoch_timestamp::no_following_chronon": "rust/crates/value/src/epoch_timestamp.rs",
+    "proof::anomaly::Anomaly::from": "rust/crates/value/src/epoch_timestamp.rs",
     "proof::interval::Interval::at": "rust/crates/value/src/time/admission.rs",
     "proof::interval::Interval::between": "rust/crates/value/src/time/admission.rs",
     "proof::interval::Interval::from_micros": "rust/crates/value/src/time/admission.rs",
@@ -838,6 +839,23 @@
         {
           "file": "rust/crates/storage-encoding/src/time/admission.rs",
           "function": "uncertified_cutoff",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "chronon_conversion_changes_the_refusal": {
+      "defect": "The marker conversion reports an invalid instant instead of timestamp overflow.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epoch_timestamp.rs",
+          "find": "-> Self { no_following_chronon() }",
+          "replace": "-> Self { Anomaly::from_code(crate::errors::INVALID_INSTANT, \"Invalid instant\") }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epoch_timestamp.rs",
+          "function": "from",
           "category": "postcondition not satisfied"
         }
       ]
