@@ -58,7 +58,7 @@ pub struct Tally {
 pub enum Reason { Capped, Overwritten, Expired, Masked, Marked, Superseded, Dropped }
 
 /// The reasons for which a rewrite may leave out a row of one input.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Grants {
     pub cap: bool,
@@ -324,6 +324,14 @@ pub fn closes(tallies: &[Tally], recorded: u64) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for Grants {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        !out.cap, !out.level_zero, !out.retry_floor, !out.mask, !out.marker, !out.horizon, !out.generation,
+    ))]
+    fn default() -> Self { Self::none() }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Grants {
     /// No row may be left out.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -497,6 +505,7 @@ mod tests {
         for (index, (leave_out, _)) in cases.iter().enumerate() {
             let mut tally = Tally { read: 3, kept: 2, ..Tally::default() };
             leave_out(&mut tally);
+            assert_eq!(none().settle(1, tally, Grants::default(), Some(3)), None);
             for (other, (_, grant)) in cases.iter().enumerate() {
                 let mut grants = Grants::default();
                 grant(&mut grants);

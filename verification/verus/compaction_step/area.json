@@ -60,6 +60,7 @@
     "proof::account::agrees": "rust/crates/catalog/src/account.rs",
     "proof::account::closes": "rust/crates/catalog/src/account.rs",
     "proof::account::more_sources_keep_no_fewer": "rust/crates/catalog/src/account.rs",
+    "proof::account::Grants::default": "rust/crates/catalog/src/account.rs",
     "proof::account::Grants::none": "rust/crates/catalog/src/account.rs",
     "proof::account::Grants::every": "rust/crates/catalog/src/account.rs",
     "proof::account::Grants::and": "rust/crates/catalog/src/account.rs",
@@ -126,6 +127,7 @@
     "proof::laws::publication_omissions": "verification/verus/compaction_step/laws.rs",
     "proof::laws::an_admitted_publication_drops_nothing_readable": "verification/verus/compaction_step/laws.rs",
     "proof::rebuild_account::count_up": "rust/crates/catalog/src/rebuild_account.rs",
+    "proof::rebuild_account::RebuildTally::default": "rust/crates/catalog/src/rebuild_account.rs",
     "proof::rebuild_account::RebuildTally::keeping": "rust/crates/catalog/src/rebuild_account.rs",
     "proof::rebuild_account::RebuildTally::leaving": "rust/crates/catalog/src/rebuild_account.rs",
     "proof::rebuild_account::accounts_for": "rust/crates/catalog/src/rebuild_account.rs",
@@ -146,6 +148,21 @@
     "proof::visit_cells::a_list_has_each_part": "verification/verus/compaction_step/visit_cells.rs"
   },
   "controls": {
+    "default_grants_allow_every_omission": {
+      "defect": "A rewrite can omit rows without receiving a grant.",
+      "mutate": [{"file": "rust/crates/catalog/src/account.rs", "find": "fn default() -> Self { Self::none() }", "replace": "fn default() -> Self { Self::every() }"}],
+      "expect": [{"file": "rust/crates/catalog/src/account.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
+    "rebuild_starts_with_a_kept_row": {
+      "defect": "A source balances one row read and kept before the rebuild reads it.",
+      "mutate": [{"file": "rust/crates/catalog/src/rebuild_account.rs", "find": "            read: 0,\n            kept: 0,", "replace": "            read: 1,\n            kept: 1,"}],
+      "expect": [{"file": "rust/crates/catalog/src/rebuild_account.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
+    "rebuild_starts_with_a_live_duplicate": {
+      "defect": "A source already counts a version as left to the live index before the first read.",
+      "mutate": [{"file": "rust/crates/catalog/src/rebuild_account.rs", "find": "            live: 0,", "replace": "            live: 1,"}],
+      "expect": [{"file": "rust/crates/catalog/src/rebuild_account.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
     "tally_starts_with_a_kept_row": {
       "defect": "A new input already counts a row read and kept, so the counts balance before the first read.",
       "mutate": [{"file": "rust/crates/catalog/src/account.rs", "find": "            read: 0,\n            split: 0,\n            kept: 0,", "replace": "            read: 1,\n            split: 0,\n            kept: 1,"}],

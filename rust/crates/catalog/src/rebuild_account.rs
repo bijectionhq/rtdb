@@ -19,7 +19,7 @@
 use vstd::prelude::*;
 
 /// The rows of one source, by what became of them.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RebuildTally {
     pub read: u64,
@@ -112,6 +112,25 @@ impl RebuildAccount {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == counted_up(count)))]
 fn count_up(count: u64) -> u64 { if count < u64::MAX { count + 1 } else { count } }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for RebuildTally {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.read == 0, out.kept == 0, out.capped == 0, out.masked == 0,
+        out.above == 0, out.unselected == 0, out.live == 0,
+    ))]
+    fn default() -> Self {
+        Self {
+            read: 0,
+            kept: 0,
+            capped: 0,
+            masked: 0,
+            above: 0,
+            unselected: 0,
+            live: 0,
+        }
+    }
+}
+
 impl RebuildTally {
     /// One more row was read and goes into the new file.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -196,6 +215,14 @@ mod tests {
     fn counted(kept: u64, left: &[RebuildReason]) -> RebuildTally {
         let tally = (0..kept).fold(RebuildTally::default(), |tally, _| tally.keeping());
         left.iter().fold(tally, RebuildTally::leaving)
+    }
+
+    #[test]
+    fn an_empty_source_settles_without_contributing_a_row() {
+        let empty = RebuildTally::default();
+        let account = RebuildAccount::over(2).settle(&empty, &WHOLE, 0).unwrap();
+        assert!(!account.closes(0));
+        assert!(account.settle(&empty.keeping(), &WHOLE, 1).unwrap().closes(1));
     }
 
     #[test]

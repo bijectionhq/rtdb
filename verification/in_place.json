@@ -15328,6 +15328,7 @@
         "rtdb_catalog::account::Accounted::settle": "rust/crates/catalog/src/account.rs",
         "rtdb_catalog::account::Accounted::written": "rust/crates/catalog/src/account.rs",
         "rtdb_catalog::account::Grants::and": "rust/crates/catalog/src/account.rs",
+        "rtdb_catalog::account::Grants::default": "rust/crates/catalog/src/account.rs",
         "rtdb_catalog::account::Grants::every": "rust/crates/catalog/src/account.rs",
         "rtdb_catalog::account::Grants::none": "rust/crates/catalog/src/account.rs",
         "rtdb_catalog::account::Grants::of_receipts": "rust/crates/catalog/src/account.rs",
@@ -15475,6 +15476,7 @@
         "rtdb_catalog::rebuild_account::RebuildAccount::closes": "rust/crates/catalog/src/rebuild_account.rs",
         "rtdb_catalog::rebuild_account::RebuildAccount::over": "rust/crates/catalog/src/rebuild_account.rs",
         "rtdb_catalog::rebuild_account::RebuildAccount::settle": "rust/crates/catalog/src/rebuild_account.rs",
+        "rtdb_catalog::rebuild_account::RebuildTally::default": "rust/crates/catalog/src/rebuild_account.rs",
         "rtdb_catalog::rebuild_account::RebuildTally::keeping": "rust/crates/catalog/src/rebuild_account.rs",
         "rtdb_catalog::rebuild_account::RebuildTally::leaving": "rust/crates/catalog/src/rebuild_account.rs",
         "rtdb_catalog::rebuild_account::accounts_for": "rust/crates/catalog/src/rebuild_account.rs",
@@ -16541,6 +16543,27 @@
           "find": "level_zero: self.level_zero && other.level_zero",
           "replace": "level_zero: self.level_zero || other.level_zero",
           "defect": "Lets a source lose overwritten rows although one of the two grants forbids it."
+        },
+        "default_grants_allow_every_omission": {
+          "function": "rtdb_catalog::account::Grants::default",
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "fn default() -> Self { Self::none() }",
+          "replace": "fn default() -> Self { Self::every() }",
+          "defect": "A rewrite can omit rows without receiving a grant."
+        },
+        "rebuild_starts_with_a_kept_row": {
+          "function": "rtdb_catalog::rebuild_account::RebuildTally::default",
+          "file": "rust/crates/catalog/src/rebuild_account.rs",
+          "find": "            read: 0,\n            kept: 0,",
+          "replace": "            read: 1,\n            kept: 1,",
+          "defect": "A source balances one row read and kept before the rebuild reads it."
+        },
+        "rebuild_starts_with_a_live_duplicate": {
+          "function": "rtdb_catalog::rebuild_account::RebuildTally::default",
+          "file": "rust/crates/catalog/src/rebuild_account.rs",
+          "find": "            live: 0,",
+          "replace": "            live: 1,",
+          "defect": "A source already counts a version as left to the live index before the first read."
         },
         "tally_starts_with_a_kept_row": {
           "function": "rtdb_catalog::account::Tally::default",
