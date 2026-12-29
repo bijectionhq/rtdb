@@ -24,6 +24,19 @@
     "proof::laws::an_instant_decides_alone_in_its_unit": "verification/verus/equal_keys/laws.rs"
   },
   "controls": {
+    "right_hash_input_is_zero": {
+      "defect": "The caller replaces the right hash input with zero after comparing the two words.",
+      "mutate": [{
+        "file": "verification/verus/equal_keys/laws.rs",
+        "find": "    (a, b)\n}",
+        "replace": "    (a, Numeral::Integer(0))\n}"
+      }],
+      "expect": [{
+        "file": "verification/verus/equal_keys/laws.rs",
+        "function": "equal_hash_inputs",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "negative_integer_clamped": {
       "defect": "The caller clamps negative integers to zero before constructing the word.",
       "mutate": [{
