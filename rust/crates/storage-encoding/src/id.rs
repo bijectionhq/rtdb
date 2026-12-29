@@ -312,11 +312,18 @@ mod placement_tests {
     }
 
     #[test]
+    fn the_default_iid_is_sixteen_zero_bytes() {
+        assert_eq!(Iid::default().as_bytes(), &[0; 16]);
+    }
+
+    #[test]
     fn the_default_class_is_home_and_names_no_column() {
-        assert_eq!(PlacementClass::default(), PlacementClass::Home);
+        let class = PlacementClass::default();
+        assert_eq!(class, PlacementClass::Home);
         assert_eq!(Place::default(), Place::Home);
-        assert_eq!(PlacementClass::Home.column(), None);
-        assert!(PlacementClass::Home.validate().is_ok());
+        assert_eq!(class.place(|_| unreachable!()), Place::default());
+        assert_eq!(class.column(), None);
+        assert!(class.validate().is_ok());
     }
 
     #[test]

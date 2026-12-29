@@ -17,13 +17,19 @@ use super::place::Place;
 /// The locality value is part of a placed row's identity: two rows with one `_id` and two locality values are two
 /// entities, so a placed table's writes always carry it.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum PlacementClass {
-    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), default)]
     Home,
     PartitionBy { column: String },
     Group { name: String, column: String },
+}
+
+#[allow(clippy::derivable_impls, reason = "Verus needs the postcondition that the default is Home.")]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for PlacementClass {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Home))]
+    fn default() -> Self { Self::Home }
 }
 
 #[cfg(verus_keep_ghost)]

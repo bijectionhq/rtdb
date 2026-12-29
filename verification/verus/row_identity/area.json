@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::iid::Iid::default": "rust/crates/storage-encoding/src/id/iid.rs",
     "proof::placement_rule::reserved_column": "rust/crates/storage-encoding/src/id/placement_rule.rs",
     "proof::placement_rule::ClassFault::text": "rust/crates/storage-encoding/src/id/placement_rule.rs",
     "proof::iid::IidFault::text": "rust/crates/storage-encoding/src/id/iid.rs",
@@ -43,6 +44,11 @@
     "proof::laws::the_catalog_takes_a_declared_class": "verification/verus/row_identity/laws.rs"
   },
   "controls": {
+    "storage_id_iid_default": {
+      "defect": "The default row identifier contains nonzero bytes.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/id/iid.rs", "find": "fn default() -> Self { Self([0; 16]) }", "replace": "fn default() -> Self { Self([1; 16]) }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/id/iid.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
     "nameless_group_blames_column": {
       "defect": "A nameless locality group is reported as a missing column.",
       "mutate": [

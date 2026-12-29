@@ -9,6 +9,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::place::Place::default": "rust/crates/storage-encoding/src/id/place.rs",
+    "proof::placement_class::PlacementClass::default": "rust/crates/storage-encoding/src/id/placement_class.rs",
     "proof::placing::locality": "rust/crates/storage-encoding/src/id/placing.rs",
     "proof::placing::keyed": "rust/crates/storage-encoding/src/id/placing.rs",
     "proof::laws::a_keyed_row_has_a_place": "verification/verus/row_placing/laws.rs",
@@ -24,6 +26,16 @@
     "proof::laws::tables_under_one_name_share_a_place": "verification/verus/row_placing/laws.rs"
   },
   "controls": {
+    "storage_id_place_default": {
+      "defect": "The default place uses a zero prefix instead of Home.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/id/place.rs", "find": "fn default() -> Self { Self::Home }", "replace": "fn default() -> Self { Self::At([0; 4]) }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/id/place.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
+    "storage_id_placement_class_default": {
+      "defect": "A table without a placement declaration defaults to a partition.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/id/placement_class.rs", "find": "fn default() -> Self { Self::Home }", "replace": "fn default() -> Self { Self::PartitionBy { column: String::new() } }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/id/placement_class.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
     "one_name_has_two_places": {
       "defect": "the law says that two tables under one name lie apart",
       "mutate": [

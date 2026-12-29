@@ -140553,6 +140553,7 @@
         "rtdb_storage_encoding::id::id_step::low_word": "rust/crates/storage-encoding/src/id/id_step.rs",
         "rtdb_storage_encoding::id::id_step::seed_half": "rust/crates/storage-encoding/src/id/id_step.rs",
         "rtdb_storage_encoding::id::id_step::seed_word": "rust/crates/storage-encoding/src/id/id_step.rs",
+        "rtdb_storage_encoding::id::iid::Iid::default": "rust/crates/storage-encoding/src/id/iid.rs",
         "rtdb_storage_encoding::id::iid::Iid::as_bytes": "rust/crates/storage-encoding/src/id/iid.rs",
         "rtdb_storage_encoding::id::iid::Iid::cmp": "rust/crates/storage-encoding/src/iid_order.rs",
         "rtdb_storage_encoding::id::iid::Iid::eq": "rust/crates/storage-encoding/src/iid_order.rs",
@@ -140561,12 +140562,14 @@
         "rtdb_storage_encoding::id::iid::Iid::partial_cmp": "rust/crates/storage-encoding/src/iid_order.rs",
         "rtdb_storage_encoding::id::iid::Iid::placed": "rust/crates/storage-encoding/src/id/iid.rs",
         "rtdb_storage_encoding::id::iid::IidFault::text": "rust/crates/storage-encoding/src/id/iid.rs",
+        "rtdb_storage_encoding::id::place::Place::default": "rust/crates/storage-encoding/src/id/place.rs",
         "rtdb_storage_encoding::id::place::Place::is_home": "rust/crates/storage-encoding/src/id/place.rs",
         "rtdb_storage_encoding::id::placed::addresses": "rust/crates/storage-encoding/src/id/placed.rs",
         "rtdb_storage_encoding::id::placed::at": "rust/crates/storage-encoding/src/id/placed.rs",
         "rtdb_storage_encoding::id::placement_class::PlacementClass::column": "rust/crates/storage-encoding/src/id/placement_class.rs",
         "rtdb_storage_encoding::id::placement_class::PlacementClass::declarable": "rust/crates/storage-encoding/src/id/placement_rule.rs",
         "rtdb_storage_encoding::id::placement_class::PlacementClass::declarable_in_catalog": "rust/crates/storage-encoding/src/id/placement_rule.rs",
+        "rtdb_storage_encoding::id::placement_class::PlacementClass::default": "rust/crates/storage-encoding/src/id/placement_class.rs",
         "rtdb_storage_encoding::id::placement_class::PlacementClass::group": "rust/crates/storage-encoding/src/id/placement_class.rs",
         "rtdb_storage_encoding::id::placement_class::PlacementClass::is_home": "rust/crates/storage-encoding/src/id/placement_class.rs",
         "rtdb_storage_encoding::id::placement_class::PlacementClass::locality_column": "rust/crates/storage-encoding/src/id/placement_rule.rs",
@@ -146870,6 +146873,27 @@
           "find": "Self::Integer(number) => ordered_instant(number),",
           "replace": "Self::Integer(number) => ordered_instant(!number),",
           "defect": "Order the bitwise complement of the integer."
+        },
+        "storage_id_iid_default": {
+          "function": "rtdb_storage_encoding::id::iid::Iid::default",
+          "file": "rust/crates/storage-encoding/src/id/iid.rs",
+          "find": "fn default() -> Self { Self([0; 16]) }",
+          "replace": "fn default() -> Self { Self([1; 16]) }",
+          "defect": "The default row identifier contains nonzero bytes."
+        },
+        "storage_id_place_default": {
+          "function": "rtdb_storage_encoding::id::place::Place::default",
+          "file": "rust/crates/storage-encoding/src/id/place.rs",
+          "find": "fn default() -> Self { Self::Home }",
+          "replace": "fn default() -> Self { Self::At([0; 4]) }",
+          "defect": "The default place uses a zero prefix instead of Home."
+        },
+        "storage_id_placement_class_default": {
+          "function": "rtdb_storage_encoding::id::placement_class::PlacementClass::default",
+          "file": "rust/crates/storage-encoding/src/id/placement_class.rs",
+          "find": "fn default() -> Self { Self::Home }",
+          "replace": "fn default() -> Self { Self::PartitionBy { column: String::new() } }",
+          "defect": "A table without a placement declaration defaults to a partition."
         },
         "storage_id_place_is_home": {
           "function": "rtdb_storage_encoding::id::place::Place::is_home",

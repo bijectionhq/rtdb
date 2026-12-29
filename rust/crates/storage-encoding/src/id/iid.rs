@@ -11,10 +11,19 @@ use vstd::prelude::*;
 /// Ids are ordered as their bytes (`crate::iid_order`).
 #[allow(clippy::derived_hash_with_manual_eq, reason = "Equality and the hash both read the bytes alone.")]
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Default, Hash, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Hash, serde::Serialize, serde::Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct Iid(pub [u8; 16]);
+
+#[allow(clippy::derivable_impls, reason = "Verus needs the postcondition on the default row identifier.")]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for Iid {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        forall|i: int| 0 <= i < 16 ==> #[trigger] out.0@[i] == 0,
+    ))]
+    fn default() -> Self { Self([0; 16]) }
+}
 
 /// Why bytes or a row have no iid.
 #[derive(Clone, Copy)]
