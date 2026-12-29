@@ -213,6 +213,7 @@ pub struct BudgetAlloc {
     credit: Credit,
 }
 
+#[forbid(unsafe_code)]
 impl BudgetAlloc {
     pub fn new(credit: Credit) -> Self {
         Self { credit }
@@ -225,6 +226,26 @@ impl BudgetAlloc {
     pub fn budget(&self) -> &Arc<MemoryBudget> {
         self.credit.budget()
     }
+
+    /// Charge only the additional bytes. A failed growth leaves the original allocation charged.
+    fn fund(
+        &self,
+        additional: usize,
+        allocate: impl FnOnce() -> std::result::Result<NonNull<[u8]>, AllocError>,
+    ) -> std::result::Result<NonNull<[u8]>, AllocError> {
+        self.credit.charge(additional).map_err(|_| AllocError)?;
+        allocate().inspect_err(|_| self.credit.release(additional))
+    }
+
+    fn fund_growth(
+        &self,
+        old_layout: Layout,
+        new_layout: Layout,
+        grow: impl FnOnce() -> std::result::Result<NonNull<[u8]>, AllocError>,
+    ) -> std::result::Result<NonNull<[u8]>, AllocError> {
+        debug_assert!(new_layout.size() >= old_layout.size());
+        self.fund(step::without(new_layout.size(), old_layout.size()), grow)
+    }
 }
 
 // SAFETY: Every allocation is backed by `Global` and remains valid for any clone of `BudgetAlloc`
@@ -234,34 +255,12 @@ impl BudgetAlloc {
 unsafe impl Allocator for BudgetAlloc {
     #[forbid(unsafe_code)]
     fn allocate(&self, layout: Layout) -> std::result::Result<NonNull<[u8]>, AllocError> {
-        let size = layout.size();
-        if !step::is_charged(size) {
-            return Global.allocate(layout);
-        }
-        self.credit.charge(size).map_err(|_| AllocError)?;
-        match Global.allocate(layout) {
-            Ok(ptr) => Ok(ptr),
-            Err(err) => {
-                self.credit.release(size);
-                Err(err)
-            }
-        }
+        self.fund(layout.size(), || Global.allocate(layout))
     }
 
     #[forbid(unsafe_code)]
     fn allocate_zeroed(&self, layout: Layout) -> std::result::Result<NonNull<[u8]>, AllocError> {
-        let size = layout.size();
-        if !step::is_charged(size) {
-            return Global.allocate_zeroed(layout);
-        }
-        self.credit.charge(size).map_err(|_| AllocError)?;
-        match Global.allocate_zeroed(layout) {
-            Ok(ptr) => Ok(ptr),
-            Err(err) => {
-                self.credit.release(size);
-                Err(err)
-            }
-        }
+        self.fund(layout.size(), || Global.allocate_zeroed(layout))
     }
 
     // SAFETY: the caller keeps the contract of `Allocator::deallocate`, and `Global` gets the same pointer and layouts.
@@ -279,17 +278,9 @@ unsafe impl Allocator for BudgetAlloc {
         old_layout: Layout,
         new_layout: Layout,
     ) -> std::result::Result<NonNull<[u8]>, AllocError> {
-        debug_assert!(new_layout.size() >= old_layout.size());
-        let delta = step::without(new_layout.size(), old_layout.size());
-        self.credit.charge(delta).map_err(|_| AllocError)?;
-        // SAFETY: forwarded from caller's `Allocator::grow` contract.
-        match unsafe { Global.grow(ptr, old_layout, new_layout) } {
-            Ok(new_ptr) => Ok(new_ptr),
-            Err(err) => {
-                self.credit.release(delta);
-                Err(err)
-            }
-        }
+        // SAFETY: fund_growth invokes this at most once while the caller's
+        // allocation is live, forwarding its pointer and both layouts unchanged.
+        self.fund_growth(old_layout, new_layout, || unsafe { Global.grow(ptr, old_layout, new_layout) })
     }
 
     // SAFETY: the caller keeps the contract of `Allocator::grow_zeroed`, and `Global` gets the same pointer and layouts.
@@ -299,17 +290,9 @@ unsafe impl Allocator for BudgetAlloc {
         old_layout: Layout,
         new_layout: Layout,
     ) -> std::result::Result<NonNull<[u8]>, AllocError> {
-        debug_assert!(new_layout.size() >= old_layout.size());
-        let delta = step::without(new_layout.size(), old_layout.size());
-        self.credit.charge(delta).map_err(|_| AllocError)?;
-        // SAFETY: forwarded from caller's `Allocator::grow_zeroed` contract.
-        match unsafe { Global.grow_zeroed(ptr, old_layout, new_layout) } {
-            Ok(new_ptr) => Ok(new_ptr),
-            Err(err) => {
-                self.credit.release(delta);
-                Err(err)
-            }
-        }
+        // SAFETY: fund_growth invokes this at most once with the caller's live
+        // allocation and unchanged layouts. Global initializes the added bytes.
+        self.fund_growth(old_layout, new_layout, || unsafe { Global.grow_zeroed(ptr, old_layout, new_layout) })
     }
 
     // SAFETY: the caller keeps the contract of `Allocator::shrink`, and `Global` gets the same pointer and layouts.
@@ -453,6 +436,28 @@ mod tests {
         assert_eq!(credit.charge(1).unwrap_err().code.name, "rtdb/memory-budget-exceeded");
         assert_eq!(budget.used_bytes(), 512);
         drop(credit);
+        assert_eq!(budget.used_bytes(), 0);
+    }
+
+    #[test]
+    fn refused_growth_never_calls_the_allocator_and_failed_growth_refunds_only_the_delta() {
+        let budget = MemoryBudget::new(32);
+        let credit = Credit::with_chunk(&budget, 0);
+        let alloc = credit.allocator();
+        let old = Layout::new::<[u8; 8]>();
+        credit.charge(old.size()).unwrap();
+
+        assert!(alloc.fund_growth(old, Layout::new::<[u8; 33]>(), || panic!("over budget")).is_err());
+        assert_eq!(credit.in_use_bytes(), 8);
+        let mut charged_during_growth = None;
+        assert!(alloc.fund_growth(old, Layout::new::<[u8; 32]>(), || {
+            charged_during_growth = Some((credit.in_use_bytes(), budget.used_bytes()));
+            Err(AllocError)
+        }).is_err());
+        assert_eq!(charged_during_growth, Some((32, 32)));
+        assert_eq!(credit.in_use_bytes(), 8);
+        assert_eq!(budget.used_bytes(), 8);
+        credit.release(old.size());
         assert_eq!(budget.used_bytes(), 0);
     }
 
