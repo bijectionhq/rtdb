@@ -860,7 +860,7 @@ impl rtdb_tx::replay::source::ReplaySource for DatabaseOpener {
     }
 
     fn check_replay_base(&self, installed: &rtdb_log::DurableRoot, image: &rtdb_fold_persisted::durable_roots::ColdImage) -> Result<()> {
-        if image.through == installed.cursor().through() && image.digest() == installed.digest() { return Ok(()); }
+        if image.through != installed.cursor().through() || image.digest() == installed.digest() { return Ok(()); }
         Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The root object is not the one that the log has installed"))
     }
 

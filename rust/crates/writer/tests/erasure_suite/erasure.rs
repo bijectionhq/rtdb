@@ -4755,7 +4755,7 @@ async fn a_disposal_over_damaged_root_objects_waits_for_certification_and_then_r
         let damaged: Vec<_> = keys.into_iter()
             .filter(|key| every || durable_roots::root_key_position(DATABASE, key).is_some_and(|at| at.0 == end)).collect();
         assert!(!damaged.is_empty());
-        for key in &damaged { cell.plant(key, bytes::Bytes::from_static(b"damaged")).await; }
+        for key in &damaged { cell.plant(key, bytes::Bytes::from_static(b"\x04damaged")).await; }
         let rooted = match durable_roots::newest_readable(store, DATABASE).await.unwrap() {
             Some(Ok(durable_roots::ColdRoot::Root(root))) => root.through.0,
             Some(Ok(_)) => 0,
@@ -4803,7 +4803,7 @@ async fn an_erase_does_not_wait_for_a_damaged_root_object_that_a_later_root_repl
     let mut damaged = 0;
     for key in durable_roots::root_keys(cell.store.as_ref(), DATABASE).await.unwrap() {
         if durable_roots::root_key_identity(DATABASE, &key).is_some_and(|(at, _)| at == older) {
-            cell.plant(&key, bytes::Bytes::from_static(b"damaged")).await;
+            cell.plant(&key, bytes::Bytes::from_static(b"\x04damaged")).await;
             damaged += 1;
         }
     }
@@ -4836,7 +4836,7 @@ async fn an_erase_over_a_parked_database_with_every_root_object_damaged_ends_wit
     let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
     writer.park_cold().await.unwrap();
     let keys = durable_roots::root_keys(cell.store.as_ref(), DATABASE).await.unwrap();
-    for key in &keys { cell.plant(key, bytes::Bytes::from_static(b"damaged")).await; }
+    for key in &keys { cell.plant(key, bytes::Bytes::from_static(b"\x04damaged")).await; }
 
     cell.advance_by(60_000_000);
     let collected = Reclamation::over(&cell.erasure(), cell.observer_log()).with_retirement(&cell.key_retirement).collect_db(DATABASE).await.unwrap();
@@ -4878,7 +4878,7 @@ async fn an_erase_over_an_awake_database_with_every_root_object_damaged_ends_wit
     writer.flush().await.unwrap();
     writer.reclaim_keys().await.unwrap();
     for key in durable_roots::root_keys(cell.store.as_ref(), DATABASE).await.unwrap() {
-        cell.plant(&key, bytes::Bytes::from_static(b"damaged")).await;
+        cell.plant(&key, bytes::Bytes::from_static(b"\x04damaged")).await;
     }
     let newest = || async {
         let register = CollectionRecords::new(cell.store.as_ref()).read_root_register(DATABASE).await.unwrap().unwrap();
@@ -4932,7 +4932,7 @@ async fn a_writer_recovers_below_a_damaged_newest_root_from_the_whole_log() {
     let damaged = newest().await;
     for key in durable_roots::root_keys(cell.store.as_ref(), DATABASE).await.unwrap() {
         if durable_roots::root_key_identity(DATABASE, &key).is_some() {
-            cell.plant(&key, bytes::Bytes::from_static(b"damaged")).await;
+            cell.plant(&key, bytes::Bytes::from_static(b"\x04damaged")).await;
         }
     }
     drop(writer);
@@ -4972,7 +4972,7 @@ async fn a_damaged_root_that_nothing_answers_for_is_refused_until_its_object_is_
         let mut whole = Vec::new();
         for key in keys {
             whole.push((key.clone(), cell.store.read_object(&key, rtdb_store::ObjectRead::Fresh).await.unwrap()));
-            cell.plant(&key, bytes::Bytes::from_static(b"damaged")).await;
+            cell.plant(&key, bytes::Bytes::from_static(b"\x04damaged")).await;
         }
         drop(woken);
 
@@ -5006,7 +5006,7 @@ async fn an_erase_over_a_fork_with_a_damaged_birth_root_ends_parked_and_awake() 
         cell.erase(&parent, erase(3, 1)).await.unwrap();
         parent.retained_root(None).await.unwrap();
         let birth = durable_roots::birth_object_path(CHILD).unwrap().key().clone();
-        cell.plant(&birth, bytes::Bytes::from_static(b"damaged")).await;
+        cell.plant(&birth, bytes::Bytes::from_static(b"\x04damaged")).await;
 
         let collector = || Collector::over(&cell.erasure(), cell.observer_log());
         assert_eq!(collector().run_erasures(DATABASE).await.unwrap_err().code, rtdb_erasure::errors::ROOT_DAMAGED);

@@ -2198,6 +2198,18 @@ mod tests {
                 }
                 self.monotonic.now()
             }
+
+            fn sleep_until(&self, deadline: bijection_effects::Tick) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
+                self.monotonic.sleep_until(deadline)
+            }
+
+            fn yield_now(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
+                self.monotonic.yield_now()
+            }
+
+            fn cooperate(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
+                self.monotonic.cooperate()
+            }
         }
 
         let cell = Cell::new();
