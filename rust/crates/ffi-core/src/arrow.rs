@@ -494,6 +494,10 @@ mod foreign {
 
 use foreign::ForeignSchema;
 
+fn charge_schema(schema: ForeignSchema<'_>, memory: &Arc<MemoryBudget>) -> Result<Arc<MemoryReservation>> {
+    memory.reserve(foreign_schema_bound(schema, 0)?)
+}
+
 #[allow(unsafe_code)]
 fn foreign_schema_bound(schema: ForeignSchema<'_>, depth: usize) -> Result<usize> {
     let header = schema_header(schema.as_ffi());
@@ -591,7 +595,7 @@ pub(crate) unsafe fn read_parameter_types(schema: &FFI_ArrowSchema, memory: &Arc
     if schema.release().is_none() { return Err(super::invalid("Arrow parameter schema has already been released")); }
     // SAFETY: the caller's contract, and the schema is not released.
     let schema = unsafe { ForeignSchema::borrow(schema) };
-    let _import = memory.reserve(foreign_schema_bound(schema, 0)?)?;
+    let _import = charge_schema(schema, memory)?;
     let schema = import_foreign_schema(schema)?;
     let reservation = memory.reserve(rtdb_columnar::ipc::schema_translation_bound(&schema)?)?;
     let types = schema.fields().iter().map(|field| rtdb_columnar::from_field(field)).collect::<Result<_>>()?;
@@ -627,14 +631,18 @@ pub(crate) unsafe fn import_arguments(array: &FFI_ArrowArray, schema: &FFI_Arrow
 #[cfg(feature = "ephemeral")]
 #[allow(unsafe_code)]
 pub(crate) unsafe fn import_retained_arguments(array: &mut FFI_ArrowArray, schema: &mut FFI_ArrowSchema, memory: &Arc<MemoryBudget>) -> Result<BoundArguments> {
-    // SAFETY: both inputs are still the producer's and readable through the call.
-    let charge = unsafe { charge_schema(array, schema, memory) }?;
+    require_live_inputs(array, schema)?;
+    // SAFETY: the producer lends the live schema tree until ownership transfers.
+    let view = unsafe { ForeignSchema::borrow(schema) };
+    let charge = charge_schema(view, memory)?;
     let ImportedRows { schema, rows, charge } = {
         let array = std::mem::replace(array, FFI_ArrowArray::empty());
         let schema = std::mem::replace(schema, FFI_ArrowSchema::empty());
+        // SAFETY: the header moved, but its tree remains live until this owner releases it.
+        let view = unsafe { ForeignSchema::borrow(&schema) };
         // SAFETY: we own both release callbacks. Arrow keeps the array alive
         // through its buffers, and the schema stays live through conversion.
-        unsafe { checked_rows(array, &schema, charge) }?
+        unsafe { checked_rows(array, view, charge) }?
     };
     let arguments = ReadableSqlArgumentSchema::admit(Arc::clone(&schema), rows.columns(), memory)?;
     let options = RecordBatchOptions::new().with_row_count(Some(rows.len()));
@@ -655,8 +663,10 @@ pub(crate) struct ImportedRows { pub schema: Arc<Schema>, pub rows: StructArray,
 /// Drop the rows and all derived views before returning the buffers to the producer.
 #[allow(unsafe_code)]
 pub(crate) unsafe fn import_rows(array: &FFI_ArrowArray, schema: &FFI_ArrowSchema, memory: &Arc<MemoryBudget>) -> Result<ImportedRows> {
-    // SAFETY: the caller's contract.
-    let charge = unsafe { charge_schema(array, schema, memory) }?;
+    require_live_inputs(array, schema)?;
+    // SAFETY: the producer lends the same live, immutable tree through reservation and conversion.
+    let schema = unsafe { ForeignSchema::borrow(schema) };
+    let charge = charge_schema(schema, memory)?;
     // SAFETY: the reference is valid for a read, and without its `release` the copy never frees what the caller owns.
     let mut borrowed = unsafe { std::ptr::from_ref(array).read() };
     // SAFETY: only the producer releases the original. The copy must never invoke that callback.
@@ -665,22 +675,15 @@ pub(crate) unsafe fn import_rows(array: &FFI_ArrowArray, schema: &FFI_ArrowSchem
     unsafe { checked_rows(borrowed, schema, charge) }
 }
 
-/// # Safety
-/// As for `import_arguments`.
-#[allow(unsafe_code)]
-unsafe fn charge_schema(array: &FFI_ArrowArray, schema: &FFI_ArrowSchema, memory: &Arc<MemoryBudget>) -> Result<Arc<MemoryReservation>> {
+fn require_live_inputs(array: &FFI_ArrowArray, schema: &FFI_ArrowSchema) -> Result<()> {
     if array.release().is_none() || schema.release().is_none() { return Err(super::invalid("Arrow bind inputs have already been released")); }
-    // SAFETY: the caller's contract, and the schema is not released.
-    let schema = unsafe { ForeignSchema::borrow(schema) };
-    memory.reserve(foreign_schema_bound(schema, 0)?)
+    Ok(())
 }
 
 /// # Safety
-/// As for `import_arguments`. What `array` points to stays readable until its last buffer is dropped.
+/// The live C Data array matches the schema and stays readable until its last buffer is dropped.
 #[allow(unsafe_code)]
-unsafe fn checked_rows(array: FFI_ArrowArray, schema: &FFI_ArrowSchema, charge: Arc<MemoryReservation>) -> Result<ImportedRows> {
-    // SAFETY: the caller's contract.
-    let schema = unsafe { ForeignSchema::borrow(schema) };
+unsafe fn checked_rows(array: FFI_ArrowArray, schema: ForeignSchema<'_>, charge: Arc<MemoryReservation>) -> Result<ImportedRows> {
     let native_schema = Arc::new(import_foreign_schema(schema)?);
     // SAFETY: the caller's contract. The schema describes the array.
     let imported = unsafe { from_ffi_and_data_type(array, DataType::Struct(native_schema.fields().clone())) }.map_err(arrow_error)?;
@@ -738,13 +741,12 @@ fn select_foreign_rows(data: ArrayData, start: usize, len: usize) -> Result<Arra
 fn import_foreign_schema(schema: ForeignSchema<'_>) -> Result<Schema> {
     let mut dictionary_order = Vec::new();
     let needs_carrier = foreign_schema_needs_carrier(schema, &mut dictionary_order)?;
-    let schema = schema.as_ffi();
     let mut decimals = Vec::new();
     let imported = if needs_carrier {
         let carrier = foreign_carrier(schema, &mut decimals)?;
         Schema::try_from(&carrier).map_err(arrow_error)?
     } else {
-        Schema::try_from(schema).map_err(arrow_error)?
+        Schema::try_from(schema.as_ffi()).map_err(arrow_error)?
     };
     if !needs_carrier && dictionary_order.iter().all(|&ordered| !ordered) { return Ok(imported); }
 
@@ -846,10 +848,11 @@ fn decimal_needs_extended_format(parameters: DecimalParameters) -> bool {
 }
 
 #[allow(unsafe_code)]
-fn foreign_carrier(schema: &FFI_ArrowSchema, decimals: &mut Vec<DecimalParameters>) -> Result<FFI_ArrowSchema> {
-    let metadata = schema.metadata().map_err(arrow_error)?;
-    let children = schema.children().map(|child| foreign_carrier(child, decimals)).collect::<Result<Vec<_>>>()?;
-    let dictionary = schema.dictionary().map(|dictionary| foreign_carrier(dictionary, decimals)).transpose()?;
+fn foreign_carrier(schema: ForeignSchema<'_>, decimals: &mut Vec<DecimalParameters>) -> Result<FFI_ArrowSchema> {
+    let metadata = schema.as_ffi().metadata().map_err(arrow_error)?;
+    let children = schema.children()?.map(|child| foreign_carrier(child?, decimals)).collect::<Result<Vec<_>>>()?;
+    let dictionary = schema.dictionary()?.map(|dictionary| foreign_carrier(dictionary, decimals)).transpose()?;
+    let schema = schema.as_ffi();
     let format = match decimal_format(schema.format())? {
         Some(parameters) => {
             decimals.push(parameters);
@@ -898,6 +901,7 @@ fn c_schema_rejects_impossible_extents_and_invalid_pointers_before_borrowing_des
             ForeignSchema::borrow(&schema)
         };
         assert!(foreign_schema_bound(root, 0).is_err());
+        assert!(foreign_carrier(root, &mut Vec::new()).is_err());
     }
 }
 
