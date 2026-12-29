@@ -1291,10 +1291,10 @@ impl WalBatchCodec {
         &self,
         batch: &rtdb_columnar::ColumnBatch,
         memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> Result<(rtdb_ipc::fragment::FragmentBytes, Vec<rtdb_format::batch_ipc::SchemaId>)> {
-        let mut out = rtdb_ipc::fragment::FragmentBytes::new(memory);
-        let ids = rtdb_format::batch_ipc::encode_batch_compact(batch, &self.registry, memory, &mut out)?;
-        Ok((out, ids))
+    ) -> Result<(arrow_buffer::Buffer, Vec<rtdb_format::batch_ipc::SchemaId>)> {
+        rtdb_format::batch_ipc::encode_buffer(memory, |out| {
+            rtdb_format::batch_ipc::encode_batch_compact(batch, &self.registry, memory, out)
+        })
     }
 
     /// Fast-path encoder for a known `(table_id, schema_version)`: uses the pre-registered schema directly
@@ -1305,19 +1305,16 @@ impl WalBatchCodec {
         schema_version: u64,
         batch: &rtdb_columnar::ColumnBatch,
         memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> Result<rtdb_ipc::fragment::FragmentBytes> {
-        let mut out = rtdb_ipc::fragment::FragmentBytes::new(memory);
+    ) -> Result<arrow_buffer::Buffer> {
         if let Some(registered) = self.registry.resolve_table_schema(table_id, schema_version) {
-            rtdb_format::batch_ipc::encode_batch_with_registered_schema(batch, &registered, memory, &mut out)?;
-            return Ok(out);
+            let (buffer, ()) = rtdb_format::batch_ipc::encode_buffer(memory, |out| {
+                rtdb_format::batch_ipc::encode_batch_with_registered_schema(batch, &registered, memory, out)
+            })?;
+            return Ok(buffer);
         }
-        let ids = rtdb_format::batch_ipc::encode_batch_compact(batch, &self.registry, memory, &mut out)?;
-        if let [id] = ids.as_slice()
-            && let Some(registered) = self.registry.get(*id)
-        {
-            self.registry.register_table_schema(table_id, schema_version, registered.wire_schema())?;
-        }
-        Ok(out)
+        let (buffer, ids) = self.encode_batch(batch, memory)?;
+        self.register_single_schema_id(table_id, schema_version, &ids)?;
+        Ok(buffer)
     }
 
     /// Encodes `batch` into a self-contained stream that emits inline schema definitions once per `SchemaId`
@@ -1327,10 +1324,10 @@ impl WalBatchCodec {
         batch: &rtdb_columnar::ColumnBatch,
         emitted: &mut std::collections::BTreeSet<rtdb_format::batch_ipc::SchemaId>,
         memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> Result<(rtdb_ipc::fragment::FragmentBytes, Vec<rtdb_format::batch_ipc::SchemaId>)> {
-        let mut out = rtdb_ipc::fragment::FragmentBytes::new(memory);
-        let ids = rtdb_format::batch_ipc::encode_batch_compact_stream(batch, emitted, &self.registry, memory, &mut out)?;
-        Ok((out, ids))
+    ) -> Result<(arrow_buffer::Buffer, Vec<rtdb_format::batch_ipc::SchemaId>)> {
+        rtdb_format::batch_ipc::encode_buffer(memory, |out| {
+            rtdb_format::batch_ipc::encode_batch_compact_stream(batch, emitted, &self.registry, memory, out)
+        })
     }
 
     fn register_single_schema_id(&self, table_id: u64, schema_version: u64, ids: &[rtdb_format::batch_ipc::SchemaId]) -> Result<()> {
@@ -1356,29 +1353,30 @@ impl WalBatchCodec {
         schema_version: u64,
         batch: &rtdb_columnar::ColumnBatch,
         memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> Result<rtdb_ipc::fragment::FragmentBytes> {
-        let mut out = rtdb_ipc::fragment::FragmentBytes::new(memory);
+    ) -> Result<arrow_buffer::Buffer> {
         let registered = self.registry.resolve_table_schema(table_id, schema_version);
         let already_emitted = registered.as_ref().is_some_and(|reg| {
             self.emitted.read().is_ok_and(|seen| seen.contains(&reg.id()))
         });
-        match (log_entry_step::wal_compact_route(registered.is_some(), already_emitted), registered) {
-            (WalCompactRoute::RegisteredRef, Some(reg)) => {
-                rtdb_format::batch_ipc::encode_batch_with_registered_schema(batch, &reg, memory, &mut out)?;
-            }
-            (WalCompactRoute::RegisteredDefStream, Some(reg)) => {
-                let mut emitted = self.emitted_write_guard()?;
-                rtdb_format::batch_ipc::encode_batch_with_registered_schema_stream(batch, &reg, &mut emitted, memory, &mut out)?;
-            }
-            _ => {
-                let ids = {
+        let (buffer, ()) = rtdb_format::batch_ipc::encode_buffer(memory, |out| {
+            match (log_entry_step::wal_compact_route(registered.is_some(), already_emitted), registered) {
+                (WalCompactRoute::RegisteredRef, Some(reg)) => {
+                    rtdb_format::batch_ipc::encode_batch_with_registered_schema(batch, &reg, memory, out)
+                }
+                (WalCompactRoute::RegisteredDefStream, Some(reg)) => {
                     let mut emitted = self.emitted_write_guard()?;
-                    rtdb_format::batch_ipc::encode_batch_compact_stream(batch, &mut emitted, &self.registry, memory, &mut out)?
-                };
-                self.register_single_schema_id(table_id, schema_version, &ids)?;
+                    rtdb_format::batch_ipc::encode_batch_with_registered_schema_stream(batch, &reg, &mut emitted, memory, out)
+                }
+                _ => {
+                    let ids = {
+                        let mut emitted = self.emitted_write_guard()?;
+                        rtdb_format::batch_ipc::encode_batch_compact_stream(batch, &mut emitted, &self.registry, memory, out)?
+                    };
+                    self.register_single_schema_id(table_id, schema_version, &ids)
+                }
             }
-        }
-        Ok(out)
+        })?;
+        Ok(buffer)
     }
 
     /// Default self-contained compact WAL encoder for an Arrow `RecordBatch` under `(table_id, schema_version)`.
@@ -1388,7 +1386,7 @@ impl WalBatchCodec {
         schema_version: u64,
         record: &arrow_array::RecordBatch,
         memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> Result<rtdb_ipc::fragment::FragmentBytes> {
+    ) -> Result<arrow_buffer::Buffer> {
         let batch = column_batch_from_record(record, memory)?;
         self.encode_table_batch_default(table_id, schema_version, &batch, memory)
     }
@@ -1409,7 +1407,7 @@ impl WalBatchCodec {
         schema_version: u64,
         record: &arrow_array::RecordBatch,
         memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> Result<rtdb_ipc::fragment::FragmentBytes> {
+    ) -> Result<arrow_buffer::Buffer> {
         let batch = column_batch_from_record(record, memory)?;
         self.encode_table_batch(table_id, schema_version, &batch, memory)
     }
@@ -1420,7 +1418,7 @@ impl WalBatchCodec {
         record: &arrow_array::RecordBatch,
         emitted: &mut std::collections::BTreeSet<rtdb_format::batch_ipc::SchemaId>,
         memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> Result<(rtdb_ipc::fragment::FragmentBytes, Vec<rtdb_format::batch_ipc::SchemaId>)> {
+    ) -> Result<(arrow_buffer::Buffer, Vec<rtdb_format::batch_ipc::SchemaId>)> {
         let batch = column_batch_from_record(record, memory)?;
         self.encode_batch_stream(&batch, emitted, memory)
     }
@@ -1429,11 +1427,10 @@ impl WalBatchCodec {
     pub fn encode_record_batch_legacy(
         record: &arrow_array::RecordBatch,
         memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> Result<rtdb_ipc::fragment::FragmentBytes> {
+    ) -> Result<arrow_buffer::Buffer> {
         let batch = column_batch_from_record(record, memory)?;
-        let mut out = rtdb_ipc::fragment::FragmentBytes::new(memory);
-        rtdb_format::encode_batch(&batch, memory, &mut out)?;
-        Ok(out)
+        let (buffer, ()) = rtdb_format::batch_ipc::encode_buffer(memory, |out| rtdb_format::encode_batch(&batch, memory, out))?;
+        Ok(buffer)
     }
 
     /// Decodes compact Schema-ID and legacy Arrow IPC frames back into Arrow `RecordBatch`es with restored field names.
@@ -1538,7 +1535,7 @@ mod wal_batch_codec_tests {
 
         // Cold reader without the schema fails closed on compact REF frame.
         let cold_codec = WalBatchCodec::new();
-        let err = cold_codec.decode_batches(compact1.as_slice().to_vec().into(), &memory).err().unwrap();
+        let err = cold_codec.decode_batches(compact1.clone(), &memory).err().unwrap();
         assert_eq!(err.code.name, "rtdb.query/fragment-decode");
 
         // Same cold reader decodes legacy self-describing Arrow IPC frames cleanly.
@@ -1546,8 +1543,8 @@ mod wal_batch_codec_tests {
         assert_eq!(legacy_decoded[0].columns[0].value(0).unwrap(), Value::I64(1));
 
         // Reader sharing the schema catalog decodes compact REF frames identically.
-        let d1 = writer_codec.decode_batches(compact1.into_ipc_buffer(), &memory).unwrap();
-        let d2 = writer_codec.decode_batches(compact2.into_ipc_buffer(), &memory).unwrap();
+        let d1 = writer_codec.decode_batches(compact1, &memory).unwrap();
+        let d2 = writer_codec.decode_batches(compact2, &memory).unwrap();
         assert_eq!(d1[0].columns[0].value(0).unwrap(), Value::I64(1));
         assert_eq!(d1[0].columns[2].value(0).unwrap(), Value::Utf8("first".into()));
         assert_eq!(d2[0].columns[0].value(0).unwrap(), Value::I64(2));
@@ -1586,8 +1583,8 @@ mod wal_batch_codec_tests {
 
         // Cold follower/recovery decodes each WAL frame separately without pre-shared schemas.
         let cold = WalBatchCodec::new();
-        let d1 = cold.decode_batches(f1.into_ipc_buffer(), &memory).unwrap();
-        let d2 = cold.decode_batches(f2.into_ipc_buffer(), &memory).unwrap();
+        let d1 = cold.decode_batches(f1, &memory).unwrap();
+        let d2 = cold.decode_batches(f2, &memory).unwrap();
         assert_eq!(d1[0].columns[0].value(0).unwrap(), Value::I64(101));
         assert_eq!(d2[0].columns[0].value(0).unwrap(), Value::I64(102));
 
@@ -1596,7 +1593,7 @@ mod wal_batch_codec_tests {
         let f3 = writer.encode_table_batch_default(9, 1, &row3, &memory).unwrap();
         assert!(rtdb_format::batch_ipc::is_compact_def_frame(f3.as_slice()));
         let fresh_segment_reader = WalBatchCodec::new();
-        let d3 = fresh_segment_reader.decode_batches(f3.into_ipc_buffer(), &memory).unwrap();
+        let d3 = fresh_segment_reader.decode_batches(f3, &memory).unwrap();
         assert_eq!(d3[0].columns[0].value(0).unwrap(), Value::I64(103));
 
         drop((legacy, d1, d2, d3, row1, row2, row3));

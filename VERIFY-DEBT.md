@@ -13823,3 +13823,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - [ ] Pass 28A history window wire code (unverified, 2026-12-29)
   - [ ] Run the locked history-window tests in `rtdb-fold-persisted`, `rtdb-cell` and `rtdb-writer`, plus the trimmed follower test in `rtdb-tx`.
   - [ ] Check `spec/history.allium` and the affected proof areas against the shared name and invalid-request kind.
+
+- [ ] Pass 28A WAL batch buffers (unverified, 2026-12-29)
+  - [ ] Run `cargo test --locked -p rtdb-format encoded_buffer_keeps_the_charge` and `cargo test --locked -p rtdb-tx wal_batch_codec_tests`.
+  - [ ] Run the two compact WAL recovery tests in `rtdb-writer` and check the production and Verus builds of `rtdb-tx` without a direct IPC dependency.

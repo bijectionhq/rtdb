@@ -298,6 +298,16 @@ fn wire_field(position: usize, field: &ArrowField, logical: Option<&LogicalType>
     Ok(Arc::new(field.clone().with_name(format!("c{position}")).with_metadata(metadata)))
 }
 
+/// Keep the encoding's memory reservation with the immutable buffer until its last reader drops it.
+pub fn encode_buffer<T>(
+    memory: &Arc<MemoryBudget>,
+    encode: impl FnOnce(&mut FragmentBytes) -> Result<T>,
+) -> Result<(Buffer, T)> {
+    let mut out = FragmentBytes::new(memory);
+    let result = encode(&mut out)?;
+    Ok((out.into_ipc_buffer(), result))
+}
+
 /// Appends length-prefixed Arrow IPC streams in scan order, splitting where selected vectors require different schemas
 /// and where a frame would outgrow the run ends of a run-end column it copies.
 pub fn encode_batch(batch: &ColumnBatch, memory: &Arc<MemoryBudget>, out: &mut FragmentBytes) -> Result<()> {
@@ -916,6 +926,22 @@ mod tests {
     use rtdb_arrow_ipc::writer::StreamWriter;
     use rtdb_storage_encoding::value::Value;
     use super::*;
+
+    #[test]
+    fn encoded_buffer_keeps_the_charge_until_the_last_slice_drops() {
+        let memory = MemoryBudget::new(1 << 20);
+        let (buffer, len) = encode_buffer(&memory, |out| {
+            out.write_all(b"record").unwrap();
+            Ok(out.as_slice().len())
+        }).unwrap();
+        let tail = buffer.slice(1);
+        drop(buffer);
+        assert_eq!(tail.as_slice(), b"ecord");
+        assert_eq!(len, 6);
+        assert!(memory.used_bytes() > 0);
+        drop(tail);
+        assert_eq!(memory.used_bytes(), 0);
+    }
 
     #[test]
     fn a_fragment_packs_mixed_float_widths_and_nulls_in_one_fixed_list_frame() {
