@@ -21,10 +21,73 @@
     "proof::laws::a_batch_the_log_may_hold_is_never_told_as_refused": "verification/verus/seat_recovery/laws.rs",
     "proof::laws::pressure_preserves_the_write_effect": "verification/verus/seat_recovery/laws.rs",
     "proof::laws::local_reset_requires_the_acknowledged_prefix": "verification/verus/seat_recovery/laws.rs",
+    "proof::laws::reset_eligibility_reaches_the_writer": "verification/verus/seat_recovery/laws.rs",
     "proof::laws::recovery_failure_takes_priority": "verification/verus/seat_recovery/laws.rs",
     "proof::recovery_step::next_judgement": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs"
   },
   "controls": {
+    "recover_despite_an_eligible_reset": {
+      "defect": "The writer starts recovery even when the unsent batch can be dropped locally.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
+        "find": "if self.resets_locally(ctx) { RecoveryDispositionKind::LocalReset }",
+        "replace": "if self.resets_locally(ctx) { RecoveryDispositionKind::Recover }"
+      }],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs", "function": "disposition", "category": "postcondition not satisfied"}]
+    },
+    "reset_behind_the_head": {
+      "defect": "The disposition bypasses the serving check for an unsent batch on an open seat.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
+        "find": "if self.resets_locally(ctx) {",
+        "replace": "if matches!(self, Self::Unsent) && ctx.has_prefix && ctx.has_seat && !ctx.closed && !ctx.in_doubt {"
+      }],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs", "function": "disposition", "category": "postcondition not satisfied"}]
+    },
+    "reset_without_a_seat": {
+      "defect": "The eligibility rule and its implementation both ignore a missing seat.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
+        "find": "self is Unsent && ctx.has_prefix && ctx.has_seat && ctx.serving_at_prefix",
+        "replace": "self is Unsent && ctx.has_prefix && ctx.serving_at_prefix"
+      }, {
+        "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
+        "find": "matches!(self, Self::Unsent)\n            && ctx.has_prefix && ctx.has_seat && ctx.serving_at_prefix",
+        "replace": "matches!(self, Self::Unsent)\n            && ctx.has_prefix && ctx.serving_at_prefix"
+      }],
+      "expect": [{"file": "verification/verus/seat_recovery/laws.rs", "function": "reset_eligibility_reaches_the_writer", "category": "assertion failed"}]
+    },
+    "reset_without_a_prefix": {
+      "defect": "The eligibility rule and its implementation both ignore a missing prefix.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
+        "find": "self is Unsent && ctx.has_prefix && ctx.has_seat",
+        "replace": "self is Unsent && ctx.has_seat"
+      }, {
+        "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
+        "find": "matches!(self, Self::Unsent)\n            && ctx.has_prefix && ctx.has_seat",
+        "replace": "matches!(self, Self::Unsent)\n            && ctx.has_seat"
+      }],
+      "expect": [{"file": "verification/verus/seat_recovery/laws.rs", "function": "reset_eligibility_reaches_the_writer", "category": "assertion failed"}]
+    },
+    "reset_after_a_definite_log_refusal": {
+      "defect": "The writer treats a batch refused by the log as if it had never been sent.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
+        "find": "matches!(self, Self::Unsent)\n            && ctx.has_prefix",
+        "replace": "matches!(self, Self::Unsent | Self::Absent)\n            && ctx.has_prefix"
+      }],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs", "function": "resets_locally", "category": "postcondition not satisfied"}]
+    },
+    "lost_log_diagnostic": {
+      "defect": "A possibly committed batch loses the log diagnostic that can trigger withdrawal.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/attempt_error.rs",
+        "find": "Self::Log(why) | Self::MayHold(why) => Some(why),",
+        "replace": "Self::Log(why) => Some(why),\n            Self::MayHold(_) => None,"
+      }],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/attempt_error.rs", "function": "log_refusal_step", "category": "postcondition not satisfied"}]
+    },
     "skip_uncertainty": {
       "defect": "A failed attempt keeps its original refusal after a possible append.",
       "mutate": [{"file": "verification/verus/seat_recovery/laws.rs", "find": "let uncertain = error.unresolved();", "replace": "let uncertain = error;"}],

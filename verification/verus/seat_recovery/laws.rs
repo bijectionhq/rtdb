@@ -31,14 +31,21 @@ fn pressure_preserves_the_write_effect(kind: AttemptFailureKind, ctx: LocalReset
 }
 
 fn local_reset_requires_the_acknowledged_prefix(
-    kind: AttemptFailureKind, acknowledged: u64, head: u64, epoch: u64, prefix_epoch: u64, closed: bool, in_doubt: bool,
+    kind: AttemptFailureKind, refusal: RefusalKind, acknowledged: u64, head: u64, epoch: u64, prefix_epoch: u64,
+    closed: bool, in_doubt: bool,
 ) {
     let serving_at_prefix = serves_at_prefix(acknowledged, head, epoch, prefix_epoch);
     let ctx = LocalResetContext { has_prefix: true, has_seat: true, closed, in_doubt, serving_at_prefix };
-    if kind.resets_locally(ctx) {
-        assert(kind is Unsent && !closed && !in_doubt);
-        assert(acknowledged == head && epoch >= prefix_epoch);
-    }
+    let decision = kind.disposition(refusal, ctx);
+    assert(decision.kind is LocalReset <==> kind is Unsent && !closed && !in_doubt
+        && acknowledged == head && epoch >= prefix_epoch);
+}
+
+fn reset_eligibility_reaches_the_writer(kind: AttemptFailureKind, refusal: RefusalKind, ctx: LocalResetContext) {
+    let eligible = kind.resets_locally(ctx);
+    let result = kind.disposition(refusal, ctx);
+    assert(result.kind is LocalReset <==> eligible);
+    assert((!ctx.has_prefix || !ctx.has_seat) ==> result.kind is Recover);
 }
 
 fn recovery_failure_takes_priority(space: bool) {

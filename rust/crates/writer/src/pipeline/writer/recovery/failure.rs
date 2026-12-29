@@ -68,6 +68,10 @@ verus! {
     impl AttemptFailureKind {
         /// The log may hold the batch.
         pub(super) open spec fn may_hold(self) -> bool { self is Indefinite || self is MayHold }
+
+        pub(super) open spec fn can_reset(self, ctx: LocalResetContext) -> bool {
+            self is Unsent && ctx.has_prefix && ctx.has_seat && ctx.serving_at_prefix && !ctx.closed && !ctx.in_doubt
+        }
     }
 }
 
@@ -93,7 +97,7 @@ impl AttemptFailureKind {
     /// Whether the writer drops the batch and goes on without a recovery. Only a batch that was never sent allows that, and
     /// only while nothing else on the seat is unknown or closed and the writer serves at its prefix.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == (self is Unsent && ctx.has_prefix && ctx.has_seat && ctx.serving_at_prefix && !ctx.closed && !ctx.in_doubt),
+        out == self.can_reset(ctx),
         out ==> !self.may_hold(),
     ))]
     pub(super) fn resets_locally(self, ctx: LocalResetContext) -> bool {
@@ -103,7 +107,7 @@ impl AttemptFailureKind {
 
     /// What becomes of the writer, and whether the flush hears that the log is short of room.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out.kind is LocalReset ==> self is Unsent && !ctx.closed && !ctx.in_doubt,
+        out.kind is LocalReset <==> self.can_reset(ctx),
         out.note_flush_pressure == (refusal is LogPressure),
         out.write is MaybeHeld <==> self.may_hold(),
         out.write is NotSent <==> !self.may_hold(),
