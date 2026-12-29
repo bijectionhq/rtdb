@@ -166,6 +166,7 @@
     "proof::binding::matches": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
     "proof::canonical::CanonicalRequest::as_bytes": "rust/crates/tx/src/family/request/canonical.rs",
     "proof::canonical::RecordedRequest::as_bytes": "rust/crates/tx/src/family/request/canonical.rs",
+    "proof::canonical::RecordedRequest::from_log": "rust/crates/tx/src/family/request/canonical.rs",
     "proof::cut::Cut::is_at": "rust/crates/storage-encoding/src/coord/cut.rs",
     "proof::bound_waiters": "verification/verus/retained_watch_ack/proof.rs",
     "proof::slot::same_slot": "rust/crates/domain/src/retry_identity/slot.rs",
@@ -5500,6 +5501,23 @@
         {
           "file": "rust/crates/tx/src/family/request/canonical.rs",
           "function": "as_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recorded_request_from_log_discards_bytes": {
+      "defect": "`RecordedRequest::from_log` discards the request stored in the log.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/request/canonical.rs",
+          "find": "pub(crate) fn from_log(bytes: Vec<u8>) -> Self { Self(bytes) }",
+          "replace": "pub(crate) fn from_log(bytes: Vec<u8>) -> Self { Self(Vec::new()) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/request/canonical.rs",
+          "function": "from_log",
           "category": "postcondition not satisfied"
         }
       ]

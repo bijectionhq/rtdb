@@ -38,6 +38,6 @@ impl RecordedRequest {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]
     pub fn as_bytes(&self) -> &[u8] { &self.0 }
 
-    #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.wire() == bytes@))]
     pub(crate) fn from_log(bytes: Vec<u8>) -> Self { Self(bytes) }
 }

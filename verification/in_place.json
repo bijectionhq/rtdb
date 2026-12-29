@@ -148190,6 +148190,7 @@
         "rtdb_tx::family::refusal::refusal_step::owner_fits": "rust/crates/tx/src/family/refusal/refusal_step.rs",
         "rtdb_tx::family::request::canonical::CanonicalRequest::as_bytes": "rust/crates/tx/src/family/request/canonical.rs",
         "rtdb_tx::family::request::canonical::RecordedRequest::as_bytes": "rust/crates/tx/src/family/request/canonical.rs",
+        "rtdb_tx::family::request::canonical::RecordedRequest::from_log": "rust/crates/tx/src/family/request/canonical.rs",
         "rtdb_tx::family::request::kept_arm::Answered::kept": "rust/crates/tx/src/family/request/kept_arm.rs",
         "rtdb_tx::family::request::kept_arm::applied": "rust/crates/tx/src/family/request/kept_arm.rs",
         "rtdb_tx::family::request::kept_arm::kind_of": "rust/crates/tx/src/family/request/kept_arm.rs",
