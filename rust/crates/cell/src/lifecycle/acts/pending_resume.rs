@@ -9,9 +9,8 @@
 use vstd::prelude::*;
 
 /// What an order that ends a pending Resume leaves in its place. Nobody has read or written under it.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Withdrawal {
     /// The Resume stands. The order may be older than it.
     Pending,

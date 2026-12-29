@@ -13,8 +13,8 @@ use rtdb_effects::plan::{Next, Plan, contract::Law};
 use {rtdb_effects::plan::contract::{fewer, leads}, vstd::prelude::*};
 
 /// What an attempt has to do.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, cell_model), verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Order {
     /// Nothing was tried under this id before, so storage may have nothing of it.
     pub fresh: bool,

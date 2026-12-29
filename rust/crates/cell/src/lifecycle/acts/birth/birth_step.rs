@@ -59,18 +59,16 @@ pub(super) fn fork_refusal<E>(refused: E, settlement: Result<bool, (bool, E)>) -
 }
 
 /// Pure tag mirroring `BirthAdmission`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BirthAdmissionTag {
     Fresh,
     Replay,
 }
 
 /// Pure tag mirroring `Option<&Standing>` for `bound_head`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StandingBoundTag {
     Absent,
     Live,
@@ -80,9 +78,8 @@ pub enum StandingBoundTag {
 }
 
 /// Projected head status for `bound_head`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BoundHeadKind {
     Absent,
     Living,
@@ -92,9 +89,8 @@ pub enum BoundHeadKind {
 }
 
 /// Pure tag mirroring `Option<AttachmentAccess>` for `inherited_tenant_access`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AttachmentAccessTag {
     Open,
     Restricted,
@@ -102,9 +98,8 @@ pub enum AttachmentAccessTag {
 }
 
 /// Pure tag mirroring `TenantAccess` output of `inherited_tenant_access`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TenantAccessTag {
     Open,
     Restricted,
@@ -112,9 +107,8 @@ pub enum TenantAccessTag {
 }
 
 /// Pure tag mirroring `bind_run::Unborn`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UnbornTag {
     Over,
     Moving,
@@ -123,9 +117,8 @@ pub enum UnbornTag {
 }
 
 /// Error category mapped by `unborn`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UnbornErrorKind {
     LifecycleConflict,
     ActOutcome,

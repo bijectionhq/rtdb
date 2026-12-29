@@ -10,9 +10,8 @@ use vstd::prelude::*;
 
 /// Where an earlier use of a replacement's id shows, in the order in which the places are read. Disposal records the end
 /// before it deletes the birth record, and a fence writes its record before it spends the id, so this order misses neither.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Look {
     Named,
     Ended,
@@ -21,9 +20,8 @@ pub(super) enum Look {
 }
 
 /// What is known of an id after a look.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Looked {
     Taken,
     Free,
@@ -31,9 +29,8 @@ pub(super) enum Looked {
 }
 
 /// What a record that must have settled says of the one that was written.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Settled {
     Same,
     /// Another import wrote it.
@@ -43,9 +40,8 @@ pub(super) enum Settled {
 }
 
 /// The cut that an admission proves, beside the one at which the replacement was born.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct ProvedCut {
     pub(super) version: u64,
     /// The version that the certificate covers.

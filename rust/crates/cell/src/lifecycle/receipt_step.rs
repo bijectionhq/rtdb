@@ -139,8 +139,8 @@ pub open spec fn finishes<O: Clone>(
 }
 
 /// Pure view of an existing receipt record for [`admit_receipt_step`] and [`finish_receipt_step`].
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExistingReceipt<O> {
     pub fingerprint_matches: bool,
     pub outcome: Option<O>,
@@ -148,8 +148,8 @@ pub struct ExistingReceipt<O> {
 
 /// Pure decision of receipt admission given the confirmed pool watermark, skew ceiling,
 /// and any existing receipt view (Pass C3).
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ReceiptAdmissionStep<O> {
     /// Key `issued_at_millis` is at or below the pool's `expired_through` watermark.
     Expired,
@@ -193,9 +193,8 @@ pub fn admit_receipt_step<O: Clone>(
 
 /// What the receipts tell of an order whose caller is outside the audience of its database, also since disposal deleted
 /// the birth record.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OutsiderStep {
     /// The caller's own admitted order. Its receipt answers it.
     Replay,
@@ -221,9 +220,8 @@ pub fn outsider_step(held: bool, issued_at_millis: i64, watermark_millis: i64) -
 }
 
 /// Where the route of the database of an order leads, as far as it was read.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReceiptRoute {
     /// The order names its pool itself, and no database.
     Pool,
@@ -249,9 +247,8 @@ pub fn keeps_every_receipt(route: ReceiptRoute) -> bool {
 }
 
 /// What stands under the receipt key of an attach before it begins.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AttachReceipt {
     None,
     /// A receipt that has its outcome, or one of this very request.
@@ -261,9 +258,8 @@ pub enum AttachReceipt {
 }
 
 /// Whose claim stands on the fork.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AttachClaim {
     None,
     Own,
@@ -271,9 +267,8 @@ pub enum AttachClaim {
 }
 
 /// What an attach does with the receipt that it finds.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FreedReceipt {
     /// The receipt says nothing any more, and it goes.
     pub delete: bool,
@@ -336,9 +331,8 @@ pub fn nothing_recorded(first: bool, for_certain: bool, unfinished: bool, alone:
 }
 
 /// Evidence to consult after reading a prepared child and then its retry receipt.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: receipt_step
 pub(crate) enum ForkReplay {
     Conflict,
@@ -380,9 +374,8 @@ pub(crate) fn preparation_matches(preparation: Option<bool>) -> bool {
 }
 
 /// What the receipt of a fork key says of the fork.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ForkReceipt {
     /// No receipt, or one of another order that is finished.
     Absent,
@@ -413,9 +406,8 @@ pub fn no_fork_step(receipt: ForkReceipt, issued_at_millis: i64, watermark_milli
 }
 
 /// What a replay tells of an order of which its object shows nothing.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UnseenOrder {
     /// The receipt may have been deleted, so nothing tells any more what became of the order.
     Expired,
@@ -441,8 +433,8 @@ pub fn unseen_order_step(begun: bool, only_here: bool, issued_at_millis: i64, wa
 }
 
 /// Pure decision after attempting `finish_receipt` CAS (Pass C3).
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FinishReceiptStep<O> {
     /// Our CAS won; our dispatched outcome is now the recorded receipt outcome.
     Recorded(O),

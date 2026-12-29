@@ -17,9 +17,8 @@ pub(super) open spec fn told(says: Says, lasted: Option<u128>, within: u128) -> 
 }
 
 /// What a refused open says of its database.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Says {
     /// The database is meant to have no writer here: it ended, moved, is suspended or is quarantined. Or its newest root
     /// is damaged, which `Seats::report_damaged_root` tells.

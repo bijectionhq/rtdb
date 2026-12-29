@@ -7,9 +7,8 @@
 use vstd::prelude::*;
 
 /// What a writer does after a write of its seat that did not say that it landed.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum After {
     /// The record names it.
     Seated,
@@ -88,9 +87,8 @@ pub(super) fn held_answer<A>(tenure: Option<bool>, writer: Option<A>) -> Option<
     match tenure { Some(true) => writer, Some(false) | None => None }
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SeatWrite {
     Serve,
     /// Completes the pending Resume.

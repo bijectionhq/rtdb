@@ -15,9 +15,8 @@ use rtdb_effects::plan::{Next, Plan, contract::Law};
 use {rtdb_effects::plan::contract::{fewer, leads}, vstd::prelude::*};
 
 /// When a move that failed is put to its source, which can refuse it for good.
-#[derive(Clone, Copy)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: move_order
 pub enum Judge {
     /// The caller has another way to end what failed.
@@ -28,9 +27,8 @@ pub enum Judge {
 }
 
 /// What the caller recorded of a move.
-#[derive(Clone, Copy)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: move_order
 pub enum Settled {
     Moved,

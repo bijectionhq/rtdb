@@ -10,9 +10,8 @@
 use vstd::prelude::*;
 
 /// Why no writer can park an open log, so that a Drop has to end the database directly.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Unparkable {
     /// An erase ledger that every writer of the database reads lost an entry.
     LostEntry,
@@ -22,9 +21,8 @@ pub(super) enum Unparkable {
 }
 
 /// What the erase ledgers say that every writer of the database reads.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Ledgers {
     /// Every entry that a writer needs is there and opens.
     Whole,
@@ -34,9 +32,8 @@ pub(super) enum Ledgers {
 }
 
 /// What follows for a writer.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum LedgerWord {
     /// The ledgers keep no writer out.
     Opens,
