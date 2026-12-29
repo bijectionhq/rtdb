@@ -446,6 +446,14 @@ The cell selects the signed birth when present and reads its first frame.
 For a parked fork without a kept birth, the cell decodes the observed database's durable root and delegates to the stored root's version line.
 These checks replace the former writer runtime lookup and the cell's local match on fork roots.
 
+## Pool maintenance during a move
+
+`pool-due-move` follows the pending move in database standing through admission, adoption and retry.
+The destination checks the order and revision, compares the source tip with the recorded cut before adoption and checks both the local tip and durable root before parking.
+Even a retry that finds the log parked stages the parked report and index activations before returning success.
+The source checks the selected move before clearing the generations it handed over.
+Due execution uses the observed log and route, and a relative asking for work must pass the standing and pool check before the family comparison.
+
 ## Drop and Loss at the observed standing
 
 `lifecycle-receipts` checks that Drop judges the order before marking a suspension as relied on.
