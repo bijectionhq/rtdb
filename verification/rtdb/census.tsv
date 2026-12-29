@@ -4649,9 +4649,9 @@ rust/crates/reclaim-ledger/src/root_history/coverage.rs	rust/crates/reclaim-ledg
 rust/crates/reclaim-ledger/src/root_history/projection.rs	rust/crates/reclaim-ledger	kernel	5	5	0	0	0	0	0	0	0	0	5	0	segment_collection
 rust/crates/reclaim-ledger/src/root_history/publication.rs	rust/crates/reclaim-ledger	kernel	7	7	0	0	0	0	0	0	0	0	7	0	segment_collection
 rust/crates/reclaim-ledger/src/root_history/search.rs	rust/crates/reclaim-ledger	kernel	1	1	0	0	0	0	0	0	0	0	1	0	segment_collection
-rust/crates/reclaim-ledger/src/seal_archive.rs	rust/crates/reclaim-ledger	kernel+test	59	0	0	3	0	1	0	42	13	0	0	0	-
+rust/crates/reclaim-ledger/src/seal_archive.rs	rust/crates/reclaim-ledger	kernel+test	59	0	0	3	0	0	0	43	13	0	0	0	-
 rust/crates/reclaim-ledger/src/seal_archive/index_step.rs	rust/crates/reclaim-ledger	kernel	8	7	0	0	0	0	0	0	0	1	7	0	seal_index
-rust/crates/reclaim-ledger/src/seal_archive/kept.rs	rust/crates/reclaim-ledger	kernel+test	11	5	0	0	0	0	0	0	6	0	5	0	prefix_run;seal_index;segment_collection
+rust/crates/reclaim-ledger/src/seal_archive/kept.rs	rust/crates/reclaim-ledger	kernel+test	13	7	0	0	0	0	0	0	6	0	7	0	prefix_run;seal_index;segment_collection
 rust/crates/reclaim-ledger/src/seal_archive/pack.rs	rust/crates/reclaim-ledger	kernel+test	8	0	0	0	0	0	0	5	3	0	0	0	-
 rust/crates/reclaim-ledger/src/seal_archive_step.rs	rust/crates/reclaim-ledger	kernel	31	27	4	0	0	0	0	0	0	0	31	0	link_step;pack_walk;w13_c01_steps;w22_c18_steps
 rust/crates/reclaim-ledger/tests/adapter_evidence.rs	rust/crates/reclaim-ledger	test	1	0	0	0	0	0	0	0	1	0	0	0	-
