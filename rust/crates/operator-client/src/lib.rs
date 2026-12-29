@@ -48,17 +48,17 @@ impl OperatorDialer {
     pub async fn move_database(
         &self, addr: &str, pool: &str, node: &str, database: rtdb_storage_encoding::coord::DatabaseId, to: Option<String>,
     ) -> rtdb_value::error::Result<()> {
-        self.client(addr).await?.move_database(proto::MoveRequest {
+        let reply = self.client(addr).await?.move_database(proto::MoveRequest {
             target: Some(proto::NodeTarget { pool: pool.into(), node: node.into() }), database_id: database.0.to_vec(), to,
-        }).await.map_err(refusal)?;
-        Ok(())
+        }).await;
+        connection_step::acknowledge(reply).map_err(refusal)
     }
 
     pub async fn drain(&self, addr: &str, pool: &str, node: &str) -> rtdb_value::error::Result<()> {
-        self.client(addr).await?.drain(proto::DrainRequest {
+        let reply = self.client(addr).await?.drain(proto::DrainRequest {
             target: Some(proto::NodeTarget { pool: pool.into(), node: node.into() }),
-        }).await.map_err(refusal)?;
-        Ok(())
+        }).await;
+        connection_step::acknowledge(reply).map_err(refusal)
     }
 
     /// Gives the Control at `addr` an order about a lost region ([`rtdb_adapter_api::RegionAdminClient`]).

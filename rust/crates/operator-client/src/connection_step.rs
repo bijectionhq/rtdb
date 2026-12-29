@@ -34,6 +34,19 @@ pub fn connection_calls() -> usize {
     connection_streams() as usize
 }
 
+/// Move and drain discard the successful reply but retain the full refusal status.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Ok <==> reply is Ok,
+        reply matches Err(status) ==> out == Err(status),
+))]
+pub(crate) fn acknowledge<T, E>(reply: Result<T, E>) -> Result<(), E> {
+    match reply {
+        Ok(_) => Ok(()),
+        Err(status) => Err(status),
+    }
+}
+
 /// The refusal that the server encoded, or else the plain one that its status words.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -50,6 +63,12 @@ pub fn worded<T>(encoded: Option<T>, plain: T) -> T {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_successful_orders_are_acknowledged() {
+        assert_eq!(acknowledge::<_, u8>(Ok(42)), Ok(()));
+        assert_eq!(acknowledge::<u32, _>(Err("refused")), Err("refused"));
+    }
 
     #[test]
     fn an_encoded_refusal_precedes_the_words_of_its_status() {

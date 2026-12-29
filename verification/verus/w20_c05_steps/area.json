@@ -34,6 +34,7 @@
     "proof::operator_step::queued_connections": "rust/crates/operator-client/src/connection_step.rs",
     "proof::operator_step::connection_streams": "rust/crates/operator-client/src/connection_step.rs",
     "proof::operator_step::connection_calls": "rust/crates/operator-client/src/connection_step.rs",
+    "proof::operator_step::acknowledge": "rust/crates/operator-client/src/connection_step.rs",
     "proof::operator_step::worded": "rust/crates/operator-client/src/connection_step.rs",
     "proof::array_step::signed_length": "rust/crates/eval/src/run/arrays/array_step.rs",
     "proof::array_step::defers_call": "rust/crates/eval/src/run/arrays/array_step.rs",
@@ -464,6 +465,23 @@
         {
           "file": "rust/crates/operator-client/src/connection_step.rs",
           "function": "connection_calls",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c05_operator_acknowledge": {
+      "defect": "Reports a refused maintenance order as successful.",
+      "mutate": [
+        {
+          "file": "rust/crates/operator-client/src/connection_step.rs",
+          "find": "        Err(status) => Err(status),",
+          "replace": "        Err(_) => Ok(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/operator-client/src/connection_step.rs",
+          "function": "acknowledge",
           "category": "postcondition not satisfied"
         }
       ]

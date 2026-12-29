@@ -1590,6 +1590,16 @@ rust/crates/operator-client/src/commands/restoration.rs	restored	shell	Decodes t
 rust/crates/operator-client/src/commands/restoration.rs	scope	shell	Copies the serving scope and database identity to the operator wire.
 rust/crates/operator-client/src/commands/restoration.rs	seal	shell	Copies the frame digest and sealed bytes.
 rust/crates/operator-client/src/commands/restoration.rs	serving	shell	Builds the scope using db for its database and the supplied epoch, cell and pool.
+rust/crates/operator-client/src/lib.rs	channel	shell	Binds the supplied stream to the Control endpoint and maps channel failures through transport_error.
+rust/crates/operator-client/src/lib.rs	client	shell	Wraps the channel from connect_operator in the generated operator client.
+rust/crates/operator-client/src/lib.rs	connect	shell	Delegates authenticated dialing to the operator identity with the configured network, clock and timeout.
+rust/crates/operator-client/src/lib.rs	connect_operator	shell	Passes the authenticated stream to channel and propagates dial failures.
+rust/crates/operator-client/src/lib.rs	drain	shell	Sends the pool and node to the drain RPC and uses acknowledge to preserve refusals.
+rust/crates/operator-client/src/lib.rs	execute_operator	shell	Passes the request to commands::send and translates status errors through refusal.
+rust/crates/operator-client/src/lib.rs	failover_region	shell	Calls the region admin RPC on the authenticated channel and unwraps the response or translates the status.
+rust/crates/operator-client/src/lib.rs	move_database	shell	Sends the target, database bytes and optional destination to the move RPC and uses acknowledge to preserve refusals.
+rust/crates/operator-client/src/lib.rs	refusal	shell	Passes the decoded anomaly and ROOT_ADMIN fallback from the status message to worded.
+rust/crates/operator-client/src/lib.rs	transport_error	shell	Formats the transport error as a ROOT_ADMIN anomaly.
 rust/crates/adapter-services/src/admin/database.rs	database_id	shell	maps named_database rejection to the admin RPC status
 rust/crates/adapter-services/src/admin/maintenance.rs	alpn	shell	names the maintenance protocol of the peer listener
 rust/crates/adapter-services/src/admin/maintenance.rs	apply	shell	rechecks the Control registration before the one named effect; reports_flush decides the answer; open callees: transfer (this file)

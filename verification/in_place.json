@@ -109308,6 +109308,7 @@
         "rtdb_operator_client::operator_step::refusal": "rust/crates/operator-client/src/operator_step.rs",
         "rtdb_operator_client::operator_step::reply_revision": "rust/crates/operator-client/src/operator_step.rs",
         "rtdb_operator_client::operator_step::retirement": "rust/crates/operator-client/src/operator_step.rs",
+        "rtdb_operator_client::connection_step::acknowledge": "rust/crates/operator-client/src/connection_step.rs",
         "rtdb_operator_client::connection_step::connection_calls": "rust/crates/operator-client/src/connection_step.rs",
         "rtdb_operator_client::connection_step::connection_streams": "rust/crates/operator-client/src/connection_step.rs",
         "rtdb_operator_client::connection_step::queued_connections": "rust/crates/operator-client/src/connection_step.rs",
@@ -109325,6 +109326,12 @@
           "file": "rust/crates/operator-client/src/operator_step.rs",
           "find": "Some(true) => Some(drain_pool),",
           "replace": "Some(true) => Some(retire_empty),"
+        },
+        "w20_c05_operator_acknowledge": {
+          "function": "rtdb_operator_client::connection_step::acknowledge",
+          "file": "rust/crates/operator-client/src/connection_step.rs",
+          "find": "        Err(status) => Err(status),",
+          "replace": "        Err(_) => Ok(()),"
         },
         "w20_c05_operator_connection_calls": {
           "function": "rtdb_operator_client::connection_step::connection_calls",
