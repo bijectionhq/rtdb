@@ -54322,6 +54322,265 @@
         "rtdb_fold_persisted::unread_cell::unread_cell_step::on_page_number": "rust/crates/fold-persisted/src/unread_cell_step.rs"
       },
       "controls": {
+        "absorption_keeps_old_flush": {
+          "function": "rtdb_fold_persisted::live::boundary::BatchClock::absorb",
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "Some(Self { flushed: Some(hi), latest: self.latest })",
+          "replace": "Some(self)",
+          "defect": "Accept a newer flush without advancing the flushed key."
+        },
+        "advance_flushes_live_batch": {
+          "function": "rtdb_fold_persisted::live::boundary::BatchClock::advance",
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "Self { flushed: self.flushed, latest: Some(order.key) }",
+          "replace": "Self { flushed: Some(order.key), latest: Some(order.key) }",
+          "defect": "Mark a newly applied batch as already flushed."
+        },
+        "flush_reports_latest": {
+          "function": "rtdb_fold_persisted::live::boundary::BatchClock::flushed",
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "fn flushed(self) -> Option<TransactionKey> { self.flushed }",
+          "replace": "fn flushed(self) -> Option<TransactionKey> { self.latest }",
+          "defect": "Report the live head as the flushed key."
+        },
+        "latest_reports_flush": {
+          "function": "rtdb_fold_persisted::live::boundary::BatchClock::latest",
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "fn latest(self) -> Option<TransactionKey> { self.latest }",
+          "replace": "fn latest(self) -> Option<TransactionKey> { self.flushed }",
+          "defect": "Hide every batch applied since the last flush."
+        },
+        "selection_ignores_first_flush": {
+          "function": "rtdb_fold_persisted::live::boundary::BatchClock::select",
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "let Some(key) = self.latest else",
+          "replace": "if self.flushed.is_none() { return Boundary(None); }\n        let Some(key) = self.latest else",
+          "defect": "Suppress the first flush of a live batch."
+        },
+        "order_precedes_itself": {
+          "function": "rtdb_fold_persisted::live::boundary::BatchOrder::previous",
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "fn previous(self) -> Option<TransactionKey> { self.previous }",
+          "replace": "fn previous(self) -> Option<TransactionKey> { Some(self.key) }",
+          "defect": "Use the staged key as its own predecessor."
+        },
+        "replay_accepts_later_record": {
+          "function": "rtdb_fold_persisted::live::boundary::Boundary::replay",
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "if local.0 == through.0 => Some(self.0)",
+          "replace": "if local.0 <= through.0 => Some(self.0)",
+          "defect": "Accept a recorded boundary ahead of the locally frozen transaction."
+        },
+        "section_omits_transaction": {
+          "function": "rtdb_fold_persisted::live::boundary::Boundary::section",
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "let through_tx = self.through_tx();",
+          "replace": "let through_tx = if end.0 == 0 { None } else { self.through_tx() };",
+          "defect": "Drop the transaction version when the flush section ends at zero."
+        },
+        "extent_uses_flush_as_oldest": {
+          "function": "rtdb_fold_persisted::live::coverage::Extent::has_row",
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "match self.oldest { Some(at) => at <= cut, None => false }",
+          "replace": "match self.flushed { Some(at) => at <= cut, None => false }",
+          "defect": "Test the flushed position for live rows in place of the oldest row."
+        },
+        "extent_assumes_flushed": {
+          "function": "rtdb_fold_persisted::live::coverage::Extent::holds",
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "match self.flushed { Some(at) => cut <= at, None => false }",
+          "replace": "match self.flushed { Some(at) => cut <= at, None => true }",
+          "defect": "Treat an extent without a flush as covering the cut."
+        },
+        "row_cut_uses_time_limit": {
+          "function": "rtdb_fold_persisted::live::coverage::Leaving::through",
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "fn through(&self) -> u64 { self.through }",
+          "replace": "fn through(&self) -> u64 { self.timed }",
+          "defect": "Limit departing rows to the filed batch times."
+        },
+        "time_limit_uses_row_cut": {
+          "function": "rtdb_fold_persisted::live::coverage::Leaving::timed",
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "fn timed(&self) -> u64 { self.timed }",
+          "replace": "fn timed(&self) -> u64 { self.through }",
+          "defect": "Drop batch times through the row cut even when their file ends earlier."
+        },
+        "live_rows_report_times": {
+          "function": "rtdb_fold_persisted::live::coverage::decide",
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "let root = if rows {\n        Cover::RowsLive",
+          "replace": "let root = if rows {\n        Cover::TimesLive",
+          "defect": "Report only live batch times when a table still has live rows."
+        },
+        "forget_gap_on_found_row": {
+          "function": "rtdb_fold_persisted::live::coverage::lacking",
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "None => at })\n    } else {\n        oldest\n    }\n}",
+          "replace": "None => at })\n    } else {\n        None\n    }\n}",
+          "defect": "Clear a prior gap when a later row is present."
+        },
+        "rebuild_accepts_surplus": {
+          "function": "rtdb_fold_persisted::live::coverage::rebuild_count",
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "    held == rows as i64\n}",
+          "replace": "    held >= rows as i64\n}",
+          "defect": "Accept a rebuild holding more rows than reported."
+        },
+        "rebuild_discards_walk": {
+          "function": "rtdb_fold_persisted::live::coverage::rebuild_gap",
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "match report { Some(missing) => missing, None => Some(first) }",
+          "replace": "match report { Some(_) => None, None => Some(first) }",
+          "defect": "Treat a completed walk that reports missing rows as complete coverage."
+        },
+        "rebuild_moves_unknown_position": {
+          "function": "rtdb_fold_persisted::live::coverage::rebuild_row",
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "Some(raw) if raw > 0 => raw as u64, _ => 0",
+          "replace": "Some(raw) if raw > 0 => raw as u64, _ => cut",
+          "defect": "Assign an unknown transaction to the current cut."
+        },
+        "table_leaves_through_flush": {
+          "function": "rtdb_fold_persisted::live::coverage::table_leaving",
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "Some(TableLeaving { database, through: cut })",
+          "replace": "Some(TableLeaving { database, through: at })",
+          "defect": "Release rows past the requested cut when the file extends farther."
+        },
+        "unfiled_includes_flush": {
+          "function": "rtdb_fold_persisted::live::coverage::unfiled",
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "Some(reached) => reached < at, None => true",
+          "replace": "Some(reached) => reached <= at, None => true",
+          "defect": "Treat the last filed position as unfiled."
+        },
+        "claim_refuses_last_slot": {
+          "function": "rtdb_fold_persisted::live::event_revision::claim",
+          "file": "rust/crates/fold-persisted/src/live/event_revision.rs",
+          "find": "if rows > u64::MAX - next",
+          "replace": "if rows >= u64::MAX - next",
+          "defect": "Reject an ordinal range ending exactly at the maximum representable position."
+        },
+        "event_accepts_future_revision": {
+          "function": "rtdb_fold_persisted::live::event_revision::matches_transaction",
+          "file": "rust/crates/fold-persisted/src/live/event_revision.rs",
+          "find": "    system_from == transaction_revision\n}",
+          "replace": "    system_from >= transaction_revision\n}",
+          "defect": "Accept an event starting after its transaction revision."
+        },
+        "indexed_write_invents_rows": {
+          "function": "rtdb_fold_persisted::live::section_mark::after",
+          "file": "rust/crates/fold-persisted/src/live/section_mark.rs",
+          "find": "last_rows_at: if wrote_rows { Some(position) }",
+          "replace": "last_rows_at: if wrote_rows || indexed { Some(position) }",
+          "defect": "Advance the last row position for an index update without rows."
+        },
+        "request_skips_complete_mark": {
+          "function": "rtdb_fold_persisted::live::section_mark::asked",
+          "file": "rust/crates/fold-persisted/src/live/section_mark.rs",
+          "find": "first <= cut && !segment_covers(mark.last_rows_at, false, generation)",
+          "replace": "first <= cut && !segment_covers(mark.last_rows_at, mark.complete, generation)",
+          "defect": "Suppress a request for relevant rows when the current mark is complete."
+        },
+        "joined_uses_older_completeness": {
+          "function": "rtdb_fold_persisted::live::section_mark::joined",
+          "file": "rust/crates/fold-persisted/src/live/section_mark.rs",
+          "find": "segment_covers(newer.last_rows_at, newer.complete, generation)",
+          "replace": "segment_covers(newer.last_rows_at, older.complete, generation)",
+          "defect": "Apply the older completeness flag to the newer segment."
+        },
+        "empty_segment_begins": {
+          "function": "rtdb_fold_persisted::live::state::cut_step::begun_by",
+          "file": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
+          "find": "fn begun_by(ids: Ids, cut: i64) -> bool {\n    match ids { Some((first, _)) => first <= cut, None => false }",
+          "replace": "fn begun_by(ids: Ids, cut: i64) -> bool {\n    match ids { Some((first, _)) => first <= cut, None => true }",
+          "defect": "Count an empty segment as having begun by the cut."
+        },
+        "segment_ends_at_first": {
+          "function": "rtdb_fold_persisted::live::state::cut_step::ended_by",
+          "file": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
+          "find": "Some((_, last)) => last <= through",
+          "replace": "Some((first, _)) => first <= through",
+          "defect": "Classify a segment straddling the cut as fully ended."
+        },
+        "absent_table_loses_first": {
+          "function": "rtdb_fold_persisted::live::state::cut_step::first_row",
+          "file": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
+          "find": "if !holds { return held; }",
+          "replace": "if !holds { return None; }",
+          "defect": "Forget the oldest row when the next segment lacks the table."
+        },
+        "freeze_refuses_head": {
+          "function": "rtdb_fold_persisted::live::state::cut_step::frozen",
+          "file": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
+          "find": "if head < hi { Err(Unfrozen::AboveHead) }",
+          "replace": "if head <= hi { Err(Unfrozen::AboveHead) }",
+          "defect": "Reject a freeze exactly at the applied head."
+        },
+        "maximum_cut_out_of_range": {
+          "function": "rtdb_fold_persisted::live::state::cut_step::leaves",
+          "file": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
+          "find": "if through > i64::MAX as u64",
+          "replace": "if through >= i64::MAX as u64",
+          "defect": "Refuse the largest valid transaction ID as out of range."
+        },
+        "retention_keeps_older_rows": {
+          "function": "rtdb_fold_persisted::live::state::cut_step::stays_after",
+          "file": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
+          "find": "{ at > through }",
+          "replace": "{ at < through }",
+          "defect": "Keep rows before the cut and discard newer rows."
+        },
+        "catalog_misreads_same_class": {
+          "function": "rtdb_fold_persisted::live::state::rebind_step::changes_catalog",
+          "file": "rust/crates/fold-persisted/src/live/state/rebind_step.rs",
+          "find": "-> bool { !listed || (!home && !same_class) }",
+          "replace": "-> bool { !listed || (!home || !same_class) }",
+          "defect": "Report a catalog change for an explicit placement in the existing class."
+        },
+        "rebind_drops_expiries": {
+          "function": "rtdb_fold_persisted::live::state::rebind_step::loses_nothing",
+          "file": "rust/crates/fold-persisted/src/live/state/rebind_step.rs",
+          "find": "(!carried.automatic_expiries || handed_on.automatic_expiries)",
+          "replace": "(!carried.automatic_expiries || handed_on.renewed)",
+          "defect": "Accept renewal data in place of automatic expiries during rebind."
+        },
+        "rebind_accepts_prior_ordinal": {
+          "function": "rtdb_fold_persisted::live::state::rebind_step::stands_at",
+          "file": "rust/crates/fold-persisted/src/live/state/rebind_step.rs",
+          "find": "Some(ordinal) => ordinal == at, None => false",
+          "replace": "Some(ordinal) => ordinal <= at, None => false",
+          "defect": "Accept a transaction ordinal earlier than the event position."
+        },
+        "filed_rounds_up_to_flush": {
+          "function": "rtdb_fold_persisted::live::state::time_step::filed",
+          "file": "rust/crates/fold-persisted/src/live/state/time_step.rs",
+          "find": "{ if at <= flushed { at } else { flushed } }",
+          "replace": "{ if at <= flushed { flushed } else { at } }",
+          "defect": "Answer an earlier lookup at the later flush position."
+        },
+        "batch_disallows_same_transaction": {
+          "function": "rtdb_fold_persisted::live::state::time_step::may_follow",
+          "file": "rust/crates/fold-persisted/src/live/state/time_step.rs",
+          "find": "Some(last) => last <= next, None => true",
+          "replace": "Some(last) => last < next, None => true",
+          "defect": "Reject a second row in the same transaction."
+        },
+        "erase_reaches_future": {
+          "function": "rtdb_fold_persisted::live::state::time_step::reached",
+          "file": "rust/crates/fold-persisted/src/live/state/time_step.rs",
+          "find": "{ version <= erase }",
+          "replace": "{ version >= erase }",
+          "defect": "Apply an erase to newer versions and spare earlier ones."
+        },
+        "range_stops_after_first_lookup": {
+          "function": "rtdb_fold_persisted::live::state::time_step::reaches",
+          "file": "rust/crates/fold-persisted/src/live/state/time_step.rs",
+          "find": "-> u64 { if end < through { through } else { end } }",
+          "replace": "-> u64 { if end == 0 { through } else { end } }",
+          "defect": "Refuse to extend a range once its end is positive."
+        },
         "feed_skip_first_cap": {
           "function": "rtdb_fold_persisted::history::restore::feed_page::lowest",
           "file": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
