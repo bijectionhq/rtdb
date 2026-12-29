@@ -14,6 +14,24 @@ pub struct PackRange {
     pub last: Lsn,
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl PackRange {
+    /// Archive object names sort by the final position, then by the initial position.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.0 == self.last.0 && out.1 == self.first.0,
+    ))]
+    pub(super) fn name_fields(self) -> (u64, u64) {
+        (self.last.0, self.first.0)
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out <==> self.last.0 < floor.0,
+    ))]
+    pub(super) fn below_floor(self, floor: Lsn) -> bool {
+        self.last.0 < floor.0
+    }
+}
+
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

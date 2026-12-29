@@ -13,6 +13,8 @@
     "rust/crates/writer/src/pipeline/restore.rs"
   ],
   "required_functions": {
+    "proof::kept::PackRange::name_fields": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
+    "proof::kept::PackRange::below_floor": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
     "proof::kept::first_missing": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
     "proof::kept::whole_prefix": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
     "proof::kept::whole_through": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
@@ -32,6 +34,16 @@
     "proof::laws::writer_prefix_skips_no_gap": "verification/verus/seal_index/laws.rs"
   },
   "controls": {
+    "archive_name_loses_start": {
+      "defect": "Packs ending at the same position share a name even when they start at different positions.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs", "find": "    (self.last.0, self.first.0)", "replace": "    (self.last.0, self.last.0)"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs", "function": "name_fields", "category": "postcondition not satisfied"}]
+    },
+    "archive_expires_straddling_pack": {
+      "defect": "An upload starting below the floor expires while its last record is still needed.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs", "find": "        self.last.0 < floor.0", "replace": "        self.first.0 < floor.0"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs", "function": "below_floor", "category": "postcondition not satisfied"}]
+    },
     "foreign_database_covers_trim": {
       "defect": "A different database's archive authorizes a trim at the same position.",
       "mutate": [{"file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs", "find": "    same_database && asked.0 <= through.0\n", "replace": "    asked.0 <= through.0\n"}],

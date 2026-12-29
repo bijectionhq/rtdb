@@ -26601,6 +26601,7 @@ rust/crates/reclaim-ledger/src/seal_archive.rs	forget_deleted	shell	Uses whole_p
 rust/crates/reclaim-ledger/src/seal_archive.rs	header	shell	Decodes the stored frame and projects its opening header.
 rust/crates/reclaim-ledger/src/seal_archive.rs	home	shell	Searches clipped packs in reverse and uses home_candidate to retain an exact hit and decide whether to continue.
 rust/crates/reclaim-ledger/src/seal_archive.rs	index	shell	retries conditional publication using index_step placement
+rust/crates/reclaim-ledger/src/seal_archive.rs	indexed_keys	shell	Reads the manifest and collects the object key of each indexed pack, propagating key construction errors.
 rust/crates/reclaim-ledger/src/seal_archive.rs	keep	shell	uploads a pack and verifies any conflicting stored object
 rust/crates/reclaim-ledger/src/seal_archive.rs	kept	shell	KeptRecords::of decides over the manifest; open callees: manifest (this file)
 rust/crates/reclaim-ledger/src/seal_archive.rs	kept_pack	shell	checks the retained batches and last witnessed position

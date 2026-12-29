@@ -131740,6 +131740,8 @@
         "rtdb_reclaim_ledger::seal_archive::index_step::seek": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
         "rtdb_reclaim_ledger::seal_archive::index_step::cut_pack_step": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
         "rtdb_reclaim_ledger::seal_archive::index_step::sound": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
+        "rtdb_reclaim_ledger::seal_archive::kept::PackRange::name_fields": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
+        "rtdb_reclaim_ledger::seal_archive::kept::PackRange::below_floor": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
         "rtdb_reclaim_ledger::seal_archive::kept::KeptRecords::covers": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
         "rtdb_reclaim_ledger::seal_archive::kept::KeptRecords::of": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
         "rtdb_reclaim_ledger::seal_archive::kept::first_missing": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
@@ -131768,6 +131770,20 @@
         "rtdb_reclaim_ledger::root_history::coverage::names_root": "rust/crates/reclaim-ledger/src/root_history/coverage.rs"
       },
       "controls": {
+        "archive_name_reverses_endpoints": {
+          "function": "rtdb_reclaim_ledger::seal_archive::kept::PackRange::name_fields",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
+          "find": "    (self.last.0, self.first.0)",
+          "replace": "    (self.first.0, self.last.0)",
+          "defect": "Names a multi-record pack by its first position before its last."
+        },
+        "archive_expires_at_floor": {
+          "function": "rtdb_reclaim_ledger::seal_archive::kept::PackRange::below_floor",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
+          "find": "        self.last.0 < floor.0",
+          "replace": "        self.last.0 <= floor.0",
+          "defect": "Allows deletion of an upload ending exactly at the retention floor."
+        },
         "fresh_register_claims_an_epoch": {
           "function": "rtdb_reclaim_ledger::collection::register::RootRegister::default",
           "file": "rust/crates/reclaim-ledger/src/collection/register.rs",

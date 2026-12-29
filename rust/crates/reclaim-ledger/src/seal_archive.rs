@@ -61,7 +61,8 @@ pub struct Archive<'a> {
 
 impl PackRange {
     fn name(self) -> String {
-        format!("{:016x}-{:016x}", self.last.0, self.first.0)
+        let (last, first) = self.name_fields();
+        format!("{last:016x}-{first:016x}")
     }
 
     fn parse(name: &str) -> Option<Self> {
@@ -326,7 +327,7 @@ impl<'a> Archive<'a> {
     pub fn expired_upload(&self, key: &ObjectKey, floor: Lsn) -> bool {
         floor > Lsn(0) && self.directory().is_ok_and(|owned| {
             owned.name(key.as_str()).and_then(|name| name.strip_prefix("packs/")).and_then(PackRange::parse)
-                .is_some_and(|range| range.last < floor)
+                .is_some_and(|range| range.below_floor(floor))
         })
     }
 
@@ -637,6 +638,10 @@ mod tests {
         archive.index(second).await.unwrap();
         assert!(archive.contains(second.range).await.unwrap());
         assert!(archive.contains(third.range).await.unwrap());
+        assert_eq!(
+            archive.indexed_keys().await.unwrap(),
+            BTreeSet::from([archive.key(second.range).unwrap(), archive.key(third.range).unwrap()]),
+        );
         assert_eq!(archive.packs_through(Lsn(8)).await.unwrap(), vec![second.range]);
         assert_eq!(archive.packs_through(Lsn(13)).await.unwrap(), vec![second.range, third.range]);
     }
