@@ -112,26 +112,22 @@ impl Seek for BufferedReader {
     }
 }
 impl RetainedReader for BufferedReader {
-    #[allow(unsafe_code)]
     fn block_slice(&mut self, range: Range<usize>, _record: bool, _alignment: usize) -> Result<Option<Buffer>> {
+        struct BlockView(Buffer);
+        impl AsRef<[u8]> for BlockView {
+            fn as_ref(&self) -> &[u8] { self.0.as_slice() }
+        }
         Ok((range.end <= self.buffer.len()).then(|| {
             let view = self.buffer.slice_with_length(range.start, range.len());
-            let start = std::ptr::NonNull::from(view.as_slice()).cast::<u8>();
-            let length = view.len();
-            // SAFETY: the owner is the view itself, which keeps the immutable file bytes alive at this address.
-            unsafe { Buffer::from_custom_allocation(start, length, Arc::new(view)) }
+            // Report only the block's capacity while retaining the whole file without copying.
+            Buffer::from(Bytes::from_owner(BlockView(view)))
         }))
     }
 }
 
 impl ArrowFile {
-    #[allow(unsafe_code)]
     pub fn open(bytes: Arc<[u8]>, projection: Option<Vec<usize>>) -> Result<Self> {
-        let pointer = std::ptr::NonNull::from(&*bytes).cast::<u8>();
-        let length = bytes.len();
-        // SAFETY: the owner holds the immutable slice at this address until the last Buffer is dropped.
-        let buffer = unsafe { Buffer::from_custom_allocation(pointer, length, Arc::new(bytes)) };
-        Self::from_buffer(buffer, projection)
+        Self::from_buffer(Buffer::from(Bytes::from_owner(bytes)), projection)
     }
 
     pub fn from_buffer(buffer: Buffer, projection: Option<Vec<usize>>) -> Result<Self> {

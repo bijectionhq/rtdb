@@ -35,6 +35,27 @@ fn ordered_index_uncompressed_reader_borrows_retained_ipc_body() {
 }
 
 #[test]
+fn decoded_page_retains_shared_file_until_the_last_view_drops() {
+    use arrow_array::UInt8Array;
+    use rtdb_arrow_ipc::writer::FileWriter;
+
+    let batch = RecordBatch::try_from_iter([("key", Arc::new(UInt8Array::from(vec![3, 5, 7])) as ArrayRef)]).unwrap();
+    let mut writer = FileWriter::try_new(Vec::new(), batch.schema_ref()).unwrap();
+    writer.write(&batch).unwrap();
+    let bytes: Arc<[u8]> = writer.into_inner().unwrap().into();
+    let source = bytes.as_ptr_range();
+    let owner = Arc::downgrade(&bytes);
+    let mut reader = ArrowFile::open(bytes, None).unwrap();
+    let decoded = reader.read_page(0).unwrap();
+    drop(reader);
+    assert!(owner.upgrade().is_some());
+    assert!(source.contains(&decoded.column(0).to_data().buffers()[0].as_ptr()));
+    assert_eq!(decoded, batch);
+    drop(decoded);
+    assert!(owner.upgrade().is_none());
+}
+
+#[test]
 fn ipc_file_preserves_row_count_with_no_projected_columns() {
     use arrow_array::{Int64Array, RecordBatchOptions};
     use rtdb_arrow_ipc::writer::FileWriter;
