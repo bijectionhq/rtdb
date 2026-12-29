@@ -13,7 +13,7 @@ use rtdb_history::lineage::ForkedBirth;
 use rtdb_log::{CommittedPacket, RtdbLog};
 use rtdb_reclaim_ledger::{
     collection::{CollectionRecords, LogRetirement, TrimBasis, TrimEvidence, TrimRefusal},
-    seal_archive::{AccountedHistory, Archive, PackRange},
+    seal_archive::{AccountedHistory, Archive},
 };
 use rtdb_storage_encoding::coord::{Cut, DatabaseId, Lsn, Version};
 use rtdb_unit_store::{birth_records::replaced_regions, publication::UploadTag, unit_store::{LineageStore, UnitStore}};
@@ -332,7 +332,7 @@ impl ArchiveSource {
 
     /// The first position through `through` whose packet the archive lacks.
     pub(super) async fn first_unarchived(&self, log: &dyn RtdbLog, through: Lsn) -> Result<Option<Lsn>> {
-        self.archive(log).first_unarchived(PackRange { first: BIRTH, last: through }).await
+        self.archive(log).first_unarchived(archive_prefix::archive_range(BIRTH, through)).await
     }
 
     pub(super) async fn birth(&self, log: &dyn RtdbLog) -> Result<Option<CommittedPacket>> {
