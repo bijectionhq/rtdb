@@ -22,6 +22,16 @@
     "proof::laws::caller_occupies_one_worker": "verification/verus/w50_a20_steps/laws.rs"
   },
   "controls": {
+    "w50_a20_independent_budget": {
+      "defect": "Validate the second execution budget against itself.",
+      "mutate": [{"file": "verification/verus/w50_a20_steps/laws.rs", "find": "budget_matches(second, configured)", "replace": "budget_matches(second, second)"}],
+      "expect": [{"file": "verification/verus/w50_a20_steps/laws.rs", "function": "only_one_execution_budget", "category": "postcondition not satisfied"}]
+    },
+    "w50_a20_uncounted_caller": {
+      "defect": "Leave the caller out of the total worker count.",
+      "mutate": [{"file": "verification/verus/w50_a20_steps/laws.rs", "find": "worker_count(parallelism) + 1", "replace": "worker_count(parallelism)"}],
+      "expect": [{"file": "verification/verus/w50_a20_steps/laws.rs", "function": "caller_occupies_one_worker", "category": "postcondition not satisfied"}]
+    },
     "batch_exceeds_worker_limit": {
       "defect": "Uses all requested siblings even when the host has fewer slots.",
       "mutate": [

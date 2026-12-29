@@ -36,6 +36,26 @@
     "proof::commit_proof_step::is_append": "rust/crates/frame-evidence/src/commit_proof_step.rs"
   },
   "controls": {
+    "w29_c11_reset_link_budget": {
+      "defect": "Give links the full budget after votes have consumed part of it.",
+      "mutate": [{"file": "verification/verus/w29_c11_steps/laws.rs", "find": "requires fits(links, left(most, used))", "replace": "requires fits(links, left(most, 0))"}],
+      "expect": [{"file": "verification/verus/w29_c11_steps/laws.rs", "function": "both_paths_share_one_limit", "category": "postcondition not satisfied"}]
+    },
+    "w29_c11_clamp_vote_overrun": {
+      "defect": "Treat excess votes as an exhausted budget that still admits an empty path.",
+      "mutate": [{"file": "verification/verus/w29_c11_steps/laws.rs", "find": "!fits(links, left(most, used))", "replace": "!fits(links, left(most, most))"}],
+      "expect": [{"file": "verification/verus/w29_c11_steps/laws.rs", "function": "votes_over_the_limit_prove_nothing", "category": "postcondition not satisfied"}]
+    },
+    "w29_c11_drop_votes": {
+      "defect": "Omit the trailing votes when reconstructing an append proof.",
+      "mutate": [{"file": "verification/verus/w29_c11_steps/laws.rs", "find": "bytes.take(4) + genesis + seal + votes", "replace": "bytes.take(4) + genesis + seal"}],
+      "expect": [{"file": "verification/verus/w29_c11_steps/laws.rs", "function": "a_packet_is_read_to_its_last_byte", "category": "postcondition not satisfied"}]
+    },
+    "w29_c11_omit_reserved_place": {
+      "defect": "Let a wave occupy the place reserved for the next append.",
+      "mutate": [{"file": "verification/verus/w29_c11_steps/laws.rs", "find": "takes(members, places, eligible)", "replace": "members <= places && eligible"}],
+      "expect": [{"file": "verification/verus/w29_c11_steps/laws.rs", "function": "a_wave_never_overfills_the_pipeline", "category": "postcondition not satisfied"}]
+    },
     "default_reply_requires_quorum": {
       "defect": "A replay requires a keeper quorum even when the caller did not request one.",
       "mutate": [{"file": "rust/crates/frame-evidence/src/commit_proof_step.rs", "find": "fn default() -> Self { Self::for_reply(false) }", "replace": "fn default() -> Self { Self::for_reply(true) }"}],

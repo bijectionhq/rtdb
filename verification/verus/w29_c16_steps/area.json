@@ -36,6 +36,16 @@
     "proof::confirm_step::ReadThrough::held_by": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs"
   },
   "controls": {
+    "w29_c16_reuse_region": {
+      "defect": "Reuse the highest region id when it is found second.",
+      "mutate": [{"file": "verification/verus/w29_c16_steps/laws.rs", "find": "later(later(next, one + 1), other + 1) > other", "replace": "later(later(next, one + 1), other) > other"}],
+      "expect": [{"file": "verification/verus/w29_c16_steps/laws.rs", "function": "the_next_region_is_past_every_found_one", "category": "postcondition not satisfied"}]
+    },
+    "w29_c16_skip_block_byte": {
+      "defect": "Skip the first byte of the next block.",
+      "mutate": [{"file": "verification/verus/w29_c16_steps/laws.rs", "find": "later(from, at + block)", "replace": "later(from, at + block + 1)"}],
+      "expect": [{"file": "verification/verus/w29_c16_steps/laws.rs", "function": "the_parts_of_a_read_meet", "category": "postcondition not satisfied"}]
+    },
     "w29_c16_disk_cache_record_bytes": {
       "defect": "Lets a record larger than the cache in.",
       "mutate": [

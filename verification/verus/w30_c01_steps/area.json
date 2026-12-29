@@ -22,6 +22,16 @@
     "proof::laws::charges_add_up": "verification/verus/w30_c01_steps/laws.rs"
   },
   "controls": {
+    "w30_c01_forget_nomination": {
+      "defect": "Reuse the original membership state after nominating an id.",
+      "mutate": [{"file": "verification/verus/w30_c01_steps/laws.rs", "find": "!reader::nominated(selected, true)", "replace": "!reader::nominated(selected, held)"}],
+      "expect": [{"file": "verification/verus/w30_c01_steps/laws.rs", "function": "an_id_is_nominated_once", "category": "postcondition not satisfied"}]
+    },
+    "w30_c01_overlap_charges": {
+      "defect": "Charge the first interval again in the second increment.",
+      "mutate": [{"file": "verification/verus/w30_c01_steps/laws.rs", "find": "read::grown(between, after)", "replace": "read::grown(before, after)"}],
+      "expect": [{"file": "verification/verus/w30_c01_steps/laws.rs", "function": "charges_add_up", "category": "postcondition not satisfied"}]
+    },
     "w30_c01_reader_directory_answers": {
       "defect": "Lists every key for a place without a bound.",
       "mutate": [

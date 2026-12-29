@@ -35,6 +35,21 @@
     "proof::laws::no_two_time_arrays_share_a_layout": "verification/verus/w29_c02_steps/laws.rs"
   },
   "controls": {
+    "w29_c02_repeat_probe": {
+      "defect": "Reuse the first probe index for the second member.",
+      "mutate": [{"file": "verification/verus/w29_c02_steps/laws.rs", "find": "slot(passed, other, count)", "replace": "slot(passed, one, count)"}],
+      "expect": [{"file": "verification/verus/w29_c02_steps/laws.rs", "function": "no_share_asks_a_member_twice", "category": "postcondition not satisfied"}]
+    },
+    "w29_c02_skip_first_probe": {
+      "defect": "Exclude the starting member from a full turn.",
+      "mutate": [{"file": "verification/verus/w29_c02_steps/laws.rs", "find": "step < count && #[trigger]", "replace": "0 < step && step < count && #[trigger]"}],
+      "expect": [{"file": "verification/verus/w29_c02_steps/laws.rs", "function": "a_whole_turn_reaches_every_member", "category": "postcondition not satisfied"}]
+    },
+    "w29_c02_ignore_precision": {
+      "defect": "Identify time arrays by width alone.",
+      "mutate": [{"file": "verification/verus/w29_c02_steps/laws.rs", "find": "layout(one) == layout(other)", "replace": "layout(one).0 == layout(other).0"}],
+      "expect": [{"file": "verification/verus/w29_c02_steps/laws.rs", "function": "no_two_time_arrays_share_a_layout", "category": "postcondition not satisfied"}]
+    },
     "w29_c02_feed_rereads": {
       "defect": "Reads again a database that nobody wants any more.",
       "mutate": [

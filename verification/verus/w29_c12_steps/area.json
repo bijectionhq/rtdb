@@ -22,6 +22,26 @@
     "proof::laws::an_empty_list_does_not_shift_a_fixed_layout": "verification/verus/w29_c12_steps/laws.rs"
   },
   "controls": {
+    "w29_c12_route_scalars_to_cells": {
+      "defect": "Send scalar lists to the cell writer even when packed.",
+      "mutate": [{"file": "verification/verus/w29_c12_steps/laws.rs", "find": "&& celled(view)", "replace": "&& (celled(view) || view is Scalars)"}],
+      "expect": [{"file": "verification/verus/w29_c12_steps/laws.rs", "function": "a_packed_value_never_needs_the_cell_writer", "category": "postcondition not satisfied"}]
+    },
+    "w29_c12_ignore_padding_width": {
+      "defect": "Count a missing fixed-width row as variable-width padding.",
+      "mutate": [{"file": "verification/verus/w29_c12_steps/laws.rs", "find": "children == padding_spec(match width { Some(most) => Some(most as int), None => None })", "replace": "children == padding_spec(None)"}],
+      "expect": [{"file": "verification/verus/w29_c12_steps/laws.rs", "function": "a_missing_row_is_padded_to_the_counted_width", "category": "postcondition not satisfied"}]
+    },
+    "w29_c12_omit_width_check": {
+      "defect": "Admit variable-width lists into a fixed-width column.",
+      "mutate": [{"file": "verification/verus/w29_c12_steps/laws.rs", "find": "planned(Cell::List(list, children), Some(width))", "replace": "planned(Cell::List(list, children), None)"}],
+      "expect": [{"file": "verification/verus/w29_c12_steps/laws.rs", "function": "a_taken_row_fills_the_fixed_width", "category": "postcondition not satisfied"}]
+    },
+    "w29_c12_allow_zero_width": {
+      "defect": "Require unpacking even when an empty row exactly fills the layout.",
+      "mutate": [{"file": "verification/verus/w29_c12_steps/laws.rs", "find": "requires width > 0", "replace": "requires width >= 0"}],
+      "expect": [{"file": "verification/verus/w29_c12_steps/laws.rs", "function": "an_empty_list_does_not_shift_a_fixed_layout", "category": "postcondition not satisfied"}]
+    },
     "w29_c12_packed_lists_takes_packed": {
       "defect": "Packs an array of numbers that the item type does not store.",
       "mutate": [

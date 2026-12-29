@@ -20,6 +20,16 @@
     "proof::append_w29_step::seal_capacity": "rust/crates/writer/src/pipeline/writer/append/append_w29_step.rs"
   },
   "controls": {
+    "w29_c14_extra_task": {
+      "defect": "Allocate an extra sealing task without reserving four more frames.",
+      "mutate": [{"file": "verification/verus/w29_c14_steps/laws.rs", "find": "4 * append::tasks_of(frames as int, available as int)", "replace": "4 * (append::tasks_of(frames as int, available as int) + 1)"}],
+      "expect": [{"file": "verification/verus/w29_c14_steps/laws.rs", "function": "an_offloaded_task_has_four_frames", "category": "postcondition not satisfied"}]
+    },
+    "w29_c14_lose_workers": {
+      "defect": "Restrict only the larger append group to one worker.",
+      "mutate": [{"file": "verification/verus/w29_c14_steps/laws.rs", "find": "append::tasks_of(more, available)", "replace": "append::tasks_of(more, 1)"}],
+      "expect": [{"file": "verification/verus/w29_c14_steps/laws.rs", "function": "tasks_grow_with_the_group", "category": "postcondition not satisfied"}]
+    },
     "nonempty_group_is_skipped": {
       "defect": "The writer drops a singleton group before sealing.",
       "mutate": [{

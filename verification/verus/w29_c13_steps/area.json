@@ -28,6 +28,21 @@
     "proof::laws::a_recorded_attach_is_not_written_again": "verification/verus/w29_c13_steps/laws.rs"
   },
   "controls": {
+    "w29_c13_forget_removal": {
+      "defect": "Forget the first removal before processing a later one.",
+      "mutate": [{"file": "verification/verus/w29_c13_steps/laws.rs", "find": "Some(publish_w29_step::first_taken(removed, first)), later", "replace": "None, later"}],
+      "expect": [{"file": "verification/verus/w29_c13_steps/laws.rs", "function": "a_file_leaves_once", "category": "postcondition not satisfied"}]
+    },
+    "w29_c13_reset_flush": {
+      "defect": "Use the old flush position during a rewrite after a new tail was flushed.",
+      "mutate": [{"file": "verification/verus/w29_c13_steps/laws.rs", "find": "flushed_to(None, publish_w29_step::flushed_to(tail, flushed))", "replace": "flushed_to(None, flushed)"}],
+      "expect": [{"file": "verification/verus/w29_c13_steps/laws.rs", "function": "a_rewrite_keeps_what_was_flushed", "category": "postcondition not satisfied"}]
+    },
+    "w29_c13_repeat_attach": {
+      "defect": "Reopen a completed attach for recording on replay.",
+      "mutate": [{"file": "verification/verus/w29_c13_steps/laws.rs", "find": "Register::Attached, true, placed", "replace": "Register::Attaching, true, placed"}],
+      "expect": [{"file": "verification/verus/w29_c13_steps/laws.rs", "function": "a_recorded_attach_is_not_written_again", "category": "postcondition not satisfied"}]
+    },
     "w29_c13_desk_confirms_move": {
       "defect": "Takes a move to another pool for the one asked for.",
       "mutate": [

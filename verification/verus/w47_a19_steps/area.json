@@ -19,6 +19,11 @@
     "proof::laws::checkpoint_progress": "verification/verus/w47_a19_steps/laws.rs"
   },
   "controls": {
+    "w47_a19_discard_tighter_cap": {
+      "defect": "Skip the tighter budget after applying the engine cap.",
+      "mutate": [{"file": "verification/verus/w47_a19_steps/laws.rs", "find": "capped(capped(bytes, engine), tighter)", "replace": "capped(bytes, engine)"}],
+      "expect": [{"file": "verification/verus/w47_a19_steps/laws.rs", "function": "tighter_budget_wins_in_either_order", "category": "postcondition not satisfied"}]
+    },
     "w47-a19-image-limit": {
       "defect": "Allows a host allocation above the engine maximum.",
       "mutate": [

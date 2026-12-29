@@ -25,6 +25,11 @@
     "proof::laws::an_order_selects_at_most_one_revision": "verification/verus/w29_c04_steps/laws.rs"
   },
   "controls": {
+    "w29_c04_self_select": {
+      "defect": "Check the second revision against itself instead of the deletion order.",
+      "mutate": [{"file": "verification/verus/w29_c04_steps/laws.rs", "find": "selects_head(expected, second)", "replace": "selects_head(second, second)"}],
+      "expect": [{"file": "verification/verus/w29_c04_steps/laws.rs", "function": "an_order_selects_at_most_one_revision", "category": "assertion failed"}]
+    },
     "delete_a_later_revision": {
       "defect": "A stale order can delete a later revision.",
       "mutate": [{"file":"rust/crates/cell/src/lifecycle/acts/terminal/terminal_w29_step.rs","find":"    expected == current","replace":"    expected <= current"}],

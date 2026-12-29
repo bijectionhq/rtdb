@@ -40,6 +40,21 @@
     "proof::proof_w45_step::envelope_fields": "rust/crates/history/src/proof_w45_step.rs"
   },
   "controls": {
+    "w45_a04_invent_link": {
+      "defect": "Credit a nonexistent link to a path without direct evidence.",
+      "mutate": [{"file": "verification/verus/w45_a04_steps/laws.rs", "find": "evidenced(successor, votes, 0)", "replace": "evidenced(successor, votes, 1)"}],
+      "expect": [{"file": "verification/verus/w45_a04_steps/laws.rs", "function": "a_linkless_path_needs_direct_evidence", "category": "postcondition not satisfied"}]
+    },
+    "w45_a04_omit_last_link": {
+      "defect": "Check evidence before counting the final link.",
+      "mutate": [{"file": "verification/verus/w45_a04_steps/laws.rs", "find": "evidenced(0, 0, (count + 1) as usize)", "replace": "evidenced(0, 0, count)"}],
+      "expect": [{"file": "verification/verus/w45_a04_steps/laws.rs", "function": "the_last_link_completes_the_evidence", "category": "postcondition not satisfied"}]
+    },
+    "w45_a04_reset_path_count": {
+      "defect": "Reset the consumed link count before reading a suffix.",
+      "mutate": [{"file": "verification/verus/w45_a04_steps/laws.rs", "find": "next_link(remaining, limit, limit)", "replace": "next_link(remaining, 0, limit)"}],
+      "expect": [{"file": "verification/verus/w45_a04_steps/laws.rs", "function": "a_full_path_rejects_any_suffix", "category": "postcondition not satisfied"}]
+    },
     "history_field_headers_exclude_empty_fields": {
       "defect": "Refuses a sequence consisting entirely of empty fields, including the empty sequence.",
       "mutate": [

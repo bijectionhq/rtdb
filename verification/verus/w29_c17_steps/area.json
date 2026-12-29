@@ -28,6 +28,16 @@
     "proof::laws::a_page_sees_past_its_limit": "verification/verus/w29_c17_steps/laws.rs"
   },
   "controls": {
+    "w29_c17_unknown_as_zero": {
+      "defect": "Treat an unknown range count as zero.",
+      "mutate": [{"file": "verification/verus/w29_c17_steps/laws.rs", "find": "read::summed(total, None)", "replace": "read::summed(total, Some(0))"}],
+      "expect": [{"file": "verification/verus/w29_c17_steps/laws.rs", "function": "a_window_counts_in_any_order", "category": "postcondition not satisfied"}]
+    },
+    "w29_c17_double_lookahead": {
+      "defect": "Require a second lookahead entry beyond the page limit.",
+      "mutate": [{"file": "verification/verus/w29_c17_steps/laws.rs", "find": "limit < read::one_more(limit)", "replace": "limit + 1 < read::one_more(limit)"}],
+      "expect": [{"file": "verification/verus/w29_c17_steps/laws.rs", "function": "a_page_sees_past_its_limit", "category": "postcondition not satisfied"}]
+    },
     "w29_c17_steps_ranks_slices": {
       "defect": "The ordered digest omits slice starts on temporal range reads.",
       "mutate": [
