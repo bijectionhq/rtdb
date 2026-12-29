@@ -1372,7 +1372,7 @@ class SystemShellTests(ShellCase):
             ("adapter-read-witness", "PrimaryRows checks the same erasure name on the direct and proxy paths",
              "Reason::Busy(error) => Cause::Busy(error.code),", "Reason::Busy(error) => Cause::Other,"),
             ("adapter-read-witness", "PrimaryRows checks the same erasure name on the direct and proxy paths",
-             "refusal_step::diagnose(cause, ERASED_SINCE_BASIS.as_bytes())", "refusal_step::diagnose(cause, &[])"),
+             "refusal_step::diagnose_step(cause, ERASED_SINCE_BASIS.as_bytes())", "refusal_step::diagnose_step(cause, &[])"),
             ("adapter-read-witness", "PrimaryRows checks the same erasure name on the direct and proxy paths",
              "error.busy_code(), ERASED_SINCE_BASIS.as_bytes(), message,", "message.as_deref(), ERASED_SINCE_BASIS.as_bytes(), None,"),
             ("adapter-read-witness", "storage work exhaustion uses the typed anomaly on both transports",
@@ -1402,7 +1402,7 @@ class SystemShellTests(ShellCase):
              "refusal.effect, refusal.recorded_cut.is_some(), refusal.work.len(), &refusal,",
              "refusal.effect, false, refusal.work.len(), &refusal,"),
             ("adapter-read-witness", "D5 PrimaryRows validates refusal evidence before interpreting the reason",
-             "let cause = refusal.reason().map(selection_cause);", "let cause = Some(Cause::Other);"),
+             "admitted.reason().map(selection_cause)", "Some(Cause::Other)"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 

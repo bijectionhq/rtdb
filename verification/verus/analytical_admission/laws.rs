@@ -1,7 +1,7 @@
 use crate::{lex, reply_step::{Envelope, Selection, advances, envelope, select_cut}};
 use crate::reply_step::{Cursor, progress};
 use crate::request_step::{CursorTerm, Scalar, write_term};
-use crate::refusal_step::{Cause, ReadError, diagnose, status, PAGE_BYTES, MESSAGE_SIZE};
+use crate::refusal_step::{Cause, ReadError, admit_refusal_step, diagnose_step, status, PAGE_BYTES, MESSAGE_SIZE};
 use crate::error::{BusyKind, IncorrectKind, Kind, LimitKind};
 use vstd::prelude::*;
 
@@ -11,7 +11,7 @@ verus! {
 fn busy_transports_agree(code: String, erased: &[u8]) {
     let kind = Kind::Busy(BusyKind::Busy);
     let proxied = status(&kind, None, Some(code.as_str().as_bytes()), erased);
-    let direct = diagnose(Some(Cause::Busy(code)), erased);
+    let direct = diagnose_step(Ok(Some(Cause::Busy(code))), erased);
     let shrink = direct.page_size_exceeded();
     assert(proxied is Erased <==> direct is ErasedSinceBasis);
     assert(proxied is Other <==> direct == ReadError::Busy(code));
@@ -24,8 +24,8 @@ fn storage_work_is_not_a_byte_ceiling(name: &[u8], limit: Option<u64>) {
     let size = Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::MessageSize));
     let work_status = status(&work, None, Some(name), name);
     let size_status = status(&size, None, Some(name), name);
-    let work_refusal = diagnose(Some(Cause::RowPageUnbounded), name);
-    let size_refusal = diagnose(Some(Cause::OrdinaryLimit(MESSAGE_SIZE, limit)), name);
+    let work_refusal = diagnose_step(Ok(Some(Cause::RowPageUnbounded)), name);
+    let size_refusal = diagnose_step(Ok(Some(Cause::OrdinaryLimit(MESSAGE_SIZE, limit))), name);
     let retry_work = work_refusal.page_size_exceeded();
     let retry_size = size_refusal.page_size_exceeded();
     assert(work_status is RowPageUnbounded && work_refusal is RowPageUnbounded && !retry_work);
@@ -46,12 +46,17 @@ fn admitted_children(
 }
 
 /// Only a decoded ordinary byte limit permits a smaller page.
-fn retry_keeps_the_ordinary_bound(cause: Option<Cause>, erased: &[u8]) {
-    let error = diagnose(cause, erased);
+fn retry_keeps_the_ordinary_bound(
+    effect: i32, recorded: bool, work: usize, cause: Option<Cause>, erased: &[u8],
+) {
+    let admitted = admit_refusal_step(effect, recorded, work, cause);
+    let error = diagnose_step(admitted, erased);
     let shrink = error.page_size_exceeded();
-    assert(shrink <==> (cause matches Some(Cause::OrdinaryLimit(kind, limit))
-        && (kind == PAGE_BYTES || kind == MESSAGE_SIZE)));
+    assert(shrink <==> (effect == 1 && !recorded && work == 0
+        && (cause matches Some(Cause::OrdinaryLimit(kind, limit))
+        && (kind == PAGE_BYTES || kind == MESSAGE_SIZE))));
     if let ReadError::LimitExceeded { kind, limit } = error {
+        assert(effect == 1 && !recorded && work == 0);
         assert(cause == Some(Cause::OrdinaryLimit(kind, limit)));
         assert(shrink <==> kind == PAGE_BYTES || kind == MESSAGE_SIZE);
     }

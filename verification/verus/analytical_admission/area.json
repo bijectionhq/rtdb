@@ -13,7 +13,7 @@
     "proof::fields_rule::merge_walks": "rust/crates/wire/src/fields_rule.rs",
     "proof::laws::admitted_children": "verification/verus/analytical_admission/laws.rs",
     "proof::refusal_step::read_cause_step": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
-    "proof::refusal_step::diagnose": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+    "proof::refusal_step::diagnose_step": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
     "proof::laws::retry_keeps_the_ordinary_bound": "verification/verus/analytical_admission/laws.rs",
     "proof::request_step::required_features": "rust/crates/client/src/arrow/request_step.rs",
     "proof::request_step::write_term": "rust/crates/client/src/arrow/request_step.rs",
@@ -51,6 +51,23 @@
     "proof::refusal_step::status_detail_step": "rust/crates/client/src/arrow/refusal/refusal_step.rs"
   },
   "controls": {
+    "primary_rows_invalid_envelope_as_size": {
+      "defect": "Treat a rejected envelope as permission to retry a smaller page.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "find": "let Ok(reason) = admitted else { return ReadError::Protocol(\"invalid Data.Read refusal envelope\") };",
+          "replace": "let Ok(reason) = admitted else { return ReadError::LimitExceeded { kind: MESSAGE_SIZE, limit: None } };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "function": "diagnose_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "read_status_confuses_page_and_message": {
       "defect": "Treats storage work exhaustion as a message size limit.",
       "mutate": [
@@ -148,7 +165,7 @@
       "expect": [
         {
           "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
-          "function": "diagnose",
+          "function": "diagnose_step",
           "category": "postcondition not satisfied"
         }
       ]
@@ -165,7 +182,7 @@
       "expect": [
         {
           "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
-          "function": "diagnose",
+          "function": "diagnose_step",
           "category": "postcondition not satisfied"
         }
       ]
@@ -182,7 +199,7 @@
       "expect": [
         {
           "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
-          "function": "diagnose",
+          "function": "diagnose_step",
           "category": "postcondition not satisfied"
         }
       ]
@@ -199,7 +216,7 @@
       "expect": [
         {
           "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
-          "function": "diagnose",
+          "function": "diagnose_step",
           "category": "postcondition not satisfied"
         }
       ]
@@ -233,7 +250,7 @@
       "expect": [
         {
           "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
-          "function": "diagnose",
+          "function": "diagnose_step",
           "category": "postcondition not satisfied"
         }
       ]
@@ -454,7 +471,7 @@
       "expect": [
         {
           "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
-          "function": "diagnose",
+          "function": "diagnose_step",
           "category": "postcondition not satisfied"
         }
       ]
@@ -471,7 +488,7 @@
       "expect": [
         {
           "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
-          "function": "diagnose",
+          "function": "diagnose_step",
           "category": "postcondition not satisfied"
         }
       ]
@@ -488,7 +505,7 @@
       "expect": [
         {
           "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
-          "function": "diagnose",
+          "function": "diagnose_step",
           "category": "postcondition not satisfied"
         }
       ]

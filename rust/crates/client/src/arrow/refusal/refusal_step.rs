@@ -139,12 +139,16 @@ pub(super) fn read_limit<E>(bound: Result<Option<(i32, Option<u64>)>, E>) -> Cau
     }
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct InvalidEnvelope;
+
 /// A lost selection cannot become a transient retry. Only ordinary limits retain a page bound.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        match reason {
-            None => out == ReadError::Protocol("missing Data.Read refusal reason"),
-            Some(cause) => {
+        match admitted {
+            Err(_) => out == ReadError::Protocol("invalid Data.Read refusal envelope"),
+            Ok(None) => out == ReadError::Protocol("missing Data.Read refusal reason"),
+            Ok(Some(cause)) => {
                 &&& (out is SelectionUnavailable <==> (cause is BasisRetired || cause is HistoryTruncated
                         || cause is IncompleteHistory || cause is Gone || cause is UnknownTable
                         || cause is CutRetired || cause is CutUnsealable || cause is Undone))
@@ -171,7 +175,8 @@ pub(super) fn read_limit<E>(bound: Result<Option<(i32, Option<u64>)>, E>) -> Cau
             },
         },
 ))]
-pub(super) fn diagnose(reason: Option<Cause>, erased: &[u8]) -> ReadError {
+pub(super) fn diagnose_step(admitted: Result<Option<Cause>, InvalidEnvelope>, erased: &[u8]) -> ReadError {
+    let Ok(reason) = admitted else { return ReadError::Protocol("invalid Data.Read refusal envelope") };
     let Some(cause) = reason else { return ReadError::Protocol("missing Data.Read refusal reason") };
     match cause {
         Cause::BasisRetired | Cause::HistoryTruncated | Cause::IncompleteHistory | Cause::Gone
@@ -225,16 +230,16 @@ fn read_envelope(effect: i32, recorded: bool, work: usize) -> bool {
 /// Only a read-only envelope may expose its original reason to the decoder.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == if read_envelope_spec(effect as int, recorded, work as nat) {
-        Ok::<T, ReadError>(refusal)
+        Ok::<T, InvalidEnvelope>(refusal)
     } else {
-        Err::<T, ReadError>(ReadError::Protocol("invalid Data.Read refusal envelope"))
+        Err::<T, InvalidEnvelope>(InvalidEnvelope)
     },
 ))]
-pub(super) fn admit_refusal_step<T>(effect: i32, recorded: bool, work: usize, refusal: T) -> Result<T, ReadError> {
+pub(super) fn admit_refusal_step<T>(effect: i32, recorded: bool, work: usize, refusal: T) -> Result<T, InvalidEnvelope> {
     if read_envelope(effect, recorded, work) {
         Ok(refusal)
     } else {
-        Err(ReadError::Protocol("invalid Data.Read refusal envelope"))
+        Err(InvalidEnvelope)
     }
 }
 

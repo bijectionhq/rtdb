@@ -43,14 +43,10 @@ fn selection_cause(reason: Reason) -> Cause {
 
 impl From<wire::Refusal> for ReadError {
     fn from(refusal: wire::Refusal) -> Self {
-        let refusal = match refusal_step::admit_refusal_step(
+        let cause = refusal_step::admit_refusal_step(
             refusal.effect, refusal.recorded_cut.is_some(), refusal.work.len(), &refusal,
-        ) {
-            Ok(admitted) => admitted,
-            Err(error) => return error,
-        };
-        let cause = refusal.reason().map(selection_cause);
-        refusal_step::diagnose(cause, ERASED_SINCE_BASIS.as_bytes())
+        ).map(|admitted| admitted.reason().map(selection_cause));
+        refusal_step::diagnose_step(cause, ERASED_SINCE_BASIS.as_bytes())
     }
 }
 
@@ -82,12 +78,27 @@ impl ReadStatus {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn only_a_byte_bound_from_an_admitted_envelope_can_shrink_a_page() {
+        use super::*;
+        let read = |recorded, work| {
+            let cause = Some(Cause::OrdinaryLimit(refusal_step::MESSAGE_SIZE, Some(13)));
+            let admitted = refusal_step::admit_refusal_step(refusal_step::NOT_APPLIED, recorded, work, cause);
+            refusal_step::diagnose_step(admitted, ERASED_SINCE_BASIS.as_bytes())
+        };
+        assert!(read(false, 0).page_size_exceeded());
+        for error in [read(true, 0), read(false, 1), read(true, usize::MAX)] {
+            assert_eq!(error, ReadError::Protocol("invalid Data.Read refusal envelope"));
+            assert!(!error.page_size_exceeded());
+        }
+    }
+
+    #[test]
     fn primary_rows_distinguishes_ordinary_delivery_and_malformed_limits() {
         use super::*;
         use wire::refusal::{FeedItemPosition, LimitExceeded, feed_item_position::{Cell, Position}};
 
-        let read = |bound| refusal_step::diagnose(
-            Some(selection_cause(Reason::LimitExceeded(bound))), ERASED_SINCE_BASIS.as_bytes(),
+        let read = |bound| refusal_step::diagnose_step(
+            Ok(Some(selection_cause(Reason::LimitExceeded(bound)))), ERASED_SINCE_BASIS.as_bytes(),
         );
         let kind = LimitKind::PageBytes as i32;
         for limit in [None, Some(0), Some(u64::MAX)] {
@@ -110,7 +121,7 @@ mod tests {
     #[test]
     fn primary_rows_classifies_the_local_reason_before_wire_projection() {
         use super::*;
-        let read = |reason: Reason| refusal_step::diagnose(Some(selection_cause(reason)), ERASED_SINCE_BASIS.as_bytes());
+        let read = |reason: Reason| refusal_step::diagnose_step(Ok(Some(selection_cause(reason))), ERASED_SINCE_BASIS.as_bytes());
         assert_eq!(read(Reason::NotSeat(Default::default())), ReadError::Transient("unavailable"));
         assert_eq!(read(Reason::Suspended(Default::default())), ReadError::Transient("unavailable"));
         assert_eq!(read(Reason::SpanBusy(Default::default())), ReadError::Transient("overloaded"));
