@@ -9,6 +9,7 @@
   ],
   "required_functions": {
     "proof::carried::ScopeFilter::clone": "verification/verus/answer_delivery/proof.rs",
+    "proof::carried::Authorized::reader_scope": "verification/verus/answer_delivery/proof.rs",
     "proof::delivery_step::may_leave": "rust/crates/database/src/serving/delivery_step.rs",
     "proof::authority::DatabaseAdmission::reader_scope": "rust/crates/session/src/admission/authority.rs",
     "proof::authority::DatabaseAdmission::advanced_by": "rust/crates/session/src/admission/authority.rs",
@@ -19,6 +20,23 @@
     "proof::laws::a_refused_chain_admits_nothing_more": "verification/verus/answer_delivery/laws.rs"
   },
   "controls": {
+    "a_permit_does_not_bind_its_reader_scope": {
+      "defect": "A permit lends a scope without guaranteeing that it carries the labels of its chain.",
+      "mutate": [
+        {
+          "file": "verification/verus/answer_delivery/proof.rs",
+          "find": "ensures *out == self.scope() ",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/admission/authority.rs",
+          "function": "reader_scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_copied_scope_is_the_first": {
       "defect": "The copy of a reader's scope is scope 0.",
       "mutate": [

@@ -1,7 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-extern crate self as rtdb_auth;
-extern crate self as rtdb_value;
+extern crate self as rtdb_trust;
 extern crate self as rtdb_domain;
 
 /// The permit of a chain and the labels that a reader may see. That a permit names the labels of its own chain is assumed.
@@ -22,7 +21,7 @@ mod carried {
     }
     }
 }
-pub use carried::{Authorized, DatabaseTarget};
+pub mod authorization { pub use crate::carried::{Authorized, DatabaseTarget}; }
 pub mod scope { pub use crate::carried::ScopeFilter; }
 
 #[path = "../../../rust/crates/session/src/admission/authority.rs"]
