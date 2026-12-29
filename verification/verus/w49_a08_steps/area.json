@@ -1,5 +1,5 @@
 {
-  "summary": "Offline store recognition, site membership, media traversal, journal envelopes, checkpoint staging and suspension retry identity.",
+  "summary": "Offline store recognition, site membership, image and checkpoint lengths, publication staging and suspension retry identity.",
   "caller_sources": [
     "rust/crates/cell/src/lifecycle/desk/admission.rs",
     "rust/crates/embedded/src/scrub/offline.rs"
@@ -16,13 +16,13 @@
     "proof::offline_w49_step::local_store": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
     "proof::offline_w49_step::unmarked": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
     "proof::offline_w49_step::site_member": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
-    "proof::offline_w49_step::opaque_entry": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
-    "proof::offline_w49_step::fits": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+    "proof::laws::invalid_names_never_publish": "verification/verus/w49_a08_steps/laws.rs",
+    "proof::laws::only_staged_files_accept_every_length": "verification/verus/w49_a08_steps/laws.rs",
     "proof::offline_w49_step::classify_image": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
     "proof::laws::incomplete_keys_need_next": "verification/verus/w49_a08_steps/laws.rs",
     "proof::laws::staging_never_publishes": "verification/verus/w49_a08_steps/laws.rs",
     "proof::laws::header_alone_is_no_manifest": "verification/verus/w49_a08_steps/laws.rs",
-    "proof::laws::key_has_manifest_room": "verification/verus/w49_a08_steps/laws.rs",
+    "proof::laws::checkpoint_has_image_room": "verification/verus/w49_a08_steps/laws.rs",
     "proof::laws::a_conflicting_retry_cannot_reuse_a_plan": "verification/verus/w49_a08_steps/laws.rs",
     "proof::offline_w49_step::digest_digit": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
     "proof::offline_w49_step::digest_name": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
@@ -67,12 +67,12 @@
       ]
     },
     "w49-a08-offline-unmarked": {
-      "defect": "Reverses the two local media layouts.",
+      "defect": "Treats a cache lock alone as evidence of an invalid layout.",
       "mutate": [
         {
           "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
-          "find": "        if journal { Layout::Journal } else { Layout::Log }",
-          "replace": "        if journal { Layout::Log } else { Layout::Journal }"
+          "find": "    } else if cache && contents {",
+          "replace": "    } else if cache {"
         }
       ],
       "expect": [
@@ -84,12 +84,12 @@
       ]
     },
     "w49-a08-offline-site-member": {
-      "defect": "Accepts a component of the other site profile.",
+      "defect": "Accepts a session lock outside a standalone database.",
       "mutate": [
         {
           "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
-          "find": "    common || if log { log_part } else { journal_part }",
-          "replace": "    common || log_part || journal_part"
+          "find": "    shared || (standalone && session)",
+          "replace": "    shared || session"
         }
       ],
       "expect": [
@@ -100,36 +100,36 @@
         }
       ]
     },
-    "w49-a08-offline-opaque-entry": {
-      "defect": "Accepts special entries as ordinary files.",
+    "w49-a08-offline-invalid-name": {
+      "defect": "Accepts a root with an invalid identifier.",
       "mutate": [
         {
           "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
-          "find": "else { OpaqueEntry::Unexpected }",
-          "replace": "else { OpaqueEntry::File }"
+          "find": "    if !valid { return ImageEntry::Unexpected; }",
+          "replace": "    if !valid && !root { return ImageEntry::Unexpected; }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
-          "function": "opaque_entry",
+          "function": "classify_image",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w49-a08-offline-fits": {
-      "defect": "Accepts a manifest without a payload.",
+    "w49-a08-offline-image-length": {
+      "defect": "Rejects an image exactly as long as the payload overhead.",
       "mutate": [
         {
           "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
-          "find": "        Envelope::Manifest => len > overhead,\n        Envelope::Object => len >= overhead,\n    }\n}",
-          "replace": "        Envelope::Manifest => len >= overhead,\n        Envelope::Object => len >= overhead,\n    }\n}"
+          "find": "FileKind::Image => len >= PAYLOAD_OVERHEAD as u64,",
+          "replace": "FileKind::Image => len > PAYLOAD_OVERHEAD as u64,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
-          "function": "fits",
+          "function": "valid_length",
           "category": "postcondition not satisfied"
         }
       ]
@@ -185,19 +185,19 @@
         }
       ]
     },
-    "w49-a08-offline-key-size": {
-      "defect": "Accepts a truncated key when the complete envelope cannot fit in a file length.",
+    "w49-a08-offline-marker-length": {
+      "defect": "Accepts a nonempty marker.",
       "mutate": [
         {
           "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
-          "find": "overhead.checked_add(32) == Some(len)",
-          "replace": "overhead.saturating_add(32) == len"
+          "find": "FileKind::Marker => len == 0,\n        FileKind::Staged => true,\n        FileKind::Image => len >= PAYLOAD_OVERHEAD",
+          "replace": "FileKind::Marker => true,\n        FileKind::Staged => true,\n        FileKind::Image => len >= PAYLOAD_OVERHEAD"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
-          "function": "fits",
+          "function": "valid_length",
           "category": "postcondition not satisfied"
         }
       ]

@@ -1,7 +1,7 @@
 //! Boundary cases for store recognition, publication and suspension retries.
 
 use crate::admission_w49_step::same_order;
-use crate::offline_w49_step::{Envelope, ImageEntry, envelope_fits, has_local_markers, image_entry};
+use crate::offline_w49_step::{FileKind, ImageEntry, PAYLOAD_OVERHEAD, has_local_markers, image_entry, valid_length};
 use vstd::prelude::*;
 
 verus! {
@@ -22,18 +22,29 @@ proof fn staging_never_publishes(valid: bool, root: bool, image: bool)
 {
 }
 
-proof fn header_alone_is_no_manifest(overhead: u64)
-    ensures
-        envelope_fits(Envelope::Object, overhead, overhead),
-        !envelope_fits(Envelope::Manifest, overhead, overhead),
-        !envelope_fits(Envelope::Key, overhead, overhead),
+proof fn invalid_names_never_publish(temporary: bool, root: bool, image: bool)
+    ensures image_entry(false, temporary, root, image) is Unexpected,
 {
 }
 
-proof fn key_has_manifest_room(len: u64, overhead: u64)
-    requires envelope_fits(Envelope::Key, len, overhead),
-    ensures envelope_fits(Envelope::Manifest, len, overhead), envelope_fits(Envelope::Object, len, overhead),
-{
+fn only_staged_files_accept_every_length(len: u64) {
+    let staged = valid_length(FileKind::Staged, len);
+    let marker = valid_length(FileKind::Marker, 1);
+    let image = valid_length(FileKind::Image, 1);
+    let checkpoint = valid_length(FileKind::Checkpoint, 1);
+    assert(staged && !marker && !image && !checkpoint);
+}
+
+fn header_alone_is_no_manifest() {
+    let image = valid_length(FileKind::Image, PAYLOAD_OVERHEAD as u64);
+    let checkpoint = valid_length(FileKind::Checkpoint, PAYLOAD_OVERHEAD as u64);
+    assert(image && !checkpoint);
+}
+
+fn checkpoint_has_image_room(len: u64) {
+    let checkpoint = valid_length(FileKind::Checkpoint, len);
+    let image = valid_length(FileKind::Image, len);
+    assert(checkpoint ==> image);
 }
 
 proof fn a_conflicting_retry_cannot_reuse_a_plan(database: bool, retry: bool)
