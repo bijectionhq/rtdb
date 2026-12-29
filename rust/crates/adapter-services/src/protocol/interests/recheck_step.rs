@@ -26,19 +26,19 @@ impl super::interval_tree::Ranked<i64> for Earlier {}
 /// When a witness is judged again, in microseconds: the premise in Store time, the wake on the clock of the node.
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Due {
-    pub(super) premise: i64,
-    pub(super) wake: i64,
+pub(crate) struct Due {
+    pub(crate) premise: i64,
+    pub(crate) wake: i64,
 }
 
 /// The witnesses of a feed.
-pub(super) struct Roll {
-    pub(super) live: Ids,
+pub(crate) struct Roll {
+    pub(crate) live: Ids,
     /// Those that no page has judged since they came or since all of them had to be judged again.
-    pub(super) fresh: Ids,
-    pub(super) of: BTreeMap<u64, Due>,
-    pub(super) premises: Tree<i64>,
-    pub(super) wakes: Tree<i64>,
+    pub(crate) fresh: Ids,
+    pub(crate) of: BTreeMap<u64, Due>,
+    pub(crate) premises: Tree<i64>,
+    pub(crate) wakes: Tree<i64>,
 }
 
 #[cfg(verus_keep_ghost)]

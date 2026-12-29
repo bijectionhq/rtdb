@@ -64,7 +64,7 @@ pub(super) fn further(ends: Option<Ordering>) -> Further {
 /// What a page touched of a table.
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Touch {
+pub(crate) enum Touch {
     Definition,
     /// The router of a place, on which only some witnesses depend.
     Router,
@@ -74,11 +74,11 @@ pub(super) enum Touch {
 /// Which postings of the table earlier touches of the page selected.
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) struct Told {
-    pub(super) all: bool,
-    pub(super) whole: bool,
+pub struct Told {
+    pub all: bool,
+    pub whole: bool,
     /// Those of the whole table that depend on a router.
-    pub(super) routed: bool,
+    pub routed: bool,
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

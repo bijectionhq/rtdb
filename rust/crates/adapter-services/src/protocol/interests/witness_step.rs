@@ -19,20 +19,20 @@ use super::posting_step::{among, grown, kept, named, named_alike, numbers_are_pl
 use rtdb_scalar::comparison::{comparison, same};
 
 /// What a witness depends on in one table.
-pub(super) struct Depends<K> {
-    pub(super) router: bool,
-    pub(super) whole: bool,
-    pub(super) places: Vec<K>,
+pub(crate) struct Depends<K> {
+    pub(crate) router: bool,
+    pub(crate) whole: bool,
+    pub(crate) places: Vec<K>,
 }
 
 /// The witnesses of one table.
-pub(super) struct Watchers<K> {
-    pub(super) all: Ids,
-    pub(super) whole: Ids,
-    pub(super) places: Shelf<K>,
+pub(crate) struct Watchers<K> {
+    pub(crate) all: Ids,
+    pub(crate) whole: Ids,
+    pub(crate) places: Shelf<K>,
     /// Those of `whole` and of `places` that depend on the router too.
-    pub(super) routed: Ids,
-    pub(super) routed_places: Shelf<K>,
+    pub(crate) routed: Ids,
+    pub(crate) routed_places: Shelf<K>,
 }
 
 #[cfg(verus_keep_ghost)]

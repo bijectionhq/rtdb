@@ -25,8 +25,8 @@ use super::interval_tree::{self, End, Entry, Order, Tree, copied};
 #[cfg(verus_keep_ghost)]
 use super::interval_tree::{has, holds, lawful, sound};
 
-pub(super) type Ids = BTreeSet<u64>;
-pub(super) type Shelf<K> = BTreeMap<K, Ids>;
+pub(crate) type Ids = BTreeSet<u64>;
+pub(crate) type Shelf<K> = BTreeMap<K, Ids>;
 
 /// What a filter asks of a row, as far as the index can tell rows apart by it.
 pub(crate) enum Shape<I, C, W, O, T> {
@@ -41,32 +41,32 @@ pub(crate) enum Shape<I, C, W, O, T> {
 }
 
 /// The interests of one destination.
-pub(super) struct Postings<I, C, W, O, T> {
-    pub(super) all: Ids,
-    pub(super) by_id: Shelf<I>,
-    pub(super) by_values: Vec<(C, Shelf<W>)>,
-    pub(super) ranges: Vec<(O, Tree<T>)>,
-    pub(super) residual: Ids,
+pub(crate) struct Postings<I, C, W, O, T> {
+    pub(crate) all: Ids,
+    pub(crate) by_id: Shelf<I>,
+    pub(crate) by_values: Vec<(C, Shelf<W>)>,
+    pub(crate) ranges: Vec<(O, Tree<T>)>,
+    pub(crate) residual: Ids,
 }
 
 /// Where an interest is listed.
-pub(super) struct Destinations<K> {
-    pub(super) every: bool,
-    pub(super) places: Vec<K>,
-    pub(super) families: Vec<K>,
+pub(crate) struct Destinations<K> {
+    pub(crate) every: bool,
+    pub(crate) places: Vec<K>,
+    pub(crate) families: Vec<K>,
 }
 
 /// The interests of one table.
-pub(super) struct Table<K, I, C, W, O, T> {
-    pub(super) every: Postings<I, C, W, O, T>,
-    pub(super) places: BTreeMap<K, Postings<I, C, W, O, T>>,
-    pub(super) families: BTreeMap<K, Postings<I, C, W, O, T>>,
+pub(crate) struct Table<K, I, C, W, O, T> {
+    pub(crate) every: Postings<I, C, W, O, T>,
+    pub(crate) places: BTreeMap<K, Postings<I, C, W, O, T>>,
+    pub(crate) families: BTreeMap<K, Postings<I, C, W, O, T>>,
 }
 
 /// What a search found: ids, and whole sets of them.
-pub(super) struct Found<'a> {
-    pub(super) ids: Vec<u64>,
-    pub(super) sets: Vec<&'a Ids>,
+pub(crate) struct Found<'a> {
+    pub(crate) ids: Vec<u64>,
+    pub(crate) sets: Vec<&'a Ids>,
 }
 
 #[cfg(not(verus_keep_ghost))]

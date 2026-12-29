@@ -15,28 +15,28 @@ use vstd::prelude::*;
 use super::interval_step::{Further, all_end_before, further, reached};
 
 /// An absent bound is open.
-pub(super) type End<T> = Option<Arc<T>>;
+pub(crate) type End<T> = Option<Arc<T>>;
 
-pub(super) struct Entry<T> {
-    pub(super) after: End<T>,
-    pub(super) through: End<T>,
-    pub(super) id: u64,
+pub(crate) struct Entry<T> {
+    pub(crate) after: End<T>,
+    pub(crate) through: End<T>,
+    pub(crate) id: u64,
 }
 
-pub(super) struct Node<T> {
-    pub(super) entry: Entry<T>,
+pub(crate) struct Node<T> {
+    pub(crate) entry: Entry<T>,
     /// The furthest end of this node and of all below it.
-    pub(super) most: End<T>,
-    pub(super) height: u32,
-    pub(super) left: Tree<T>,
-    pub(super) right: Tree<T>,
+    pub(crate) most: End<T>,
+    pub(crate) height: u32,
+    pub(crate) left: Tree<T>,
+    pub(crate) right: Tree<T>,
 }
 
 /// The entries stand by their start and then by their id.
-pub(super) type Tree<T> = Option<Box<Node<T>>>;
+pub(crate) type Tree<T> = Option<Box<Node<T>>>;
 
 #[cfg(not(verus_keep_ghost))]
-pub(super) trait Ranked<T> {}
+pub(crate) trait Ranked<T> {}
 
 #[cfg(verus_keep_ghost)]
 verus! {
