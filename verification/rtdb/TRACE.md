@@ -1452,7 +1452,7 @@ The table says what is registered. A run record says what passed.
 | [`receipt_write`](../verus/receipt_write/area.json) | 11 | 13 | `rust/crates/cell-registers/src/records/receipt_write_step.rs` |
 | [`recent_counts`](../verus/recent_counts/area.json) | 13 | 13 | `rust/crates/effects/src/recent_counts/window.rs` |
 | [`reclaim_kernel`](../verus/reclaim_kernel/area.json) | 8 | 11 | `rust/crates/reclaim/src/history.rs` |
-| [`reclaim_kernel_step`](../verus/reclaim_kernel_step/area.json) | 114 | 87 | `rust/crates/reclaim/src/condemned.rs`, `rust/crates/reclaim/src/kernel_step.rs`, `rust/crates/reclaim/src/reach_walk.rs`, `rust/crates/reclaim/src/reading_order.rs`, `rust/crates/reclaim/src/unneeded.rs` |
+| [`reclaim_kernel_step`](../verus/reclaim_kernel_step/area.json) | 114 | 117 | `rust/crates/reclaim/src/condemned.rs`, `rust/crates/reclaim/src/kernel_step.rs`, `rust/crates/reclaim/src/reach_walk.rs`, `rust/crates/reclaim/src/reading_order.rs`, `rust/crates/reclaim/src/unneeded.rs` |
 | [`record_apart`](../verus/record_apart/area.json) | 9 | 9 | `rust/crates/cell-registers/src/records/damaged/step.rs` |
 | [`record_bounds`](../verus/record_bounds/area.json) | 20 | 15 | `rust/crates/cell-registers/src/name/bounds_step.rs` |
 | [`record_field`](../verus/record_field/area.json) | 3 | 2 | `rust/crates/value/src/record_field.rs` |

@@ -147,6 +147,156 @@
     "proof::laws::a_way_follows_births": "verification/verus/reclaim_kernel_step/laws.rs"
   },
   "controls": {
+    "deletion_ignores_live_claim": {
+      "defect": "Omit the live claim when deciding whether deletion is safe.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "unrooted_tail, live_claim);\n    if matches!(step, Removal::Delete)", "replace": "unrooted_tail, false);\n    if matches!(step, Removal::Delete)"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "a_deletion_is_covered_settled_unreached_and_unclaimed", "category": "assertion failed"}]
+    },
+    "reader_lost_at_removal": {
+      "defect": "Discard the reached reader before deciding removal.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "removal_step(true, false, Some(reader), unrooted_tail, live_claim)", "replace": "removal_step(true, false, None::<u64>, unrooted_tail, live_claim)"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "a_reader_keeps_the_object", "category": "assertion failed"}]
+    },
+    "lease_boundary_excluded": {
+      "defect": "Exclude a restore time exactly at the lease bound.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "assert(time <= lease);", "replace": "assert(time < lease);"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "root_time_and_history_bounds_are_exact", "category": "assertion failed"}]
+    },
+    "predecessor_excludes_prior": {
+      "defect": "Require a later publication even when prior is the last predecessor.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "prior <= p < w.newest", "replace": "prior < p < w.newest"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "failover_window_covers_the_latest_predecessor", "category": "assertion failed"}]
+    },
+    "gone_requires_known_coverage": {
+      "defect": "Deny that a recorded unread exception can settle coverage for a swept drop.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "facts.coverage_known || skips_coverage(facts.ending) || unread_of(facts) is Excused", "replace": "facts.coverage_known || skips_coverage(facts.ending)"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "gone_only_with_certified_or_excused_evidence", "category": "assertion failed"}]
+    },
+    "assume_known_coverage": {
+      "defect": "Report unknown coverage as known to the removal decision.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "removal_step(false, unsettled, reached, unrooted_tail, live_claim)", "replace": "removal_step(true, unsettled, reached, unrooted_tail, live_claim)"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "unknown_coverage_is_kept", "category": "assertion failed"}]
+    },
+    "ignore_unread_exception": {
+      "defect": "Extend the retirement ban to drops with excused unread ranges.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "        !(unread_of(facts) is Excused),\n", "replace": ""}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "unknown_coverage_never_retires_or_goes", "category": "assertion failed"}]
+    },
+    "close_over_published_erase": {
+      "defect": "Require impossibility and a record even when publication succeeded.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "facts.readers is Living,\n        facts.masked,\n        !facts.published,", "replace": "facts.readers is Living,\n        facts.masked,"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "a_mark_closes_over_an_owed_erase_only_on_record", "category": "assertion failed"}]
+    },
+    "refusal_includes_impossible_erase": {
+      "defect": "Treat a permanently impossible erase as an ordinary refusal.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "        !facts.impossible,\n", "replace": ""}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "a_refusal_keeps_the_mark_open", "category": "assertion failed"}]
+    },
+    "unknown_family_includes_clear_open": {
+      "defect": "Demand a wait even when opening the range proved it clear.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "facts.readers is Unknown,\n        facts.masked,\n        !facts.published,\n        !facts.opened_clear,", "replace": "facts.readers is Unknown,\n        facts.masked,\n        !facts.published,"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "an_unknown_family_is_never_taken_as_flagged", "category": "assertion failed"}]
+    },
+    "keep_selected_end": {
+      "defect": "Apply the unselected end protection to a selected end.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "!facts.unread.selected,", "replace": "facts.unread.selected,"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "an_unselected_end_keeps_an_unread_range", "category": "assertion failed"}]
+    },
+    "keep_closed_mark": {
+      "defect": "Treat a closed masking mark as still open.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "!facts.unread.mark_closed,", "replace": "facts.unread.mark_closed,"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "an_open_mark_keeps_an_unread_range", "category": "assertion failed"}]
+    },
+    "drop_names_current_writer": {
+      "defect": "Substitute the current head epoch for the epoch named by the drop.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "drop_writer_step(named, current, suspended, false)", "replace": "drop_writer_step(current, current, suspended, false)"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "a_drop_names_the_frozen_writer_until_it_moves", "category": "assertion failed"}]
+    },
+    "forget_barred_head": {
+      "defect": "Lose the barred status when the drop names the head itself.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "drop_writer_step(current, current, None, true)", "replace": "drop_writer_step(current, current, None, false)"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "a_drop_of_a_barred_head_names_its_own_epoch", "category": "assertion failed"}]
+    },
+    "resume_uses_stale_retirement": {
+      "defect": "Carry the old retirement boundary across a resume.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "suspend_writer_step(named, resumed, current)", "replace": "suspend_writer_step(named, resumed, retired)"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "a_suspension_names_a_writer_until_a_resume_retires_it", "category": "assertion failed"}]
+    },
+    "known_empty_family_keeps_range": {
+      "defect": "Give a family known to have no readers the protection of an unknown family.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "facts.unread.readers is Unknown,", "replace": "facts.unread.readers is Nobody,"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "an_unknown_family_keeps_an_unread_range", "category": "assertion failed"}]
+    },
+    "keep_accounted_range": {
+      "defect": "Require retention even after accounting for the entire range.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "!facts.unread.accounted,", "replace": "facts.unread.accounted,"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "an_unaccounted_range_is_kept_with_or_without_a_reader", "category": "assertion failed"}]
+    },
+    "deny_recorded_exception": {
+      "defect": "Continue forbidding an exception after recording the incident.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "!facts.unread.recorded,", "replace": "facts.unread.recorded,"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "nothing_unread_is_excused_before_its_incident_is_stored", "category": "assertion failed"}]
+    },
+    "drop_cannot_be_excused": {
+      "defect": "Extend mandatory retention to dropped databases eligible for an exception.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "!(facts.ending is Dropped),", "replace": "facts.ending is Dropped,"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "only_a_drop_is_ever_excused", "category": "assertion failed"}]
+    },
+    "record_after_tombstone": {
+      "defect": "Forbid a sweep even after the tombstone is present.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "unread_of(facts) is Record,\n        !facts.tombstone_present,", "replace": "unread_of(facts) is Record,"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "an_unread_range_is_recorded_before_anything_is_destroyed", "category": "assertion failed"}]
+    },
+    "absent_instance_blocks_disposal": {
+      "defect": "Require a hold wait when no hold instance was issued.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "        facts.issued_instance,", "replace": "        !facts.issued_instance,"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "an_own_hold_instance_keeps_the_database", "category": "assertion failed"}]
+    },
+    "fork_cut_follows_end": {
+      "defect": "Replace the inherited cut with the fork end so every fork skips coverage.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "EndingStep::<u64>::UnsealedFork { end_position, inherited_cut }", "replace": "EndingStep::<u64>::UnsealedFork { end_position, inherited_cut: end_position }"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "an_unsealed_fork_skips_coverage_only_at_its_inherited_cut", "category": "assertion failed"}]
+    },
+    "invent_drop_deadline": {
+      "defect": "Supply a zero deadline when no drop deadline exists.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "retention_hold_step(None, tombstone_present, lineage_destroyed, witness_lower)", "replace": "retention_hold_step(Some(0i64), tombstone_present, lineage_destroyed, witness_lower)"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "only_a_drop_deadline_holds", "category": "assertion failed"}]
+    },
+    "lose_destroyed_lineage": {
+      "defect": "Ignore destruction of the lineage when evaluating the hold.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "retention_hold_step(Some(until), tombstone_present, true, witness_lower)", "replace": "retention_hold_step(Some(until), tombstone_present, false, witness_lower)"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "a_tombstone_or_a_destroyed_lineage_releases_the_hold", "category": "assertion failed"}]
+    },
+    "discard_deadline_witness": {
+      "defect": "Drop the witnessed lower bound before deciding whether the hold lapses.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "false, false, witness_lower);\n    assert((held is None) <==>", "replace": "false, false, None);\n    assert((held is None) <==>"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "a_hold_lapses_exactly_when_the_witness_passed_its_deadline", "category": "assertion failed"}]
+    },
+    "omit_unrooted_tail": {
+      "defect": "Omit an unrooted tail from the complete list of reasons to keep an object.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "(reached is Some) || unrooted_tail || live_claim", "replace": "(reached is Some) || live_claim"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "nothing_but_coverage_retirement_a_reader_or_a_claim_keeps_an_object", "category": "assertion failed"}]
+    },
+    "birth_claim_assumes_root": {
+      "defect": "Report a live child root before one exists.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "let without_root = claim_collectable_step(false, ClaimStep::WriterEpoch(0), registered_epoch, false);", "replace": "let without_root = claim_collectable_step(false, ClaimStep::WriterEpoch(0), registered_epoch, true);"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "a_fork_birth_claim_holds_until_the_child_has_its_own_root", "category": "assertion failed"}]
+    },
+    "birth_claim_ignores_registration": {
+      "defect": "Lose the registered writer epoch when releasing the birth claim.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "let with_root = claim_collectable_step(false, ClaimStep::WriterEpoch(0), registered_epoch, true);", "replace": "let with_root = claim_collectable_step(false, ClaimStep::WriterEpoch(0), 0, true);"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "a_fork_birth_claim_is_released_by_the_child_s_own_root", "category": "assertion failed"}]
+    },
+    "held_claim_assumes_end": {
+      "defect": "Treat an active database as ended when checking its held claim.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "claim_collectable_step(false, ClaimStep::Held, registered_epoch, has_live_roots)", "replace": "claim_collectable_step(true, ClaimStep::Held, registered_epoch, has_live_roots)"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "the_end_releases_every_claim_and_only_it_releases_a_held_one", "category": "assertion failed"}]
+    },
+    "invent_loss_successor": {
+      "defect": "Substitute successor zero for an absent successor.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "find": "lost_step::<u64>(None)", "replace": "lost_step::<u64>(Some(0))"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel_step/laws.rs", "function": "a_loss_without_a_successor_constructs_no_ending", "category": "assertion failed"}]
+    },
     "an_unneeded_object_is_another": {
       "defect": "The object that nobody needs is promised to be another one.",
       "mutate": [
