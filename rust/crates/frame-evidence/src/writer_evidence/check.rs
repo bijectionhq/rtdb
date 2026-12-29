@@ -10,7 +10,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use logkeeper_contract::{BatchSeal, Lsn};
+use logkeeper_contract::{BatchSeal, Lsn, Replication};
 
 use super::{Unsettled, settle};
 #[cfg(verus_keep_ghost)]
@@ -98,6 +98,27 @@ pub(crate) fn sealed_at(
     let placed = match position { Some(position) => position == at, None => false };
     if named != segment || !placed || !shaped { return false; }
     verifies(commitment)
+}
+
+/// The wire opening may name at most one tag per record in a maximum-sized batch.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (count <= limit)))]
+pub(super) fn tag_count_fits(count: usize, limit: usize) -> bool {
+    count <= limit
+}
+
+/// A standard genesis needs no second shape check.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires single.requires(()),
+    ensures
+        (out == Some(Replication::Standard)) == standard,
+        out == Some(Replication::LocalSingleKeeper) ==> !standard && single.ensures((), true),
+        out is None ==> !standard && single.ensures((), false),
+))]
+pub(super) fn select_replication(standard: bool, single: impl FnOnce() -> bool) -> Option<Replication> {
+    if standard { return Some(Replication::Standard); }
+    if single() { Some(Replication::LocalSingleKeeper) } else { None }
 }
 
 /// Whether `commitment` is the tag at `index` of a batch. `folds` says whether the tags are those that the batch's seal
@@ -306,6 +327,16 @@ pub fn check<F, E>(
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_nonstandard_genesis_needs_the_single_keeper_check() {
+        let mut checked = false;
+        let policy = select_replication(true, || { checked = true; true });
+        assert_eq!(policy, Some(Replication::Standard));
+        assert!(!checked);
+        assert_eq!(select_replication(false, || true), Some(Replication::LocalSingleKeeper));
+        assert_eq!(select_replication(false, || false), None);
+    }
 
     #[test]
     fn a_tag_opens_only_at_its_own_index_in_the_whole_batch() {

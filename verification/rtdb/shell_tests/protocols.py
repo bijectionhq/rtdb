@@ -897,9 +897,20 @@ class ProtocolsShellTests(ShellCase):
         )
 
     def test_historical_admission_rejects_self_named_cells_and_uncertified_writers(self):
+        shape = "structural decoding checks hosted scope and both supplied identifiers"
+        for original, mutant in (
+            ("crate::frame_header::is_local_cell(&genesis.log_ref.cluster)", "false"),
+            ("&genesis.id().0.to_be_bytes(), &segment,", "&segment, &segment,"),
+            ("&genesis.log_ref.log.0.to_be_bytes(), &database,", "&database, &database,"),
+        ):
+            self.check_rejected_replacements("seal-evidence", shape, original, (mutant,))
         self.check_rejected_replacements(
-            "seal-evidence", "structural segment decoding stays inside history",
-            "pub(super) fn decode(database:", ("pub fn decode(database:",),
+            "seal-evidence", "replication selection checks the standard shape before the single keeper shape",
+            "|| genesis.well_formed_with_replication(Replication::LocalSingleKeeper)", ("|| true",),
+        )
+        self.check_rejected_replacements(
+            "seal-evidence", "wire tags are bounded before conversion to whole digests",
+            "check::tag_count_fits(tags.len(), MAX_APPEND_RECORDS)", ("true",),
         )
         law = "historical admission binds the supplied cell database and segment to a certified writer"
         named = "cell.as_bytes(), &database, named.cluster.as_str().as_bytes(), &named.log.0.to_be_bytes(),"

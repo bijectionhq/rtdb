@@ -29,7 +29,7 @@ impl BatchOpening {
 
     /// The fields of wire evidence. Refuses more tags than one batch can hold. Decoding verifies nothing.
     pub fn decode<S: AsRef<[u8]>>(index: u64, tags: &[S]) -> Result<Self, Invalid> {
-        if tags.len() > MAX_APPEND_RECORDS { return Err(Invalid::Malformed); }
+        if !check::tag_count_fits(tags.len(), MAX_APPEND_RECORDS) { return Err(Invalid::Malformed); }
         let tags = tags.iter().map(|tag| tag.as_ref().try_into().map_err(|_| Invalid::Malformed)).collect::<Result<_, _>>()?;
         Ok(Self { index, tags })
     }
@@ -80,19 +80,16 @@ impl BatchEnd {
     }
 }
 
-/// A segment genesis bound to a database and segment identifier supplied by the caller.
-/// The caller admits the genesis as the first segment or establishes its continuity separately.
+/// The replication policy under which the supplied genesis is well formed.
 pub(crate) fn segment_replication(genesis: &SegmentGenesis) -> Result<Replication, Invalid> {
-    if genesis.well_formed_with_replication(Replication::Standard) {
-        Ok(Replication::Standard)
-    } else if genesis.well_formed_with_replication(Replication::LocalSingleKeeper) {
-        Ok(Replication::LocalSingleKeeper)
-    } else {
-        Err(Invalid::Malformed)
-    }
+    check::select_replication(
+        genesis.well_formed_with_replication(Replication::Standard),
+        || genesis.well_formed_with_replication(Replication::LocalSingleKeeper),
+    ).ok_or(Invalid::Malformed)
 }
 
-/// A segment admitted under the caller's cell authority and database identity.
+/// A hosted segment bound to the supplied database and segment identifiers.
+/// Only `decode_history` also authenticates the writer under the caller's cell authority.
 pub struct WriterSegment(SegmentGenesis, Replication);
 
 impl WriterSegment {

@@ -69881,6 +69881,8 @@
         "rtdb_frame_evidence::writer_evidence::check::check": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
         "rtdb_frame_evidence::writer_evidence::check::open_at_cut": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
         "rtdb_frame_evidence::writer_evidence::check::opens_tag": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+        "rtdb_frame_evidence::writer_evidence::check::select_replication": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+        "rtdb_frame_evidence::writer_evidence::check::tag_count_fits": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
         "rtdb_frame_evidence::writer_evidence::check::sealed_at": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
         "rtdb_frame_evidence::writer_evidence::commit::attests": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
         "rtdb_frame_evidence::writer_evidence::commit::settle": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
@@ -71237,6 +71239,20 @@
           "find": "if !fields.valid() { return None; }",
           "replace": "if !fields.valid() || name == 0 { return None; }",
           "defect": "Refuses a restore that has no previous marker."
+        },
+        "opening_rejects_full_batch": {
+          "function": "rtdb_frame_evidence::writer_evidence::check::tag_count_fits",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+          "find": "    count <= limit\n}",
+          "replace": "    count < limit\n}",
+          "defect": "The decoder refuses an opening at the inclusive batch limit."
+        },
+        "segment_downgrades_standard": {
+          "function": "rtdb_frame_evidence::writer_evidence::check::select_replication",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+          "find": "if standard { return Some(Replication::Standard); }",
+          "replace": "if standard { return Some(Replication::LocalSingleKeeper); }",
+          "defect": "A standard genesis is sent to the single keeper verifier."
         },
         "segment_admission_refuses_the_certified": {
           "function": "rtdb_frame_evidence::writer_evidence::check::admit_segment",

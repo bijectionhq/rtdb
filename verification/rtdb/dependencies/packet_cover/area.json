@@ -77,6 +77,8 @@
     "proof::check::sealed_at": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
     "proof::check::open_at_cut": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
     "proof::check::opens_tag": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+    "proof::check::select_replication": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+    "proof::check::tag_count_fits": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
     "proof::check::by_writer": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
     "proof::commit::advances": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
     "proof::commit::shown": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
@@ -946,6 +948,40 @@
     "reply_no_batch": {"defect": "A reply that states no batch passes for one.", "mutate": [{"file": "rust/crates/frame-evidence/src/writer_evidence/check.rs", "find": "databases && stated.version > 0 && signed", "replace": "databases && signed"}], "expect": [{"file": "rust/crates/frame-evidence/src/writer_evidence/check.rs", "function": "at_cut", "category": "postcondition not satisfied"}]},
     "reply_other_database": {"defect": "A frame of another database passes for the one the caller asked.", "mutate": [{"file": "rust/crates/frame-evidence/src/writer_evidence/check.rs", "find": "let databases = stated.database == *asked && signed.database == *asked;", "replace": "let databases = stated.database == *asked;"}], "expect": [{"file": "rust/crates/frame-evidence/src/writer_evidence/check.rs", "function": "at_cut", "category": "assertion failed"}]},
     "writer_uncertified": {"defect": "A well formed segment passes without the certificate judgment.", "mutate": [{"file": "rust/crates/frame-evidence/src/writer_evidence/check.rs", "find": "    if !shaped { return false; }\n    bound()", "replace": "    shaped"}], "expect": [{"file": "rust/crates/frame-evidence/src/writer_evidence/check.rs", "function": "certifies", "category": "postcondition not satisfied"}]},
+    "opening_accepts_excess_tags": {
+      "defect": "The decoder admits more tags than an append can hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+          "find": "    count <= limit\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+          "function": "tag_count_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "segment_accepts_neither_shape": {
+      "defect": "A genesis that satisfies neither policy is reported as standard.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+          "find": "if single() { Some(Replication::LocalSingleKeeper) } else { None }",
+          "replace": "if single() { Some(Replication::LocalSingleKeeper) } else { Some(Replication::Standard) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+          "function": "select_replication",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "writer_other_cell": {"defect": "A writer of another cell is admitted.", "mutate": [{"file": "rust/crates/frame-evidence/src/writer_evidence/check.rs", "find": "    if named_cell != cell {\n        return Err(foreign);\n    }\n", "replace": ""}], "expect": [{"file": "rust/crates/frame-evidence/src/writer_evidence/check.rs", "function": "admit_segment", "category": "assertion failed"}]},
     "writer_other_database": {"defect": "A writer of another database is admitted.", "mutate": [{"file": "rust/crates/frame-evidence/src/writer_evidence/check.rs", "find": "    if !same {\n        return Err(foreign);\n    }\n", "replace": ""}], "expect": [{"file": "rust/crates/frame-evidence/src/writer_evidence/check.rs", "function": "admit_segment", "category": "assertion failed"}]},
     "check_uncertified": {"defect": "A reply is accepted from a writer nobody certified.", "mutate": [{"file": "rust/crates/frame-evidence/src/writer_evidence/check.rs", "find": "    let certified = certify(&frame);\n    if let Err(error) = certified { return Err(error); }\n    #[cfg(verus_keep_ghost)]\n    proof! {\n        if let Ok(unit) = certified {\n            let () = unit;\n            assert(certified == Ok::<(), E>(()));\n        }\n        assert(certify.ensures((&frame,), Ok(())));\n    }\n", "replace": ""}], "expect": [{"file": "rust/crates/frame-evidence/src/writer_evidence/check.rs", "function": "check", "category": "assertion failed"}]},
