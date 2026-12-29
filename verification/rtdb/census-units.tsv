@@ -43,7 +43,7 @@ rust/crates/embedded	kernel	1127	169	13	60	0	3	3	465	335	79	33.94	182	25.53	0
 rust/crates/engine	kernel	18	3	0	0	0	0	0	11	2	2	21.43	3	21.43	0
 rust/crates/engine-memory	out-of-scope	113	0	0	0	0	0	0	0	113	0	-	0	-	0
 rust/crates/erase-ledger	kernel	828	138	36	47	0	0	0	345	229	33	39.05	174	30.74	0
-rust/crates/erasure	kernel	2224	300	98	91	0	0	1	1175	471	88	29.37	396	23.78	0
+rust/crates/erasure	kernel	2225	300	98	91	0	0	1	1176	471	88	29.35	396	23.77	0
 rust/crates/eval	kernel	697	141	0	17	0	0	0	443	59	37	26.29	141	23.46	0
 rust/crates/ffi	out-of-scope	3	0	0	0	0	0	0	0	3	0	-	0	-	0
 rust/crates/ffi-core	out-of-scope	541	0	0	0	0	0	0	0	541	0	-	0	-	0
@@ -140,7 +140,7 @@ rust/crates/unit-store	kernel	1997	392	23	118	0	0	5	899	415	145	37.09	411	28.60	
 rust/crates/value	kernel	474	210	25	36	0	5	0	93	63	42	73.44	235	63.69	0
 rust/crates/wire	kernel	236	73	8	8	0	0	4	78	40	25	52.05	81	47.37	0
 rust/crates/wire-build	kernel	3	0	0	0	0	0	0	0	3	0	-	0	-	0
-rust/crates/writer	kernel	5377	850	123	263	0	0	28	1808	2084	221	40.23	963	31.35	0
+rust/crates/writer	kernel	5378	850	123	263	0	0	28	1809	2084	221	40.22	963	31.34	0
 rust/crates/writer-index	kernel	133	44	0	6	0	0	0	58	20	5	46.30	44	40.74	0
 rust/crates/writer-retention	kernel	106	17	16	22	0	0	0	29	16	6	65.48	33	39.29	0
 rust/crates/xtql	kernel	700	83	0	5	0	0	0	310	273	29	22.11	83	20.85	0

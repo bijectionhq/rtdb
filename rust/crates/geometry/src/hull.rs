@@ -259,8 +259,8 @@ fn capped_hull(
     work: &mut GeometryWork,
 ) -> Result<Geometry, GeometryRefusal> {
     let centre = match bounding_cap(value, work)? {
-        BoundingCap::Degenerate => match unique.first() {
-            Some(&(pos, _)) if unique.len() >= 3 => pos,
+        BoundingCap::Degenerate => match unique.as_slice() {
+            [(pos, _), _, _, ..] => *pos,
             _ => return single_hull(value, &unique, work),
         },
         BoundingCap::Extent => return Err(non_hemispherical()),

@@ -65,7 +65,7 @@ use uuid::Uuid;
 use super::{collector::Collector, erasure::{LineageScope, PrimarySuccessors, images::holder, upload_claim}};
 use rtdb_reclaim_ledger::collection::{
     Claim, CollectionRecords, ContinuedLoss, DisposalEnd, DisposalSettled, FinalRetirement, LeaseScope, PublishedRoot, RegisteredRoot,
-    Retirement, RetirementSettlement, RootRegister, Tombstone, TrimEvidence,
+    Retirement, RetirementSettlement, RootRegister, Tombstone, TrimBasis, TrimEvidence, TrimRefusal,
 };
 use rtdb_unit_store::{ending::{self, EndMark}, publication::claims::Claimant};
 use rtdb_unit_store::{lineage, lineage::MAX_CLOSURE_MEMBERS, lineage::REACH_ENTRIES, lineage::reach_limit, birth_records};
@@ -2036,15 +2036,19 @@ impl Reclamation<'_> {
         let Some(accounted) = rtdb_reclaim_ledger::seal_archive::AccountedHistory::read(
             store, self.storage.domain_name(), database, through,
         ).await? else { return Ok(true) };
-        let log = self.time.as_ref();
-        let basis = match records.trim_basis(log, TrimEvidence::Parked(root), &durable_roots::StoredRoots(store)).await {
-            Ok(Ok(basis)) => basis,
-            Ok(Err(_)) => return Ok(true),
+        let Some(basis) = self.parked_trim_basis(&records, root).await? else { return Ok(true) };
+        Ok(records.retire_through(self.time.as_ref(), &basis, &accounted).await?.is_owed())
+    }
+
+    async fn parked_trim_basis(&self, records: &CollectionRecords<'_>, root: DurableRoot) -> Result<Option<TrimBasis>> {
+        let roots = durable_roots::StoredRoots(self.storage.store().as_ref());
+        match records.trim_basis(self.time.as_ref(), TrimEvidence::Parked(root), &roots).await {
+            Ok(Ok(basis)) => Ok(Some(basis)),
+            Ok(Err(TrimRefusal::Unregistered | TrimRefusal::Unnamed)) => Ok(None),
             Err(error) if error.code == rtdb_fold_persisted::errors::ROOT_MALFORMED
-                || error.code == rtdb_reclaim_ledger::errors::ROOT_REGISTRY => return Ok(true),
-            Err(error) => return Err(error),
-        };
-        Ok(records.retire_through(log, &basis, &accounted).await?.is_owed())
+                || error.code == rtdb_reclaim_ledger::errors::ROOT_REGISTRY => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 
     /// The pass over a database that has no successor of a loss.

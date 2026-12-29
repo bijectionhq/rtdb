@@ -429,23 +429,24 @@ impl Authority {
         if let Some(reporter) = &self.due_reporter
             && append_w33_step::arms_index(is_deferred, has_tx_batch, matches!(write.entry.record, Record::Beacon))
         {
-            let reporter = Arc::clone(reporter);
-            let db = self.db_log.database();
-            let facts = self.db_log.codec().record_facts();
-            let (record, sections) = (&write.entry.record, write.sections());
-            Box::pin(async {
-                let projection = rtdb_format_keys::log_record::record_projection(record, facts)?;
-                if let Some(tx) = rtdb_tx::log_entry::frame_transaction(&projection, sections)?
-                    && let Some(frame) = tx.submit_frame()?
-                {
-                    rtdb_writer_index::index_stages::arm_index_stages(reporter.as_ref(), db, frame).await?;
-                }
-                Ok(())
-            })
-            .await
-            .map_err(AttemptError::Local)?;
+            Box::pin(self.arm_member_indexes(write, reporter.as_ref())).await.map_err(AttemptError::Local)?;
         }
         Ok(append_w33_step::is_application(has_tx_batch, trust_only))
+    }
+
+    async fn arm_member_indexes(
+        &self, write: &Append, reporter: &dyn rtdb_fold_persisted::obligations::DueReporter,
+    ) -> Result<()> {
+        let db = self.db_log.database();
+        let facts = self.db_log.codec().record_facts();
+        let (record, sections) = (&write.entry.record, write.sections());
+        let projection = rtdb_format_keys::log_record::record_projection(record, facts)?;
+        if let Some(tx) = rtdb_tx::log_entry::frame_transaction(&projection, sections)?
+            && let Some(frame) = tx.submit_frame()?
+        {
+            rtdb_writer_index::index_stages::arm_index_stages(reporter, db, frame).await?;
+        }
+        Ok(())
     }
 
     fn admit_frames(&self, first: Lsn, group_size: usize, sealed: Vec<Sealed>) -> std::result::Result<SealedGroup, AttemptError> {

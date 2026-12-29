@@ -11150,6 +11150,7 @@ rust/crates/erasure/src/passes/collection.rs	page_unfinished_drop	shell	passes t
 rust/crates/erasure/src/passes/collection.rs	page_unneeded	shell	asks the reach kernel about one unclaimed page
 rust/crates/erasure/src/passes/collection.rs	pages	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	parked_root	shell	keeps the durable root only where same_parked_root finds it equal to the parked state of the same reading
+rust/crates/erasure/src/passes/collection.rs	parked_trim_basis	shell	Uses trim_basis to validate the parked root and leaves retirement pending for unnamed, unregistered or damaged roots.
 rust/crates/erasure/src/passes/collection.rs	passes	shell	Supplies the walk and both observations to page_gap under reverse-birth.
 rust/crates/erasure/src/passes/collection.rs	pending_roots	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	pinned_cut	shell	Reads the register before lineage pins and excludes position zero when the birth catalog belongs to another member.
@@ -37764,6 +37765,7 @@ rust/crates/writer/src/pipeline/writer/append.rs	append	shell	coordinates writer
 rust/crates/writer/src/pipeline/writer/append.rs	append_batch	shell	Supplies the first position and cloned frames to AppendBatch::new and maps an empty group to Invalid.
 rust/crates/writer/src/pipeline/writer/append.rs	apply_frame	shell	Executes frame_work and tail_frame, collecting replay receipts, binding exact frame digests and advancing the acknowledged packet chain.
 rust/crates/writer/src/pipeline/writer/append.rs	apply_frames	shell	Drives promotion or replay for the group and requires the consumed prefix to name an acknowledged packet.
+rust/crates/writer/src/pipeline/writer/append.rs	arm_member_indexes	shell	Projects the record and forwards the transaction's submit frame to arm_index_stages when present.
 rust/crates/writer/src/pipeline/writer/append.rs	begin	shell	asks the keepers for the time; claim_holds decides
 rust/crates/writer/src/pipeline/writer/append.rs	capture_continuing	shell	Passes the entry and witnessed samples to the log codec and releases the carrier when capture folded no sample.
 rust/crates/writer/src/pipeline/writer/append.rs	charge	shell	forwards the claim, settlement and failure to the sending seat or its waiter
