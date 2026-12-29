@@ -107,22 +107,22 @@ const fn directory_table<L: Library>() -> RtdbEmbeddedAbi {
     RtdbEmbeddedAbi {
         major: 1,
         size: std::mem::size_of::<RtdbEmbeddedAbi>(),
-        retain: handle_result::<L, slots::Retain, _>,
+        retain: handle_slot::<L, slots::Retain, _>,
         release: handle_action::<L, slots::Release>,
         close: handle_action::<L, slots::Close>,
         cancel: handle_action::<L, slots::Cancel>,
-        bytes: handle_result::<L, slots::ReadBytes, _>,
-        error_bytes: handle_result::<L, slots::ErrorBytes, _>,
+        bytes: handle_slot::<L, slots::ReadBytes, _>,
+        error_bytes: handle_slot::<L, slots::ErrorBytes, _>,
         database_open: database_open::<L>,
-        database_status: handle_result::<L, slots::DatabaseStatus, _>,
+        database_status: handle_slot::<L, slots::DatabaseStatus, _>,
         database_drive: database_request::<L, slots::Drive>,
         write_open: database_request::<L, slots::OpenWrite>,
-        write_change: input_action::<L, slots::WriteChange>,
+        write_change: handle_slot::<L, slots::WriteChange, _>,
         write_rows: write_rows::<L>,
-        write_commit: handle_result::<L, slots::WriteCommit, _>,
-        commit_settle: handle_result::<L, slots::CommitSettle, _>,
+        write_commit: handle_slot::<L, slots::WriteCommit, _>,
+        commit_settle: handle_slot::<L, slots::CommitSettle, _>,
         database_query: database_request::<L, slots::Query>,
-        cursor_schema: handle_result::<L, slots::CursorSchema, _>,
+        cursor_schema: handle_slot::<L, slots::CursorSchema, _>,
         cursor_next: cursor_next::<L>,
         cursor_next_array: cursor_next_array::<L>,
         cursor_consumer_error: handle_action::<L, slots::CursorConsumerError>,
@@ -228,23 +228,23 @@ pub struct RtdbAbi {
 static ABI: RtdbAbi = RtdbAbi {
     major: 8,
     size: std::mem::size_of::<RtdbAbi>(),
-    retain: handle_result::<RtdbAbi, slots::Retain, _>,
+    retain: handle_slot::<RtdbAbi, slots::Retain, _>,
     release: handle_action::<RtdbAbi, slots::Release>,
     close: handle_action::<RtdbAbi, slots::Close>,
     cancel: handle_action::<RtdbAbi, slots::Cancel>,
-    bytes: handle_result::<RtdbAbi, slots::ReadBytes, _>,
-    error_bytes: handle_result::<RtdbAbi, slots::ErrorBytes, _>,
+    bytes: handle_slot::<RtdbAbi, slots::ReadBytes, _>,
+    error_bytes: handle_slot::<RtdbAbi, slots::ErrorBytes, _>,
     database_open: database_open::<RtdbAbi>,
     database_open_ephemeral: database_request::<RtdbAbi, slots::OpenEphemeral>,
-    database_status: handle_result::<RtdbAbi, slots::DatabaseStatus, _>,
+    database_status: handle_slot::<RtdbAbi, slots::DatabaseStatus, _>,
     database_drive: database_request::<RtdbAbi, slots::Drive>,
     write_open: database_request::<RtdbAbi, slots::OpenWrite>,
-    write_change: input_action::<RtdbAbi, slots::WriteChange>,
+    write_change: handle_slot::<RtdbAbi, slots::WriteChange, _>,
     write_rows: write_rows::<RtdbAbi>,
-    write_commit: handle_result::<RtdbAbi, slots::WriteCommit, _>,
-    commit_settle: handle_result::<RtdbAbi, slots::CommitSettle, _>,
+    write_commit: handle_slot::<RtdbAbi, slots::WriteCommit, _>,
+    commit_settle: handle_slot::<RtdbAbi, slots::CommitSettle, _>,
     database_query: database_request::<RtdbAbi, slots::Query>,
-    cursor_schema: handle_result::<RtdbAbi, slots::CursorSchema, _>,
+    cursor_schema: handle_slot::<RtdbAbi, slots::CursorSchema, _>,
     cursor_next: cursor_next::<RtdbAbi>,
     cursor_next_array: cursor_next_array::<RtdbAbi>,
     cursor_consumer_error: handle_action::<RtdbAbi, slots::CursorConsumerError>,
@@ -252,11 +252,11 @@ static ABI: RtdbAbi = RtdbAbi {
     session_configure: sql::operation_inputs::<RtdbSlice, RtdbSlice>,
     session_action: sql::operation_request::<u32>,
     session_commit_result: sql::handle_request::<u64, u32>,
-    session_driver_info: handle_result::<RtdbAbi, sql::DriverInfo, _>,
-    operation_new: handle_result::<RtdbAbi, sql::NewOperation, _>,
+    session_driver_info: handle_slot::<RtdbAbi, sql::DriverInfo, _>,
+    operation_new: handle_slot::<RtdbAbi, sql::NewOperation, _>,
     statement_new: sql::handle_request::<RtdbSlice, u32>,
-    statement_set_sql: input_action::<RtdbAbi, slots::SetSql>,
-    statement_prepare: input_action::<RtdbAbi, slots::Prepare>,
+    statement_set_sql: handle_slot::<RtdbAbi, slots::SetSql, _>,
+    statement_prepare: handle_slot::<RtdbAbi, slots::Prepare, _>,
     statement_bind: sql::statement_bind::<*const FFI_ArrowArray, *const FFI_ArrowSchema>,
     statement_bind_retained: sql::statement_bind::<*mut FFI_ArrowArray, *mut FFI_ArrowSchema>,
     statement_schema: sql::operation_inputs::<u32, *mut FFI_ArrowSchema>,
@@ -459,11 +459,12 @@ unsafe extern "C" fn handle_action<L: Library, A: slots::HandleCall<()>>(handle:
 }
 
 #[allow(unsafe_code)]
-unsafe extern "C" fn handle_result<L: Library, A: slots::HandleResult<R>, R>(handle: u64, out: *mut R, error: *mut u64) -> i32 {
-    // SAFETY: the table lends distinct writable slots and initializes the release
-    // field for a schema result. The selected operation consumes the slot once.
+unsafe extern "C" fn handle_slot<L: Library, A: slots::HandleSlot<T>, T: Copy>(handle: u64, argument: T, error: *mut u64) -> i32 {
+    // SAFETY: the table supplies an operation ID, an immutable span or an exclusive
+    // output with release initialized for Arrow. The diagnostic is disjoint.
+    // Bind the original argument once before passing it to the selected operation.
     unsafe {
-        call::<L>(error, |handles, scope| A::deliver(handles, handle, scope.argument(out).output()?))
+        call::<L>(error, |handles, scope| A::invoke(handles, handle, scope.argument(argument)))
     }
 }
 
@@ -497,21 +498,6 @@ unsafe extern "C" fn database_request<L: Library, A: slots::DatabaseSlot>(
             let (context, span) = A::resolve(handles, scope.argument(first), scope.argument(second))?;
             *out = (A::EXECUTE)(handles, context, span.bytes()?)?;
             Ok(())
-        })
-    }
-}
-
-#[allow(unsafe_code)]
-unsafe extern "C" fn input_action<L: Library, A: slots::ActionSlot>(handle: u64, argument: A::Argument, error: *mut u64) -> i32 {
-    // SAFETY: the table lends a distinct optional diagnostic slot. Bind the original
-    // span or operation ID before dispatch. Only spans are borrowed, once during the call.
-    unsafe {
-        call::<L>(error, |handles, scope| match A::action(scope.argument(argument)) {
-            slots::Action::WriteChange(span) => slots::write_change(handles, handle, || span.bytes()),
-            #[cfg(feature = "ephemeral")]
-            slots::Action::SetSql(span) => slots::set_sql(handles, handle, || span.bytes()),
-            #[cfg(feature = "ephemeral")]
-            slots::Action::Prepare(operation) => sql::statement_prepare(handles, handle, operation),
         })
     }
 }

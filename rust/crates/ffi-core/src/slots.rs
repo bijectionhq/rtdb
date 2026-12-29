@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use arrow_schema::ffi::FFI_ArrowSchema;
 use prost::Message;
-use crate::boundary::{Argument, Output};
+use crate::boundary::Argument;
 use crate::{RtdbSlice, durable, errors, fault::{Answer, Fault}, handles::{self, Handle, Handles}, invalid, message, wire};
 
 pub(super) type Request = fn(&'static Handles, Arc<durable::Durable>, &[u8]) -> Answer<u64>;
@@ -92,50 +92,35 @@ impl DatabaseRequest for SqlQuery {
     };
 }
 
-pub(super) enum Action<'a> {
-    WriteChange(Argument<'a, RtdbSlice>),
-    #[cfg(feature = "ephemeral")]
-    SetSql(Argument<'a, RtdbSlice>),
-    #[cfg(feature = "ephemeral")]
-    Prepare(u64),
-}
-
-/// The table selects the constructor even when two slots have the same signature.
-pub(super) trait ActionSlot {
-    type Argument: Copy;
-    fn action(argument: Argument<'_, Self::Argument>) -> Action<'_>;
+/// The table selects the operation. Only that operation projects its call-bound argument.
+pub(super) trait HandleSlot<T> {
+    fn invoke(handles: &'static Handles, handle: u64, argument: Argument<'_, T>) -> Answer<()>;
 }
 
 pub(super) enum WriteChange {}
-impl ActionSlot for WriteChange {
-    type Argument = RtdbSlice;
-    fn action(argument: Argument<'_, RtdbSlice>) -> Action<'_> { Action::WriteChange(argument) }
+impl HandleSlot<RtdbSlice> for WriteChange {
+    fn invoke(handles: &'static Handles, write: u64, span: Argument<'_, RtdbSlice>) -> Answer<()> {
+        handles.write(write)?.change(span.bytes()?)
+    }
 }
 
 #[cfg(feature = "ephemeral")]
 pub(super) enum SetSql {}
 #[cfg(feature = "ephemeral")]
-impl ActionSlot for SetSql {
-    type Argument = RtdbSlice;
-    fn action(argument: Argument<'_, RtdbSlice>) -> Action<'_> { Action::SetSql(argument) }
+impl HandleSlot<RtdbSlice> for SetSql {
+    fn invoke(handles: &'static Handles, statement: u64, span: Argument<'_, RtdbSlice>) -> Answer<()> {
+        let statement = handles.statement(statement)?;
+        statement.session.region.reads(|| Ok(statement.replace_source(crate::text(span.bytes()?)?, false)?))
+    }
 }
 
 #[cfg(feature = "ephemeral")]
 pub(super) enum Prepare {}
 #[cfg(feature = "ephemeral")]
-impl ActionSlot for Prepare {
-    type Argument = u64;
-    fn action(argument: Argument<'_, u64>) -> Action<'_> { Action::Prepare(argument.value()) }
-}
-
-pub(super) fn write_change<'a>(handles: &'static Handles, write: u64, read: impl FnOnce() -> crate::Result<&'a [u8]>) -> Answer<()> {
-    handles.write(write)?.change(read()?)
-}
-
-#[cfg(feature = "ephemeral")]
-pub(super) fn set_sql<'a>(handles: &'static Handles, statement: u64, read: impl FnOnce() -> crate::Result<&'a [u8]>) -> Answer<()> {
-    let statement = handles.statement(statement)?;
-    statement.session.region.reads(|| Ok(statement.replace_source(crate::text(read()?)?, false)?))
+impl HandleSlot<u64> for Prepare {
+    fn invoke(handles: &'static Handles, statement: u64, operation: Argument<'_, u64>) -> Answer<()> {
+        crate::sql::statement_prepare(handles, statement, operation.value())
+    }
 }
 
 pub(super) type Operation<R> = fn(&'static Handles, u64) -> Answer<R>;
@@ -145,22 +130,18 @@ pub(super) trait HandleCall<R> {
     const RUN: Operation<R>;
 }
 
-pub(super) trait HandleResult<R> {
-    fn deliver(handles: &'static Handles, handle: u64, out: Output<'_, R>) -> Answer<()>;
-}
-
-impl<A: HandleCall<R>, R: HandleOutput> HandleResult<R> for A {
-    fn deliver(handles: &'static Handles, handle: u64, out: Output<'_, R>) -> Answer<()> {
-        let out = out.write(R::EMPTY);
+impl<A: HandleCall<R>, R: HandleOutput> HandleSlot<*mut R> for A {
+    fn invoke(handles: &'static Handles, handle: u64, out: Argument<'_, *mut R>) -> Answer<()> {
+        let out = out.output()?.write(R::EMPTY);
         *out = (A::RUN)(handles, handle)?;
         Ok(())
     }
 }
 
 pub(super) enum CursorSchema {}
-impl HandleResult<FFI_ArrowSchema> for CursorSchema {
-    fn deliver(handles: &'static Handles, cursor: u64, out: Output<'_, FFI_ArrowSchema>) -> Answer<()> {
-        let out = out.empty_schema()?;
+impl HandleSlot<*mut FFI_ArrowSchema> for CursorSchema {
+    fn invoke(handles: &'static Handles, cursor: u64, out: Argument<'_, *mut FFI_ArrowSchema>) -> Answer<()> {
+        let out = out.output()?.empty_schema()?;
         crate::deliver_cursor_schema(handles.any_cursor(cursor)?, out)
     }
 }

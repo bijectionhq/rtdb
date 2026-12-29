@@ -494,6 +494,18 @@ fn span_actions_resolve_the_handle_before_checking_the_input() {
 }
 
 #[test]
+fn span_slots_distinguish_write_and_statement_handles_before_borrowing() {
+    let mut native = Native::open_ephemeral();
+    let statement = native.statement("SELECT 1");
+    let missing = RtdbSlice { data: std::ptr::null(), length: 1 };
+    let mut error = 0;
+    let status = unsafe { (abi().write_change)(statement, missing, &mut error) };
+    assert_eq!(diagnostic(status, error).code, errors::WRONG_HANDLE);
+    let status = unsafe { (abi().statement_set_sql)(statement, missing, &mut error) };
+    assert_eq!(diagnostic(status, error).code, errors::INVALID_ARGUMENT);
+}
+
+#[test]
 fn prepare_reports_the_same_status_without_a_diagnostic_slot() {
     let prepare = abi().statement_prepare;
     let mut error = 0;
