@@ -14,6 +14,20 @@ pub enum PatchKind {
     Metadata,
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (kind is Pages),
+))]
+pub(super) fn page_patch(kind: PatchKind) -> bool {
+    matches!(kind, PatchKind::Pages)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (kind is Metadata),
+))]
+pub(super) fn metadata_patch(kind: PatchKind) -> bool {
+    matches!(kind, PatchKind::Metadata)
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 

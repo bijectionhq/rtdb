@@ -73,8 +73,9 @@ fn patching_erase(patch: &str) -> Result<([u8; 16], Version)> {
 pub fn sealed_object(object: Option<&publication::PhysicalObject>) -> Result<Option<(ObjectKey, UnitSeal, u32)>> {
     let Some(object) = object else { return Ok(None) };
     let Some(sealed) = object.sealed.as_ref() else { return Ok(None) };
-    let Some(seal) = sealed.seal() else { return Ok(None) };
-    let name: ObjectName = object.name.clone().ok_or_else(|| corrupt("an object without a name"))?.try_into()?;
+    let Some((name, seal)) = step::sealed_name(object.name.as_ref(), sealed.seal())
+        .map_err(|()| corrupt("an object without a name"))? else { return Ok(None) };
+    let name: ObjectName = name.clone().try_into()?;
     Ok(Some((ObjectKey::new(published_object_key(name)?)?, seal, sealed.page_count())))
 }
 
@@ -127,7 +128,7 @@ impl Replacement {
 
 pub async fn read_metadata_patch(store: &UnitStore, successor: &Successor) -> Result<Replacement> {
     let key = ObjectKey::new(successor.patch.clone())?;
-    if PatchKind::of(key.as_str())? != PatchKind::Metadata {
+    if !patch_w47_step::metadata_patch(PatchKind::of(key.as_str())?) {
         return Err(corrupt(format!("{key} is no metadata patch")));
     }
     let bytes = store.read_object(&key, ObjectRead::Whole).await?;
@@ -216,10 +217,13 @@ impl LineageSuccessors {
     /// it, since a copy on this node outlives the object.
     async fn leased<T>(&self, object: &ObjectKey, found: rtdb_blob::error::Result<T>) -> Result<T> {
         match found {
-            Err(punctured @ rtdb_blob::error::Error::KeyPunctured { .. }) => match self.store.head_fresh(object).await {
-                Err(missing @ rtdb_blob::error::Error::MissingObject(_)) => Err(missing.into()),
-                _ => Err(punctured.into()),
-            },
+            Err(punctured @ rtdb_blob::error::Error::KeyPunctured { .. }) => {
+                let missing = match self.store.head_fresh(object).await {
+                    Err(error @ rtdb_blob::error::Error::MissingObject(_)) => Some(error),
+                    _ => None,
+                };
+                Err(step::puncture_error(punctured, missing).into())
+            }
             found => Ok(found?),
         }
     }
@@ -280,12 +284,10 @@ impl LineageSuccessors {
     }
 
     fn replace_metadata(replaced: &mut publication::File, patch: publication::File) {
-        if let Some(data) = patch.data {
-            replaced.data = Some(data);
-            replaced.cold_unit = None;
-            replaced.pair_sha256 = None;
-            replaced.dir_commitment = None;
-        }
+        (replaced.cold_unit, replaced.pair_sha256, replaced.dir_commitment) = step::data_binding(
+            patch.data.is_some(), replaced.cold_unit.take(), replaced.pair_sha256.take(), replaced.dir_commitment.take(),
+        );
+        replaced.data = step::replacement_data(replaced.data.take(), patch.data);
         replaced.metadata = patch.metadata;
         replaced.run_index = patch.run_index;
         // The patch carries the file's whole index section set, each section an erased version's entries reached
@@ -299,7 +301,7 @@ impl LineageSuccessors {
     fn retain_artefacts(replaced: &mut publication::File, key: &ObjectKey) {
         let view = rtdb_format_keys::derived::OwnerView::Patched { metadata_key: key.to_string() };
         replaced.artefacts.retain(|artefact| {
-            artefact.metadata.as_ref().is_some_and(|record| record.typed_owner_view() == view)
+            step::keep_artefact(artefact.metadata.as_ref().map(|record| record.typed_owner_view() == view))
         });
     }
 
@@ -362,7 +364,7 @@ pub fn follows(database: Uuid, chain: &[Uuid]) -> Vec<[u8; 16]> {
 /// The patch page `successor` names, refusing one that names no page patch.
 fn patch_page(successor: &Successor) -> Result<PatchPage> {
     let patch = ObjectKey::new(successor.patch.clone())?;
-    if PatchKind::of(patch.as_str())? != PatchKind::Pages {
+    if !patch_w47_step::page_patch(PatchKind::of(patch.as_str())?) {
         return Err(corrupt(format!("A data page's successor names {patch}, no page patch")));
     }
     Ok(PatchPage { patch, page: successor.page })

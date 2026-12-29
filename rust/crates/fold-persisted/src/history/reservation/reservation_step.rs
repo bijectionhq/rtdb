@@ -8,6 +8,20 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> predecessor < closed,
+))]
+pub(super) fn retain_receipt(predecessor: u64, closed: u64) -> bool {
+    predecessor >= closed
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> through > 0 || fenced,
+))]
+pub(super) fn empty_book(through: u64, fenced: bool) -> bool {
+    through == 0 && !fenced
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 /// A count that stops at its greatest value.

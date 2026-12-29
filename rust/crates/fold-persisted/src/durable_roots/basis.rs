@@ -53,5 +53,5 @@ impl RootBasis {
     }
 
     /// Where a root on this basis stands in the log of its database.
-    pub fn through(&self) -> Lsn { self.own().map_or(Lsn(0), |cut| cut.through) }
+    pub fn through(&self) -> Lsn { Lsn(super::root_identity::basis_position(self.own().map(|cut| cut.through.0))) }
 }

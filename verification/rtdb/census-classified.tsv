@@ -13621,16 +13621,21 @@ rust/crates/fold-persisted/src/catalog/placed.rs	placed	shell	Asks selects_place
 rust/crates/fold-persisted/src/catalog/retirement.rs	image_changes	shell	Resolves published keys and seals, then extends both sets with the staging graph differences.
 rust/crates/fold-persisted/src/catalog/retirement.rs	published	shell	gives back what `new`, `published_object_key` answer for its own arguments and fields
 rust/crates/fold-persisted/src/catalog/retirement.rs	root_changes	shell	Resolves the optional retired root and mandatory added root after applying image changes.
+rust/crates/fold-persisted/src/catalog/roots.rs	apply_birth_window	shell	Frames the checked window_micros value and submits it to fold_control.
+rust/crates/fold-persisted/src/catalog/roots.rs	apply_cold_published	shell	Installs the published catalog with the selected pin and recounts present tables.
 rust/crates/fold-persisted/src/catalog/roots.rs	asked_basis	shell	the request that `request` answers, one arm each
 rust/crates/fold-persisted/src/catalog/roots.rs	catalog_event	shell	decodes the one catalog section that an entry has
 rust/crates/fold-persisted/src/catalog/roots.rs	charge	shell	makes the charge of one head
 rust/crates/fold-persisted/src/catalog/roots.rs	checkpoint	shell	hands a head to the image codec
+rust/crates/fold-persisted/src/catalog/roots.rs	cold_root_reader_pin	shell	Converts the fold pin and lease timestamp for reader_pin.
 rust/crates/fold-persisted/src/catalog/roots.rs	empty	shell	builds the head of a new database from fixed parts
 rust/crates/fold-persisted/src/catalog/roots.rs	following	shell	gives back what `of`, `following` answer for its own arguments and fields
+rust/crates/fold-persisted/src/catalog/roots.rs	fork_stream	shell	Checks the next log position and delegates fork alignment to starts_fork_line and aligned_at.
 rust/crates/fold-persisted/src/catalog/roots.rs	install	shell	installs a root under the codec and the charge of the database
 rust/crates/fold-persisted/src/catalog/roots.rs	install_failed	shell	hands the category of a refusal to `is_told`
 rust/crates/fold-persisted/src/catalog/roots.rs	install_refused	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/catalog/roots.rs	open	shell	reads a root and refuses it where `names_publication`, the catalog or `covered_head` do not agree
+rust/crates/fold-persisted/src/catalog/roots.rs	open_cold_head	shell	Dispatches the root variant to its opener and checks depth and frame alignment through the respective helpers.
 rust/crates/fold-persisted/src/catalog/roots.rs	open_fork	shell	reads the image of a registered root and opens the child on it
 rust/crates/fold-persisted/src/catalog/roots.rs	open_fork_basis	shell	reads the image of a registered root and opens the asked cut
 rust/crates/fold-persisted/src/catalog/roots.rs	open_fork_birth	shell	opens the image that a registered fork names and carries its loss and witnessed time over; `belongs` judges
@@ -13642,6 +13647,7 @@ rust/crates/fold-persisted/src/catalog/roots.rs	open_published_basis	shell	opens
 rust/crates/fold-persisted/src/catalog/roots.rs	own_projection	shell	takes over the projection as `owner_of` says
 rust/crates/fold-persisted/src/catalog/roots.rs	put_page	shell	stores one page and names a taken one as a conflict
 rust/crates/fold-persisted/src/catalog/roots.rs	require_certified	shell	hands what the catalog and the certificate say to `is_certified`
+rust/crates/fold-persisted/src/catalog/roots.rs	require_cold_depth	shell	Translates depth_agrees into the typed fork depth refusal.
 rust/crates/fold-persisted/src/catalog/roots.rs	require_projected_cut	shell	compares the cut of a projection with its record by `census_fits` and `is_met`
 rust/crates/fold-persisted/src/catalog/roots.rs	require_whole_reads	shell	refuses the page that `beyond` finds
 rust/crates/fold-persisted/src/catalog/roots.rs	rewrite_root	shell	Returns no root for a published name only when may_skip_name permits it, and propagates other write failures.
@@ -13654,6 +13660,31 @@ rust/crates/fold-persisted/src/catalog/roots.rs	witnessed_head	shell	carries a w
 rust/crates/fold-persisted/src/catalog/roots.rs	write_candidate	shell	writes the pages of a delta as `writing` says
 rust/crates/fold-persisted/src/catalog/roots.rs	write_root	shell	draws a salt and writes the root
 rust/crates/fold-persisted/src/catalog/roots.rs	write_salted	shell	Retries a fresh name only when may_skip_name permits it, using the shift returned by readback::retry.
+rust/crates/fold-persisted/src/catalog/successors.rs	chain_too_long	shell	Formats the chain bound refusal with the file key when available.
+rust/crates/fold-persisted/src/catalog/successors.rs	condemned_by	shell	Splits the stored patch path and passes issuer and position to the UUID and hexadecimal parsers.
+rust/crates/fold-persisted/src/catalog/successors.rs	corrupt	shell	Wraps a patch failure in the typed erasure anomaly.
+rust/crates/fold-persisted/src/catalog/successors.rs	decode	shell	Decodes a tagged replacement descriptor and its overlay keys and reports absent metadata.
+rust/crates/fold-persisted/src/catalog/successors.rs	encode	shell	Serializes the replacement descriptor and page references under the metadata format tag.
+rust/crates/fold-persisted/src/catalog/successors.rs	follow	shell	Executes the fresh reread selected by should_reread_fresh and wraps an unchanged file when absent.
+rust/crates/fold-persisted/src/catalog/successors.rs	follow_data	shell	Installs the selected page view when attach_overlay authorizes it and records the issuing erases.
+rust/crates/fold-persisted/src/catalog/successors.rs	follow_with	shell	Reads metadata patches using successor_chain_exceeded and overlay_after before delegating page resolution.
+rust/crates/fold-persisted/src/catalog/successors.rs	followed_successors	shell	Packages a lineage scope for the given stores and database.
+rust/crates/fold-persisted/src/catalog/successors.rs	follows	shell	Serializes the database and supplied lineage in their existing order.
+rust/crates/fold-persisted/src/catalog/successors.rs	leased	shell	Probes the provider on a puncture and lets puncture_error select the failure.
+rust/crates/fold-persisted/src/catalog/successors.rs	lineage	shell	Caches the chain resolved by loss_links and through_losses for this database and its ancestors.
+rust/crates/fold-persisted/src/catalog/successors.rs	of	shell	Parses a patch suffix through parse_extension or constructs a lineage reader from the supplied metadata and read mode.
+rust/crates/fold-persisted/src/catalog/successors.rs	overlay	shell	Walks page successors with cached seals and the successor_hop_exhausted bound.
+rust/crates/fold-persisted/src/catalog/successors.rs	overlay_keys	shell	Iterates the patch keys of the optional overlay.
+rust/crates/fold-persisted/src/catalog/successors.rs	page_successors	shell	Reads the page map from the selected keyring and passes failures to leased.
+rust/crates/fold-persisted/src/catalog/successors.rs	patch_page	shell	Checks page_patch before pairing the parsed key with its page.
+rust/crates/fold-persisted/src/catalog/successors.rs	patching_erase	shell	Converts the parsed erase coordinates to the mask representation or reports an unnamed erase.
+rust/crates/fold-persisted/src/catalog/successors.rs	read_metadata_patch	shell	Checks metadata_patch before reading and decoding the replacement.
+rust/crates/fold-persisted/src/catalog/successors.rs	replace_metadata	shell	Installs the patch descriptor and resets the data bindings as determined by data_binding.
+rust/crates/fold-persisted/src/catalog/successors.rs	resolved	shell	Builds the primary reader from the supplied chain and the scopes returned by follows.
+rust/crates/fold-persisted/src/catalog/successors.rs	retain_artefacts	shell	Applies keep_artefact to each optional owner comparison.
+rust/crates/fold-persisted/src/catalog/successors.rs	sealed_object	shell	Projects the optional seal and decodes the published object name and key.
+rust/crates/fold-persisted/src/catalog/successors.rs	successor	shell	Dispatches the lineage lookup to primary or serving keyrings and passes failures to leased.
+rust/crates/fold-persisted/src/catalog/successors.rs	successors_through	shell	Wraps the resolved primary reader for the supplied lineage.
 rust/crates/fold-persisted/src/census.rs	four	shell	hands the four numbers on in their order
 rust/crates/fold-persisted/src/census.rs	includes	shell	hands two comparisons to `counts_table`
 rust/crates/fold-persisted/src/census.rs	index_bytes	shell	sums each index by `entries_with`
@@ -13866,17 +13897,26 @@ rust/crates/fold-persisted/src/durable_roots.rs	valid_time	shell	gives back what
 rust/crates/fold-persisted/src/durable_roots.rs	version_line	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	window_micros	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	withdrawn	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots/basis.rs	installed	shell	Copies the installed cursor coordinates and digest into a cut.
+rust/crates/fold-persisted/src/durable_roots/basis.rs	own	shell	Projects only the own variant payload of the basis.
+rust/crates/fold-persisted/src/durable_roots/basis.rs	parent	shell	Projects only the fork parent payload of the basis.
+rust/crates/fold-persisted/src/durable_roots/basis.rs	through	shell	Converts the own cut position through basis_position to a log coordinate.
 rust/crates/fold-persisted/src/durable_roots/basis_codec.rs	bytes	shell	writes the tag_of a basis and its checkpoint
 rust/crates/fold-persisted/src/durable_roots/basis_codec.rs	read	shell	reads the checkpoint behind the tag that stated_by names
 rust/crates/fold-persisted/src/durable_roots/fetch.rs	cached	shell	builds an empty parent cache with bounded permits
+rust/crates/fold-persisted/src/durable_roots/fetch.rs	failed_read_delay	shell	Logs the failure and returns the original anomaly when read_delay refuses another attempt.
 rust/crates/fold-persisted/src/durable_roots/fetch.rs	image	shell	answers from the cache or the bounded read of the store
+rust/crates/fold-persisted/src/durable_roots/fetch.rs	image_of_root	shell	Resolves the installed name with named_cut and passes the image to required.
 rust/crates/fold-persisted/src/durable_roots/fetch.rs	insert	shell	charges the root and encoded basis before cache insertion
 rust/crates/fold-persisted/src/durable_roots/fetch.rs	named_cut	shell	keeps the cut whose digest names a root
+rust/crates/fold-persisted/src/durable_roots/fetch.rs	read	shell	Acquires a permit and drives bounded reads with delays selected by failed_read_delay and timeout_delay.
 rust/crates/fold-persisted/src/durable_roots/fetch.rs	read_back	shell	boxes the read; proof judges what it gave
 rust/crates/fold-persisted/src/durable_roots/fetch.rs	read_delay	shell	converts the bounded pause decision to a duration
 rust/crates/fold-persisted/src/durable_roots/fetch.rs	read_objects	shell	binds the store once and translates rebinding failure
 rust/crates/fold-persisted/src/durable_roots/fetch.rs	remembered	shell	reads the cached root under the cache mutex
+rust/crates/fold-persisted/src/durable_roots/fetch.rs	required	shell	Wraps an absent named image as a missing object at the cut prefix.
 rust/crates/fold-persisted/src/durable_roots/fetch.rs	stored	shell	selects a matching stored image and decodes its checkpoint
+rust/crates/fold-persisted/src/durable_roots/fetch.rs	timeout_delay	shell	Applies reads_again to the elapsed read and reports exhaustion as unavailable.
 rust/crates/fold-persisted/src/durable_roots/publication.rs	put_cold	shell	projects only the direct checkpoint for parked_checkpoint and stores the owned image under that checkpoint
 rust/crates/fold-persisted/src/durable_roots/publication.rs	put_object	shell	claims the object, reads the register for can_put and issues the write only on admission
 rust/crates/fold-persisted/src/durable_roots/publication.rs	put_root	shell	uses same_root for staged and certified identities and packages the claim after put_object returns
@@ -13889,7 +13929,10 @@ rust/crates/fold-persisted/src/durable_roots/publication/files.rs	of	shell	encod
 rust/crates/fold-persisted/src/durable_roots/publication/files.rs	put	shell	uploads a scratch or fixed file and projects the confirmed seal into its descriptor
 rust/crates/fold-persisted/src/durable_roots/publication/files.rs	put_unit_set	shell	records only the name confirmed by the unit set upload
 rust/crates/fold-persisted/src/durable_roots/publication/published.rs	carried	shell	Applies publication_checks to the listed object, rechecks a displaced publication, and returns the carried checkpoint after owned_by.
+rust/crates/fold-persisted/src/durable_roots/publication/published.rs	newest	shell	Reads the register in publication_order and returns the first object accepted by carried.
 rust/crates/fold-persisted/src/durable_roots/publication/published.rs	of	shell	Reads the root register and passes the selected publication and requested name to carried.
+rust/crates/fold-persisted/src/durable_roots/publication/published.rs	still_published	shell	Returns the held cut after published_image rechecks the digest in the register.
+rust/crates/fold-persisted/src/durable_roots/publication/published.rs	trim_evidence	shell	Wraps the checkpoint selected by trim_checkpoint with its catalog.
 rust/crates/fold-persisted/src/durable_roots/retained.rs	bind	shell	selects among cases and passes refusals on; nothing here is proved
 rust/crates/fold-persisted/src/durable_roots/retained.rs	check_fork_floor	shell	refuses the cut that `floor_above` names a floor for; both functions of the name
 rust/crates/fold-persisted/src/durable_roots/retained.rs	current	shell	selects among cases and passes refusals on; nothing here is proved

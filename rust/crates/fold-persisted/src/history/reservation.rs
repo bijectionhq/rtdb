@@ -253,7 +253,7 @@ impl ReservationRegister {
     }
 
     fn is_empty(&self) -> bool {
-        self.through_sequence == 0 && self.reservation_fence.is_none()
+        reservation_step::empty_book(self.through_sequence, self.reservation_fence.is_some())
     }
 
     pub(super) fn snapshot(&self) -> Result<Option<Section>> {
@@ -367,7 +367,7 @@ impl Book<rtdb_tx_contract::reservation::ticket::ConflictId, [u8; 32], Vec<u8>> 
         let turns = &self.reservations;
         let redeemed = Arc::make_mut(&mut self.redeemed_turns);
         Arc::make_mut(&mut self.reservation_redemptions).retain(|conflict, receipt| {
-            let kept = conflict.predecessor >= closed || turns.contains_key(&receipt.sequence);
+            let kept = reservation_step::retain_receipt(conflict.predecessor, closed) || turns.contains_key(&receipt.sequence);
             if !kept { redeemed.remove(&receipt.sequence); }
             kept
         });

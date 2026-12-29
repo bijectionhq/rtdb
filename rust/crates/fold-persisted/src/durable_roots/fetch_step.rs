@@ -6,6 +6,34 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures pause is Stop ==> out is None,
+        pause is Minimum ==> out == Some(minimum),
+        pause is Requested ==> out == Some(requested),
+))]
+pub(super) fn pause_duration<T>(pause: Pause, minimum: T, requested: T) -> Option<T> {
+    match pause {
+        Pause::Stop => None,
+        Pause::Minimum => Some(minimum),
+        Pause::Requested => Some(requested),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> actual != requested || !owned,
+))]
+pub(super) fn readback_matches(actual: u64, requested: u64, owned: bool) -> bool {
+    actual == requested && owned
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures database != owner ==> out == Err(()),
+    database == owner ==> out == Ok(if zero_digest { None } else { Some(cut) }),
+))]
+pub(super) fn named_checkpoint<C>(database: u128, owner: u128, zero_digest: bool, cut: C) -> Result<Option<C>, ()> {
+    if database != owner { Err(()) } else if zero_digest { Ok(None) } else { Ok(Some(cut)) }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub enum Pause { Stop, Minimum, Requested }
 

@@ -392,8 +392,7 @@ impl Snapshot {
     pub fn column_sketches(&self, table: &TableRef) -> Option<&BTreeMap<String, Vec<u8>>> {
         let meta = self.visible.table_catalog.metadata(table)?;
         let inherited = self.visible.erased.inherited_t_e(table);
-        if inherited.is_some_and(|t_e| meta.sketches_predate(t_e)) { return None; }
-        Some(&meta.hlls)
+        snapshot_step::usable_sketches(inherited.map(|t_e| meta.sketches_predate(t_e)), &meta.hlls)
     }
 
     /// The seeds this database's meta-file blooms and column sketches are hashed under.

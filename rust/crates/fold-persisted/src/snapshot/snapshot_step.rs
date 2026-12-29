@@ -13,6 +13,13 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if predates_erase == Some(true) { None } else { Some(sketches) },
+))]
+pub(super) fn usable_sketches<T>(predates_erase: Option<bool>, sketches: T) -> Option<T> {
+    match predates_erase { Some(true) => None, _ => Some(sketches) }
+}
+
 /// Row scans and private index overlays skip the same empty layers.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> count != 0,

@@ -93,16 +93,12 @@ impl ParentRoots {
         let clock = store.keys().monotonic().as_ref();
         let mut made = 1;
         loop {
-            match bounded(clock, stored(store, cut)).await {
+            let delay = match bounded(clock, stored(store, cut)).await {
                 Ok(Ok(image)) => return Ok(image),
-                Ok(Err(error)) => {
-                    tracing::warn!(code = %error.code.name, "Root read failed");
-                    let Some(delay) = read_delay(made, &error) else { return Err(error) };
-                    clock.sleep(delay).await;
-                }
-                Err(_) if reads_again(made, true) => clock.sleep(RETRY_DELAY).await,
-                Err(_) => return Err(unavailable("A root read passed its bound")),
-            }
+                Ok(Err(error)) => failed_read_delay(made, error)?,
+                Err(()) => timeout_delay(made)?,
+            };
+            clock.sleep(delay).await;
             made += 1;
         }
     }
@@ -120,14 +116,20 @@ async fn bounded<T>(clock: &dyn Monotonic, read: impl Future<Output = T>) -> std
 
 fn unavailable(detail: &'static str) -> Anomaly { Anomaly::from_code(crate::errors::ROOT_FETCH_UNAVAILABLE, detail) }
 
+fn failed_read_delay(made: u32, error: Anomaly) -> Result<Duration> {
+    tracing::warn!(code = %error.code.name, "Root read failed");
+    read_delay(made, &error).ok_or(error)
+}
+
+fn timeout_delay(made: u32) -> Result<Duration> {
+    reads_again(made, true).then_some(RETRY_DELAY).ok_or_else(|| unavailable("A root read passed its bound"))
+}
+
 fn read_delay(made: u32, error: &Anomaly) -> Option<Duration> {
     let again = reads_again(made, error.retry() == Retry::Later);
     let requested = error.retry_after().unwrap_or_default();
-    match fetch_step::retry_pause(again, requested.as_nanos(), RETRY_DELAY.as_nanos(), READ_BOUND.as_nanos()) {
-        fetch_step::Pause::Stop => None,
-        fetch_step::Pause::Minimum => Some(RETRY_DELAY),
-        fetch_step::Pause::Requested => Some(requested),
-    }
+    let pause = fetch_step::retry_pause(again, requested.as_nanos(), RETRY_DELAY.as_nanos(), READ_BOUND.as_nanos());
+    fetch_step::pause_duration(pause, RETRY_DELAY, requested)
 }
 
 #[async_trait::async_trait]
@@ -164,7 +166,7 @@ impl RootReadBack for StoredRoots<'_> {
             let Some(image) = select_image(self.0, db, keys, Some(RootNamed::Object(digest))).await? else {
                 return Ok(None);
             };
-            if image.through != through || !image.is_owned_by(db) {
+            if !fetch_step::readback_matches(image.through.0, through.0, image.is_owned_by(db)) {
                 return Err(malformed("the selected root belongs to another database or position"));
             }
             Ok(Some(image.root))
@@ -177,8 +179,8 @@ impl RootReadBack for StoredRoots<'_> {
 /// The cut whose root bytes `root` names. A root of another log is refused.
 fn named_cut(database: Uuid, root: &DurableRoot) -> Result<Option<RootCut>> {
     let cut = RootCut::installed(root);
-    if cut.database != database { return Err(malformed("the installed root belongs to another database")); }
-    Ok((cut.digest != [0; 32]).then_some(cut))
+    fetch_step::named_checkpoint(database.as_u128(), cut.database.as_u128(), cut.digest == [0; 32], cut)
+        .map_err(|()| malformed("the installed root belongs to another database"))
 }
 
 /// A missing named object is a storage error. Masking information belongs to the decoded image.
@@ -201,6 +203,13 @@ mod tests {
 
     use super::*;
     use crate::durable_roots::{put_birth_root, tests::births};
+
+    #[test]
+    fn a_zero_digest_only_omits_a_checkpoint_of_the_requested_database() {
+        assert_eq!(fetch_step::named_checkpoint(1, 2, true, 7), Err(()));
+        assert_eq!(fetch_step::named_checkpoint(1, 1, true, 7), Ok(None));
+        assert_eq!(fetch_step::named_checkpoint(1, 1, false, 7), Ok(Some(7)));
+    }
 
     #[test]
     fn the_supplied_clock_bounds_a_stalled_fetch_and_does_not_delay_a_ready_one() {

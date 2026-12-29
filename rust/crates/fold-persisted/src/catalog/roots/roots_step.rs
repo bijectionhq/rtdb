@@ -8,6 +8,37 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> !forked || end > 0,
+))]
+pub(super) fn starts_fork_line(forked: bool, end: u64) -> bool {
+    forked && end == 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> folded < stored || folded > stored,
+))]
+pub(super) fn depth_agrees(folded: u32, stored: u32) -> bool {
+    folded == stored
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures micros <= u64::MAX ==> out == Some(micros as u64),
+    micros > u64::MAX ==> out is None,
+))]
+pub(super) fn window_micros(micros: u128) -> Option<u64> {
+    if micros <= u64::MAX as u128 { Some(micros as u64) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <= lease,
+    oldest is None ==> out == lease,
+    oldest matches Some(pin) ==> out <= pin && (out == pin || out == lease),
+))]
+pub(super) fn reader_pin(oldest: Option<i64>, lease: i64) -> i64 {
+    match oldest { Some(pin) if pin < lease => pin, _ => lease }
+}
+
 /// The cut of the parent that a fork asks for.
 #[derive(Clone, Copy)]
 pub(super) enum Request {

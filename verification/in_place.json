@@ -49950,6 +49950,10 @@
         "rtdb_fold_persisted::catalog::retirement::retirement_step::supersedes": "rust/crates/fold-persisted/src/catalog/retirement_step.rs",
         "rtdb_fold_persisted::catalog::retirement::retirement_step::top_pages": "rust/crates/fold-persisted/src/catalog/retirement_step.rs",
         "rtdb_fold_persisted::catalog::roots::page_limit::beyond": "rust/crates/fold-persisted/src/catalog/roots/page_limit.rs",
+        "rtdb_fold_persisted::catalog::roots::roots_step::starts_fork_line": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+        "rtdb_fold_persisted::catalog::roots::roots_step::depth_agrees": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+        "rtdb_fold_persisted::catalog::roots::roots_step::window_micros": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+        "rtdb_fold_persisted::catalog::roots::roots_step::reader_pin": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
         "rtdb_fold_persisted::catalog::roots::roots_step::adds_cap": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
         "rtdb_fold_persisted::catalog::roots::roots_step::belongs": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
         "rtdb_fold_persisted::catalog::roots::roots_step::birth_depth": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
@@ -49962,8 +49966,15 @@
         "rtdb_fold_persisted::catalog::roots::roots_step::records_path": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
         "rtdb_fold_persisted::catalog::roots::roots_step::request": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
         "rtdb_fold_persisted::catalog::roots::roots_step::writing": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+        "rtdb_fold_persisted::catalog::successors::patch_w47_step::page_patch": "rust/crates/fold-persisted/src/catalog/successors/patch_w47_step.rs",
+        "rtdb_fold_persisted::catalog::successors::patch_w47_step::metadata_patch": "rust/crates/fold-persisted/src/catalog/successors/patch_w47_step.rs",
         "rtdb_fold_persisted::catalog::successors::patch_w47_step::extension": "rust/crates/fold-persisted/src/catalog/successors/patch_w47_step.rs",
         "rtdb_fold_persisted::catalog::successors::patch_w47_step::parse_extension": "rust/crates/fold-persisted/src/catalog/successors/patch_w47_step.rs",
+        "rtdb_fold_persisted::catalog::successors::step::keep_artefact": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
+        "rtdb_fold_persisted::catalog::successors::step::data_binding": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
+        "rtdb_fold_persisted::catalog::successors::step::puncture_error": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
+        "rtdb_fold_persisted::catalog::successors::step::sealed_name": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
+        "rtdb_fold_persisted::catalog::successors::step::replacement_data": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
         "rtdb_fold_persisted::catalog::successors::step::attach_overlay": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
         "rtdb_fold_persisted::catalog::successors::step::overlay_after": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
         "rtdb_fold_persisted::catalog::successors::step::should_reread_fresh": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
@@ -50028,6 +50039,9 @@
         "rtdb_fold_persisted::durable_roots::durable_roots_w40_step::keeps_owed": "rust/crates/fold-persisted/src/durable_roots/durable_roots_w40_step.rs",
         "rtdb_fold_persisted::durable_roots::durable_roots_w40_step::last_masked": "rust/crates/fold-persisted/src/durable_roots/durable_roots_w40_step.rs",
         "rtdb_fold_persisted::durable_roots::durable_roots_w50_step::pending_parent": "rust/crates/fold-persisted/src/durable_roots_w50_step.rs",
+        "rtdb_fold_persisted::durable_roots::fetch::fetch_step::readback_matches": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+        "rtdb_fold_persisted::durable_roots::fetch::fetch_step::named_checkpoint": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+        "rtdb_fold_persisted::durable_roots::fetch::fetch_step::pause_duration": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
         "rtdb_fold_persisted::durable_roots::fetch::fetch_step::add_weight": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
         "rtdb_fold_persisted::durable_roots::fetch::fetch_step::bounded_delay": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
         "rtdb_fold_persisted::durable_roots::fetch::fetch_step::cache_weight": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
@@ -50094,6 +50108,9 @@
         "rtdb_fold_persisted::durable_roots::root_evidence::staged_opening": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
         "rtdb_fold_persisted::durable_roots::root_evidence::staged_puncture": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
         "rtdb_fold_persisted::durable_roots::root_evidence::still_owned": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+        "rtdb_fold_persisted::durable_roots::root_identity::publication_order": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+        "rtdb_fold_persisted::durable_roots::root_identity::trim_checkpoint": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+        "rtdb_fold_persisted::durable_roots::root_identity::basis_position": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
         "rtdb_fold_persisted::durable_roots::root_identity::Import::is_at_its_cut": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
         "rtdb_fold_persisted::durable_roots::root_identity::ends_at": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
         "rtdb_fold_persisted::durable_roots::root_identity::is_parent_root": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
@@ -50440,6 +50457,8 @@
         "rtdb_fold_persisted::history::principal_revocations::principal_revocations_step::required": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
         "rtdb_fold_persisted::history::principal_revocations::principal_revocations_step::stands_before": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
         "rtdb_fold_persisted::history::principal_revocations::principal_revocations_step::states_rows": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
+        "rtdb_fold_persisted::history::reservation::reservation_step::retain_receipt": "rust/crates/fold-persisted/src/history/reservation/reservation_step.rs",
+        "rtdb_fold_persisted::history::reservation::reservation_step::empty_book": "rust/crates/fold-persisted/src/history/reservation/reservation_step.rs",
         "rtdb_fold_persisted::history::reservation::reservation_step::book_size": "rust/crates/fold-persisted/src/history/reservation/reservation_step.rs",
         "rtdb_fold_persisted::history::reservation::reservation_step::receipts_size": "rust/crates/fold-persisted/src/history/reservation/reservation_step.rs",
         "rtdb_fold_persisted::history::reservation::reservation_step::superseded": "rust/crates/fold-persisted/src/history/reservation/reservation_step.rs",
@@ -51597,6 +51616,7 @@
         "rtdb_fold_persisted::snapshot::read_caps::ReadCaps::admits": "rust/crates/fold-persisted/src/snapshot/read_caps.rs",
         "rtdb_fold_persisted::snapshot::read_caps::ReadCaps::lowered": "rust/crates/fold-persisted/src/snapshot/read_caps.rs",
         "rtdb_fold_persisted::snapshot::read_caps::check_time": "rust/crates/fold-persisted/src/snapshot/read_caps.rs",
+        "rtdb_fold_persisted::snapshot::snapshot_step::usable_sketches": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
         "rtdb_fold_persisted::snapshot::snapshot_step::applied_group_gate": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
         "rtdb_fold_persisted::snapshot::snapshot_step::canonical_iids_eligible": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
         "rtdb_fold_persisted::snapshot::snapshot_step::drops_update_needed": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
@@ -51640,6 +51660,126 @@
         "rtdb_fold_persisted::unread_cell::unread_cell_step::on_page_number": "rust/crates/fold-persisted/src/unread_cell_step.rs"
       },
       "controls": {
+        "fold_persisted_publication_order": {
+          "function": "rtdb_fold_persisted::durable_roots::root_identity::publication_order",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "pub(super) fn publication_order(through: u64) -> u64 {\n    u64::MAX - through\n}",
+          "replace": "pub(super) fn publication_order(through: u64) -> u64 {\n    through\n}"
+        },
+        "fold_persisted_usable_sketches": {
+          "function": "rtdb_fold_persisted::snapshot::snapshot_step::usable_sketches",
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "find": "pub(super) fn usable_sketches<T>(predates_erase: Option<bool>, sketches: T) -> Option<T> {\n    match predates_erase { Some(true) => None, _ => Some(sketches) }\n}",
+          "replace": "pub(super) fn usable_sketches<T>(predates_erase: Option<bool>, sketches: T) -> Option<T> {\n    Some(sketches)\n}"
+        },
+        "fold_persisted_retain_receipt": {
+          "function": "rtdb_fold_persisted::history::reservation::reservation_step::retain_receipt",
+          "file": "rust/crates/fold-persisted/src/history/reservation/reservation_step.rs",
+          "find": "pub(super) fn retain_receipt(predecessor: u64, closed: u64) -> bool {\n    predecessor >= closed\n}",
+          "replace": "pub(super) fn retain_receipt(predecessor: u64, closed: u64) -> bool {\n    predecessor > closed\n}"
+        },
+        "fold_persisted_empty_book": {
+          "function": "rtdb_fold_persisted::history::reservation::reservation_step::empty_book",
+          "file": "rust/crates/fold-persisted/src/history/reservation/reservation_step.rs",
+          "find": "pub(super) fn empty_book(through: u64, fenced: bool) -> bool {\n    through == 0 && !fenced\n}",
+          "replace": "pub(super) fn empty_book(through: u64, fenced: bool) -> bool {\n    through == 0\n}"
+        },
+        "fold_persisted_trim_checkpoint": {
+          "function": "rtdb_fold_persisted::durable_roots::root_identity::trim_checkpoint",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "pub(super) fn trim_checkpoint<T>(same_cut: bool, installed: T) -> Option<T> {\n    if same_cut { Some(installed) } else { None }\n}",
+          "replace": "pub(super) fn trim_checkpoint<T>(same_cut: bool, installed: T) -> Option<T> {\n    Some(installed)\n}"
+        },
+        "fold_persisted_basis_position": {
+          "function": "rtdb_fold_persisted::durable_roots::root_identity::basis_position",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "pub(super) fn basis_position(own: Option<u64>) -> u64 {\n    match own { Some(position) => position, None => 0 }\n}",
+          "replace": "pub(super) fn basis_position(own: Option<u64>) -> u64 {\n    match own { Some(position) => position, None => 1 }\n}"
+        },
+        "fold_persisted_readback_matches": {
+          "function": "rtdb_fold_persisted::durable_roots::fetch::fetch_step::readback_matches",
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+          "find": "pub(super) fn readback_matches(actual: u64, requested: u64, owned: bool) -> bool {\n    actual == requested && owned\n}",
+          "replace": "pub(super) fn readback_matches(actual: u64, requested: u64, owned: bool) -> bool {\n    actual == requested || owned\n}"
+        },
+        "fold_persisted_named_checkpoint": {
+          "function": "rtdb_fold_persisted::durable_roots::fetch::fetch_step::named_checkpoint",
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+          "find": "pub(super) fn named_checkpoint<C>(database: u128, owner: u128, zero_digest: bool, cut: C) -> Result<Option<C>, ()> {\n    if database != owner { Err(()) } else if zero_digest { Ok(None) } else { Ok(Some(cut)) }\n}",
+          "replace": "pub(super) fn named_checkpoint<C>(database: u128, owner: u128, zero_digest: bool, cut: C) -> Result<Option<C>, ()> {\n    if zero_digest { Ok(None) } else if database != owner { Err(()) } else { Ok(Some(cut)) }\n}"
+        },
+        "fold_persisted_starts_fork_line": {
+          "function": "rtdb_fold_persisted::catalog::roots::roots_step::starts_fork_line",
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "find": "pub(super) fn starts_fork_line(forked: bool, end: u64) -> bool {\n    forked && end == 0\n}",
+          "replace": "pub(super) fn starts_fork_line(forked: bool, end: u64) -> bool {\n    forked || end == 0\n}"
+        },
+        "fold_persisted_depth_agrees": {
+          "function": "rtdb_fold_persisted::catalog::roots::roots_step::depth_agrees",
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "find": "pub(super) fn depth_agrees(folded: u32, stored: u32) -> bool {\n    folded == stored\n}",
+          "replace": "pub(super) fn depth_agrees(folded: u32, stored: u32) -> bool {\n    folded <= stored\n}"
+        },
+        "fold_persisted_window_micros": {
+          "function": "rtdb_fold_persisted::catalog::roots::roots_step::window_micros",
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "find": "pub(super) fn window_micros(micros: u128) -> Option<u64> {\n    if micros <= u64::MAX as u128 { Some(micros as u64) } else { None }\n}",
+          "replace": "pub(super) fn window_micros(micros: u128) -> Option<u64> {\n    if micros < u64::MAX as u128 { Some(micros as u64) } else { None }\n}"
+        },
+        "fold_persisted_reader_pin": {
+          "function": "rtdb_fold_persisted::catalog::roots::roots_step::reader_pin",
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "find": "pub(super) fn reader_pin(oldest: Option<i64>, lease: i64) -> i64 {\n    match oldest { Some(pin) if pin < lease => pin, _ => lease }\n}",
+          "replace": "pub(super) fn reader_pin(oldest: Option<i64>, lease: i64) -> i64 {\n    lease\n}"
+        },
+        "fold_persisted_keep_artefact": {
+          "function": "rtdb_fold_persisted::catalog::successors::step::keep_artefact",
+          "file": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
+          "find": "pub(super) fn keep_artefact(owner_matches: Option<bool>) -> bool {\n    match owner_matches { Some(same) => same, None => false }\n}",
+          "replace": "pub(super) fn keep_artefact(owner_matches: Option<bool>) -> bool {\n    match owner_matches { Some(same) => same, None => true }\n}"
+        },
+        "fold_persisted_data_binding": {
+          "function": "rtdb_fold_persisted::catalog::successors::step::data_binding",
+          "file": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
+          "find": "pub(super) fn data_binding<C, P, D>(\n    changed: bool, cold: Option<C>, pair: Option<P>, directory: Option<D>,\n) -> (Option<C>, Option<P>, Option<D>) {\n    if changed { (None, None, None) } else { (cold, pair, directory) }\n}",
+          "replace": "pub(super) fn data_binding<C, P, D>(\n    changed: bool, cold: Option<C>, pair: Option<P>, directory: Option<D>,\n) -> (Option<C>, Option<P>, Option<D>) {\n    (cold, pair, directory)\n}"
+        },
+        "fold_persisted_puncture_error": {
+          "function": "rtdb_fold_persisted::catalog::successors::step::puncture_error",
+          "file": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
+          "find": "pub(super) fn puncture_error<E>(punctured: E, missing: Option<E>) -> E {\n    match missing { Some(absent) => absent, None => punctured }\n}",
+          "replace": "pub(super) fn puncture_error<E>(punctured: E, missing: Option<E>) -> E {\n    punctured\n}"
+        },
+        "fold_persisted_page_patch": {
+          "function": "rtdb_fold_persisted::catalog::successors::patch_w47_step::page_patch",
+          "file": "rust/crates/fold-persisted/src/catalog/successors/patch_w47_step.rs",
+          "find": "pub(super) fn page_patch(kind: PatchKind) -> bool {\n    matches!(kind, PatchKind::Pages)\n}",
+          "replace": "pub(super) fn page_patch(kind: PatchKind) -> bool {\n    matches!(kind, PatchKind::Metadata)\n}"
+        },
+        "fold_persisted_metadata_patch": {
+          "function": "rtdb_fold_persisted::catalog::successors::patch_w47_step::metadata_patch",
+          "file": "rust/crates/fold-persisted/src/catalog/successors/patch_w47_step.rs",
+          "find": "pub(super) fn metadata_patch(kind: PatchKind) -> bool {\n    matches!(kind, PatchKind::Metadata)\n}",
+          "replace": "pub(super) fn metadata_patch(kind: PatchKind) -> bool {\n    matches!(kind, PatchKind::Pages)\n}"
+        },
+        "fold_persisted_sealed_name": {
+          "function": "rtdb_fold_persisted::catalog::successors::step::sealed_name",
+          "file": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
+          "find": "pub(super) fn sealed_name<N, S>(name: Option<N>, seal: Option<S>) -> Result<Option<(N, S)>, ()> {\n    match (name, seal) {\n        (_, None) => Ok(None),\n        (None, Some(_)) => Err(()),\n        (Some(n), Some(key)) => Ok(Some((n, key))),\n    }\n}",
+          "replace": "pub(super) fn sealed_name<N, S>(name: Option<N>, seal: Option<S>) -> Result<Option<(N, S)>, ()> {\n    match (name, seal) {\n        (_, None) => Ok(None),\n        (None, Some(_)) => Ok(None),\n        (Some(n), Some(key)) => Ok(Some((n, key))),\n    }\n}"
+        },
+        "fold_persisted_replacement_data": {
+          "function": "rtdb_fold_persisted::catalog::successors::step::replacement_data",
+          "file": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
+          "find": "pub(super) fn replacement_data<T>(previous: Option<T>, patch: Option<T>) -> Option<T> {\n    match patch { Some(data) => Some(data), None => previous }\n}",
+          "replace": "pub(super) fn replacement_data<T>(previous: Option<T>, patch: Option<T>) -> Option<T> {\n    match patch { Some(data) => Some(data), None => None }\n}"
+        },
+        "fold_persisted_pause_duration": {
+          "function": "rtdb_fold_persisted::durable_roots::fetch::fetch_step::pause_duration",
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+          "find": "pub(super) fn pause_duration<T>(pause: Pause, minimum: T, requested: T) -> Option<T> {\n    match pause {\n        Pause::Stop => None,\n        Pause::Minimum => Some(minimum),\n        Pause::Requested => Some(requested),\n    }\n}",
+          "replace": "pub(super) fn pause_duration<T>(pause: Pause, minimum: T, requested: T) -> Option<T> {\n    match pause {\n        Pause::Stop => None,\n        Pause::Minimum => Some(minimum),\n        Pause::Requested => Some(minimum),\n    }\n}"
+        },
         "An absent row nominates expiry.": {
           "function": "rtdb_fold_persisted::expiry_entries::expiry_entries_step::nominated",
           "file": "rust/crates/fold-persisted/src/expiry_entries_step.rs",

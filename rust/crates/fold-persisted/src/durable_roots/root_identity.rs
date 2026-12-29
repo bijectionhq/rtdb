@@ -10,6 +10,28 @@ use super::root_evidence::{Identity, same_root};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out as int + through as int == u64::MAX as int,
+))]
+pub(super) fn publication_order(through: u64) -> u64 {
+    u64::MAX - through
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if same_cut { Some(installed) } else { None },
+))]
+pub(super) fn trim_checkpoint<T>(same_cut: bool, installed: T) -> Option<T> {
+    if same_cut { Some(installed) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures own is None ==> out == 0,
+    own matches Some(position) ==> out == position,
+))]
+pub(super) fn basis_position(own: Option<u64>) -> u64 {
+    match own { Some(position) => position, None => 0 }
+}
+
 /// Whether an image rests on a cut of the database `db`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (cut_of_basis == Some(db))))]
 pub(super) fn owned_by(db: u128, cut_of_basis: Option<u128>) -> bool {

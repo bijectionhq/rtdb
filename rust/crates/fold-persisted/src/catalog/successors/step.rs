@@ -8,6 +8,49 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures patch is None ==> out == previous,
+        patch is Some ==> out == patch,
+))]
+pub(super) fn replacement_data<T>(previous: Option<T>, patch: Option<T>) -> Option<T> {
+    match patch { Some(data) => Some(data), None => previous }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures seal is None ==> out == Ok(None),
+        seal matches Some(key) ==> out == match name { Some(n) => Ok(Some((n, key))), None => Err(()) },
+))]
+pub(super) fn sealed_name<N, S>(name: Option<N>, seal: Option<S>) -> Result<Option<(N, S)>, ()> {
+    match (name, seal) {
+        (_, None) => Ok(None),
+        (None, Some(_)) => Err(()),
+        (Some(n), Some(key)) => Ok(Some((n, key))),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> owner_matches == Some(true),
+))]
+pub(super) fn keep_artefact(owner_matches: Option<bool>) -> bool {
+    match owner_matches { Some(same) => same, None => false }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if changed { (None, None, None) } else { (cold, pair, directory) },
+))]
+pub(super) fn data_binding<C, P, D>(
+    changed: bool, cold: Option<C>, pair: Option<P>, directory: Option<D>,
+) -> (Option<C>, Option<P>, Option<D>) {
+    if changed { (None, None, None) } else { (cold, pair, directory) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match missing { Some(absent) => absent, None => punctured },
+))]
+pub(super) fn puncture_error<E>(punctured: E, missing: Option<E>) -> E {
+    match missing { Some(absent) => absent, None => punctured }
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 

@@ -126,7 +126,7 @@ pub struct ColdHead {
 }
 
 fn cold_root_reader_pin(head: &HeadState, publish: &RootPublish) -> Option<Timestamp> {
-    head.meta.oldest_pin().into_iter().chain([publish.reader_lease_floor]).min()
+    Some(Timestamp(roots_step::reader_pin(head.meta.oldest_pin().map(|pin| pin.0), publish.reader_lease_floor.0)))
 }
 
 fn apply_cold_published(head: HeadState, publish: &RootPublish) -> Result<HeadState> {
@@ -137,15 +137,15 @@ fn apply_cold_published(head: HeadState, publish: &RootPublish) -> Result<HeadSt
 }
 
 fn apply_birth_window(head: HeadState, window: std::time::Duration) -> Result<HeadState> {
-    let micros = u64::try_from(window.as_micros())
-        .map_err(|_| Anomaly::from_code(crate::errors::HISTORY_WINDOW, "A history window exceeds the microsecond range"))?;
+    let micros = roots_step::window_micros(window.as_micros())
+        .ok_or_else(|| Anomaly::from_code(crate::errors::HISTORY_WINDOW, "A history window exceeds the microsecond range"))?;
     let section = rtdb_storage_encoding::schema::Framed::encode(&crate::sections::HistoryWindow { micros })?;
     let meta = head.meta.fold_control(&section, head.meta.head().basis.position())?;
     Ok(head.with_meta(Arc::new(meta)))
 }
 
 fn require_cold_depth(head: &HeadState, cold: &crate::durable_roots::ColdRoot) -> Result<()> {
-    if head.meta.fork_depth() != cold.depth() {
+    if !roots_step::depth_agrees(head.meta.fork_depth(), cold.depth()) {
         return Err(Anomaly::from_code(crate::errors::FORK_DEPTH_MISMATCH, "A root's fork depth is not the one its fold carries"));
     }
     Ok(())
@@ -176,7 +176,7 @@ pub async fn open_cold_head(
             let head = apply_cold_published(open(object, publish, catalogs).await?, publish)?;
             require_cold_depth(&head, cold)?;
             let end = Lsn(publish.through.0);
-            let _ = end.next().ok_or_else(rtdb_log::errors::exhausted)?;
+            end.next().ok_or_else(rtdb_log::errors::exhausted)?;
             let stream = FrameCoordinates::aligned_at(end, publish.frontier)?;
             Ok(ColdHead { head, stream, end })
         }
@@ -192,15 +192,21 @@ pub async fn open_cold_head(
             let (head, _cut) = open_fork_birth(&birth, catalogs).await?;
             let head = apply_birth_window(head.counting_present_tables()?, fork.window)?;
             require_cold_depth(&head, cold)?;
-            let floor = birth.image().through.next().ok_or_else(rtdb_log::errors::exhausted)?;
             let end = birth.image().through;
-            let stream = if head.meta.is_forked() && end == Lsn(0) {
-                FrameCoordinates::aligned_at(floor, head.meta.fork_line_start(floor)?)?
-            } else {
-                FrameCoordinates::default()
-            };
+            let stream = fork_stream(&head, end)?;
             Ok(ColdHead { head, stream, end })
         }
+    }
+}
+
+fn fork_stream(head: &HeadState, end: Lsn) -> Result<rtdb_frame_evidence::frame_header::FrameCoordinates> {
+    use rtdb_frame_evidence::frame_header::FrameCoordinates;
+
+    let floor = end.next().ok_or_else(rtdb_log::errors::exhausted)?;
+    if roots_step::starts_fork_line(head.meta.is_forked(), end.0) {
+        FrameCoordinates::aligned_at(floor, head.meta.fork_line_start(floor)?)
+    } else {
+        Ok(FrameCoordinates::default())
     }
 }
 
@@ -685,6 +691,15 @@ mod tests {
     };
 
     use super::*;
+
+    #[test]
+    fn cold_roots_keep_the_earlier_pin_and_reject_window_overflow() {
+        assert_eq!(roots_step::reader_pin(None, 4), 4);
+        assert_eq!(roots_step::reader_pin(Some(-2), 4), -2);
+        assert_eq!(roots_step::reader_pin(Some(7), 4), 4);
+        assert_eq!(roots_step::window_micros(u64::MAX as u128), Some(u64::MAX));
+        assert_eq!(roots_step::window_micros(u64::MAX as u128 + 1), None);
+    }
 
     #[test]
     fn a_published_root_cannot_move_past_an_occupied_page() {

@@ -9,7 +9,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
-use super::super::root_identity::{owned_by, publication_checks};
+use super::super::root_identity::{owned_by, publication_checks, publication_order, trim_checkpoint};
 use super::super::{RootCut, RootNamed, malformed, object_keys_at, own_cut, select_listed};
 
 /// The cut of a root its database published. Both constructors read the root register, so a root object that is
@@ -36,7 +36,7 @@ impl PublishedCut {
     pub async fn newest(store: &UnitStore, db: Uuid) -> Result<Option<Self>> {
         let Some(register) = CollectionRecords::new(store).read_root_register(db).await? else { return Ok(None) };
         let mut roots: Vec<_> = register.published_objects().collect();
-        roots.sort_unstable_by_key(|entry| std::cmp::Reverse(entry.root().0));
+        roots.sort_unstable_by_key(|entry| publication_order(entry.root().0));
         for entry in roots {
             let published = Self::carried(store, db, entry, RootNamed::Catalog(entry.root().1), |_| Ok(())).await?;
             if published.is_some() { return Ok(published); }
@@ -72,8 +72,8 @@ impl PublishedCut {
 
     /// What the ledger's trim decision checks against the register, where the log goes on from exactly this root.
     pub fn trim_evidence(&self, root: DurableRoot) -> Option<TrimEvidence> {
-        (RootCut::installed(&root) == self.cut)
-            .then_some(TrimEvidence::Published { catalog: self.catalog, checkpoint: root })
+        let checkpoint = trim_checkpoint(RootCut::installed(&root) == self.cut, root)?;
+        Some(TrimEvidence::Published { catalog: self.catalog, checkpoint })
     }
 
     /// Recheck this database's current registration before retirement.
