@@ -35697,6 +35697,7 @@ rust/crates/lang/src/functions/spatial/execution.rs	box_cover	shell	takes the ki
 rust/crates/lang/src/functions/spatial/execution.rs	check_position	shell	refuses nonfinite or out-of-range WGS84 coordinates
 rust/crates/lang/src/functions/spatial/execution.rs	decode_geometry	shell	retains only admitted geometry after releasing decoder scratch
 rust/crates/lang/src/functions/spatial/execution.rs	decode_region	shell	decodes and validates the region selected by region_mode
+rust/crates/lang/src/functions/spatial/execution.rs	drawn_extent	shell	Projects direction comparisons into extent_longitudes_step and envelope_step, then materializes extent_drawing_step under the geometry budget.
 rust/crates/lang/src/functions/spatial/execution.rs	eastward_span	shell	computes a directed angular width without unwrapping either stored endpoint
 rust/crates/lang/src/functions/spatial/execution.rs	encode	shell	admits row and probe constructors identically and returns tagged WKB
 rust/crates/lang/src/functions/spatial/execution.rs	envelope	shell	returns a drawn band as it is and reduces any other geometry as a group of one
@@ -35735,6 +35736,7 @@ rust/crates/lang/src/functions/spatial/execution.rs	evaluate_region	shell	reserv
 rust/crates/lang/src/functions/spatial/execution.rs	extend	shell	adds a member to the extent state of the geometry crate, widens the latitudes of its positions and updates the samples
 rust/crates/lang/src/functions/spatial/execution.rs	finish	shell	returns the retained band, or hands the reduction to the finishing function of its variant
 rust/crates/lang/src/functions/spatial/execution.rs	finish_collect	shell	charges, encodes and admits the collected members
+rust/crates/lang/src/functions/spatial/execution.rs	finish_extent_bounds	shell	Emits an empty polygon or forwards the directed axes selected by extent_bounds_step to drawn_extent.
 rust/crates/lang/src/functions/spatial/execution.rs	finish_makeline	shell	returns LineString EMPTY for fewer than two distinct positions or admits the assembled LineString under LARGE
 rust/crates/lang/src/functions/spatial/execution.rs	finish_streaming	shell	finalizes StreamingExtent from rtdb_geometry::extent::State bounds and validates the resulting envelope under LARGE
 rust/crates/lang/src/functions/spatial/execution.rs	finish_union	shell	dissolves a single value that is no point or polygon against nothing

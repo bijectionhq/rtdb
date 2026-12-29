@@ -496,34 +496,34 @@ fn box_cover([west, south, east, north]: [f64; 4]) -> (Kind, Coords) {
 }
 
 fn finish_extent_bounds(
-    bounds: Option<[f64; 4]>, samples: &[f64], samples_overflowed: bool, work: &mut GeometryWork,
+    bounds: Option<Option<[f64; 4]>>, samples: &[f64], samples_overflowed: bool, work: &mut GeometryWork,
 ) -> Result<(Kind, Coords)> {
-    match bounds {
+    match spatial_step::extent_bounds_step(bounds) {
         None => Ok((Kind::Polygon, Coords::Empty)),
-        Some(bounds) => drawn_extent(bounds, samples, samples_overflowed, work),
+        Some((x, y)) => drawn_extent(x, y, samples, samples_overflowed, work),
     }
 }
 
 /// What the extent of a geometry with these bounds is drawn as.
 fn drawn_extent(
-    [west, south, east, north]: [f64; 4], samples: &[f64], samples_overflowed: bool, work: &mut GeometryWork,
+    (west, east): (f64, f64), (south, north): (f64, f64),
+    samples: &[f64], samples_overflowed: bool, work: &mut GeometryWork,
 ) -> Result<(Kind, Coords)> {
     // Compare longitudes away from the poles, and keep a complete
     // turn distinct from the single meridian at its seam.
-    use super::spatial_step::Envelope;
+    use super::spatial_step::Drawing;
     let aligned = arcs::direction([west, 0.0]) == arcs::direction([longitude(east), 0.0]);
     let short = eastward_span(west, east) < 180.0;
     // A gap too narrow to tell its sides apart leaves a complete turn.
     let (west, east) = spatial_step::extent_longitudes_step(short, aligned, (west, east), (-180.0, 180.0));
-    let lo = [west, south];
-    let hi = [west, north];
-    let level = arcs::direction(lo) == arcs::direction(hi);
-    Ok(match spatial_step::envelope_step(short, aligned, level, north - south >= 180.0) {
-        Envelope::Point => (Kind::Point, Coords::Point(lo)),
-        Envelope::Meridian => (Kind::LineString, Coords::Points(vec![lo, hi])),
-        Envelope::PoleToPole => (Kind::LineString, Coords::Points(vec![lo, [west, 0.0], hi])),
-        Envelope::Parallel => work.scoped(|work| envelope_parallel(samples, samples_overflowed, west, east, south, work))?,
-        Envelope::Area => box_cover([west, south, east, north]),
+    let level = arcs::direction([west, south]) == arcs::direction([west, north]);
+    let shape = spatial_step::envelope_step(short, aligned, level, north - south >= 180.0);
+    Ok(match spatial_step::extent_drawing_step(shape, west, south, east, north, 0.0) {
+        Drawing::Point(p) => (Kind::Point, Coords::Point(p)),
+        Drawing::Meridian(lo, hi) => (Kind::LineString, Coords::Points(vec![lo, hi])),
+        Drawing::PoleToPole(lo, mid, hi) => (Kind::LineString, Coords::Points(vec![lo, mid, hi])),
+        Drawing::Parallel(w, e, y) => work.scoped(|work| envelope_parallel(samples, samples_overflowed, w, e, y, work))?,
+        Drawing::Area(bounds) => box_cover(bounds),
     })
 }
 
@@ -617,8 +617,7 @@ impl StreamingExtent {
     fn finish_streaming(mut self, space: GeometrySpace, work: &mut GeometryWork) -> Result<Geometry> {
         let bounds = self.inner.as_ref()
             .map(|state| state.bounds(work).map_err(geometry_error))
-            .transpose()?
-            .flatten();
+            .transpose()?;
         let (kind, coords) = finish_extent_bounds(bounds, &self.samples, self.samples_overflowed, work)?;
         work.release(std::mem::take(&mut self.samples_bytes));
         drop(self);

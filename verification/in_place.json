@@ -88595,6 +88595,8 @@
         "rtdb_lang::functions::spatial::spatial_step::merge_seam_step": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::split_fits_step": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::member_step": "rust/crates/lang/src/functions/spatial_step.rs",
+        "rtdb_lang::functions::spatial::spatial_step::extent_bounds_step": "rust/crates/lang/src/functions/spatial_step.rs",
+        "rtdb_lang::functions::spatial::spatial_step::extent_drawing_step": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::extent_longitudes_step": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::envelope_step": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::max_arguments": "rust/crates/lang/src/functions/spatial_step.rs",
@@ -89068,6 +89070,34 @@
           "find": "if short || !aligned { observed } else { full }",
           "replace": "if !aligned { observed } else { full }",
           "defect": "A single meridian expands into a full turn."
+        },
+        "extent_reverses_longitude": {
+          "function": "rtdb_lang::functions::spatial::spatial_step::extent_bounds_step",
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "Some(((b[0], b[2]), (b[1], b[3])))",
+          "replace": "Some(((b[2], b[0]), (b[1], b[3])))",
+          "defect": "Reverses the directed longitude interval across the seam."
+        },
+        "extent_drops_bounds": {
+          "function": "rtdb_lang::functions::spatial::spatial_step::extent_bounds_step",
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "Some(((b[0], b[2]), (b[1], b[3])))",
+          "replace": "None",
+          "defect": "Discards every populated extent."
+        },
+        "extent_misplaces_equator": {
+          "function": "rtdb_lang::functions::spatial::spatial_step::extent_drawing_step",
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "Drawing::PoleToPole(lo, [west, equator], hi)",
+          "replace": "Drawing::PoleToPole(lo, [west, south], hi)",
+          "defect": "Repeats the southern pole instead of crossing the equator."
+        },
+        "extent_reverses_meridian": {
+          "function": "rtdb_lang::functions::spatial::spatial_step::extent_drawing_step",
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "Drawing::Meridian(lo, hi)",
+          "replace": "Drawing::Meridian(hi, lo)",
+          "defect": "Draws a meridian from north to south."
         },
         "extent_expands_open_arc": {
           "function": "rtdb_lang::functions::spatial::spatial_step::extent_longitudes_step",

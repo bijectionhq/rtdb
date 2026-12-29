@@ -179,6 +179,69 @@ fn geometry_ordinals_are_one_based_and_bounded_before_narrowing() {
     assert_eq!(part_coords(1, 7, 9), 7);
 }
 
+/// A missing accumulator and an accumulator without positions both yield an empty polygon.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match state {
+        None => None,
+        Some(bounds) => match bounds {
+            None => None,
+            Some(b) => Some(((b@[0], b@[2]), (b@[1], b@[3]))),
+        },
+    },
+))]
+pub(super) fn extent_bounds_step<T: Copy>(state: Option<Option<[T; 4]>>) -> Option<((T, T), (T, T))> {
+    let bounds = state?;
+    let b = bounds?;
+    Some(((b[0], b[2]), (b[1], b[3])))
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Drawing<T> {
+    Point([T; 2]),
+    Meridian([T; 2], [T; 2]),
+    PoleToPole([T; 2], [T; 2], [T; 2]),
+    Parallel(T, T, T),
+    Area([T; 4]),
+}
+
+/// Preserve directed endpoints and disambiguate a pole-to-pole arc on the western meridian.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match shape {
+        Envelope::Point => Drawing::Point([west, south]),
+        Envelope::Meridian => Drawing::Meridian([west, south], [west, north]),
+        Envelope::PoleToPole => Drawing::PoleToPole([west, south], [west, equator], [west, north]),
+        Envelope::Parallel => Drawing::Parallel(west, east, south),
+        Envelope::Area => Drawing::Area([west, south, east, north]),
+    },
+))]
+pub(super) fn extent_drawing_step<T: Copy>(
+    shape: Envelope, west: T, south: T, east: T, north: T, equator: T,
+) -> Drawing<T> {
+    let lo = [west, south];
+    let hi = [west, north];
+    match shape {
+        Envelope::Point => Drawing::Point(lo),
+        Envelope::Meridian => Drawing::Meridian(lo, hi),
+        Envelope::PoleToPole => Drawing::PoleToPole(lo, [west, equator], hi),
+        Envelope::Parallel => Drawing::Parallel(west, east, south),
+        Envelope::Area => Drawing::Area([west, south, east, north]),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn extent_preserves_directed_axes_and_inserts_the_equator_only_between_poles() {
+    assert_eq!(extent_bounds_step::<i32>(None), None);
+    assert_eq!(extent_bounds_step::<i32>(Some(None)), None);
+    assert_eq!(extent_bounds_step(Some(Some([170, -5, -170, 10]))), Some(((170, -170), (-5, 10))));
+    assert!(matches!(extent_drawing_step(Envelope::Area, 170, -5, -170, 10, 0),
+        Drawing::Area([170, -5, -170, 10])));
+    assert!(matches!(extent_drawing_step(Envelope::PoleToPole, 17, -90, 17, 90, 0),
+        Drawing::PoleToPole([17, -90], [17, 0], [17, 90])));
+    assert!(matches!(extent_drawing_step(Envelope::Meridian, 17, -5, 17, 10, 0),
+        Drawing::Meridian([17, -5], [17, 10])));
+}
+
 /// Coincident directions can describe a single meridian or both ends of a full turn.
 /// Preserve the original longitude spelling unless the long arc closes the turn.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

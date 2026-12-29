@@ -56,6 +56,8 @@
     "proof::spatial_step::merge_seam_step": "rust/crates/lang/src/functions/spatial_step.rs",
     "proof::spatial_step::split_fits_step": "rust/crates/lang/src/functions/spatial_step.rs",
     "proof::spatial_step::member_step": "rust/crates/lang/src/functions/spatial_step.rs",
+    "proof::spatial_step::extent_bounds_step": "rust/crates/lang/src/functions/spatial_step.rs",
+    "proof::spatial_step::extent_drawing_step": "rust/crates/lang/src/functions/spatial_step.rs",
     "proof::spatial_step::extent_longitudes_step": "rust/crates/lang/src/functions/spatial_step.rs",
     "proof::spatial_step::envelope_step": "rust/crates/lang/src/functions/spatial_step.rs",
     "proof::spatial_step::max_arguments": "rust/crates/lang/src/functions/spatial_step.rs",
@@ -104,6 +106,74 @@
     "proof::laws::cached_objects_have_a_bucket": "verification/verus/w20_c18_steps/laws.rs"
   },
   "controls": {
+    "extent_reverses_longitude": {
+      "defect": "Reverses the directed longitude interval across the seam.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "Some(((b[0], b[2]), (b[1], b[3])))",
+          "replace": "Some(((b[2], b[0]), (b[1], b[3])))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "extent_bounds_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "extent_drops_bounds": {
+      "defect": "Discards every populated extent.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "Some(((b[0], b[2]), (b[1], b[3])))",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "extent_bounds_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "extent_misplaces_equator": {
+      "defect": "Repeats the southern pole instead of crossing the equator.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "Drawing::PoleToPole(lo, [west, equator], hi)",
+          "replace": "Drawing::PoleToPole(lo, [west, south], hi)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "extent_drawing_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "extent_reverses_meridian": {
+      "defect": "Draws a meridian from north to south.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "Drawing::Meridian(lo, hi)",
+          "replace": "Drawing::Meridian(hi, lo)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "extent_drawing_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "extent_expands_open_arc": {
       "defect": "A long arc with distinct endpoints loses its gap.",
       "mutate": [
