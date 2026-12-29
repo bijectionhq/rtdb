@@ -36642,6 +36642,7 @@ rust/crates/value/src/database.rs	fmt	shell	Displays a database as a simple UUID
 rust/crates/value/src/database.rs	hex	shell	spells the identity as a simple UUID
 rust/crates/value/src/codec.rs	commit	shell	proved against the contract of Committed where canonical_codec verifies the module; codec_step gives the words and tags of the numbers
 rust/crates/value/src/codec.rs	restore	shell	proved against the contract of CanonicalCodec where canonical_codec verifies the module; codec_step gives the widths and numbers
+rust/crates/value/src/epoch_timestamp.rs	from	shell	Converts the fieldless NoFollowingChronon marker by calling no_following_chronon, which constructs the TIME_OVERFLOW refusal.
 rust/crates/value/src/error.rs	capacity_exceeded	shell	raises the kind under its own code
 rust/crates/value/src/error.rs	deserialize	shell	reads the context in the form that context_as_text names
 rust/crates/value/src/error.rs	ended	shell	words the gone refusal and names its cause

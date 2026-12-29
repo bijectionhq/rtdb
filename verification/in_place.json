@@ -179977,11 +179977,23 @@
           "find": "Err(Anomaly::from_code(crate::errors::INVALID_INSTANT,",
           "replace": "Err(Anomaly::from_code(crate::errors::TIME_OVERFLOW,"
         },
+        "a_bad_fraction_loses_its_message": {
+          "function": "rtdb_value::epoch_timestamp::from_epoch_parts",
+          "file": "rust/crates/value/src/epoch_timestamp.rs",
+          "find": "Anomaly::from_code(crate::errors::INVALID_INSTANT, \"Nanoseconds must be within one second\")",
+          "replace": "{ let mut refusal = Anomaly::from_code(crate::errors::INVALID_INSTANT, \"Nanoseconds must be within one second\"); refusal.message = None; refusal }"
+        },
         "a_fixed_field_is_read_as_zeros": {
           "function": "rtdb_value::record_field::fixed",
           "file": "rust/crates/value/src/record_field.rs",
           "find": "    Some(field)\n",
           "replace": "    { let _ = field; Some([0u8; N]) }\n"
+        },
+        "a_last_timestamp_loses_its_message": {
+          "function": "rtdb_value::epoch_timestamp::no_following_chronon",
+          "file": "rust/crates/value/src/epoch_timestamp.rs",
+          "find": "Anomaly::from_code(crate::errors::TIME_OVERFLOW, \"Timestamp has no following chronon\")",
+          "replace": "{ let mut refusal = Anomaly::from_code(crate::errors::TIME_OVERFLOW, \"Timestamp has no following chronon\"); refusal.message = None; refusal }"
         },
         "a_last_timestamp_reports_an_invalid_instant": {
           "function": "rtdb_value::epoch_timestamp::no_following_chronon",
