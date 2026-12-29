@@ -284,10 +284,7 @@ fn told_as(effect: OutcomeEffect, anomaly: Anomaly) -> Anomaly {
 impl Writes<'_> {
     pub(in crate::pipeline) fn begin_write_recovery(&mut self, error: AttemptError) -> Anomaly {
         let failure_kind = AttemptFailureKind::of(&error);
-        let log_refusal = match &error {
-            AttemptError::Log(refused) | AttemptError::MayHold(refused) => Some(*refused),
-            _ => None,
-        };
+        let log_refusal = error.log_refusal_step().copied();
         let anomaly = error.into_anomaly();
         match log_refusal {
             Some(StorageRefusal::IntegrityFault) => {

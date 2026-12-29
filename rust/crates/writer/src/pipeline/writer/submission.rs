@@ -27,7 +27,7 @@ mod submission_w29_step;
 mod submission_w41_step;
 use burst_stage::BurstStage;
 use group_budget::{GroupBudget, Intake, estimate_bytes};
-use burst_step::{Ended, holds_none, sends_again, write_state};
+use burst_step::{Ended, holds_none, retry_step, write_state};
 #[cfg(test)]
 use burst_step::SendGate;
 use receipt_span::Examined;
@@ -617,7 +617,7 @@ fn abort_burst<'a>(
 async fn drain_failed_appends(
     database: &WriterCore, flight: &mut VecDeque<InFlight>, waiters: Vec<Work>, failed: AppendFailed,
     claimed: Option<(WriterEpoch, Lsn)>, time: &mut BurstTime, clock: &dyn bijection_effects::Monotonic,
-) -> (Vec<(Vec<Work>, AppendFailed)>, Vec<Ended>) {
+) -> (Vec<(Vec<Work>, AppendFailed)>, Vec<Ended>, bool) {
     // Every later batch in flight fails behind it, in position order.
     let mut failures = vec![(waiters, failed)];
     while let Some(InFlight { waiters, sent, sent_at, .. }) = flight.pop_front() {
@@ -637,7 +637,8 @@ async fn drain_failed_appends(
     } else {
         FrontierEvent::Unknown.report(database, claimed);
     }
-    (failures, ends)
+    let rolled = failures.iter().any(|(_, failed)| matches!(failed, AppendFailed::Rolled(_)));
+    (failures, ends, rolled)
 }
 
 async fn reopen_after_refusal(
@@ -702,17 +703,15 @@ fn handle_append_failure<'a>(
     clock: &'a dyn bijection_effects::Monotonic,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send + 'a>> {
     Box::pin(async move {
-        let (failures, ends) = drain_failed_appends(database, flight, waiters, failed, claimed, time, clock).await;
-        // The log took none of them because it rolled. That is no refusal, so it does not use up the one retry of the burst.
-        let rolled = failures.iter().any(|(_, failed)| matches!(failed, AppendFailed::Rolled(_)));
-        if sends_again(&ends, *resent && !rolled, stage.is_stopped()) {
+        let (failures, ends, rolled) = drain_failed_appends(database, flight, waiters, failed, claimed, time, clock).await;
+        if let Some(next_resent) = retry_step(&ends, rolled, *resent, stage.is_stopped()) {
             if rolled && let Some(seat) = database.db_log.seat() { seat.adopt_generation(); }
             reopen_after_refusal(database, stage, unclaimed).await;
             let again: Vec<_> = failures.into_iter().filter_map(|(waiters, failed)| match failed {
                 AppendFailed::Definite { batch, .. } | AppendFailed::Rolled(batch) => Some((waiters, *batch)),
                 AppendFailed::Unknown(_) => None,
             }).collect();
-            *resent |= !rolled;
+            *resent = next_resent;
             for batch in again.into_iter().rev() {
                 unclaimed.push_front(batch);
             }

@@ -1912,7 +1912,7 @@ class WriterShellTests(ShellCase):
             ("every later batch in flight is drained behind a failure, and only batches no member holds are sent again, once",
              "AppendFailed::Unknown(_) => Ended::MayHold,", "AppendFailed::Unknown(_) => Ended::Absent,"),
             ("every later batch in flight is drained behind a failure, and only batches no member holds are sent again, once",
-             "error: AttemptError::SegmentLog(SegmentLogError::Refused), .. } => Ended::Spent,", "error: AttemptError::SegmentLog(SegmentLogError::Refused), .. } => Ended::Absent,"),
+             "retry_step(&ends, rolled, *resent, stage.is_stopped())", "retry_step(&ends, true, *resent, stage.is_stopped())"),
             ("a write behind an unknown failure is answered unknown, never withdrawn",
              "OutcomeEffect::MayHaveApplied => interrupted(failed.into_error().into_anomaly()),",
              "OutcomeEffect::MayHaveApplied => withdrawn(),"),

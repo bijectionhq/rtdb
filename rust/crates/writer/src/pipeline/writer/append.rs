@@ -546,26 +546,28 @@ impl Authority {
             Err(error) => return Sending::Refused(AttemptError::BeforeAppend(error), Some(Box::new(batch))),
         };
         // The last question before the send, since every earlier step can take a while.
-        if let Err(why) = self.seat.admits().await {
-            if let Some(ticket) = ticket { ticket.unsent(); }
-            let error = match why {
-                WriteRefusal::Fenced => AttemptError::Log(StorageRefusal::Fenced),
-                WriteRefusal::Unwitnessed => AttemptError::BeforeAppend(cell_fence::refused(why)),
-            };
-            return Sending::Refused(error, Some(Box::new(batch)));
-        }
-        #[cfg(test)]
-        self.seat.note_group(batch.frames.len());
-        let sent = batch.append_batch().and_then(|records| self.seat.send(generation, records));
+        let sent = match self.seat.admits().await {
+            Ok(()) => {
+                #[cfg(test)]
+                self.seat.note_group(batch.frames.len());
+                batch.append_batch().and_then(|records| self.seat.send(generation, records)).map_err(AttemptError::Log)
+            }
+            Err(WriteRefusal::Fenced) => Err(AttemptError::Log(StorageRefusal::Fenced)),
+            Err(why @ WriteRefusal::Unwitnessed) => Err(AttemptError::BeforeAppend(cell_fence::refused(why))),
+        };
+        Self::finish_ticket(ticket, &sent);
         match sent {
-            Ok(flight) => {
-                drop(ticket);
-                self.observe(flight, batch)
-            }
-            Err(refused) => {
-                if let Some(ticket) = ticket { ticket.unsent(); }
-                Sending::Refused(AttemptError::Log(refused), Some(Box::new(batch)))
-            }
+            Ok(flight) => self.observe(flight, batch),
+            Err(error) => Sending::Refused(error, Some(Box::new(batch))),
+        }
+    }
+
+    fn finish_ticket(ticket: Option<GateTicket>, sent: &std::result::Result<InFlight, AttemptError>) {
+        use send_step::TicketAction;
+        match send_step::ticket_step(ticket, sent) {
+            TicketAction::Exempt => {}
+            TicketAction::Publish(held) => drop(held),
+            TicketAction::Cancel(held) => held.unsent(),
         }
     }
 

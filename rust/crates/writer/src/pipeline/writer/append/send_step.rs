@@ -45,9 +45,41 @@ pub(super) fn claim_holds(upper: i64, passed: u64, end: i64) -> bool {
     (upper as i128) + (passed as i128) < end as i128
 }
 
+/// Only a group handed to the log may raise the sent extent on ticket release.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum TicketAction<T> {
+    Exempt,
+    Publish(T),
+    Cancel(T),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match ticket {
+        None => out == TicketAction::<T>::Exempt,
+        Some(held) => out == if (*sent) is Ok { TicketAction::Publish(held) } else { TicketAction::Cancel(held) },
+    },
+))]
+pub(super) fn ticket_step<T, F, E>(ticket: Option<T>, sent: &Result<F, E>) -> TicketAction<T> {
+    match ticket {
+        None => TicketAction::Exempt,
+        Some(held) if sent.is_ok() => TicketAction::Publish(held),
+        Some(held) => TicketAction::Cancel(held),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_handoff_publishes_the_held_ticket() {
+        let sent = Ok::<(), ()>(());
+        let refused = Err::<(), ()>(());
+        assert!(matches!(ticket_step(Some(5), &sent), TicketAction::Publish(5)));
+        assert!(matches!(ticket_step(Some(5), &refused), TicketAction::Cancel(5)));
+        assert!(matches!(ticket_step(None::<u8>, &sent), TicketAction::Exempt));
+        assert!(matches!(ticket_step(None::<u8>, &refused), TicketAction::Exempt));
+    }
 
     #[test]
     fn a_group_goes_only_before_both_ends() {

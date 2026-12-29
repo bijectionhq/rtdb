@@ -45,6 +45,20 @@ impl<A, S> AttemptError<A, S> {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<A, S> AttemptError<A, S> {
+    /// Recovery needs the log diagnostic even when it cannot rule out a committed batch.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        match out {
+            Some(why) => (*self).cause().1 == Some(*why),
+            None => (*self).cause().1 is None,
+        },
+    ))]
+    pub(super) fn log_refusal_step(&self) -> Option<&S> {
+        match self {
+            Self::Log(why) | Self::MayHold(why) => Some(why),
+            Self::BeforeAppend(_) | Self::Local(_) | Self::Unresolved(_) => None,
+        }
+    }
+
     /// The error of a batch the log may hold: no part of it says that the batch was refused.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         !out.excludes(),
@@ -55,5 +69,19 @@ impl<A, S> AttemptError<A, S> {
             Self::BeforeAppend(error) | Self::Local(error) | Self::Unresolved(error) => Self::Unresolved(error),
             Self::Log(error) | Self::MayHold(error) => Self::MayHold(error),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AttemptError;
+
+    #[test]
+    fn uncertainty_preserves_the_log_diagnostic_only_for_log_errors() {
+        type Failure = AttemptError<u8, u8>;
+        assert_eq!(Failure::Log(3).log_refusal_step(), Some(&3));
+        assert_eq!(Failure::Log(3).unresolved().log_refusal_step(), Some(&3));
+        assert_eq!(Failure::BeforeAppend(3).log_refusal_step(), None);
+        assert_eq!(Failure::Local(3).unresolved().log_refusal_step(), None);
     }
 }

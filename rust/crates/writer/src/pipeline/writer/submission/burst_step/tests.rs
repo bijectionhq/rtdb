@@ -72,3 +72,15 @@ fn the_decisions_are_written_for_tlc() {
         std::fs::write(std::path::Path::new(&directory).join("BurstDecisions.tla"), module).unwrap();
     }
 }
+
+#[test]
+fn rolls_neither_spend_nor_restore_the_one_definite_retry() {
+    let absent = [Ended::Absent];
+    assert_eq!(retry_step(&absent, false, false, false), Some(true));
+    assert_eq!(retry_step(&absent, false, true, false), None);
+    for resent in [false, true] {
+        assert_eq!(retry_step(&absent, true, resent, false), Some(resent));
+        assert_eq!(retry_step(&absent, true, resent, true), None);
+        assert_eq!(retry_step(&[Ended::Absent, Ended::MayHold], true, resent, false), None);
+    }
+}

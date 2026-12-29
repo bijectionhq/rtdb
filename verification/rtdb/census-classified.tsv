@@ -38186,6 +38186,7 @@ rust/crates/writer/src/pipeline/writer/append.rs	encode_group	shell	orchestrates
 rust/crates/writer/src/pipeline/writer/append.rs	encode_group_parallel	shell	seal_tasks of the verified append_w29_step decides how many tasks; orchestrates frame encoding and joins the chunks in order
 rust/crates/writer/src/pipeline/writer/append.rs	encode_idle_special	shell	coordinates writer authority, log preparation and expiry invitations
 rust/crates/writer/src/pipeline/writer/append.rs	encode_one_captured	shell	orchestrates frame encoding and checks the sealed positions and final digest
+rust/crates/writer/src/pipeline/writer/append.rs	finish_ticket	shell	Applies ticket_step to publish the sent extent on drop or cancel the exact unsent ticket.
 rust/crates/writer/src/pipeline/writer/append.rs	gate_ticket	shell	Classifies the hold frames and checks the fence against the family reads and through position of this batch.
 rust/crates/writer/src/pipeline/writer/append.rs	group_anchors	shell	Catches up a missing prefix and collects witness and control anchors under the installed stream coordinates.
 rust/crates/writer/src/pipeline/writer/append.rs	group_charge	shell	Collects command presence and dispatches to client_append or owed_append using is_client_work.
@@ -38222,7 +38223,7 @@ rust/crates/writer/src/pipeline/writer/append.rs	require_timely	shell	Reads rese
 rust/crates/writer/src/pipeline/writer/append.rs	room	shell	waits for room in the log, unless the writer leaves; open callees: room (writer/src/pipeline/writer/leave.rs)
 rust/crates/writer/src/pipeline/writer/append.rs	seal_writes	shell	Visits every write in order, gathers continuing captures for encode_group or returns the singleton encoding admitted by encoding.
 rust/crates/writer/src/pipeline/writer/append.rs	sealed_tail	shell	orchestrates frame encoding and checks the sealed positions and final digest
-rust/crates/writer/src/pipeline/writer/append.rs	send	shell	Prepares each send and consumes the ticket according to send_step::ticket_action.
+rust/crates/writer/src/pipeline/writer/append.rs	send	shell	Reseals stale groups and acquires a fresh gate ticket before the final seat check. Passes the handoff result to finish_ticket before observation.
 rust/crates/writer/src/pipeline/writer/append.rs	settle	shell	forwards the claim, settlement and failure to the sending seat or its waiter
 rust/crates/writer/src/pipeline/writer/append.rs	still_owned	shell	Obtains fresh settlement evidence, applies publish_order::owned and checks that the seat is still live.
 rust/crates/writer/src/pipeline/writer/append.rs	try_promotion	shell	Forwards the live pipeline to apply_staged_group only when publish_order::promotes admits the prefix and witness evidence.
@@ -38536,7 +38537,7 @@ rust/crates/writer/src/pipeline/writer/recovery.rs	ask	shell	recovery_step::stil
 rust/crates/writer/src/pipeline/writer/recovery.rs	at	shell	recovery_step::clock_nanos decides; keeps the first tick as the origin
 rust/crates/writer/src/pipeline/writer/recovery.rs	began	shell	stores the first refusal and starts the watch
 rust/crates/writer/src/pipeline/writer/recovery.rs	begin	shell	Captures the seat and its opening together and projects the opening flags and the writer’s reseal request.
-rust/crates/writer/src/pipeline/writer/recovery.rs	begin_write_recovery	shell	Captures the attempt before withdrawal. Applies the disposition for the mapped anomaly detail and the recovery cause after a local resume.
+rust/crates/writer/src/pipeline/writer/recovery.rs	begin_write_recovery	shell	Captures the failure kind and log_refusal_step diagnostic before consuming the error. Handles corruption or withdrawal before applying the recovery disposition.
 rust/crates/writer/src/pipeline/writer/recovery.rs	check_unfenced	shell	recovery_step::is_fenced decides; withdraws the writer of a quarantined log before it asks the keepers
 rust/crates/writer/src/pipeline/writer/recovery.rs	claim_head	shell	recovery_step::sealed_end and cursor::claimed decide; reads the head once
 rust/crates/writer/src/pipeline/writer/recovery.rs	discard_carried_above	shell	passes the acknowledged place on where there is one and a seat
@@ -38642,7 +38643,7 @@ rust/crates/writer/src/pipeline/writer/submission.rs	can_bypass	shell	Supplies p
 rust/crates/writer/src/pipeline/writer/submission.rs	classify_submission	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	collect_receipt_positions	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	decision_window	shell	Passes the unpublished limit, current usage and available slots to Flow::window.
-rust/crates/writer/src/pipeline/writer/submission.rs	drain_failed_appends	shell	Settles later sends in FIFO order and reports the frontier chosen by holds_none on all observed ends.
+rust/crates/writer/src/pipeline/writer/submission.rs	drain_failed_appends	shell	Drains in send order, reports the frontier from holds_none and supplies the batch endings and presence of a roll to retry_step.
 rust/crates/writer/src/pipeline/writer/submission.rs	ended	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	enqueue	shell	puts one admitted write in the queue of its group
 rust/crates/writer/src/pipeline/writer/submission.rs	estimated_cost	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
@@ -38654,7 +38655,7 @@ rust/crates/writer/src/pipeline/writer/submission.rs	failed_behind	shell	words t
 rust/crates/writer/src/pipeline/writer/submission.rs	fill	shell	Consumes available arrivals while can_fill permits, admitting joins_intake writes against the budget and preserving the first barrier.
 rust/crates/writer/src/pipeline/writer/submission.rs	flight_bytes	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	group_inputs	shell	Advances prepared receipts under the serving writer and borrows each request, prefetch, order, premises, preparation and claims from the same work item.
-rust/crates/writer/src/pipeline/writer/submission.rs	handle_append_failure	shell	Drains failed sends and follows sends_again to either reopen and rewind or resend in original order, or withdraw the suffix and fail the first batch.
+rust/crates/writer/src/pipeline/writer/submission.rs	handle_append_failure	shell	Follows retry_step after draining. Adopts a rolled generation and requeues batches in order on retry, otherwise withdraws the suffix and fails the first batch.
 rust/crates/writer/src/pipeline/writer/submission.rs	has_priority	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	indexed_advance_one	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	intake	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step

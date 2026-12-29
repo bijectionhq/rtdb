@@ -156166,6 +156166,7 @@
         "rtdb_writer::pipeline::writer::append::append_w33_step::reads_trust": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
         "rtdb_writer::pipeline::writer::append::send_step::claim_holds": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
         "rtdb_writer::pipeline::writer::append::send_step::send_timing": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
+        "rtdb_writer::pipeline::writer::append::send_step::ticket_step": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
         "rtdb_writer::pipeline::writer::append::send_step::timely": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
         "rtdb_writer::pipeline::writer::append::stamped::carries": "rust/crates/writer/src/pipeline/writer/append/stamped.rs",
         "rtdb_writer::pipeline::writer::asked::Asked::key": "rust/crates/writer/src/pipeline/writer/asked.rs",
@@ -156178,6 +156179,7 @@
         "rtdb_writer::pipeline::writer::asked::step": "rust/crates/writer/src/pipeline/writer/asked.rs",
         "rtdb_writer::pipeline::writer::asked::told": "rust/crates/writer/src/pipeline/writer/asked.rs",
         "rtdb_writer::pipeline::writer::attempt_error::AttemptError::unresolved": "rust/crates/writer/src/pipeline/writer/attempt_error.rs",
+        "rtdb_writer::pipeline::writer::attempt_error::AttemptError::log_refusal_step": "rust/crates/writer/src/pipeline/writer/attempt_error.rs",
         "rtdb_writer::pipeline::writer::beacon_step::asks_owner_time": "rust/crates/writer/src/pipeline/writer/beacon_step.rs",
         "rtdb_writer::pipeline::writer::beacon_step::horizon_step": "rust/crates/writer/src/pipeline/writer/beacon_step.rs",
         "rtdb_writer::pipeline::writer::beacon_step::moves_witness": "rust/crates/writer/src/pipeline/writer/beacon_step.rs",
@@ -156439,6 +156441,7 @@
         "rtdb_writer::pipeline::writer::submission::burst_step::holds_none": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
         "rtdb_writer::pipeline::writer::submission::burst_step::may_send": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
         "rtdb_writer::pipeline::writer::submission::burst_step::sends_again": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
+        "rtdb_writer::pipeline::writer::submission::burst_step::retry_step": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
         "rtdb_writer::pipeline::writer::submission::burst_step::write_state": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
         "rtdb_writer::pipeline::writer::submission::group_budget::GroupBudget::charge": "rust/crates/writer/src/pipeline/writer/submission/group_budget.rs",
         "rtdb_writer::pipeline::writer::submission::group_budget::GroupBudget::full": "rust/crates/writer/src/pipeline/writer/submission/group_budget.rs",
@@ -159969,6 +159972,27 @@
           "find": "    match prior { Some(at) => at, None => 0 }\n}",
           "replace": "    match prior { Some(at) => at, None => 1 }\n}",
           "defect": "Skip the first record when the fence predates the stream."
+        },
+        "writer_loses_doubtful_log_diagnostic": {
+          "function": "rtdb_writer::pipeline::writer::attempt_error::AttemptError::log_refusal_step",
+          "file": "rust/crates/writer/src/pipeline/writer/attempt_error.rs",
+          "find": "Self::Log(why) | Self::MayHold(why) => Some(why),",
+          "replace": "Self::Log(why) => Some(why), Self::MayHold(_) => None,",
+          "defect": "Hides a log fault from recovery when the batch may have landed."
+        },
+        "writer_roll_restores_spent_retry": {
+          "function": "rtdb_writer::pipeline::writer::submission::burst_step::retry_step",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
+          "find": "Some(if rolled { resent } else { true })",
+          "replace": "Some(!rolled)",
+          "defect": "Restores an already spent refusal retry when a later batch rolls."
+        },
+        "writer_publishes_refused_ticket": {
+          "function": "rtdb_writer::pipeline::writer::append::send_step::ticket_step",
+          "file": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
+          "find": "Some(held) if sent.is_ok() => TicketAction::Publish(held),",
+          "replace": "Some(held) if sent.is_err() => TicketAction::Publish(held),",
+          "defect": "Raises the sent extent for a refused handoff and cancels a real send."
         },
         "writer_send_timing": {
           "function": "rtdb_writer::pipeline::writer::append::send_step::send_timing",

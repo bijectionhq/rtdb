@@ -123,5 +123,17 @@ pub(super) fn sends_again(ends: &[Ended], resent: bool, stopped: bool) -> bool {
     holds_none(ends) && !resent && !stopped
 }
 
+/// Return the retry budget after a permitted resend. A roll preserves the previous
+/// budget, even if an earlier definite refusal already spent it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if none_held(ends@) && !stopped && (rolled || !resent) {
+        Some(resent || !rolled)
+    } else { None },
+))]
+pub(super) fn retry_step(ends: &[Ended], rolled: bool, resent: bool, stopped: bool) -> Option<bool> {
+    if !sends_again(ends, resent && !rolled, stopped) { return None; }
+    Some(if rolled { resent } else { true })
+}
+
 #[cfg(test)]
 mod tests;
