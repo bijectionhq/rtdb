@@ -17059,11 +17059,11 @@ rust/crates/format/src/ipc/file.rs	leg_narrows_put	shell	read_step decides
 rust/crates/format/src/ipc/file.rs	load_dictionary	shell	read_step decides
 rust/crates/format/src/ipc/file.rs	narrow_put_projection	shell	read_step decides
 rust/crates/format/src/ipc/file.rs	new	shell	read_step decides
-rust/crates/format/src/ipc/file.rs	next	shell	read_step decides
+rust/crates/format/src/ipc/file.rs	next	shell	Claims a page with advance_page before reading it so a failed read still advances the iterator.
 rust/crates/format/src/ipc/file.rs	open	shell	read_step decides
 rust/crates/format/src/ipc/file.rs	open_inspected	shell	read_step decides
 rust/crates/format/src/ipc/file.rs	open_pages	shell	read_step decides
-rust/crates/format/src/ipc/file.rs	page_allocation_bound	shell	read_step decides
+rust/crates/format/src/ipc/file.rs	page_allocation_bound	shell	Looks up the decode bound with page_bytes and accounts for repeated columns.
 rust/crates/format/src/ipc/file.rs	page_range	shell	read_step decides
 rust/crates/format/src/ipc/file.rs	projection_indices	shell	read_step decides
 rust/crates/format/src/ipc/file.rs	read	shell	Reads a buffered cursor or the newest fetched range selected by sparse_read_in_bounds and sparse_offset, then advances by the bytes read.

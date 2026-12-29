@@ -125,6 +125,7 @@ impl RetainedReader for BufferedReader {
     }
 }
 
+#[cfg(test)]
 #[test]
 fn retained_block_views_end_at_or_before_eof() {
     let mut reader = BufferedReader { buffer: Buffer::from(vec![1u8, 2, 3, 4]), position: 0 };
@@ -133,6 +134,19 @@ fn retained_block_views_end_at_or_before_eof() {
     assert!(reader.block_slice(4..4, true, FILE_BLOCK_ALIGNMENT).unwrap().unwrap().is_empty());
     assert!(reader.block_slice(1..5, true, FILE_BLOCK_ALIGNMENT).unwrap().is_none());
     assert_eq!(file_step::retained_block_len(3, 2, 4), None);
+}
+
+#[cfg(test)]
+#[test]
+fn page_inventory_and_iteration_stop_at_the_same_boundary() {
+    let sizes = [17, 0];
+    assert_eq!(file_step::page_bytes(&sizes, 0), Some(17));
+    assert_eq!(file_step::page_bytes(&sizes, 1), Some(0));
+    assert_eq!(file_step::advance_page(1, sizes.len()), Some(2));
+    assert_eq!(file_step::page_bytes(&sizes, 2), None);
+    assert_eq!(file_step::advance_page(2, sizes.len()), None);
+    assert_eq!(file_step::advance_page(usize::MAX - 1, usize::MAX), Some(usize::MAX));
+    assert_eq!(file_step::advance_page(usize::MAX, usize::MAX), None);
 }
 
 impl ArrowFile {
@@ -238,12 +252,12 @@ impl ArrowFile {
     /// Encoded metadata and body bytes; compressed pages can require a larger decoded allocation.
     #[cfg(test)]
     pub fn encoded_page_size(&self, page: usize) -> Result<usize> {
-        self.encoded_page_sizes.get(page).copied().ok_or_else(|| invalid("Arrow page exceeds its file"))
+        file_step::page_bytes(&self.encoded_page_sizes, page).ok_or_else(|| invalid("Arrow page exceeds its file"))
     }
 
     /// Reserve before reading the page and retain the charge through the returned buffers' lifetime.
     pub fn page_allocation_bound(&self, page: usize) -> Result<usize> {
-        let bound = self.page_decoding_bounds.get(page).copied().ok_or_else(|| invalid("Arrow page exceeds its file"))?;
+        let bound = file_step::page_bytes(&self.page_decoding_bounds, page).ok_or_else(|| invalid("Arrow page exceeds its file"))?;
         self.pages.account_for_repeated_columns(bound)
     }
 
@@ -314,8 +328,8 @@ impl ArrowFile {
 impl Iterator for ArrowFile {
     type Item = Result<RecordBatch>;
     fn next(&mut self) -> Option<Self::Item> {
-        if self.next_page >= self.page_count() { return None; }
-        let page = self.next_page; self.next_page += 1;
+        let page = self.next_page;
+        self.next_page = file_step::advance_page(page, self.page_count())?;
         Some(self.read_page(page))
     }
 }

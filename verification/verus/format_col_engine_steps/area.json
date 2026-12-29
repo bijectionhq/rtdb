@@ -51,6 +51,8 @@
     "proof::col_batch_step::readable_list_kind_allowed": "rust/crates/columnar/src/batch_step.rs",
     "proof::col_batch_step::joined_nullable_child_compatible": "rust/crates/columnar/src/batch_step.rs",
     "proof::ipc_file_step::sparse_read_in_bounds": "rust/crates/format/src/ipc/file_step.rs",
+    "proof::ipc_file_step::advance_page": "rust/crates/format/src/ipc/file_step.rs",
+    "proof::ipc_file_step::page_bytes": "rust/crates/format/src/ipc/file_step.rs",
     "proof::ipc_file_step::discard_ranges": "rust/crates/format/src/ipc/file_step.rs",
     "proof::ipc_file_step::relative_seek": "rust/crates/format/src/ipc/file_step.rs",
     "proof::ipc_file_step::retained_block_len": "rust/crates/format/src/ipc/file_step.rs",
@@ -130,6 +132,40 @@
     "proof::laws::appended_slot_index_in_bounds": "verification/verus/format_col_engine_steps/laws.rs"
   },
   "controls": {
+    "format_ipc_file_step_advance_page": {
+      "defect": "Claims a page at the end of the inventory.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/file_step.rs",
+          "find": "if page >= count { return None; }",
+          "replace": "if page >= count { return Some(page); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/file_step.rs",
+          "function": "advance_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "format_ipc_file_step_page_bytes": {
+      "defect": "Treats an absent page as a zero-byte page.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/file_step.rs",
+          "find": "if page >= sizes.len() { return None; }",
+          "replace": "if page >= sizes.len() { return Some(0); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/file_step.rs",
+          "function": "page_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "format_ipc_file_step_discard_ranges": {
       "defect": "Drains the wrong prefix when the file holds more ranges than requested.",
       "mutate": [

@@ -62326,6 +62326,8 @@
         "rtdb_format::ipc::file::file_step::file_page_decode_route": "rust/crates/format/src/ipc/file_step.rs",
         "rtdb_format::ipc::file::file_step::has_event_markers": "rust/crates/format/src/ipc/file_step.rs",
         "rtdb_format::ipc::file::file_step::narrow_put_matches": "rust/crates/format/src/ipc/file_step.rs",
+        "rtdb_format::ipc::file::file_step::advance_page": "rust/crates/format/src/ipc/file_step.rs",
+        "rtdb_format::ipc::file::file_step::page_bytes": "rust/crates/format/src/ipc/file_step.rs",
         "rtdb_format::ipc::file::file_step::discard_ranges": "rust/crates/format/src/ipc/file_step.rs",
         "rtdb_format::ipc::file::file_step::relative_seek": "rust/crates/format/src/ipc/file_step.rs",
         "rtdb_format::ipc::file::file_step::retained_block_len": "rust/crates/format/src/ipc/file_step.rs",
@@ -63480,6 +63482,20 @@
           "find": "name == \"list\" || name == \"set\" || name == \"struct\"",
           "replace": "name == \"list\" || name == \"struct\"",
           "defect": "Leaves the child of a set at its old file position when the leaf moves."
+        },
+        "format_ipc_file_step_advance_page": {
+          "function": "rtdb_format::ipc::file::file_step::advance_page",
+          "file": "rust/crates/format/src/ipc/file_step.rs",
+          "find": "Some(page + 1)",
+          "replace": "Some(page)",
+          "defect": "Retries the same page after a failed read."
+        },
+        "format_ipc_file_step_page_bytes": {
+          "function": "rtdb_format::ipc::file::file_step::page_bytes",
+          "file": "rust/crates/format/src/ipc/file_step.rs",
+          "find": "Some(sizes[page])",
+          "replace": "Some(sizes[0])",
+          "defect": "Charges every page at the first page’s size."
         },
         "format_ipc_file_step_discard_ranges": {
           "function": "rtdb_format::ipc::file::file_step::discard_ranges",

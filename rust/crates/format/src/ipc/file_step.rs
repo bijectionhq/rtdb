@@ -83,6 +83,29 @@ pub(super) fn retained_block_len(start: usize, end: usize, available: usize) -> 
     end.checked_sub(start)
 }
 
+/// Encoded sizes and decode bounds are both indexed by file page number.
+#[allow(clippy::indexing_slicing, reason = "The page is checked against this inventory.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> page < sizes@.len(),
+        out matches Some(bytes) ==> page < sizes@.len() && bytes == sizes@[page as int],
+))]
+pub(super) fn page_bytes(sizes: &[usize], page: usize) -> Option<usize> {
+    if page >= sizes.len() { return None; }
+    Some(sizes[page])
+}
+
+/// Claim the current page before attempting the read, even if decoding later fails.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> page < count,
+        out matches Some(next) ==> next == page + 1 && next <= count,
+))]
+pub(super) fn advance_page(page: usize, count: usize) -> Option<usize> {
+    if page >= count { return None; }
+    Some(page + 1)
+}
+
 /// Whether an open `ArrowFile` matches the published `PageDirectory` footer inventory.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
