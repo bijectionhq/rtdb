@@ -14094,3 +14094,14 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Run `python3 tools/crate-graph/tools/test_ideal.py`, `python3 verification/rtdb/check_verus_bindings.py --self-test`, `python3 verification/rtdb/check_verus_bindings.py` and `python3 verification/rtdb/check_inventory.py`.
   The former geometry kernel obligations now belong to `python3 verification/in_place.py datum/geometry --controls`, the affected mounted areas and `python3 verification/rtdb/link/run.py --area encounter_pairs --area spatial_distance`.
   Replay the geometry shell controls and refresh the proof census at the qualification revision.
+
+- [ ] refactor(storage-encoding): decide coefficient arithmetic over its bytes under contract (implementation only, unverified, 2026-12-29).
+  `exact_sum/coefficient_step.rs` composes the limb steps under contract, and `coefficient.rs` only wraps the physical type.
+  Nothing was compiled, tested or proved, and `census.tsv` was not regenerated.
+  The rows in `TRACE.md` and `contracts/verification.json` were written by hand.
+  - [ ] Run the Verus area `coefficient_bytes` with its five controls, then `decimal_sum` and `maintained_total`, which mount `exact_sum.rs`.
+  - [ ] Run `python3 verification/in_place.py rust/crates/storage-encoding --controls`.
+  - [ ] Run `cargo test --locked -p rtdb-storage-encoding coefficient` with and without the feature `arrow`.
+  - [ ] Run `python3 verification/rtdb/census.py`.
+  The twelve functions of `keyed.rs` that the census counts as open are the adapters in `mod believed`.
+  Their trait contracts hold only for a lawful key order and a valid tree, so closing them needs that premise in the traits and in every generic caller, and a stated trust in `imbl`.

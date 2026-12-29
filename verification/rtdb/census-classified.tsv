@@ -28218,14 +28218,12 @@ rust/crates/storage-encoding/src/exact_sum.rs	special_name	shell	writes the name
 rust/crates/storage-encoding/src/exact_sum.rs	text	shell	writes each limb with the width of digit_width beside the exponent of exponent_of
 rust/crates/storage-encoding/src/exact_sum.rs	to_decimal_128	shell	zeros_after, narrowed_digits and signed_number choose the digits, the scale and the number
 rust/crates/storage-encoding/src/exact_sum.rs	total	shell	names the case that the proved chosen gives
-rust/crates/storage-encoding/src/exact_sum/coefficient.rs	add	shell	Decodes both operands and wraps the result of coefficients::add_modulo.
-rust/crates/storage-encoding/src/exact_sum/coefficient.rs	coefficient	shell	Constructs the physical coefficient from coefficients::encode without changing its bytes.
+rust/crates/storage-encoding/src/exact_sum/coefficient.rs	add	shell	Passes the bytes of both operands to coefficient_step::added and wraps the answer.
 rust/crates/storage-encoding/src/exact_sum/coefficient.rs	from_le_bytes	shell	Stores the 32 supplied bytes unchanged in the non-Arrow coefficient.
-rust/crates/storage-encoding/src/exact_sum/coefficient.rs	narrow	shell	Passes the four decoded limbs to read_integer for the sign-extension check.
-rust/crates/storage-encoding/src/exact_sum/coefficient.rs	negate	shell	Wraps the two’s-complement limbs returned by magnitude::negated.
-rust/crates/storage-encoding/src/exact_sum/coefficient.rs	negative	shell	Passes the decoded coefficient to coefficients::sign_bit.
-rust/crates/storage-encoding/src/exact_sum/coefficient.rs	widen	shell	Wraps the sign-extended limbs from wide_integer as a coefficient.
-rust/crates/storage-encoding/src/exact_sum/coefficient.rs	words	shell	Passes the physical coefficient bytes to coefficients::decode.
+rust/crates/storage-encoding/src/exact_sum/coefficient.rs	narrow	shell	Passes the coefficient bytes to coefficient_step::narrowed.
+rust/crates/storage-encoding/src/exact_sum/coefficient.rs	negate	shell	Passes the coefficient bytes to coefficient_step::opposite and wraps the answer.
+rust/crates/storage-encoding/src/exact_sum/coefficient.rs	negative	shell	Passes the coefficient bytes to coefficient_step::is_negative.
+rust/crates/storage-encoding/src/exact_sum/coefficient.rs	widen	shell	Wraps the bytes of coefficient_step::widened as a coefficient.
 rust/crates/storage-encoding/src/exact_sum/wide.rs	at_least	shell	compares two whole numbers by one num_bigint call; the exact_sum area states its result as trusted
 rust/crates/storage-encoding/src/exact_sum/wide.rs	bits	shell	reads the bit length by one num_bigint call; the exact_sum area states its result as trusted
 rust/crates/storage-encoding/src/exact_sum/wide.rs	of	shell	passes the four digits of wide_step::halves to of_halves

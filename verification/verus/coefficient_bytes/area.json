@@ -1,0 +1,115 @@
+{
+  "summary": "A signed coefficient of 256 bits is added, negated, compared with zero, widened and narrowed over its 32 little-endian bytes. Addition and negation are exact modulo 2^256, an integer of 128 bits is read back from its bytes, and a coefficient and its opposite add up to zero.",
+  "caller_sources": [
+    "rust/crates/storage-encoding/src/exact_sum/coefficient.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "coefficient_step",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::coefficient_step::limbs_are_read_back": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
+    "proof::coefficient_step::the_top_bit_is_the_sign": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
+    "proof::coefficient_step::added": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
+    "proof::coefficient_step::opposite": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
+    "proof::coefficient_step::is_negative": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
+    "proof::coefficient_step::widened": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
+    "proof::coefficient_step::narrowed": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
+    "proof::laws::a_widened_integer_is_read_back": "verification/verus/coefficient_bytes/laws.rs",
+    "proof::laws::opposites_cancel": "verification/verus/coefficient_bytes/laws.rs"
+  },
+  "controls": {
+    "coefficient_adds_left_twice": {
+      "defect": "Addition uses the left operand twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
+          "find": "add_modulo(one, other)",
+          "replace": "add_modulo(one, one)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
+          "function": "added",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "coefficient_opposite_keeps_sign": {
+      "defect": "The opposite of a coefficient is the coefficient itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
+          "find": "let out = encode(turned);",
+          "replace": "let out = encode(words);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
+          "function": "opposite",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "coefficient_sign_is_inverted": {
+      "defect": "A coefficient at or above zero is called negative.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
+          "find": "    sign_bit(words)\n}",
+          "replace": "    !sign_bit(words)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
+          "function": "is_negative",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "coefficient_widens_without_sign": {
+      "defect": "A negative integer is widened with zeros above it.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
+          "find": "wide_integer(value)",
+          "replace": "{ let words = wide_integer(value); [words[0], words[1], 0, 0] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
+          "function": "widened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "coefficient_narrows_without_check": {
+      "defect": "The upper half is dropped without a look at it.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
+          "find": "    read_integer(words)\n}",
+          "replace": "    read_integer([words[0], words[1], 0, 0])\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
+          "function": "narrowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

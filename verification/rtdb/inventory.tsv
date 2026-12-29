@@ -10861,6 +10861,9 @@ rust/crates/storage-encoding/src/exact_sum/answer.rs	decimal_sum	verus	keep	r-w1
 rust/crates/storage-encoding/src/exact_sum/answer.rs	maintained_total	verus	keep	r-w4-query	Exact decimal accumulation (maintained_total)	design	active
 rust/crates/storage-encoding/src/exact_sum/coefficient.rs	decimal_sum	verus	keep	r-w1-core	Exact decimal accumulation (decimal_sum)	design	active
 rust/crates/storage-encoding/src/exact_sum/coefficient.rs	maintained_total	verus	keep	r-w4-query	Exact decimal accumulation (maintained_total)	design	active
+rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs	coefficient_bytes	verus	keep	r-w4-query	COEFFICIENT-BYTES-1/2: an integer of 128 bits is read back from the 32 bytes of its coefficient, and a coefficient and its opposite add up to zero modulo 2^256 (coefficient_bytes)	design	active
+rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs	decimal_sum	verus	keep	r-w1-core	Exact decimal accumulation (decimal_sum)	design	active
+rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs	maintained_total	verus	keep	r-w4-query	Exact decimal accumulation (maintained_total)	design	active
 rust/crates/storage-encoding/src/exact_sum/coefficients.rs	decimal_sum	verus	keep	r-w1-core	Exact decimal accumulation (decimal_sum)	design	active
 rust/crates/storage-encoding/src/exact_sum/coefficients.rs	maintained_total	verus	keep	r-w4-query	Exact decimal accumulation (maintained_total)	design	active
 rust/crates/storage-encoding/src/exact_sum/decimal_words.rs	decimal_sum	verus	keep	r-w1-core	Exact decimal accumulation (decimal_sum)	design	active

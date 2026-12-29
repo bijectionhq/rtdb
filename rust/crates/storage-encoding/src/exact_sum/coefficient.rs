@@ -2,7 +2,7 @@
 //! Arrow builds store the coefficient directly in the physical decimal type.
 //! Both layouts use the same four little-endian limbs for arithmetic.
 
-use super::{coefficients, magnitude::negated, sum_step};
+use super::coefficient_step as step;
 
 #[cfg(feature = "arrow")]
 pub use arrow_buffer::i256 as Coefficient;
@@ -17,31 +17,24 @@ impl Coefficient {
     pub fn to_le_bytes(self) -> [u8; 32] { self.0 }
 }
 
-fn words(value: Coefficient) -> [u64; 4] {
-    coefficients::decode(value.to_le_bytes())
-}
+pub fn widen(value: i128) -> Coefficient { Coefficient::from_le_bytes(step::widened(value)) }
 
-fn coefficient(words: [u64; 4]) -> Coefficient {
-    Coefficient::from_le_bytes(coefficients::encode(words))
-}
+pub fn narrow(value: Coefficient) -> Option<i128> { step::narrowed(value.to_le_bytes()) }
 
-pub fn widen(value: i128) -> Coefficient { coefficient(sum_step::wide_integer(value)) }
-
-pub fn narrow(value: Coefficient) -> Option<i128> { sum_step::read_integer(words(value)) }
-
-pub fn negative(value: Coefficient) -> bool { coefficients::sign_bit(words(value)) }
+pub fn negative(value: Coefficient) -> bool { step::is_negative(value.to_le_bytes()) }
 
 /// An addressable number of i128 contributions fits exactly.
 /// Digests use the same addition modulo 2^256.
 pub fn add(left: Coefficient, right: Coefficient) -> Coefficient {
-    coefficient(coefficients::add_modulo(words(left), words(right)))
+    Coefficient::from_le_bytes(step::added(left.to_le_bytes(), right.to_le_bytes()))
 }
 
-pub fn negate(value: Coefficient) -> Coefficient { coefficient(negated(words(value))) }
+pub fn negate(value: Coefficient) -> Coefficient { Coefficient::from_le_bytes(step::opposite(value.to_le_bytes())) }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::exact_sum::coefficients::{decode, encode};
 
     #[test]
     fn each_coefficient_bit_keeps_its_little_endian_position() {
@@ -50,9 +43,9 @@ mod tests {
             bytes[bit / 8] = 1 << (bit % 8);
             let mut limbs = [0u64; 4];
             limbs[bit / 64] = 1 << (bit % 64);
-            assert_eq!(words(Coefficient::from_le_bytes(bytes)), limbs);
-            assert_eq!(coefficient(limbs).to_le_bytes(), bytes);
-            assert_eq!(negative(coefficient(limbs)), bit == 255);
+            assert_eq!(decode(bytes), limbs);
+            assert_eq!(encode(limbs), bytes);
+            assert_eq!(negative(Coefficient::from_le_bytes(bytes)), bit == 255);
         }
     }
 

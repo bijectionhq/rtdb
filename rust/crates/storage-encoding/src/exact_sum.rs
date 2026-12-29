@@ -21,6 +21,9 @@
 mod answer;
 #[path = "exact_sum/coefficient.rs"]
 pub mod coefficient;
+#[path = "exact_sum/coefficient_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod coefficient_step;
 #[path = "exact_sum/coefficients.rs"]
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

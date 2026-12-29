@@ -5192,6 +5192,10 @@
       "status": "unproved"
     },
     {
+      "id": "verus/coefficient_bytes",
+      "status": "unproved"
+    },
+    {
       "id": "verus/coercion",
       "status": "unproved"
     },

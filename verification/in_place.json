@@ -148906,6 +148906,13 @@
         "rtdb_storage_encoding::exact_sum::abs_i128": "rust/crates/storage-encoding/src/exact_sum.rs",
         "rtdb_storage_encoding::exact_sum::abs_i64": "rust/crates/storage-encoding/src/exact_sum.rs",
         "rtdb_storage_encoding::exact_sum::both_places_went": "rust/crates/storage-encoding/src/exact_sum.rs",
+        "rtdb_storage_encoding::exact_sum::coefficient_step::added": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
+        "rtdb_storage_encoding::exact_sum::coefficient_step::is_negative": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
+        "rtdb_storage_encoding::exact_sum::coefficient_step::limbs_are_read_back": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
+        "rtdb_storage_encoding::exact_sum::coefficient_step::narrowed": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
+        "rtdb_storage_encoding::exact_sum::coefficient_step::opposite": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
+        "rtdb_storage_encoding::exact_sum::coefficient_step::the_top_bit_is_the_sign": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
+        "rtdb_storage_encoding::exact_sum::coefficient_step::widened": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
         "rtdb_storage_encoding::exact_sum::coefficients::CoefficientSum::add": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",
         "rtdb_storage_encoding::exact_sum::coefficients::CoefficientSum::add_integer": "rust/crates/storage-encoding/src/exact_sum.rs",
         "rtdb_storage_encoding::exact_sum::coefficients::CoefficientSum::integer": "rust/crates/storage-encoding/src/exact_sum.rs",
@@ -164247,6 +164254,41 @@
           "file": "rust/crates/storage-encoding/src/id/placement_rule.rs",
           "find": "|| column == \"_units\" || column == \"_valid_from\"",
           "replace": "|| column == \"_valid_from\""
+        },
+        "encoding_coefficient_adds_left_twice": {
+          "function": "rtdb_storage_encoding::exact_sum::coefficient_step::added",
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
+          "find": "add_modulo(one, other)",
+          "replace": "add_modulo(one, one)",
+          "defect": "Addition uses the left operand twice."
+        },
+        "encoding_coefficient_opposite_keeps_sign": {
+          "function": "rtdb_storage_encoding::exact_sum::coefficient_step::opposite",
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
+          "find": "let out = encode(turned);",
+          "replace": "let out = encode(words);",
+          "defect": "The opposite of a coefficient is the coefficient itself."
+        },
+        "encoding_coefficient_sign_is_inverted": {
+          "function": "rtdb_storage_encoding::exact_sum::coefficient_step::is_negative",
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
+          "find": "    sign_bit(words)\n}",
+          "replace": "    !sign_bit(words)\n}",
+          "defect": "A coefficient at or above zero is called negative."
+        },
+        "encoding_coefficient_widens_without_sign": {
+          "function": "rtdb_storage_encoding::exact_sum::coefficient_step::widened",
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
+          "find": "wide_integer(value)",
+          "replace": "{ let words = wide_integer(value); [words[0], words[1], 0, 0] }",
+          "defect": "A negative integer is widened with zeros above it."
+        },
+        "encoding_coefficient_narrows_without_check": {
+          "function": "rtdb_storage_encoding::exact_sum::coefficient_step::narrowed",
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
+          "find": "    read_integer(words)\n}",
+          "replace": "    read_integer([words[0], words[1], 0, 0])\n}",
+          "defect": "The upper half is dropped without a look at it."
         },
         "coefficient_drops_limb_bit": {
           "function": "rtdb_storage_encoding::exact_sum::coefficients::read_word",
