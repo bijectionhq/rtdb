@@ -26,13 +26,22 @@ pub struct Rival {
 /// What the ordering owner's book answers one decision that carries a turn (SHARD-v2 R40): the attempt's own turn once admitted,
 /// when that turn lapses, and the earlier live turns the submission yields to, in sequence order. It judges a decision's
 /// candidate without the book ([`Check::defer`]).
-#[cfg_attr(not(typed_area), derive(Clone, Debug, Default))]
+#[cfg_attr(not(typed_area), derive(Clone, Debug))]
 pub struct Check {
     /// The sequence of the attempt's own turn; `None` for a submission that holds no attempt.
     pub turn: Option<u64>,
     /// When the attempt's own turn lapses.
     pub lapse: Option<Timestamp>,
     pub rivals: Vec<Rival>,
+}
+
+#[allow(clippy::derivable_impls, reason = "The mounted proof needs the contract of a check without a turn.")]
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_verify)]
+impl Default for Check {
+    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures
+        out.turn is None, out.lapse is None, out.rivals@.len() == 0,
+    ))]
+    fn default() -> Self { Self { turn: None, lapse: None, rivals: Vec::new() } }
 }
 
 /// One live turn of a [`Book`]: whose it is, the footprint it holds and the instant it lapses.
@@ -212,8 +221,12 @@ impl Ended {
     }
 }
 
-#[cfg(not(typed_area))]
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_verify)]
 impl Default for Book {
+    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures
+        out.sound(), out.issued() == 0, out.held() == Map::<u64, Reservation>::empty(),
+        out.fenced() is None, out.succeeds() is None,
+    ))]
     fn default() -> Self { Self::empty() }
 }
 

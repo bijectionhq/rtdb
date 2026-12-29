@@ -2,9 +2,30 @@
 
 use vstd::prelude::*;
 
-use crate::{book::{Book, Reservation}, ticket::{AfterConflict, Refusal, RestoreFence, Ticket}, hash::Digest, timestamp::Timestamp};
+use crate::{book::{Book, Check, Reservation}, ticket::{AfterConflict, Refusal, RestoreFence, Ticket}, hash::Digest, timestamp::Timestamp};
 
 verus! {
+
+fn replay_starts_at_the_issued_floor_without_live_turns(floor: u64) {
+    let mut book = Book::default();
+    book.resume_above(floor);
+    assert(book.sound());
+    assert(book.issued() == floor);
+    assert(book.held() == Map::<u64, Reservation>::empty());
+    assert(book.fenced() is None);
+    assert(book.succeeds() is None);
+
+    let actual = book.check(None);
+    let expected = Check::default();
+    assert(actual.turn == expected.turn);
+    assert(actual.lapse == expected.lapse);
+    assert(actual.rivals@.len() == 0) by {
+        if actual.rivals@.len() > 0 {
+            assert(book.held().contains_key(actual.rivals@[0].sequence));
+        }
+    }
+    assert(actual.rivals@.len() == expected.rivals@.len());
+}
 
 /// A turn that its holder has used is over: the same ticket is never admitted a second time.
 fn a_used_turn_is_not_admitted_again(

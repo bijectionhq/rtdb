@@ -161,7 +161,18 @@ mod tests {
         let ended = held.fold_reservation(&ReservationRecord { sequence: 12, event: ReservationEvent::Lapsed }).unwrap();
         assert_eq!(admit(&ended, 90, 90), Err(Refusal::Expired));
         assert_eq!(admit(&ended, 90, 89), Err(Refusal::InvalidTicket));
-        assert_eq!(reopen_local_book(ended.reservation_register(), Timestamp(90), 0).unwrap().sequence(), 12);
+        let reopened = reopen_local_book(ended.reservation_register(), Timestamp(90), 0).unwrap();
+        assert_eq!(reopened.sequence(), 12);
+        assert!(reopened.is_empty());
+        assert!(reopened.restore_fence().is_none());
+        assert!(reopened.succession().is_none());
+        let actual = reopened.check(None);
+        let expected = Check::default();
+        for check in [actual, expected] {
+            assert!(check.turn.is_none());
+            assert!(check.lapse.is_none());
+            assert!(check.rivals.is_empty());
+        }
     }
 
     #[test]
