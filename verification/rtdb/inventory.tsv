@@ -11545,8 +11545,14 @@ rust/crates/value/src/time.rs	w22_c19_steps	verus	keep	r-w1-core	W22-C19: Row ra
 rust/crates/storage-encoding/src/time/admission.rs	temporal_fields	verus	keep	r-w1-core	Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes (temporal_fields)	design	active
 rust/crates/value/src/time/admission.rs	temporal_fields	verus	keep	r-w1-core	Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes (temporal_fields)	design	active
 rust/crates/value/src/time/admission.rs	written_valid_time	verus	keep	r-w1-core	The interval constructor preserves literal endpoints and returns the typed range refusal when they are reversed.	design	active
+rust/crates/storage-encoding/src/time/event_op.rs	compaction_step	verus	keep	r-w5-compaction	The merge mask decides the fate of each stored operation during compaction.	design	active
 rust/crates/storage-encoding/src/time/event_op.rs	event_time	verus	keep	r-w1-core	Event position, origin and version order preserve the source coordinates and the row identity (event_time)	design	active
+rust/crates/storage-encoding/src/time/event_op.rs	ledger_mark	verus	keep	r-w2-fold	The mask module used for ledger publication admission matches the stored event operations.	inferred	active
 rust/crates/storage-encoding/src/time/event_op.rs	masked_row	verus	keep	r-w2-fold	Shared input of masked_row: the production operation of a stored event	inferred	active
+rust/crates/storage-encoding/src/time/event_op.rs	page_slots	verus	keep	r-w1-core	For each stored operation a page patch preserves the read under the named erase.	design	active
+rust/crates/storage-encoding/src/time/event_op.rs	point_cell	verus	keep	r-w2-fold	The stored operation determines whether a point read shows a slice, refuses it or stops before older versions.	design	active
+rust/crates/storage-encoding/src/time/event_op.rs	restored_erase	verus	keep	r-w1-core	The erase mask on a restored read acts on the stored operation of the version.	design	active
+rust/crates/storage-encoding/src/time/event_op.rs	settled_values	verus	keep	r-w2-fold	The event header used by the fold carries the production operation of each stored version.	inferred	active
 rust/crates/storage-encoding/src/time/event_op.rs	shown_fragments	verus	keep	r-w2-fold	A read shows each instant of a version once, and only where no newer version took it over	design	active
 rust/crates/storage-encoding/src/time/event_op.rs	stored_op	verus	keep	r-w1-core	Header of a stored event (no Lean rule): the operation that it tells is the one of the event (stored_op)	design	active
 rust/crates/storage-encoding/src/time/event_op.rs	w26_c02_steps	verus	keep	r-w1-core	W26-C02: Compaction events, rebuilt row coverage, partition ordinals and cross-join delivery. (w26_c02_steps)	design	active
