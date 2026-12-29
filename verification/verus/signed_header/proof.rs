@@ -1,6 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_storage_encoding;
+extern crate self as rtdb_domain;
 extern crate self as logkeeper_contract;
 extern crate self as rtdb_history;
 extern crate self as rtdb_value;
@@ -23,7 +24,7 @@ mod line;
 #[path = "../../../rust/crates/storage-encoding/src/coord/cut.rs"]
 mod cut;
 pub mod coord {
-    pub use crate::{cut::{Cut, TimedCut}, database::DatabaseId, line::WriterEpoch, database::Version};
+    pub use crate::{cut::{Cut, TimedCut}, database::{DatabaseId, Version}, line::{Lsn, WriterEpoch}};
 }
 pub use line::Lsn;
 
@@ -62,7 +63,8 @@ mod carried {
     pub fn unfit_import() -> Anomaly { Anomaly(Vec::new()) }
     }
 }
-pub use carried::{ClusterId, ClockBounds, SegmentHeader, SegmentId};
+pub use carried::{ClusterId, SegmentHeader, SegmentId};
+pub mod lapse { pub use crate::carried::ClockBounds; }
 use carried::{
     extension_unsupported, malformed, misaligned, own_history, unaligned_cut, unfit_import, unheld_version, unmapped_version,
     unsupported_stream,

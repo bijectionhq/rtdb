@@ -1,6 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_storage_encoding;
+extern crate self as rtdb_domain;
 extern crate self as logkeeper_contract;
 extern crate self as rtdb_history;
 extern crate self as rtdb_value;
@@ -30,7 +31,7 @@ mod line;
 #[path = "../../../rust/crates/storage-encoding/src/coord/cut.rs"]
 mod cut;
 pub mod coord {
-    pub use crate::{cut::{Cut, TimedCut}, database::DatabaseId, line::WriterEpoch, database::Version};
+    pub use crate::{cut::{Cut, TimedCut}, database::{DatabaseId, Version}, line::{Lsn, WriterEpoch}};
 }
 pub use line::Lsn;
 
@@ -147,7 +148,8 @@ mod carried {
     pub const CONTINUING_FRAME_HEADER_MAX_BYTES: usize = 125;
     }
 }
-pub use carried::{ClusterId, ClockBounds, SegmentHeader, SegmentId};
+pub use carried::{ClusterId, SegmentHeader, SegmentId};
+pub mod lapse { pub use crate::carried::ClockBounds; }
 use carried::{
     CONTINUING_FRAME_HEADER_MAX_BYTES, own_history, unfit_import, unread_birth, unset_statement,
 };
