@@ -14229,6 +14229,470 @@
         }
       }
     },
+    "rust/crates/maintenance": {
+      "source": "776fcd9ffc747d3c95c2e6d985dc4546216b3bbfe68a3c2b517d39a07e2d6397",
+      "functions": {
+        "rust/crates/maintenance/src/carry_step.rs": {
+          "47": "rtdb_maintenance::carry_step::carries",
+          "60": "rtdb_maintenance::carry_step::keeps_entry",
+          "66": "rtdb_maintenance::carry_step::none_lacks",
+          "87": "rtdb_maintenance::carry_step::run_to_store"
+        },
+        "rust/crates/maintenance/src/compact/archive_step.rs": {
+          "22": "rtdb_maintenance::compact::archive_step::cold_eligible",
+          "48": "rtdb_maintenance::compact::archive_step::archived"
+        },
+        "rust/crates/maintenance/src/compact/cohort_step.rs": {
+          "35": "rtdb_maintenance::compact::step::cohort_step::changed_entity",
+          "42": "rtdb_maintenance::compact::step::cohort_step::needs_scan",
+          "49": "rtdb_maintenance::compact::step::cohort_step::exceptional",
+          "56": "rtdb_maintenance::compact::step::cohort_step::reset_time",
+          "63": "rtdb_maintenance::compact::step::cohort_step::live_action",
+          "70": "rtdb_maintenance::compact::step::cohort_step::action",
+          "77": "rtdb_maintenance::compact::step::cohort_step::copies_fit",
+          "85": "rtdb_maintenance::compact::step::cohort_step::copy_bytes"
+        },
+        "rust/crates/maintenance/src/compact/cold_target.rs": {
+          "36": "rtdb_maintenance::compact::cold_tier::cold_target::ColdTableProfile::rows",
+          "47": "rtdb_maintenance::compact::cold_tier::cold_target::cold_rows",
+          "67": "rtdb_maintenance::compact::cold_tier::cold_target::ColdTarget::arrow",
+          "78": "rtdb_maintenance::compact::cold_tier::cold_target::ColdTarget::parquet"
+        },
+        "rust/crates/maintenance/src/compact/cold_tier_step.rs": {
+          "27": "rtdb_maintenance::compact::cold_tier::cold_tier_step::file_size",
+          "34": "rtdb_maintenance::compact::cold_tier::cold_tier_step::patch_share",
+          "41": "rtdb_maintenance::compact::cold_tier::cold_tier_step::group_sizes",
+          "48": "rtdb_maintenance::compact::cold_tier::cold_tier_step::warm_micros",
+          "55": "rtdb_maintenance::compact::cold_tier::cold_tier_step::cold_output",
+          "63": "rtdb_maintenance::compact::cold_tier::cold_tier_step::warm_rows",
+          "70": "rtdb_maintenance::compact::cold_tier::cold_tier_step::trie_level",
+          "77": "rtdb_maintenance::compact::cold_tier::cold_tier_step::historical_trie",
+          "86": "rtdb_maintenance::compact::cold_tier::cold_tier_step::ceiling_micros",
+          "93": "rtdb_maintenance::compact::cold_tier::cold_tier_step::archive_profile",
+          "100": "rtdb_maintenance::compact::cold_tier::cold_tier_step::manifest_room"
+        },
+        "rust/crates/maintenance/src/compact/decision_step.rs": {
+          "38": "rtdb_maintenance::compact::decision_step::emission"
+        },
+        "rust/crates/maintenance/src/compact/fate_step.rs": {
+          "64": "rtdb_maintenance::compact::fate_step::CellsSeen::none",
+          "72": "rtdb_maintenance::compact::fate_step::CellsSeen::with",
+          "107": "rtdb_maintenance::compact::fate_step::CellsSeen::current_until",
+          "120": "rtdb_maintenance::compact::fate_step::date_holds"
+        },
+        "rust/crates/maintenance/src/compact/horizon_step.rs": {
+          "29": "rtdb_maintenance::compact::horizon_step::last_prunable",
+          "41": "rtdb_maintenance::compact::horizon_step::system_cell_closed",
+          "52": "rtdb_maintenance::compact::horizon_step::horizon_of_whole"
+        },
+        "rust/crates/maintenance/src/compact/kept_date.rs": {
+          "49": "rtdb_maintenance::compact::kept_date::kept",
+          "63": "rtdb_maintenance::compact::kept_date::KeptDate::bound"
+        },
+        "rust/crates/maintenance/src/compact/merge_step.rs": {
+          "25": "rtdb_maintenance::compact::step::merge_step::erases",
+          "35": "rtdb_maintenance::compact::step::merge_step::redacted",
+          "46": "rtdb_maintenance::compact::step::merge_step::scan_without_visiting",
+          "54": "rtdb_maintenance::compact::step::merge_step::needs_resolution",
+          "64": "rtdb_maintenance::compact::step::merge_step::next_cohort",
+          "76": "rtdb_maintenance::compact::step::merge_step::transition",
+          "85": "rtdb_maintenance::compact::step::merge_step::hidden",
+          "93": "rtdb_maintenance::compact::step::merge_step::resolved"
+        },
+        "rust/crates/maintenance/src/compact/neighbour_step.rs": {
+          "31": "rtdb_maintenance::compact::neighbour_step::target_bytes",
+          "42": "rtdb_maintenance::compact::neighbour_step::merge_together",
+          "67": "rtdb_maintenance::compact::neighbour_step::takes_another_task",
+          "75": "rtdb_maintenance::compact::neighbour_step::rewritten_alone"
+        },
+        "rust/crates/maintenance/src/compact/offload_step.rs": {
+          "56": "rtdb_maintenance::compact::offload_step::may_leave",
+          "67": "rtdb_maintenance::compact::offload_step::answers_for"
+        },
+        "rust/crates/maintenance/src/compact/resolution_step.rs": {
+          "28": "rtdb_maintenance::compact::step::resolution_step::fresh",
+          "35": "rtdb_maintenance::compact::step::resolution_step::cohort_time",
+          "44": "rtdb_maintenance::compact::step::resolution_step::advance",
+          "54": "rtdb_maintenance::compact::step::resolution_step::inspect_exceptions",
+          "61": "rtdb_maintenance::compact::step::resolution_step::reset_calculator",
+          "68": "rtdb_maintenance::compact::step::resolution_step::after_event",
+          "75": "rtdb_maintenance::compact::step::resolution_step::fragment_count",
+          "82": "rtdb_maintenance::compact::step::resolution_step::same_time"
+        },
+        "rust/crates/maintenance/src/compact/route/route_step.rs": {
+          "49": "rtdb_maintenance::compact::route::route_step::day_before",
+          "60": "rtdb_maintenance::compact::route::route_step::days_to_monday",
+          "66": "rtdb_maintenance::compact::route::route_step::first_month",
+          "78": "rtdb_maintenance::compact::route::route_step::span_months"
+        },
+        "rust/crates/maintenance/src/compact/row_fate.rs": {
+          "108": "rtdb_maintenance::compact::row_fate::merged",
+          "115": "rtdb_maintenance::compact::row_fate::fate",
+          "150": "rtdb_maintenance::compact::row_fate::judge"
+        },
+        "rust/crates/maintenance/src/compact/same_time_step.rs": {
+          "15": "rtdb_maintenance::compact::same_time_step::stays_whole",
+          "21": "rtdb_maintenance::compact::same_time_step::part_stays",
+          "54": "rtdb_maintenance::compact::same_time_step::PartsSeen::none",
+          "62": "rtdb_maintenance::compact::same_time_step::PartsSeen::with",
+          "91": "rtdb_maintenance::compact::same_time_step::PartsSeen::staying"
+        },
+        "rust/crates/maintenance/src/compact/step/row_step.rs": {
+          "49": "rtdb_maintenance::compact::step::row_step::turn",
+          "67": "rtdb_maintenance::compact::step::row_step::plan",
+          "76": "rtdb_maintenance::compact::step::row_step::whole_row",
+          "84": "rtdb_maintenance::compact::step::row_step::asks_cohort",
+          "92": "rtdb_maintenance::compact::step::row_step::cohort_marker",
+          "100": "rtdb_maintenance::compact::step::row_step::covered",
+          "108": "rtdb_maintenance::compact::step::row_step::uncovered"
+        },
+        "rust/crates/maintenance/src/compact/visit_step.rs": {
+          "28": "rtdb_maintenance::compact::step::visit_step::asks_cohort",
+          "36": "rtdb_maintenance::compact::step::visit_step::marker",
+          "48": "rtdb_maintenance::compact::step::visit_step::tied_time",
+          "56": "rtdb_maintenance::compact::step::visit_step::merged",
+          "67": "rtdb_maintenance::compact::step::visit_step::at_last_time"
+        },
+        "rust/crates/maintenance/src/derived_lane_step.rs": {
+          "28": "rtdb_maintenance::derived_lane::derived_lane_step::needs_build",
+          "35": "rtdb_maintenance::derived_lane::derived_lane_step::retire_history",
+          "42": "rtdb_maintenance::derived_lane::derived_lane_step::scratch_limit",
+          "50": "rtdb_maintenance::derived_lane::derived_lane_step::metadata_budget",
+          "58": "rtdb_maintenance::derived_lane::derived_lane_step::can_publish",
+          "65": "rtdb_maintenance::derived_lane::derived_lane_step::definition_version",
+          "72": "rtdb_maintenance::derived_lane::derived_lane_step::read_pattern",
+          "79": "rtdb_maintenance::derived_lane::derived_lane_step::input_bytes"
+        },
+        "rust/crates/maintenance/src/driver_step.rs": {
+          "36": "rtdb_maintenance::driver::driver_step::signal_capacity",
+          "41": "rtdb_maintenance::driver::driver_step::queue_and_permits",
+          "46": "rtdb_maintenance::driver::driver_step::take_signal",
+          "52": "rtdb_maintenance::driver::driver_step::holds_waiters",
+          "57": "rtdb_maintenance::driver::driver_step::cycle_end",
+          "69": "rtdb_maintenance::driver::driver_step::answers",
+          "78": "rtdb_maintenance::driver::driver_step::may_repeat",
+          "87": "rtdb_maintenance::driver::driver_step::asked_again"
+        },
+        "rust/crates/maintenance/src/failure/failure_step.rs": {
+          "32": "rtdb_maintenance::failure::failure_step::operation_byte",
+          "39": "rtdb_maintenance::failure::failure_step::operation_label",
+          "59": "rtdb_maintenance::failure::failure_step::page_number",
+          "66": "rtdb_maintenance::failure::failure_step::can_blame",
+          "73": "rtdb_maintenance::failure::failure_step::specific_refusal",
+          "81": "rtdb_maintenance::failure::failure_step::file_evidence",
+          "88": "rtdb_maintenance::failure::failure_step::unjudged_removal",
+          "95": "rtdb_maintenance::failure::failure_step::unread_details",
+          "102": "rtdb_maintenance::failure::failure_step::report_refusals",
+          "109": "rtdb_maintenance::failure::failure_step::unjudged_reason",
+          "136": "rtdb_maintenance::failure::failure_step::RemovalState::throttled"
+        },
+        "rust/crates/maintenance/src/job_plan_step.rs": {
+          "30": "rtdb_maintenance::job_plan_step::is_horizon_rewrite_rule",
+          "47": "rtdb_maintenance::job_plan_step::is_cap_rewrite_rule",
+          "77": "rtdb_maintenance::job_plan_step::is_receipt_reclamation_rule",
+          "107": "rtdb_maintenance::job_plan_step::is_drop_rewrite_rule",
+          "136": "rtdb_maintenance::job_plan_step::is_cold_graduation_rule",
+          "165": "rtdb_maintenance::job_plan_step::non_erasure_rank",
+          "197": "rtdb_maintenance::job_plan_step::cap_rewrite_eligible_publication",
+          "210": "rtdb_maintenance::job_plan_step::file_is_inherited_capped",
+          "223": "rtdb_maintenance::job_plan_step::table_pruning_eligible",
+          "237": "rtdb_maintenance::job_plan_step::pruning_inputs_eligible",
+          "250": "rtdb_maintenance::job_plan_step::redate_slot_needed",
+          "264": "rtdb_maintenance::job_plan_step::redate_output_epoch",
+          "277": "rtdb_maintenance::job_plan_step::split_group_ready",
+          "287": "rtdb_maintenance::job_plan_step::next_compaction_level",
+          "296": "rtdb_maintenance::job_plan_step::historical_consolidation_eligible",
+          "315": "rtdb_maintenance::job_plan_step::historical_window_nominated",
+          "328": "rtdb_maintenance::job_plan_step::before_drop_file",
+          "337": "rtdb_maintenance::job_plan_step::cold_graduation_candidate"
+        },
+        "rust/crates/maintenance/src/job_step.rs": {
+          "73": "rtdb_maintenance::job_step::place_beside",
+          "102": "rtdb_maintenance::job_step::may_be_rewritten",
+          "108": "rtdb_maintenance::job_step::first_of",
+          "127": "rtdb_maintenance::job_step::in_turn"
+        },
+        "rust/crates/maintenance/src/jobs/dispatch_step.rs": {
+          "30": "rtdb_maintenance::jobs::dispatch::dispatch_step::local_build",
+          "37": "rtdb_maintenance::jobs::dispatch::dispatch_step::may_yield",
+          "44": "rtdb_maintenance::jobs::dispatch::dispatch_step::retirement_due",
+          "51": "rtdb_maintenance::jobs::dispatch::dispatch_step::plan_sections",
+          "58": "rtdb_maintenance::jobs::dispatch::dispatch_step::revisit",
+          "65": "rtdb_maintenance::jobs::dispatch::dispatch_step::finish",
+          "72": "rtdb_maintenance::jobs::dispatch::dispatch_step::first_error",
+          "79": "rtdb_maintenance::jobs::dispatch::dispatch_step::room",
+          "86": "rtdb_maintenance::jobs::dispatch::dispatch_step::check_stop",
+          "93": "rtdb_maintenance::jobs::dispatch::dispatch_step::retry_worker",
+          "100": "rtdb_maintenance::jobs::dispatch::dispatch_step::replan_after",
+          "129": "rtdb_maintenance::jobs::dispatch::dispatch_step::remote_failure",
+          "152": "rtdb_maintenance::jobs::dispatch::dispatch_step::record_failure"
+        },
+        "rust/crates/maintenance/src/jobs/domain/cold_erasure_step.rs": {
+          "28": "rtdb_maintenance::jobs::domain::cold_erasure::cold_erasure_step::archive_at",
+          "38": "rtdb_maintenance::jobs::domain::cold_erasure::cold_erasure_step::owed",
+          "45": "rtdb_maintenance::jobs::domain::cold_erasure::cold_erasure_step::same_length",
+          "53": "rtdb_maintenance::jobs::domain::cold_erasure::cold_erasure_step::key_matches",
+          "74": "rtdb_maintenance::jobs::domain::cold_erasure::cold_erasure_step::target",
+          "81": "rtdb_maintenance::jobs::domain::cold_erasure::cold_erasure_step::coverage",
+          "88": "rtdb_maintenance::jobs::domain::cold_erasure::cold_erasure_step::successor",
+          "95": "rtdb_maintenance::jobs::domain::cold_erasure::cold_erasure_step::staged"
+        },
+        "rust/crates/maintenance/src/jobs/domain/domain_step.rs": {
+          "79": "rtdb_maintenance::jobs::domain::domain_step::classify_job_refusal",
+          "120": "rtdb_maintenance::jobs::domain::domain_step::classify_removal_report",
+          "155": "rtdb_maintenance::jobs::domain::domain_step::measured_rate_is_slow",
+          "169": "rtdb_maintenance::jobs::domain::domain_step::owed_read_within_budget",
+          "180": "rtdb_maintenance::jobs::domain::domain_step::should_read_owed_before_judging",
+          "193": "rtdb_maintenance::jobs::domain::domain_step::cold_offload_table_within_limit",
+          "208": "rtdb_maintenance::jobs::domain::domain_step::pick_cold_offload_stop",
+          "223": "rtdb_maintenance::jobs::domain::domain_step::cold_offload_oldest_admitted",
+          "243": "rtdb_maintenance::jobs::domain::domain_step::section_failure_already_recorded",
+          "256": "rtdb_maintenance::jobs::domain::domain_step::capture_first",
+          "268": "rtdb_maintenance::jobs::domain::domain_step::captured_result",
+          "283": "rtdb_maintenance::jobs::domain::domain_step::root_is_registered",
+          "292": "rtdb_maintenance::jobs::domain::domain_step::root_missing_is_collected",
+          "303": "rtdb_maintenance::jobs::domain::domain_step::cold_offload_gate",
+          "320": "rtdb_maintenance::jobs::domain::domain_step::finalize_job_execution",
+          "335": "rtdb_maintenance::jobs::domain::domain_step::offload_run_masked"
+        },
+        "rust/crates/maintenance/src/jobs/domain/domain_w29_step.rs": {
+          "31": "rtdb_maintenance::jobs::domain::domain_w29_step::failure_marker",
+          "43": "rtdb_maintenance::jobs::domain::domain_w29_step::is_settled_history",
+          "50": "rtdb_maintenance::jobs::domain::domain_w29_step::judges_rate"
+        },
+        "rust/crates/maintenance/src/jobs/domain/index_planning_step.rs": {
+          "27": "rtdb_maintenance::jobs::domain::index_planning::index_planning_step::retirement_settled",
+          "34": "rtdb_maintenance::jobs::domain::index_planning::index_planning_step::retry_retirement",
+          "41": "rtdb_maintenance::jobs::domain::index_planning::index_planning_step::skip_discovery",
+          "48": "rtdb_maintenance::jobs::domain::index_planning::index_planning_step::retire_name",
+          "55": "rtdb_maintenance::jobs::domain::index_planning::index_planning_step::publish_retirement",
+          "62": "rtdb_maintenance::jobs::domain::index_planning::index_planning_step::erase_floor",
+          "69": "rtdb_maintenance::jobs::domain::index_planning::index_planning_step::cold_budget",
+          "76": "rtdb_maintenance::jobs::domain::index_planning::index_planning_step::cold_limit",
+          "84": "rtdb_maintenance::jobs::domain::index_planning::index_planning_step::plan_table",
+          "95": "rtdb_maintenance::jobs::domain::index_planning::index_planning_step::unbuilt_code",
+          "109": "rtdb_maintenance::jobs::domain::index_planning::index_planning_step::still_owing"
+        },
+        "rust/crates/maintenance/src/jobs/jobs_step.rs": {
+          "25": "rtdb_maintenance::jobs::jobs_step::compaction_horizon",
+          "32": "rtdb_maintenance::jobs::jobs_step::read_frontier",
+          "42": "rtdb_maintenance::jobs::jobs_step::write_frontier",
+          "49": "rtdb_maintenance::jobs::jobs_step::refuse_inputs",
+          "56": "rtdb_maintenance::jobs::jobs_step::derived_match",
+          "63": "rtdb_maintenance::jobs::jobs_step::reply_scope",
+          "70": "rtdb_maintenance::jobs::jobs_step::successor_matches",
+          "77": "rtdb_maintenance::jobs::jobs_step::unexpected_cold",
+          "84": "rtdb_maintenance::jobs::jobs_step::frame_fits",
+          "91": "rtdb_maintenance::jobs::jobs_step::frame_length"
+        },
+        "rust/crates/maintenance/src/jobs/receipt.rs": {
+          "23": "rtdb_maintenance::jobs::receipt::ReceiptWork::default",
+          "51": "rtdb_maintenance::jobs::receipt::from_summaries"
+        },
+        "rust/crates/maintenance/src/jobs/refusals_step.rs": {
+          "21": "rtdb_maintenance::jobs::refusals::refusals_step::same_kind",
+          "28": "rtdb_maintenance::jobs::refusals::refusals_step::trial_only",
+          "35": "rtdb_maintenance::jobs::refusals::refusals_step::keep_job",
+          "42": "rtdb_maintenance::jobs::refusals::refusals_step::minutes",
+          "49": "rtdb_maintenance::jobs::refusals::refusals_step::keep_entry",
+          "56": "rtdb_maintenance::jobs::refusals::refusals_step::same_job",
+          "63": "rtdb_maintenance::jobs::refusals::refusals_step::aside",
+          "70": "rtdb_maintenance::jobs::refusals::refusals_step::unread",
+          "77": "rtdb_maintenance::jobs::refusals::refusals_step::catalog_holds",
+          "88": "rtdb_maintenance::jobs::refusals::refusals_step::keep_wait",
+          "95": "rtdb_maintenance::jobs::refusals::refusals_step::keep_pause"
+        },
+        "rust/crates/maintenance/src/jobs/removal_pace_step.rs": {
+          "23": "rtdb_maintenance::jobs::removal_pace::removal_pace_step::track",
+          "30": "rtdb_maintenance::jobs::removal_pace::removal_pace_step::timed_since",
+          "37": "rtdb_maintenance::jobs::removal_pace::removal_pace_step::removed_bytes",
+          "44": "rtdb_maintenance::jobs::removal_pace::removal_pace_step::accumulate",
+          "51": "rtdb_maintenance::jobs::removal_pace::removal_pace_step::sample",
+          "58": "rtdb_maintenance::jobs::removal_pace::removal_pace_step::sample_micros",
+          "65": "rtdb_maintenance::jobs::removal_pace::removal_pace_step::stalled",
+          "72": "rtdb_maintenance::jobs::removal_pace::removal_pace_step::keep_rate",
+          "79": "rtdb_maintenance::jobs::removal_pace::removal_pace_step::report"
+        },
+        "rust/crates/maintenance/src/jobs/renewal_step.rs": {
+          "25": "rtdb_maintenance::jobs::renewal::renewal_step::renewal_seconds",
+          "32": "rtdb_maintenance::jobs::renewal::renewal_step::retry_seconds",
+          "39": "rtdb_maintenance::jobs::renewal::renewal_step::publishable_seconds",
+          "46": "rtdb_maintenance::jobs::renewal::renewal_step::active",
+          "56": "rtdb_maintenance::jobs::renewal::renewal_step::in_time",
+          "63": "rtdb_maintenance::jobs::renewal::renewal_step::stops",
+          "70": "rtdb_maintenance::jobs::renewal::renewal_step::confirmable",
+          "77": "rtdb_maintenance::jobs::renewal::renewal_step::held_or"
+        },
+        "rust/crates/maintenance/src/jobs/section_step.rs": {
+          "44": "rtdb_maintenance::jobs::section_step::verdict",
+          "59": "rtdb_maintenance::jobs::section_step::owes_cold"
+        },
+        "rust/crates/maintenance/src/jobs/untaken_step.rs": {
+          "48": "rtdb_maintenance::jobs::untaken::untaken_step::counter",
+          "67": "rtdb_maintenance::jobs::untaken::untaken_step::report_order",
+          "77": "rtdb_maintenance::jobs::untaken::untaken_step::compaction",
+          "84": "rtdb_maintenance::jobs::untaken::untaken_step::artefact",
+          "91": "rtdb_maintenance::jobs::untaken::untaken_step::sections",
+          "98": "rtdb_maintenance::jobs::untaken::untaken_step::cold_offload",
+          "105": "rtdb_maintenance::jobs::untaken::untaken_step::cold_sections",
+          "112": "rtdb_maintenance::jobs::untaken::untaken_step::cold_erasure",
+          "119": "rtdb_maintenance::jobs::untaken::untaken_step::reading"
+        },
+        "rust/crates/maintenance/src/key_tables/section_step.rs": {
+          "31": "rtdb_maintenance::key_tables::section_step::drops_empty",
+          "39": "rtdb_maintenance::key_tables::section_step::carries_on",
+          "49": "rtdb_maintenance::key_tables::section_step::recorded_units",
+          "57": "rtdb_maintenance::key_tables::section_step::held_limit",
+          "66": "rtdb_maintenance::key_tables::section_step::owes_run",
+          "74": "rtdb_maintenance::key_tables::section_step::is_run_of",
+          "85": "rtdb_maintenance::key_tables::section_step::is_original",
+          "92": "rtdb_maintenance::key_tables::section_step::precedes",
+          "106": "rtdb_maintenance::key_tables::section_step::earlier",
+          "114": "rtdb_maintenance::key_tables::section_step::later",
+          "121": "rtdb_maintenance::key_tables::section_step::check_occupancy",
+          "128": "rtdb_maintenance::key_tables::section_step::entry_output"
+        },
+        "rust/crates/maintenance/src/maintenance_step.rs": {
+          "51": "rtdb_maintenance::maintenance_step::invalid",
+          "58": "rtdb_maintenance::maintenance_step::closed",
+          "65": "rtdb_maintenance::maintenance_step::cause",
+          "75": "rtdb_maintenance::maintenance_step::code",
+          "85": "rtdb_maintenance::maintenance_step::attach",
+          "95": "rtdb_maintenance::maintenance_step::report",
+          "103": "rtdb_maintenance::maintenance_step::invalid_report",
+          "110": "rtdb_maintenance::maintenance_step::closed_report"
+        },
+        "rust/crates/maintenance/src/merge/dealt.rs": {
+          "59": "rtdb_maintenance::merge::dealt::Dealt::none",
+          "65": "rtdb_maintenance::merge::dealt::Dealt::with",
+          "90": "rtdb_maintenance::merge::dealt::Dealt::into_outputs"
+        },
+        "rust/crates/maintenance/src/merge/input_io/input_step.rs": {
+          "38": "rtdb_maintenance::merge::input_io::input_step::is_retained",
+          "46": "rtdb_maintenance::merge::input_io::input_step::window_start",
+          "55": "rtdb_maintenance::merge::input_io::input_step::window_bytes",
+          "64": "rtdb_maintenance::merge::input_io::input_step::is_first_length",
+          "72": "rtdb_maintenance::merge::input_io::input_step::is_in_window",
+          "81": "rtdb_maintenance::merge::input_io::input_step::window_offset",
+          "89": "rtdb_maintenance::merge::input_io::input_step::reads_nothing",
+          "100": "rtdb_maintenance::merge::input_io::input_step::seek_from",
+          "115": "rtdb_maintenance::merge::input_io::input_step::lends_windows",
+          "123": "rtdb_maintenance::merge::input_io::input_step::window_charge",
+          "131": "rtdb_maintenance::merge::input_io::input_step::decodes_in_place",
+          "139": "rtdb_maintenance::merge::input_io::input_step::with_slack",
+          "147": "rtdb_maintenance::merge::input_io::input_step::copied_batch",
+          "155": "rtdb_maintenance::merge::input_io::input_step::with_array",
+          "163": "rtdb_maintenance::merge::input_io::input_step::retained_primary"
+        },
+        "rust/crates/maintenance/src/merge/layout/layout_step.rs": {
+          "60": "rtdb_maintenance::merge::layout::layout_step::owner",
+          "71": "rtdb_maintenance::merge::layout::layout_step::tree_route",
+          "88": "rtdb_maintenance::merge::layout::layout_step::rows_agree",
+          "96": "rtdb_maintenance::merge::layout::layout_step::depth_fits",
+          "106": "rtdb_maintenance::merge::layout::layout_step::next_depth",
+          "116": "rtdb_maintenance::merge::layout::layout_step::joined",
+          "124": "rtdb_maintenance::merge::layout::layout_step::doubled",
+          "131": "rtdb_maintenance::merge::layout::layout_step::trie_empty",
+          "141": "rtdb_maintenance::merge::layout::layout_step::visit",
+          "156": "rtdb_maintenance::merge::layout::layout_step::earlier",
+          "168": "rtdb_maintenance::merge::layout::layout_step::closed_rows"
+        },
+        "rust/crates/maintenance/src/merge/merge_w33_step.rs": {
+          "24": "rtdb_maintenance::merge::merge_w33_step::keeps_retry_horizons",
+          "30": "rtdb_maintenance::merge::merge_w33_step::resolves_predecessors",
+          "36": "rtdb_maintenance::merge::merge_w33_step::notes_erase_times",
+          "42": "rtdb_maintenance::merge::merge_w33_step::is_shared_time"
+        },
+        "rust/crates/maintenance/src/merge/merge_w35_step.rs": {
+          "51": "rtdb_maintenance::merge::merge_w35_step::tells_outside_bounds",
+          "57": "rtdb_maintenance::merge::merge_w35_step::job_path_leads",
+          "63": "rtdb_maintenance::merge::merge_w35_step::met_cell",
+          "75": "rtdb_maintenance::merge::merge_w35_step::told_recency"
+        },
+        "rust/crates/maintenance/src/merge/planner_step.rs": {
+          "23": "rtdb_maintenance::merge::planner::planner_step::fits_iid",
+          "30": "rtdb_maintenance::merge::planner::planner_step::valid_digit",
+          "37": "rtdb_maintenance::merge::planner::planner_step::valid_part",
+          "56": "rtdb_maintenance::merge::planner::planner_step::same_digit",
+          "63": "rtdb_maintenance::merge::planner::planner_step::overlap",
+          "81": "rtdb_maintenance::merge::planner::planner_step::visit",
+          "89": "rtdb_maintenance::merge::planner::planner_step::can_branch",
+          "97": "rtdb_maintenance::merge::planner::planner_step::child_at"
+        },
+        "rust/crates/maintenance/src/merge/publication/key_tables_w35_step.rs": {
+          "16": "rtdb_maintenance::merge::publication::key_tables_w35_step::primary_date",
+          "22": "rtdb_maintenance::merge::publication::key_tables_w35_step::is_published",
+          "31": "rtdb_maintenance::merge::publication::key_tables_w35_step::fallback_form",
+          "40": "rtdb_maintenance::merge::publication::key_tables_w35_step::carry_target"
+        },
+        "rust/crates/maintenance/src/merge/row_heap.rs": {
+          "126": "rtdb_maintenance::merge::row_heap::from_pages",
+          "270": "rtdb_maintenance::merge::row_heap::take_minimum"
+        },
+        "rust/crates/maintenance/src/merge/schema_step.rs": {
+          "30": "rtdb_maintenance::merge::schema::schema_step::partitioned",
+          "38": "rtdb_maintenance::merge::schema::schema_step::recency_layout",
+          "46": "rtdb_maintenance::merge::schema::schema_step::valid_width",
+          "57": "rtdb_maintenance::merge::schema::schema_step::retainable",
+          "68": "rtdb_maintenance::merge::schema::schema_step::retains_put",
+          "75": "rtdb_maintenance::merge::schema::schema_step::empty_struct",
+          "82": "rtdb_maintenance::merge::schema::schema_step::include_leg",
+          "89": "rtdb_maintenance::merge::schema::schema_step::needs_join",
+          "97": "rtdb_maintenance::merge::schema::schema_step::pad_column"
+        },
+        "rust/crates/maintenance/src/merge_step.rs": {
+          "20": "rtdb_maintenance::merge_step::limits_positive",
+          "28": "rtdb_maintenance::merge_step::prunes_blind",
+          "36": "rtdb_maintenance::merge_step::gives_up_retention",
+          "44": "rtdb_maintenance::merge_step::retains_tasks",
+          "52": "rtdb_maintenance::merge_step::retains_pages",
+          "60": "rtdb_maintenance::merge_step::spills_retained",
+          "68": "rtdb_maintenance::merge_step::records_written",
+          "76": "rtdb_maintenance::merge_step::page_has_room",
+          "84": "rtdb_maintenance::merge_step::one_page",
+          "93": "rtdb_maintenance::merge_step::row_size",
+          "103": "rtdb_maintenance::merge_step::dated",
+          "112": "rtdb_maintenance::merge_step::ceiling_micros",
+          "120": "rtdb_maintenance::merge_step::ends_empty",
+          "128": "rtdb_maintenance::merge_step::spills_to_normalize",
+          "136": "rtdb_maintenance::merge_step::leaves_cold_form"
+        },
+        "rust/crates/maintenance/src/standing_step.rs": {
+          "49": "rtdb_maintenance::standing_step::all_in_time",
+          "100": "rtdb_maintenance::standing_step::measured_rate"
+        },
+        "rust/crates/maintenance/src/typed_projections/typed_projections_step.rs": {
+          "24": "rtdb_maintenance::typed_projections::typed_projections_step::section_publication_needs_check",
+          "37": "rtdb_maintenance::typed_projections::typed_projections_step::section_publication_needs_detached_check",
+          "49": "rtdb_maintenance::typed_projections::typed_projections_step::section_publication_detached_valid",
+          "63": "rtdb_maintenance::typed_projections::typed_projections_step::registry_read_plan"
+        },
+        "rust/crates/maintenance/src/unit_purge_step.rs": {
+          "44": "rtdb_maintenance::unit_purge::unit_purge_step::earlier",
+          "55": "rtdb_maintenance::unit_purge::unit_purge_step::owing",
+          "66": "rtdb_maintenance::unit_purge::unit_purge_step::is_current",
+          "75": "rtdb_maintenance::unit_purge::unit_purge_step::may_hold",
+          "84": "rtdb_maintenance::unit_purge::unit_purge_step::is_ahead",
+          "93": "rtdb_maintenance::unit_purge::unit_purge_step::keeps_table",
+          "101": "rtdb_maintenance::unit_purge::unit_purge_step::bytes_of"
+        },
+        "rust/crates/maintenance/src/walk.rs": {
+          "85": "rtdb_maintenance::walk::Walk::over",
+          "108": "rtdb_maintenance::walk::Walk::turn",
+          "132": "rtdb_maintenance::walk::Asked::answer"
+        },
+        "rust/crates/maintenance/src/walk_step.rs": {
+          "23": "rtdb_maintenance::walk::walk_step::begin",
+          "32": "rtdb_maintenance::walk::walk_step::item_at",
+          "43": "rtdb_maintenance::walk::walk_step::tag_answer",
+          "54": "rtdb_maintenance::walk::walk_step::record_success",
+          "64": "rtdb_maintenance::walk::walk_step::finish_walk",
+          "71": "rtdb_maintenance::walk::walk_step::first_error",
+          "78": "rtdb_maintenance::walk::walk_step::resolve",
+          "85": "rtdb_maintenance::walk::walk_step::all_or_first"
+        }
+      }
+    },
     "rust/crates/net": {
       "source": "46262ce61ddbac2a7a02f6a845a94c2601c66872510f213ef37d6840a2b98b47",
       "functions": {
