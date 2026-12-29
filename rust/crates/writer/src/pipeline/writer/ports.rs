@@ -1371,7 +1371,10 @@ mod local_head_tests {
     async fn local_committed_head_tracks_commits_without_quorum_round_and_clears_after_fence_or_shutdown() {
         let cell = Cell::new();
         cell.create(DATABASE).await;
-        let first = WriterHandle::new(cell.writer(DATABASE, 1).await);
+        let mut first_core = cell.writer(DATABASE, 1).await;
+        first_core.options.flush_max_age = std::time::Duration::from_secs(60);
+        first_core.flush_cut.policy.max_age = std::time::Duration::from_secs(60);
+        let first = WriterHandle::new(first_core);
 
         let initial = first.local_committed_head().expect("seated live writer exposes its local committed head");
         assert_eq!(initial.cut().basis.position(), 0);

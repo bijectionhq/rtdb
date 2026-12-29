@@ -24,7 +24,7 @@ use rtdb_fold_persisted::domain_reclaim::EndedDatabase;
 use rtdb_log::{DurableRoot, RtdbLog};
 use rtdb_writer_retention::standing::{Standings, memory::MemoryStandings};
 
-use crate::cell_logs::{CellLogs, cell_keepers};
+use crate::cell_logs::{CellLogs, cell_keepers, cell_keepers_with_lease};
 
 pub const DATABASE: Uuid = Uuid::from_u128(0x123456789abcdef0123456789abcdef0);
 pub const CHILD: Uuid = Uuid::from_u128(0x223456789abcdef0123456789abcdef0);
@@ -251,40 +251,47 @@ impl Cell {
         Self::with_fold_meta_limits(limits, rtdb_fold_persisted::meta::HeadLimits::default())
     }
 
+    pub fn with_lease(quiet: Duration) -> Self {
+        let lease = Arc::new(ManualLeaseClock::default());
+        Self::with_secrets(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
+            rtdb_fold_persisted::meta::HeadLimits::default(), Arc::new(rtdb_keys::memory::FixedLineageSecret),
+            leased_keyrings(&lease), lease, None, cell_keepers_with_lease(quiet))
+    }
+
     pub fn with_fold_meta_limits(limits: Limits, fold_meta_limits: rtdb_fold_persisted::meta::HeadLimits) -> Self {
         let lease = Arc::new(ManualLeaseClock::default());
-        Self::with_secrets(limits, fold_meta_limits, Arc::new(rtdb_keys::memory::FixedLineageSecret), leased_keyrings(&lease), lease, None)
+        Self::with_secrets(limits, fold_meta_limits, Arc::new(rtdb_keys::memory::FixedLineageSecret), leased_keyrings(&lease), lease, None, cell_keepers())
     }
 
     /// A cell whose databases read their lineage secrets from `secrets`.
     pub fn with_lineage_secrets(secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets>) -> Self {
         let lease = Arc::new(ManualLeaseClock::default());
         Self::with_secrets(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
-            rtdb_fold_persisted::meta::HeadLimits::default(), secrets, leased_keyrings(&lease), lease, None)
+            rtdb_fold_persisted::meta::HeadLimits::default(), secrets, leased_keyrings(&lease), lease, None, cell_keepers())
     }
 
     /// A cell whose units are sealed under `keyrings`, leased on a clock of their own that [`Self::past_lease`] does not
     /// move.
     pub fn with_keyrings(keyrings: Arc<UnitKeyrings>) -> Self {
         Self::with_secrets(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
-            rtdb_fold_persisted::meta::HeadLimits::default(), Arc::new(rtdb_keys::memory::FixedLineageSecret), keyrings, Arc::default(), None)
+            rtdb_fold_persisted::meta::HeadLimits::default(), Arc::new(rtdb_keys::memory::FixedLineageSecret), keyrings, Arc::default(), None, cell_keepers())
     }
 
     /// A cell whose units are sealed under `keyrings`, leased on `lease`, and which ships its history to `copies`.
     pub fn with_recovery_region(keyrings: Arc<UnitKeyrings>, lease: Arc<ManualLeaseClock>, copies: RegionCopies) -> Self {
         Self::with_secrets(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
-            rtdb_fold_persisted::meta::HeadLimits::default(), Arc::new(rtdb_keys::memory::FixedLineageSecret), keyrings, lease, Some(copies))
+            rtdb_fold_persisted::meta::HeadLimits::default(), Arc::new(rtdb_keys::memory::FixedLineageSecret), keyrings, lease, Some(copies), cell_keepers())
     }
 
-    /// Moves the lease clock on by `L_KEY`, past every masking mark and keyring the cell's node holds.
+    /// Moves the lease clock past `L_KEY`, past every masking mark, keyring, and closed-unit answer the cell's node holds.
     pub fn past_lease(&self) {
-        self.lease.advance(rtdb_keys::keyrings::L_KEY);
+        self.lease.advance(rtdb_keys::keyrings::L_KEY + Duration::from_millis(1));
     }
 
     fn with_secrets(
         limits: Limits, fold_meta_limits: rtdb_fold_persisted::meta::HeadLimits,
         lineage_secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets>, keyrings: Arc<UnitKeyrings>, lease: Arc<ManualLeaseClock>,
-        copies: Option<RegionCopies>,
+        copies: Option<RegionCopies>, keepers: rtdb_log::test_support::timed::TimedCluster,
     ) -> Self {
         let shipping = |units: UnitStore| match &copies {
             Some(copies) => units.with_recovery_history(copies.clone()),
@@ -307,7 +314,6 @@ impl Cell {
         let (domain_units, faulty_units) = (shipping(domain_units), shipping(faulty_units));
         let store: Arc<UnitStore> = Arc::new(domain_units.clone());
         let time = Arc::new(AtomicI64::new(10));
-        let keepers = cell_keepers();
         // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
         keepers.set_interval(time.load(Ordering::SeqCst), time.load(Ordering::SeqCst));
         let standings = Arc::new(MemoryStandings::default());

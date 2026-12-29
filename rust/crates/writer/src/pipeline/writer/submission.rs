@@ -2430,6 +2430,7 @@ mod tests {
         let mut database = cell.writer(DATABASE, 1).await;
         database.options.flush_max_age = std::time::Duration::from_secs(60);
         database.flush_cut.policy.max_age = std::time::Duration::from_secs(60);
+        database.apply_transaction(&put(99, 99, "seed")).await.unwrap();
         let stream = database.state().stream;
         let seat = database.db_log.seat().unwrap().clone();
         let writer = WriterHandle::new(database);

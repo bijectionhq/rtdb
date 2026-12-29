@@ -2038,7 +2038,9 @@ async fn an_erase_of_a_unit_that_trained_a_router_commits_and_opens_again() {
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
-    let (writer, epoch) = writer_with_history(&cell).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    writer.options.flush_max_age = std::time::Duration::from_secs(60);
+    writer.flush_cut.policy.max_age = std::time::Duration::from_secs(60);
     let write = submission(&cell, &writer, 1, vec![], vec![put_unit(b"gone", b"only", UNIT), put_value(b"kept", b"row")]);
     let erase = submission(&cell, &writer, 2, vec![], vec![erase_unit(UNIT)]);
     let after = submission(&cell, &writer, 3, vec![], vec![put_value(b"after", b"row")]);
@@ -2218,6 +2220,8 @@ async fn a_serial_submit_replays_an_applied_receipt_after_its_basis_ends() {
     submit(&mut writer, epoch, subject).await;
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"row", b"before")]);
     let erase = submission(&cell, &writer, 2, vec![], vec![erase_unit(UNIT)]);
+    writer.options.flush_max_age = std::time::Duration::from_secs(60);
+    writer.flush_cut.policy.max_age = std::time::Duration::from_secs(60);
     let writer = crate::WriterHandle::new(writer);
     let (_, generation, _) = writer.speculative_head(Some(epoch), None).await.unwrap();
     let submit = |write: adapter::Submit, basis_generation, mark: &rtdb_tx_contract::adapter::AppendMark| {
@@ -2362,11 +2366,12 @@ async fn after_unrecorded_lapses(cell: &Cell, turns: u32, burst: usize) -> (Writ
     }
     drop(writer);
     let mut writer = cell.logs.writer(DATABASE, 2).await.unwrap();
+    writer.write_state.burst_limit = Some(burst);
     writer.options.reservation_policy = turns_of(10_000_000);
     assert_eq!(writer.head().meta.reservation_register().reservations().count(), turns as usize);
-    // Only the clock of this writer: the keepers have witnessed none of that time.
     let before = cell.time.swap(last, Ordering::SeqCst);
     assert!(before < last);
+    cell.logs.set_time(last);
     (writer, before)
 }
 
@@ -2384,6 +2389,7 @@ async fn a_successor_with_an_earlier_clock_counts_no_turn_that_a_grant_replaced(
         drop(writer);
 
         cell.time.store(before, std::sync::atomic::Ordering::SeqCst);
+        cell.logs.set_time(before);
         let successor = cell.writer(DATABASE, 3).await;
         let head = successor.head();
         let register = head.meta.reservation_register();

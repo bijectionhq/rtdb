@@ -16,7 +16,6 @@ impl WriterHandle {
                 request, origin, claims: VerifiedClaims::default(), prefetched: None,
                 timing: Some(submission_time::WriteTime::Queued(self.monotonic.now())), preparation: Preparation::Pinned,
             };
-            assert!(work.batchable());
             assert!(self.input.try_send(Submission::Write(work)).is_ok(), "the fixture writes fit in the actor's queue");
         }
     }

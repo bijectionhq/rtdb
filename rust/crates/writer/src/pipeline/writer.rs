@@ -3028,6 +3028,8 @@ pub(super) struct WriteState {
     pub(super) waiting_held: Arc<std::sync::atomic::AtomicUsize>,
     #[cfg(test)]
     pub(super) preparations: Arc<crate::pipeline::test_support::gated::Preparations>,
+    #[cfg(test)]
+    pub(super) burst_limit: Option<usize>,
 }
 
 #[cfg(test)]
@@ -3058,6 +3060,8 @@ impl WriteState {
             waiting_held: Arc::default(),
             #[cfg(test)]
             preparations: crate::pipeline::test_support::gated::Preparations::new(),
+            #[cfg(test)]
+            burst_limit: None,
         }
     }
 }
@@ -3317,6 +3321,8 @@ impl WriteView<'_> {
     }
 
     pub(super) fn burst_capacity(&self) -> usize {
+        #[cfg(test)]
+        if let Some(limit) = self.database.write_state.burst_limit { return limit; }
         plan_step::adaptive_burst_capacity(DEFAULT_GROUP_SIZE, DEFAULT_GROUP_SIZE, MAX_ADAPTIVE_GROUP_SIZE, rtdb_log::MAX_APPEND_RECORDS)
     }
 

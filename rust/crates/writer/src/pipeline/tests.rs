@@ -3363,7 +3363,7 @@ async fn admission_counts_the_rows_a_stalled_upload_holds() {
 
 #[tokio::test]
 async fn a_leased_confirmation_answers_the_applied_head_only_while_the_lease_holds() {
-    let cell = Cell::new();
+    let cell = Cell::with_lease(std::time::Duration::from_millis(100));
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     let mut leased = None;

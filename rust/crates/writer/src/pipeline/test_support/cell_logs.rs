@@ -58,6 +58,10 @@ pub fn cell_keepers() -> TimedCluster {
     TimedCluster::new(QUIET, Arc::new(SeededEntropy::new(Seed(0))), ProvenTime::new(0))
 }
 
+pub fn cell_keepers_with_lease(quiet: Duration) -> TimedCluster {
+    TimedCluster::with_monotonic(quiet, rtdb_effects::system::monotonic(), Arc::new(SeededEntropy::new(Seed(0))), ProvenTime::new(0))
+}
+
 /// Passive: one cell's databases, their logs on in-process keepers and their objects in one storage domain, as the cell's
 /// nodes act on them.
 #[derive(Clone)]

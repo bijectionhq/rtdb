@@ -2,7 +2,7 @@
 
 use std::{sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}}, time::Duration};
 
-use bijection_effects::Entropy;
+use bijection_effects::{Entropy, Monotonic};
 use bytes::Bytes;
 use futures::future::BoxFuture;
 use logkeeper::{Log, LogBackend, LogId, LogRef, Refusal, TrustedTime};
@@ -80,7 +80,7 @@ pub struct TimedCluster {
     media: MemoryCluster,
     scope: Scope,
     time: ProvenTime,
-    clock: Arc<SimMonotonic>,
+    clock: Arc<dyn Monotonic>,
     entropy: Arc<dyn Entropy>,
     operator: Arc<TestOperator>,
     trim_held: Arc<AtomicBool>,
@@ -88,6 +88,10 @@ pub struct TimedCluster {
 
 impl TimedCluster {
     pub fn new(quiet: Duration, entropy: Arc<dyn Entropy>, time: ProvenTime) -> Self {
+        Self::with_monotonic(quiet, Arc::new(SimMonotonic::new()), entropy, time)
+    }
+
+    pub fn with_monotonic(quiet: Duration, clock: Arc<dyn Monotonic>, entropy: Arc<dyn Entropy>, time: ProvenTime) -> Self {
         let scope = Scope {
             cell: "test".to_owned().try_into().unwrap(),
             pool: PoolId::new("domain".to_owned().try_into().unwrap(), "test".to_owned().try_into().unwrap()),
@@ -97,7 +101,7 @@ impl TimedCluster {
         ).unwrap();
         let operator = Arc::new(TestOperator(Signer::from_seed(&[45; 32])));
         media.config.operator_key = Some(operator.0.public_key());
-        Self { media, scope, time, clock: Arc::new(SimMonotonic::new()), entropy, operator, trim_held: Arc::new(AtomicBool::new(false)) }
+        Self { media, scope, time, clock, entropy, operator, trim_held: Arc::new(AtomicBool::new(false)) }
     }
 
     pub fn set_interval(&self, lower: i64, upper: i64) { self.time.set_interval(lower, upper); }
