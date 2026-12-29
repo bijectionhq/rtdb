@@ -6,7 +6,8 @@
 //! writable, aligned slot of its type that no other argument overlaps.
 //! Only the release field of an Arrow output must be initialized.
 //! Arrow inputs, including the structures transferred by a retained bind, are initialized C Data Interface values.
-//! If `statement_bind_retained` takes the Arrow structures, the producer keeps their backing live until release.
+//! For `statement_bind_retained` the caller lends both initialized headers exclusively in distinct writable slots.
+//! If the call takes the structures, the producer keeps their backing live and immutable until release.
 //! The host supplies the keystore and its callbacks under the contract of `include/rtdb_types.h`.
 //! A null pointer that the call needs is refused.
 //! Handles are looked up and never dereferenced.
@@ -258,8 +259,8 @@ static ABI: RtdbAbi = RtdbAbi {
     statement_prepare: sql::statement_prepare,
     statement_bind: sql::statement_bind,
     statement_bind_retained: sql::statement_bind_retained,
-    statement_schema: sql::statement_schema,
-    statement_schema_with_parameters: sql::statement_schema_with_parameters,
+    statement_schema: sql::statement_schema::<u32>,
+    statement_schema_with_parameters: sql::statement_schema::<*const FFI_ArrowSchema>,
     statement_query: sql::execute::<sql::Query>,
     statement_update: sql::execute::<sql::Update>,
 };

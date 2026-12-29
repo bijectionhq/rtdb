@@ -8,9 +8,10 @@
 mod session;
 mod settings;
 
-use std::sync::Arc;
+use std::{mem::MaybeUninit, sync::Arc};
 use arrow_array::ffi::FFI_ArrowArray;
 use arrow_schema::ffi::FFI_ArrowSchema;
+use rtdb_budget::memory::MemoryBudget;
 use crate::{RtdbSlice, arrow, bytes, call, calls::Running, fault::Answer, handles::{Handle, Handles}, input, invalid, output, statement, text};
 
 #[allow(unsafe_code)]
@@ -103,31 +104,47 @@ pub(crate) unsafe extern "C" fn statement_new(
     }
 }
 
+#[forbid(unsafe_code)]
+fn with_statement(
+    handles: &'static Handles, statement: u64, operation: u64,
+    work: impl FnOnce(&Arc<statement::StatementHandle>, &Running) -> Answer<()>,
+) -> Answer<()> {
+    let statement = handles.statement(statement)?;
+    let running = statement.enter(operation)?;
+    work(&statement, &running)
+}
+
 #[allow(unsafe_code)]
 pub(crate) unsafe extern "C" fn statement_prepare(statement: u64, operation: u64, error: *mut u64) -> i32 {
-    unsafe {
-        call::<crate::RtdbAbi>(error, |handles| {
-            let statement = handles.statement(statement)?;
-            let running = statement.enter(operation)?;
-            statement.session.region.reads(|| Ok(statement.prepare(running.token())?))
-        })
-    }
+    let prepare = |handles| with_statement(handles, statement, operation, |statement, running| {
+        statement.session.region.reads(|| Ok(statement.prepare(running.token())?))
+    });
+    // SAFETY: the caller lends the optional diagnostic slot for this call.
+    unsafe { call::<crate::RtdbAbi>(error, prepare) }
+}
+
+#[forbid(unsafe_code)]
+fn bind(
+    handles: &'static Handles, statement: u64,
+    import: impl FnOnce(&Arc<MemoryBudget>) -> crate::Result<arrow::BoundArguments>,
+) -> Answer<()> {
+    let statement = handles.statement(statement)?;
+    statement.session.region.reads(|| {
+        let arguments = import(statement.session.region.memory())?;
+        Ok(statement.bind(arguments)?)
+    })
 }
 
 #[allow(unsafe_code)]
 pub(crate) unsafe extern "C" fn statement_bind(
     statement: u64, array: *const FFI_ArrowArray, schema: *const FFI_ArrowSchema, error: *mut u64,
 ) -> i32 {
+    // SAFETY: the producer lends matching immutable inputs through the call.
+    // Only funded copies escape the import, and the diagnostic slot is distinct.
     unsafe {
-        call::<crate::RtdbAbi>(error, |handles| {
-            let statement = handles.statement(statement)?;
-            statement.session.region.reads(|| {
-                // SAFETY: the producer lends matching C Data inputs through the call.
-                // Only funded copies of their buffers reach the statement.
-                let rows = arrow::import_rows(input(array)?, input(schema)?, statement.session.region.memory())?;
-                Ok(statement.bind(rows.copy_arguments()?)?)
-            })
-        })
+        call::<crate::RtdbAbi>(error, |handles| bind(handles, statement, |memory| {
+            arrow::import_rows(input(array)?, input(schema)?, memory)?.copy_arguments()
+        }))
     }
 }
 
@@ -135,65 +152,77 @@ pub(crate) unsafe extern "C" fn statement_bind(
 pub(crate) unsafe extern "C" fn statement_bind_retained(
     statement: u64, array: *mut FFI_ArrowArray, schema: *mut FFI_ArrowSchema, error: *mut u64,
 ) -> i32 {
+    // SAFETY: both headers are initialized, exclusive and distinct from the diagnostic.
+    // The producer keeps transferred storage live until release.
     unsafe {
-        call::<crate::RtdbAbi>(error, |handles| {
-            let statement = handles.statement(statement)?;
-            statement.session.region.reads(|| {
-                // Both are initialized inputs whose ownership the caller offers to transfer.
-                let array = output(array)?.assume_init_mut();
-                let schema = output(schema)?.assume_init_mut();
-                let rows = arrow::import_retained_arguments(array, schema, statement.session.region.memory())?;
-                Ok(statement.bind(rows)?)
-            })
-        })
+        call::<crate::RtdbAbi>(error, |handles| bind(handles, statement, |memory| {
+            let array = output(array)?.assume_init_mut();
+            let schema = output(schema)?.assume_init_mut();
+            arrow::import_retained_arguments(array, schema, memory)
+        }))
     }
 }
 
-#[allow(unsafe_code)]
-pub(crate) unsafe extern "C" fn statement_schema(
-    statement: u64, operation: u64, parameters: u32, out: *mut FFI_ArrowSchema, error: *mut u64,
-) -> i32 {
-    unsafe {
-        call::<crate::RtdbAbi>(error, |handles| {
-            let out = output(out)?;
-            if arrow::output_owned(out) { return Err(invalid("Output Arrow schema is still owned").into()); }
-            let statement = handles.statement(statement)?;
-            let running = statement.enter(operation)?;
-            statement.session.region.reads(|| {
-                let schema = statement.schema(parameters != 0, running.token())?;
-                out.write(arrow::export_schema(&schema.schema, statement.session.region.memory())?);
-                Ok(())
-            })
+#[forbid(unsafe_code)]
+fn deliver_schema(
+    handles: &'static Handles, statement: u64, operation: u64, out: &mut MaybeUninit<FFI_ArrowSchema>,
+    describe: impl FnOnce(&Arc<statement::StatementHandle>, &Running) -> crate::Result<arrow::OwnedSchema>,
+) -> Answer<()> {
+    with_statement(handles, statement, operation, |statement, running| {
+        statement.session.region.reads(|| {
+            let schema = describe(statement, running)?;
+            out.write(arrow::export_schema(&schema.schema, statement.session.region.memory())?);
+            Ok(())
         })
-    }
+    })
+}
+
+pub(super) enum SchemaRequest {
+    Describe { parameters: bool },
+    WithParameters(*const FFI_ArrowSchema),
+}
+
+impl From<u32> for SchemaRequest {
+    fn from(flag: u32) -> Self { Self::Describe { parameters: flag != 0 } }
+}
+
+impl From<*const FFI_ArrowSchema> for SchemaRequest {
+    fn from(schema: *const FFI_ArrowSchema) -> Self { Self::WithParameters(schema) }
 }
 
 #[allow(unsafe_code)]
-pub(crate) unsafe extern "C" fn statement_schema_with_parameters(
-    statement: u64, operation: u64, parameters: *const FFI_ArrowSchema, out: *mut FFI_ArrowSchema, error: *mut u64,
-) -> i32 {
+pub(super) unsafe extern "C" fn statement_schema<P: Copy>(
+    statement: u64, operation: u64, parameters: P, out: *mut FFI_ArrowSchema, error: *mut u64,
+) -> i32
+where SchemaRequest: From<P> {
+    // SAFETY: the table selects the flag or the borrowed C schema by signature.
+    // Reject identical headers before borrowing either. The caller lends distinct
+    // writable slots and initializes the output release field.
     unsafe {
         call::<crate::RtdbAbi>(error, |handles| {
-            if std::ptr::eq(parameters, out) {
+            let request = SchemaRequest::from(parameters);
+            if matches!(request, SchemaRequest::WithParameters(pointer) if std::ptr::eq(pointer, out)) {
                 return Err(invalid("Parameter and output schemas must be distinct").into());
             }
             let out = output(out)?;
             if arrow::output_owned(out) { return Err(invalid("Output Arrow schema is still owned").into()); }
-            let parameters = input(parameters)?;
-            let statement = handles.statement(statement)?;
-            let running = statement.enter(operation)?;
-            statement.session.region.reads(|| {
-                let memory = statement.session.region.memory();
-                if parameters.release().is_none() {
-                    return Err(invalid("Arrow parameter schema has already been released").into());
+            match request {
+                SchemaRequest::Describe { parameters } => deliver_schema(handles, statement, operation, out, |statement, running| {
+                    statement.schema(parameters, running.token())
+                }),
+                SchemaRequest::WithParameters(pointer) => {
+                    let parameters = input(pointer)?;
+                    deliver_schema(handles, statement, operation, out, |statement, running| {
+                        if parameters.release().is_none() {
+                            return Err(invalid("Arrow parameter schema has already been released"));
+                        }
+                        // SAFETY: the producer lends this live tree immutably through conversion.
+                        let schema = arrow::ForeignSchema::borrow(parameters);
+                        let types = arrow::read_parameter_types(schema, statement.session.region.memory())?;
+                        statement.schema_with_types(false, Some(types), running.token())
+                    })
                 }
-                // SAFETY: the producer lends the live, immutable schema tree through this call.
-                let schema = arrow::ForeignSchema::borrow(parameters);
-                let types = arrow::read_parameter_types(schema, memory)?;
-                let schema = statement.schema_with_types(false, Some(types), running.token())?;
-                out.write(arrow::export_schema(&schema.schema, memory)?);
-                Ok(())
-            })
+            }
         })
     }
 }
@@ -235,9 +264,7 @@ pub(super) unsafe extern "C" fn execute<E: Execution>(statement: u64, operation:
     unsafe {
         call::<crate::RtdbAbi>(error, |handles| {
             let out = output(out)?.write(E::EMPTY);
-            let statement = handles.statement(statement)?;
-            let running = statement.enter(operation)?;
-            (E::RUN)(handles, &statement, &running, out)
+            with_statement(handles, statement, operation, |statement, running| (E::RUN)(handles, statement, running, out))
         })
     }
 }

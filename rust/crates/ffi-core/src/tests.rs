@@ -212,6 +212,39 @@ fn structured_commit_keeps_the_abort_after_the_session_closes() {
 }
 
 #[test]
+fn rejected_statement_lookup_leaves_both_bind_inputs_with_the_producer() {
+    let fields = Schema::new(vec![Field::new("x", DataType::Int64, false)]);
+    let records = StructArray::from(RecordBatch::new_empty(Arc::new(fields.clone()))).into_data();
+    for (bind, _) in binds() {
+        let mut array = FFI_ArrowArray::new(&records);
+        let mut schema = FFI_ArrowSchema::try_from(&fields).unwrap();
+        let mut error = 0;
+        let status = unsafe { bind(0, &mut array, &mut schema, &mut error) };
+        assert_eq!(diagnostic(status, error).code, errors::INVALID_HANDLE);
+        assert_taken(&array, &schema, false);
+    }
+}
+
+#[test]
+fn statement_schema_checks_output_ownership_before_lookup_in_both_slots() {
+    let fields = Schema::new(vec![Field::new("x", DataType::Int64, false)]);
+    let parameters = FFI_ArrowSchema::try_from(&fields).unwrap();
+    let mut out = FFI_ArrowSchema::try_from(&fields).unwrap();
+    let mut error = 0;
+    let status = unsafe { (abi().statement_schema)(0, 0, 0, &mut out, &mut error) };
+    let first = diagnostic(status, error);
+    assert_eq!(first.code, errors::INVALID_ARGUMENT);
+    assert_eq!(first.message.as_deref(), Some("Output Arrow schema is still owned"));
+    let status = unsafe { (abi().statement_schema_with_parameters)(0, 0, &parameters, &mut out, &mut error) };
+    let second = diagnostic(status, error);
+    assert_eq!(second.code, first.code);
+    assert_eq!(second.message, first.message);
+    assert!(parameters.release().is_some());
+    assert!(out.release().is_some());
+    assert_eq!(Schema::try_from(&out).unwrap(), fields);
+}
+
+#[test]
 fn typed_statement_schema_borrows_fields_by_position_and_exports_independent_metadata() {
     let mut native = Native::open_ephemeral();
     let operation = native.operation();

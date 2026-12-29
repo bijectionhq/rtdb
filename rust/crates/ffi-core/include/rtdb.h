@@ -113,8 +113,12 @@
  * that failed once has lost rows, and every later call tells the same error and
  * never the end.
  * `write_rows` and `statement_bind` copy the rows, and the caller releases its
- * array and schema after every status. `statement_bind_retained` takes both and
- * leaves their `release` pointers null. Where it was refused before it took them,
+ * array and schema after every status.
+ * For `statement_bind_retained` the caller lends both initialized headers
+ * exclusively in distinct writable slots.
+ * The call takes both and leaves their `release` pointers null.
+ * The producer keeps transferred backing storage live and immutable until release.
+ * Where the call was refused before it took them,
  * a `release` pointer is not null, and the caller still calls it.
  * What an array has under a null is undefined: never show it and never store it.
  *
