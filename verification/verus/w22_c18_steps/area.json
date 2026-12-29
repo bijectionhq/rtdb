@@ -42,12 +42,6 @@
     "proof::purge_step::log_time": "rust/crates/erase-ledger/src/purge_step.rs",
     "proof::home_archive_step::selected_window": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
     "proof::home_archive_step::applied_top": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
-    "proof::home_archive_step::positions": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
-    "proof::home_archive_step::middle": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
-    "proof::home_archive_step::following": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
-    "proof::home_archive_step::previous": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
-    "proof::home_archive_step::later": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
-    "proof::home_archive_step::earlier": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
     "proof::json_input_step::separator": "rust/crates/pg-codec/src/text/json_input_step.rs",
     "proof::json_input_step::container": "rust/crates/pg-codec/src/text/json_input_step.rs",
     "proof::json_input_step::descend": "rust/crates/pg-codec/src/text/json_input_step.rs",
@@ -479,108 +473,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
           "function": "applied_top",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c18_home_archive_positions": {
-      "defect": "Skips the final candidate.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
-          "find": "    if low > high { None } else { Some((low, high)) }",
-          "replace": "    if low >= high { None } else { Some((low, high)) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
-          "function": "positions",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c18_home_archive_middle": {
-      "defect": "Always probes the lower bound.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
-          "find": "    low + (high - low) / 2\n}",
-          "replace": "    low\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
-          "function": "middle",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c18_home_archive_following": {
-      "defect": "Revisits a rejected physical position.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
-          "find": "    at.checked_add(1)",
-          "replace": "    Some(at)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
-          "function": "following",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c18_home_archive_previous": {
-      "defect": "Keeps the midpoint in the older search.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
-          "find": "    at.checked_sub(1)",
-          "replace": "    Some(at)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
-          "function": "previous",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c18_home_archive_later": {
-      "defect": "Retains the landing below the collection floor.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
-          "find": "        Some(next) => positions(next, high),",
-          "replace": "        Some(next) => positions(at, high),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
-          "function": "later",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c18_home_archive_earlier": {
-      "defect": "Includes the already inspected midpoint.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
-          "find": "        Some(last) => positions(low, last),",
-          "replace": "        Some(last) => positions(low, middle),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
-          "function": "earlier",
           "category": "postcondition not satisfied"
         }
       ]

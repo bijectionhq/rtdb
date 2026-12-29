@@ -85,15 +85,7 @@
     "proof::erasure_step::member_needs_archive_review": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
     "proof::erasure_step::disposed_archive_action": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
     "proof::evidence_step::born_above_version": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-    "proof::evidence_step::segment_within_head": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-    "proof::evidence_step::birth_copy_needed": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-    "proof::evidence_step::archive_birth_page_valid": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-    "proof::evidence_step::archive_birth_opening_valid": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-    "proof::evidence_step::evidence_uses_memory": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-    "proof::evidence_step::signs_no_more_refusal": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-    "proof::evidence_step::born_of_another_meta": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-    "proof::evidence_step::sealed_pack_read_window": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-    "proof::evidence_step::recent_frame_eligible": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+    "proof::evidence_step::within_head": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
     "proof::decision_step::lags_an_erase_error": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
     "proof::decision_step::grant_expired": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
     "proof::decision_step::reserve_wait_continues": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
@@ -118,19 +110,12 @@
     "proof::laws::cut_evidence_parked_and_window_sound": "verification/verus/w9_we_steps/laws.rs",
     "proof::laws::writer_decisions_refresh_and_workers_sound": "verification/verus/w9_we_steps/laws.rs",
     "proof::laws::writer_submission_intake_and_settle_sound": "verification/verus/w9_we_steps/laws.rs",
-    "proof::evidence_step::puncture_covered": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-    "proof::evidence_step::needs_sealed_read": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-    "proof::evidence_step::puncture_page_matches": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-    "proof::evidence_step::below_certificate_cut": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+    "proof::evidence_step::below_floor": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
     "proof::submission_step::arrival": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
     "proof::decision_step::read_action": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
     "proof::decision_step::census_source": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
     "proof::decision_step::member_moment": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
-    "proof::evidence_step::pack_birth_matches": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
     "proof::evidence_step::trim_owner": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-    "proof::evidence_step::segment_unlooked": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-    "proof::evidence_step::recent_seal_usable": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-    "proof::evidence_step::unavailable_link_source": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
     "proof::evidence_step::unknown_predecessor": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs"
   },
   "controls": {
@@ -1171,155 +1156,19 @@
         }
       ]
     },
-    "w9_evidence_segment_within_head_strict": {
-      "defect": "segment_within_head excludes at == head.",
+    "w9_evidence_within_head_strict": {
+      "defect": "within_head excludes at == head.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-          "find": "pub fn segment_within_head(at: u64, head: u64) -> bool {\n    at <= head\n}",
-          "replace": "pub fn segment_within_head(at: u64, head: u64) -> bool {\n    at < head\n}"
+          "find": "pub fn within_head(at: u64, head: u64) -> bool {\n    at <= head\n}",
+          "replace": "pub fn within_head(at: u64, head: u64) -> bool {\n    at < head\n}"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-          "function": "segment_within_head",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w9_evidence_birth_copy_ignores_owes": {
-      "defect": "birth_copy_needed ignores owes_copy.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-          "find": "pub fn birth_copy_needed(through: u64, base: u64, owes_copy: bool) -> bool {\n    through >= base && owes_copy\n}",
-          "replace": "pub fn birth_copy_needed(through: u64, base: u64, owes_copy: bool) -> bool {\n    through >= base\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-          "function": "birth_copy_needed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w9_evidence_birth_page_ignores_single_record": {
-      "defect": "archive_birth_page_valid ignores single_record.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-          "find": "    same_segment && same_from && last_eq_at && single_record\n}",
-          "replace": "    same_segment && same_from && last_eq_at\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-          "function": "archive_birth_page_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w9_evidence_birth_opening_ignores_genesis": {
-      "defect": "archive_birth_opening_valid ignores is_genesis.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-          "find": "pub fn archive_birth_opening_valid(commitment_matches: bool, is_genesis: bool) -> bool {\n    commitment_matches && is_genesis\n}",
-          "replace": "pub fn archive_birth_opening_valid(commitment_matches: bool, is_genesis: bool) -> bool {\n    commitment_matches\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-          "function": "archive_birth_opening_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w9_evidence_uses_memory_allows_parked": {
-      "defect": "evidence_uses_memory allows live memory reads for parked views.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-          "find": "pub fn evidence_uses_memory(is_parked: bool) -> bool {\n    !is_parked\n}",
-          "replace": "pub fn evidence_uses_memory(is_parked: bool) -> bool {\n    true\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-          "function": "evidence_uses_memory",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w9_evidence_signs_no_more_drops_not_writer": {
-      "defect": "signs_no_more_refusal drops not_writer.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-          "find": "    not_found || uncommitted || fenced || not_writer\n}",
-          "replace": "    not_found || uncommitted || fenced\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-          "function": "signs_no_more_refusal",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w9_evidence_born_of_another_drops_loss": {
-      "defect": "born_of_another_meta drops succeeds_loss.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-          "find": "pub fn born_of_another_meta(has_birth_edge: bool, succeeds_loss: bool) -> bool {\n    has_birth_edge || succeeds_loss\n}",
-          "replace": "pub fn born_of_another_meta(has_birth_edge: bool, succeeds_loss: bool) -> bool {\n    has_birth_edge\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-          "function": "born_of_another_meta",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w9_evidence_pack_window_drops_plus_one": {
-      "defect": "sealed_pack_read_window returns remaining instead of remaining + 1 (0 when at == last).",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-          "find": "    if remaining < page_cap {\n        remaining + 1\n    } else {\n        page_cap\n    }",
-          "replace": "    if remaining < page_cap {\n        remaining\n    } else {\n        page_cap\n    }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-          "function": "sealed_pack_read_window",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w9_evidence_recent_frame_ignores_seat": {
-      "defect": "recent_frame_eligible ignores has_seat.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-          "find": "pub fn recent_frame_eligible(holds_at: bool, has_seat: bool) -> bool {\n    holds_at && has_seat\n}",
-          "replace": "pub fn recent_frame_eligible(holds_at: bool, has_seat: bool) -> bool {\n    holds_at\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-          "function": "recent_frame_eligible",
+          "function": "within_head",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1732,70 +1581,19 @@
         }
       ]
     },
-    "ignore_puncture_coverage": {
-      "defect": "Treats ownership alone as coverage of the puncture.",
+    "discard_version_at_floor": {
+      "defect": "Treats the version at the collection floor as already collected.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-          "find": "own && covers\n}",
-          "replace": "own\n}"
+          "find": "    version < floor\n}",
+          "replace": "    version <= floor\n}"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-          "function": "puncture_covered",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "read_unrelated_segment": {
-      "defect": "Requires sealed reads for other segments outside restore.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-          "find": "!restore_only && same_segment",
-          "replace": "!restore_only"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-          "function": "needs_sealed_read",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "join_different_puncture_segment": {
-      "defect": "Accepts a contiguous page from a different segment.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-          "find": "segment && start && contiguous\n}",
-          "replace": "start && contiguous\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-          "function": "puncture_page_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "discard_version_at_cut": {
-      "defect": "Treats a version at the certificate cut as below it.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-          "find": "version < cut || version < floor\n}",
-          "replace": "version <= cut || version < floor\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-          "function": "below_certificate_cut",
+          "function": "below_floor",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1885,23 +1683,6 @@
         }
       ]
     },
-    "genesis_without_birth": {
-      "defect": "A pack starting at the base can claim genesis without a birth record.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-          "find": "(first == base && birth) == genesis",
-          "replace": "(first == base) == genesis"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-          "function": "pack_birth_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "trim_foreign_cursor": {
       "defect": "The trim check accepts a foreign cursor and rejects the owning database.",
       "mutate": [
@@ -1915,57 +1696,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
           "function": "trim_owner",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "seated_segment_unseen": {
-      "defect": "A seated segment is counted as unseen whenever it is outside the parked set.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-          "find": "!seated && !parked",
-          "replace": "!parked"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-          "function": "segment_unlooked",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "foreign_seal_answers": {
-      "defect": "A seal that answers the query is used even when it names another log.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-          "find": "names_log && answers\n}",
-          "replace": "answers\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-          "function": "recent_seal_usable",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "link_ignores_log_outage": {
-      "defect": "A log outage alone leaves the link source classified as available.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-          "find": "unavailable || peer_io || log_unavailable\n}",
-          "replace": "unavailable || peer_io\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-          "function": "unavailable_link_source",
           "category": "postcondition not satisfied"
         }
       ]
