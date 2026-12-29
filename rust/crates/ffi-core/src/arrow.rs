@@ -364,13 +364,38 @@ pub(super) fn schema_header(schema: &FFI_ArrowSchema) -> &SchemaHeader {
     unsafe { &*std::ptr::from_ref(schema).cast::<SchemaHeader>() }
 }
 
+/// Visit child slots in annotation order, then the optional dictionary slot.
+/// Only freshly constructed arrow-rs exports own every target exclusively.
+fn export_slots<T>(children: *mut *mut T, count: usize, dictionary: &*mut T) -> impl Iterator<Item = *const *mut T> + '_ {
+    let children = (0..count).map(move |index| children.wrapping_add(index).cast_const());
+    children.chain((!dictionary.is_null()).then_some(std::ptr::from_ref(dictionary)))
+}
+
+#[cfg(test)]
+#[test]
+fn export_slots_preserve_child_order_and_skip_absent_dictionaries() {
+    let mut values = [1, 2, 3];
+    let [first, second, last] = values.each_mut().map(std::ptr::from_mut);
+    let mut children = [first, second];
+    let slots = children.as_mut_ptr();
+    let absent = std::ptr::null_mut::<i32>();
+    assert!(export_slots(std::ptr::null_mut(), 0, &absent).next().is_none());
+    assert!(export_slots(std::ptr::null_mut(), 0, &last).eq([std::ptr::from_ref(&last)]));
+    assert!(export_slots(slots, 2, &absent).eq(children.each_ref().map(std::ptr::from_ref)));
+    assert!(export_slots(slots, 2, &last).eq([
+        std::ptr::from_ref(&children[0]), std::ptr::from_ref(&children[1]), std::ptr::from_ref(&last),
+    ]));
+}
+
 #[allow(unsafe_code)]
 fn attach_export_owner(array: &mut FFI_ArrowArray, owner: Arc<ArrayExport>) {
     let header = array_header(array);
-    // SAFETY: arrow-rs built this array, so it has `n_children` live children that nothing else refers to.
-    for index in 0..array.num_children() { unsafe { attach_export_owner(&mut **header.children.add(index), Arc::clone(&owner)); } }
-    // SAFETY: as above, for the one dictionary.
-    if !header.dictionary.is_null() { unsafe { attach_export_owner(&mut *header.dictionary, Arc::clone(&owner)); } }
+    for slot in export_slots(header.children, array.num_children(), &header.dictionary) {
+        // SAFETY: arrow-rs initialized every slot with a distinct live array.
+        // The unpublished export owns the entire tree exclusively.
+        let child = unsafe { &mut **slot };
+        attach_export_owner(child, Arc::clone(&owner));
+    }
     let lease = Box::new(ArrayLease { private: array.private_data(), release: array.release(), _owner: owner });
     // SAFETY: release_array restores the saved pair before invoking Arrow's release.
     unsafe {
@@ -381,10 +406,12 @@ fn attach_export_owner(array: &mut FFI_ArrowArray, owner: Arc<ArrayExport>) {
 #[allow(unsafe_code)]
 fn retain_schema(schema: &mut FFI_ArrowSchema, reservation: Arc<MemoryReservation>, annotations: &mut impl Iterator<Item = ExportAnnotation>) -> Result<()> {
     let header = schema_header(schema);
-    // SAFETY: arrow-rs built this schema, so it has `n_children` live children that nothing else refers to.
-    for index in 0..header.n_children as usize { unsafe { retain_schema(&mut **header.children.add(index), Arc::clone(&reservation), annotations)?; } }
-    // SAFETY: as above, for the one dictionary.
-    if !header.dictionary.is_null() { unsafe { retain_schema(&mut *header.dictionary, Arc::clone(&reservation), annotations)?; } }
+    for slot in export_slots(header.children, header.n_children as usize, &header.dictionary) {
+        // SAFETY: arrow-rs initialized every slot with a distinct live schema.
+        // The unpublished export owns the entire tree exclusively.
+        let child = unsafe { &mut **slot };
+        retain_schema(child, Arc::clone(&reservation), annotations)?;
+    }
     let format = header.format;
     let mut flags = header.flags;
     let full_format = if schema.format() == "+m" {
