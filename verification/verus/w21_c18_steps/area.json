@@ -99,7 +99,8 @@
     "proof::literals_step::literal_support_step": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::bound_column_step": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::bound_measure_step": "rust/crates/query-operators/src/literals/literals_step.rs",
-    "proof::literals_step::parameter_type_step": "rust/crates/query-operators/src/literals/literals_step.rs"
+    "proof::literals_step::parameter_type_step": "rust/crates/query-operators/src/literals/literals_step.rs",
+    "proof::literals_step::cell_payload_step": "rust/crates/query-operators/src/literals/literals_step.rs"
   },
   "controls": {
     "values_gather_swallows_size_error": {
@@ -1355,6 +1356,23 @@
         {
           "file": "rust/crates/query-operators/src/literals/literals_step.rs",
           "function": "parameter_type_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "null_has_empty_payload": {
+      "defect": "A null cell reports a present zero-byte payload like an empty value.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "if is_null { return None; }",
+          "replace": "if is_null { return Some(0); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "cell_payload_step",
           "category": "postcondition not satisfied"
         }
       ]

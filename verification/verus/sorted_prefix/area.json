@@ -13,7 +13,8 @@
     "proof::laws::sorted_by_a_prefix": "verification/verus/sorted_prefix/laws.rs",
     "proof::laws::a_yes_orders_each_partition": "verification/verus/sorted_prefix/laws.rs",
     "proof::laws::a_yes_keeps_each_partition_together": "verification/verus/sorted_prefix/laws.rs",
-    "proof::laws::a_computed_key_is_no_proof": "verification/verus/sorted_prefix/laws.rs"
+    "proof::laws::a_computed_key_is_no_proof": "verification/verus/sorted_prefix/laws.rs",
+    "proof::sorted_prefix::window_layouts_step": "rust/crates/plan/src/sorted_prefix.rs"
   },
   "controls": {
     "window_repeats_first_partition_column": {
@@ -182,6 +183,23 @@
         {
           "file": "verification/verus/sorted_prefix/laws.rs",
           "function": "a_yes_keeps_each_partition_together",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unsupported_layout_accepts_partial_keys": {
+      "defect": "A failed layout binding returns the keys collected before the unsupported slot as a complete window order.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/sorted_prefix.rs",
+          "find": "return None;\n        };\n        keys.push((slot, layout));",
+          "replace": "return Some(keys);\n        };\n        keys.push((slot, layout));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/sorted_prefix.rs",
+          "function": "window_layouts_step",
           "category": "postcondition not satisfied"
         }
       ]

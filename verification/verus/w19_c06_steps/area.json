@@ -77,7 +77,8 @@
     "proof::schema_step::emit_child_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::aggregate_input_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::case_branch_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::emit_aggregate_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs"
+    "proof::schema_step::emit_aggregate_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+    "proof::schema_step::between_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs"
   },
   "controls": {
     "emitted_child_is_not_retained": {
@@ -910,6 +911,23 @@
         {
           "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
           "function": "emit_aggregate_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "between_skips_upper_bound": {
+      "defect": "BETWEEN accepts an incompatible upper bound after the lower bound passes.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "compare(operand, high)",
+          "replace": "Ok(())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "function": "between_step",
           "category": "postcondition not satisfied"
         }
       ]

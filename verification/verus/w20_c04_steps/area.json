@@ -75,7 +75,9 @@
     "proof::expression_step::case_else_step": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::lowering_step::aggregate_dispatch_step": "rust/crates/sql/src/expression/lowering_step.rs",
     "proof::expression_step::bound_or_step": "rust/crates/sql/src/expression/expression_step.rs",
-    "proof::expression_step::expression_error_step": "rust/crates/sql/src/expression/expression_step.rs"
+    "proof::expression_step::expression_error_step": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::lowering_step::aggregate_input_step": "rust/crates/sql/src/expression/lowering_step.rs",
+    "proof::lowering_step::trunc_field_step": "rust/crates/sql/src/expression/lowering_step.rs"
   },
   "controls": {
     "sql_scalar_modifier_masks_aggregate": {
@@ -895,6 +897,40 @@
         {
           "file": "rust/crates/sql/src/expression/expression_step.rs",
           "function": "expression_error_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "aggregate_loses_operand_type": {
+      "defect": "An aggregate with an argument receives the empty input type even after resolving the operand type.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/lowering_step.rs",
+          "find": "Some(expr) => data_type(expr),",
+          "replace": "Some(expr) => { let _ = data_type(expr); nothing },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/lowering_step.rs",
+          "function": "aggregate_input_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trunc_rejects_nanosecond": {
+      "defect": "An unquoted NANOSECOND keyword fails precision validation.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/lowering_step.rs",
+          "find": "field == \"MICROSECOND\" || field == \"NANOSECOND\",",
+          "replace": "field == \"MICROSECOND\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/lowering_step.rs",
+          "function": "trunc_field_step",
           "category": "postcondition not satisfied"
         }
       ]
