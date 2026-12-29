@@ -53675,6 +53675,97 @@
         "rtdb_fold_persisted::unread_cell::unread_cell_step::on_page_number": "rust/crates/fold-persisted/src/unread_cell_step.rs"
       },
       "controls": {
+        "fold_restore_misses_last_pick": {
+          "function": "rtdb_fold_persisted::history::restore::feed_page::last_picked",
+          "file": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
+          "find": "ensures chosen(history, asked, i),",
+          "replace": "ensures !chosen(history, asked, i),",
+          "defect": "Return an index that fails the restore selection rule."
+        },
+        "fold_restore_reads_undone_version": {
+          "function": "rtdb_fold_persisted::history::restore::feed_page::reads_nothing_undone",
+          "file": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
+          "find": "ensures clear(spans(rows), version, 0),",
+          "replace": "ensures !clear(spans(rows), version, 0),",
+          "defect": "Place a version inside the readable page in an undone span."
+        },
+        "fold_first_ids_lose_minimum": {
+          "function": "rtdb_fold_persisted::persisted::first_ids::a_taken_id_leaves_the_least",
+          "file": "rust/crates/fold-persisted/src/persisted/first_ids.rs",
+          "find": "ensures least_of(after, wanted, met.push(id)),",
+          "replace": "ensures !least_of(after, wanted, met.push(id)),",
+          "defect": "Claim that accepting an ID breaks the selection of the least IDs."
+        },
+        "fold_walk_earlier_key_unsettled": {
+          "function": "rtdb_fold_persisted::persisted::read_set::walk::RangeWalk::a_key_up_to_a_settled_one_is_settled",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "ensures self.settles(sooner),",
+          "replace": "ensures !self.settles(sooner),",
+          "defect": "Leave a key unsettled even though the walk has settled a key at or beyond it."
+        },
+        "fold_walk_unmet_key_first": {
+          "function": "rtdb_fold_persisted::persisted::read_set::walk::RangeWalk::a_settled_key_comes_first",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "ensures comes(self.reverse, key, (t.key)(iid)),",
+          "replace": "ensures comes(self.reverse, (t.key)(iid), key),",
+          "defect": "Order an unmet key before the settled key."
+        },
+        "fold_walk_aside_already_resolved": {
+          "function": "rtdb_fold_persisted::persisted::read_set::walk::RangeWalk::a_walk_stands_with_a_live_key_aside",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "ensures after.stands_beside(t, aside.push(key)), !self.resolved@.contains(key.1),",
+          "replace": "ensures after.stands_beside(t, aside.push(key)), self.resolved@.contains(key.1),",
+          "defect": "Mark the live key set aside as already resolved."
+        },
+        "fold_walk_join_breaks_coverage": {
+          "function": "rtdb_fold_persisted::persisted::read_set::walk::RangeWalk::a_walk_stands_with_the_keys_that_joined",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "|| waits(incoming, iid),\n        ensures after.stands(t),",
+          "replace": "|| waits(incoming, iid),\n        ensures !after.stands(t),",
+          "defect": "Claim that merging incoming keys breaks the walk invariant."
+        },
+        "fold_walk_delivery_breaks_coverage": {
+          "function": "rtdb_fold_persisted::persisted::read_set::walk::RangeWalk::a_walk_stands_without_the_keys_it_gave",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "|| waits(out, iid),\n        ensures after.stands(t),",
+          "replace": "|| waits(out, iid),\n        ensures !after.stands(t),",
+          "defect": "Claim that resolving the delivered keys breaks the walk invariant."
+        },
+        "fold_walk_exhausted_but_unfinished": {
+          "function": "rtdb_fold_persisted::persisted::read_set::walk::RangeWalk::a_walk_without_settled_keys_is_done",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "ensures self.is_done(t),",
+          "replace": "ensures !self.is_done(t),",
+          "defect": "Leave an exhausted walk unfinished when no settled key remains."
+        },
+        "fold_walk_minimum_disagrees": {
+          "function": "rtdb_fold_persisted::persisted::read_set::walk::RangeWalk::the_least_live_key_speaks_for_all",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "ensures is_settled(self.reverse, key, following, live, end) == self.settles(key),",
+          "replace": "ensures is_settled(self.reverse, key, following, live, end) != self.settles(key),",
+          "defect": "Make the least live key give the opposite settlement decision from the full walk."
+        },
+        "fold_walk_wrong_keys": {
+          "function": "rtdb_fold_persisted::persisted::read_set::walk::RangeWalk::the_next_keys_are_new_and_in_order",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "            keyed(t, out),",
+          "replace": "            !keyed(t, out),",
+          "defect": "Claim that the next batch contains a key inconsistent with the store."
+        },
+        "fold_absent_start_has_samples": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::settled_run::an_absent_start_is_not_written",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "find": "ensures written(block, start) == Seq::<T>::empty(),",
+          "replace": "ensures written(block, start) != Seq::<T>::empty(),",
+          "defect": "Report samples for a start absent from the block."
+        },
+        "fold_raised_requires_both_spans": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::undone::raised_reaches",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
+          "find": "== (reached(before, from, to) || reaching(span, from, to)),",
+          "replace": "== (reached(before, from, to) && reaching(span, from, to)),",
+          "defect": "Require both the old spans and the new span to reach the interval."
+        },
         "fold_birth_order_at_start": {
           "function": "rtdb_fold_persisted::durable_roots::birth_order::Done::at_start",
           "file": "rust/crates/fold-persisted/src/durable_roots/birth_order.rs",
@@ -87223,6 +87314,104 @@
         "rtdb_index::zone_rules::SectionZoneMap::with": "rust/crates/index/src/zone_rules.rs"
       },
       "controls": {
+        "index_unmet_slice_splits": {
+          "function": "rtdb_index::derive::moves::an_unmet_slice_stays",
+          "file": "rust/crates/index/src/derive/moves.rs",
+          "find": "ensures whole_run(basis, edits, basis_slice(basis, i)),",
+          "replace": "ensures !whole_run(basis, edits, basis_slice(basis, i)),",
+          "defect": "Deny that a slice untouched by edits remains a whole run."
+        },
+        "index_run_held_as_another_slice": {
+          "function": "rtdb_index::derive::moves::run_is_held",
+          "file": "rust/crates/index/src/derive/moves.rs",
+          "find": "ensures 0 <= i < view.len(), view[i].slice == slice,",
+          "replace": "ensures 0 <= i < view.len(), view[i].slice != slice,",
+          "defect": "Return a position holding a different slice from the requested run."
+        },
+        "index_unmet_basis_hidden": {
+          "function": "rtdb_index::derive::moves::unmet_shows",
+          "file": "rust/crates/index/src/derive/moves.rs",
+          "find": "ensures shows(basis, edits, count, at, Source::Basis(i as usize)),",
+          "replace": "ensures !shows(basis, edits, count, at, Source::Basis(i as usize)),",
+          "defect": "Hide the basis at an instant inside an untouched slice."
+        },
+        "index_put_visibility_reversed": {
+          "function": "rtdb_index::derive::row_changes::a_put_shows_where_it_is_on_top",
+          "file": "rust/crates/index/src/derive/row_changes.rs",
+          "find": "ensures shows(spans, changes, count, at, Source::Put(k)) == on_top(history, basis + count, basis + k, at),",
+          "replace": "ensures shows(spans, changes, count, at, Source::Put(k)) != on_top(history, basis + count, basis + k, at),",
+          "defect": "Show a put exactly when its version is not on top."
+        },
+        "index_run_wrong_owner": {
+          "function": "rtdb_index::derive::row_changes::a_run_is_a_slice",
+          "file": "rust/crates/index/src/derive/row_changes.rs",
+          "find": "ensures 0 <= k < spans.len(), spans[k] == (slice.lo, slice.hi), owners[k] == slice.version,",
+          "replace": "ensures 0 <= k < spans.len(), spans[k] == (slice.lo, slice.hi), owners[k] != slice.version,",
+          "defect": "Assign the matching span to a different version."
+        },
+        "index_head_wrong_source_version": {
+          "function": "rtdb_index::derive::row_changes::a_slice_of_the_head_is_a_run",
+          "file": "rust/crates/index/src/derive/row_changes.rs",
+          "find": "version_of(source, owners, basis) == slice.version,",
+          "replace": "version_of(source, owners, basis) != slice.version,",
+          "defect": "Give the head slice a source from another version."
+        },
+        "index_basis_ignores_occlusion": {
+          "function": "rtdb_index::derive::row_changes::a_slice_shows_where_its_version_is_on_top",
+          "file": "rust/crates/index/src/derive/row_changes.rs",
+          "find": "== (inside(spans[i as int], at) && on_top(history, basis + count, owners[i as int] as int, at)),",
+          "replace": "== (inside(spans[i as int], at) || on_top(history, basis + count, owners[i as int] as int, at)),",
+          "defect": "Show a basis slice inside its span even when a later version covers it."
+        },
+        "index_whole_version_visibility_reversed": {
+          "function": "rtdb_index::derive::row_changes::a_whole_version_stands_on_top",
+          "file": "rust/crates/index/src/derive/row_changes.rs",
+          "find": "ensures stands(history, version, at) == on_top(history, history.len() as int, version, at),",
+          "replace": "ensures stands(history, version, at) != on_top(history, history.len() as int, version, at),",
+          "defect": "Reverse the visibility of a whole version at the head."
+        },
+        "index_untouched_slice_lost": {
+          "function": "rtdb_index::derive::row_changes::an_untouched_slice_is_at_the_head",
+          "file": "rust/crates/index/src/derive/row_changes.rs",
+          "find": "ensures at_head(history, Span { lo: spans[k].0, hi: spans[k].1, version: owners[k] }),",
+          "replace": "ensures !at_head(history, Span { lo: spans[k].0, hi: spans[k].1, version: owners[k] }),",
+          "defect": "Drop an untouched slice of a whole version from the head."
+        },
+        "index_section_order_unlawful": {
+          "function": "rtdb_index::section::key_order::sections_are_ordered",
+          "file": "rust/crates/index/src/section/key_order.rs",
+          "find": "        obeys_cmp::<SectionKey>(),",
+          "replace": "        !obeys_cmp::<SectionKey>(),",
+          "defect": "Claim that section keys violate the comparison laws."
+        },
+        "index_inserted_fence_breaks_order": {
+          "function": "rtdb_index::section::key_run::a_fence_between",
+          "file": "rust/crates/index/src/section/key_run.rs",
+          "find": "ensures fenced(fences.insert(at, new)),",
+          "replace": "ensures !fenced(fences.insert(at, new)),",
+          "defect": "Break fence order when inserting a fence between its proper neighbors."
+        },
+        "index_read_keeps_consumed_bytes": {
+          "function": "rtdb_index::section::run_read::one_more",
+          "file": "rust/crates/index/src/section/run_read.rs",
+          "find": "ensures spells(bytes, read.push(one), left),",
+          "replace": "ensures spells(bytes, read.push(one), one.behind + left),",
+          "defect": "Keep the trailing bytes of a decoded entry in the unread suffix."
+        },
+        "index_ordered_append_breaks_run": {
+          "function": "rtdb_index::section::run_read::one_more_rises",
+          "file": "rust/crates/index/src/section/run_read.rs",
+          "find": "ensures rising(read.push(one)),",
+          "replace": "ensures !rising(read.push(one)),",
+          "defect": "Claim that appending a key at or above the last key breaks run order."
+        },
+        "index_separate_leaf_overlaps": {
+          "function": "rtdb_index::spatial::leaf_range::appended",
+          "file": "rust/crates/index/src/spatial/leaf_range.rs",
+          "find": "ensures disjoint(ranges.push(range)),",
+          "replace": "ensures !disjoint(ranges.push(range)),",
+          "defect": "Report an overlap after appending a range beyond every prior leaf."
+        },
         "a_basis_shows_no_slice": {
           "function": "rtdb_index::derive::row_changes::slices_at",
           "file": "rust/crates/index/src/derive/row_changes.rs",
