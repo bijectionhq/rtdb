@@ -2063,25 +2063,6 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn a_refresh_cohort_has_finite_membership_and_one_interval() {
-        let cell = Cell::new();
-        cell.create(DATABASE).await;
-        let writer = cell.writer(DATABASE, 1).await;
-        let cohort = RefreshCohort::new(writer.db_log.seat().cloned(), std::num::NonZeroUsize::new(2).unwrap());
-        let clock = &writer.seat.phase.serving().unwrap().log;
-        cell.at(10_000);
-        let first = cohort.witness().await.unwrap();
-        cell.at(20_000);
-        let second = cohort.witness().await.unwrap();
-        assert!(cohort.witness().await.is_none());
-        // Both members consume the one round taken at 10s: the same interval, whatever
-        // width the clock policy floor gives it, and not a second round at 20s.
-        let (first, second) = (clock.consume(first).unwrap(), clock.consume(second).unwrap());
-        assert_eq!((first.lower(), first.upper()), (second.lower(), second.upper()));
-        assert!(first.lower() <= Timestamp(10_000) && Timestamp(10_000) <= first.upper());
-    }
-
     #[test]
     fn refill_requires_publication_and_stops_at_the_turn_budget() {
         let mut intake = Turn::Foreground(None).intake(8, 3);
@@ -3110,72 +3091,16 @@ mod tests {
 
     #[tokio::test]
     async fn burst_pipelines_small_groups_up_to_pipeline_depth_and_coalesces_at_cap() {
-        use std::num::NonZeroUsize;
-        use std::sync::Mutex;
-        use std::sync::atomic::{AtomicU64, Ordering};
-        use std::time::Duration;
-        use rtdb_log::physical::{Next, SealEnvelope, Sealed};
-        use crate::pipeline::test_support::gated::{Gate, GatedWriter};
-        use rtdb_log::{PoolLog, append_capacity::AppendCapacity};
+        use std::{sync::Mutex, time::Duration};
+        use crate::pipeline::test_support::gated::Gate;
 
-        struct StepClock {
-            origin: Tick,
-            offset_ms: AtomicU64,
-        }
-
-        impl StepClock {
-            fn advance_ms(&self, ms: u64) {
-                self.offset_ms.fetch_add(ms, Ordering::AcqRel);
-            }
-        }
-
-        impl bijection_effects::Monotonic for StepClock {
-            fn now(&self) -> Tick {
-                self.origin + Duration::from_millis(self.offset_ms.load(Ordering::Acquire))
-            }
-            fn sleep_until(&self, deadline: Tick) -> bijection_effects::Pause<'_> {
-                Box::pin(tokio::time::sleep_until(tokio::time::Instant::from_std(deadline.into_std())))
-            }
-            fn yield_now(&self) -> bijection_effects::Pause<'_> { Box::pin(tokio::task::yield_now()) }
-            fn cooperate(&self) -> bijection_effects::Pause<'_> { Box::pin(tokio::task::consume_budget()) }
-        }
-
+        const DEPTH: usize = APPEND_WINDOW.batches;
+        let singles = vec![1; DEPTH];
         let cell = Cell::new();
         cell.create(DATABASE).await;
-        let step_clock = Arc::new(StepClock {
-            origin: cell.storage.settings().monotonic.now(),
-            offset_ms: AtomicU64::new(0),
-        });
-        let capacity = Arc::new(AppendCapacity::new(
-            NonZeroUsize::new(2).unwrap(),
-            Arc::clone(&step_clock) as Arc<dyn bijection_effects::Monotonic>,
-        ));
-        let log = PoolLog::over(
-            rtdb_effects::system::monotonic(),
-            Arc::new(cell.logs.handle(1)),
-            cell.logs.segment_keys(),
-            cell.logs.verifier(),
-            rtdb_log::CellLimits::TEST_DEFAULT,
-            crate::pipeline::test_support::cell_logs::CellLogs::scope(),
-        ).with_append_capacity(Arc::clone(&capacity)).database(DATABASE);
-        let current = log.head().await.unwrap();
-        let root = cell.logs.image_of(DATABASE, &current).await;
-        let Sealed::Hot { head, writer } = log.heads().seal(
-            SealEnvelope::new(&log.log_ref(), current.version, Next::Open { checkpoint: None, last_allowed: None }),
-        ).await.unwrap() else { panic!("expected hot seal") };
         let gate = Gate::new();
         let mut sent_rx = gate.sent.subscribe();
-        let gated = Box::new(GatedWriter { inner: writer, gate: Arc::clone(&gate) });
-        let mut database = cell.storage.writer_state(DATABASE).await.unwrap();
-        database.options.monotonic = Arc::clone(&step_clock) as Arc<dyn bijection_effects::Monotonic>;
-        database.flush_cut = crate::pipeline::flush::FlushCut::new(
-            &database.options.limits, Duration::MAX, Arc::clone(&database.options.memory),
-        );
-        database.seat_lifecycle().open_writer(crate::recovery::Won {
-            log, writer: gated, version: head.version, root, tail: Vec::new(),
-        }).await.unwrap();
-        assert_eq!(capacity.pipeline_depth().get(), 2);
-        assert_eq!(capacity.in_flight_byte_budget(), rtdb_log::append_capacity::MIN_INFLIGHT_BYTES);
+        let mut database = cell.logs.gated_writer(DATABASE, 1, &gate).await.unwrap();
         gate.arm();
 
         let epoch = database.writes().adapter_writer().await.unwrap().epoch;
@@ -3193,7 +3118,7 @@ mod tests {
 
         let mut replies = Vec::new();
         let mut items = VecDeque::new();
-        for i in 1..=5u8 {
+        for i in 1..=DEPTH as u8 + 3 {
             let (item, reply) = work(put(i, i64::from(i), "coalesced"), epoch, basis);
             items.push_back(item);
             replies.push(reply);
@@ -3201,7 +3126,6 @@ mod tests {
         let first = items.pop_front().unwrap();
 
         let driver_gate = Arc::clone(&gate);
-        let driver_clock = Arc::clone(&step_clock);
         let driver = async move {
             let wait_drained = |input: &mpsc::Sender<Submission>| {
                 let input = input.clone();
@@ -3211,27 +3135,26 @@ mod tests {
                     }
                 }
             };
-            // Cold start: W1 dispatches as group 1, and W2 immediately pipelines as group 2 without +1/RTT warmup.
+            // Each write goes out on its own while the window has room, without waiting for the one before it.
             sent_rx.wait_for(|count| *count >= 1).await.unwrap();
-            input.send(Submission::Write(items.pop_front().unwrap())).await.unwrap();
-            sent_rx.wait_for(|count| *count >= 2).await.unwrap();
-            assert_eq!(driver_gate.group_sizes.lock().unwrap().as_slice(), &[1, 1]);
+            for sent in 2..=DEPTH {
+                input.send(Submission::Write(items.pop_front().unwrap())).await.unwrap();
+                sent_rx.wait_for(|count| *count >= sent).await.unwrap();
+            }
+            assert_eq!(*driver_gate.group_sizes.lock().unwrap(), singles);
 
-            // Now flight.len() == 2 == hard pipeline_depth; W3..W5 must stay in staged and coalesce.
+            // The window is full, so the next writes stay staged.
             for _ in 0..3 {
                 input.send(Submission::Write(items.pop_front().unwrap())).await.unwrap();
                 wait_drained(&input).await;
             }
-            assert_eq!(driver_gate.group_sizes.lock().unwrap().as_slice(), &[1, 1]);
+            assert_eq!(*driver_gate.group_sizes.lock().unwrap(), singles);
 
-            // Releasing group 1 dispatches W3..W5 as one coalesced group.
-            driver_clock.advance_ms(10);
+            // One answer makes room for a batch, which takes all three.
             driver_gate.release_oldest();
-            sent_rx.wait_for(|count| *count >= 3).await.unwrap();
-            assert_eq!(driver_gate.group_sizes.lock().unwrap().as_slice(), &[1, 1, 3]);
-
-            driver_gate.release_oldest();
-            driver_gate.release_oldest();
+            sent_rx.wait_for(|count| *count > DEPTH).await.unwrap();
+            assert_eq!(driver_gate.group_sizes.lock().unwrap()[DEPTH..], [3]);
+            for _ in 0..DEPTH { driver_gate.release_oldest(); }
             drop(input);
         };
 
@@ -3253,18 +3176,18 @@ mod tests {
             assert!(pos > prev);
             prev = pos;
         }
-        assert_eq!(gate.group_sizes.lock().unwrap().as_slice(), &[1, 1, 3]);
+        assert_eq!(gate.group_sizes.lock().unwrap().len(), DEPTH + 1);
 
         let basis = database.seat.phase.writer().unwrap().pipeline.generation();
-        let (terminal, lost) = work(put(10, 10, "terminal"), epoch, basis);
-        let (sibling, mut received) = work(put(11, 11, "sibling"), epoch, basis);
+        let (terminal, lost) = work(put(30, 30, "terminal"), epoch, basis);
+        let (sibling, mut received) = work(put(31, 31, "sibling"), epoch, basis);
         let (input, mut receive) = mpsc::channel(1);
         let mut sent = gate.sent.subscribe();
         let split = async {
-            sent.wait_for(|count| *count == 4).await.unwrap();
+            sent.wait_for(|count| *count == DEPTH + 2).await.unwrap();
             input.send(Submission::Write(sibling)).await.unwrap();
-            sent.wait_for(|count| *count == 5).await.unwrap();
-            assert_eq!(&gate.group_sizes.lock().unwrap()[3..], &[1, 1]);
+            sent.wait_for(|count| *count == DEPTH + 3).await.unwrap();
+            assert_eq!(&gate.group_sizes.lock().unwrap()[DEPTH + 1..], &[1, 1]);
             gate.releases.lock().unwrap().pop_back().unwrap().send(()).unwrap();
             tokio::task::yield_now().await;
             assert!(matches!(received.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
@@ -3277,168 +3200,20 @@ mod tests {
                     terminal, Turn::Foreground(None)),
                 split,
             ).await;
-        }).await.expect("two small appends can overlap within byte budget");
+        }).await.expect("two small appends can overlap");
         drop(lost);
         assert_eq!(received.await.unwrap().unwrap().0.basis.position(), prev + 2);
-        let retried = database.apply_transaction(&put(10, 10, "terminal")).await.unwrap();
+        let retried = database.apply_transaction(&put(30, 30, "terminal")).await.unwrap();
         assert!(retried.replayed);
         assert_eq!(retried.basis.position(), prev + 1);
     }
 
-    #[tokio::test]
-    async fn burst_coalesces_arrivals_while_in_flight_bytes_fill_byte_budget() {
-        use std::num::NonZeroUsize;
-        use std::sync::Mutex;
-        use std::sync::atomic::{AtomicU64, Ordering};
-        use std::time::Duration;
-        use rtdb_log::physical::{Next, SealEnvelope, Sealed};
-        use crate::pipeline::test_support::gated::{Gate, GatedWriter};
-        use rtdb_log::{PoolLog, append_capacity::AppendCapacity};
-
-        struct StepClock {
-            origin: Tick,
-            offset_ms: AtomicU64,
-        }
-        impl StepClock {
-            fn advance_ms(&self, ms: u64) { self.offset_ms.fetch_add(ms, Ordering::AcqRel); }
-        }
-        impl bijection_effects::Monotonic for StepClock {
-            fn now(&self) -> Tick {
-                self.origin + Duration::from_millis(self.offset_ms.load(Ordering::Acquire))
-            }
-            fn sleep_until(&self, deadline: Tick) -> bijection_effects::Pause<'_> {
-                Box::pin(tokio::time::sleep_until(tokio::time::Instant::from_std(deadline.into_std())))
-            }
-            fn yield_now(&self) -> bijection_effects::Pause<'_> { Box::pin(tokio::task::yield_now()) }
-            fn cooperate(&self) -> bijection_effects::Pause<'_> { Box::pin(tokio::task::consume_budget()) }
-        }
-
-        let cell = Cell::new();
-        cell.create(DATABASE).await;
-        let step_clock = Arc::new(StepClock {
-            origin: cell.storage.settings().monotonic.now(),
-            offset_ms: AtomicU64::new(0),
-        });
-        let capacity = Arc::new(AppendCapacity::new(
-            NonZeroUsize::new(16).unwrap(),
-            Arc::clone(&step_clock) as Arc<dyn bijection_effects::Monotonic>,
-        ));
-        let log = PoolLog::over(
-            rtdb_effects::system::monotonic(),
-            Arc::new(cell.logs.handle(1)),
-            cell.logs.segment_keys(),
-            cell.logs.verifier(),
-            rtdb_log::CellLimits::TEST_DEFAULT,
-            crate::pipeline::test_support::cell_logs::CellLogs::scope(),
-        ).with_append_capacity(Arc::clone(&capacity)).database(DATABASE);
-        let current = log.head().await.unwrap();
-        let root = cell.logs.image_of(DATABASE, &current).await;
-        let Sealed::Hot { head, writer } = log.heads().seal(
-            SealEnvelope::new(&log.log_ref(), current.version, Next::Open { checkpoint: None, last_allowed: None }),
-        ).await.unwrap() else { panic!("expected hot seal") };
-        let gate = Gate::new();
-        let mut sent_rx = gate.sent.subscribe();
-        let gated = Box::new(GatedWriter { inner: writer, gate: Arc::clone(&gate) });
-        let mut database = cell.storage.writer_state(DATABASE).await.unwrap();
-        database.options.monotonic = Arc::clone(&step_clock) as Arc<dyn bijection_effects::Monotonic>;
-        database.flush_cut = crate::pipeline::flush::FlushCut::new(
-            &database.options.limits, Duration::MAX, Arc::clone(&database.options.memory),
-        );
-        database.seat_lifecycle().open_writer(crate::recovery::Won {
-            log, writer: gated, version: head.version, root, tail: Vec::new(),
-        }).await.unwrap();
-        gate.arm();
-
-        let epoch = database.writes().adapter_writer().await.unwrap().epoch;
-        let basis = database.seat.phase.writer().unwrap().pipeline.generation();
-        let (input, mut receive) = mpsc::channel(32);
-        let (_control, mut controls) = mpsc::channel(1);
-        let status = Observations {
-            status: watch::channel(WriterStatus::of(&database)).0,
-            fresh: Arc::new(Mutex::new(None)),
-            register: Arc::new(Mutex::new(None)),
-            snapshot: watch::channel(None).0,
-        };
-        let mut revocations = RevocationPoll::new(database.monotonic().now());
-        let mut barrier = None;
-
-        // High-entropy payload (~400 KiB) stays above MIN_INFLIGHT_BYTES (256 KiB) after WAL compression.
-        let mut rng: u64 = 0x9e37_79b9_7f4a_7c15;
-        let heavy_text: String = (0..400_000).map(|_| {
-            rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-            char::from(b'!' + ((rng >> 32) % 90) as u8)
-        }).collect();
-
-        let (heavy, r1) = work(put(1, 1, &heavy_text), epoch, basis);
-        let (w2, r2) = work(put(2, 2, "coalesced"), epoch, basis);
-        let (w3, r3) = work(put(3, 3, "coalesced"), epoch, basis);
-        let (w4, r4) = work(put(4, 4, "coalesced"), epoch, basis);
-        let (w5, r5) = work(put(5, 5, "pipelined"), epoch, basis);
-        let replies = vec![r1, r2, r3, r4, r5];
-        let mut tail = VecDeque::from([w2, w3, w4]);
-
-        let driver_gate = Arc::clone(&gate);
-        let driver_clock = Arc::clone(&step_clock);
-        let driver = async move {
-            let wait_drained = |input: &mpsc::Sender<Submission>| {
-                let input = input.clone();
-                async move {
-                    while input.capacity() < input.max_capacity() {
-                        tokio::task::yield_now().await;
-                    }
-                }
-            };
-            // Cold start: single oversized group (> 256 KiB) dispatches immediately on empty seat.
-            sent_rx.wait_for(|count| *count >= 1).await.unwrap();
-            assert_eq!(capacity.in_flight_byte_budget(), rtdb_log::append_capacity::MIN_INFLIGHT_BYTES);
-            assert_eq!(driver_gate.group_sizes.lock().unwrap().as_slice(), &[1]);
-
-            // While the >256 KiB group fills the byte budget, W2..W4 must coalesce despite flight.len() == 1 << 16.
-            while let Some(item) = tail.pop_front() {
-                input.send(Submission::Write(item)).await.unwrap();
-                wait_drained(&input).await;
-            }
-            assert_eq!(driver_gate.group_sizes.lock().unwrap().as_slice(), &[1]);
-
-            // Releasing the heavy group grows the BDP byte budget and dispatches W2..W4 as one coalesced group.
-            driver_clock.advance_ms(10);
-            driver_gate.release_oldest();
-            sent_rx.wait_for(|count| *count >= 2).await.unwrap();
-            assert!(capacity.in_flight_byte_budget() > rtdb_log::append_capacity::MIN_INFLIGHT_BYTES);
-            assert_eq!(driver_gate.group_sizes.lock().unwrap().as_slice(), &[1, 3]);
-
-            // With the small coalesced group in flight (< byte_budget), W5 pipelines immediately behind it.
-            input.send(Submission::Write(w5)).await.unwrap();
-            sent_rx.wait_for(|count| *count >= 3).await.unwrap();
-            assert_eq!(driver_gate.group_sizes.lock().unwrap().as_slice(), &[1, 3, 1]);
-
-            driver_gate.release_oldest();
-            driver_gate.release_oldest();
-            drop(input);
-        };
-
-        let mut pending = None;
-        tokio::time::timeout(
-            Duration::from_secs(30),
-            async {
-                let mut burst = Box::pin(burst(&mut database, &status, &mut receive, &mut barrier, &mut controls, &mut pending,
-                    &mut revocations, heavy, Turn::Foreground(None)));
-                tokio::select! {
-                    biased;
-                    () = driver => {}
-                    () = &mut burst => panic!("the burst ended before its writes were sent"),
-                }
-                burst.await;
-            },
-        ).await.expect("byte-budget burst must complete without deadlock");
-
-        let mut prev = 0;
-        for reply in replies {
-            let pos = reply.await.unwrap().unwrap().0.basis.position();
-            assert!(pos > prev);
-            prev = pos;
-        }
-        assert_eq!(gate.group_sizes.lock().unwrap().as_slice(), &[1, 3, 1]);
+    #[test]
+    fn the_append_window_closes_at_its_batches_or_at_its_bytes() {
+        let AppendWindow { batches, bytes } = APPEND_WINDOW;
+        assert!(APPEND_WINDOW.has_room(batches - 1, bytes - 1));
+        assert!(!APPEND_WINDOW.has_room(batches, 0));
+        assert!(!APPEND_WINDOW.has_room(0, bytes));
     }
 
     #[test]

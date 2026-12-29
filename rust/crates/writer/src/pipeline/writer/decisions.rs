@@ -1720,13 +1720,52 @@ impl SerialReceipt {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
-    use crate::{pipeline::tests::put, test_support::{Cell, DATABASE}};
+    use crate::{pipeline::{test_support::region::Region, tests::put}, test_support::{Cell, DATABASE}};
 
     #[test]
     fn reads_prepared_at_the_cut_of_the_decision_count_once() {
         assert_eq!(evidence_charge(60, 70, true), 70, "the snapshot's charge holds the reads");
         assert_eq!(evidence_charge(60, 0, true), 60);
         assert_eq!(evidence_charge(60, 70, false), 60, "a later cut gave the snapshot's charge back");
+    }
+
+    #[tokio::test]
+    async fn a_write_waits_for_a_newer_recovery_image_once_a_loss_would_cost_the_limit() {
+        let (cell, region) = (Cell::new(), Region::new());
+        cell.create(DATABASE).await;
+        let mut database = cell.logs.regional_writer(DATABASE, 1, &region, None).await.unwrap();
+        database.apply_transaction(&put(1, 1, "covered")).await.unwrap();
+        let version = |database: &WriterCore| database.head().cut().basis.version().0;
+        region.cover(Some(version(&database)), 1);
+
+        let last = put(2, 2, "uncovered");
+        let receipt = database.apply_transaction(&last).await.unwrap();
+        let refused = database.apply_transaction(&put(3, 3, "too many")).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_log::errors::REGION_UNCOVERED);
+        assert_eq!(database.apply_transaction(&last).await.unwrap().basis, receipt.basis, "a retry of what was accepted is answered");
+
+        region.cover(Some(version(&database)), 1);
+        database.apply_transaction(&put(3, 3, "covered again")).await.unwrap();
+
+        region.cover(None, 1);
+        let refused = database.apply_transaction(&put(4, 4, "never covered")).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_log::errors::REGION_UNCOVERED, "a database in no image counts from its birth");
+        let view = database.write_view();
+        let erasing = GuardedWrite::adapter([4; 32], typed_submit(database.database_id(), 9, vec![super::super::transact_kind_tests::erase()], None));
+        view.require_covered(&erasing, 0).expect("an erasure waits for no image");
+        view.require_covered(&put(5, 5, "refused"), 0).unwrap_err();
+    }
+
+    #[tokio::test]
+    async fn a_wave_counts_the_members_admitted_before_each_one() {
+        let (cell, region) = (Cell::new(), Region::new());
+        cell.create(DATABASE).await;
+        let database = cell.logs.regional_writer(DATABASE, 1, &region, None).await.unwrap();
+        region.cover(Some(database.head().cut().basis.version().0), 2);
+        let view = database.write_view();
+        assert!(view.require_covered(&put(1, 1, "first"), 0).is_ok());
+        assert!(view.require_covered(&put(2, 2, "second"), 1).is_ok());
+        assert_eq!(view.require_covered(&put(3, 3, "third"), 2).unwrap_err().code, rtdb_log::errors::REGION_UNCOVERED);
     }
 
     #[tokio::test]
@@ -1789,22 +1828,21 @@ pub(super) mod tests {
     }
 
     #[tokio::test]
-    async fn a_withdrawn_writer_replays_a_receipt_only_until_the_register_names_a_successor() {
+    async fn a_withdrawn_writer_replays_a_receipt_only_until_a_successor_moves_the_log() {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut displaced = cell.writer(DATABASE, 1).await;
         let request = put(1, 1, "original");
         let original = displaced.apply_transaction(&request).await.unwrap();
 
-        let log = cell.logs.database_log(Arc::new(cell.logs.handle(2)), DATABASE);
-        let segment = log.head().await.unwrap().value.segment().unwrap();
-        log.fence(&segment).await.unwrap();
+        displaced.writes().withdraw_writer();
         let retained = displaced.apply_transaction(&request).await.unwrap();
         assert!(retained.replayed);
         assert_eq!(retained.basis, original.basis);
         assert!(displaced.seat.phase.writer().is_none());
 
         let mut successor = cell.writer(DATABASE, 2).await;
+        successor.apply_transaction(&put(2, 2, "of the successor")).await.unwrap();
         let mut changed = put(1, 1, "changed");
         changed.key = request.key.clone();
         for retry in [&request, &changed] {
@@ -1824,7 +1862,7 @@ pub(super) mod tests {
         let original = displaced.apply_transaction(&request).await.unwrap();
         let mut successor = cell.writer(DATABASE, 2).await;
         tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-        assert!(!displaced.db_log.seat().unwrap().has_head_lease());
+        assert!(!displaced.db_log.seat().unwrap().leads());
 
         let claims = VerifiedClaims::default();
         for preparation in [Preparation::Initial, Preparation::Pinned] {
@@ -1879,12 +1917,12 @@ pub(super) mod tests {
         let request = put(2, 2, "applied by the successor");
         let refusal = || Err(rtdb_tx_contract::reservation::reservation_refused(rtdb_tx_contract::reservation::ticket::Refusal::Expired));
         let Err(owned) = displaced.answer_decided(&request, refusal()).await else { panic!("a refusal stays one") };
-        assert!(!owned.prior_use_unknown(), "the owner of the head holds every record of the key");
+        assert!(!owned.prior_use_unknown(), "the owner of the log holds every record of the key");
 
         let mut successor = cell.writer(DATABASE, 2).await;
         successor.apply_transaction(&request).await.unwrap();
         tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-        assert!(!displaced.db_log.seat().unwrap().has_head_lease());
+        assert!(!displaced.db_log.seat().unwrap().leads());
         assert!(displaced.seat.phase.serving().is_some());
         assert!(displaced.write_view().retry_receipt(&request, None, None).await.unwrap().is_none());
         let Err(deposed) = displaced.answer_decided(&request, refusal()).await else { panic!("a refusal stays one") };
@@ -1899,40 +1937,21 @@ pub(super) mod tests {
         assert!(fenced.prior_use_unknown());
     }
 
-    /// The erase is stored and its reply is rejected. The register names this writer throughout, so only the row it owes
-    /// tells that its prefix is behind the log.
+    /// The log stored the erase and the writer was told nothing of it. No other writer has the log, so only the outcome that
+    /// is still open tells that the prefix is behind.
     #[tokio::test]
     async fn a_writer_that_owes_a_stored_row_replays_nothing_until_it_applies_it() {
-        use std::{collections::VecDeque, sync::Mutex};
-
-        use rtdb_log::physical::{Next, SealEnvelope, Sealed};
-        use rtdb_log::{PoolLog, seat::test_support::{AckRewrite, InterceptAck}};
-
         #[derive(Clone, Copy, PartialEq)]
         enum Then { Recover, SettleOnly, Withdraw }
 
         for then in [Then::Recover, Then::SettleOnly, Then::Withdraw] {
-            let cell = Cell::new();
+            let (cell, region) = (Cell::new(), Region::new());
             cell.create(DATABASE).await;
-            let log = PoolLog::over(
-                rtdb_effects::system::monotonic(), Arc::new(cell.logs.handle(1)), cell.logs.segment_keys(), cell.logs.verifier(),
-                rtdb_log::CellLimits::TEST_DEFAULT, crate::pipeline::test_support::cell_logs::CellLogs::scope(),
-            ).database(DATABASE);
-            let current = log.head().await.unwrap();
-            let root = cell.logs.image_of(DATABASE, &current).await;
-            let Sealed::Hot { head, writer } = log.heads().seal(
-                SealEnvelope::new(&log.log_ref(), current.version, Next::Open { checkpoint: None, last_allowed: None }),
-            ).await.unwrap() else { panic!("expected hot seal") };
-            let script = Arc::new(Mutex::new(VecDeque::new()));
-            let (wrapped, _) = InterceptAck::new(writer, Arc::clone(&script));
-            let mut database = cell.storage.writer_state(DATABASE).await.unwrap();
-            database.seat_lifecycle().open_writer(crate::recovery::Won {
-                log, writer: Box::new(wrapped), version: head.version, root, tail: Vec::new(),
-            }).await.unwrap();
+            let mut database = cell.logs.regional_writer(DATABASE, 1, &region, None).await.unwrap();
 
             let request = put(1, 1, "original");
             let original = database.apply_transaction(&request).await.unwrap();
-            script.lock().unwrap().push_back(AckRewrite::TruncateQuorum);
+            region.withhold_next_answer();
             let unknown = cell.erase(&mut database, &crate::pipeline::tests::erase(2, 1)).await.unwrap_err();
             assert_eq!(unknown.code, crate::errors::WRITE_OUTCOME_UNKNOWN);
             assert!(database.seat.phase.recovering());
@@ -1941,30 +1960,28 @@ pub(super) mod tests {
             let refuses = |refused: Anomaly| assert!(refused.prior_use_unknown(), "{refused:?}");
             assert!(database.write_view().retry_receipt(&request, None, None).await.unwrap().is_some(),
                 "the prefix still holds the receipt the stored erase follows");
-            refuses(database.retry_transaction(&request, TransactionOrder::Local, premises).await.unwrap_err());
+            refuses(database.retry_transaction(&request, TransactionOrder::Local, premises, None).await.unwrap_err());
 
             let seat = database.db_log.seat().unwrap().clone();
             let applied = database.state().head;
             match then {
                 Then::Recover => {}
                 Then::SettleOnly => {
-                    // The recovery settles the append and stops before it replays: the fresh stand has no unknown outcome.
-                    let from = seat.stand().cursor();
-                    crate::pipeline::writer::resolve_claims(&seat, from, seat.epoch).await.unwrap().expect("the unknown append settles");
-                    assert!(!seat.stand().unknown_seen());
-                    assert!(seat.writer.owes_no_row_above(applied).is_none());
-                    refuses(database.retry_transaction(&request, TransactionOrder::Local, premises).await.unwrap_err());
+                    // The recovery settles the append and stops before it replays: no outcome is open then.
+                    assert!(seat.settle().await.unwrap().expect("the append landed") > applied);
+                    assert!(!seat.unsettled());
+                    refuses(database.retry_transaction(&request, TransactionOrder::Local, premises, None).await.unwrap_err());
                 }
                 Then::Withdraw => {
                     database.writes().withdraw_writer();
-                    refuses(database.retry_transaction(&request, TransactionOrder::Local, premises).await.unwrap_err());
+                    refuses(database.retry_transaction(&request, TransactionOrder::Local, premises, None).await.unwrap_err());
                     continue;
                 }
             }
             database.writes().recover_writer().await.unwrap();
             assert!(database.state().head > applied);
             assert!(database.current_receipts().await.is_ok());
-            if let Ok(Some(replayed)) = database.retry_transaction(&request, TransactionOrder::Local, premises).await {
+            if let Ok(Some(replayed)) = database.retry_transaction(&request, TransactionOrder::Local, premises, None).await {
                 assert_eq!(replayed.basis, original.basis);
             }
         }
@@ -1985,21 +2002,19 @@ pub(super) mod tests {
         assert_eq!(replayed.basis, original.basis);
     }
 
-    /// A reader's seat sees none of the writer's appends. It used to report that it owed nothing, so the receipt answered
-    /// although the log already held the erase that redacts it.
+    /// A reader is told of none of the writer's appends, so it asks the log for its end. Otherwise the receipt would answer
+    /// although the log already holds the erase that redacts it.
     #[tokio::test]
-    async fn a_reader_of_a_live_segment_has_no_evidence_once_its_writer_appends() {
+    async fn a_reader_of_a_live_log_has_no_evidence_once_its_writer_appends() {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut writer = cell.writer(DATABASE, 1).await;
         writer.apply_transaction(&put(1, 1, "original")).await.unwrap();
         let mut reader = cell.reader(DATABASE).await;
         reader.refresh().await.unwrap();
-        assert!(reader.db_log.seat().is_some());
         let applied = reader.state().head;
 
         cell.erase(&mut writer, &crate::pipeline::tests::erase(2, 1)).await.unwrap();
-        assert!(reader.db_log.seat().unwrap().writer.owes_no_row_above(applied).is_none());
         assert!(reader.current_receipts().await.unwrap_err().prior_use_unknown());
         reader.refresh().await.unwrap();
         assert!(reader.state().head > applied);
@@ -2014,8 +2029,7 @@ pub(super) mod tests {
         let request = put(1, 1, "original");
         let absent = put(2, 2, "later");
         let original = writer.apply_transaction(&request).await.unwrap();
-        let parked = writer.seat_lifecycle().park_cold().await.unwrap();
-        writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+        writer.seat_lifecycle().park_cold().await.unwrap();
 
         let mut reader = cell.reader(DATABASE).await;
         assert!(reader.db_log.seat().is_none());
@@ -2027,8 +2041,7 @@ pub(super) mod tests {
         successor.apply_transaction(&absent).await.unwrap();
         for reparked in [false, true] {
             if reparked {
-                let parked = successor.seat_lifecycle().park_cold().await.unwrap();
-                successor.seat_lifecycle().seal_parked(parked).await.unwrap();
+                successor.seat_lifecycle().park_cold().await.unwrap();
             }
             for key in [&request.key, &absent.key] {
                 let refused = reader.writes().tx_status(key).await.unwrap_err();

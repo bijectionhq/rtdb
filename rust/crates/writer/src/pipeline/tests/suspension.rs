@@ -6,6 +6,7 @@ use rtdb_storage_encoding::coord::{Lsn, SuspensionFence, Version};
 use rtdb_value::error::{GONE, SUSPENDED, WRITER_EPOCH_STALE};
 
 use super::*;
+use crate::pipeline::test_support::watched::Watched;
 
 crate::pipeline::test_support::cases::suspended_writer_fixture!();
 
@@ -105,61 +106,46 @@ async fn a_call_bound_to_a_writer_epoch_is_suspended_while_suspended_and_gone_on
     resumed.require_scope(resumed_epoch.0).await.unwrap();
 }
 
-#[test]
-fn a_scoped_read_uses_held_admission_without_register_reads_and_skips_the_head_until_its_lease_expires() {
-    use std::sync::atomic::Ordering::Relaxed;
-    use std::time::Duration;
-    use rtdb_store::register::RegisterStore;
+#[tokio::test]
+async fn a_scoped_read_uses_held_admission_without_register_reads_and_asks_the_log_only_without_a_lease() {
+    use std::{sync::atomic::Ordering::Relaxed, time::Duration};
 
-    let det = rtdb_effects::deterministic::DeterministicEffects::new(
-        rtdb_effects::deterministic::Seed(0),
-        rtdb_effects::deterministic::FaultPlan::empty(),
-    ).unwrap();
-    let monotonic = Arc::clone(det.effects().monotonic());
-    det.block_on(async move {
-        let cell = Cell::new();
-        cell.create(DATABASE).await;
-    let logs = &cell.logs;
-        let mut writer = logs.writer(DATABASE, 1).await.unwrap();
-        let Role::Writer(epoch) = writer.role() else { panic!("expected a writer") };
-        let heads = super::seated::count_scope_heads(&mut writer);
-        let suspensions = cell.marks.suspension_reads.load(Relaxed);
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let watched = Watched::new(cell.logs.keepers().log(1));
+    let log: Arc<dyn rtdb_log::RtdbLog> = watched.clone();
+    let mut writer = cell.logs.writer_of(cell.storage.over_log(log), DATABASE).await.unwrap();
+    let Role::Writer(epoch) = writer.role() else { panic!("expected a writer") };
+    let suspensions = cell.marks.suspension_reads.load(Relaxed);
 
-        let writer_epoch = writer.authority().unwrap();
-        writer.writes().append_control(writer_epoch, rtdb_format_keys::log_record::ContinuingRecord::Beacon).await.unwrap();
-        let before = heads.load(Relaxed);
+    let writer_epoch = writer.authority().unwrap();
+    writer.writes().append_control(writer_epoch, rtdb_format_keys::log_record::ContinuingRecord::Beacon).await.unwrap();
+    if writer.db_log.seat().unwrap().leads() {
+        let before = watched.states.load(Relaxed);
         writer.require_scope(epoch.0).await.unwrap();
-        writer.require_scope(epoch.0).await.unwrap();
-        assert_eq!(heads.load(Relaxed), before);
-        assert_eq!(cell.marks.suspension_reads.load(Relaxed), suspensions);
+        assert_eq!(watched.states.load(Relaxed), before, "the lease of the hold answers");
+    }
 
-        // No head lease outlasts the keepers' quiet window, whatever rates the acknowledging keepers signed.
-        let quiet = Duration::from_micros(writer.db_log.quiet_micros());
-        monotonic.sleep(quiet).await;
-        writer.require_scope(epoch.0).await.unwrap();
-        assert_eq!(heads.load(Relaxed), before + 1);
-        assert_eq!(cell.marks.suspension_reads.load(Relaxed), suspensions);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(!writer.db_log.seat().unwrap().leads(), "no lease outlasts the quiet window of the keepers");
+    let before = watched.states.load(Relaxed);
+    writer.require_scope(epoch.0).await.unwrap();
+    assert_eq!(watched.states.load(Relaxed), before + 1);
 
-        writer.seat_lifecycle().restrict(Narrowing::ToErasureOnly).unwrap();
-        assert_eq!(writer.require_scope(epoch.0).await.unwrap_err().code.name, SUSPENDED);
-        assert_eq!(cell.marks.suspension_reads.load(Relaxed), suspensions);
-    });
+    writer.seat_lifecycle().restrict(Narrowing::ToErasureOnly).unwrap();
+    assert_eq!(writer.require_scope(epoch.0).await.unwrap_err().code.name, SUSPENDED);
+    assert_eq!(cell.marks.suspension_reads.load(Relaxed), suspensions);
 }
 
 #[tokio::test]
 async fn a_record_past_the_fence_that_is_not_erasure_is_named_and_raises_its_incident() {
-    use rtdb_log::physical::{Cause, WriteFailure};
-    use logkeeper_testkit::{FaultLog, LogCall};
-
     let cell = Cell::new();
     cell.create(DATABASE).await;
-    let faults = Arc::new(FaultLog::new(cell.logs.handle(1)));
-    let mut writer = cell.logs.writer_on(DATABASE, 1, Arc::clone(&faults)).await.unwrap();
+    let mut writer = cell.writer(DATABASE, 1).await;
     writer.apply_transaction(&put(1, 1, "before")).await.unwrap();
     let fence = writer.head().cut().basis.position();
     writer.apply_transaction(&put(2, 2, "slipped through")).await.unwrap();
     let incidents = cell.incidents.count(crate::incidents::SUSPENSION_NON_ERASE_RECORD_TOTAL);
-    faults.inject(LogCall::Read, WriteFailure::Definite(Cause::NotFound));
     let planted = writer.write_view().erasures_only_between(fence, u64::MAX).await.unwrap_err();
     assert!(planted.has_detail(public::NON_ERASE_RECORD), "{planted:?}");
     assert!(planted.context.get("position").and_then(|at| at.as_u64()).is_some_and(|at| at > fence), "it names the record");
@@ -174,7 +160,7 @@ async fn a_suspended_writer_finds_erasure_past_its_fence_and_names_the_first_rec
     let (mut writer, fence) = suspended_writer(&cell).await;
     let head = writer.require_prefix().unwrap().head;
     assert_eq!(writer.write_view().non_erase_through(head).await.unwrap(), None,
-        "pre-fence puts do not enter the suspension scan, and the claim's boundary cut commits nothing");
+        "pre-fence puts do not enter the suspension scan, and the claim of the seat commits nothing");
     let subject = || vec![EntityId::Binary(adapter_key(b"subject"))];
     let refused = writer.apply_transaction(&request(9, RowEffect::Erase {
         table: adapter_table().table_ref(), ids: subject(),

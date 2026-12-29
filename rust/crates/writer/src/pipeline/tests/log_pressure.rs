@@ -1,10 +1,9 @@
-//! The writer loop releases retained log while clients write (`super::super::log_pressure`): no test here moves the clock, so
-//! no roll is due by age.
+//! The writer loop releases retained log while clients write (`super::super::log_pressure`). No test here moves the clock, so
+//! no cut is due by age.
 
 use std::time::Duration;
 
 use rtdb_catalog::Limits;
-use rtdb_log::CellLimits;
 
 use super::*;
 
@@ -33,25 +32,27 @@ pub(super) async fn accepted(pipeline: &crate::WriterHandle, row: u8, bytes: usi
     }
 }
 
-async fn active(cell: &Cell) -> rtdb_log::physical::SegmentId {
-    cell.logs.observer(DATABASE).head().await.unwrap().value.segment().expect("the database is awake").id
+/// The end of the root that the log stands on: the log holds nothing at or below it.
+async fn root_end(cell: &Cell) -> Option<Lsn> { cell.logs.durable_root(DATABASE).await.unwrap().map(|root| root.through) }
+
+fn small(unpublished_bytes: u64) -> Cell { Cell::with_limits(Limits { unpublished_bytes, l0_files_per_table: 64 }) }
+
+/// A writer of `DATABASE` whose log may retain `QUOTA` bytes.
+async fn bounded(cell: &Cell, node: u8) -> WriterCore {
+    let mut writer = cell.writer(DATABASE, node).await;
+    writer.options.log_quota_bytes = Some(QUOTA);
+    writer
 }
 
-fn small(unpublished_bytes: u64) -> Cell {
-    let mut cell = Cell::with_limits(Limits { unpublished_bytes, l0_files_per_table: 64 });
-    cell.logs = cell.logs.clone().with_limits(CellLimits::from_quiet_ms(100, QUOTA, 1 << 20));
-    cell
-}
-
-/// More than twice the quota within one segment lifetime: every write is accepted, the stock stays under the quota, and
-/// the next writer reads every acknowledged row, so no roll by bytes lost one.
+/// More than twice the quota: every write is accepted, the stock stays under the quota, and the next writer reads every
+/// acknowledged row, so no trim lost one.
 #[tokio::test]
-async fn sustained_writes_past_the_quota_are_accepted_within_one_segment_lifetime() {
+async fn sustained_writes_past_the_quota_are_accepted() {
     const ROWS: u8 = 200;
     let cell = small(256 << 10);
     cell.create(DATABASE).await;
-    let writer = cell.writer(DATABASE, 1).await;
-    let first = active(&cell).await;
+    let writer = bounded(&cell, 1).await;
+    let first = root_end(&cell).await;
     let pipeline = crate::WriterHandle::new(writer);
     tokio::time::timeout(Duration::from_secs(120), async {
         for row in 1..=ROWS {
@@ -59,71 +60,41 @@ async fn sustained_writes_past_the_quota_are_accepted_within_one_segment_lifetim
             assert!(pipeline.status().retained_log_bytes <= QUOTA);
         }
     }).await.expect("a client append is not refused forever");
-    assert_ne!(active(&cell).await, first, "the log rolled by its bytes");
+    assert!(root_end(&cell).await > first, "the log was trimmed for its bytes");
     pipeline.shutdown().await.unwrap();
     let next = cell.writer(DATABASE, 2).await;
     assert_eq!(visible_docs(&next).await, u64::from(ROWS));
 }
 
-/// Pressure while a cut uploads: the roll waits for that cut's root rather than discard its upload. Relief then rolls and
-/// drops with no client write to prompt it.
+/// Pressure while a cut uploads: relief waits for the root of that cut rather than discard its upload. Then it trims the log
+/// with no client write to prompt it.
 #[tokio::test]
-async fn pressure_during_an_unpublished_cut_publishes_it_before_the_roll() {
+async fn pressure_during_an_unpublished_cut_publishes_it_before_the_trim() {
     const ROWS: u8 = 12;
     let cell = small(QUOTA);
     cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
+    let mut writer = bounded(&cell, 1).await;
     for row in 1..=ROWS {
         writer.apply_transaction(&put(row, i64::from(row), &payload(u64::from(row), PAYLOAD))).await.unwrap();
     }
     let noted = writer.retained_log_bytes().unwrap();
-    assert!((QUOTA / 16..QUOTA / 4).contains(&noted), "enough to roll under pressure and too little to roll without it");
+    assert!((QUOTA / 16..QUOTA / 4).contains(&noted), "enough to act on under pressure, and too little without it");
     assert!(writer.note_log_pressure());
     assert!(!writer.note_log_pressure(), "the state is one, whatever refused");
     let gate = Arc::new(tokio::sync::Semaphore::new(0));
     writer.flush_cut.upload_gate = Some(Arc::clone(&gate));
-    let first = active(&cell).await;
+    let first = root_end(&cell).await;
     let pipeline = crate::WriterHandle::new(writer);
     tokio::time::sleep(Duration::from_millis(1_500)).await;
-    assert_eq!(active(&cell).await, first, "the cut in flight holds back the roll");
+    assert_eq!(root_end(&cell).await, first, "the cut in flight holds back the trim");
     gate.add_permits(tokio::sync::Semaphore::MAX_PERMITS / 2);
     tokio::time::timeout(Duration::from_secs(60), async {
-        while active(&cell).await == first || pipeline.status().retained_log_bytes >= noted {
+        while root_end(&cell).await == first || pipeline.status().retained_log_bytes >= noted {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-    }).await.expect("the published cut lets the segment roll and drop");
+    }).await.expect("the published cut lets the log be trimmed");
     pipeline.shutdown().await.unwrap();
     assert_eq!(visible_docs(&cell.writer(DATABASE, 2).await).await, u64::from(ROWS));
-}
-
-/// Only an append's answer says that the keepers are full. A writer that stopped writing with work in its log keeps asking,
-/// and one whose log holds nothing to release does not.
-#[tokio::test]
-async fn a_quiet_writer_asks_the_keepers_for_their_space_while_its_log_holds_work() {
-    const AGE: Duration = Duration::from_millis(50);
-    let cell = small(QUOTA);
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    writer.apply_transaction(&put(1, 1, "quiet")).await.unwrap();
-    assert!(writer.quiet_probe_at().is_none(), "an age of zero asks nothing");
-    writer.flush_writer().flush().await.unwrap();
-    writer.options.flush_max_age = AGE;
-    let head = writer.require_prefix().unwrap().head;
-    let pipeline = crate::WriterHandle::new(writer);
-    tokio::time::timeout(Duration::from_secs(30), async {
-        while pipeline.inspect(|db| db.state().head).await.0 < head.0 + 3 {
-            tokio::time::sleep(AGE).await;
-        }
-    }).await.expect("the writer asks again after each answer");
-    pipeline.shutdown().await.unwrap();
-
-    let mut next = cell.writer(DATABASE, 2).await;
-    next.options.flush_max_age = AGE;
-    let epoch = next.authority().unwrap();
-    next.flush_writer().flush().await.unwrap();
-    next.flush_writer().cover_rolled(epoch).await.unwrap();
-    assert!(next.db_log.seat().unwrap().stand().tail.is_empty());
-    assert!(next.quiet_probe_at().is_none(), "nothing is left to release");
 }
 
 /// Full evidence holds a new write back and not the retry of a decided one. Nothing lies below this database's floor, so the
@@ -132,7 +103,7 @@ async fn a_quiet_writer_asks_the_keepers_for_their_space_while_its_log_holds_wor
 async fn full_evidence_holds_back_a_new_write_until_a_measure_finds_room() {
     let cell = small(QUOTA);
     cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
+    let mut writer = bounded(&cell, 1).await;
     let decided = put(1, 1, "decided");
     let first = writer.apply_transaction(&decided).await.unwrap();
     writer.kept_evidence.measured(u64::MAX);
@@ -156,7 +127,7 @@ async fn full_evidence_admits_an_erase_until_erasures_spend_their_reserve() {
     use rtdb_submit::submit::{EraseScope, Mutation, Submit};
     let cell = small(QUOTA);
     cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
+    let mut writer = bounded(&cell, 1).await;
     let database_id = rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(writer.database_id())).bytes();
     let erase = |key: u8, more: Option<Mutation>| rtdb_tx::transact::GuardedWrite::adapter([4; 32], Submit {
         blinding: None, database_id, guards: vec![], within: None,
@@ -197,35 +168,16 @@ async fn full_evidence_admits_an_erase_until_erasures_spend_their_reserve() {
     assert_eq!(cell.erase(&mut writer, &erase(4, None)).await.unwrap_err().code, crate::errors::EVIDENCE_FULL);
 }
 
-/// Another node quarantines the head of a serving writer. The roll for space seals nothing over it, and the writer is
-/// withdrawn, so the loop has no settled prefix to relieve again.
+/// One append above a quarter of the quota is accepted, and the log is trimmed past it.
 #[tokio::test]
-async fn a_roll_for_space_of_a_quarantined_head_withdraws_the_writer_and_ends_relief() {
-    let cell = small(256 << 10);
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    let first = active(&cell).await;
-    let log = cell.logs.observer(DATABASE);
-    let mark = [rtdb_log::head_annex::STANDING_TAG, br#"{"Live":{"service":"s","quarantine":{}}}"#].concat();
-    let marked = log.compare_control_annex(log.head().await.unwrap(), mark.into()).await.unwrap();
-
-    assert_eq!(writer.seat_lifecycle().roll_for_space().await.unwrap(), crate::Roll::Lost);
-    assert!(writer.settled_prefix().is_err());
-    assert_eq!(writer.log_relief(false), None);
-    assert_eq!(active(&cell).await, first);
-    assert_eq!(log.head().await.unwrap(), marked, "the roll sent no seal");
-}
-
-/// One append above a quarter of the quota is accepted, and the segment that holds it rolls.
-#[tokio::test]
-async fn an_append_larger_than_the_roll_threshold_is_accepted_and_released() {
+async fn an_append_larger_than_the_relief_threshold_is_accepted_and_released() {
     let cell = small(QUOTA);
     cell.create(DATABASE).await;
-    let writer = cell.writer(DATABASE, 1).await;
+    let writer = bounded(&cell, 1).await;
     let pipeline = crate::WriterHandle::new(writer);
     tokio::time::timeout(Duration::from_secs(120), async {
         for row in 1..=6 { accepted(&pipeline, row, 400 << 10).await; }
-    }).await.expect("each append finds room once the segment before it is released");
+    }).await.expect("each append finds room once the one before it is released");
     pipeline.shutdown().await.unwrap();
     assert_eq!(visible_docs(&cell.writer(DATABASE, 2).await).await, 6);
 }

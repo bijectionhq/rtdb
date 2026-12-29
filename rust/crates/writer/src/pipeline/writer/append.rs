@@ -1174,63 +1174,20 @@ impl Writes<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
 
     use bytes::Bytes;
-    use crate::pipeline::test_support::{Cell as TestCell, DATABASE};
-    use rtdb_frame_evidence::frame_header::{FrameAddress, FrameOpening, RestoredRecordOpening};
-    use rtdb_log::segment_log::commitment::{OpeningPurpose, RecordProtection, SealHeader};
+    use crate::pipeline::test_support::{Cell as TestCell, DATABASE, gated::Gate, region::Region};
+    use rtdb_domain::time::TimeWindow;
 
-    struct RecordedSeal {
-        address: FrameAddress,
-        plain: Vec<u8>,
-        opening: FrameOpening,
-        ciphertext: Bytes,
+    /// A serving writer of a new database, whose seat asks `region` and tells `gate`.
+    async fn fenced_writer(cell: &TestCell, region: &Arc<Region>, gate: &Arc<Gate>) -> WriterCore {
+        cell.create(DATABASE).await;
+        cell.logs.regional_writer(DATABASE, 1, region, Some(gate)).await.unwrap()
     }
 
-    /// Production seals use fresh salts and keys. Replay one seal per LSN only
-    /// after checking all inputs, including the header built from its digest.
-    struct ReplaySeals {
-        protection: Arc<dyn RecordProtection>,
-        writer: std::thread::ThreadId,
-        seals: std::sync::Mutex<BTreeMap<Lsn, RecordedSeal>>,
-    }
-
-    #[async_trait::async_trait]
-    impl RecordProtection for ReplaySeals {
-        async fn seal(
-            &self, at: Lsn, address: FrameAddress, header: SealHeader<'_>, plain: &[u8],
-        ) -> Result<(FrameOpening, Bytes, Option<RestoredRecordOpening>)> {
-            if std::thread::current().id() == self.writer {
-                let seal = self.seals.lock().unwrap().remove(&at).unwrap();
-                assert_eq!(address, seal.address);
-                assert_eq!(plain, seal.plain.as_slice());
-                let SealHeader::Continuing(encode) = header else { panic!("expected continuing frame") };
-                assert_eq!(encode(seal.opening.header.digest())?, seal.opening.header);
-                return Ok((seal.opening, seal.ciphertext, None));
-            }
-            let (opening, ciphertext, restore) = self.protection.seal(at, address, header, plain).await?;
-            assert!(restore.is_none());
-            let seal = RecordedSeal { address, plain: plain.to_vec(), opening: opening.clone(), ciphertext: ciphertext.clone() };
-            assert!(self.seals.lock().unwrap().insert(at, seal).is_none());
-            Ok((opening, ciphertext, restore))
-        }
-
-        async fn open(
-            &self, _: Lsn, _: &FrameOpening, _: &[u8; 32], _: &[u8], _: &dyn rtdb_format_keys::log_record::RecordFacts, _: OpeningPurpose,
-        ) -> Result<Option<Bytes>> { unreachable!() }
-
-        async fn open_restore_opening(
-            &self, _: Lsn, _: &FrameOpening, _: &[u8; 32], _: &[u8], _: &dyn rtdb_format_keys::log_record::RecordFacts,
-        ) -> Result<Option<RestoredRecordOpening>> { unreachable!() }
-
-        async fn puncture(
-            &self, _: rtdb_log::ReleasedRecord, _: &FrameOpening, _: &[u8], _: &dyn rtdb_format_keys::log_record::RecordFacts,
-        ) -> Result<()> { unreachable!() }
-
-        async fn fault(&self, _: &rtdb_log::physical::SegmentRef, _: Lsn, _: rtdb_log::physical::BatchSeal) { unreachable!() }
-
-        async fn split_history(&self, _: Lsn, _: &rtdb_frame_evidence::frame_header::SplitHistory) { unreachable!() }
+    /// Has the seat of `authority` witness that it is at least `lower`.
+    fn witness(authority: &Authority, through: Lsn, lower: u64) {
+        authority.seat.witnessed.observe(through, TimeWindow::from_bound(lower, 0).unwrap());
     }
 
     #[tokio::test]
@@ -1240,25 +1197,24 @@ mod tests {
         let mut writer = cell.writer(DATABASE, 1).await;
         let epoch = writer.authority().unwrap();
         let authority = writer.write_view().append_authority(epoch.epoch).unwrap();
-        let log = Arc::new(authority.db_log.clone());
+        let codec = Arc::new(authority.db_log.codec().clone());
+        let segment = authority.seat.generation().segment();
         let mut inputs = Vec::new();
         for _ in 0..4 {
             let write = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
-            let capture = rtdb_tx::log_entry::capture_continuing(&log, write.at, authority.stream, &write.entry).unwrap();
+            let capture = rtdb_tx::log_entry::capture_continuing(&codec, write.at, authority.stream, segment, &[], &write.entry).unwrap();
             inputs.push((write, capture));
         }
         let first = inputs[0].0.at;
         let last = inputs[3].0.at;
         let mut sealed = encode_group(authority.runtime.as_ref(), inputs, last).await.unwrap();
         let tail = sealed_tail(first, 4, &sealed).unwrap();
-        let original = sealed[1].record.clone();
-        let mut changed = original.clone().into_record();
-        let mut bytes = changed.bytes.to_vec();
+        let original = sealed[1].frame.clone();
+        let mut bytes = original.body.to_vec();
         bytes[0] ^= 1;
-        changed.bytes = Bytes::from(bytes);
-        sealed[1].record = rtdb_log::segment_log::SealedRecord::raw(changed);
+        sealed[1].frame.body = Bytes::from(bytes);
         assert_eq!(sealed_tail(first, 4, &sealed).unwrap(), tail);
-        sealed[1].record = original;
+        sealed[1].frame = original;
         assert!(sealed_tail(first, 4, &[]).is_err());
         sealed.swap(1, 2);
         assert!(sealed_tail(first, 4, &sealed).is_err());
@@ -1269,81 +1225,33 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ordinary_settlement_binds_interior_bytes_then_rechecks_the_sending_seat() {
-        let cell = TestCell::new();
-        cell.create(DATABASE).await;
-        let mut writer = cell.writer(DATABASE, 1).await;
-        let epoch = writer.authority().unwrap();
-        let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
-        let writes = (0..2).map(|_| writer.writes().reserve_control(epoch, Record::Beacon).unwrap()).collect();
-        let Ok(batch) = authority.prepare(writes).await else { panic!("prepare pair") };
-        let records = Arc::clone(&batch.records);
-        let Sending::Sent(pending) = authority.send(batch, AppendKind::Other).await else { panic!("send pair") };
-        let Ok(appended) = pending.await else { panic!("acknowledge pair") };
-        let seat = authority.db_log.seat().unwrap();
-        let packets = &appended.accepted.packets;
-        assert_eq!(packets.len(), 1);
-        assert!(seat.require_settlement(packets).unwrap().holds(seat.database_id(), seat.epoch, records[1].0));
-        assert_eq!(seat.settle_prepared(packets, &records).unwrap(), records[1].0);
-
-        let mut changed = records.to_vec();
-        let mut bytes = changed[0].1.bytes.to_vec();
-        bytes[0] ^= 1;
-        changed[0].1.bytes = Bytes::from(bytes);
-        assert!(matches!(seat.settle_prepared(packets, &changed), Err(SegmentLogError::Corrupted)));
-
-        drop(seat.writer.withdraw().await);
-        assert!(matches!(seat.settle_prepared(packets, &records), Err(SegmentLogError::Fenced)));
-        assert_eq!(cell.committed(DATABASE).await, records[1].0);
-    }
-
-    #[tokio::test]
-    async fn offloaded_group_matches_sequential_frames_and_folds_uncommitted_witnesses() {
+    async fn a_group_is_sealed_in_order_whether_tasks_seal_it_or_the_writer_does() {
         let host = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
-        let cell = TestCell::new();
-        cell.create(DATABASE).await;
-        let mut writer = cell.writer(DATABASE, 1).await;
-        let epoch = writer.authority().unwrap();
-        let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
-        authority.runtime = {
-            let _entered = host.enter();
-            rtdb_effects::system::monotonic()
-        };
-        assert!(authority.runtime.parallel());
-        let first = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
-        let through = first.at;
-        assert!(authority.append(vec![first]).await.is_ok());
-
-        let replay = Arc::new(ReplaySeals {
-            protection: authority.db_log.protection().unwrap(),
-            writer: std::thread::current().id(),
-            seals: Default::default(),
-        });
-        authority.db_log = authority.db_log.with_record_protection(replay.clone());
-        let writes = (0..8).map(|_| writer.writes().reserve_control(epoch, Record::Beacon).unwrap()).collect();
-        let Ok(batch) = authority.prepare(writes).await else { panic!("prepare group") };
-        assert_eq!(batch.records.len(), 8);
-        assert_eq!(batch.frames.len(), 8);
-        for (index, Frame { write, .. }) in batch.frames.iter().enumerate() {
-            let mut entry = Entry {
-                epoch: epoch.epoch, record: Record::Beacon, fork: None, sections: Default::default(),
-                witnessed: Vec::new(), coordinates: FrameCoordinates::aligned(17),
-            };
-            let at = Lsn(through.0 + 1 + index as u64);
-            let frame = authority.db_log.encode(at, authority.stream, &mut entry).await.unwrap();
-            assert_eq!(write.at, at);
-            assert_eq!(batch.records[index], (at, frame.record.into_record()));
-            assert_eq!(batch.frames[index].digest, frame.digest);
-            assert_eq!(entry.witnessed.last().unwrap().through, through);
-            assert_eq!(write.entry.witnessed, entry.witnessed);
-            assert_eq!(write.entry.coordinates, entry.coordinates);
-            if index == 7 {
-                let tail: [u8; 32] = Sha256::digest(&frame.accepted).into();
-                assert_eq!(batch.tail, tail);
+        for (parallel, group_size) in [(false, 1), (false, 3), (false, 6), (true, 8), (true, 33)] {
+            let cell = TestCell::new();
+            cell.create(DATABASE).await;
+            let mut writer = cell.writer(DATABASE, 1).await;
+            let epoch = writer.authority().unwrap();
+            let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
+            if parallel {
+                let _entered = host.enter();
+                authority.runtime = rtdb_effects::system::monotonic();
+                assert!(authority.runtime.parallel());
             }
+            let through = authority.next;
+            let first = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
+            assert!(authority.append(vec![first]).await.is_ok());
+
+            let writes = (0..group_size).map(|_| writer.writes().reserve_control(epoch, Record::Beacon).unwrap()).collect();
+            let Ok(batch) = authority.prepare(writes).await else { panic!("prepare a group of {group_size}") };
+            assert_eq!((batch.records.len(), batch.frames.len()), (group_size, group_size));
+            for (index, (record, frame)) in batch.records.iter().zip(&batch.frames).enumerate() {
+                assert_eq!(record.at, Lsn(through.0 + 1 + index as u64));
+                assert_eq!((record.at, record.digest), (frame.write.at, frame.digest));
+            }
+            let tail: [u8; 32] = Sha256::digest(&batch.records.last().unwrap().frame.body).into();
+            assert_eq!(batch.tail, tail);
         }
-        assert!(replay.seals.lock().unwrap().is_empty());
-        drop(authority);
         tokio::task::spawn_blocking(move || drop(host)).await.unwrap();
     }
 
@@ -1356,9 +1264,10 @@ mod tests {
         let cell = TestCell::new();
         cell.create(DATABASE).await;
         let mut writer = cell.writer(DATABASE, 1).await;
+        let total = 1 << 20;
+        writer.options.log_quota_bytes = Some(total);
         let epoch = writer.authority().unwrap();
         let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
-        let total = authority.budget.byte_limit.expect("the test cell sets a log quota");
         let held = held(total, (total / 16).min(4_096));
         authority.budget.retained_bytes = held;
         let first = authority.next;
@@ -1454,160 +1363,106 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn busy_and_definite_retries_send_the_same_sealed_group() {
-        use rtdb_log::physical::{Cause, WriteFailure};
-        use logkeeper_testkit::{FaultLog, LogCall};
-
-        let cell = TestCell::new();
-        cell.create(DATABASE).await;
-        let faults = Arc::new(FaultLog::new(cell.logs.handle(1)));
-        let mut writer = cell.logs.writer_on(DATABASE, 1, Arc::clone(&faults)).await.unwrap();
+    async fn a_cell_that_cannot_show_that_it_may_write_sends_nothing_and_keeps_the_sealed_group() {
+        let (cell, region, gate) = (TestCell::new(), Region::new(), Gate::new());
+        let mut writer = fenced_writer(&cell, &region, &gate).await;
         let epoch = writer.authority().unwrap();
         let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
-        let first = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
-        authority.budget.retained_bytes = 0;
-        let Ok(first) = authority.prepare(vec![first]).await else { panic!("prepare first") };
-        let prior = first.frames.iter().map(|frame| frame.charge).sum::<u64>();
-        let Sending::Sent(pending) = authority.send(first, AppendKind::Other).await else { panic!("claim first") };
         let writes = (0..4).map(|_| writer.writes().reserve_control(epoch, Record::Beacon).unwrap()).collect();
-        let Ok(batch) = authority.prepare(writes).await else { panic!("prepare next") };
-        let records = Arc::clone(&batch.records);
-        let digests: Vec<_> = batch.frames.iter().map(|frame| frame.digest).collect();
-        let stored = records.iter().map(|(_, record)| record.bytes.len() as u64).sum::<u64>();
-        assert_eq!(batch.charge(), stored);
-        assert_eq!(authority.budget.retained_bytes, prior + stored);
-        let batch = {
-            let seat = &authority.db_log.seat().unwrap().writer;
-            let mut withdrawal = std::pin::pin!(seat.withdraw());
-            assert!(futures::poll!(&mut withdrawal).is_pending());
-            let Sending::Busy(batch) = authority.send(batch, AppendKind::Other).await else { panic!("withdrawal queued") };
-            batch
-        };
-        assert!(Arc::ptr_eq(&records, &batch.records));
-        assert!(pending.await.is_ok());
-        faults.inject(LogCall::Append, WriteFailure::Definite(Cause::Unreachable));
-        let Sending::Sent(failed) = authority.send(batch, AppendKind::Other).await else { panic!("claim after busy") };
-        let Err(AppendFailed::Definite { batch, .. }) = failed.await else { panic!("definite refusal") };
-        assert!(Arc::ptr_eq(&records, &batch.records));
-        let Sending::Sent(retry) = authority.send(*batch, AppendKind::Other).await else { panic!("claim retry") };
-        let Ok(appended) = retry.await else { panic!("settle retry") };
-        let (_, frames, _) = appended.accepted.batch.into_parts();
-        assert_eq!(authority.budget.retained_bytes, prior + frames.iter().map(|frame| frame.charge).sum::<u64>());
-        assert_eq!(frames.len(), records.len());
-        for (i, (at, record)) in records.iter().enumerate() {
-            assert_eq!(frames[i].write.at, *at);
-            assert_eq!(frames[i].charge, record.bytes.len().max(1) as u64);
-            assert_eq!(frames[i].digest, digests[i]);
-        }
-        assert_eq!(cell.committed(DATABASE).await, records.last().unwrap().0);
-        for (at, record) in records.iter() {
-            assert_eq!(&cell.logs.record(DATABASE, *at).await.unwrap().unwrap(), record);
+        let Ok(batch) = authority.prepare(writes).await else { panic!("prepare") };
+        let records: Vec<_> = batch.records.iter().map(|record| (record.at, record.digest, record.frame.clone())).collect();
+        assert_eq!(batch.charge(), records.iter().map(|(.., frame)| frame.body.len() as u64).sum::<u64>());
+        let committed = cell.committed(DATABASE).await;
+
+        region.refuse(Some(WriteRefusal::Unwitnessed));
+        let Sending::Refused(AttemptError::BeforeAppend(error), Some(batch)) = authority.send(batch).await else { panic!("refused before the send") };
+        assert_eq!(error.code, rtdb_log::errors::REGION_UNWITNESSED);
+        assert!(!authority.seat.in_doubt());
+        assert_eq!(cell.committed(DATABASE).await, committed);
+
+        region.refuse(None);
+        let Sending::Sent(sent) = authority.send(*batch).await else { panic!("the cell may write again") };
+        let Ok(appended) = sent.await else { panic!("append") };
+        assert_eq!(appended.accepted.verified.cursor().through(), records.last().unwrap().0);
+        for (at, digest, frame) in records {
+            let stored = cell.logs.frame(DATABASE, at).await.unwrap().unwrap();
+            assert_eq!(stored, frame, "what was refused went out unchanged");
+            assert!(appended.accepted.batch.frames().iter().any(|frame| (frame.write.at, frame.digest) == (at, digest)));
         }
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn claimed_work_progresses_before_the_writer_polls_either_result() {
-        let (release, held) = oneshot::channel();
-        let first = drive_claim(async move { held.await.unwrap() });
-        let (finished, done) = oneshot::channel();
-        let second = drive_claim(async move {
-            finished.send(()).unwrap();
-            2
-        });
-
-        tokio::time::timeout(Duration::from_secs(1), done).await.unwrap().unwrap();
-        release.send(1).unwrap();
-        assert_eq!(first.await, Ok(1));
-        assert_eq!(second.await, Ok(2));
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn dropping_an_unobserved_claim_cancels_the_child() {
-        let (started, running) = oneshot::channel();
-        let (guard, released) = oneshot::channel::<()>();
-        let claim = drive_claim(async move {
-            started.send(()).unwrap();
-            std::future::pending::<()>().await;
-            drop(guard);
-        });
-        tokio::time::timeout(Duration::from_secs(1), running).await.unwrap().unwrap();
-        drop(claim);
-        assert!(tokio::time::timeout(Duration::from_secs(1), released).await.unwrap().is_err());
-    }
-
     #[tokio::test]
-    async fn losing_the_claim_task_never_authorizes_a_resend() {
-        let claim = drive_claim(async { panic!("failed WAL task") });
-        assert!(matches!(claim.await, Err(AppendFailure::Unknown(SegmentLogError::Unavailable))));
+    async fn a_replaced_cell_sends_nothing() {
+        let (cell, region, gate) = (TestCell::new(), Region::new(), Gate::new());
+        let mut writer = fenced_writer(&cell, &region, &gate).await;
+        let epoch = writer.authority().unwrap();
+        let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
+        let write = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
+        let Ok(batch) = authority.prepare(vec![write]).await else { panic!("prepare") };
+        let committed = cell.committed(DATABASE).await;
+        region.refuse(Some(WriteRefusal::Fenced));
+        assert!(matches!(authority.send(batch).await, Sending::Refused(AttemptError::Log(StorageRefusal::Fenced), Some(_))));
+        assert_eq!(cell.committed(DATABASE).await, committed);
     }
 
+    /// The region can be replaced while a group is on its way. The log of the old region then holds it, and nobody is told.
     #[tokio::test]
-    async fn inline_and_single_worker_groups_match_sequential_frames() {
-        for group_size in [1usize, 3, 6] {
-            let cell = TestCell::new();
-            cell.create(DATABASE).await;
-            let mut writer = cell.writer(DATABASE, 1).await;
+    async fn a_group_that_commits_after_the_cell_lost_its_word_is_not_acknowledged() {
+        for why in [WriteRefusal::Unwitnessed, WriteRefusal::Fenced] {
+            let (cell, region, gate) = (TestCell::new(), Region::new(), Gate::new());
+            let mut writer = fenced_writer(&cell, &region, &gate).await;
             let epoch = writer.authority().unwrap();
             let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
-            let first = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
-            let through = first.at;
-            assert!(authority.append(vec![first]).await.is_ok());
-
-            let writes = (0..group_size).map(|_| writer.writes().reserve_control(epoch, Record::Beacon).unwrap()).collect();
-            let Ok(batch) = authority.prepare(writes).await else { panic!("prepare group of {group_size}") };
-            assert_eq!(batch.records.len(), group_size);
-            assert_eq!(batch.frames.len(), group_size);
-            for (index, Frame { write, .. }) in batch.frames.iter().enumerate() {
-                let at = Lsn(through.0 + 1 + index as u64);
-                assert_eq!(write.at, at);
-                assert_eq!(batch.records[index].0, at);
-                assert_eq!(write.entry.witnessed.last().unwrap().through, through);
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn burst_publish_defers_full_evidence_pack_work_with_equivalent_archive() {
-        use crate::pipeline::cut_evidence::PACK_RECORDS;
-        use rtdb_reclaim_ledger::seal_archive::{Archive, SegmentRange};
-
-        let cell = TestCell::new();
-        cell.create(DATABASE).await;
-        let mut writer = cell.writer(DATABASE, 1).await;
-        let epoch = writer.authority().unwrap();
-        let segment = writer.db_log.seat().unwrap().segment();
-        let first = segment.genesis.base.0;
-        let last = first + PACK_RECORDS - 1;
-        let prefix = SegmentRange { first: Lsn(first), last: Lsn(last), segment: segment.id.0 };
-
-        let mut deferred = None;
-        while writer.state().head.0 < last {
             let write = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
-            let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
-            let Ok(Appended { accepted, .. }) = authority.append(vec![write]).await else { panic!("append beacon") };
-            let packet = rtdb_log::segment_log::ConsumedTo::acknowledged(accepted.packets.last().unwrap()).unwrap();
-            let (_, work) = writer.writes().publish_staged_with_evidence(epoch, accepted, true).await.unwrap();
-            assert_eq!(writer.state().consumed().packet(), Some(packet), "the fold stands where the quorum acknowledged");
-            if work.is_some() {
-                deferred = work;
+            let at = write.at;
+            let Ok(batch) = authority.prepare(vec![write]).await else { panic!("prepare") };
+            gate.arm();
+            let Sending::Sent(sent) = authority.send(batch).await else { panic!("the cell may still write") };
+            region.refuse(Some(why));
+            gate.open();
+            assert!(matches!(sent.await, Err(AppendFailed::Unknown(AttemptError::MayHold(_)))), "{why:?}");
+            assert_eq!(cell.committed(DATABASE).await, at);
+            assert!(authority.seat.unsettled());
+            assert_eq!(authority.seat.closed(), why == WriteRefusal::Fenced);
+
+            region.refuse(None);
+            match why {
+                WriteRefusal::Unwitnessed => assert_eq!(authority.seat.settle().await.unwrap(), Some(at), "the record is there after all"),
+                WriteRefusal::Fenced => assert!(matches!(authority.seat.settle().await, Err(crate::home_log::Unsettled::Never(_)))),
             }
         }
-        let archive = Archive::new(writer.store.as_ref(), &writer.options.domain, DATABASE, rtdb_log::physical::Replication::Standard);
-        let work = deferred.expect("crossing PACK_RECORDS boundary must produce deferred archive work");
-        assert!(!archive.contains(prefix).await.unwrap());
-        work.run().await.unwrap();
-        assert!(archive.contains(prefix).await.unwrap());
     }
 
-    /// The publication token of a group whose own writer still serves, with no pack due.
+    /// The outcome belongs to the seat, so a caller that leaves takes none of it along.
+    #[tokio::test]
+    async fn an_append_that_nobody_waits_for_stays_in_doubt_until_it_answers() {
+        let (cell, region, gate) = (TestCell::new(), Region::new(), Gate::new());
+        let mut writer = fenced_writer(&cell, &region, &gate).await;
+        let epoch = writer.authority().unwrap();
+        let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
+        let write = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
+        let at = write.at;
+        let Ok(batch) = authority.prepare(vec![write]).await else { panic!("prepare") };
+        gate.arm();
+        let Sending::Sent(sent) = authority.send(batch).await else { panic!("send") };
+        drop(sent);
+        assert!(authority.seat.in_doubt());
+        gate.open();
+        authority.seat.quiet().await;
+        assert!(!authority.seat.in_doubt());
+        assert_eq!(authority.seat.last_append().unwrap().cursor().through(), at);
+        assert_eq!(cell.committed(DATABASE).await, at);
+    }
+
+    /// The claim of a group whose own writer still serves.
+    fn claim_of(accepted: &Accepted, writer_epoch: AppendAuthority) -> PublicationClaim {
+        PublicationClaim { group: accepted.batch.settled(), verified: accepted.verified.clone(), tail: [0; 32], writer_epoch }
+    }
+
+    /// The publication token of a group whose own writer still serves.
     fn confirmed(group: &crate::acknowledged::Settled) -> publish_order::ConfirmedNow {
-        let owned = || {
-            let held = rtdb_log::seat::PacketsHeldNow::fixture(group.database(), group.epoch(), group.through());
-            publish_order::owned(group, held).expect("an owned group")
-        };
-        owned().installed().authorized(Some(group.epoch())).expect("the group's writer")
-            .due(group.through(), 1, Lsn(0)).kept(None, None).expect("no pack is due")
-            .confirmed(owned()).expect("the same group")
+        let owned = || publish_order::owned(group, publish_order::HeldNow::fixture(group)).expect("an owned group");
+        owned().installed().authorized(Some(group.epoch())).expect("the group's writer").confirmed(owned()).expect("the same group")
     }
 
     /// An erase that releases a staged part is settled after its rows were staged, so its staged receipt row still holds the
@@ -1656,10 +1511,10 @@ mod tests {
         let folded = writer.state().transactions.head().clone();
         let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
         let Ok(Appended { accepted, .. }) = authority.append(vec![write]).await else { panic!("append the erase") };
-        let group = accepted.batch.settled();
+        let claim = claim_of(&accepted, epoch);
         assert_ne!(folded.cut().basis, settled.basis);
         let change = Publication::Anchored { anchors: Vec::new(), folded };
-        let Err(error) = writer.writes().acknowledge_publication(confirmed(&group), change) else {
+        let Err(error) = writer.writes().acknowledge_publication(&claim, confirmed(&claim.group), change) else {
             panic!("the outdated receipt row must not be served")
         };
         assert_eq!(error.code, rtdb_fold_persisted::errors::TRANSACTION_ORDER);
@@ -1685,9 +1540,12 @@ mod tests {
         cell.create(DATABASE).await;
         let mut writer = cell.writer(DATABASE, 1).await;
         let epoch = writer.authority().unwrap();
-        let through = writer.state().head;
+        let head = writer.state().head;
         let folded = writer.state().transactions.head().clone();
-        let version = writer.state().stream.version(through).unwrap().0;
+        let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
+        let write = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
+        let version = write.version.0;
+        let Ok(Appended { accepted, .. }) = authority.append(vec![write]).await else { panic!("append beacon") };
         let section = rtdb_history::Section::from_parts(
             "rtdb.test.NotAControl".to_owned(), rtdb_storage_encoding::schema::SchemaId([0; 32]), Vec::new(),
         );
@@ -1695,14 +1553,10 @@ mod tests {
         let change = Publication::Anchored { anchors, folded };
         let prior = writer.state().transactions.head().meta.witnessed_lo();
         assert!(writer.seat.phase.serving().is_some());
-        let cut = crate::acknowledged::Cut {
-            database: writer.db_log.database_id(), epoch: epoch.epoch, through, offset: writer.state().stream.offset,
-        };
-        let frame = Frame::new(through, &[0], [1; 32], [2; 32]);
-        let group = crate::acknowledged::bind(cut, through, vec![frame], [7; 32], |at| (*at, epoch.epoch)).unwrap().settled();
-        assert!(writer.writes().acknowledge_publication(confirmed(&group), change).is_err());
+        let claim = claim_of(&accepted, epoch);
+        assert!(writer.writes().acknowledge_publication(&claim, confirmed(&claim.group), change).is_err());
         assert!(writer.seat.phase.writer().is_none());
-        assert_eq!(writer.state().head, through);
+        assert_eq!(writer.state().head, head);
         assert_eq!(writer.state().transactions.head().meta.witnessed_lo(), prior);
     }
 
@@ -1716,9 +1570,8 @@ mod tests {
         let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
         let write = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
         let at = write.at;
-        let Appended { accepted, .. } = authority.append(vec![write]).await.unwrap();
-        let seat = writer.db_log.seat().unwrap().clone();
-        drop(seat.writer.withdraw().await);
+        let Ok(Appended { accepted, .. }) = authority.append(vec![write]).await else { panic!("append beacon") };
+        writer.db_log.seat().unwrap().close();
         assert!(writer.writes().publish_staged(epoch, accepted).await.is_err());
         assert_eq!(writer.state().head, before);
         assert_eq!(cell.committed(DATABASE).await, at);
@@ -1742,41 +1595,24 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn witnessed_lower_subtracts_seat_max_ahead_us_before_admit_before_refusal() {
+    async fn a_deadline_is_refused_once_the_witnessed_time_reached_it() {
         let cell = TestCell::new();
         cell.create(DATABASE).await;
         cell.at(10_000_000);
         let mut writer = cell.writer(DATABASE, 1).await;
         let epoch = writer.authority().unwrap();
         let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
-        let first = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
-        let Ok(Appended { accepted, .. }) = authority.append(vec![first]).await else {
-            panic!("append beacon")
-        };
+        assert_eq!(authority.witnessed_lower(), Timestamp::MIN, "nothing is refused before a time was witnessed");
+        witness(&authority, writer.state().head, 10_000_000);
+        assert_eq!(authority.witnessed_lower(), Timestamp(10_000_000));
+
+        let mut ahead = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
+        ahead.admit_before = Some(Timestamp(10_000_001));
+        let Ok(Appended { accepted, .. }) = authority.append(vec![ahead]).await else { panic!("the deadline is not reached") };
         writer.writes().publish_staged(epoch, accepted).await.unwrap();
         authority.refresh_published(writer.write_view()).unwrap();
 
-        let seat = authority.db_log.seat().unwrap();
-        let latest = seat.witnessed.latest().expect("append records witness");
-        assert!(latest.is_online());
-        let raw_lo = 10_000_000;
-        let max_ahead = seat.log.clock_bounds().max_ahead_us;
-        let safe_lo = Timestamp(latest.safe_lower().as_micros());
-        assert_eq!(safe_lo.0, raw_lo - i64::try_from(max_ahead).unwrap());
-        assert_eq!(authority.witnessed_lower(), safe_lo);
-        assert!(safe_lo.0 < raw_lo);
-
-        // An admit_before above safe_lo (even at raw_lo) must not be prematurely refused under max_ahead_us.
-        let mut within_margin = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
-        within_margin.admit_before = Some(Timestamp(raw_lo));
-        let Ok(Appended { accepted, .. }) = authority.append(vec![within_margin]).await else {
-            panic!("append within max_ahead margin must succeed")
-        };
-        writer.writes().publish_staged(epoch, accepted).await.unwrap();
-        authority.refresh_published(writer.write_view()).unwrap();
-
-        // An admit_before at or below safe_lo is known past in true time and refuses SHARD_LATE. Nothing was sent, so the
-        // writer keeps serving.
+        // Nothing was sent, so the writer keeps serving.
         let mut past_safe = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
         past_safe.admit_before = Some(authority.witnessed_lower());
         let Err(late) = authority.prepare(vec![past_safe]).await else { panic!("a passed deadline refuses") };
@@ -1801,14 +1637,13 @@ mod tests {
         let epoch = writer.authority().unwrap();
         let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
         let end = 20_000_000;
-        let behind = i64::try_from(authority.db_log.seat().unwrap().log.clock_bounds().max_behind_us).unwrap();
         let write = claimed_until(&mut writer, epoch, end);
         let committed = cell.committed(DATABASE).await;
         let Ok(batch) = authority.prepare(vec![write]).await else { panic!("the claim still holds") };
 
-        cell.at(end - behind);
-        let Sending::Refused(AttemptError::BeforeAppend(error), _) = authority.send(batch, AppendKind::Other).await else {
-            panic!("the true time can be the end of the claim")
+        cell.at(end);
+        let Sending::Refused(AttemptError::BeforeAppend(error), _) = authority.send(batch).await else {
+            panic!("it can be the end of the claim already")
         };
         assert_eq!(error.code, crate::errors::SHARD_LATE);
         assert_eq!(cell.committed(DATABASE).await, committed);
@@ -1824,7 +1659,7 @@ mod tests {
         let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
         let write = claimed_until(&mut writer, epoch, 600_000_000);
         let Ok(batch) = authority.prepare(vec![write]).await else { panic!("prepare") };
-        let Sending::Sent(sent) = authority.send(batch, AppendKind::Other).await else { panic!("claim") };
+        let Sending::Sent(sent) = authority.send(batch).await else { panic!("claim") };
         assert!(sent.await.is_ok());
     }
 
@@ -1858,64 +1693,50 @@ mod tests {
         authority.runtime = clock.clone();
         let write = claimed_until(&mut writer, epoch, 600_000_000);
         let Ok(batch) = authority.prepare(vec![write]).await else { panic!("prepare") };
-        let Sending::Sent(sent) = authority.send(batch, AppendKind::Other).await else { panic!("claim") };
+        let Sending::Sent(sent) = authority.send(batch).await else { panic!("claim") };
         clock.seconds.store(600, std::sync::atomic::Ordering::SeqCst);
         assert!(matches!(sent.await, Err(AppendFailed::Unknown(AttemptError::Local(error))) if error.code == crate::errors::SHARD_LATE));
     }
 
-    /// F15-P8-3 negative control: writer prediction (`pending_lower()`) and the
-    /// subsequent deterministic fold (`replay.rs`) consume the exact same
-    /// already-widened `SafeLowerBound`, so a pin whose expiry lies in
-    /// `(widened_lo, raw_lo]` is held by both.
+    /// The writer predicts with the bound that the next entry folds, and the replay folds that same bound. So both hold a pin that
+    /// expires just past it, and both drop one that expires at it.
     #[tokio::test]
-    async fn pending_lower_prediction_matches_deterministic_fold_across_x7_margin() {
+    async fn the_writer_predicts_the_pins_that_a_replay_of_its_next_entry_holds() {
         let cell = TestCell::new();
         cell.create(DATABASE).await;
         cell.at(10_000_000);
         let mut writer = cell.writer(DATABASE, 1).await;
         let epoch = writer.authority().unwrap();
         let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
+        for (name, expires) in [("past", 12_000_000), ("reached", 11_000_000)] {
+            let pin = rtdb_fold_persisted::sections::HistoryPin {
+                name: name.into(), time: 0, expires, after: None, original_at: None,
+                cursor_started: None, class: rtdb_history::history_pin::PinClass::Read, settling: None, account: None,
+            };
+            let mut write = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
+            write.entry.sections = rtdb_history::Entry::single(&pin).unwrap();
+            let Ok(Appended { accepted, .. }) = authority.append(vec![write]).await else { panic!("append pin") };
+            writer.writes().publish_staged(epoch, accepted).await.unwrap();
+            authority.refresh_published(writer.write_view()).unwrap();
+        }
 
-        // Install a pin whose expiry (9_500_000) sits between widened (8_500_000) and raw (10_000_000).
-        let pin = rtdb_fold_persisted::sections::HistoryPin {
-            name: "f15-p8-3".into(),
-            time: 0,
-            expires: 9_500_000,
-            after: None,
-            original_at: None,
-            cursor_started: None, class: rtdb_history::history_pin::PinClass::Read,
-            settling: None, account: None,
-        };
-        let mut pin_write = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
-        pin_write.entry.sections = rtdb_history::Entry::single(&pin).unwrap();
-        let Ok(Appended { accepted, .. }) = authority.append(vec![pin_write]).await else {
-            panic!("append pin")
-        };
-        writer.writes().publish_staged(epoch, accepted).await.unwrap();
-        authority.refresh_published(writer.write_view()).unwrap();
-
-        let seat = authority.db_log.seat().unwrap();
-        let pending = seat.witnessed.pending_lower().expect("unfolded witness pending");
-        assert_eq!(pending.as_micros(), 8_500_000);
-
-        // Writer prediction using `pending_lower()` holds the pin.
+        witness(&authority, writer.state().head, 11_000_000);
+        let pending = authority.seat.witnessed.pending_lower().expect("no entry carries the reading yet");
         let predicted = writer.head().meta.witnessed(Timestamp(pending.as_micros()));
-        assert!(predicted.pin("f15-p8-3").is_some());
+        assert!(predicted.pin("past").is_some() && predicted.pin("reached").is_none());
 
-        // Subsequent commit folds the pending witness deterministically and still holds the pin.
         let carrier = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
-        let Ok(Appended { accepted, .. }) = authority.append(vec![carrier]).await else {
-            panic!("append carrier")
-        };
+        let Ok(Appended { accepted, .. }) = authority.append(vec![carrier]).await else { panic!("append carrier") };
         writer.writes().publish_staged(epoch, accepted).await.unwrap();
-        assert_eq!(writer.head().meta.witnessed_lo(), Some(Timestamp(8_500_000)));
-        assert!(writer.head().meta.pin("f15-p8-3").is_some(), "deterministic fold agrees with writer prediction");
+        assert_eq!(writer.head().meta.witnessed_lo(), Some(Timestamp(11_000_000)));
+        assert!(writer.head().meta.pin("past").is_some() && writer.head().meta.pin("reached").is_none());
+        assert!(authority.seat.witnessed.pending_lower().is_none(), "the log records the reading");
     }
 
-    /// Two appends are in flight and are acknowledged at two times, one past the fence of an armed pin and one past its expiry.
-    /// The next frame carries both witnesses. A replay folds each of them, and the writer folds the greater one.
+    /// Two readings come before the next frame, one past the fence of an armed pin and one past its expiry. The frame carries
+    /// the later one, and the writer and a replay of its log settle the pin alike.
     #[tokio::test]
-    async fn a_frame_that_carries_two_witnesses_leaves_the_writer_and_a_replay_alike() {
+    async fn a_frame_after_two_readings_leaves_the_writer_and_a_replay_alike() {
         use crate::pipeline::{test_support::replayed::assert_replay_agrees, tests::put};
         use rtdb_history::history_pin::{PinClass, PinSettling, PinTerms, SettlesOn, settling_key};
 
@@ -1931,142 +1752,13 @@ mod tests {
             PinTerms { settling: Some(settling), account: None }).await.unwrap();
 
         let epoch = writer.authority().unwrap();
-        let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
-        let mut batches = Vec::new();
-        for _ in 0..2 {
-            let write = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
-            let Ok(batch) = authority.prepare(vec![write]).await else { panic!("prepare") };
-            batches.push(batch);
-        }
-        for (batch, now) in batches.into_iter().zip([fence + 2_000_000, expires + 2_000_000]) {
+        let authority = writer.write_view().append_authority(epoch.epoch).unwrap();
+        for now in [fence + 2_000_000, expires + 2_000_000] {
             cell.at(now);
-            let Sending::Sent(sent) = authority.send(batch, AppendKind::Other).await else { panic!("claim") };
-            let Ok(Appended { accepted, .. }) = sent.await else { panic!("append") };
-            writer.writes().publish_staged(epoch, accepted).await.unwrap();
+            witness(&authority, writer.state().head, now.try_into().unwrap());
         }
-        assert_eq!(authority.db_log.seat().unwrap().witnessed.unfolded(Lsn(0)).len(), 2, "the next frame carries both");
         writer.apply_transaction(&put(2, 2, "carrier")).await.unwrap();
         assert!(writer.head().meta.pin("placed").is_none());
         assert_replay_agrees(&writer).await;
-    }
-
-    #[tokio::test]
-    async fn cancelling_submitted_claim_marks_stand_unknown_synchronously() {
-        cancel_submitted_claim(false).await;
-        cancel_submitted_claim(true).await;
-    }
-
-    async fn cancel_submitted_claim(poll_owner: bool) {
-        use std::collections::VecDeque;
-        use std::sync::Mutex;
-
-        use rtdb_log::physical::{Heads, Next, SealEnvelope, Sealed, UnknownCause, WriteFailure};
-        use rtdb_log::{
-            PoolLog,
-            seat::test_support::{AckRewrite, InterceptAck},
-        };
-
-        let cell = TestCell::new();
-        cell.create(DATABASE).await;
-        let log = PoolLog::over(
-            rtdb_effects::system::monotonic(),
-            Arc::new(cell.logs.handle(1)),
-            cell.logs.segment_keys(),
-            cell.logs.verifier(),
-            rtdb_log::CellLimits::TEST_DEFAULT,
-            crate::pipeline::test_support::cell_logs::CellLogs::scope(),
-        )
-        .database(DATABASE);
-        let current = log.head().await.unwrap();
-        let root = cell.logs.image_of(DATABASE, &current).await;
-        let Sealed::Hot { head, writer } = log
-            .heads()
-            .seal(SealEnvelope::new(&log.log_ref(), current.version, Next::Open { checkpoint: None, last_allowed: None }))
-            .await
-            .unwrap()
-        else {
-            panic!("expected hot seal");
-        };
-        let (_release_tx, release_rx) = tokio::sync::oneshot::channel();
-        let script = Arc::new(Mutex::new(VecDeque::new()));
-        let (wrapped, _) = InterceptAck::new(writer, Arc::clone(&script));
-        let mut db = cell.storage.writer_state(DATABASE).await.unwrap();
-        db.seat_lifecycle()
-            .open_writer(crate::recovery::Won {
-                log,
-                writer: Box::new(wrapped),
-                version: head.version,
-                root,
-                tail: Vec::new(),
-            })
-            .await
-            .unwrap();
-        script.lock().unwrap().push_back(AckRewrite::Hold(release_rx));
-        let epoch = db.authority().unwrap();
-        let write = db.writes().reserve_control(epoch, Record::Beacon).unwrap();
-        let mut authority = db.write_view().append_authority(epoch.epoch).unwrap();
-        let prepared = authority.prepare(vec![write]).await.unwrap_or_else(|_| panic!("prepare append"));
-        let Sending::Sent(mut sent) = authority.send(prepared, AppendKind::Submits).await else {
-            panic!("expected sent submit claim");
-        };
-        let seat = db.db_log.seat().unwrap().clone();
-        assert!(!seat.stand().unknown_seen());
-
-        let actual = seat.stand();
-        if poll_owner {
-            assert!(futures::poll!(&mut sent).is_pending());
-            tokio::task::yield_now().await;
-        }
-        drop(sent);
-        assert!(actual.unknown_seen());
-        assert!(seat.stand().unknown_seen());
-        assert_eq!(
-            seat.writer.roll(seat.segment().id, None).await,
-            Err(WriteFailure::unknown(UnknownCause::Append).into()),
-        );
-    }
-
-    #[tokio::test]
-    async fn pending_lower_under_matches_stricter_policy_floor_before_seal() {
-        let cell = TestCell::new();
-        cell.create(DATABASE).await;
-        cell.at(10_000_000);
-        let mut writer = cell.writer(DATABASE, 1).await;
-        let epoch = writer.authority().unwrap();
-        let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
-
-        cell.at(10_800_000);
-        let seed = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
-        let Ok(Appended { accepted, .. }) = authority.append(vec![seed]).await else {
-            panic!("append seed");
-        };
-        writer.writes().publish_staged(epoch, accepted).await.unwrap();
-        authority.refresh_published(writer.write_view()).unwrap();
-        assert_eq!(writer.head().meta.witnessed_lo(), Some(Timestamp(8_500_000)));
-
-        let seat = authority.db_log.seat().unwrap();
-        assert_eq!(
-            seat.witnessed.pending_lower_under(seat.log.policy_floor()).map(|lo| lo.as_micros()),
-            Some(9_300_000),
-        );
-
-        let stricter = rtdb_domain::lapse::ClockBounds::new(1_000_000, 2_000_000, 500).unwrap();
-        seat.log.widen_policy_floor(stricter);
-        let predicted = seat
-            .witnessed
-            .pending_lower_under(seat.log.policy_floor())
-            .expect("strengthened pending lower");
-        assert_eq!(predicted.as_micros(), 8_800_000);
-
-        let carrier = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
-        let Ok(Appended { accepted, .. }) = authority.append(vec![carrier]).await else {
-            panic!("append carrier");
-        };
-        assert_eq!(
-            accepted.batch.frames()[0].write.entry.witnessed.last().map(|folded| folded.safe_lower().as_micros()),
-            Some(8_800_000),
-        );
-        writer.writes().publish_staged(epoch, accepted).await.unwrap();
-        assert_eq!(writer.head().meta.witnessed_lo(), Some(Timestamp(8_800_000)));
     }
 }

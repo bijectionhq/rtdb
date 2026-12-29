@@ -736,8 +736,7 @@ mod tests {
         }
 
         async fn collect(
-            &self, _: &Arc<dyn DomainFloor>, _: &rtdb_log::DatabaseLog,
-            _: &rtdb_log::physical::Versioned<rtdb_log::physical::Head>,
+            &self, _: &Arc<dyn DomainFloor>, _: &Arc<dyn RtdbLog>, _: Uuid,
         ) -> Result<()> {
             unreachable!()
         }
@@ -757,7 +756,7 @@ mod tests {
         }
         fn erasure_behind(&self, _: Uuid) -> Arc<rtdb_catalog::ErasureBehind> { Arc::default() }
         async fn dispose_ended(
-            &self, _: &Arc<dyn DomainFloor>, _: &rtdb_log::PoolLog, _: rtdb_log::ended::LogEnded,
+            &self, _: &Arc<dyn DomainFloor>, _: &Arc<dyn RtdbLog>, _: rtdb_fold_persisted::domain_reclaim::EndedDatabase,
         ) -> Result<DisposalProgress> {
             Ok(DisposalProgress::Pending)
         }
@@ -775,18 +774,19 @@ mod tests {
 
         let reader = opener.reader_database(DATABASE).await.unwrap();
         assert_eq!(reader.database_id(), DATABASE.into_bytes());
-        let writer = opener.writer_database(DATABASE).await.unwrap();
+        let writer = opener.writer_core(DATABASE).await.unwrap();
         assert_eq!(writer.database_id(), DATABASE.into_bytes());
     }
 
     #[tokio::test]
-    async fn cold_reader_and_replacement_keep_the_installed_profile_and_cache_owners() {
+    async fn a_reader_and_a_reconfigured_opener_keep_the_cache_owners() {
         let cell = TestCell::new();
         cell.create(DATABASE).await;
         let base = cell.storage;
-        let profile = rtdb_log::physical::Replication::LocalSingleKeeper;
         let opener = DatabaseOpener::new(OpenerParts {
-            replication: profile,
+            log: base.log.clone(),
+            place: base.place.clone(),
+            standings: base.standings.clone(),
             interpreters: base.interpreters,
             domain: base.domain.clone(),
             units: base.units.clone(),
@@ -799,19 +799,14 @@ mod tests {
         }).unwrap();
         assert!(!Arc::ptr_eq(base.page_cache(), opener.page_cache()));
         assert!(!Arc::ptr_eq(&base.buffers(), &opener.buffers()));
-        let cold = opener.reader_state(DATABASE).await.unwrap();
-        assert_eq!(cold.segment_log().replication(), profile);
-        drop(cold);
+        drop(opener.reader_state(DATABASE).await.unwrap());
         let replacement = opener.clone().with_flush_max_age(Duration::from_secs(7));
         assert!(Arc::ptr_eq(opener.page_cache(), replacement.page_cache()));
         assert!(Arc::ptr_eq(&opener.buffers(), &replacement.buffers()));
         assert!(Arc::ptr_eq(opener.fair_memory(), replacement.fair_memory()));
-        let writer = replacement.writer_state(DATABASE).await.unwrap();
-        assert_eq!(writer.segment_log().replication(), profile);
+        let writer = replacement.writer_core(DATABASE).await.unwrap();
         assert_eq!(writer.options().staging_stock_bytes, 12345);
         assert_eq!(writer.options().flush_max_age, Duration::from_secs(7));
-        assert_eq!(base.reader_state(DATABASE).await.unwrap().segment_log().replication(),
-            rtdb_log::physical::Replication::Standard);
     }
 
     #[tokio::test]
