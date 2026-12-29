@@ -19422,6 +19422,195 @@
           "find": "        6 => 1_920_000,",
           "replace": "        6 => 60_000,"
         },
+        "cell_agent_starts_granted": {
+          "function": "rtdb_cell::agent::queue_step::Queue::empty",
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "find": "granted: None, owed: 0, next: 1",
+          "replace": "granted: Some(1), owed: 0, next: 1",
+          "defect": "Grants the first turn before any waiter joins."
+        },
+        "cell_agent_owns_rival_turn": {
+          "function": "rtdb_cell::agent::queue_step::Queue::is_anothers_turn",
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "find": "(Some(granted), Some(mine)) => granted != mine,",
+          "replace": "(Some(granted), Some(mine)) => granted == mine,",
+          "defect": "Treats a rival's grant as the caller's turn."
+        },
+        "cell_agent_selects_other_waiter": {
+          "function": "rtdb_cell::agent::queue_step::Queue::place_of",
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "find": "if self.waiting[at].id == id { return Some(at); }",
+          "replace": "if self.waiting[at].id != id { return Some(at); }",
+          "defect": "Selects the first waiter with a different identifier."
+        },
+        "cell_agent_skips_database_leader": {
+          "function": "rtdb_cell::agent::queue_step::Queue::first_of",
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "find": "if self.waiting[at].database == database",
+          "replace": "if at > 0 && self.waiting[at].database == database",
+          "defect": "Skips the oldest waiter when its database is next."
+        },
+        "cell_agent_always_returns_front": {
+          "function": "rtdb_cell::agent::queue_step::Queue::turn_of",
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "find": "if self.turns[at] == database { return Some(at); }",
+          "replace": "if self.turns[at] == database { return Some(0); }",
+          "defect": "Reports the front position for a database further back."
+        },
+        "cell_agent_removes_front_waiter": {
+          "function": "rtdb_cell::agent::queue_step::Queue::take_out",
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "find": "self.waiting.remove(at);",
+          "replace": "self.waiting.remove(0);",
+          "defect": "Evicts the oldest waiter when a later waiter leaves."
+        },
+        "cell_agent_grants_front_waiter": {
+          "function": "rtdb_cell::agent::queue_step::Queue::give_turn",
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "find": "self.granted = Some(self.waiting[at].id);",
+          "replace": "self.granted = Some(self.waiting[0].id);",
+          "defect": "Grants the oldest waiter a turn even when another database is next."
+        },
+        "cell_agent_spends_owed_turn": {
+          "function": "rtdb_cell::agent::queue_step::Queue::leave",
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "find": "if self.is_anothers_turn(Some(id)) || self.granted.is_none() { return None; }\n        self.give_turn()",
+          "replace": "if self.is_anothers_turn(Some(id)) || self.granted.is_none() { return None; }\n        self.next_owed()",
+          "defect": "Leaves the next waiter stranded when the departing holder has no extra turn owed."
+        },
+        "cell_agent_grants_unearned_turn": {
+          "function": "rtdb_cell::agent::queue_step::Queue::admit",
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "find": "if self.is_anothers_turn(mine) || self.granted.is_none() { return None; }\n        self.next_owed()",
+          "replace": "if self.is_anothers_turn(mine) || self.granted.is_none() { return None; }\n        self.give_turn()",
+          "defect": "Grants a second admission after the only free slot is taken."
+        },
+        "cell_agent_spends_rival_turn": {
+          "function": "rtdb_cell::agent::queue_step::Queue::pass",
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "find": "if self.is_anothers_turn(Some(id)) || self.granted.is_none() { return None; }\n        self.next_owed()",
+          "replace": "if self.is_anothers_turn(Some(id)) && self.granted.is_none() { return None; }\n        self.next_owed()",
+          "defect": "Lets a waiter pass another waiter's grant."
+        },
+        "cell_agent_keeps_spent_grant": {
+          "function": "rtdb_cell::agent::queue_step::Queue::next_owed",
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "find": "if self.owed == 0 {\n            self.granted = None;\n            return None;",
+          "replace": "if self.owed == 0 {\n            return None;",
+          "defect": "Leaves a grant outstanding while reporting that no turn is available."
+        },
+        "cell_agent_keeps_last_slot": {
+          "function": "rtdb_cell::agent::queue_step::Queue::end",
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "find": "if self.held > 0 { self.held -= 1; }",
+          "replace": "if self.held > 1 { self.held -= 1; }",
+          "defect": "Counts the last activation as held after it ends."
+        },
+        "cell_agent_drops_future_end": {
+          "function": "rtdb_cell::agent::pass_step::left_after",
+          "file": "rust/crates/cell/src/agent/pass_step.rs",
+          "find": "(false, NextEnd::Ahead(at)) => Left::Until(at),",
+          "replace": "(false, NextEnd::Ahead(_)) => Left::Nothing,",
+          "defect": "Declares a pass complete despite a future end."
+        },
+        "cell_agent_stopped_keeps_timer": {
+          "function": "rtdb_cell::agent::pass_step::left_when",
+          "file": "rust/crates/cell/src/agent/pass_step.rs",
+          "find": "(Left::Nothing | Left::Until(_), true) => Left::More,",
+          "replace": "(Left::Nothing, true) => Left::More,",
+          "defect": "Keeps a deferred wake instead of retrying a stopped pass."
+        },
+        "cell_agent_ignores_later_end": {
+          "function": "rtdb_cell::agent::pass_step::fires",
+          "file": "rust/crates/cell/src/agent/pass_step.rs",
+          "find": "Fires::Later(if at > soonest { at } else { soonest })",
+          "replace": "Fires::Later(if at > soonest { soonest } else { at })",
+          "defect": "Takes the earlier of the requested end and the minimum wake time."
+        },
+        "cell_agent_uncapped_backoff": {
+          "function": "rtdb_cell::agent::wait_step::wait_to_test",
+          "file": "rust/crates/cell/src/agent/wait_step.rs",
+          "find": "doubled(first, if alike == 0 { 0 } else { alike - 1 }, most)",
+          "replace": "doubled(first, if alike == 0 { 0 } else { alike - 1 }, u64::MAX)",
+          "defect": "Ignores the configured maximum delay between tests."
+        },
+        "cell_agent_misses_exact_wake": {
+          "function": "rtdb_cell::agent::wait_step::test_due",
+          "file": "rust/crates/cell/src/agent/wait_step.rs",
+          "find": "since >= wait_to_test(alike, first, most)",
+          "replace": "since > wait_to_test(alike, first, most)",
+          "defect": "Delays a test when exactly the required wait has elapsed."
+        },
+        "cell_maintenance_includes_tolerance_limit": {
+          "function": "rtdb_cell::maintenance::wait_step::stands_ahead",
+          "file": "rust/crates/cell/src/maintenance/wait_step.rs",
+          "find": "Some(waits) => at as i128 > now as i128",
+          "replace": "Some(waits) => at as i128 >= now as i128",
+          "defect": "Treats the exact tolerance limit as excessive drift."
+        },
+        "cell_maintenance_returns_original_time": {
+          "function": "rtdb_cell::maintenance::wait_step::brought_back",
+          "file": "rust/crates/cell/src/maintenance/wait_step.rs",
+          "find": "if deadline < at && deadline as i128 > wait_ends {\n        deadline",
+          "replace": "if deadline < at && deadline as i128 > wait_ends {\n        at",
+          "defect": "Keeps a distant appointment even when both the wait and deadline end earlier."
+        },
+        "cell_maintenance_carries_single_wait": {
+          "function": "rtdb_cell::maintenance::wait_step::wait_taken_along",
+          "file": "rust/crates/cell/src/maintenance/wait_step.rs",
+          "find": "    if recurring { waits } else { None }\n}",
+          "replace": "    if recurring { None } else { waits }\n}",
+          "defect": "Carries a wait only for nonrecurring work."
+        },
+        "cell_maintenance_chooses_later_debt": {
+          "function": "rtdb_cell::maintenance::wait_step::owed_from",
+          "file": "rust/crates/cell/src/maintenance/wait_step.rs",
+          "find": "if recurring && at < deadline { at } else { deadline }",
+          "replace": "if recurring && at > deadline { at } else { deadline }",
+          "defect": "Dates recurring work from the later of its two obligations."
+        },
+        "cell_maintenance_sleeps_when_due": {
+          "function": "rtdb_cell::maintenance::wait_step::nap",
+          "file": "rust/crates/cell/src/maintenance/wait_step.rs",
+          "find": "if left <= 0 { 0 } else if left > longest as i128",
+          "replace": "if left <= 0 { longest } else if left > longest as i128",
+          "defect": "Sleeps for the maximum interval when work is already due."
+        },
+        "cell_residency_includes_three_quarters": {
+          "function": "rtdb_cell::residency::visit_step::crowded_pause",
+          "file": "rust/crates/cell/src/residency/visit_step.rs",
+          "find": "4 * (open as u64) <= 3 * (most as u64)",
+          "replace": "4 * (open as u64) < 3 * (most as u64)",
+          "defect": "Applies crowding at exactly three quarters occupancy."
+        },
+        "cell_residency_takes_maximum": {
+          "function": "rtdb_cell::residency::visit_step::earlier",
+          "file": "rust/crates/cell/src/residency/visit_step.rs",
+          "find": "fn earlier(a: i64, b: i64) -> i64 { if a <= b { a } else { b } }",
+          "replace": "fn earlier(a: i64, b: i64) -> i64 { if a >= b { a } else { b } }",
+          "defect": "Selects the later of two deadlines."
+        },
+        "cell_residency_takes_minimum": {
+          "function": "rtdb_cell::residency::visit_step::later",
+          "file": "rust/crates/cell/src/residency/visit_step.rs",
+          "find": "fn later(a: i64, b: i64) -> i64 { if a <= b { b } else { a } }",
+          "replace": "fn later(a: i64, b: i64) -> i64 { if a >= b { b } else { a } }",
+          "defect": "Selects the earlier of two lower bounds."
+        },
+        "cell_residency_drops_overflow_pause": {
+          "function": "rtdb_cell::residency::visit_step::after",
+          "file": "rust/crates/cell/src/residency/visit_step.rs",
+          "find": "} else if at > i64::MAX - pause {\n        i64::MAX",
+          "replace": "} else if at > i64::MAX - pause {\n        at",
+          "defect": "Drops a pause that should saturate at the last representable time."
+        },
+        "cell_residency_negative_park_time": {
+          "function": "rtdb_cell::residency::visit_step::next_visit",
+          "file": "rust/crates/cell/src/residency/visit_step.rs",
+          "find": "    later(next, 0)\n}",
+          "replace": "    next\n}",
+          "defect": "Returns a negative park time without clamping it to zero."
+        },
         "two_waiters_get_one_number": {
           "function": "rtdb_cell::agent::queue_step::Queue::join",
           "file": "rust/crates/cell/src/agent/queue_step.rs",
