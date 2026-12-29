@@ -11,9 +11,8 @@ use vstd::prelude::*;
 use crate::protocol::Verb;
 
 /// A call that opens the writer of its database.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum WriterVerb {
     /// `at_epoch` says that the request names a writer epoch.
     EraseStatus { at_epoch: bool },
@@ -22,9 +21,8 @@ pub(super) enum WriterVerb {
     Submit { writes: bool },
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Grant {
     Read,
     Write,
@@ -32,9 +30,8 @@ pub(super) enum Grant {
 }
 
 /// What a writer is asked for. The node that holds the database decides what that wakes.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WriterPurpose {
     Serving,
     /// Wakes a suspended database, for its erasure alone.
@@ -43,9 +40,8 @@ pub enum WriterPurpose {
     Speculative,
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Needs {
     pub(super) grant: Grant,
     /// The call tells or changes what every reader holds, so it needs a caller that sees every row.
@@ -54,9 +50,8 @@ pub(super) struct Needs {
 }
 
 /// What the first check of a data call answers. It knows only the request and the caller.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Entry {
     Admitted,
     LacksRight,
@@ -154,6 +149,18 @@ mod tests {
         }
         assert_eq!(enter(true, true, false, Some(true), false), Entry::AnotherPool);
         assert_eq!(enter(true, true, false, Some(false), true), Entry::NeedsName);
+    }
+
+    #[test]
+    fn submit_retries_require_suspension_erasure_and_no_epoch() {
+        let erase = needs(WriterVerb::Submit { writes: false });
+        let write = needs(WriterVerb::Submit { writes: true });
+        assert_eq!(erase, Needs { grant: Grant::Erase, whole: false, opens: WriterPurpose::Serving });
+        assert_eq!(write, Needs { grant: Grant::Write, whole: false, opens: WriterPurpose::Serving });
+        assert_eq!(reopens(erase, true, false), Some(WriterPurpose::Erasure));
+        assert_eq!(reopens(erase, true, true), None);
+        assert_eq!(reopens(erase, false, false), None);
+        assert_eq!(reopens(write, true, false), None);
     }
 
     #[test]

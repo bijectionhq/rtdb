@@ -9,9 +9,8 @@
 use vstd::prelude::*;
 
 /// How many values a header has.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Values {
     None,
     One,
@@ -19,9 +18,8 @@ pub(super) enum Values {
 }
 
 /// What a read carries of the certificate of the writer.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Carried {
     Nothing,
     /// One certificate, and the signed cut with it if `signed`.
@@ -64,9 +62,8 @@ pub(super) fn carried(relayed: bool, certificates: Values, covers: Values, takes
 }
 
 /// What a reply to a read is.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ReplyKind {
     Page,
     Refusal,
@@ -75,9 +72,8 @@ pub(super) enum ReplyKind {
 }
 
 /// How a reply leaves.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Leaves {
     /// Under the grant that was taken for it.
     Granted,
@@ -102,8 +98,8 @@ pub(super) fn leaves(granted: bool, kind: ReplyKind) -> Leaves {
 }
 
 /// A checked delivery carries its own view all the way to the grant request.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum Handoff<V> {
     Grant(V),
     Refusal,
@@ -125,9 +121,8 @@ pub(super) fn read_handoff<V>(view: Option<V>, kind: ReplyKind) -> Handoff<V> {
 }
 
 /// Only an opening page can arm a closure. A relayed opening keeps the advertised origin round.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Ceiling {
     Skip,
     Sample,
@@ -149,9 +144,8 @@ pub(super) fn opening_ceiling(opening: bool, announced: Option<i64>) -> Ceiling 
 }
 
 /// What a feature needs of the listener that serves it.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Needed {
     /// Every data listener serves it.
     Nothing,
@@ -159,9 +153,8 @@ pub(super) enum Needed {
 }
 
 /// What a listener has beside the common features.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Listener {
     pub(super) owner_feeds: bool,
 }
@@ -218,9 +211,8 @@ pub(super) fn family_service<T>(service: Option<(T, bool)>) -> Option<T> {
 }
 
 /// Which field fails first, in wire admission order.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum RecoveryRequest {
     Database,
     Name,
@@ -262,9 +254,8 @@ pub(super) fn time_left(left: Option<u128>) -> bool {
 }
 
 /// How a call goes on that may have ended before its work began.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Opening {
     Runs,
     Cancelled,
@@ -340,6 +331,13 @@ mod tests {
         assert_eq!(carried(false, Values::None, Values::None, true, true), Carried::Nothing);
         assert_eq!(carried(true, Values::One, Values::One, true, false), Carried::CoverUnasked);
         assert_eq!(carried(true, Values::More, Values::None, true, false), Carried::NoneFits);
+    }
+
+    #[test]
+    fn a_peer_certificate_is_signed_only_when_its_requested_cover_arrives() {
+        assert_eq!(carried(true, Values::One, Values::None, true, true), Carried::Certificate { signed: false });
+        assert_eq!(carried(true, Values::One, Values::One, true, true), Carried::Certificate { signed: true });
+        assert_eq!(carried(true, Values::One, Values::More, true, true), Carried::CoverUnasked);
     }
 
     #[test]

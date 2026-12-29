@@ -13,9 +13,8 @@
 use vstd::prelude::*;
 
 /// Admission outcome for a peer indexed Read before binding the local writer.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CertifyAdmit {
     NotRelayed,
     NoRouting,
@@ -23,9 +22,8 @@ pub enum CertifyAdmit {
 }
 
 /// Witness mode attached to a served change feed.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FeedWitnessMode {
     Unrouted,
     Origin,
@@ -143,8 +141,8 @@ pub fn single_witness<W>(first: Option<W>, more: bool) -> Option<W> {
     if more { None } else { first }
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct MissingRelease;
 
 /// The final hop must also have spent a release, even though its client receives no witness.
