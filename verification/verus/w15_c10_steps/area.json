@@ -81,6 +81,41 @@
     "proof::laws::list_with_room_keeps_its_capacity": "verification/verus/w15_c10_steps/laws.rs"
   },
   "controls": {
+    "law_suffix_domain": {
+      "defect": "Append the domain after the payload while requiring it as a prefix.",
+      "mutate": [{"file": "verification/verus/w15_c10_steps/laws.rs", "find": "tokens_step::begins(domain + body, domain)", "replace": "tokens_step::begins(body + domain, domain)"}],
+      "expect": [{"file": "verification/verus/w15_c10_steps/laws.rs", "function": "joined_payload_begins_with_its_domain", "category": "postcondition not satisfied"}]
+    },
+    "law_keep_domain_bytes": {
+      "defect": "Recover the domain prefix as the second payload.",
+      "mutate": [{"file": "verification/verus/w15_c10_steps/laws.rs", "find": "second =~= bytes.skip(domain.len() as int)", "replace": "second =~= bytes.take(domain.len() as int)"}],
+      "expect": [{"file": "verification/verus/w15_c10_steps/laws.rs", "function": "one_payload_stands_behind_a_domain", "category": "assertion failed"}]
+    },
+    "law_lose_namespace": {
+      "defect": "Resolve the second scoped page against its database instead of the namespace.",
+      "mutate": [{"file": "verification/verus/w15_c10_steps/laws.rs", "find": "tokens_step::identity(second, Some(namespace))", "replace": "tokens_step::identity(second, None)"}],
+      "expect": [{"file": "verification/verus/w15_c10_steps/laws.rs", "function": "scoped_page_names_no_database", "category": "postcondition not satisfied"}]
+    },
+    "law_double_separator": {
+      "defect": "Emit two separators between mark-free parts.",
+      "mutate": [{"file": "verification/verus/w15_c10_steps/laws.rs", "find": "id_step::sparse(first.push(mark) + second, mark)", "replace": "id_step::sparse(first.push(mark).push(mark) + second, mark)"}],
+      "expect": [{"file": "verification/verus/w15_c10_steps/laws.rs", "function": "two_spelled_parts_hold_one_mark", "category": "postcondition not satisfied"}]
+    },
+    "law_narrow_dimension_to_byte": {
+      "defect": "Restrict the ordinal to eight bits for a dimension admitted in sixteen.",
+      "mutate": [{"file": "verification/verus/w15_c10_steps/laws.rs", "find": "narrowed(count, u32::MAX as int, word)", "replace": "narrowed(count, u8::MAX as int, word)"}],
+      "expect": [{"file": "verification/verus/w15_c10_steps/laws.rs", "function": "vector_dimensions_fit_an_ordinal", "category": "postcondition not satisfied"}]
+    },
+    "law_charge_table_twice": {
+      "defect": "Charge the table name twice in the reversed calculation.",
+      "mutate": [{"file": "verification/verus/w15_c10_steps/laws.rs", "find": "values_step::table_bytes(bytes, table, schema)", "replace": "values_step::table_bytes(bytes, table, table)"}],
+      "expect": [{"file": "verification/verus/w15_c10_steps/laws.rs", "function": "names_of_a_table_cost_the_same_in_any_order", "category": "assertion failed"}]
+    },
+    "law_shrink_spare_capacity": {
+      "defect": "Shrink an already sufficient list to its requested length.",
+      "mutate": [{"file": "verification/verus/w15_c10_steps/laws.rs", "find": "more is None ==> after == capacity", "replace": "more is None ==> after == needed"}],
+      "expect": [{"file": "verification/verus/w15_c10_steps/laws.rs", "function": "list_with_room_keeps_its_capacity", "category": "assertion failed"}]
+    },
     "adapter_unary_fields": {
       "defect": "A unary outcome admits a replay marker.",
       "mutate": [

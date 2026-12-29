@@ -83,6 +83,46 @@
     "proof::pages_step::delivery_count": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs"
   },
   "controls": {
+    "law_resume_complete_delivery": {
+      "defect": "Keep a fragment cursor after the last fragment has been shown.",
+      "mutate": [{"file": "verification/verus/w15_c07_steps/laws.rs", "find": "if end < held { Some(key) }", "replace": "if end <= held { Some(key) }"}],
+      "expect": [{"file": "verification/verus/w15_c07_steps/laws.rs", "function": "fragment_cursor", "category": "assertion failed"}]
+    },
+    "law_exclude_transport_limit": {
+      "defect": "Reject a sealed reply exactly at the transport limit.",
+      "mutate": [{"file": "verification/verus/w15_c07_steps/laws.rs", "find": "sealed is Fits <==> reply <= transport", "replace": "sealed is Fits <==> reply < transport"}],
+      "expect": [{"file": "verification/verus/w15_c07_steps/laws.rs", "function": "sealed_delivery_budget", "category": "assertion failed"}]
+    },
+    "law_retry_without_key": {
+      "defect": "Require a delivery key even when the retry ends on a complete group.",
+      "mutate": [{"file": "verification/verus/w15_c07_steps/laws.rs", "find": "without is None <==> shown < held", "replace": "without is None <==> shown <= held"}],
+      "expect": [{"file": "verification/verus/w15_c07_steps/laws.rs", "function": "retry_end", "category": "assertion failed"}]
+    },
+    "law_omit_first_page_end": {
+      "defect": "Read the second table twice and miss an earlier end in the first table.",
+      "mutate": [{"file": "verification/verus/w15_c07_steps/laws.rs", "find": "pages_step::earlier(held, other)), one)", "replace": "pages_step::earlier(held, other)), other)"}],
+      "expect": [{"file": "verification/verus/w15_c07_steps/laws.rs", "function": "a_page_end_ignores_the_order", "category": "postcondition not satisfied"}]
+    },
+    "law_omit_third_charge": {
+      "defect": "Omit the third charge from the combined byte budget.",
+      "mutate": [{"file": "verification/verus/w15_c07_steps/laws.rs", "find": "prepared_step::capped(one + two + three)", "replace": "prepared_step::capped(one + two)"}],
+      "expect": [{"file": "verification/verus/w15_c07_steps/laws.rs", "function": "capped_charges_add_up", "category": "postcondition not satisfied"}]
+    },
+    "law_forbid_either_word": {
+      "defect": "Reject a word that spells either Boolean value.",
+      "mutate": [{"file": "verification/verus/w15_c07_steps/laws.rs", "find": "says_true(text) && text_step::says_false(text)", "replace": "says_true(text) || text_step::says_false(text)"}],
+      "expect": [{"file": "verification/verus/w15_c07_steps/laws.rs", "function": "a_boolean_word_says_one_thing", "category": "postcondition not satisfied"}]
+    },
+    "law_infinity_as_nan": {
+      "defect": "Classify the spelling of infinity as NaN.",
+      "mutate": [{"file": "verification/verus/w15_c07_steps/laws.rs", "find": "!text_step::not_a_number(text)", "replace": "text_step::not_a_number(text)"}],
+      "expect": [{"file": "verification/verus/w15_c07_steps/laws.rs", "function": "an_infinity_is_a_number", "category": "postcondition not satisfied"}]
+    },
+    "law_exclude_max_octal": {
+      "defect": "Exclude the valid octal byte 377.",
+      "mutate": [{"file": "verification/verus/w15_c07_steps/laws.rs", "find": "octal_value(high, middle, low) <= 255", "replace": "octal_value(high, middle, low) < 255"}],
+      "expect": [{"file": "verification/verus/w15_c07_steps/laws.rs", "function": "written_digits_fit_a_byte", "category": "postcondition not satisfied"}]
+    },
     "fragment_costs_no_event": {
       "defect": "A complete fragmented delivery leaves the event budget available for another delivery.",
       "mutate": [{"file":"rust/crates/adapter-services/src/protocol/pages/pages_step.rs","find":"Some((shown + fragments, remaining - 1))","replace":"Some((shown + fragments, remaining))"}],

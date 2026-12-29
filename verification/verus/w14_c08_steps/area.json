@@ -99,6 +99,46 @@
     "proof::spatial_step::reach_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs"
   },
   "controls": {
+    "law_keep_first_sign": {
+      "defect": "Preserve the first sign across a half turn.",
+      "mutate": [{"file": "verification/verus/w14_c08_steps/laws.rs", "find": "as u8).1 != geodesy_step::turned(quadrant).1", "replace": "as u8).1 == geodesy_step::turned(quadrant).1"}],
+      "expect": [{"file": "verification/verus/w14_c08_steps/laws.rs", "function": "opposite_quadrants_negate_both", "category": "postcondition not satisfied"}]
+    },
+    "law_short_sweep": {
+      "defect": "Stop the sweep before visiting the shard just before the start.",
+      "mutate": [{"file": "verification/verus/w14_c08_steps/laws.rs", "find": "0 <= offset < 16", "replace": "0 <= offset < 15"}],
+      "expect": [{"file": "verification/verus/w14_c08_steps/laws.rs", "function": "a_sweep_reaches_every_shard", "category": "postcondition not satisfied"}]
+    },
+    "law_restore_removed_head": {
+      "defect": "Use the removed node as its own successor when restoring the head.",
+      "mutate": [{"file": "verification/verus/w14_c08_steps/laws.rs", "find": "ends.0, ends.1, None, head", "replace": "ends.0, ends.1, None, Some(node)"}],
+      "expect": [{"file": "verification/verus/w14_c08_steps/laws.rs", "function": "unlinking_undoes_linking", "category": "postcondition not satisfied"}]
+    },
+    "law_reverse_cache_fit": {
+      "defect": "Charge the larger budget against the entry size.",
+      "mutate": [{"file": "verification/verus/w14_c08_steps/laws.rs", "find": "decoded_cache_step::fits(larger, size)", "replace": "decoded_cache_step::fits(size, larger)"}],
+      "expect": [{"file": "verification/verus/w14_c08_steps/laws.rs", "function": "an_admitted_entry_stays_admitted_under_a_larger_limit", "category": "postcondition not satisfied"}]
+    },
+    "law_forget_retirement": {
+      "defect": "Drop retirement evidence when routing an unclaimed receipt.",
+      "mutate": [{"file": "verification/verus/w14_c08_steps/laws.rs", "find": "routed(resolution, router, true)", "replace": "routed(resolution, router, false)"}],
+      "expect": [{"file": "verification/verus/w14_c08_steps/laws.rs", "function": "a_retired_receipt_is_never_ordinary", "category": "postcondition not satisfied"}]
+    },
+    "law_gather_without_space": {
+      "defect": "Discard the evidence that a whole page fits when gathering away from the target depth.",
+      "mutate": [{"file": "verification/verus/w14_c08_steps/laws.rs", "find": "layout_step::gathered(leaves, at_depth, fits)", "replace": "layout_step::gathered(leaves, at_depth, false)"}],
+      "expect": [{"file": "verification/verus/w14_c08_steps/laws.rs", "function": "a_kept_page_is_also_gathered", "category": "postcondition not satisfied"}]
+    },
+    "law_skip_first_cell": {
+      "defect": "Visit the second cell twice in the reverse traversal.",
+      "mutate": [{"file": "verification/verus/w14_c08_steps/laws.rs", "find": "layout_step::sooner(known, second)), first)", "replace": "layout_step::sooner(known, second)), second)"}],
+      "expect": [{"file": "verification/verus/w14_c08_steps/laws.rs", "function": "the_next_cell_is_order_free", "category": "postcondition not satisfied"}]
+    },
+    "law_read_all_as_binary": {
+      "defect": "Encode every literal with the binary tag before decoding.",
+      "mutate": [{"file": "verification/verus/w14_c08_steps/laws.rs", "find": "spatial_step::kind_of(spatial_step::tag_of(kind))", "replace": "spatial_step::kind_of(spatial_step::tag_of(spatial_step::LiteralKind::Binary))"}],
+      "expect": [{"file": "verification/verus/w14_c08_steps/laws.rs", "function": "literal_tags_read_back", "category": "postcondition not satisfied"}]
+    },
     "spatial_cover_result_step_defect": {
       "defect": "Replaces a failed cover with an empty set of candidate ranges, losing possible matches.",
       "mutate": [

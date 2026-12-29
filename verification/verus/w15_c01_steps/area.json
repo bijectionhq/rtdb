@@ -85,6 +85,41 @@
     "proof::laws::only_a_clear_recovers_lost_sketches": "verification/verus/w15_c01_steps/laws.rs"
   },
   "controls": {
+    "law_repeat_right_locator": {
+      "defect": "Omit the left locator from the reversed union.",
+      "mutate": [{"file": "verification/verus/w15_c01_steps/laws.rs", "find": "footprint_step::joined(right, left)", "replace": "footprint_step::joined(right, right)"}],
+      "expect": [{"file": "verification/verus/w15_c01_steps/laws.rs", "function": "a_union_of_reaches_ignores_the_order", "category": "postcondition not satisfied"}]
+    },
+    "law_drop_last_locator": {
+      "defect": "Lose the final locator when grouping the last two reaches.",
+      "mutate": [{"file": "verification/verus/w15_c01_steps/laws.rs", "find": "footprint_step::joined(other, last)", "replace": "footprint_step::joined(other, other)"}],
+      "expect": [{"file": "verification/verus/w15_c01_steps/laws.rs", "function": "a_union_of_reaches_ignores_the_grouping", "category": "postcondition not satisfied"}]
+    },
+    "law_downgrade_whole": {
+      "defect": "Reduce whole-object coverage to page coverage before merging.",
+      "mutate": [{"file": "verification/verus/w15_c01_steps/laws.rs", "find": "joined(Extent::Whole, found)", "replace": "joined(Extent::Pages, found)"}],
+      "expect": [{"file": "verification/verus/w15_c01_steps/laws.rs", "function": "a_whole_object_stays_whole", "category": "postcondition not satisfied"}]
+    },
+    "law_read_backwards": {
+      "defect": "Require an earlier admission to see the later read.",
+      "mutate": [{"file": "verification/verus/w15_c01_steps/laws.rs", "find": "through_coordinate(at, next)", "replace": "through_coordinate(next, at)"}],
+      "expect": [{"file": "verification/verus/w15_c01_steps/laws.rs", "function": "a_later_read_sees_every_admitted_count", "category": "postcondition not satisfied"}]
+    },
+    "law_require_mutual_visibility": {
+      "defect": "Require distinct admissions to see each other in both directions.",
+      "mutate": [{"file": "verification/verus/w15_c01_steps/laws.rs", "find": "through_coordinate(one, other) ||", "replace": "through_coordinate(one, other) &&"}],
+      "expect": [{"file": "verification/verus/w15_c01_steps/laws.rs", "function": "admissions_stand_in_one_order", "category": "postcondition not satisfied"}]
+    },
+    "law_reverse_closed_prefix": {
+      "defect": "Use the earlier erase position as the end of the grown closed prefix.",
+      "mutate": [{"file": "verification/verus/w15_c01_steps/laws.rs", "find": "is_closed(Some(grown), earlier)", "replace": "is_closed(Some(earlier), grown)"}],
+      "expect": [{"file": "verification/verus/w15_c01_steps/laws.rs", "function": "a_closed_erase_stays_closed", "category": "postcondition not satisfied"}]
+    },
+    "law_recover_on_change": {
+      "defect": "Recover unreadable sketches after a change alone or a clear alone.",
+      "mutate": [{"file": "verification/verus/w15_c01_steps/laws.rs", "find": "<==> changed && cleared", "replace": "<==> changed || cleared"}],
+      "expect": [{"file": "verification/verus/w15_c01_steps/laws.rs", "function": "only_a_clear_recovers_lost_sketches", "category": "postcondition not satisfied"}]
+    },
     "new_loss_restarts_wait": {
       "defect": "A second loss hides how long the first one has been outstanding.",
       "mutate": [
