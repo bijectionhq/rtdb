@@ -9536,6 +9536,7 @@ rust/crates/bounds/src/bound/bound_step.rs	w7_typed_mem_steps	verus	keep	r-w1-co
 rust/crates/bounds/src/bound/exposure.rs	adapter_submit_judge	verus	keep	pass-A	Verified source of the opening exposure from parent accounts and listed blocks [P11]	design	active
 rust/crates/bounds/src/bound/exposure.rs	bound_account	verus	keep	r-w1-core	The conserved account of an escrowed bound (SHARD-v2 R59) (bound_account)	design	active
 rust/crates/bounds/src/bound/exposure.rs	w22_c06_steps	verus	keep	r-w1-core	W22-C06: Pure steps for submission envelopes, secret references, trajectories, credential fences and boundary roots, and the moved rows of a bound. (w22_c06_steps)	design	active
+rust/crates/bounds/src/bound/ledger.rs	w22_c08_steps	verus	keep	r-w1-core	Caller of the ledger headroom, reclaim and owner column decisions (w22_c08_steps)	inferred	active
 rust/crates/bounds/src/bound/ledger_step.rs	w22_c08_steps	verus	keep	r-w1-core	W22-C08: Pure decisions for step meters, local write cuts, restore openings, bound ledgers and geodesic encounters. (w22_c08_steps)	design	active
 rust/crates/bounds/src/bound/pool.rs	adapter_submit_judge	verus	keep	pass-A	Verified source of the amounts a bound moves between its parent and a block, and of its conservation test [P11]	design	active
 rust/crates/bounds/src/bound/pool.rs	bound_account	verus	keep	r-w1-core	The conserved account of an escrowed bound (SHARD-v2 R59) (bound_account)	design	active

@@ -5,6 +5,7 @@
     "rust/crates/database/src/held_read.rs",
     "rust/crates/frame-evidence/src/frame_header.rs",
     "rust/crates/query/src/bound/ledger.rs",
+    "rust/crates/bounds/src/bound/ledger.rs",
     "rust/crates/geometry/src/encounters.rs",
     "rust/crates/geometry/src/encounters/geodesic.rs"
   ],
@@ -36,6 +37,10 @@
     "proof::geodesic_step::inside_cut": "rust/crates/geometry/src/encounters/geodesic_step.rs",
     "proof::geodesic_step::closest_cut": "rust/crates/geometry/src/encounters/geodesic_step.rs",
     "proof::float::one_is_at_most": "rust/crates/geometry/src/float.rs",
+    "proof::float::at_most": "rust/crates/geometry/src/float.rs",
+    "proof::float::is_number": "rust/crates/geometry/src/float.rs",
+    "proof::float::is_above": "rust/crates/geometry/src/float.rs",
+    "proof::float::greatest": "rust/crates/geometry/src/float.rs",
     "proof::geodesic_step::stands_on_pole": "rust/crates/geometry/src/encounters/geodesic_step.rs",
     "proof::geodesic_step::contact_band": "rust/crates/geometry/src/encounters/geodesic_step.rs",
     "proof::geodesic_step::evaluation_steps": "rust/crates/geometry/src/encounters/geodesic_step.rs",
@@ -65,6 +70,81 @@
     "proof::laws::halving_ends": "verification/verus/w22_c08_steps/laws.rs"
   },
   "controls": {
+    "reverse_endpoint_order": {
+      "defect": "Reverse the comparison that decides whether encounter pieces overlap.",
+      "mutate": [{"file": "rust/crates/geometry/src/float.rs", "find": "    x <= y\n", "replace": "    y <= x\n"}],
+      "expect": [{"file": "rust/crates/geometry/src/float.rs", "function": "at_most", "category": "postcondition not satisfied"}]
+    },
+    "negative_endpoint_is_not_a_number": {
+      "defect": "Mistake a negative coordinate for an unordered value.",
+      "mutate": [{"file": "rust/crates/geometry/src/float.rs", "find": "at_most(x, x)", "replace": "at_most(0.0, x)"}],
+      "expect": [{"file": "rust/crates/geometry/src/float.rs", "function": "is_number", "category": "postcondition not satisfied"}]
+    },
+    "equal_distance_is_above": {
+      "defect": "Treat a tie as a strict improvement and replace the first closest point.",
+      "mutate": [{"file": "rust/crates/geometry/src/float.rs", "find": "at_most(y, x) && !at_most(x, y)", "replace": "at_most(y, x)"}],
+      "expect": [{"file": "rust/crates/geometry/src/float.rs", "function": "is_above", "category": "postcondition not satisfied"}]
+    },
+    "join_chooses_earlier_end": {
+      "defect": "Shorten a joined encounter by reversing the endpoint comparison.",
+      "mutate": [{"file": "rust/crates/geometry/src/float.rs", "find": "at_most(y, x) || !is_number(y)", "replace": "at_most(x, y) || !is_number(y)"}],
+      "expect": [{"file": "rust/crates/geometry/src/float.rs", "function": "greatest", "category": "postcondition not satisfied"}]
+    },
+    "discard_skipped_count": {
+      "defect": "Clear a kept count even on a step that did not publish it.",
+      "mutate": [{"file": "verification/verus/w22_c08_steps/laws.rs", "find": "carry::held_after(carries, true, counted, empty)", "replace": "carry::held_after(carries, false, counted, empty)"}],
+      "expect": [{"file": "verification/verus/w22_c08_steps/laws.rs", "function": "a_kept_count_goes_to_one_place", "category": "postcondition not satisfied"}]
+    },
+    "forgetful_meter_retains_count": {
+      "defect": "Carry a skipped reading into the next step despite the reset policy.",
+      "mutate": [{"file": "verification/verus/w22_c08_steps/laws.rs", "find": "carry::held_after(carries, false, counted, empty)", "replace": "carry::held_after(carries, true, counted, empty)"}],
+      "expect": [{"file": "verification/verus/w22_c08_steps/laws.rs", "function": "a_forgetful_meter_starts_again", "category": "postcondition not satisfied"}]
+    },
+    "opening_checks_own_version": {
+      "defect": "Ignore the requested version when opening a written frame.",
+      "mutate": [{"file": "verification/verus/w22_c08_steps/laws.rs", "find": "opening::opens(opening::written(version, salt, fields), other)", "replace": "opening::opens(opening::written(version, salt, fields), version)"}],
+      "expect": [{"file": "verification/verus/w22_c08_steps/laws.rs", "function": "what_is_written_is_opened", "category": "postcondition not satisfied"}]
+    },
+    "compare_openings_with_shared_salt": {
+      "defect": "Reuse the first salt when comparing two independently written openings.",
+      "mutate": [{"file": "verification/verus/w22_c08_steps/laws.rs", "find": "== opening::written(version, salt2, fields2)", "replace": "== opening::written(version, salt, fields2)"}],
+      "expect": [{"file": "verification/verus/w22_c08_steps/laws.rs", "function": "bytes_name_one_opening", "category": "postcondition not satisfied"}]
+    },
+    "forget_read_owner": {
+      "defect": "Report a missing block even after reading the listed owner.",
+      "mutate": [{"file": "verification/verus/w22_c08_steps/laws.rs", "find": "ledger::missing(owner, listed, true)", "replace": "ledger::missing(owner, listed, false)"}],
+      "expect": [{"file": "verification/verus/w22_c08_steps/laws.rs", "function": "a_reclaim_waits_only_for_unread_owners", "category": "postcondition not satisfied"}]
+    },
+    "restart_owner_order": {
+      "defect": "Check the third owner as the first entry and allow the sequence to move backwards.",
+      "mutate": [{"file": "verification/verus/w22_c08_steps/laws.rs", "find": "ledger::follows(Some(two), three, granted)", "replace": "ledger::follows(None, three, granted)"}],
+      "expect": [{"file": "verification/verus/w22_c08_steps/laws.rs", "function": "listed_owners_ascend", "category": "postcondition not satisfied"}]
+    },
+    "charge_only_owner_id": {
+      "defect": "Omit the eight-byte grant from the cost of each new owner.",
+      "mutate": [{"file": "verification/verus/w22_c08_steps/laws.rs", "find": "ledger::column_len(owners) + 16", "replace": "ledger::column_len(owners) + 8"}],
+      "expect": [{"file": "verification/verus/w22_c08_steps/laws.rs", "function": "each_owner_adds_two_numbers", "category": "postcondition not satisfied"}]
+    },
+    "mirror_endpoint_neighbour": {
+      "defect": "Supply the only neighbour on both sides of an endpoint when testing tangency.",
+      "mutate": [{"file": "verification/verus/w22_c08_steps/laws.rs", "find": "geodesic::tangent(None, after, near)", "replace": "geodesic::tangent(after, after, near)"}],
+      "expect": [{"file": "verification/verus/w22_c08_steps/laws.rs", "function": "an_end_is_never_tangent", "category": "postcondition not satisfied"}]
+    },
+    "tangent_ignores_right_neighbour": {
+      "defect": "Use the left neighbour twice and leave the right side unbounded.",
+      "mutate": [{"file": "verification/verus/w22_c08_steps/laws.rs", "find": "geodesic::tangent(before, after, near)", "replace": "geodesic::tangent(before, before, near)"}],
+      "expect": [{"file": "verification/verus/w22_c08_steps/laws.rs", "function": "a_tangent_cut_is_bounded", "category": "postcondition not satisfied"}]
+    },
+    "touch_resets_distance": {
+      "defect": "Record zero distance at the shared endpoint and displace the first minimum.",
+      "mutate": [{"file": "verification/verus/w22_c08_steps/laws.rs", "find": "instant(end, distance)", "replace": "instant(end, 0.0)"}],
+      "expect": [{"file": "verification/verus/w22_c08_steps/laws.rs", "function": "touching_preserves_the_first_minimum", "category": "assertion failed"}]
+    },
+    "reset_depth_at_limit": {
+      "defect": "Restart subdivision at depth zero after reaching the configured limit.",
+      "mutate": [{"file": "verification/verus/w22_c08_steps/laws.rs", "find": "geodesic::halved(limit, limit, exhausted)", "replace": "geodesic::halved(0, limit, exhausted)"}],
+      "expect": [{"file": "verification/verus/w22_c08_steps/laws.rs", "function": "halving_ends", "category": "postcondition not satisfied"}]
+    },
     "encounter_instant_extends_to_end": {
       "defect": "A lone contact lasts until the end of the motion.",
       "mutate": [
