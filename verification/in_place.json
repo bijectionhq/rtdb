@@ -104475,6 +104475,48 @@
           "replace": "ensures 0 <= g < self.groups@.len(), g == h,",
           "defect": "Charges rows of different bounds to one group."
         },
+        "query_debits_drop_opening_exposure": {
+          "function": "rtdb_query::judge::bounds::debits::crossing_is_overrun",
+          "file": "rust/crates/query/src/judge/bounds/debits.rs",
+          "find": "exposure + balance(history(ops, group), history(ops, group).len() as int) == level(ops, group, exposure, ops.len() as int),",
+          "replace": "balance(history(ops, group), history(ops, group).len() as int) == level(ops, group, exposure, ops.len() as int),",
+          "defect": "Drops the opening exposure from the closing balance even for an empty history."
+        },
+        "query_equal_key_next_group": {
+          "function": "rtdb_query::judge::bounds::rows::Groups::respects",
+          "file": "rust/crates/query/src/judge/bounds/rows.rs",
+          "find": "ensures self.opens(b, group),",
+          "replace": "ensures self.opens(b, group + 1),",
+          "defect": "Assigns an equal key to the next group."
+        },
+        "query_sweep_assumes_sorted_inputs": {
+          "function": "rtdb_query::judge::sweep_page::a_lawful_order_compares_three",
+          "file": "rust/crates/query/src/judge/sweep_page.rs",
+          "find": "ensures three(a, b, c), three(c, b, a),",
+          "replace": "ensures three(a, b, c), !(a.cmp_spec(&c) is Greater),",
+          "defect": "Assumes a lawful comparator puts the first input before or level with the last input."
+        },
+        "query_sweep_forbids_equal_endpoints": {
+          "function": "rtdb_query::judge::sweep_page::not_after",
+          "file": "rust/crates/query/src/judge/sweep_page.rs",
+          "find": "ensures\n        !(a.cmp_spec(&c) is Greater),",
+          "replace": "ensures\n        a.cmp_spec(&c) is Less,",
+          "defect": "Requires a strict increase across three equal sweep keys."
+        },
+        "query_nearer_keeps_keys_past_the_bound": {
+          "function": "rtdb_query::sections::key_walk::nearer",
+          "file": "rust/crates/query/src/sections/key_walk.rs",
+          "find": "lex::before(a, b) ==> forall|key: Seq<u8>| #[trigger] lex::before(key, a) ==> lex::before(key, b),",
+          "replace": "lex::before(a, b) ==> forall|key: Seq<u8>| #[trigger] lex::before(key, b) ==> lex::before(key, a),",
+          "defect": "Treats every key below the farther end as below the nearer end, including the nearer end itself."
+        },
+        "query_reverse_page_has_no_lawful_order": {
+          "function": "rtdb_query::sections::ordered_merge::selection::page_order_is_lawful",
+          "file": "rust/crates/query/src/sections/ordered_merge/selection.rs",
+          "find": "ensures heap::lawful(page_order(reverse)),",
+          "replace": "ensures heap::lawful(page_order(reverse)) == !reverse,",
+          "defect": "Denies that the reverse page comparator is a total preorder."
+        },
         "query_observed_copy_is_empty": {
           "function": "rtdb_query::sections::ordered_merge::observed::copied",
           "file": "rust/crates/query/src/sections/ordered_merge/observed.rs",
