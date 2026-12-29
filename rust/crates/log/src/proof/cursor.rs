@@ -45,6 +45,13 @@ impl LogCursor {
     #[cfg_attr(verus_keep_ghost, verifier::when_used_as_spec(spec_through))]
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.spec_through()))]
     pub fn through(&self) -> Lsn { Lsn(self.0.through().0) }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == if self.spec_through().0 < u64::MAX {
+            Some(Lsn((self.spec_through().0 + 1) as u64))
+        } else { None },
+    ))]
+    pub fn next(&self) -> Option<Lsn> { self.through().next() }
 }
 
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Eq, PartialEq))]

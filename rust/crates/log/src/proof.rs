@@ -1,15 +1,11 @@
 use logkeeper::LogBackend;
-use rtdb_storage_encoding::coord::{DatabaseId, Lsn};
+use rtdb_storage_encoding::coord::DatabaseId;
 
 use crate::{AppendBatch, CommitProof, ProofKind, StorageRefusal, adapter_step, log_address};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cursor;
 pub use cursor::{DurableRoot, LogCursor};
-
-impl LogCursor {
-    pub fn next(&self) -> Option<Lsn> { self.through().next() }
-}
 
 impl DurableRoot {
     pub fn matches(&self, image: &[u8]) -> bool { self.digest == root_digest(image) }

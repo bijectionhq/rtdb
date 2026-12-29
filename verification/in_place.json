@@ -109747,6 +109747,7 @@
         "rtdb_log::proof::cursor::DurableRoot::cursor": "rust/crates/log/src/proof/cursor.rs",
         "rtdb_log::proof::cursor::DurableRoot::digest": "rust/crates/log/src/proof/cursor.rs",
         "rtdb_log::proof::cursor::LogCursor::database": "rust/crates/log/src/proof/cursor.rs",
+        "rtdb_log::proof::cursor::LogCursor::next": "rust/crates/log/src/proof/cursor.rs",
         "rtdb_log::proof::cursor::LogCursor::through": "rust/crates/log/src/proof/cursor.rs"
       },
       "controls": {
@@ -110001,6 +110002,13 @@
           "find": "        out\n    }",
           "replace": "        DatabaseId::from_log_number(0)\n    }",
           "defect": "Returns database zero regardless of the verified log identity."
+        },
+        "log_cursor_next_repeats_position": {
+          "function": "rtdb_log::proof::cursor::LogCursor::next",
+          "file": "rust/crates/log/src/proof/cursor.rs",
+          "find": "pub fn next(&self) -> Option<Lsn> { self.through().next() }",
+          "replace": "pub fn next(&self) -> Option<Lsn> { Some(self.through()) }",
+          "defect": "Repeats the cursor position even when the log has no successor."
         },
         "log_cursor_through_returns_zero": {
           "function": "rtdb_log::proof::cursor::LogCursor::through",
