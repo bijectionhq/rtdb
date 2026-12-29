@@ -797,7 +797,7 @@
     },
     "oracle_borrowed_alias": {
       "defect": "The alias probe reads the selected key twice and misses a divergent equivalent key.",
-      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "let (left, right) = borrowed_pair(map, selected, equal);", "replace": "let (left, right) = borrowed_pair(map, selected, selected);"}],
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "let (left, right) = borrowed_pair(map, selected, equal);\n    left == Some(1) && right == left && map.get(other).is_none()", "replace": "let (left, right) = borrowed_pair(map, selected, selected);\n    left == Some(1) && right == left && map.get(other).is_none()"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "borrowed_alias", "category": "postcondition not satisfied"}]
     },
     "oracle_reinsert_removed": {
