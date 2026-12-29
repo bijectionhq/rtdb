@@ -44,8 +44,6 @@ pub(crate) enum Edit<K, P, F> {
 
 #[cfg(not(all(verus_keep_ghost, fold_area)))]
 pub(crate) trait Placed {}
-#[cfg(not(all(verus_keep_ghost, fold_area)))]
-impl<K> Placed for K {}
 
 /// How [`fold`] and [`reopened`] read and edit the book's maps.
 #[derive(Clone, Copy)]

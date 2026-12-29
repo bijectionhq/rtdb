@@ -19,8 +19,6 @@ use vstd::prelude::*;
 
 #[cfg(not(all(verus_keep_ghost, fold_area)))]
 pub(crate) trait ShownRow {}
-#[cfg(not(all(verus_keep_ghost, fold_area)))]
-impl<R> ShownRow for R {}
 
 #[cfg(all(verus_keep_ghost, fold_area))]
 verus! {
@@ -111,6 +109,8 @@ mod tests {
 
     #[derive(Clone, Copy, Debug, PartialEq)]
     struct Line { now: bool, next: Option<i64> }
+
+    impl ShownRow for Line {}
 
     impl Line {
         fn next_change(&self) -> Option<Timestamp> { self.next.map(Timestamp) }

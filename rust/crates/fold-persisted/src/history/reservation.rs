@@ -16,7 +16,7 @@ use standing::Redeemed;
 #[path = "reservation/grants.rs"]
 pub(crate) mod grants_core;
 pub(crate) mod grants {
-    use super::grants_core::{self, BookOps};
+    use super::grants_core::{self, BookOps, Placed};
     pub(crate) use grants_core::Edit;
     pub use grants_core::{LiveReservation, ReservationRedemption};
 
@@ -53,7 +53,7 @@ pub(crate) mod grants {
         }
     }
 
-    pub(crate) fn fold<K, P: Copy, F, B: Book<K, P, F> + Default, Same: Fn(&P, &P) -> bool>(
+    pub(crate) fn fold<K: Placed, P: Copy, F, B: Book<K, P, F> + Default, Same: Fn(&P, &P) -> bool>(
         book: &mut B, through: &mut u64, fence: Option<u64>, closed: u64, sequence: u64, edit: Edit<K, P, F>, same: Same,
     ) -> bool {
         let taken = std::mem::take(book);
@@ -62,7 +62,7 @@ pub(crate) mod grants {
         accepted
     }
 
-    pub(crate) fn reopened<K: Copy, P: Copy, F, B: Book<K, P, F>, Same: Fn(&P, &P) -> bool>(
+    pub(crate) fn reopened<K: Placed + Copy, P: Copy, F, B: Book<K, P, F>, Same: Fn(&P, &P) -> bool>(
         book: B, through: u64, fence: Option<u64>, turns: Vec<(u64, LiveReservation<P, F>)>,
         receipts: Vec<(K, ReservationRedemption<P>)>, same: Same,
     ) -> Option<B> {
@@ -335,6 +335,8 @@ impl ReservationRegister {
         }
     }
 }
+
+impl grants_core::Placed for rtdb_tx_contract::reservation::ticket::ConflictId {}
 
 impl Book<rtdb_tx_contract::reservation::ticket::ConflictId, [u8; 32], Vec<u8>> for ReservationRegister {
     fn turn(&self, sequence: u64) -> Option<&LiveReservation> { self.reservations.get(&sequence) }

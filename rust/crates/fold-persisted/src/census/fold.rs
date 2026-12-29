@@ -21,6 +21,8 @@ pub(crate) type RowId = (Iid, Iid);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Row(Arc<RowTimeline>);
 
+impl held::ShownRow for Row {}
+
 impl Row {
     fn new(timeline: RowTimeline) -> Self { Self(Arc::new(timeline)) }
 
