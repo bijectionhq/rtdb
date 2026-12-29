@@ -478,13 +478,13 @@ fn feed_end_refusal(end: FeedEnd) -> Option<Reason> {
     let fault = match end {
         FeedEnd::NotInScope => FeedFault::NotInScope,
         FeedEnd::MalformedRequest => FeedFault::Malformed,
-        FeedEnd::Unavailable { .. } => FeedFault::Keeper,
+        FeedEnd::Unavailable { .. } => return Some(Reason::Unavailable(Empty {})),
         FeedEnd::Corrupted => FeedFault::Corrupted,
         FeedEnd::Refused(refused) => return Some(super::refused_feed(refused)),
         FeedEnd::Unread(error) => return Some(refusal(&error)),
         FeedEnd::Cancelled => return None,
     };
-    Some(super::feed_reason(fault).unwrap_or(Reason::Unavailable(Empty {})))
+    super::feed_reason(fault)
 }
 
 #[cfg(test)]

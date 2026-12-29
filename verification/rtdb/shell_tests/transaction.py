@@ -4697,8 +4697,8 @@ class TransactionShellTests(ShellCase):
              "queries.len(), false, components.as_ref().map(|records| records.len())"),
             (records, "queries.iter().any(|query| query.predicate.has_membership()),", "false,"),
             (records, "read.confirm_answers(tokens).await.map_err(|error| refusal_of(&error))?;", ""),
-            (cut, "read.birth.is_some(), answered)", "read.birth.is_some(), 0)"),
-            (cut, "sealed_exactly(read.exact_seal.clone(), &cut)?", "Default::default()"),
+            (cut, "read.commit.as_ref(), answered, &cut", "read.commit.as_ref(), 0, &cut"),
+            (cut, "(AdapterReadEvidence::Exact, None) if answered == 0", "(AdapterReadEvidence::Exact, None) if true"),
             (cut, "if page.is_err() && request.work.enabled()", "if false"),
         ):
             self.check_rejected_replacements("answer-guard", law, original, (mutant,))

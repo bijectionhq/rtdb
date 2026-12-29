@@ -1812,7 +1812,7 @@ rust/crates/adapter-services/src/cell/heads/route/pool_watch/head_reads.rs	settl
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/head_reads.rs	told_point	shell	Combines the feed head version with head_progress over its recorded position and optional seal.
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	begin	shell	takes one locked snapshot of pages and cursors, selecting live databases with followed_database and unproved cursors with needs_proof
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	deliver_head	shell	reserves memory and delivers changes at the held position
-rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	feed_end_refusal	shell	maps each keeper ending to its directory feed fault and forwards feed_reason with Unavailable for an exhausted keeper
+rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	feed_end_refusal	shell	Reports an exhausted keeper as unavailable and routes other faults through feed_reason, refused_feed or the read anomaly.
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	followed_database	shell	decodes ids of cursors that can still advance
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	open_requested	shell	Dispatches bounded covered reads through first_read and opens the returned changes.
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	read_covered	shell	reads the pool head only after covered_birth returns a key inside the requested feed intervals
@@ -2041,6 +2041,7 @@ rust/crates/adapter-services/src/data/adapter.rs	check_reader_authority	shell	pa
 rust/crates/adapter-services/src/data/adapter.rs	check_summary	shell	Projects the selection and aggregate footprint to placed_summary and complete_aggregate_witness_admitted.
 rust/crates/adapter-services/src/data/adapter.rs	checked_read_outcome	shell	rechecks scope after failure and on each streamed capture, passing the outcome through after_scope and discarding work when authority fails
 rust/crates/adapter-services/src/data/adapter.rs	collect_witnesses	shell	Applies should_collect_read_witnesses and pairs each request with its captured answer for sealing.
+rust/crates/adapter-services/src/data/adapter.rs	commit_evidence	shell	Renders the supplied birth or frame commit for an exact cut and permits a missing commit only at genesis or without evidence.
 rust/crates/adapter-services/src/data/adapter.rs	committed_read	shell	Acquires the delivery grant before reporting a version mismatch or a refused version check.
 rust/crates/adapter-services/src/data/adapter.rs	confirm_page	shell	Pairs held records by answer index and refuses leftover fusion groups before confirmation.
 rust/crates/adapter-services/src/data/adapter.rs	cut_refusal_for_kind	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
@@ -2064,7 +2065,7 @@ rust/crates/adapter-services/src/data/adapter.rs	hold_records	shell	Holds each r
 rust/crates/adapter-services/src/data/adapter.rs	key_applied	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	may_learn_names	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	name	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
-rust/crates/adapter-services/src/data/adapter.rs	page_evidence	shell	Opens scan evidence or renders the cut_proof choice at the answered position.
+rust/crates/adapter-services/src/data/adapter.rs	page_evidence	shell	Opens scan evidence or requests commit_evidence at the answered position before binding the selection.
 rust/crates/adapter-services/src/data/adapter.rs	permit_change	shell	authority_step decides
 rust/crates/adapter-services/src/data/adapter.rs	pool_statement	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	project_read	shell	Assembles evidence and witnesses, applies speculative_cursor_refused and confirm_records, then stamps the completed page.
@@ -5547,6 +5548,7 @@ rust/crates/cell/src/head_evidence.rs	admitted_birth	shell	the access and may_re
 rust/crates/cell/src/head_evidence.rs	binding	shell	binds the user for binding_for
 rust/crates/cell/src/head_evidence.rs	binding_for	shell	admitted_birth decides and its refusal is passed on; routed_binding decides the rest; open callees: control_records (cell-registers/src/registers.rs), admitted_birth (this file), routed_binding (this file)
 rust/crates/cell/src/head_evidence.rs	database_end	shell	end_of decides; the shell maps its answers and reads the loss
+rust/crates/cell/src/head_evidence.rs	departure_kind	shell	Renders the verified departure with its destination generation or as retired.
 rust/crates/cell/src/head_evidence.rs	drop_kept	shell	is_recorded_drop decides over the recorded end
 rust/crates/cell/src/head_evidence.rs	ended	shell	tells_end and told decide; the shell reads the loss
 rust/crates/cell/src/head_evidence.rs	headless	shell	gone_answer decides; the shell reads the birth record

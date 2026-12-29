@@ -658,17 +658,23 @@ impl ReadCall {
                 .map_err(|error| read_cut_refusal(database, Some(answered), &error))?;
             (Some(evidence), opening)
         } else {
-            let evidence = match (read_evidence, &read.commit) {
-                (AdapterReadEvidence::None, _) => None,
-                (AdapterReadEvidence::Exact, Some(CutCommit::Birth(birth))) => Some(birth_cut_evidence(birth)),
-                (AdapterReadEvidence::Exact, Some(CutCommit::Frame { at, packet })) => Some(frame_cut_evidence(packet, *at)),
-                (AdapterReadEvidence::Exact, None) if answered == 0 => Some(Ok(genesis_cut_evidence())),
-                (AdapterReadEvidence::Exact, None) => return Err(seal_unavailable(&cut)),
-            }.transpose().map_err(|error| read_cut_refusal(database, Some(answered), &error))?;
+            let evidence = Self::commit_evidence(database, read_evidence, read.commit.as_ref(), answered, &cut)?;
             (evidence, None)
         };
         self.bind_selection(request, read, &cut, &mut evidence, scan_opening)?;
         Ok((cut, evidence))
+    }
+
+    fn commit_evidence(
+        database: DatabaseId, read_evidence: AdapterReadEvidence, commit: Option<&CutCommit>, answered: u64, cut: &proto::Cut,
+    ) -> Outcome<Option<proto::ReadCutEvidence>> {
+        match (read_evidence, commit) {
+            (AdapterReadEvidence::None, _) => None,
+            (AdapterReadEvidence::Exact, Some(CutCommit::Birth(birth))) => Some(birth_cut_evidence(birth)),
+            (AdapterReadEvidence::Exact, Some(CutCommit::Frame { at, packet })) => Some(frame_cut_evidence(packet, *at)),
+            (AdapterReadEvidence::Exact, None) if answered == 0 => Some(Ok(genesis_cut_evidence())),
+            (AdapterReadEvidence::Exact, None) => return Err(seal_unavailable(cut)),
+        }.transpose().map_err(|error| read_cut_refusal(database, Some(answered), &error))
     }
 
     fn bind_selection(

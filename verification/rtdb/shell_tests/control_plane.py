@@ -2316,6 +2316,10 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "pool-feed", "subscription endings route every keeper fault and only cancellation suppresses the refusal",
+            "FeedEnd::Unavailable { .. } => return Some(Reason::Unavailable(Empty {})),", ("FeedEnd::Unavailable { .. } => return None,",),
+        )
+        self.check_rejected_replacements(
+            "pool-feed", "subscription endings route every keeper fault and only cancellation suppresses the refusal",
             "FeedEnd::Corrupted => FeedFault::Corrupted,", ("FeedEnd::Corrupted => return None,",),
         )
         self.check_rejected_replacements(

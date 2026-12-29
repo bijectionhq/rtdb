@@ -329,6 +329,13 @@ impl ConfirmedHead {
     }
 }
 
+fn departure_kind(departure: Departure) -> ConfirmedKind {
+    match departure {
+        Departure::Moved(route) => ConfirmedKind::Moved { pool: route.pool, route_generation: route.generation },
+        Departure::Gone => ConfirmedKind::Retired,
+    }
+}
+
 pub async fn read(
     logs: &dyn PoolLogs, registers: &Registers, cell: &Cell, pool: &Pool, db: Db, writer_epoch: Option<u64>,
     history: Option<&StoredSealHistory>,
@@ -345,10 +352,7 @@ pub async fn read(
     match head_evidence_step::head_read_step(end, observed.left()) {
         HeadRead::Retired(at) => return Ok(ConfirmedHead::gone(&observed, at, ConfirmedKind::Retired)),
         HeadRead::Departure => {
-            let kind = match records.departure(cell, pool, db, observed.life()).await? {
-                Departure::Moved(route) => ConfirmedKind::Moved { pool: route.pool, route_generation: route.generation },
-                Departure::Gone => ConfirmedKind::Retired,
-            };
+            let kind = departure_kind(records.departure(cell, pool, db, observed.life()).await?);
             return Ok(ConfirmedHead::gone(&observed, 0, kind));
         }
         HeadRead::Local => {}
