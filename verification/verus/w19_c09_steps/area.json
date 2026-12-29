@@ -873,8 +873,8 @@
       "mutate": [
         {
           "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
-          "find": "count != 0",
-          "replace": "count == 0"
+          "find": "fn gather_failures_step(count: usize) -> bool {\n    count != 0\n}",
+          "replace": "fn gather_failures_step(count: usize) -> bool {\n    count == 0\n}"
         }
       ],
       "expect": [

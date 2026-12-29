@@ -74,8 +74,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
-          "find": "length != 0",
-          "replace": "length > 1"
+          "find": "fn named(length: usize) -> bool {\n    length != 0\n}",
+          "replace": "fn named(length: usize) -> bool {\n    length > 1\n}"
         }
       ],
       "expect": [

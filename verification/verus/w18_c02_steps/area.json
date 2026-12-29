@@ -740,8 +740,8 @@
       "mutate": [
         {
           "file": "rust/crates/restore-plan/src/restore_step.rs",
-          "find": "floor > 0",
-          "replace": "floor > 1"
+          "find": "fn ends_answers(floor: u64) -> bool {\n    floor > 0\n}",
+          "replace": "fn ends_answers(floor: u64) -> bool {\n    floor > 1\n}"
         }
       ],
       "expect": [

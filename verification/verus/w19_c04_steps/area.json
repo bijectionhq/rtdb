@@ -298,8 +298,8 @@
       "mutate": [
         {
           "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
-          "find": "rows == 1",
-          "replace": "rows <= 1"
+          "find": "fn is_single_row(rows: usize) -> bool {\n    rows == 1\n}",
+          "replace": "fn is_single_row(rows: usize) -> bool {\n    rows <= 1\n}"
         }
       ],
       "expect": [
@@ -417,8 +417,8 @@
       "mutate": [
         {
           "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
-          "find": "token > 0",
-          "replace": "token > 1"
+          "find": "fn resumes(token: usize) -> bool {\n    token > 0\n}",
+          "replace": "fn resumes(token: usize) -> bool {\n    token > 1\n}"
         }
       ],
       "expect": [
@@ -536,8 +536,8 @@
       "mutate": [
         {
           "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
-          "find": "unskipped > 0",
-          "replace": "unskipped > 1"
+          "find": "fn ends_early(unskipped: u64) -> bool {\n    unskipped > 0\n}",
+          "replace": "fn ends_early(unskipped: u64) -> bool {\n    unskipped > 1\n}"
         }
       ],
       "expect": [

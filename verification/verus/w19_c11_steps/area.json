@@ -1089,8 +1089,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/history/table_versions/table_versions_step.rs",
-          "find": "version > 0",
-          "replace": "version > 1"
+          "find": "fn was_written(version: u64) -> bool {\n    version > 0\n}",
+          "replace": "fn was_written(version: u64) -> bool {\n    version > 1\n}"
         }
       ],
       "expect": [

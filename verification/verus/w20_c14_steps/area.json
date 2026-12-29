@@ -879,8 +879,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/fsst_step.rs",
-          "find": "count > 1",
-          "replace": "count >= 1"
+          "find": "fn repeated(count: usize) -> bool {\n    count > 1\n}",
+          "replace": "fn repeated(count: usize) -> bool {\n    count >= 1\n}"
         }
       ],
       "expect": [

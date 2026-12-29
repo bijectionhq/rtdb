@@ -492,8 +492,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/decide_step.rs",
-          "find": "count != 0",
-          "replace": "count == 0"
+          "find": "fn has_reads(count: usize) -> bool {\n    count != 0\n}",
+          "replace": "fn has_reads(count: usize) -> bool {\n    count == 0\n}"
         }
       ],
       "expect": [
@@ -594,8 +594,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/history/staging/body_step.rs",
-          "find": "index < 1",
-          "replace": "index > 0"
+          "find": "fn add_empty_row(index: usize) -> bool {\n    index < 1\n}",
+          "replace": "fn add_empty_row(index: usize) -> bool {\n    index > 0\n}"
         }
       ],
       "expect": [

@@ -846,8 +846,8 @@
       "mutate": [
         {
           "file": "rust/crates/query-operators/src/apply/apply_step.rs",
-          "find": "rows > 1",
-          "replace": "rows > 0"
+          "find": "fn may_reuse(rows: usize) -> bool {\n    rows > 1\n}",
+          "replace": "fn may_reuse(rows: usize) -> bool {\n    rows > 0\n}"
         }
       ],
       "expect": [

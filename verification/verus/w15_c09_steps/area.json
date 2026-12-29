@@ -367,8 +367,8 @@
       "mutate": [
         {
           "file": "rust/crates/query/src/sections/query/vector/vector_step.rs",
-          "find": "covered != 0",
-          "replace": "covered > 1"
+          "find": "fn source_kept(covered: usize) -> bool {\n    covered != 0\n}",
+          "replace": "fn source_kept(covered: usize) -> bool {\n    covered > 1\n}"
         }
       ],
       "expect": [

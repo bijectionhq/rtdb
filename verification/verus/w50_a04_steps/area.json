@@ -56,8 +56,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/replay/replay_w50_step.rs",
-          "find": "floor != 1",
-          "replace": "floor == 1"
+          "find": "fn missing_basis(published: bool, forked: bool, floor: u64) -> bool {\n    !published && !forked && floor != 1\n}",
+          "replace": "fn missing_basis(published: bool, forked: bool, floor: u64) -> bool {\n    !published && !forked && floor == 1\n}"
         }
       ],
       "expect": [
@@ -158,8 +158,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w50_step.rs",
-          "find": "remaining_erases == 0",
-          "replace": "remaining_erases <= 1"
+          "find": "fn ordinals_complete(extra_add: bool, remaining_erases: usize) -> bool {\n    !extra_add && remaining_erases == 0\n}",
+          "replace": "fn ordinals_complete(extra_add: bool, remaining_erases: usize) -> bool {\n    !extra_add && remaining_erases <= 1\n}"
         }
       ],
       "expect": [

@@ -73,8 +73,8 @@
       "mutate": [
         {
           "file": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
-          "find": "groups != 0",
-          "replace": "groups > 1"
+          "find": "fn aggregate(groups: usize) -> Self {\n        Self { fill: true, limit: groups != 0 }\n    }",
+          "replace": "fn aggregate(groups: usize) -> Self {\n        Self { fill: true, limit: groups > 1 }\n    }"
         }
       ],
       "expect": [
@@ -107,8 +107,8 @@
       "mutate": [
         {
           "file": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
-          "find": "keys > 1",
-          "replace": "keys > 0"
+          "find": "fn sort(keys: usize, computed: bool) -> Self {\n        Self { fill: false, limit: keys > 1 && computed }\n    }",
+          "replace": "fn sort(keys: usize, computed: bool) -> Self {\n        Self { fill: false, limit: keys > 0 && computed }\n    }"
         }
       ],
       "expect": [

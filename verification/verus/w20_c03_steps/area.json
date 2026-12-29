@@ -526,8 +526,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/backfill/backfill_step.rs",
-          "find": "backfills != 0",
-          "replace": "backfills > 1"
+          "find": "fn needs_order(backfills: usize) -> bool {\n    backfills != 0\n}",
+          "replace": "fn needs_order(backfills: usize) -> bool {\n    backfills > 1\n}"
         }
       ],
       "expect": [

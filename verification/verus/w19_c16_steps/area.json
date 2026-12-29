@@ -172,8 +172,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/physical_step.rs",
-          "find": "arguments != 0",
-          "replace": "arguments > 1"
+          "find": "fn correlated_mark(arguments: usize) -> bool {\n    arguments != 0\n}",
+          "replace": "fn correlated_mark(arguments: usize) -> bool {\n    arguments > 1\n}"
         }
       ],
       "expect": [

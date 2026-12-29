@@ -81,8 +81,8 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim/src/cold_erasure_step.rs",
-          "find": "entries != 0",
-          "replace": "entries > 1"
+          "find": "fn populated(entries: usize) -> bool {\n    entries != 0\n}",
+          "replace": "fn populated(entries: usize) -> bool {\n    entries > 1\n}"
         }
       ],
       "expect": [

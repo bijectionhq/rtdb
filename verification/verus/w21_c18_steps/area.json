@@ -262,8 +262,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
-          "find": "lines != 0",
-          "replace": "lines > 1"
+          "find": "fn names_missing(lines: usize) -> bool {\n    lines != 0\n}",
+          "replace": "fn names_missing(lines: usize) -> bool {\n    lines > 1\n}"
         }
       ],
       "expect": [
