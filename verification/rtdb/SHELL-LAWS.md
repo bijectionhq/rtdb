@@ -438,6 +438,13 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Writer refresh before submission
+
+`adapter-erase` follows the optional committed packet through the ordered database and writer entry points.
+Both validation and writes refresh the log before serial receipt lookup.
+`adapter-erase` and `speculative-submit-settlement` require refresh failures to preserve uncertainty about prior use and a replay to return before the fresh basis check.
+`ordered-principal-revocations` requires the same refresh before comparing the observed epoch with current authority and appending the delta.
+
 ## Read confirmation at a log end
 
 `seat-roll` checks that the same database supplies the state and tip and that a closed or lost log refuses the read.

@@ -1547,8 +1547,7 @@ impl WriterCore {
         request: &GuardedWrite,
         order: TransactionOrder<'_>, premises: rtdb_tx_contract::premises::FreshPremises<'_>,
     ) -> Result<SerialReceipt> {
-        let refreshed = if request.validates_only() { self.refresh().await } else { self.refresh().await };
-        refreshed.map_err(Anomaly::with_prior_use_unknown)?;
+        self.refresh().await.map_err(Anomaly::with_prior_use_unknown)?;
         if let Some(receipt) = self.retry_transaction(request, order, premises, None).await? {
             return Ok(self.finish_transaction_replay(receipt).await?);
         }

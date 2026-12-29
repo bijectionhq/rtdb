@@ -182,7 +182,7 @@ class WriterShellTests(ShellCase):
     def test_revocation_observations_stay_with_their_cell_and_original_epoch(self):
         for original, mutants in (
             ("step::for_cell(observation.cell() == cell.as_str(), observation)", ("Some(observation)",)),
-            ("self.refresh_for_write().await?;", ("",)),
+            ("self.refresh().await?;", ("",)),
             ("step::for_epoch(epoch.epoch.0, self.authority()?.epoch.0, observed)",
              ("Some(observed)", "step::for_epoch(epoch.epoch.0, epoch.epoch.0, observed)")),
             ("self.writes().append_trust_only(epoch, &edit).await?;", ("",)),
@@ -3172,6 +3172,12 @@ class WriterShellTests(ShellCase):
     def test_adapter_erase_stays_under_the_selected_writer_through_the_pass_port(self):
         for law, original, replacement in (
             ("the adapter routes erasure under the selected writer lock",
+             "Option<CommittedPacket>)> {\n        self.serve_keyed(cancellation, self.handle.adapter_submit_ordered(",
+             "Option<Frame>)> {\n        self.serve_keyed(cancellation, self.handle.adapter_submit_ordered("),
+            ("the actor orders typed submits, erases included, in its write queue behind every write before them",
+             "Option<rtdb_log::CommittedPacket>)> {\n        maintenance_authority::require_public_submit(&submit)",
+             "Option<rtdb_log::Frame>)> {\n        maintenance_authority::require_public_submit(&submit)"),
+            ("the adapter routes erasure under the selected writer lock",
              "visibility, None, Default::default(), Default::default(), cancellation).await",
              "visibility, None, Default::default(), Default::default(), None, cancellation).await"),
             ("the adapter routes erasure under the selected writer lock",
@@ -3259,10 +3265,11 @@ class WriterShellTests(ShellCase):
              f"keys.clear();\n            {basis_gate}\n        }}"),
             (queued, "joined.retries.entry(key).or_default().push(work);",
              "distinct.push(work);"),
-            (serial, "let refreshed = if request.validates_only()",
-             "self.require_fresh_premises(premises)?;\n        let refreshed = if request.validates_only()"),
-            (serial, "refreshed.map_err(Anomaly::with_prior_use_unknown)?;",
-             "refreshed?;"),
+            (serial, "self.refresh().await.map_err(Anomaly::with_prior_use_unknown)?;",
+             "self.require_fresh_premises(premises)?;\n        self.refresh().await.map_err(Anomaly::with_prior_use_unknown)?;"),
+            (serial, "self.refresh().await.map_err(Anomaly::with_prior_use_unknown)?;",
+             "self.refresh().await?;"),
+            (serial, "self.refresh().await.map_err(Anomaly::with_prior_use_unknown)?;", ""),
             (serial, "if let Some(receipt) = self.retry_transaction(request, order, premises, None).await? {",
              "self.require_fresh_premises(premises)?;\n        if let Some(receipt) = self.retry_transaction(request, order, premises, None).await? {"),
             ("the fresh typed order checks its serving scope",
