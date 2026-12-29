@@ -13883,3 +13883,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Compile fold-persisted and writer with default, parquet and test-support features and check all series consumers.
   - [ ] Exercise census, section marks, negative point evidence, cap settlement, SQL text epochs, series recovery, page reuse and detached reads.
   - [ ] Replay affected Verus areas, in-place verification, shell controls and links for the moved modules.
+
+- [ ] Pass 29A, Control client and shared transport (unverified)
+  - [ ] Check the locked operator-client, adapter-services, deploy, gRPC and gRPC transport targets, including the transport without its client feature.
+  - [ ] Exercise the one-stream client, operator command round trips, failover, host mTLS and refused requests.
+  - [ ] Replay w20_c05_steps, w21_c16_steps and w24_c08_steps, the affected shell checks and the moved clock, index-section and operator in-place controls.

@@ -7,5 +7,7 @@
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
+#[cfg(feature = "client")]
+pub mod client;
 pub mod request_body;
 pub mod router;

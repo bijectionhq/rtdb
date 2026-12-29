@@ -29,7 +29,7 @@ pub mod failover_region;
 mod operator_w41_step;
 use operator_w41_step::{Told, word_of};
 
-pub use rtdb_adapter_services::admin::root_admin::OperatorDialer;
+pub use rtdb_operator_client::OperatorDialer;
 pub use rtdb_cell::admin::{PoolPopulation, Reply, Request, RevisionSet};
 pub use rtdb_cell::peer::parse_db_id;
 pub use rtdb_cell_registers::records::StoreAdmissionRecord;

@@ -16,7 +16,7 @@ pub open spec fn flushes(flush: Option<bool>) -> bool { flush == Some(true) }
 
 /// Where a transfer leaves its database.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Transfer<N> {
+pub enum Transfer<N> {
     /// With the node that the order names.
     To(N),
     /// With no writer.
@@ -26,7 +26,7 @@ pub(super) enum Transfer<N> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     match successor { Some(node) => out == Transfer::To(node), None => out == Transfer::<N>::Parked },
 ))]
-pub(super) fn transfer<N>(successor: Option<N>) -> Transfer<N> {
+pub fn transfer<N>(successor: Option<N>) -> Transfer<N> {
     match successor {
         Some(node) => Transfer::To(node),
         None => Transfer::Parked,
@@ -38,7 +38,7 @@ pub(super) fn transfer<N>(successor: Option<N>) -> Transfer<N> {
     out is Some <==> bytes@.len() == 16,
     out matches Some(id) ==> (forall|i: int| 0 <= i < 16 ==> #[trigger] id@[i] == bytes@[i]),
 ))]
-pub(super) fn database_bytes(bytes: &[u8]) -> Option<[u8; 16]> {
+pub fn database_bytes(bytes: &[u8]) -> Option<[u8; 16]> {
     if bytes.len() != 16 {
         return None;
     }
@@ -63,7 +63,7 @@ pub(super) fn database_bytes(bytes: &[u8]) -> Option<[u8; 16]> {
     out is Some <==> bytes@.len() == 16 && (exists|i: int| 0 <= i < 16 && #[trigger] bytes@[i] != 0),
     out matches Some(id) ==> id@ == bytes@,
 ))]
-pub(crate) fn named_database(bytes: &[u8]) -> Option<[u8; 16]> {
+pub fn named_database(bytes: &[u8]) -> Option<[u8; 16]> {
     let Some(id) = database_bytes(bytes) else { return None; };
     #[cfg(verus_keep_ghost)]
     proof! { assert(id@ =~= bytes@); }
@@ -89,7 +89,7 @@ pub(crate) fn named_database(bytes: &[u8]) -> Option<[u8; 16]> {
 
 /// `flush` is what a flush answered, and absent where the order asked for none.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> flushes(flush)))]
-pub(super) fn reports_flush(flush: Option<bool>) -> bool {
+pub fn reports_flush(flush: Option<bool>) -> bool {
     match flush {
         Some(flushed) => flushed,
         None => false,

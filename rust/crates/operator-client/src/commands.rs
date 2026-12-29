@@ -7,24 +7,24 @@ use rtdb_storage_encoding::coord::TerminalCut;
 use tonic::{Status, transport::Channel};
 use uuid::Uuid;
 
-use super::operator::operator_step as step;
+use crate::operator_step as step;
 
 mod evidence;
 mod members;
 mod restoration;
 
-pub(super) fn uuid(bytes: Vec<u8>) -> Option<Uuid> {
-    super::maintenance::named_database(&bytes).map(Uuid::from_bytes)
+pub fn uuid(bytes: Vec<u8>) -> Option<Uuid> {
+    crate::maintenance_step::named_database(&bytes).map(Uuid::from_bytes)
 }
 
-pub(super) fn db(bytes: Vec<u8>) -> Option<Db> { uuid(bytes).map(Db) }
+pub fn db(bytes: Vec<u8>) -> Option<Db> { uuid(bytes).map(Db) }
 fn id(db: Db) -> Vec<u8> { db.0.as_bytes().to_vec() }
-pub(super) fn pool(name: String) -> Pool { Pool::new(name) }
-pub(super) fn state(open: bool) -> CellAccountState {
+pub fn pool(name: String) -> Pool { Pool::new(name) }
+pub fn state(open: bool) -> CellAccountState {
     step::account_state(open, CellAccountState::Open, CellAccountState::Closed)
 }
 
-pub(super) fn restore(request: p::RestoreRequest) -> Option<Request> {
+pub fn restore(request: p::RestoreRequest) -> Option<Request> {
     use p::restore_request::Basis;
     let basis = match request.basis? {
         Basis::LastCommit(last_commit) => RestoreBasis::Standalone { last_commit },
@@ -128,7 +128,7 @@ pub(super) async fn send(client: &mut OperatorClient<Channel>, request: Request)
     )
 }
 
-pub(super) trait Answer: Sized {
+pub trait Answer: Sized {
     fn encode_reply(reply: Reply) -> Option<Self>;
     fn decode_reply(self) -> Option<Reply>;
 }

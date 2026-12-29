@@ -30,21 +30,21 @@ pub open spec fn drain(mode: i32, empty: i32, begin: i32) -> Option<bool> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (nonzero(id)),
 ))]
-pub(crate) fn database(id: u128) -> bool {
+pub fn database(id: u128) -> bool {
     id != 0
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == canonical_node(id, canonical),
 ))]
-pub(crate) fn node(id: u128, canonical: bool) -> bool {
+pub fn node(id: u128, canonical: bool) -> bool {
     database(id) && canonical
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == edited(result),
 ))]
-pub(crate) fn edit_reply<T>(result: Result<T, Option<T>>) -> (bool, Option<T>) {
+pub fn edit_reply<T>(result: Result<T, Option<T>>) -> (bool, Option<T>) {
     match result {
         Ok(value) => (true, Some(value)),
         Err(held) => (false, held),
@@ -54,21 +54,21 @@ pub(crate) fn edit_reply<T>(result: Result<T, Option<T>>) -> (bool, Option<T>) {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == revision_of(revision),
 ))]
-pub(crate) fn reply_revision(revision: Option<u64>) -> u64 {
+pub fn reply_revision(revision: Option<u64>) -> u64 {
     match revision { None => 0, Some(value) => value }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (!has_writer_epoch),
 ))]
-pub(crate) fn current_request(has_writer_epoch: bool) -> bool {
+pub fn current_request(has_writer_epoch: bool) -> bool {
     !has_writer_epoch
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == drain(mode, empty, begin),
 ))]
-pub(crate) fn begin_drain(mode: i32, empty: i32, begin: i32) -> Option<bool> {
+pub fn begin_drain(mode: i32, empty: i32, begin: i32) -> Option<bool> {
     if mode == empty {
         Some(false)
     } else if mode == begin {
@@ -79,9 +79,9 @@ pub(crate) fn begin_drain(mode: i32, empty: i32, begin: i32) -> Option<bool> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(super) const BEGIN_DRAIN: i32 = 1;
+pub const BEGIN_DRAIN: i32 = 1;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(super) const RETIRE_IF_EMPTY: i32 = 2;
+pub const RETIRE_IF_EMPTY: i32 = 2;
 
 /// An explicit zero epoch still names a writer. Neither retirement operation is writer-scoped.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -90,7 +90,7 @@ pub(super) const RETIRE_IF_EMPTY: i32 = 2;
         epoch is None && mode == 1 ==> out == Some(drain_pool),
         epoch is None && mode == 2 ==> out == Some(retire_empty),
 ))]
-pub(super) fn retirement<T>(epoch: Option<u64>, mode: i32, drain_pool: T, retire_empty: T) -> Option<T> {
+pub fn retirement<T>(epoch: Option<u64>, mode: i32, drain_pool: T, retire_empty: T) -> Option<T> {
     if !current_request(epoch.is_some()) {
         return None;
     }
@@ -104,12 +104,12 @@ pub(super) fn retirement<T>(epoch: Option<u64>, mode: i32, drain_pool: T, retire
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == match decoded { Some(reason) => reason, None => fallback },
 ))]
-pub(crate) fn refusal<T>(decoded: Option<T>, fallback: T) -> T {
+pub fn refusal<T>(decoded: Option<T>, fallback: T) -> T {
     match decoded { None => fallback, Some(reason) => reason }
 }
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum FlushAccount<A> {
+pub enum FlushAccount<A> {
     Capability,
     WrongCount,
     One(A),
@@ -122,7 +122,7 @@ pub(super) enum FlushAccount<A> {
         out is WrongCount <==> !capability && (first is None || another),
         first matches Some(account) ==> (!capability && !another ==> out == FlushAccount::One(account)),
 ))]
-pub(super) fn flush_account<A>(capability: bool, first: Option<A>, another: bool) -> FlushAccount<A> {
+pub fn flush_account<A>(capability: bool, first: Option<A>, another: bool) -> FlushAccount<A> {
     if capability {
         return FlushAccount::Capability;
     }
@@ -140,7 +140,7 @@ pub(super) fn flush_account<A>(capability: bool, first: Option<A>, another: bool
         None => None,
     },
 ))]
-pub(crate) fn optional_field<T>(decoded: Option<Option<T>>) -> Option<Option<T>> {
+pub fn optional_field<T>(decoded: Option<Option<T>>) -> Option<Option<T>> {
     match decoded {
         None => Some(None),
         Some(None) => None,
@@ -149,7 +149,7 @@ pub(crate) fn optional_field<T>(decoded: Option<Option<T>>) -> Option<Option<T>>
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> created == serving))]
-pub(crate) fn creation_scope(created: u128, serving: u128) -> bool {
+pub fn creation_scope(created: u128, serving: u128) -> bool {
     created == serving
 }
 
@@ -161,7 +161,7 @@ pub(crate) fn creation_scope(created: u128, serving: u128) -> bool {
     tag == 4 ==> out == Some(follower),
     tag == 5 ==> out == Some(reader),
 ))]
-pub(crate) fn member_role<T>(tag: i32, node: T, worker: T, control: T, follower: T, reader: T) -> Option<T> {
+pub fn member_role<T>(tag: i32, node: T, worker: T, control: T, follower: T, reader: T) -> Option<T> {
     match tag {
         1 => Some(node),
         2 => Some(worker),
@@ -179,7 +179,7 @@ pub(crate) fn member_role<T>(tag: i32, node: T, worker: T, control: T, follower:
     tag == 3 ==> out == Some(lapsed),
     tag == 4 ==> out == Some(ended),
 ))]
-pub(crate) fn member_standing<T>(tag: i32, current: T, draining: T, lapsed: T, ended: T) -> Option<T> {
+pub fn member_standing<T>(tag: i32, current: T, draining: T, lapsed: T, ended: T) -> Option<T> {
     match tag {
         1 => Some(current),
         2 => Some(draining),
@@ -193,7 +193,7 @@ pub(crate) fn member_standing<T>(tag: i32, current: T, draining: T, lapsed: T, e
     open_bit ==> out == opened,
     !open_bit ==> out == closed_state,
 ))]
-pub(crate) fn account_state<T>(open_bit: bool, opened: T, closed_state: T) -> T {
+pub fn account_state<T>(open_bit: bool, opened: T, closed_state: T) -> T {
     if open_bit { opened } else { closed_state }
 }
 
@@ -207,7 +207,7 @@ pub(crate) fn account_state<T>(open_bit: bool, opened: T, closed_state: T) -> T 
         && (same && !moved ==> out == Some(Ok(record)))
     ),
 ))]
-pub(crate) fn account_edit<T>(moved: bool, current: Option<(bool, T)>) -> Option<Result<T, Option<T>>> {
+pub fn account_edit<T>(moved: bool, current: Option<(bool, T)>) -> Option<Result<T, Option<T>>> {
     match current {
         Some((false, _)) => None,
         Some((true, record)) if moved => Some(Err(Some(record))),
@@ -219,7 +219,7 @@ pub(crate) fn account_edit<T>(moved: bool, current: Option<(bool, T)>) -> Option
 
 /// A page is malformed even when a repeated account carries an identical record.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Some <==> previous is None))]
-pub(crate) fn first_account<T>(previous: Option<T>) -> Option<()> {
+pub fn first_account<T>(previous: Option<T>) -> Option<()> {
     match previous {
         Some(_) => None,
         None => Some(()),
@@ -231,7 +231,7 @@ pub(crate) fn first_account<T>(previous: Option<T>) -> Option<()> {
     valid_time is Some ==> out is None,
     valid_time is None ==> out == Some(system_time),
 ))]
-pub(crate) fn fork_time(system_time: Option<i64>, valid_time: Option<i64>) -> Option<Option<i64>> {
+pub fn fork_time(system_time: Option<i64>, valid_time: Option<i64>) -> Option<Option<i64>> {
     match valid_time {
         None => Some(system_time),
         Some(_) => None,
@@ -247,7 +247,7 @@ pub(crate) fn fork_time(system_time: Option<i64>, valid_time: Option<i64>) -> Op
         None => forall|i: int| 0 <= i < routes@.len() ==> (#[trigger] routes@[i]).0@ != path@,
     },
 ))]
-pub(super) fn method_index<T>(routes: &[(&str, T)], path: &str) -> Option<usize> {
+pub fn method_index<T>(routes: &[(&str, T)], path: &str) -> Option<usize> {
     let mut at = 0usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant

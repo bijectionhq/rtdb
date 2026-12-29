@@ -19,18 +19,18 @@ pub open spec fn waiting() -> int { 32 }
 
 /// How many admitted connections wait for the server. A queue of none cannot be made.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == waiting(), out > 0))]
-pub(super) fn queued_connections() -> usize {
+pub fn queued_connections() -> usize {
     32
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == open_calls()))]
-pub(super) fn connection_streams() -> u32 {
+pub fn connection_streams() -> u32 {
     16
 }
 
 /// How many calls of one connection run at a time: each one that it may open.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == open_calls()))]
-pub(super) fn connection_calls() -> usize {
+pub fn connection_calls() -> usize {
     connection_streams() as usize
 }
 
@@ -40,7 +40,7 @@ pub(super) fn connection_calls() -> usize {
         encoded matches Some(told) ==> out == told,
         encoded is None ==> out == plain,
 ))]
-pub(super) fn worded<T>(encoded: Option<T>, plain: T) -> T {
+pub fn worded<T>(encoded: Option<T>, plain: T) -> T {
     match encoded {
         Some(told) => told,
         None => plain,

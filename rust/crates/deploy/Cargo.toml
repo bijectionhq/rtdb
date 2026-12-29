@@ -14,7 +14,7 @@ verify = true
 verus = [
     "bijection-effects/verus",
     "bijection-object-store/verus",
-    "rtdb-adapter-services/verus",
+    "rtdb-operator-client/verus",
     "rtdb-auth/verus",
     "rtdb-aws-dr/verus",
     "rtdb-blob/verus",
@@ -75,7 +75,7 @@ aws-smithy-runtime-api = { version = "1", features = ["client"] }
 aws-sdk-sts = { version = "=1.134.0", default-features = false, features = ["rt-tokio"] }
 base64.workspace = true
 bytes.workspace = true
-rtdb-adapter-services.workspace = true
+rtdb-operator-client.workspace = true
 rtdb-auth.workspace = true
 rtdb-blob = { workspace = true, features = ["s3", "gcs", "azure"] }
 rtdb-cell.workspace = true

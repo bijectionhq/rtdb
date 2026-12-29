@@ -3842,6 +3842,7 @@ dependencies = [
  "rtdb-log",
  "rtdb-net",
  "rtdb-observe",
+ "rtdb-operator-client",
  "rtdb-pool-feed",
  "rtdb-query",
  "rtdb-read",
@@ -4528,7 +4529,6 @@ dependencies = [
  "bytes",
  "logkeeper",
  "logkeeper-net",
- "rtdb-adapter-services",
  "rtdb-auth",
  "rtdb-aws-dr",
  "rtdb-blob",
@@ -4553,6 +4553,7 @@ dependencies = [
  "rtdb-keys-fs",
  "rtdb-log",
  "rtdb-net",
+ "rtdb-operator-client",
  "rtdb-outbound",
  "rtdb-pool-feed",
  "rtdb-reclaim-ledger",
@@ -5260,7 +5261,6 @@ dependencies = [
  "futures",
  "http",
  "http-body",
- "hyper-util",
  "parking_lot",
  "prost",
  "rtdb-auth",
@@ -5311,12 +5311,15 @@ dependencies = [
  "bijection-effects",
  "http",
  "http-body",
+ "hyper-util",
  "rtdb-budget",
+ "rtdb-buggify",
  "rtdb-effects",
  "rtdb-value",
  "rtdb-wire",
  "tokio",
  "tonic",
+ "tower",
 ]
 
 [[package]]
@@ -5925,6 +5928,27 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "rtdb-value",
+]
+
+[[package]]
+name = "rtdb-operator-client"
+version = "0.1.0"
+dependencies = [
+ "bijection-effects",
+ "rtdb-adapter-api",
+ "rtdb-cell",
+ "rtdb-cell-records",
+ "rtdb-cell-registers",
+ "rtdb-domain",
+ "rtdb-grpc-transport",
+ "rtdb-history",
+ "rtdb-identity",
+ "rtdb-net",
+ "rtdb-storage-encoding",
+ "rtdb-value",
+ "rtdb-wire",
+ "tonic",
+ "uuid",
 ]
 
 [[package]]

@@ -653,8 +653,8 @@
       "mutate": [
         {
           "file": "rust/crates/index-section/src/derive_step.rs",
-          "find": "pub(crate) fn complete_row(trailing: usize, id: usize) -> bool {\n    trailing == 0 && id > 0\n}",
-          "replace": "pub(crate) fn complete_row(trailing: usize, id: usize) -> bool {\n    trailing == 0\n}"
+          "find": "pub fn complete_row(trailing: usize, id: usize) -> bool {\n    trailing == 0 && id > 0\n}",
+          "replace": "pub fn complete_row(trailing: usize, id: usize) -> bool {\n    trailing == 0\n}"
         }
       ],
       "expect": [
@@ -670,8 +670,8 @@
       "mutate": [
         {
           "file": "rust/crates/index-section/src/derive_step.rs",
-          "find": "pub(crate) fn key_end(len: usize, suffix: usize) -> Option<usize> {\n    if len < suffix { None } else { Some(len - suffix) }\n}",
-          "replace": "pub(crate) fn key_end(len: usize, suffix: usize) -> Option<usize> {\n    if len <= suffix { None } else { Some(len - suffix) }\n}"
+          "find": "pub fn key_end(len: usize, suffix: usize) -> Option<usize> {\n    if len < suffix { None } else { Some(len - suffix) }\n}",
+          "replace": "pub fn key_end(len: usize, suffix: usize) -> Option<usize> {\n    if len <= suffix { None } else { Some(len - suffix) }\n}"
         }
       ],
       "expect": [
@@ -687,8 +687,8 @@
       "mutate": [
         {
           "file": "rust/crates/index-section/src/derive_step.rs",
-          "find": "pub(crate) fn distinct(previous_matches: Option<bool>) -> bool {\n    !matches!(previous_matches, Some(true))\n}",
-          "replace": "pub(crate) fn distinct(previous_matches: Option<bool>) -> bool {\n    matches!(previous_matches, Some(false))\n}"
+          "find": "pub fn distinct(previous_matches: Option<bool>) -> bool {\n    !matches!(previous_matches, Some(true))\n}",
+          "replace": "pub fn distinct(previous_matches: Option<bool>) -> bool {\n    matches!(previous_matches, Some(false))\n}"
         }
       ],
       "expect": [
@@ -704,8 +704,8 @@
       "mutate": [
         {
           "file": "rust/crates/index-section/src/derive_step.rs",
-          "find": "pub(crate) fn router_scope(table: bool, projection: bool, actual: u64, expected: u64) -> bool {\n    table && projection && actual == expected\n}",
-          "replace": "pub(crate) fn router_scope(table: bool, projection: bool, actual: u64, expected: u64) -> bool {\n    table && projection\n}"
+          "find": "pub fn router_scope(table: bool, projection: bool, actual: u64, expected: u64) -> bool {\n    table && projection && actual == expected\n}",
+          "replace": "pub fn router_scope(table: bool, projection: bool, actual: u64, expected: u64) -> bool {\n    table && projection\n}"
         }
       ],
       "expect": [
@@ -721,8 +721,8 @@
       "mutate": [
         {
           "file": "rust/crates/index-section/src/derive_step.rs",
-          "find": "pub(crate) fn vector_width(declared: Option<usize>, learned: usize) -> bool {\n    match declared { Some(width) => width == learned, None => false }\n}",
-          "replace": "pub(crate) fn vector_width(declared: Option<usize>, learned: usize) -> bool {\n    match declared { Some(width) => width == learned, None => true }\n}"
+          "find": "pub fn vector_width(declared: Option<usize>, learned: usize) -> bool {\n    match declared { Some(width) => width == learned, None => false }\n}",
+          "replace": "pub fn vector_width(declared: Option<usize>, learned: usize) -> bool {\n    match declared { Some(width) => width == learned, None => true }\n}"
         }
       ],
       "expect": [
@@ -738,8 +738,8 @@
       "mutate": [
         {
           "file": "rust/crates/index-section/src/derive_step.rs",
-          "find": "pub(crate) fn applies_to_place(local: Option<bool>) -> bool {\n    match local { Some(same) => same, None => true }\n}",
-          "replace": "pub(crate) fn applies_to_place(local: Option<bool>) -> bool {\n    match local { Some(same) => same, None => false }\n}"
+          "find": "pub fn applies_to_place(local: Option<bool>) -> bool {\n    match local { Some(same) => same, None => true }\n}",
+          "replace": "pub fn applies_to_place(local: Option<bool>) -> bool {\n    match local { Some(same) => same, None => false }\n}"
         }
       ],
       "expect": [
@@ -755,8 +755,8 @@
       "mutate": [
         {
           "file": "rust/crates/index-section/src/derive_step.rs",
-          "find": "pub(crate) fn emit_unsliced(present: bool, whole: bool) -> bool {\n    present || whole\n}",
-          "replace": "pub(crate) fn emit_unsliced(present: bool, whole: bool) -> bool {\n    whole\n}"
+          "find": "pub fn emit_unsliced(present: bool, whole: bool) -> bool {\n    present || whole\n}",
+          "replace": "pub fn emit_unsliced(present: bool, whole: bool) -> bool {\n    whole\n}"
         }
       ],
       "expect": [
@@ -772,8 +772,8 @@
       "mutate": [
         {
           "file": "rust/crates/index-section/src/derive_step.rs",
-          "find": "pub(crate) fn slice_policy(folded: bool, temporal: bool) -> Policy {\n    if folded { Policy::Present } else if temporal { Policy::Slices } else { Policy::Whole }\n}",
-          "replace": "pub(crate) fn slice_policy(folded: bool, temporal: bool) -> Policy {\n    if folded { Policy::Slices } else if temporal { Policy::Slices } else { Policy::Whole }\n}"
+          "find": "pub fn slice_policy(folded: bool, temporal: bool) -> Policy {\n    if folded { Policy::Present } else if temporal { Policy::Slices } else { Policy::Whole }\n}",
+          "replace": "pub fn slice_policy(folded: bool, temporal: bool) -> Policy {\n    if folded { Policy::Slices } else if temporal { Policy::Slices } else { Policy::Whole }\n}"
         }
       ],
       "expect": [
@@ -789,8 +789,8 @@
       "mutate": [
         {
           "file": "rust/crates/index-section/src/derive_step.rs",
-          "find": "pub(crate) fn uses_slices(specialized: bool, ordered: bool) -> bool {\n    specialized || ordered\n}",
-          "replace": "pub(crate) fn uses_slices(specialized: bool, ordered: bool) -> bool {\n    specialized\n}"
+          "find": "pub fn uses_slices(specialized: bool, ordered: bool) -> bool {\n    specialized || ordered\n}",
+          "replace": "pub fn uses_slices(specialized: bool, ordered: bool) -> bool {\n    specialized\n}"
         }
       ],
       "expect": [
@@ -806,8 +806,8 @@
       "mutate": [
         {
           "file": "rust/crates/index-section/src/derive_step.rs",
-          "find": "pub(crate) fn ordered_slices(total: bool, rows: bool) -> bool {\n    total || rows\n}",
-          "replace": "pub(crate) fn ordered_slices(total: bool, rows: bool) -> bool {\n    total\n}"
+          "find": "pub fn ordered_slices(total: bool, rows: bool) -> bool {\n    total || rows\n}",
+          "replace": "pub fn ordered_slices(total: bool, rows: bool) -> bool {\n    total\n}"
         }
       ],
       "expect": [

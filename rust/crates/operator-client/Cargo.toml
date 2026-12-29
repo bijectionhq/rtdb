@@ -1,0 +1,47 @@
+[package]
+name = "rtdb-operator-client"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.verus]
+verify = true
+
+[features]
+verus = [
+    "bijection-effects/verus",
+    "rtdb-adapter-api/verus",
+    "rtdb-cell/verus",
+    "rtdb-cell-records/verus",
+    "rtdb-cell-registers/verus",
+    "rtdb-domain/verus",
+    "rtdb-grpc-transport/verus",
+    "rtdb-history/verus",
+    "rtdb-identity/verus",
+    "rtdb-net/verus",
+    "rtdb-storage-encoding/verus",
+    "rtdb-value/verus",
+    "rtdb-wire/verus",
+]
+
+[dependencies]
+bijection-effects.workspace = true
+rtdb-adapter-api = { workspace = true, features = ["grpc"] }
+rtdb-cell.workspace = true
+rtdb-cell-records.workspace = true
+rtdb-cell-registers.workspace = true
+rtdb-domain.workspace = true
+rtdb-grpc-transport = { workspace = true, features = ["client"] }
+rtdb-history.workspace = true
+rtdb-identity = { workspace = true, features = ["issuance"] }
+rtdb-net = { workspace = true, features = ["tls"] }
+rtdb-storage-encoding.workspace = true
+rtdb-value.workspace = true
+rtdb-wire = { workspace = true, features = ["grpc"] }
+tonic = "=0.14.5"
+uuid.workspace = true
+
+[lints]
+workspace = true

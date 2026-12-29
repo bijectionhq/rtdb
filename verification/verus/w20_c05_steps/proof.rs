@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/plan/src/physical_step.rs"]
 mod physical_step;
-#[path = "../../../rust/crates/adapter-services/src/admin/root_admin/operator_step.rs"]
+#[path = "../../../rust/crates/operator-client/src/connection_step.rs"]
 mod operator_step;
 #[path = "../../../rust/crates/adapter-services/src/verbs/acknowledge_step.rs"]
 mod acknowledge_step;

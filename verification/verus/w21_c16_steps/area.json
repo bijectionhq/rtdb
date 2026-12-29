@@ -1,10 +1,10 @@
 {
   "summary": "Diagnostic projection, operator admission, terminal evidence, lineage readers and float layouts.",
   "caller_sources": [
-    "rust/crates/adapter-services/src/admin/commands/evidence.rs",
-    "rust/crates/adapter-services/src/admin/commands/members.rs",
-    "rust/crates/adapter-services/src/admin/commands/restoration.rs",
-    "rust/crates/adapter-services/src/admin/commands.rs",
+    "rust/crates/operator-client/src/commands/evidence.rs",
+    "rust/crates/operator-client/src/commands/members.rs",
+    "rust/crates/operator-client/src/commands/restoration.rs",
+    "rust/crates/operator-client/src/commands.rs",
     "rust/crates/storage-encoding/src/diagnostics.rs",
     "rust/crates/adapter-services/src/admin/operator.rs",
     "rust/crates/reclaim/src/reach.rs",
@@ -19,14 +19,14 @@
     "silent"
   ],
   "required_functions": {
-    "proof::operator_step::account_state": "rust/crates/adapter-services/src/admin/operator_step.rs",
-    "proof::operator_step::account_edit": "rust/crates/adapter-services/src/admin/operator_step.rs",
-    "proof::operator_step::first_account": "rust/crates/adapter-services/src/admin/operator_step.rs",
-    "proof::operator_step::fork_time": "rust/crates/adapter-services/src/admin/operator_step.rs",
-    "proof::operator_step::optional_field": "rust/crates/adapter-services/src/admin/operator_step.rs",
-    "proof::operator_step::creation_scope": "rust/crates/adapter-services/src/admin/operator_step.rs",
-    "proof::operator_step::member_role": "rust/crates/adapter-services/src/admin/operator_step.rs",
-    "proof::operator_step::member_standing": "rust/crates/adapter-services/src/admin/operator_step.rs",
+    "proof::operator_step::account_state": "rust/crates/operator-client/src/operator_step.rs",
+    "proof::operator_step::account_edit": "rust/crates/operator-client/src/operator_step.rs",
+    "proof::operator_step::first_account": "rust/crates/operator-client/src/operator_step.rs",
+    "proof::operator_step::fork_time": "rust/crates/operator-client/src/operator_step.rs",
+    "proof::operator_step::optional_field": "rust/crates/operator-client/src/operator_step.rs",
+    "proof::operator_step::creation_scope": "rust/crates/operator-client/src/operator_step.rs",
+    "proof::operator_step::member_role": "rust/crates/operator-client/src/operator_step.rs",
+    "proof::operator_step::member_standing": "rust/crates/operator-client/src/operator_step.rs",
     "proof::diagnostics_step::include_context": "rust/crates/storage-encoding/src/diagnostics_step.rs",
     "proof::diagnostics_step::include_code": "rust/crates/storage-encoding/src/diagnostics_step.rs",
     "proof::diagnostics_step::child_depth": "rust/crates/storage-encoding/src/diagnostics_step.rs",
@@ -35,19 +35,19 @@
     "proof::diagnostics_step::needs_separator": "rust/crates/storage-encoding/src/diagnostics_step.rs",
     "proof::diagnostics_step::plain_object": "rust/crates/storage-encoding/src/diagnostics_step.rs",
     "proof::diagnostics_step::project_map": "rust/crates/storage-encoding/src/diagnostics_step.rs",
-    "proof::operator_step::database": "rust/crates/adapter-services/src/admin/operator_step.rs",
-    "proof::operator_step::node": "rust/crates/adapter-services/src/admin/operator_step.rs",
-    "proof::operator_step::edit_reply": "rust/crates/adapter-services/src/admin/operator_step.rs",
-    "proof::operator_step::reply_revision": "rust/crates/adapter-services/src/admin/operator_step.rs",
-    "proof::operator_step::current_request": "rust/crates/adapter-services/src/admin/operator_step.rs",
-    "proof::operator_step::begin_drain": "rust/crates/adapter-services/src/admin/operator_step.rs",
-    "proof::operator_step::retirement": "rust/crates/adapter-services/src/admin/operator_step.rs",
-    "proof::operator_step::flush_account": "rust/crates/adapter-services/src/admin/operator_step.rs",
-    "proof::operator_step::method_index": "rust/crates/adapter-services/src/admin/operator_step.rs",
+    "proof::operator_step::database": "rust/crates/operator-client/src/operator_step.rs",
+    "proof::operator_step::node": "rust/crates/operator-client/src/operator_step.rs",
+    "proof::operator_step::edit_reply": "rust/crates/operator-client/src/operator_step.rs",
+    "proof::operator_step::reply_revision": "rust/crates/operator-client/src/operator_step.rs",
+    "proof::operator_step::current_request": "rust/crates/operator-client/src/operator_step.rs",
+    "proof::operator_step::begin_drain": "rust/crates/operator-client/src/operator_step.rs",
+    "proof::operator_step::retirement": "rust/crates/operator-client/src/operator_step.rs",
+    "proof::operator_step::flush_account": "rust/crates/operator-client/src/operator_step.rs",
+    "proof::operator_step::method_index": "rust/crates/operator-client/src/operator_step.rs",
     "proof::laws::account_edit_round_trip": "verification/verus/w21_c16_steps/laws.rs",
     "proof::laws::flush_requires_one_header": "verification/verus/w21_c16_steps/laws.rs",
     "proof::laws::retirement_is_independent_of_writers": "verification/verus/w21_c16_steps/laws.rs",
-    "proof::operator_step::refusal": "rust/crates/adapter-services/src/admin/operator_step.rs",
+    "proof::operator_step::refusal": "rust/crates/operator-client/src/operator_step.rs",
     "proof::reach_step::omitted": "rust/crates/reclaim/src/reach_step.rs",
     "proof::reach_step::exclude_member": "rust/crates/reclaim/src/reach_step.rs",
     "proof::reach_step::only_living": "rust/crates/reclaim/src/reach_step.rs",
@@ -90,14 +90,14 @@
       "defect": "Route an unknown operator method to the first handler.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-services/src/admin/operator_step.rs",
+          "file": "rust/crates/operator-client/src/operator_step.rs",
           "find": "if routes[at].0 == path { return Some(at); }\n        at += 1;\n    }\n    None",
           "replace": "if routes[at].0 == path { return Some(at); }\n        at += 1;\n    }\n    Some(0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-services/src/admin/operator_step.rs",
+          "file": "rust/crates/operator-client/src/operator_step.rs",
           "function": "method_index",
           "category": "postcondition not satisfied"
         }
@@ -110,43 +110,43 @@
     },
     "operator_account_state_defect": {
       "defect": "An explicitly closed account opens.",
-      "mutate": [{"file": "rust/crates/adapter-services/src/admin/operator_step.rs", "find": "if open_bit { opened } else { closed_state }", "replace": "if open_bit { closed_state } else { opened }"}],
-      "expect": [{"file": "rust/crates/adapter-services/src/admin/operator_step.rs", "function": "account_state", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/operator-client/src/operator_step.rs", "find": "if open_bit { opened } else { closed_state }", "replace": "if open_bit { closed_state } else { opened }"}],
+      "expect": [{"file": "rust/crates/operator-client/src/operator_step.rs", "function": "account_state", "category": "postcondition not satisfied"}]
     },
     "operator_account_edit_defect": {
       "defect": "An edit records the current state of another account.",
-      "mutate": [{"file": "rust/crates/adapter-services/src/admin/operator_step.rs", "find": "Some((false, _)) => None,", "replace": "Some((false, other)) => Some(Ok(other)),"}],
-      "expect": [{"file": "rust/crates/adapter-services/src/admin/operator_step.rs", "function": "account_edit", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/operator-client/src/operator_step.rs", "find": "Some((false, _)) => None,", "replace": "Some((false, other)) => Some(Ok(other)),"}],
+      "expect": [{"file": "rust/crates/operator-client/src/operator_step.rs", "function": "account_edit", "category": "postcondition not satisfied"}]
     },
     "operator_first_account_defect": {
       "defect": "The page admits a repeated account.",
-      "mutate": [{"file": "rust/crates/adapter-services/src/admin/operator_step.rs", "find": "match previous {\n        Some(_) => None,", "replace": "match previous {\n        Some(_) => Some(()),"}],
-      "expect": [{"file": "rust/crates/adapter-services/src/admin/operator_step.rs", "function": "first_account", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/operator-client/src/operator_step.rs", "find": "match previous {\n        Some(_) => None,", "replace": "match previous {\n        Some(_) => Some(()),"}],
+      "expect": [{"file": "rust/crates/operator-client/src/operator_step.rs", "function": "first_account", "category": "postcondition not satisfied"}]
     },
     "operator_fork_time_defect": {
       "defect": "The wire silently drops a valid-time fork constraint.",
-      "mutate": [{"file": "rust/crates/adapter-services/src/admin/operator_step.rs", "find": "match valid_time {\n        None => Some(system_time),\n        Some(_) => None,", "replace": "match valid_time {\n        None => Some(system_time),\n        Some(_) => Some(system_time),"}],
-      "expect": [{"file": "rust/crates/adapter-services/src/admin/operator_step.rs", "function": "fork_time", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/operator-client/src/operator_step.rs", "find": "match valid_time {\n        None => Some(system_time),\n        Some(_) => None,", "replace": "match valid_time {\n        None => Some(system_time),\n        Some(_) => Some(system_time),"}],
+      "expect": [{"file": "rust/crates/operator-client/src/operator_step.rs", "function": "fork_time", "category": "postcondition not satisfied"}]
     },
     "operator_optional_field_defect": {
       "defect": "An invalid optional field is treated as absent.",
-      "mutate": [{"file": "rust/crates/adapter-services/src/admin/operator_step.rs", "find": "Some(None) => None,", "replace": "Some(None) => Some(None),"}],
-      "expect": [{"file": "rust/crates/adapter-services/src/admin/operator_step.rs", "function": "optional_field", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/operator-client/src/operator_step.rs", "find": "Some(None) => None,", "replace": "Some(None) => Some(None),"}],
+      "expect": [{"file": "rust/crates/operator-client/src/operator_step.rs", "function": "optional_field", "category": "postcondition not satisfied"}]
     },
     "operator_creation_scope_defect": {
       "defect": "A creation reply names a different database than the serving scope.",
-      "mutate": [{"file": "rust/crates/adapter-services/src/admin/operator_step.rs", "find": "    created == serving\n", "replace": "    created != serving\n"}],
-      "expect": [{"file": "rust/crates/adapter-services/src/admin/operator_step.rs", "function": "creation_scope", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/operator-client/src/operator_step.rs", "find": "    created == serving\n", "replace": "    created != serving\n"}],
+      "expect": [{"file": "rust/crates/operator-client/src/operator_step.rs", "function": "creation_scope", "category": "postcondition not satisfied"}]
     },
     "operator_member_role_defect": {
       "defect": "A worker is advertised as a control process.",
-      "mutate": [{"file": "rust/crates/adapter-services/src/admin/operator_step.rs", "find": "2 => Some(worker),", "replace": "2 => Some(control),"}],
-      "expect": [{"file": "rust/crates/adapter-services/src/admin/operator_step.rs", "function": "member_role", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/operator-client/src/operator_step.rs", "find": "2 => Some(worker),", "replace": "2 => Some(control),"}],
+      "expect": [{"file": "rust/crates/operator-client/src/operator_step.rs", "function": "member_role", "category": "postcondition not satisfied"}]
     },
     "operator_member_standing_defect": {
       "defect": "A lapsed member is reported as current.",
-      "mutate": [{"file": "rust/crates/adapter-services/src/admin/operator_step.rs", "find": "3 => Some(lapsed),", "replace": "3 => Some(current),"}],
-      "expect": [{"file": "rust/crates/adapter-services/src/admin/operator_step.rs", "function": "member_standing", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/operator-client/src/operator_step.rs", "find": "3 => Some(lapsed),", "replace": "3 => Some(current),"}],
+      "expect": [{"file": "rust/crates/operator-client/src/operator_step.rs", "function": "member_standing", "category": "postcondition not satisfied"}]
     },
     "retained_wire_omits_owner": {
       "defect": "A diagnostic copied from JSON omits its second owner.",
@@ -321,31 +321,31 @@
     },
     "flush_with_duplicate_account": {
       "defect": "A second configured account is silently ignored.",
-      "mutate": [{"file":"rust/crates/adapter-services/src/admin/operator_step.rs","find":"Some(account) if !another","replace":"Some(account) if !capability"}],
-      "expect": [{"file":"rust/crates/adapter-services/src/admin/operator_step.rs","function":"flush_account","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/operator-client/src/operator_step.rs","find":"Some(account) if !another","replace":"Some(account) if !capability"}],
+      "expect": [{"file":"rust/crates/operator-client/src/operator_step.rs","function":"flush_account","category":"postcondition not satisfied"}]
     },
     "retire_a_draining_pool": {
       "defect": "The caller asks to close incoming admission and the operator attempts permanent retirement.",
-      "mutate": [{"file":"rust/crates/adapter-services/src/admin/operator_step.rs","find":"Some(true) => Some(drain_pool),","replace":"Some(true) => Some(retire_empty),"}],
-      "expect": [{"file":"rust/crates/adapter-services/src/admin/operator_step.rs","function":"retirement","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/operator-client/src/operator_step.rs","find":"Some(true) => Some(drain_pool),","replace":"Some(true) => Some(retire_empty),"}],
+      "expect": [{"file":"rust/crates/operator-client/src/operator_step.rs","function":"retirement","category":"postcondition not satisfied"}]
     },
     "retire_under_epoch_zero": {
       "defect": "An explicit zero writer epoch passes as an omitted epoch.",
-      "mutate": [{"file":"rust/crates/adapter-services/src/admin/operator_step.rs","find":"!current_request(epoch.is_some())","replace":"!current_request(epoch.is_some()) && !matches!(epoch, Some(0))"}],
-      "expect": [{"file":"rust/crates/adapter-services/src/admin/operator_step.rs","function":"retirement","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/operator-client/src/operator_step.rs","find":"!current_request(epoch.is_some())","replace":"!current_request(epoch.is_some()) && !matches!(epoch, Some(0))"}],
+      "expect": [{"file":"rust/crates/operator-client/src/operator_step.rs","function":"retirement","category":"postcondition not satisfied"}]
     },
     "w21_c16_operator_database": {
       "defect": "Refuses database one.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-services/src/admin/operator_step.rs",
+          "file": "rust/crates/operator-client/src/operator_step.rs",
           "find": "    id != 0\n",
           "replace": "    id > 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-services/src/admin/operator_step.rs",
+          "file": "rust/crates/operator-client/src/operator_step.rs",
           "function": "database",
           "category": "postcondition not satisfied"
         }
@@ -355,14 +355,14 @@
       "defect": "Accepts a canonical nil node.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-services/src/admin/operator_step.rs",
+          "file": "rust/crates/operator-client/src/operator_step.rs",
           "find": "    database(id) && canonical\n",
           "replace": "    canonical\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-services/src/admin/operator_step.rs",
+          "file": "rust/crates/operator-client/src/operator_step.rs",
           "function": "node",
           "category": "postcondition not satisfied"
         }
@@ -372,14 +372,14 @@
       "defect": "Claims a conflicting edit was recorded.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-services/src/admin/operator_step.rs",
+          "file": "rust/crates/operator-client/src/operator_step.rs",
           "find": "        Err(held) => (false, held),\n",
           "replace": "        Err(held) => (true, held),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-services/src/admin/operator_step.rs",
+          "file": "rust/crates/operator-client/src/operator_step.rs",
           "function": "edit_reply",
           "category": "postcondition not satisfied"
         }
@@ -389,14 +389,14 @@
       "defect": "Invents a revision for an absent record.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-services/src/admin/operator_step.rs",
+          "file": "rust/crates/operator-client/src/operator_step.rs",
           "find": "    match revision { None => 0, Some(value) => value }\n",
           "replace": "    match revision { None => 1, Some(value) => value }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-services/src/admin/operator_step.rs",
+          "file": "rust/crates/operator-client/src/operator_step.rs",
           "function": "reply_revision",
           "category": "postcondition not satisfied"
         }
@@ -406,14 +406,14 @@
       "defect": "Admits a retired writer epoch.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-services/src/admin/operator_step.rs",
+          "file": "rust/crates/operator-client/src/operator_step.rs",
           "find": "    !has_writer_epoch\n",
           "replace": "    has_writer_epoch\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-services/src/admin/operator_step.rs",
+          "file": "rust/crates/operator-client/src/operator_step.rs",
           "function": "current_request",
           "category": "postcondition not satisfied"
         }
@@ -423,14 +423,14 @@
       "defect": "Treats a drain request as an immediate retirement.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-services/src/admin/operator_step.rs",
+          "file": "rust/crates/operator-client/src/operator_step.rs",
           "find": "        Some(true)\n",
           "replace": "        Some(false)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-services/src/admin/operator_step.rs",
+          "file": "rust/crates/operator-client/src/operator_step.rs",
           "function": "begin_drain",
           "category": "postcondition not satisfied"
         }
@@ -440,14 +440,14 @@
       "defect": "Loses a typed refusal when a fallback exists.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-services/src/admin/operator_step.rs",
+          "file": "rust/crates/operator-client/src/operator_step.rs",
           "find": "    match decoded { None => fallback, Some(reason) => reason }\n",
           "replace": "    match decoded { None => fallback, Some(_) => fallback }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-services/src/admin/operator_step.rs",
+          "file": "rust/crates/operator-client/src/operator_step.rs",
           "function": "refusal",
           "category": "postcondition not satisfied"
         }

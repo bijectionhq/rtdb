@@ -30,7 +30,7 @@ BANDS = {
     'Write resolution': 'resolve',
     'Control plane': 'cell-records cell-registers seal-history cell-bridge cell-membership cell head-look cell-ingress cell-custody pool-feed',
     'Data plane': 'session',
-    'Protocols': 'adapter-api adapter-server adapter-services client flight-sql grpc grpc-flight grpc-transport native-api pgwire',
+    'Protocols': 'adapter-api adapter-server adapter-services client flight-sql grpc grpc-flight grpc-transport native-api operator-client pgwire',
     'Provider leaves': 'aws-dr identity-aws keys-fs s3 store-fs telemetry',
     'Assembly': 'deploy deploy-config engine engine-memory ffi-core host iam',
     'Artifacts': 'acceptance cli conformance ffi ffi-ephemeral ffi-sql identity-issuer sim testkit',
@@ -147,7 +147,8 @@ USES = {
     'auth': 'outbound trust',
     'session': 'adapter-feeds database trust',
     'adapter-server': 'grpc-transport wire',
-    'adapter-services': 'query pool-feed cell-ingress adapter-feeds adapter-server cell-records cell-registers grpc identity identity-records log net seal-history trust',  # Peer relays carry NetStream; the cell ingress admits client certificates.
+    'operator-client': 'cell-records cell-registers grpc-transport identity net',
+    'adapter-services': 'operator-client query pool-feed cell-ingress adapter-feeds adapter-server cell-records cell-registers grpc identity identity-records log net seal-history trust',  # Peer relays carry NetStream; the cell ingress admits client certificates.
     'client': 'adapter-api client-api identity net outbound trust',  # Identity certifies the writers of a cell. Trust names the header that carries a capability chain. The channels of gRPC run over the network port.
     'flight-sql': 'grpc grpc-flight lang',
     'pgwire': 'net scratch',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades. COPY input spools sealed.
@@ -187,6 +188,7 @@ PROTOCOL_SERVERS = set(BANDS['Protocols'].split()) - PROTOCOL_CONTRACTS - PROTOC
 # The layer rules alone would admit some of them (a dev edge, a named port, an external crate), so each is a rule of its
 # own, listed under "Forbidden edges" in the target, and no allowlist entry exempts one.
 FORBIDDEN = {
+    ('rtdb-deploy', 'rtdb-adapter-services'): 'Deployment dials Control through the operator client without linking server dispatch.',
     ('rtdb-unit-store', 'rtdb-index'): 'The decoded cache stores section runs and outlines without linking projection or routing.',
     ('rtdb-trust', 'rtdb-effects'): 'Certificate expiry uses the shared clock bound.',
     ('rtdb-served', 'rtdb-effects'): 'The clock library owns suspend-aware lease timing.',

@@ -6,7 +6,7 @@ mod wide_step;
 mod vector_index_spec_step;
 #[path = "../../../rust/crates/reclaim-ledger/src/held_answers_step.rs"]
 mod held_answers_step;
-#[path = "../../../rust/crates/adapter-services/src/admin/maintenance_step.rs"]
+#[path = "../../../rust/crates/operator-client/src/maintenance_step.rs"]
 mod maintenance_step;
 #[path = "../../../rust/crates/adapter-services/src/ingress_call_step.rs"]
 mod ingress_call_step;

@@ -18,7 +18,6 @@ pub const UNAUTHORIZED: Code = Code::new("rtdb.multi/unauthorized", Kind::Forbid
 pub const POOL_UNSUPPORTED: Code = Code::new("rtdb.multi/pool-unsupported", Kind::Incorrect(IncorrectKind::Invalid));
 pub const RESTORE_RECEIPT: Code = Code::new("rtdb.multi/restore-receipt", Kind::Fault(FaultKind::Internal));
 pub const RETRY_KEY_REUSED: Code = public::KEY_CONFLICT.named("rtdb.multi/retry-key-reused");
-pub const ROOT_ADMIN: Code = Code::new("rtdb.cell-api/root-admin", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const SUBSCRIPTION_CURSOR: Code = Code::new("rtdb.adapter/subscription-cursor", Kind::Incorrect(IncorrectKind::Invalid));
 /// The cursor of a feed fits neither the feed nor the cut that the request names. The caller starts again without it.
 pub fn unusable_cursor(message: impl rtdb_value::error::Wording) -> rtdb_value::error::Anomaly {

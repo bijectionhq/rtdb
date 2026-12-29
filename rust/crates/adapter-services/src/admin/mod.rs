@@ -9,7 +9,6 @@ use crate::verbs;
 
 pub mod root_admin;
 mod operator;
-mod commands;
 mod region_admin;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod admin_step;

@@ -10,11 +10,8 @@ use rtdb_trust::operator::Permit;
 use rtdb_storage_encoding::coord::DatabaseId;
 use tonic::{Request, Response, Status, body::Body, metadata::{Ascii, MetadataValue}, server::NamedService};
 use crate::protocol::{decode::data::checked_codec, requirement::require_known_features, status::{WriteStatus, forbidden_status, unsupported_status}};
-use super::root_admin::{Connection, channel};
-
-#[path = "maintenance_step.rs"]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod maintenance_step;
+use super::root_admin::Connection;
+use rtdb_operator_client::{channel, maintenance_step};
 pub(super) use maintenance_step::named_database;
 use maintenance_step::Transfer;
 

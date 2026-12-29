@@ -87,6 +87,7 @@ default-members = [
     "rust/crates/native-api",
     "rust/crates/net",
     "rust/crates/observe",
+    "rust/crates/operator-client",
     "rust/crates/outbound",
     "rust/crates/pg-codec",
     "rust/crates/pgwire",
@@ -215,6 +216,7 @@ rtdb-identity = { path = "rust/crates/identity" }
 rtdb-identity-records = { path = "rust/crates/identity-records" }
 rtdb-identity-aws = { path = "rust/crates/identity-aws" }
 rtdb-observe = { path = "rust/crates/observe" }
+rtdb-operator-client = { path = "rust/crates/operator-client" }
 rtdb-net = { path = "rust/crates/net" }
 rtdb-outbound = { path = "rust/crates/outbound" }
 rtdb-lang = { path = "rust/crates/lang" }

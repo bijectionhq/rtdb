@@ -1,13 +1,10 @@
 //! The complete operator service. Every route binds its request to the operator proved by TLS.
-#[path = "operator_step.rs"]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(super) mod operator_step;
-use operator_step as step;
+use rtdb_operator_client::operator_step as step;
 
 use prost::Message;
 use rtdb_adapter_server::{dispatch::HttpReply, streaming_route};
 use rtdb_adapter_api::maintenance::v1::{Flush, Quiesce, Transfer, work::Action};
-use super::commands::{self, Answer};
+use rtdb_operator_client::commands::{self, Answer};
 use rtdb_cell::admin::Request as Command;
 use rtdb_adapter_api::{operator::v1 as proto, operator_paths as path, status::invalid_request_status};
 use rtdb_value::error::MayStand;

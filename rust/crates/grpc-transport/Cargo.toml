@@ -11,9 +11,14 @@ publish.workspace = true
 verify = true
 
 [features]
+client = ["dep:hyper-util", "dep:rtdb-buggify", "dep:tokio", "dep:tower", "tonic/channel"]
 verus = ["bijection-effects/verus", "rtdb-budget/verus", "rtdb-value/verus", "rtdb-wire/verus"]
 
 [dependencies]
+hyper-util = { version = "=0.1.22", features = ["tokio"], optional = true }
+rtdb-buggify = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true }
+tower = { version = "=0.5.3", features = ["util"], optional = true }
 bijection-effects.workspace = true
 http.workspace = true
 http-body = "=1.1.0"

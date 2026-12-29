@@ -48,7 +48,8 @@
       ],
       "exclude": [
         "rust/crates/adapter-services/src/idle_owner.rs",
-        "rust/crates/grpc/src/client.rs"
+        "rust/crates/grpc/src/client.rs",
+        "rust/crates/grpc-transport/src/client.rs"
       ],
       "forbid": {
         "no gRPC client reads an answer without the check of its end": "(?:\\bclient::Grpc::new|\\bclient::(?:\\{[^}]*\\bGrpc\\b[^}]*\\}|Grpc\\b)[\\s\\S]*?\\bGrpc::new)\\((?!WholeAnswers::of\\()|\\bFlightServiceClient\\b"

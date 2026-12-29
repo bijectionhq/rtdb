@@ -4,6 +4,7 @@
     "rust/crates/plan/src/physical.rs",
     "rust/crates/plan/src/pushdown.rs",
     "rust/crates/adapter-services/src/admin/root_admin.rs",
+    "rust/crates/operator-client/src/lib.rs",
     "rust/crates/eval/src/run/arrays.rs",
     "rust/crates/adapter-services/src/verbs/data.rs",
     "rust/crates/erasure/src/passes/erasure/expiry_names.rs",
@@ -30,10 +31,10 @@
     "proof::physical_step::correlated_mark": "rust/crates/plan/src/physical_step.rs",
     "proof::physical_step::stack_growth": "rust/crates/plan/src/physical_step.rs",
     "proof::laws::replay_cannot_evaluate_a_temporal_bound": "verification/verus/w20_c05_steps/laws.rs",
-    "proof::operator_step::queued_connections": "rust/crates/adapter-services/src/admin/root_admin/operator_step.rs",
-    "proof::operator_step::connection_streams": "rust/crates/adapter-services/src/admin/root_admin/operator_step.rs",
-    "proof::operator_step::connection_calls": "rust/crates/adapter-services/src/admin/root_admin/operator_step.rs",
-    "proof::operator_step::worded": "rust/crates/adapter-services/src/admin/root_admin/operator_step.rs",
+    "proof::operator_step::queued_connections": "rust/crates/operator-client/src/connection_step.rs",
+    "proof::operator_step::connection_streams": "rust/crates/operator-client/src/connection_step.rs",
+    "proof::operator_step::connection_calls": "rust/crates/operator-client/src/connection_step.rs",
+    "proof::operator_step::worded": "rust/crates/operator-client/src/connection_step.rs",
     "proof::array_step::signed_length": "rust/crates/eval/src/run/arrays/array_step.rs",
     "proof::array_step::defers_call": "rust/crates/eval/src/run/arrays/array_step.rs",
     "proof::array_step::reads_shape": "rust/crates/eval/src/run/arrays/array_step.rs",
@@ -420,14 +421,14 @@
       "defect": "Makes a queue that holds no connection.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-services/src/admin/root_admin/operator_step.rs",
+          "file": "rust/crates/operator-client/src/connection_step.rs",
           "find": "fn queued_connections() -> usize {\n    32\n",
           "replace": "fn queued_connections() -> usize {\n    0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-services/src/admin/root_admin/operator_step.rs",
+          "file": "rust/crates/operator-client/src/connection_step.rs",
           "function": "queued_connections",
           "category": "postcondition not satisfied"
         }
@@ -437,14 +438,14 @@
       "defect": "Lets a connection open one call.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-services/src/admin/root_admin/operator_step.rs",
+          "file": "rust/crates/operator-client/src/connection_step.rs",
           "find": "fn connection_streams() -> u32 {\n    16\n",
           "replace": "fn connection_streams() -> u32 {\n    1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-services/src/admin/root_admin/operator_step.rs",
+          "file": "rust/crates/operator-client/src/connection_step.rs",
           "function": "connection_streams",
           "category": "postcondition not satisfied"
         }
@@ -454,14 +455,14 @@
       "defect": "Runs one call of a connection at a time.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-services/src/admin/root_admin/operator_step.rs",
+          "file": "rust/crates/operator-client/src/connection_step.rs",
           "find": "    connection_streams() as usize\n",
           "replace": "    1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-services/src/admin/root_admin/operator_step.rs",
+          "file": "rust/crates/operator-client/src/connection_step.rs",
           "function": "connection_calls",
           "category": "postcondition not satisfied"
         }
@@ -471,14 +472,14 @@
       "defect": "Drops the refusal that the server encoded.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-services/src/admin/root_admin/operator_step.rs",
+          "file": "rust/crates/operator-client/src/connection_step.rs",
           "find": "        Some(told) => told,\n",
           "replace": "        Some(_) => plain,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-services/src/admin/root_admin/operator_step.rs",
+          "file": "rust/crates/operator-client/src/connection_step.rs",
           "function": "worded",
           "category": "postcondition not satisfied"
         }
