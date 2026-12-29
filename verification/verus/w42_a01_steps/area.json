@@ -17,6 +17,16 @@
     "proof::laws::all_tags_still_need_variant_fallbacks": "verification/verus/w42_a01_steps/laws.rs"
   },
   "controls": {
+    "single_tag_exhausts_bytes": {
+      "defect": "Treat a single variant as exhausting the byte space.",
+      "mutate": [{"file": "verification/verus/w42_a01_steps/laws.rs", "find": "count == 1, tags::unused_byte(count)", "replace": "count == 1, !tags::unused_byte(count)"}],
+      "expect": [{"file": "verification/verus/w42_a01_steps/laws.rs", "function": "one_variant_leaves_unused_tags", "category": "postcondition not satisfied"}]
+    },
+    "full_table_skips_fallback": {
+      "defect": "Drop the variant fallback when every byte is used.",
+      "mutate": [{"file": "verification/verus/w42_a01_steps/laws.rs", "find": "count == 256, tags::another_variant(count)", "replace": "count == 256, !tags::another_variant(count)"}],
+      "expect": [{"file": "verification/verus/w42_a01_steps/laws.rs", "function": "all_tags_still_need_variant_fallbacks", "category": "postcondition not satisfied"}]
+    },
     "w42-a01-needs-other-variant": {
       "defect": "Emits an unreachable wildcard for a single variant.",
       "mutate": [

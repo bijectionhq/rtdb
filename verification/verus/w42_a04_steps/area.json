@@ -19,6 +19,16 @@
     "proof::laws::siblings_survive_pruning": "verification/verus/w42_a04_steps/laws.rs"
   },
   "controls": {
+    "partial_hidden_access": {
+      "defect": "Treat a hidden child in the same pool as still open.",
+      "mutate": [{"file": "verification/verus/w42_a04_steps/laws.rs", "find": "access == Some((true, true))", "replace": "access == Some((true, false))"}],
+      "expect": [{"file": "verification/verus/w42_a04_steps/laws.rs", "function": "hidden_drop_identifies_the_reservation", "category": "postcondition not satisfied"}]
+    },
+    "prune_sibling_places": {
+      "defect": "Remove the table while sibling places remain.",
+      "mutate": [{"file": "verification/verus/w42_a04_steps/laws.rs", "find": "pruning(true, places) == Prune::Place", "replace": "pruning(true, places) == Prune::Table"}],
+      "expect": [{"file": "verification/verus/w42_a04_steps/laws.rs", "function": "siblings_survive_pruning", "category": "postcondition not satisfied"}]
+    },
     "w42-a04-ended-dropped-child": {
       "defect": "Accepts a dropped child of a different parent.",
       "mutate": [

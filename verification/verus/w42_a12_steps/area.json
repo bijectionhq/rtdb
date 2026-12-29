@@ -17,6 +17,16 @@
     "proof::laws::a_different_tag_cannot_substitute_for_a_checkpoint": "verification/verus/w42_a12_steps/laws.rs"
   },
   "controls": {
+    "empty_tag_selects_root": {
+      "defect": "Use the empty point tag to select a checkpoint root.",
+      "mutate": [{"file": "verification/verus/w42_a12_steps/laws.rs", "find": "encoded@[0] == 1", "replace": "encoded@[0] == 0"}],
+      "expect": [{"file": "verification/verus/w42_a12_steps/laws.rs", "function": "encoded_point_selects_only_its_root", "category": "assertion failed"}]
+    },
+    "accept_empty_head_tag": {
+      "defect": "Expect an accepted checkpoint head to carry the empty tag.",
+      "mutate": [{"file": "verification/verus/w42_a12_steps/laws.rs", "find": "supplied@[0] == 1", "replace": "supplied@[0] == 0"}],
+      "expect": [{"file": "verification/verus/w42_a12_steps/laws.rs", "function": "a_different_tag_cannot_substitute_for_a_checkpoint", "category": "assertion failed"}]
+    },
     "w42-a12-point-bytes": {
       "defect": "Encodes an empty point as a checkpoint.",
       "mutate": [

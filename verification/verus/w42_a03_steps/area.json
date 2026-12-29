@@ -27,6 +27,36 @@
     "proof::due_step::report_rank": "rust/crates/history/src/attachment/due/due_step.rs"
   },
   "controls": {
+    "review_requests_rewrite": {
+      "defect": "Require a rewrite issuer on a pool review.",
+      "mutate": [{"file": "verification/verus/w42_a03_steps/laws.rs", "find": "assert(kind is Review ==> rewrite is None);", "replace": "assert(kind is Review ==> rewrite is Some);"}],
+      "expect": [{"file": "verification/verus/w42_a03_steps/laws.rs", "function": "a_pool_review_always_keeps_its_database", "category": "assertion failed"}]
+    },
+    "lose_rewrite_issuer": {
+      "defect": "Discard the issuer of a rewrite.",
+      "mutate": [{"file": "verification/verus/w42_a03_steps/laws.rs", "find": "rewrite == Some(issuer)", "replace": "rewrite == None"}],
+      "expect": [{"file": "verification/verus/w42_a03_steps/laws.rs", "function": "a_rewrite_keeps_its_issuer_at_the_reader", "category": "assertion failed"}]
+    },
+    "skip_other_bucket": {
+      "defect": "Skip the other bucket when reversing the scan.",
+      "mutate": [{"file": "verification/verus/w42_a03_steps/laws.rs", "find": "longest(longest(held, other), one)", "replace": "longest(held, one)"}],
+      "expect": [{"file": "verification/verus/w42_a03_steps/laws.rs", "function": "the_longest_silence_is_independent_of_bucket_order", "category": "postcondition not satisfied"}]
+    },
+    "reset_silence": {
+      "defect": "Reset the longest silence on a zero reading.",
+      "mutate": [{"file": "verification/verus/w42_a03_steps/laws.rs", "find": "longest(held, (0, 0)) == held", "replace": "longest(held, (0, 0)) == (0, 0)"}],
+      "expect": [{"file": "verification/verus/w42_a03_steps/laws.rs", "function": "a_zero_reading_never_shortens_the_longest_silence", "category": "postcondition not satisfied"}]
+    },
+    "shift_nibble": {
+      "defect": "Decode an equal digit one nibble value higher.",
+      "mutate": [{"file": "verification/verus/w42_a03_steps/laws.rs", "find": "ensures a == b,\n{\n}", "replace": "ensures a == b + 1,\n{\n}"}],
+      "expect": [{"file": "verification/verus/w42_a03_steps/laws.rs", "function": "equal_digits_name_equal_nibbles", "category": "postcondition not satisfied"}]
+    },
+    "compare_low_nibble": {
+      "defect": "Discard the high nibble of the second prefix byte.",
+      "mutate": [{"file": "verification/verus/w42_a03_steps/laws.rs", "find": "ensures a == b,\n{\n    equal_digits_name_equal_nibbles", "replace": "ensures a == (b as int) % 16,\n{\n    equal_digits_name_equal_nibbles"}],
+      "expect": [{"file": "verification/verus/w42_a03_steps/laws.rs", "function": "equal_digit_pairs_name_equal_prefix_bytes", "category": "postcondition not satisfied"}]
+    },
     "w42-a03-key-home-longer": {
       "defect": "Keeps the shorter fractional silence when whole seconds agree.",
       "mutate": [

@@ -18,6 +18,21 @@
     "proof::laws::null_safe_comparisons_keep_their_polarity": "verification/verus/w42_a14_steps/laws.rs"
   },
   "controls": {
+    "require_or_kernel": {
+      "defect": "Require a scalar kernel for short-circuit disjunction.",
+      "mutate": [{"file": "verification/verus/w42_a14_steps/laws.rs", "find": "(op is And || op is Or)", "replace": "(op is And)"}],
+      "expect": [{"file": "verification/verus/w42_a14_steps/laws.rs", "function": "only_short_circuit_operators_skip_the_kernel", "category": "postcondition not satisfied"}]
+    },
+    "drop_bound_kernel": {
+      "defect": "Discard the bound scalar before folding.",
+      "mutate": [{"file": "verification/verus/w42_a14_steps/laws.rs", "find": "kernel(lowering(op)) == Some(id)", "replace": "kernel(lowering(op)) == None"}],
+      "expect": [{"file": "verification/verus/w42_a14_steps/laws.rs", "function": "the_folder_gets_the_bound_kernel", "category": "postcondition not satisfied"}]
+    },
+    "invert_distinct": {
+      "defect": "Lower distinctness to null-safe equality.",
+      "mutate": [{"file": "verification/verus/w42_a14_steps/laws.rs", "find": "Some(ScalarId::DistinctFrom)", "replace": "Some(ScalarId::NullEq)"}],
+      "expect": [{"file": "verification/verus/w42_a14_steps/laws.rs", "function": "null_safe_comparisons_keep_their_polarity", "category": "postcondition not satisfied"}]
+    },
     "w42-a14-lower-binary": {
       "defect": "Binds disjunction as a conjunction.",
       "mutate": [

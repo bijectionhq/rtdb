@@ -22,6 +22,21 @@
     "proof::laws::repeated_handoff": "verification/verus/w42_a07_steps/laws.rs"
   },
   "controls": {
+    "forbid_shared_slot": {
+      "defect": "Force ordered imports into distinct millisecond slots.",
+      "mutate": [{"file": "verification/verus/w42_a07_steps/laws.rs", "find": "ensures first <= second,", "replace": "ensures first < second,"}],
+      "expect": [{"file": "verification/verus/w42_a07_steps/laws.rs", "function": "due_order", "category": "postcondition not satisfied"}]
+    },
+    "charge_full_length": {
+      "defect": "Charge the entire value for a prefix copy.",
+      "mutate": [{"file": "verification/verus/w42_a07_steps/laws.rs", "find": "scratch::copy(length, width, prefix) == Some(prefix)", "replace": "scratch::copy(length, width, prefix) == Some(length)"}],
+      "expect": [{"file": "verification/verus/w42_a07_steps/laws.rs", "function": "charges_compose", "category": "postcondition not satisfied"}]
+    },
+    "retain_retry_units": {
+      "defect": "Keep units again on a repeated handoff.",
+      "mutate": [{"file": "verification/verus/w42_a07_steps/laws.rs", "find": "retry is Known,", "replace": "retry is KeepUnits,"}],
+      "expect": [{"file": "verification/verus/w42_a07_steps/laws.rs", "function": "repeated_handoff", "category": "postcondition not satisfied"}]
+    },
     "w42-a07-partner-node-import-millis": {
       "defect": "Schedules an import before the epoch one millisecond late.",
       "mutate": [

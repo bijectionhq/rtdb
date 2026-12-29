@@ -20,6 +20,21 @@
     "proof::laws::unread_decision_keeps_the_block": "verification/verus/w42_a10_steps/laws.rs"
   },
   "controls": {
+    "release_unread_block": {
+      "defect": "Release an existing block when the decision cannot be read.",
+      "mutate": [{"file": "verification/verus/w42_a10_steps/laws.rs", "find": "assert(known ==> unread);", "replace": "assert(known ==> !unread);"}],
+      "expect": [{"file": "verification/verus/w42_a10_steps/laws.rs", "function": "unread_decision_keeps_the_block", "category": "assertion failed"}]
+    },
+    "forget_permanent_refusal": {
+      "defect": "Keep the first transient miss even after a permanent refusal.",
+      "mutate": [{"file": "verification/verus/w42_a10_steps/laws.rs", "find": "Err(if blocked { next } else { first })", "replace": "Err(first)"}],
+      "expect": [{"file": "verification/verus/w42_a10_steps/laws.rs", "function": "two_refusals", "category": "assertion failed"}]
+    },
+    "miss_overturns_completion": {
+      "defect": "Report an earlier miss after the plan completes.",
+      "mutate": [{"file": "verification/verus/w42_a10_steps/laws.rs", "find": "assert(result == Ok(Ok(())));", "replace": "assert(result is Err);"}],
+      "expect": [{"file": "verification/verus/w42_a10_steps/laws.rs", "function": "completed_after_miss", "category": "assertion failed"}]
+    },
     "unread_assignment": {
       "defect": "Treat an unread decision as an explicit refusal to give up.",
       "mutate": [

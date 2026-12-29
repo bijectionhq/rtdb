@@ -22,6 +22,26 @@
     "proof::laws::ordered_pauses": "verification/verus/w42_a15_steps/laws.rs"
   },
   "controls": {
+    "overwrite_nested_detail": {
+      "defect": "Replace a decoded refusal detail with the outer fallback.",
+      "mutate": [{"file": "verification/verus/w42_a15_steps/laws.rs", "find": "resolved(Some(resolved(detail, category)), unknown)", "replace": "resolved(None, unknown)"}],
+      "expect": [{"file": "verification/verus/w42_a15_steps/laws.rs", "function": "nested_detail", "category": "postcondition not satisfied"}]
+    },
+    "ignore_new_nulls": {
+      "defect": "Exclude newly admitted nulls after widening a column.",
+      "mutate": [{"file": "verification/verus/w42_a15_steps/laws.rs", "find": "other && (narrow || null)", "replace": "other && narrow"}],
+      "expect": [{"file": "verification/verus/w42_a15_steps/laws.rs", "function": "widen_column", "category": "assertion failed"}]
+    },
+    "admit_missing_null": {
+      "defect": "Admit a null value for a missing column.",
+      "mutate": [{"file": "verification/verus/w42_a15_steps/laws.rs", "find": "None => false,", "replace": "None => null,"}],
+      "expect": [{"file": "verification/verus/w42_a15_steps/laws.rs", "function": "missing_column", "category": "assertion failed"}]
+    },
+    "order_saturated_pauses": {
+      "defect": "Require distinct ordered durations after both pauses saturate.",
+      "mutate": [{"file": "verification/verus/w42_a15_steps/laws.rs", "find": "assert(short >= u64::MAX ==> a == b);", "replace": "assert(short >= u64::MAX ==> a < b);"}],
+      "expect": [{"file": "verification/verus/w42_a15_steps/laws.rs", "function": "ordered_pauses", "category": "assertion failed"}]
+    },
     "w42-a15-received-resolve": {
       "defect": "Discards a known refusal detail in favor of the general answer.",
       "mutate": [

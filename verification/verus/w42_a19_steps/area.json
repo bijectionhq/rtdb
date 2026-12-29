@@ -18,6 +18,16 @@
     "proof::laws::only_control_can_request_a_root_check": "verification/verus/w42_a19_steps/laws.rs"
   },
   "controls": {
+    "omit_route_requests": {
+      "defect": "Exclude route requests from control traffic.",
+      "mutate": [{"file": "verification/verus/w42_a19_steps/laws.rs", "find": "(asks is Records || asks is Routes)", "replace": "(asks is Records)"}],
+      "expect": [{"file": "verification/verus/w42_a19_steps/laws.rs", "function": "readers_agree_on_control_requests", "category": "postcondition not satisfied"}]
+    },
+    "forward_root_check": {
+      "defect": "Send a root check to control instead of refusing it as read-only.",
+      "mutate": [{"file": "verification/verus/w42_a19_steps/laws.rs", "find": "analytical(follower(asks)) == AnalyticalRefusal::ReadsOnly", "replace": "analytical(follower(asks)) == AnalyticalRefusal::Control"}],
+      "expect": [{"file": "verification/verus/w42_a19_steps/laws.rs", "function": "only_control_can_request_a_root_check", "category": "postcondition not satisfied"}]
+    },
     "w42-a19-follower-action": {
       "defect": "Checks the preceding version for the first root rotation.",
       "mutate": [

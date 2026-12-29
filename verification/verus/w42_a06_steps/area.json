@@ -21,6 +21,21 @@
     "proof::laws::carried_terminals_use_their_own_scans": "verification/verus/w42_a06_steps/laws.rs"
   },
   "controls": {
+    "early_readable_replay": {
+      "defect": "Finish replay early when fields are readable.",
+      "mutate": [{"file": "verification/verus/w42_a06_steps/laws.rs", "find": "finishes_early(true, reach) <==> !clear_fields(reach)", "replace": "finishes_early(true, reach) <==> clear_fields(reach)"}],
+      "expect": [{"file": "verification/verus/w42_a06_steps/laws.rs", "function": "replay_respects_admission", "category": "postcondition not satisfied"}]
+    },
+    "skip_single_span": {
+      "defect": "Exclude a recorded replay with a single span.",
+      "mutate": [{"file": "verification/verus/w42_a06_steps/laws.rs", "find": "spans > 0,", "replace": "spans > 1,"}],
+      "expect": [{"file": "verification/verus/w42_a06_steps/laws.rs", "function": "replay_with_sections", "category": "postcondition not satisfied"}]
+    },
+    "misroute_revocation": {
+      "defect": "Use the birth scan for a terminal revocation.",
+      "mutate": [{"file": "verification/verus/w42_a06_steps/laws.rs", "find": "evidence(family, scans) == scans.revocations <==> family is Revocations", "replace": "evidence(family, scans) == scans.born <==> family is Revocations"}],
+      "expect": [{"file": "verification/verus/w42_a06_steps/laws.rs", "function": "carried_terminals_use_their_own_scans", "category": "postcondition not satisfied"}]
+    },
     "w42-a06-scan-for": {
       "defect": "Uses the routed birth scan for a terminal revocation.",
       "mutate": [
