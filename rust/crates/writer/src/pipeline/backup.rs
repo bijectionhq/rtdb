@@ -442,7 +442,7 @@ impl Forks<'_> {
                     }
                     let lower = next.index().witnessed_lower();
                     rtdb_history::history_pin::check_arm(terms.settling, lower)?;
-                    if rtdb_domain::lapse::lapsed(until, lower) { return Err(expiry_refusal(until, lower)); }
+                    if rtdb_domain::lapse::lapsed(held.expires, lower) { return Err(expiry_refusal(held.expires, lower)); }
                     held
                 }
             },

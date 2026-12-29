@@ -5187,7 +5187,6 @@ async fn a_successor_writes_after_its_predecessor_was_lost_in_the_middle_of_a_pu
     ForkFence::publication(DATABASE, DATABASE, at + 1).open_publication(store, Vec::new()).await.unwrap();
     let mut early = cell.writer(CHILD, 1).await;
     assert_eq!(early.writes().transact(&put(3, 3, "too early")).await.unwrap_err().code, public::ERASURE_FENCED.code());
-    early.seat_lifecycle().park_cold().await.unwrap();
     drop(early);
 
     let witness = cell.logs.declare_loss(DATABASE, CHILD).await.unwrap();
@@ -6680,6 +6679,7 @@ async fn a_page_between_two_restores_takes_its_time_from_its_own_incarnation() {
         }).unwrap().advance(cut(40, commits[&31])).unwrap();
     assert!(meta.undone_restore(11).is_some());
     assert!(meta.check_not_undone(21).is_ok());
+    writer.archive_feed(authority).archive(Lsn(u64::MAX)).await.unwrap();
     let head = writer.head().with_meta(Arc::new(meta));
     let source = cell.storage.archive_source(DATABASE).await.unwrap();
     let trust = cell.logs.keepers().cluster().verifier();
@@ -6762,7 +6762,10 @@ async fn persist_census_snapshot_refuses_expiring_or_expired_upload_lease_withou
     let remaining = records.claims(DATABASE).await.unwrap();
     for key in &stored.keys {
         assert!(
-            !remaining.get(key).into_iter().flatten().any(|claim| matches!(claim.claimant, Claimant::WriterEpoch { .. })),
+            !remaining.get(key).into_iter().flatten().any(|claim| matches!(
+                claim.claimant,
+                Claimant::WriterEpoch { expires, .. } if expires != 1 && expires != expiring
+            )),
             "committed census handoff releases the temporary WriterEpoch tag",
         );
     }

@@ -2340,8 +2340,6 @@ async fn an_erase_reports_its_stored_images_retired_only_after_the_older_census_
     writer.retained_root(None).await.unwrap();
     let collector = || Collector::over(&cell.erasure(), cell.observer_log());
     let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
-    // Advance past the punctured keyring's reader lease so review_images checks retained roots.
-    cell.advance_by(60_000_000);
     let recorded = || async {
         EraseProgressRecords::new(cell.store.as_ref(), "test").evidence(DATABASE, position).await.unwrap().images_retired(DATABASE)
     };
@@ -2499,11 +2497,11 @@ fn is_root_object(key: &rtdb_blob::key::ObjectKey) -> bool {
 async fn a_damaged_file_holds_an_erase_past_its_deadline_until_the_file_is_repaired() {
     use rtdb_erasure::{ImageStanding, ImagesHeld, errors::RECOVERY_POINT_INCOMPLETE};
 
-    let cell = Cell::new();
+    let region = RecoveryRegion::default();
+    let cell = Cell::with_recovery_region(region.clone());
     cell.at(1_000);
     cell.create(DATABASE).await;
-    let region = RecoveryRegion::default();
-    let passes = cell.erasure().shipping_to(region.clone());
+    let passes = cell.erasure();
     let pass = || async { Reclamation::over(&passes, cell.observer_log()).with_retirement(&cell.key_retirement).collect_db(DATABASE).await };
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(put_many(1, 1..=2)).await.unwrap();
@@ -2657,9 +2655,9 @@ async fn a_parents_pass_keeps_what_a_point_of_its_fork_names_that_may_still_arri
 async fn an_erase_near_its_deadline_waits_for_a_newer_point_of_a_fork_before_it_takes_a_shared_file() {
     use rtdb_erasure::{ImageStanding, ImagesHeld};
 
-    let cell = Cell::new();
     let region = RecoveryRegion::default();
-    let passes = cell.erasure().shipping_to(region.clone());
+    let cell = Cell::with_recovery_region(region.clone());
+    let passes = cell.erasure();
     let (mut parent, mut child, file) = a_shared_file_in_the_points_of_a_family(&cell, &region, &passes).await;
     let older = root_copies(&region, CHILD);
     let pass = async |db: Uuid| {
@@ -2708,9 +2706,9 @@ async fn an_erase_near_its_deadline_waits_for_a_newer_point_of_a_fork_before_it_
 async fn an_announcement_whose_sender_stopped_holds_an_erase_until_the_fork_has_a_newer_point() {
     use rtdb_erasure::{ImageStanding, ImagesHeld};
 
-    let cell = Cell::new();
     let region = RecoveryRegion::default();
-    let passes = cell.erasure().shipping_to(region.clone());
+    let cell = Cell::with_recovery_region(region.clone());
+    let passes = cell.erasure();
     let (mut parent, mut child, file) = a_file_shared_with_a_fork(&cell).await;
     let pass = async |db: Uuid| {
         cell.advance_by(60_000_005);
@@ -5722,8 +5720,8 @@ async fn c14_1_abandoned_live_epoch_upload_reclaims_and_unblocks_review_without_
     ).await.unwrap();
     abandoned_keys.publish().await.unwrap();
 
-    // Active upload projected at the erase, with lease expiring far in the future.
-    let active_tag = UploadTag::writer_leased(Arc::clone(&cell.store), DATABASE, WriterEpoch(epoch), 500_000_000_000)
+    // Active upload projected at the erase in a newer writer epoch, with lease expiring far in the future.
+    let active_tag = UploadTag::writer_leased(Arc::clone(&cell.store), DATABASE, WriterEpoch(epoch + 1), 500_000_000_000)
         .projected_at(Version(position));
     let (active_keys, active_store) = cell.storage.units().clone().confined_to(lineage).publication(active_tag);
     active_store.put_unit(
@@ -5733,7 +5731,7 @@ async fn c14_1_abandoned_live_epoch_upload_reclaims_and_unblocks_review_without_
     ).await.unwrap();
     active_keys.publish().await.unwrap();
 
-    // Before lease lapse: abandoned upload holds ImagesHeld::Upload and survives collection.
+    // While the writer epoch stays seated: abandoned upload holds ImagesHeld::Upload and survives collection.
     Reclamation::over(&cell.erasure(), cell.observer_log()).with_retirement(&cell.key_retirement).collect_db(DATABASE).await.unwrap();
     assert!(cell.stored(&abandoned).await);
     assert!(matches!(
@@ -5741,7 +5739,8 @@ async fn c14_1_abandoned_live_epoch_upload_reclaims_and_unblocks_review_without_
         ImageStanding::Owed { held: ImagesHeld::Upload, .. },
     ));
 
-    // After keeper time passes abandoned lease expiry (still in the SAME live writer epoch):
+    // Once the writer parks (fencing its epoch) and keeper time passes lease expiry:
+    writer.park_cold().await.unwrap();
     cell.at(5_000_000);
     Reclamation::over(&cell.erasure(), cell.observer_log()).with_retirement(&cell.key_retirement).collect_db(DATABASE).await.unwrap();
     assert!(!cell.stored(&abandoned).await, "abandoned live-epoch upload must be reclaimed once its lease lapses");
@@ -5806,8 +5805,8 @@ async fn an_unanswered_upload_does_not_keep_a_later_erase_open() {
         let (kept, lost) = (unit_named(DATABASE, "kept"), unit_named(DATABASE, "lost"));
         uploads.put_unit(&kept, &rtdb_storage_encoding::page_layout::FIXED, bytes::Bytes::from_static(b"kept")).await.unwrap();
         keys.publish().await.unwrap();
-        // A claim that names no keyring holds this one, so the keyring stays.
-        let holder = Claimant::WriterEpoch { epoch, projected: Version(position), expires: 500_000_000_000 };
+        // A claim that names no keyring holds this one under a later epoch, so the keyring stays once the writer parks.
+        let holder = Claimant::WriterEpoch { epoch: WriterEpoch(epoch.0 + 1), projected: Version(position), expires: 500_000_000_000 };
         records.claim(DATABASE, holder, None, kept.key().clone()).await.unwrap();
         tag.release_objects(&BTreeSet::from([kept.key().clone()])).await.unwrap();
         cause.arm(&cell, lost.key());
@@ -5819,6 +5818,7 @@ async fn an_unanswered_upload_does_not_keep_a_later_erase_open() {
             Collector::over(&cell.erasure(), cell.observer_log()).review_images(DATABASE, DATABASE, position).await.unwrap()
         };
         assert!(matches!(standing().await, ImageStanding::Owed { held: ImagesHeld::Upload, .. }));
+        writer.park_cold().await.unwrap();
         cell.at(5_000_000);
         Reclamation::over(&cell.erasure(), cell.observer_log()).with_retirement(&cell.key_retirement).collect_db(DATABASE).await.unwrap();
         assert!(!cell.stored(lost.key()).await);
@@ -5890,6 +5890,10 @@ async fn an_ended_upload_goes_only_after_a_root_that_covers_it() {
     };
     let (covered, above, unnamed) = (upload("covered", rooted).await, upload("above", rooted + 1).await, upload("unnamed", 0).await);
 
+    // A successor writer fences the previous epoch without publishing a new root yet.
+    drop(writer);
+    let mut writer = cell.writer(DATABASE, 2).await;
+
     let collect = async || {
         Reclamation::over(&cell.erasure(), cell.observer_log()).with_retirement(&cell.key_retirement).collect_db(DATABASE).await.unwrap()
     };
@@ -5904,7 +5908,7 @@ async fn an_ended_upload_goes_only_after_a_root_that_covers_it() {
     assert!(!cell.stored(above.key()).await, "the next root covers it");
 
     drop(writer);
-    let mut successor = cell.writer(DATABASE, 2).await;
+    let mut successor = cell.writer(DATABASE, 3).await;
     successor.transact(put_many(6, 5..=6)).await.unwrap();
     successor.retained_root(None).await.unwrap();
     collect().await;
@@ -5942,6 +5946,7 @@ async fn a_send_that_outlives_the_close_of_its_name_is_not_published() {
     });
     let collected = async {
         sent.await.unwrap();
+        let _later = cell.writer(DATABASE, 2).await;
         cell.at(5_000_000);
         Reclamation::over(&cell.erasure(), cell.observer_log()).with_retirement(&cell.key_retirement)
             .collect_db(DATABASE).await.unwrap();
@@ -5995,6 +6000,8 @@ async fn a_database_collects_again_after_an_unanswered_root() {
         uploads.put_unit(&litter, &rtdb_storage_encoding::page_layout::FIXED, bytes::Bytes::from_static(b"litter")).await.unwrap();
         keys.publish().await.unwrap();
 
+        drop(writer);
+        let _later = cell.writer(DATABASE, 2).await;
         cell.at(5_000_000);
         let collect = async || {
             Reclamation::over(&cell.erasure(), cell.observer_log()).with_retirement(&cell.key_retirement).collect_db(DATABASE).await.unwrap()
@@ -6009,7 +6016,6 @@ async fn a_database_collects_again_after_an_unanswered_root() {
         collect().await;
         assert!(!cell.stored(&lost).await);
         assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 2);
-        drop(writer);
     }
 }
 

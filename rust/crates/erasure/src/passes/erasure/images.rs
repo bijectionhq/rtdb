@@ -420,12 +420,14 @@ impl Collector {
         if !evidence.audits.passed() {
             return Ok(Standing::owed(ImagesHeld::Unaudited, due, now));
         }
-        if !evidence.reader_leases_expired(now.lower().0) {
-            return Ok(Standing::owed(ImagesHeld::KeyLease, due, now));
-        }
         let review = ImageReview { asked: Asked { member, issuer, position, now }, entry: &entry, evidence: &evidence, due };
         match self.images_through(member, issuer, position, now, &entry.units).await? {
-            Ok(images) => self.settle_images(review, &images).await,
+            Ok(images) => {
+                if !evidence.reader_leases_expired(now.lower().0) {
+                    return Ok(Standing::owed(ImagesHeld::KeyLease, due, now));
+                }
+                self.settle_images(review, &images).await
+            }
             Err(held) => Ok(Standing::owed(held, due, now)),
         }
     }

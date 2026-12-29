@@ -382,6 +382,7 @@ async fn a_row_that_the_parent_settled_for_its_own_parent_is_never_settled_again
     fork_database(&cell, &mut middle, OTHER, ForkFrom::Position(settled_at)).await;
     let mut fork = cell.writer(OTHER, 1).await;
     fork.writes().adapter_writer().await.unwrap();
+    cell.pass_writes_of(&fork);
     while fork.apply_lineage_masks().await.unwrap() {}
     assert_eq!(kept_totals(&fork.head(), &definition), [1, 1, 2]);
 }
@@ -508,6 +509,7 @@ async fn a_capped_fork_of_a_database_that_has_not_settled_its_ancestors_erase_co
         assert_eq!(kept_totals(&middle.head(), &definition), [0; 3], "the middle database has not settled the erase");
         let mut fork = cell.writer(OTHER, 1).await;
         fork.writes().adapter_writer().await.unwrap();
+        cell.pass_writes_of(&fork);
         while fork.apply_lineage_masks().await.unwrap() {}
         assert_eq!(kept_totals(&fork.head(), &definition), totals, "capped: {capped}");
         assert!(middle.apply_lineage_masks().await.unwrap());
@@ -6783,11 +6785,13 @@ async fn the_committed_family_mask_precedes_local_unsharded_resolutions() {
     }
     assert_eq!(family().await.unwrap(), unresolved);
 
+    cell.pass_writes_of(&first);
     first.erasure_work().hold_family_closure().await.unwrap();
     let partial = family().await.unwrap();
     assert!(partial.iter().any(|(member, resolved)| *member == CHILD && resolved.is_some()));
     assert!(partial.iter().any(|(member, resolved)| *member == OTHER && resolved.is_none()));
     assert!(second.erasure().read_masks().await.unwrap().closes_in_memory(&unit));
+    cell.pass_writes_of(&second);
     second.erasure_work().hold_family_closure().await.unwrap();
     assert!(family().await.unwrap().iter().all(|(_, resolved)| resolved.is_some()));
 }

@@ -483,6 +483,20 @@ impl Cell {
             rtdb_fold_persisted::meta::HeadLimits::default(), Arc::new(rtdb_keys::memory::FixedLineageSecret), keyrings, Arc::default(), 64 << 20)
     }
 
+    /// A cell whose serving store and erasure passes ship recovery copies to `copies`.
+    pub fn with_recovery_region(copies: impl rtdb_unit_store::unit_store::RecoveryCopies + 'static) -> Self {
+        let lease = Arc::new(ManualLeaseClock::default());
+        Self::with_secrets_inner(
+            Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
+            rtdb_fold_persisted::meta::HeadLimits::default(),
+            Arc::new(rtdb_keys::memory::FixedLineageSecret),
+            leased_keyrings(&lease),
+            lease,
+            64 << 20,
+            move |units| units.with_recovery_history(copies),
+        )
+    }
+
     /// A builder of the domain's jobs with `memory` bytes of its own, as a worker has.
     pub fn jobs_within(&self, memory: usize) -> rtdb_maintenance::jobs::DomainJobs {
         Self::domain_jobs(&self.storage, self.domain.clone(), self.collection.clone(), rtdb_budget::memory::MemoryBudget::new(memory))
@@ -510,6 +524,14 @@ impl Cell {
         lineage_secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets>, keyrings: Arc<UnitKeyrings>, lease: Arc<ManualLeaseClock>,
         memory: usize,
     ) -> Self {
+        Self::with_secrets_inner(limits, fold_meta_limits, lineage_secrets, keyrings, lease, memory, |units| units)
+    }
+
+    fn with_secrets_inner(
+        limits: Limits, fold_meta_limits: rtdb_fold_persisted::meta::HeadLimits,
+        lineage_secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets>, keyrings: Arc<UnitKeyrings>, lease: Arc<ManualLeaseClock>,
+        memory: usize, configure_units: impl FnOnce(UnitStore) -> UnitStore,
+    ) -> Self {
         let leaf = MemoryBlobStore::new("test");
         let reads = Probe::new();
         let (opened, retirement) = leaf.open_decorated(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root(), |blob| reads.decorate(blob))
@@ -517,6 +539,7 @@ impl Cell {
         let objects = ObjectRetirement::new(Arc::new(retirement));
         let (units, spaces) = UnitStore::open_provider(&std::env::temp_dir(), opened, Arc::clone(&keyrings), PlaintextTier::Off)
             .expect("a unit store opens over the leaf");
+        let units = configure_units(units);
         let store: Arc<UnitStore> = Arc::new(units.clone());
         let time = Arc::new(AtomicI64::new(10));
         let memory = rtdb_budget::memory::MemoryBudget::new(memory);
