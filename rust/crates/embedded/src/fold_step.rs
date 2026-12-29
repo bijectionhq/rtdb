@@ -145,6 +145,31 @@ pub(crate) fn advances(at: u64, floor: u64) -> bool {
     at > floor
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == latest || out == Some(at),
+    match out {
+        Some(high) => at <= high && match latest { Some(prior) => prior <= high, None => true },
+        None => false,
+    },
+))]
+pub(crate) fn latest_erase(latest: Option<u64>, at: u64) -> Option<u64> {
+    match latest {
+        Some(old) if old > at => Some(old),
+        _ => Some(at),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (match candidate { Some(at) => checkpoint < at, None => false }),
+    out is Some ==> out == candidate,
+))]
+pub(crate) fn outstanding_floor(candidate: Option<u64>, checkpoint: u64) -> Option<u64> {
+    match candidate {
+        Some(at) if advances(at, checkpoint) => Some(at),
+        _ => None,
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> budget < shared))]
 pub(crate) fn scan_isolated(budget: usize, shared: usize) -> bool {
     budget < shared

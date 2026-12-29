@@ -28,6 +28,8 @@
     "proof::fold_step::witness_work": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::generation_matches": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::advances": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::latest_erase": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::outstanding_floor": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::scan_isolated": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::is_genesis": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::successor": "rust/crates/embedded/src/fold_step.rs",
@@ -213,6 +215,40 @@
         {
           "file": "rust/crates/embedded/src/fold_step.rs",
           "function": "advances",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_latest_erase": {
+      "defect": "Lets an older erase displace the newest one during the scan.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "Some(old) if old > at => Some(old),",
+          "replace": "Some(old) if old < at => Some(old),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "latest_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_outstanding_floor": {
+      "defect": "Requests another image when a pin holds the floor at the checkpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "Some(at) if advances(at, checkpoint) => Some(at),",
+          "replace": "Some(at) if at >= checkpoint => Some(at),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "outstanding_floor",
           "category": "postcondition not satisfied"
         }
       ]

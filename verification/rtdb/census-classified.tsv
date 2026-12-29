@@ -10588,8 +10588,8 @@ rust/crates/embedded/src/local.rs	activate_indexes	shell	Consumes the pending sc
 rust/crates/embedded/src/local.rs	apply	shell	Dispatches each decoded record to the transaction, control, or answer fold and records restored holds.
 rust/crates/embedded/src/local.rs	barrier	shell	Projects log settlement and tip equality into the inputs to publication.
 rust/crates/embedded/src/local.rs	check_image	shell	Measures the captured image with bincode and applies fits to its size.
-rust/crates/embedded/src/local.rs	checkpoint	shell	Checks exclusive access, reclaims the erase target, rebuilds the image and installs it after the log checkpoint.
-rust/crates/embedded/src/local.rs	checkpoint_due	shell	Polls the guarded log for compaction and then for a pending erase target.
+rust/crates/embedded/src/local.rs	checkpoint	shell	Checks exclusive access, rebuilds the image and installs it after the log checkpoint.
+rust/crates/embedded/src/local.rs	checkpoint_due	shell	Checks log compaction, unwritten erases and outstanding floor progress under the guard.
 rust/crates/embedded/src/local.rs	control	shell	Applies an entry to a clone, publishes it and takes the answer guard.
 rust/crates/embedded/src/local.rs	corrupt	shell	Constructs the journal invalid-data I/O error.
 rust/crates/embedded/src/local.rs	create	shell	Captures the initial engine image and opens its decision log at birth.
@@ -10599,7 +10599,6 @@ rust/crates/embedded/src/local.rs	decode	shell	Decodes a bounded journal slice w
 rust/crates/embedded/src/local.rs	due_after	shell	reads the due entries behind the last passed one, or starts over where there is none
 rust/crates/embedded/src/local.rs	due_first	shell	cuts a page of entries where fold_step::due says and names the entry after it
 rust/crates/embedded/src/local.rs	encode	shell	Serializes through bincode with the process image ceiling.
-rust/crates/embedded/src/local.rs	erase_target	shell	Finds the latest erase and delegates progress to advances before and after the floor plan.
 rust/crates/embedded/src/local.rs	expiries	shell	Pages through resident expiry indexes and joins their live keys to shown row ends for collect_expiries.
 rust/crates/embedded/src/local.rs	fit_sweep	shell	submits a batch until it fits; fold_step::fewer_rows says how much of it the next try has
 rust/crates/embedded/src/local.rs	from_log	shell	Installs the root, checks replay_follows, applies each record and compares the resulting log tips.
@@ -10607,10 +10606,12 @@ rust/crates/embedded/src/local.rs	guard	shell	Obtains a log guard and retains th
 rust/crates/embedded/src/local.rs	guard_cut	shell	Pairs the local cut with its answer guard.
 rust/crates/embedded/src/local.rs	install_after_barrier	shell	Applies publication to install the fold, return a refusal or stop with the original evidence.
 rust/crates/embedded/src/local.rs	kind	shell	Projects the entry tag into the corresponding journal kind.
+rust/crates/embedded/src/local.rs	last_erase	shell	Folds the positions of resident erase stamps with fold_step::latest_erase.
 rust/crates/embedded/src/local.rs	new	shell	Assembles the engine, exclusive log and answer reference.
 rust/crates/embedded/src/local.rs	next_after_sweep	shell	reads the next expiry and starts over where fold_step::starts_over finds nothing due behind the last passed entry
 rust/crates/embedded/src/local.rs	next_expiry	shell	reads the first entry behind the last passed one
 rust/crates/embedded/src/local.rs	nominated_entries	shell	builds one sweep entry from each deadline and refuses a table name that the schema does not admit
+rust/crates/embedded/src/local.rs	owed_floor	shell	Plans the pinned floor only for an outstanding erase and filters the plan through fold_step::outstanding_floor.
 rust/crates/embedded/src/local.rs	pin_feed	shell	Routes history pin rejections and planned sections to the journal and reads the guarded pin stamp.
 rust/crates/embedded/src/local.rs	plan_floor	shell	Projects live pins and fork birth into floor_clamp, then stamps the version chosen by floor_target.
 rust/crates/embedded/src/local.rs	plan_pin	shell	Obtains the existing pin, checks ownership and renewal with history_pin and assembles the register section.

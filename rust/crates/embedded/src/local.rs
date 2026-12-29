@@ -181,18 +181,20 @@ impl Local {
     /// of each erased row until an image whose floor has reached the erase.
     pub fn checkpoint_due(&self) -> io::Result<bool> {
         let _guard = self.guard()?;
-        let unwritten = self.last_erase().is_some_and(|last| fold_step::advances(last.0, self.db.imaged.0));
+        let unwritten = self.last_erase().is_some_and(|last| fold_step::advances(last, self.db.imaged.0));
         Ok(self.log.compaction_due() || unwritten || self.owed_floor()?.is_some())
     }
 
-    fn last_erase(&self) -> Option<Version> { self.db.erases.values().map(|at| at.basis.version()).max() }
+    fn last_erase(&self) -> Option<u64> {
+        self.db.erases.values().map(|at| at.basis.version().0).fold(None, fold_step::latest_erase)
+    }
 
     /// The floor that lets the next image leave out the keys of erased rows, as far as no pin keeps the history below it.
     pub fn owed_floor(&self) -> io::Result<Option<Version>> {
-        let Some(last) = self.last_erase() else { return Ok(None) };
-        if !fold_step::advances(last.0, self.db.checkpoint_floor.0) { return Ok(None); }
-        let floor = self.db.plan_floor(last, None).map_err(io::Error::other)?.floor.basis.version();
-        Ok(fold_step::advances(floor.0, self.db.checkpoint_floor.0).then_some(floor))
+        let checkpoint = self.db.checkpoint_floor.0;
+        let Some(last) = fold_step::outstanding_floor(self.last_erase(), checkpoint) else { return Ok(None) };
+        let floor = self.db.plan_floor(Version(last), None).map_err(io::Error::other)?.floor.basis.version();
+        Ok(fold_step::outstanding_floor(Some(floor.0), checkpoint).map(Version))
     }
 
     pub fn checkpoint(&mut self) -> io::Result<()> {
@@ -617,6 +619,19 @@ impl Engine {
 mod tests {
     use crate::fold_step::*;
     use crate::limits_step::*;
+
+    #[test]
+    fn only_progress_toward_the_latest_erase_is_owed() {
+        let last = [4, 9, 6].into_iter().fold(None, latest_erase);
+        assert_eq!(last, Some(9));
+        assert_eq!(latest_erase(None, 0), Some(0));
+        assert_eq!(outstanding_floor(None, 0), None);
+        assert_eq!(outstanding_floor(last, 9), None);
+        assert_eq!(outstanding_floor(last, 5), last);
+        assert_eq!(outstanding_floor(Some(4), 5), None);
+        assert_eq!(outstanding_floor(Some(5), 5), None);
+        assert_eq!(outstanding_floor(Some(6), 5), Some(6));
+    }
 
     #[test]
     fn earliest_constraint_wins_with_holds_first_on_ties() {
