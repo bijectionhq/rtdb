@@ -2530,6 +2530,20 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_both_restore_orders_append_the_release_with_the_marker(self):
+        law = "both restore paths carry the release in the marker record"
+        for original, mutant in (
+            ("self.rewind(Order::AsOf(time))", "self.rewind(Order::AsOf(Timestamp::MIN))"),
+            ("self.rewind(Order::Cut { to, scope })", "self.rewind(Order::AsOf(Timestamp::MIN))"),
+            ("self.awake_sections(writer_epoch, at_lsn, &restore, time, &stored_census)",
+             "self.awake_sections(writer_epoch, Lsn(0), &restore, time, &stored_census)"),
+            ("prepare_restore_staging_release(writer_epoch, at_lsn, at_version.0, position, time)",
+             "prepare_restore_staging_release(writer_epoch, at_lsn, position, at_version.0, time)"),
+            ("sections.push(rtdb_storage_encoding::schema::Framed::encode(&edit)?);", ""),
+            ("append_restore(writer_epoch, sections)", "append_restore(writer_epoch, marker_only)"),
+        ):
+            self.check_rejected_replacements("staged-publication", law, original, (mutant,))
+
     def test_staging_release_retirement_preserves_the_floor_and_retry_window(self):
         self.check_rejected_replacements(
             "staged-publication", "staging release retirement scans a bounded prefix strictly below the History floor",

@@ -2275,8 +2275,13 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "restore time resolves later versions before falling back to an inherited cut",
-            "let opened = self.open_restore_basis(observed, floor, BasisRequest::AsOf(time)).await?;",
-            ("let opened = self.open_restore_basis(observed, floor, BasisRequest::Exact(Version(floor.position))).await?;",),
+            "let opened = self.open_restore_basis(floor, BasisRequest::AsOf(time)).await?;",
+            ("let opened = self.open_restore_basis(floor, BasisRequest::Exact(Version(floor.position))).await?;",),
+        )
+        self.check_rejected_replacements(
+            shell, "restore time resolves later versions before falling back to an inherited cut",
+            "step::inherited_floor(self.birth_version().await?.map(|version| version.0), floor.position)",
+            ("self.birth_version().await?.map(|version| version.0)",),
         )
         self.check_rejected_replacements(
             shell, "an awake restore persists the validated version of its time cut",
@@ -2285,15 +2290,28 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "an awake restore judges its cut again behind the flush, under the pin it took before it",
-            "require_kept_basis(rechecked_floor.position, position)?;", ("",),
+            "require_kept_basis(floor.position, position)?;", ("",),
         )
         self.check_rejected_replacements(
             shell, "an awake restore judges its cut again behind the flush, under the pin it took before it",
-            "let AwakePort { pin: _restore_pin, point, .. } = port;", ("let AwakePort { pin: _, point, .. } = port;",),
+            "let RewindPort { pin: _restore_pin, point, proof, recorded, .. } = port;",
+            ("let RewindPort { pin: _, point, proof, recorded, .. } = port;",),
         )
+        for original, mutant in (
+            ("rewind_run::begin(false)", "rewind_run::begin(true)"),
+            ("database.read_pins.pin(version,", "database.read_pins.pin(Version(0),"),
+            ("Ask::Flush => self.flush().await?,", "Ask::Flush => (),"),
+            ("Ask::Keep { position } => self.keep(position).await?,", "Ask::Keep { position } => self.keep(0).await?,"),
+            ("history.open_restore_basis(floor, BasisRequest::Exact(Version(position))).await?;",
+             "history.open_restore_basis(floor, BasisRequest::Exact(Version(floor.position))).await?;"),
+        ):
+            self.check_rejected_replacements(
+                shell, "an awake restore judges its cut again behind the flush, under the pin it took before it",
+                original, (mutant,),
+            )
         self.check_forbidden_replacements(
             shell, "an inherited cut at the requested time cannot bypass the surviving version lookup",
-            "let opened = self.open_restore_basis(observed, floor, BasisRequest::AsOf(time)).await?;",
+            "let opened = self.open_restore_basis(floor, BasisRequest::AsOf(time)).await?;",
             ("if inherited.is_some() && floor.time_micros == Some(time.0) {\n            return Ok(TerminalCut { position: floor.position, time_micros: floor.time_micros });\n        }\n        let inherited_cut = None",),
         )
         self.check_rejected_replacements(
