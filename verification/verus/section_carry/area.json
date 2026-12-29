@@ -20,6 +20,31 @@
     "proof::laws::storing_runs_ends_within_the_limit": "verification/verus/section_carry/laws.rs"
   },
   "controls": {
+    "content_as_occupancy": {
+      "defect": "Give content the occupancy exemption under a closing mask.",
+      "mutate": [{"file": "verification/verus/section_carry/laws.rs", "find": "carries(maintained, masked, true, false, generation, dropped_below)", "replace": "carries(maintained, masked, true, true, generation, dropped_below)"}],
+      "expect": [{"file": "verification/verus/section_carry/laws.rs", "function": "a_closing_mask_carries_no_content", "category": "assertion failed"}]
+    },
+    "ignore_router_mask": {
+      "defect": "Carry a key even though the mask retires its router.",
+      "mutate": [{"file": "verification/verus/section_carry/laws.rs", "find": "carries(false, true, closes, occupancy, generation, dropped_below)", "replace": "carries(false, false, closes, occupancy, generation, dropped_below)"}],
+      "expect": [{"file": "verification/verus/section_carry/laws.rs", "function": "a_derived_or_masked_key_is_not_carried", "category": "assertion failed"}]
+    },
+    "drop_live_occupancy": {
+      "defect": "Apply the content generation floor to occupancy postings.",
+      "mutate": [{"file": "verification/verus/section_carry/laws.rs", "find": "carries(maintained, masked, closes, occupancy, generation, Some(below))", "replace": "carries(maintained, masked, closes, false, generation, Some(below))"}],
+      "expect": [{"file": "verification/verus/section_carry/laws.rs", "function": "a_key_is_left_for_a_reason", "category": "assertion failed"}]
+    },
+    "forget_erased_version": {
+      "defect": "Retain entries of erased versions when the unit stays open.",
+      "mutate": [{"file": "verification/verus/section_carry/laws.rs", "find": "keeps_entry(erased, closed)", "replace": "keeps_entry(false, closed)"}],
+      "expect": [{"file": "verification/verus/section_carry/laws.rs", "function": "a_kept_entry_names_no_erased_version", "category": "assertion failed"}]
+    },
+    "invert_input_coverage": {
+      "defect": "Treat a missing input section as evidence of full coverage.",
+      "mutate": [{"file": "verification/verus/section_carry/laws.rs", "find": "let out = none_lacks(lacks);", "replace": "let out = !none_lacks(lacks);"}],
+      "expect": [{"file": "verification/verus/section_carry/laws.rs", "function": "one_lacking_input_leaves_the_key", "category": "assertion failed"}]
+    },
     "what_is_held_stays_below_the_limit": {
       "defect": "the law says that the held runs never reach the limit",
       "mutate": [

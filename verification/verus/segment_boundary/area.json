@@ -147,6 +147,41 @@
     "proof::evidence_step::tip_at_prefix": "rust/crates/writer/src/pipeline/replay/evidence_step.rs"
   },
   "controls": {
+    "successor_of_base": {
+      "defect": "Compute the next position from the incoming base instead of the applied prefix.",
+      "mutate": [{"file": "verification/verus/segment_boundary/laws.rs", "find": "crate::replay_order::following(applied.0)", "replace": "crate::replay_order::following(base.0)"}],
+      "expect": [{"file": "verification/verus/segment_boundary/laws.rs", "function": "opening_at_prefix", "category": "assertion failed"}]
+    },
+    "replay_at_segment_end": {
+      "defect": "Replay at the sealed end instead of the incoming frame position.",
+      "mutate": [{"file": "verification/verus/segment_boundary/laws.rs", "find": "let action = replay(&cut, at, position, root, before);", "replace": "let action = replay(&cut, end, position, root, before);"}],
+      "expect": [{"file": "verification/verus/segment_boundary/laws.rs", "function": "emitted_boundary", "category": "assertion failed"}]
+    },
+    "trust_local_cut": {
+      "defect": "Validate the local cut against itself even when the recorded version differs.",
+      "mutate": [{"file": "verification/verus/segment_boundary/laws.rs", "find": "let recovered = cut.replay(recorded);", "replace": "let recovered = cut.replay(written);"}],
+      "expect": [{"file": "verification/verus/segment_boundary/laws.rs", "function": "exact_boundary", "category": "assertion failed"}]
+    },
+    "reader_loses_writer_version": {
+      "defect": "Replay an empty boundary even when the writer recorded a transaction.",
+      "mutate": [{"file": "verification/verus/segment_boundary/laws.rs", "find": "let recovered = b.replay(version);", "replace": "let recovered = b.replay(None);"}],
+      "expect": [{"file": "verification/verus/segment_boundary/laws.rs", "function": "transfer", "category": "assertion failed"}]
+    },
+    "stage_without_predecessor": {
+      "defect": "Stage the key without checking its order against the supplied predecessor.",
+      "mutate": [{"file": "verification/verus/segment_boundary/laws.rs", "find": "let pending = stage(predecessor, key);", "replace": "let pending = stage(None, key);"}],
+      "expect": [{"file": "verification/verus/segment_boundary/laws.rs", "function": "staged", "category": "assertion failed"}]
+    },
+    "pending_cut_loses_first_write": {
+      "defect": "Replay the first pending transaction as an empty cut.",
+      "mutate": [{"file": "verification/verus/segment_boundary/laws.rs", "find": "let original = frozen.replay(first_version);", "replace": "let original = frozen.replay(None);"}],
+      "expect": [{"file": "verification/verus/segment_boundary/laws.rs", "function": "pending_cut", "category": "assertion failed"}]
+    },
+    "empty_boundary_covers_itself": {
+      "defect": "Advance the root to the incoming frame before classifying the empty boundary.",
+      "mutate": [{"file": "verification/verus/segment_boundary/laws.rs", "find": "classify(&empty_section, frame, Some(root), true)", "replace": "classify(&empty_section, frame, Some(frame), true)"}],
+      "expect": [{"file": "verification/verus/segment_boundary/laws.rs", "function": "opening", "category": "assertion failed"}]
+    },
     "succession_forgets_landed": {
       "defect": "Recovery checks only the acknowledged end when a later claim landed.",
       "mutate": [{"file": "verification/verus/segment_boundary/laws.rs", "find": "tip.recovers(acknowledged, landed)", "replace": "tip.recovers(acknowledged, None)"}],

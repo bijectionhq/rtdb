@@ -14,6 +14,21 @@
     "proof::laws::an_ordinary_submission_is_not_refused": "verification/verus/scope_ceiling/laws.rs"
   },
   "controls": {
+    "assume_global_write_access": {
+      "defect": "Give a restricted writer permission to write every label.",
+      "mutate": [{"file": "verification/verus/scope_ceiling/laws.rs", "find": "admits(true, reads_every_label, false)", "replace": "admits(true, reads_every_label, true)"}],
+      "expect": [{"file": "verification/verus/scope_ceiling/laws.rs", "function": "a_writer_of_some_labels_is_refused", "category": "assertion failed"}]
+    },
+    "assume_global_read_access": {
+      "defect": "Treat a restricted reader as able to read every label during settlement.",
+      "mutate": [{"file": "verification/verus/scope_ceiling/laws.rs", "find": "admits(true, false, writes_every_label)", "replace": "admits(true, true, writes_every_label)"}],
+      "expect": [{"file": "verification/verus/scope_ceiling/laws.rs", "function": "a_reader_of_some_labels_settles_nothing", "category": "assertion failed"}]
+    },
+    "ordinary_write_needs_global_access": {
+      "defect": "Apply the global permission check to an ordinary submission.",
+      "mutate": [{"file": "verification/verus/scope_ceiling/laws.rs", "find": "admits(false, reads_every_label, writes_every_label)", "replace": "admits(true, reads_every_label, writes_every_label)"}],
+      "expect": [{"file": "verification/verus/scope_ceiling/laws.rs", "function": "an_ordinary_submission_is_not_refused", "category": "assertion failed"}]
+    },
     "a_scoped_reader_settles": {
       "defect": "A caller that cannot read every label settles the counter of an actor that it cannot name.",
       "mutate": [

@@ -28,6 +28,41 @@
     "proof::recorded_sections::every_run_answers": "rust/crates/catalog/src/manifest/recorded_sections.rs"
   },
   "controls": {
+    "unknown_bound_becomes_zero": {
+      "defect": "Invent a zero bound so an unknown run can predate the generation.",
+      "mutate": [{"file": "verification/verus/section_status/laws.rs", "find": "section_status(false, None, generation)", "replace": "section_status(false, Some(0), generation)"}],
+      "expect": [{"file": "verification/verus/section_status/laws.rs", "function": "an_unknown_bound_is_missing", "category": "assertion failed"}]
+    },
+    "forget_advertisement": {
+      "defect": "Ignore the published section when classifying a run.",
+      "mutate": [{"file": "verification/verus/section_status/laws.rs", "find": "section_status(true, last_written, generation)", "replace": "section_status(false, last_written, generation)"}],
+      "expect": [{"file": "verification/verus/section_status/laws.rs", "function": "an_advertised_run_carries_the_section", "category": "assertion failed"}]
+    },
+    "swap_run_and_generation": {
+      "defect": "Reverse the generation and run bound when checking a missing section.",
+      "mutate": [{"file": "verification/verus/section_status/laws.rs", "find": "section_status(false, Some(last), generation)", "replace": "section_status(false, Some(generation), last)"}],
+      "expect": [{"file": "verification/verus/section_status/laws.rs", "function": "a_run_reaching_the_generation_is_missing", "category": "assertion failed"}]
+    },
+    "reset_gap_on_next_write": {
+      "defect": "Start the next write with a complete mark despite the missed row.",
+      "mutate": [{"file": "verification/verus/section_status/laws.rs", "find": "marked(Some(missed), gap, indexed, next, generation)", "replace": "marked(Some(missed), true, indexed, next, generation)"}],
+      "expect": [{"file": "verification/verus/section_status/laws.rs", "function": "a_gap_stays_a_gap", "category": "assertion failed"}]
+    },
+    "first_write_counts_as_prior": {
+      "defect": "Use the incoming position as prior history when marking the first indexed write.",
+      "mutate": [{"file": "verification/verus/section_status/laws.rs", "find": "marked(Some(last), false, true, position, generation)", "replace": "marked(Some(position), false, true, position, generation)"}],
+      "expect": [{"file": "verification/verus/section_status/laws.rs", "function": "the_first_indexed_write_of_a_generation_is_complete", "category": "assertion failed"}]
+    },
+    "one_segment_suffices": {
+      "defect": "Let a complete older segment conceal a gap in the newer one.",
+      "mutate": [{"file": "verification/verus/section_status/laws.rs", "find": "let merged = first && second;", "replace": "let merged = first || second;"}],
+      "expect": [{"file": "verification/verus/section_status/laws.rs", "function": "a_merged_segment_has_no_gap", "category": "assertion failed"}]
+    },
+    "discard_previous_mark": {
+      "defect": "Lose a complete mark and record a gap before the generation starts.",
+      "mutate": [{"file": "verification/verus/section_status/laws.rs", "find": "marked(last, complete, indexed, position, generation)", "replace": "marked(last, false, indexed, position, generation)"}],
+      "expect": [{"file": "verification/verus/section_status/laws.rs", "function": "a_recorded_gap_has_a_row_of_the_generation", "category": "assertion failed"}]
+    },
     "each_manifest_answers": {
       "defect": "a manifest answers although a run of it is missing",
       "mutate": [

@@ -28,6 +28,46 @@
     "proof::lifecycle::SectionCoverage::complete": "rust/crates/index/src/lifecycle.rs"
   },
   "controls": {
+    "read_at_later_cut": {
+      "defect": "Use a later cut to decide whether the router already serves.",
+      "mutate": [{"file": "verification/verus/section_activation/laws.rs", "find": "let here = serves(Some(at), cut);", "replace": "let here = serves(Some(at), later);"}],
+      "expect": [{"file": "verification/verus/section_activation/laws.rs", "function": "a_router_serves_from_its_activation_on", "category": "assertion failed"}]
+    },
+    "compare_at_first_activation": {
+      "defect": "Compare the routers before the newer one activates.",
+      "mutate": [{"file": "verification/verus/section_activation/laws.rs", "find": "takes_over(Some(first), Some(second), cut)", "replace": "takes_over(Some(first), Some(second), first)"}],
+      "expect": [{"file": "verification/verus/section_activation/laws.rs", "function": "the_newer_router_is_chosen_in_either_order", "category": "assertion failed"}]
+    },
+    "future_router_selects_itself": {
+      "defect": "Use the offered activation as the read cut so a future router wins.",
+      "mutate": [{"file": "verification/verus/section_activation/laws.rs", "find": "takes_over(Some(held), Some(later), cut)", "replace": "takes_over(Some(held), Some(later), later)"}],
+      "expect": [{"file": "verification/verus/section_activation/laws.rs", "function": "a_later_router_hides_none", "category": "assertion failed"}]
+    },
+    "forget_training_unit": {
+      "defect": "Ignore the closed unit that trained the model.",
+      "mutate": [{"file": "verification/verus/section_activation/laws.rs", "find": "takes_model(unit, row, generation, place)", "replace": "takes_model(false, row, generation, place)"}],
+      "expect": [{"file": "verification/verus/section_activation/laws.rs", "function": "an_erase_takes_the_model_of_its_sample", "category": "assertion failed"}]
+    },
+    "reuse_current_placement": {
+      "defect": "Apply current placement to a row from an earlier definition.",
+      "mutate": [{"file": "verification/verus/section_activation/laws.rs", "find": "takes_model(unit, true, false, place)", "replace": "takes_model(unit, true, true, place)"}],
+      "expect": [{"file": "verification/verus/section_activation/laws.rs", "function": "an_earlier_generation_is_taken_whole", "category": "assertion failed"}]
+    },
+    "erase_unrelated_table": {
+      "defect": "Report a lost row in a table untouched by the erase.",
+      "mutate": [{"file": "verification/verus/section_activation/laws.rs", "find": "takes_model(false, false, generation, place)", "replace": "takes_model(false, true, generation, place)"}],
+      "expect": [{"file": "verification/verus/section_activation/laws.rs", "function": "an_erase_elsewhere_takes_no_model", "category": "assertion failed"}]
+    },
+    "ignore_window_floor": {
+      "defect": "Check the operator floor twice and miss a removal reached by the window.",
+      "mutate": [{"file": "verification/verus/section_activation/laws.rs", "find": "outlives_rows(staged, raised, reached, true)", "replace": "outlives_rows(staged, raised, raised, true)"}],
+      "expect": [{"file": "verification/verus/section_activation/laws.rs", "function": "no_model_outlives_a_removed_row", "category": "assertion failed"}]
+    },
+    "skip_training_pause": {
+      "defect": "Allow immediate retraining after the model is taken.",
+      "mutate": [{"file": "verification/verus/section_activation/laws.rs", "find": "trains_again(now, Some(taken), pause)", "replace": "trains_again(now, Some(taken), 0)"}],
+      "expect": [{"file": "verification/verus/section_activation/laws.rs", "function": "a_place_waits_once", "category": "assertion failed"}]
+    },
     "an_unanswered_coverage_is_complete": {
       "defect": "The answer of no owner covers the index, so it becomes active although nothing was asked.",
       "mutate": [
