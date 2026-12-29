@@ -1176,6 +1176,7 @@ rust/crates/cell/src/analytical_pool.rs	w18_c05_steps	verus	keep	r-w1-core	W18-C
 rust/crates/cell/src/analytical_pool/analytical_pool_step.rs	w18_c05_steps	verus	keep	r-w1-core	W18-C05: Pure decisions for lease spaces, upload claims, Apply rows and charges, join comparisons, analytical readers and HyperLogLog sketches. (w18_c05_steps)	design	active
 rust/crates/cell/src/control.rs	placed_caller	verus	keep	r-w1-core	Control admits an order that a data node relays only as the holder of the relayed chain and within its grant [rtdb-cell]	inferred	active
 rust/crates/cell/src/control.rs	repeat_ask	verus	keep	r-w1-core	Whether Control asks the next node of a pool	inferred	active
+rust/crates/cell/src/control.rs	w16_c04_steps	verus	keep	r-w1-core	W16-C04: Pure decisions for WKB layouts, births, keyed searches, witnessed times, native calls and restores. (w16_c04_steps)	inferred	active
 rust/crates/cell/src/control.rs	w34_c10_steps	verus	keep	r-w1-core	W34-C10: Pure decisions for founder births, unread heads, the files that an erase searches and the images that hold it. (w34_c10_steps)	inferred	active
 rust/crates/cell/src/control.rs	w9_cilq_steps	verus	keep	r-w1-core	W9-CILQ-1..7: pure verified decision steps and state machines for index-witness (witness), query-operators (spill), lineage (lineage/fork_fence), cell (executor, control), cell-records (records/names), and eval (parameters) (w9_cilq_steps)	inferred	active
 rust/crates/cell/src/control/act_sends.rs	repeat_ask	verus	keep	r-w1-core	Whether Control asks the next node of a pool	design	active

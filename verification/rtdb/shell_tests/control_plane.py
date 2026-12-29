@@ -1648,6 +1648,8 @@ class ControlPlaneShellTests(ShellCase):
              'marker.kind == DueKind::Unbound)) { return Ok(()); }', ('marker.kind == DueKind::Unbound)) { return Ok(()); } return Ok(());',)),
             ("Control arms the timer of a birth by the time of the pool's keepers",
              'Some(&expires_at.to_string())', ('None',)),
+            ("Control arms the timer of a birth by the time of the pool's keepers",
+             'birth_deadline(now, crate::lifecycle::RESERVED_BIRTH_BOUND.as_micros())', ('birth_deadline(now, 0)',)),
             ("no birth record is written under an id that already has a head slot",
              'Ok(_) => return Err(Anomaly::from_code(rtdb_cell_registers::errors::CLAIMED_ID_TAKEN, format!("{db} has a head"))),', ('Ok(_) => {}',)),
             ("a declared create arms its timer before its birth record",

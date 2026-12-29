@@ -11,6 +11,7 @@ use crate::lifecycle::{OwnWrite, birth_head};
 #[path = "birth_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod birth_step;
+pub(crate) use birth_step::birth_deadline;
 use birth_step::{BirthKind, Descent};
 
 /// One attempt of [`Seats::birth`].
@@ -209,7 +210,7 @@ impl Seats {
         const UNBOUND_BIRTH_BOUND: std::time::Duration = super::BIRTH_BOUND;
 
         let hi = self.fork_time(rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT).await?.hi_micros();
-        let expires_at = birth_step::expires_at(hi, birth_step::bound_micros(UNBOUND_BIRTH_BOUND.as_micros()));
+        let expires_at = birth_deadline(hi, UNBOUND_BIRTH_BOUND.as_micros());
         let wall = birth_step::since_epoch(self.databases.opener().settings().wall.now().as_millis());
         let at = super::fork::cleanup_at(wall, hi, UNBOUND_BIRTH_BOUND);
         self.registers.timers().arm_unbound(&self.pool, at, db, self.node.as_str(), &expires_at.to_string()).await
@@ -317,7 +318,7 @@ pub(crate) async fn arm_late_birth(
     registers: &DueStore, log: &rtdb_cell_registers::pool_logs::ScopedLog, opener: &rtdb_writer::DatabaseOpener, pool: &Pool, node: &str, db: Db,
 ) -> Result<()> {
     let hi = fork_time(log, rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT).await?.hi_micros();
-    let expires_at = birth_step::expires_at(hi, birth_step::bound_micros(BIRTH_BOUND.as_micros()));
+    let expires_at = birth_deadline(hi, BIRTH_BOUND.as_micros());
     let attempt = crate::fresh_uuid(opener.store().keys().entropy().as_ref())?;
     let wall = birth_step::since_epoch(opener.settings().wall.now().as_millis());
     let mut marker = DueMarker::of_db(

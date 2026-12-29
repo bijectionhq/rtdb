@@ -6382,10 +6382,10 @@ rust/crates/cell/src/lifecycle/seats/asked_dues.rs	relative_family	shell	reads t
 rust/crates/cell/src/lifecycle/seats/asked_dues.rs	review_evidence	shell	reads the family for a born member and the head for a missing birth before asked_dues_step::reviewable
 rust/crates/cell/src/lifecycle/seats/asked_dues.rs	same_family	shell	reads both lineage records in order and compares them with same_founder
 rust/crates/cell/src/lifecycle/seats/birth.rs	arm_disposal	shell	arms one due of the database
-rust/crates/cell/src/lifecycle/seats/birth.rs	arm_late_birth	shell	birth_step::expires_at and cleanup_at decide the times; then the timer is armed
+rust/crates/cell/src/lifecycle/seats/birth.rs	arm_late_birth	shell	Reads the keeper upper bound and wall clock and arms the timer using birth_deadline and cleanup_at.
 rust/crates/cell/src/lifecycle/seats/birth.rs	arm_lost_collection	shell	arms one due of the family
 rust/crates/cell/src/lifecycle/seats/birth.rs	arm_unborn_disposal	shell	arms the late-birth timer and then the disposal
-rust/crates/cell/src/lifecycle/seats/birth.rs	arm_unbound_birth	shell	birth_step::expires_at and cleanup_at decide the times; then the timer is armed
+rust/crates/cell/src/lifecycle/seats/birth.rs	arm_unbound_birth	shell	Reads the keeper upper bound and wall clock and arms the timer using birth_deadline and cleanup_at.
 rust/crates/cell/src/lifecycle/seats/birth.rs	bear_act	shell	one call for each act of bear_run; birth_step::collects_parent decides on the collection
 rust/crates/cell/src/lifecycle/seats/birth.rs	bear_head	shell	bears the head, and accepts one that is there only for a repeated birth
 rust/crates/cell/src/lifecycle/seats/birth.rs	birth	shell	drives bear_run; birth_step::records_loss_cut decides on the cut of a loss

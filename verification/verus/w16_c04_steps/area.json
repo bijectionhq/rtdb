@@ -1,6 +1,7 @@
 {
   "summary": "Pure decisions for WKB layouts, births, keyed searches, witnessed times, native calls and restores.",
   "caller_sources": [
+    "rust/crates/cell/src/control.rs",
     "rust/crates/geometry/src/wkb.rs",
     "rust/crates/cell/src/lifecycle/seats/birth.rs",
     "rust/crates/storage-encoding/src/keyed.rs",
@@ -32,6 +33,7 @@
     "proof::wkb_step::listed_bytes": "rust/crates/geometry/src/wkb_step.rs",
     "proof::wkb_step::header_bytes": "rust/crates/geometry/src/wkb_step.rs",
     "proof::wkb_step::too_long": "rust/crates/geometry/src/wkb_step.rs",
+    "proof::birth_step::birth_deadline": "rust/crates/cell/src/lifecycle/seats/birth_step.rs",
     "proof::birth_step::bound_micros": "rust/crates/cell/src/lifecycle/seats/birth_step.rs",
     "proof::birth_step::expires_at": "rust/crates/cell/src/lifecycle/seats/birth_step.rs",
     "proof::birth_step::since_epoch": "rust/crates/cell/src/lifecycle/seats/birth_step.rs",
@@ -72,6 +74,23 @@
     "proof::session_service_step::refuses_header": "rust/crates/native-api/src/grpc/session_service_step.rs"
   },
   "controls": {
+    "cell_birth_forgets_bound": {
+      "defect": "Expires a birth at the keeper reading without allowing its reservation time.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/birth_step.rs",
+          "find": "expires_at(latest, bound_micros(micros))",
+          "replace": "expires_at(latest, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/birth_step.rs",
+          "function": "birth_deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w16_c04_wkb_dimensions": {
       "defect": "Writes no height for a position that has one.",
       "mutate": [

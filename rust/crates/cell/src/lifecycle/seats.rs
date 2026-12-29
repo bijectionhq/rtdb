@@ -526,7 +526,7 @@ pub fn standing_floor(standing: &Standing) -> u64 {
 }
 
 mod fork;
-pub(crate) use birth::arm_late_birth;
+pub(crate) use birth::{arm_late_birth, birth_deadline};
 pub(super) use fork::fork_time;
 mod quarantine;
 mod terminal;

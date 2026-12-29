@@ -25,7 +25,7 @@
         "rust/crates/cell/src/control.rs"
       ],
       "require": {
-        "Control arms the timer of a birth by the time of the pool's keepers": "async fn arm_birth\\([\\s\\S]*?let now = self\\.read\\(pool, LifecycleRead::fork_time\\(\\), budget\\)\\.await\\?\\.fork_time_witness\\(\\)\\?\\.hi_micros\\(\\);[\\s\\S]*?RESERVED_BIRTH_BOUND[\\s\\S]*?let expires_at = now\\.saturating_add\\(bound\\);[\\s\\S]*?arm_named\\(&marker, \\\"control\\\", Some\\(&expires_at\\.to_string\\(\\)\\)\\)"
+        "Control arms the timer of a birth by the time of the pool's keepers": "async\\s+fn\\s+arm_birth\\([\\s\\S]*?let\\s+now\\s+=\\s+self\\.read\\(pool,\\s+LifecycleRead::fork_time\\(\\),\\s+budget\\)\\.await\\?\\.fork_time_witness\\(\\)\\?\\.hi_micros\\(\\);\\s+let\\s+expires_at\\s+=\\s+crate::lifecycle::seats::birth_deadline\\(now,\\s+crate::lifecycle::RESERVED_BIRTH_BOUND\\.as_micros\\(\\)\\);\\s+let\\s+marker\\s+=\\s+DueMarker::of_db\\(pool\\.clone\\(\\),\\s+expires_at\\.div_euclid\\(1_000\\),\\s+DueKind::Unbound,\\s+db\\);\\s+self\\.registers\\.timers\\(\\)\\.arm_named\\(\\&marker,\\s+\"control\",\\s+Some\\(\\&expires_at\\.to_string\\(\\)\\)\\)\\.await"
       }
     },
     {

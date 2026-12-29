@@ -17377,6 +17377,7 @@
         "rtdb_cell::lifecycle::seats::asked_dues::asked_dues_step::reviewable": "rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs",
         "rtdb_cell::lifecycle::seats::asked_dues::asked_dues_step::same_founder": "rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs",
         "rtdb_cell::lifecycle::seats::asked_dues::asked_dues_step::self_end": "rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs",
+        "rtdb_cell::lifecycle::seats::birth::birth_step::birth_deadline": "rust/crates/cell/src/lifecycle/seats/birth_step.rs",
         "rtdb_cell::lifecycle::seats::birth::birth_step::bound_micros": "rust/crates/cell/src/lifecycle/seats/birth_step.rs",
         "rtdb_cell::lifecycle::seats::birth::birth_step::collects_parent": "rust/crates/cell/src/lifecycle/seats/birth_step.rs",
         "rtdb_cell::lifecycle::seats::birth::birth_step::expires_at": "rust/crates/cell/src/lifecycle/seats/birth_step.rs",
@@ -20845,6 +20846,13 @@
           "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
           "find": "    !not_applied || given_up",
           "replace": "    !not_applied"
+        },
+        "cell_birth_forgets_bound": {
+          "function": "rtdb_cell::lifecycle::seats::birth::birth_step::birth_deadline",
+          "file": "rust/crates/cell/src/lifecycle/seats/birth_step.rs",
+          "find": "expires_at(latest, bound_micros(micros))",
+          "replace": "expires_at(latest, 0)",
+          "defect": "Expires a birth at the keeper reading without allowing its reservation time."
         },
         "w16_c04_birth_bound_micros": {
           "function": "rtdb_cell::lifecycle::seats::birth::birth_step::bound_micros",

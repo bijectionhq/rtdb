@@ -150,8 +150,7 @@ impl ActDispatcher for ControlDispatcher {
         // The timer fires by the time of the pool's keepers, so it is armed by that time too. It stands for a birth that no node
         // ever attempts, and leaves room for the dispatch. Each attempt arms a timer of its own beside it.
         let now = self.read(pool, LifecycleRead::fork_time(), budget).await?.fork_time_witness()?.hi_micros();
-        let bound = i64::try_from(crate::lifecycle::RESERVED_BIRTH_BOUND.as_micros()).unwrap_or(i64::MAX);
-        let expires_at = now.saturating_add(bound);
+        let expires_at = crate::lifecycle::seats::birth_deadline(now, crate::lifecycle::RESERVED_BIRTH_BOUND.as_micros());
         let marker = DueMarker::of_db(pool.clone(), expires_at.div_euclid(1_000), DueKind::Unbound, db);
         self.registers.timers().arm_named(&marker, "control", Some(&expires_at.to_string())).await
     }

@@ -54,6 +54,16 @@ pub(super) fn expires_at(latest: i64, bound: i64) -> i64 {
     if latest <= i64::MAX - bound { latest + bound } else { i64::MAX }
 }
 
+/// The latest possible start plus the representable part of the bound, capped at the last timestamp.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        latest <= out,
+        out == moved_on(latest, if micros > i64::MAX { i64::MAX } else { micros as i64 }),
+))]
+pub(crate) fn birth_deadline(latest: i64, micros: u128) -> i64 {
+    expires_at(latest, bound_micros(micros))
+}
+
 /// The wall clock as a timer takes it: none is set before the epoch.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
