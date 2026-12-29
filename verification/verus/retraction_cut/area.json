@@ -71,6 +71,61 @@
     "proof::laws::a_refused_input_stores_no_retractions": "verification/verus/retraction_cut/laws.rs"
   },
   "controls": {
+    "exclude_delta_at_cut": {
+      "defect": "Exclude a delta committed exactly at the read cut.",
+      "mutate": [{"file": "verification/verus/retraction_cut/laws.rs", "find": "assert((i < seen) == (deltas@[i as int].0.0 <= cut.0));", "replace": "assert((i < seen) == (deltas@[i as int].0.0 < cut.0));"}],
+      "expect": [{"file": "verification/verus/retraction_cut/laws.rs", "function": "a_delta_is_seen_iff_committed_by_the_cut", "category": "assertion failed"}]
+    },
+    "later_cut_requires_growth": {
+      "defect": "Require the visible prefix to grow even when no new delta intervenes.",
+      "mutate": [{"file": "verification/verus/retraction_cut/laws.rs", "find": "assert(before <= after);", "replace": "assert(before < after);"}],
+      "expect": [{"file": "verification/verus/retraction_cut/laws.rs", "function": "a_later_cut_sees_more", "category": "assertion failed"}]
+    },
+    "cut_index_is_count": {
+      "defect": "Use the last visible index as the visible count.",
+      "mutate": [{"file": "verification/verus/retraction_cut/laws.rs", "find": "assert(i + 1 == seen);", "replace": "assert(i == seen);"}],
+      "expect": [{"file": "verification/verus/retraction_cut/laws.rs", "function": "a_delta_at_the_cut_is_the_last_seen", "category": "assertion failed"}]
+    },
+    "insert_before_last_visible": {
+      "defect": "Put the final visible delta on the newer side of the insertion boundary.",
+      "mutate": [{"file": "verification/verus/retraction_cut/laws.rs", "find": "assert(forall |i: int| seen <= i < deltas@.len() ==> cut.0 < (#[trigger] deltas@[i]).0.0);", "replace": "assert(forall |i: int| 0 <= i < deltas@.len() && seen <= i + 1 ==> cut.0 < (#[trigger] deltas@[i]).0.0);"}],
+      "expect": [{"file": "verification/verus/retraction_cut/laws.rs", "function": "a_new_delta_goes_after_the_seen_prefix", "category": "assertion failed"}]
+    },
+    "compaction_forgets_base": {
+      "defect": "Ignore rows hidden by deltas folded into the base.",
+      "mutate": [{"file": "verification/verus/retraction_cut/laws.rs", "find": "assert(hidden(before, names, cut) == (in_base || hidden(after, names, cut)));", "replace": "assert(hidden(before, names, cut) == hidden(after, names, cut));"}],
+      "expect": [{"file": "verification/verus/retraction_cut/laws.rs", "function": "a_compaction_changes_no_read_from_its_floor_on", "category": "assertion failed"}]
+    },
+    "rewind_reads_at_target": {
+      "defect": "Use the rewind target for a read requested at an earlier version.",
+      "mutate": [{"file": "verification/verus/retraction_cut/laws.rs", "find": "assert(hidden(before, names, at) == hidden(after, names, at));", "replace": "assert(hidden(before, names, at) == hidden(after, names, cut.0));"}],
+      "expect": [{"file": "verification/verus/retraction_cut/laws.rs", "function": "a_rewind_keeps_each_read_up_to_its_cut", "category": "assertion failed"}]
+    },
+    "delta_reader_consumes_tail": {
+      "defect": "Consume the caller's remaining bytes after reading the requested deltas.",
+      "mutate": [{"file": "verification/verus/retraction_cut/laws.rs", "find": "ensures deltas_in(written_deltas(deltas, tail), deltas.len(), after) == Some((deltas, tail)),", "replace": "ensures deltas_in(written_deltas(deltas, tail), deltas.len(), after) == Some((deltas, Seq::empty())),"}],
+      "expect": [{"file": "verification/verus/retraction_cut/laws.rs", "function": "stored_deltas_read_back", "category": "postcondition not satisfied"}]
+    },
+    "delta_reader_requires_eof": {
+      "defect": "Require the counted deltas to occupy the entire input.",
+      "mutate": [{"file": "verification/verus/retraction_cut/laws.rs", "find": "deltas.len() == count && proper_deltas(deltas, after) && written_deltas(deltas, tail) == input,", "replace": "deltas.len() == count && proper_deltas(deltas, after) && written_deltas(deltas, tail) == input && tail.len() == 0,"}],
+      "expect": [{"file": "verification/verus/retraction_cut/laws.rs", "function": "deltas_have_one_stored_form", "category": "postcondition not satisfied"}]
+    },
+    "discard_retraction_base": {
+      "defect": "Restore an empty base regardless of the stored bitmap.",
+      "mutate": [{"file": "verification/verus/retraction_cut/laws.rs", "find": "ensures retractions_in(written_retractions(base, deltas)) == Some((base, deltas)),", "replace": "ensures retractions_in(written_retractions(base, deltas)) == Some((Seq::empty(), deltas)),"}],
+      "expect": [{"file": "verification/verus/retraction_cut/laws.rs", "function": "stored_retractions_read_back", "category": "postcondition not satisfied"}]
+    },
+    "retractions_require_delta": {
+      "defect": "Reject a canonical base bitmap with zero deltas.",
+      "mutate": [{"file": "verification/verus/retraction_cut/laws.rs", "find": "&&& proper_bitmap(base) && deltas.len() <= MAX_DELTAS && proper_deltas(deltas, None)", "replace": "&&& proper_bitmap(base) && 0 < deltas.len() <= MAX_DELTAS && proper_deltas(deltas, None)"}],
+      "expect": [{"file": "verification/verus/retraction_cut/laws.rs", "function": "retractions_have_one_stored_form", "category": "postcondition not satisfied"}]
+    },
+    "reject_valid_frame_with_same_size": {
+      "defect": "Rule out valid frames solely because their length matches a refused input.",
+      "mutate": [{"file": "verification/verus/retraction_cut/laws.rs", "find": "ensures written_retractions(base, deltas) != input,", "replace": "ensures written_retractions(base, deltas).len() != input.len(),"}],
+      "expect": [{"file": "verification/verus/retraction_cut/laws.rs", "function": "a_refused_input_stores_no_retractions", "category": "postcondition not satisfied"}]
+    },
     "default_can_hide_a_row": {
       "defect": "The initial list may contain a retraction visible at the read cut.",
       "mutate": [{

@@ -88,6 +88,61 @@
     "proof::fork_cap::ForkCap::leaves": "rust/crates/catalog/src/fork_cap.rs"
   },
   "controls": {
+    "append_forgets_old_rows": {
+      "defect": "Recognize only the newly appended receipt in the extended directory.",
+      "mutate": [{"file": "verification/verus/decided_once/proof.rs", "find": "ensures rows.push(last).contains(row) <==> rows.contains(row) || row == last,", "replace": "ensures rows.push(last).contains(row) <==> row == last,"}],
+      "expect": [{"file": "verification/verus/decided_once/proof.rs", "function": "contains_push", "category": "postcondition not satisfied"}]
+    },
+    "filter_retains_expired_rows": {
+      "defect": "Keep every original receipt even when the retention predicate excludes it.",
+      "mutate": [{"file": "verification/verus/decided_once/proof.rs", "find": "ensures rows.filter(live).contains(row) <==> rows.contains(row) && live(row),", "replace": "ensures rows.filter(live).contains(row) <==> rows.contains(row),"}],
+      "expect": [{"file": "verification/verus/decided_once/proof.rs", "function": "kept", "category": "postcondition not satisfied"}]
+    },
+    "inherit_requires_both_expirations": {
+      "defect": "Refuse an inherited key only when both bounds have expired it.",
+      "mutate": [{"file": "verification/verus/decided_once/proof.rs", "find": "assert(refused == (source || now));", "replace": "assert(refused == (source && now));"}],
+      "expect": [{"file": "verification/verus/decided_once/proof.rs", "function": "inherit", "category": "assertion failed"}]
+    },
+    "remembered_requires_present_row": {
+      "defect": "Require a physical receipt for a remembered decision even after expiry.",
+      "mutate": [{"file": "verification/verus/decided_once/proof.rs", "find": "ensures !decides(s, (s.decided)(p)->0, next),", "replace": "ensures !decides(s, (s.decided)(p)->0, next), (s.present)(p),"}],
+      "expect": [{"file": "verification/verus/decided_once/proof.rs", "function": "remembered_is_not_decided", "category": "postcondition not satisfied"}]
+    },
+    "birth_replays_expired_row": {
+      "defect": "Require a child to copy the decision record even when the source has retired its receipt.",
+      "mutate": [{"file": "verification/verus/decided_once/proof.rs", "find": "ensures !decides(t, (s.decided)(p)->0, next),", "replace": "ensures !decides(t, (s.decided)(p)->0, next), (t.decided)(p) == (s.decided)(p),"}],
+      "expect": [{"file": "verification/verus/decided_once/proof.rs", "function": "a_birth_decides_nothing_again", "category": "postcondition not satisfied"}]
+    },
+    "installation_extends_coverage": {
+      "defect": "Extend remembered coverage one position beyond the installed prefix.",
+      "mutate": [{"file": "verification/verus/decided_once/proof.rs", "find": "ensures remembers(t, through),", "replace": "ensures remembers(t, through + 1),"}],
+      "expect": [{"file": "verification/verus/decided_once/proof.rs", "function": "an_installation_remembers", "category": "postcondition not satisfied"}]
+    },
+    "judgment_covers_future_position": {
+      "defect": "Exclude the judged slot from the next log position as well as the checked prefix.",
+      "mutate": [{"file": "verification/verus/decided_once/proof.rs", "find": "ensures forall|p: nat| 0 < p <= n ==> #[trigger] log(p) != Some(slot),", "replace": "ensures forall|p: nat| 0 < p <= n + 1 ==> #[trigger] log(p) != Some(slot),"}],
+      "expect": [{"file": "verification/verus/decided_once/proof.rs", "function": "judged_is_unseen", "category": "postcondition not satisfied"}]
+    },
+    "control_does_not_advance": {
+      "defect": "Leave the next position unchanged after applying a control record.",
+      "mutate": [{"file": "verification/verus/decided_once/proof.rs", "find": "None => (s.decided)(at) is None ==> installs(State { next: at + 1, ..s }, applied(s, at, slot, floor)),", "replace": "None => (s.decided)(at) is None ==> installs(State { next: at, ..s }, applied(s, at, slot, floor)),"}],
+      "expect": [{"file": "verification/verus/decided_once/proof.rs", "function": "applied_is_a_run", "category": "postcondition not satisfied"}]
+    },
+    "advance_over_missing_decision": {
+      "defect": "Accept a head moved past a log decision absent from its directory.",
+      "mutate": [{"file": "verification/verus/decided_once/proof.rs", "find": "ensures !stands(State { next: (next.cut.basis.version.0 + 1) as nat, ..s }, next, log),", "replace": "ensures stands(State { next: (next.cut.basis.version.0 + 1) as nat, ..s }, next, log),"}],
+      "expect": [{"file": "verification/verus/decided_once/proof.rs", "function": "a_cut_moved_over_a_decision_forgets_it", "category": "postcondition not satisfied"}]
+    },
+    "decision_dates_future_record": {
+      "defect": "Claim the next unchecked position already respects the decision time order.",
+      "mutate": [{"file": "verification/verus/decided_once/proof.rs", "find": "ensures dated(times, cut),", "replace": "ensures dated(times, cut), rises(times, (cut.basis.version.0 as nat) + 1),"}],
+      "expect": [{"file": "verification/verus/decided_once/proof.rs", "function": "a_decision_does_not_go_back", "category": "postcondition not satisfied"}]
+    },
+    "recovery_requires_final_decision": {
+      "defect": "Require the recovered log to end with a decision even when it ends with a control record.",
+      "mutate": [{"file": "verification/verus/decided_once/proof.rs", "find": "ensures rises(times, end),", "replace": "ensures rises(times, end), times(end) is Some,"}],
+      "expect": [{"file": "verification/verus/decided_once/proof.rs", "function": "a_recovered_log_rises", "category": "postcondition not satisfied"}]
+    },
     "a_fork_prefix_stops_before_its_cut": {
       "defect": "Excludes the record at the cut from the prefix admitted by the cap.",
       "mutate": [

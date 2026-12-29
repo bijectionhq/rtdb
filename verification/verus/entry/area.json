@@ -91,6 +91,91 @@
     "proof::submessage::sized": "rust/crates/storage-encoding/src/submessage.rs"
   },
   "controls": {
+    "split_loses_absent_families": {
+      "defect": "Require every family to exist after splitting and rejoining an entry.",
+      "mutate": [{"file": "verification/verus/entry/proof.rs", "find": "assert(lookup(joined.frames(), key@) == lookup(entry.frames(), key@));", "replace": "assert(lookup(joined.frames(), key@) is Some);"}],
+      "expect": [{"file": "verification/verus/entry/proof.rs", "function": "placed", "category": "assertion failed"}]
+    },
+    "join_reads_opposite_page": {
+      "defect": "Look up a selected family on the unselected page and vice versa.",
+      "mutate": [{"file": "verification/verus/entry/proof.rs", "find": "let ghost source = if placement::member(key@, names@) { b.frames() } else { a.frames() };", "replace": "let ghost source = if placement::member(key@, names@) { a.frames() } else { b.frames() };"}],
+      "expect": [{"file": "verification/verus/entry/proof.rs", "function": "joined", "category": "assertion failed"}]
+    },
+    "schema_alone_opens_frame": {
+      "defect": "Accept a matching schema even when the requested family differs.",
+      "mutate": [{"file": "verification/verus/entry/proof.rs", "find": "assert((result is Ok) == (family@ == requested@ && id == wanted));", "replace": "assert((result is Ok) == (id == wanted));"}],
+      "expect": [{"file": "verification/verus/entry/proof.rs", "function": "gate", "category": "assertion failed"}]
+    },
+    "emitted_trailing_section": {
+      "defect": "Count a spurious trailing section in every encoded entry.",
+      "mutate": [{"file": "verification/verus/entry/proof.rs", "find": "assert(raw.len() == frames.len());", "replace": "assert(raw@.len() == frames@.len() + 1);"}],
+      "expect": [{"file": "verification/verus/entry/proof.rs", "function": "emitted", "category": "assertion failed"}]
+    },
+    "accepted_payload_as_family": {
+      "defect": "Rebuild a decoded section with family and payload exchanged.",
+      "mutate": [{"file": "verification/verus/entry/proof.rs", "find": "assert(raw@[index as int]@ == wire::body((name@, id.0@, payload@)));", "replace": "assert(raw@[index as int]@ == wire::body((payload@, id.0@, name@)));"}],
+      "expect": [{"file": "verification/verus/entry/proof.rs", "function": "accepted", "category": "assertion failed"}]
+    },
+    "reencode_adds_terminator": {
+      "defect": "Append a zero terminator to an accepted entry on reencoding.",
+      "mutate": [{"file": "verification/verus/entry/proof.rs", "find": "assert(again@ == input@);", "replace": "assert(again@ == input@.push(0u8));"}],
+      "expect": [{"file": "verification/verus/entry/proof.rs", "function": "reencode", "category": "assertion failed"}]
+    },
+    "reopen_returns_schema": {
+      "defect": "Return the schema bytes as the payload of a reopened section.",
+      "mutate": [{"file": "verification/verus/entry/proof.rs", "find": "assert(payload matches Ok(p) && p@ == original.fields().2);", "replace": "assert(payload matches Ok(p) && p@ == original.fields().1@);"}],
+      "expect": [{"file": "verification/verus/entry/proof.rs", "function": "reopen", "category": "assertion failed"}]
+    },
+    "accept_short_or_long_schema": {
+      "defect": "Accept a schema whose width differs from 32 bytes.",
+      "mutate": [{"file": "verification/verus/entry/proof.rs", "find": "ensures wire::parse(wire::body((name, id, payload))) == None,", "replace": "ensures wire::parse(wire::body((name, id, payload))) is Some,"}],
+      "expect": [{"file": "verification/verus/entry/proof.rs", "function": "wrong_width", "category": "postcondition not satisfied"}]
+    },
+    "absent_payload_is_empty": {
+      "defect": "Decode an absent payload field as a present empty payload.",
+      "mutate": [{"file": "verification/verus/entry/proof.rs", "find": "ensures wire::parse(submessage::bytes(10, name) + submessage::bytes(18, id)) == None,", "replace": "ensures wire::parse(submessage::bytes(10, name) + submessage::bytes(18, id)) == Some((name, id, Seq::empty())),"}],
+      "expect": [{"file": "verification/verus/entry/proof.rs", "function": "missing_payload", "category": "postcondition not satisfied"}]
+    },
+    "ignore_trailing_field": {
+      "defect": "Accept trailing bytes after the payload field.",
+      "mutate": [{"file": "verification/verus/entry/proof.rs", "find": "ensures wire::parse(wire::body((name, id, payload)) + extra) == None,", "replace": "ensures wire::parse(wire::body((name, id, payload)) + extra) == Some((name, id, payload)),"}],
+      "expect": [{"file": "verification/verus/entry/proof.rs", "function": "extra_field", "category": "postcondition not satisfied"}]
+    },
+    "discard_torn_section": {
+      "defect": "Accept a complete prefix and silently discard the torn next section.",
+      "mutate": [{"file": "verification/verus/entry/proof.rs", "find": "submessage::bytes(10, next).take(end), Seq::empty()) == None,", "replace": "submessage::bytes(10, next).take(end), Seq::empty()) == Some((rows, Seq::empty())),"}],
+      "expect": [{"file": "verification/verus/entry/proof.rs", "function": "torn", "category": "postcondition not satisfied"}]
+    },
+    "overcharge_smallest_section": {
+      "defect": "Add a byte to the minimum framing overhead.",
+      "mutate": [{"file": "verification/verus/entry/proof.rs", "find": "40 + name.len() + payload.len() <=", "replace": "41 + name.len() + payload.len() <="}],
+      "expect": [{"file": "verification/verus/entry/proof.rs", "function": "cost", "category": "postcondition not satisfied"}]
+    },
+    "checkpoint_truncates_one_side": {
+      "defect": "Drop the final frame only from the original page when comparing prefixes.",
+      "mutate": [{"file": "verification/verus/entry/checkpoint.rs", "find": "ensures same(a.drop_last(), b.drop_last()), a.last().fields() == b.last().fields(),", "replace": "ensures same(a.drop_last(), b.drop_last()), a.last().fields() == b.last().fields(), same(a.drop_last(), b),"}],
+      "expect": [{"file": "verification/verus/entry/checkpoint.rs", "function": "prefix", "category": "postcondition not satisfied"}]
+    },
+    "checkpoint_invents_answer": {
+      "defect": "Require a restored answer even for a missing family.",
+      "mutate": [{"file": "verification/verus/entry/checkpoint.rs", "find": "ensures answer(a, key) == answer(b, key),", "replace": "ensures answer(a, key) == answer(b, key), answer(b, key) is Some,"}],
+      "expect": [{"file": "verification/verus/entry/checkpoint.rs", "function": "same_answer", "category": "postcondition not satisfied"}]
+    },
+    "checkpoint_admits_duplicates": {
+      "defect": "Treat field equality as sufficient for admission even with duplicate families.",
+      "mutate": [{"file": "verification/verus/entry/checkpoint.rs", "find": "ensures admitted(a, accepts()) == admitted(b, accepts()),", "replace": "ensures admitted(a, accepts()) == admitted(b, accepts()), admitted(b, accepts()),"}],
+      "expect": [{"file": "verification/verus/entry/checkpoint.rs", "function": "same_admission", "category": "postcondition not satisfied"}]
+    },
+    "checkpoint_switches_side": {
+      "defect": "Place the restored frames on the opposite side of the selector.",
+      "mutate": [{"file": "verification/verus/entry/checkpoint.rs", "find": "ensures placed(b, names, side),", "replace": "ensures placed(b, names, side), placed(b, names, !side),"}],
+      "expect": [{"file": "verification/verus/entry/checkpoint.rs", "function": "same_side", "category": "postcondition not satisfied"}]
+    },
+    "checkpoint_insert_only_appends": {
+      "defect": "Require every legal insertion to occur at the end of the entry.",
+      "mutate": [{"file": "verification/verus/entry/checkpoint.rs", "find": "admitted(xs.insert(i, frame), accepts()),", "replace": "admitted(xs.insert(i, frame), accepts()), i == xs.len(),"}],
+      "expect": [{"file": "verification/verus/entry/checkpoint.rs", "function": "inserted", "category": "postcondition not satisfied"}]
+    },
     "default_entry_permits_a_section": {
       "defect": "A lookup on the default checkpoint can return a frame.",
       "mutate": [{
