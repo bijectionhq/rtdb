@@ -1178,16 +1178,6 @@ impl<'a> flatbuffers::Follow<'a> for Buffer {
     /// `buf` must contain a complete `Buffer` at `loc`.
     #[inline]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        // SAFETY: the reference follows the same fixed-size struct at the same offset.
-        unsafe { <&'a Buffer>::follow(buf, loc) }
-    }
-}
-impl<'a> flatbuffers::Follow<'a> for &'a Buffer {
-    type Inner = &'a Buffer;
-    /// # Safety
-    /// `buf` must contain a complete `Buffer` at `loc`.
-    #[inline]
-    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
         // SAFETY: Follow supplies the full extent and the transparent byte array has alignment one.
         unsafe { flatbuffers::follow_cast_ref::<Buffer>(buf, loc) }
     }
