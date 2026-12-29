@@ -2,6 +2,7 @@
   "summary": "Ordered key families, scalar readers, Arrow schemas, scan visibility, reservation payloads and name validation.",
   "caller_sources": [
     "rust/crates/format-keys/src/ordered_index_key.rs",
+    "rust/crates/sql-indexes/src/ordered.rs",
     "rust/crates/query-operators/src/scalar_key.rs",
     "rust/crates/columnar/src/schema.rs",
     "rust/crates/query-scan/src/visibility.rs",
@@ -97,6 +98,91 @@
     "proof::laws::a_possible_zone_has_room_for_both_numbers": "verification/verus/w19_c14_steps/laws.rs"
   },
   "controls": {
+    "w19_c14_biased_claim_scale": {
+      "defect": "The claim writer biases a signed scale as if it were a sort key.",
+      "mutate": [{"file": "rust/crates/format-keys/src/ordered_index_key/family.rs", "find": "[8, precision, scale as u8]", "replace": "[8, precision, (scale as u8) ^ 0x80]"}],
+      "expect": [{"file": "rust/crates/format-keys/src/ordered_index_key/family.rs", "function": "code", "category": "postcondition not satisfied"}]
+    },
+    "w19_c14_ignore_integer_padding": {
+      "defect": "An integer claim accepts a nonzero scale byte.",
+      "mutate": [{"file": "rust/crates/format-keys/src/ordered_index_key/family.rs", "find": "(1, 0, 0) => Self::Integer,", "replace": "(1, 0, _) => Self::Integer,"}],
+      "expect": [{"file": "rust/crates/format-keys/src/ordered_index_key/family.rs", "function": "of_code", "category": "postcondition not satisfied"}]
+    },
+    "w19_c14_swap_decimal_fields": {
+      "defect": "Re-encoding a decoded claim swaps precision and scale.",
+      "mutate": [{"file": "rust/crates/format-keys/src/ordered_index_key/family.rs", "find": "written(family) == bytes,", "replace": "(written(family) == bytes && written(family) == (bytes.0, bytes.2, bytes.1)),"}],
+      "expect": [{"file": "rust/crates/format-keys/src/ordered_index_key/family.rs", "function": "canonical", "category": "postcondition not satisfied"}]
+    },
+    "w19_c14_drop_scale_sign": {
+      "defect": "The signed scale round trip discards the sign bit.",
+      "mutate": [{"file": "rust/crates/format-keys/src/ordered_index_key/family.rs", "find": "assert((scale as u8) as i8 == scale) by (bit_vector);", "replace": "assert((scale as u8) as i8 == scale) by (bit_vector);\n        assert(((scale as u8) & 0x7fu8) as i8 == scale) by (bit_vector);"}],
+      "expect": [{"file": "rust/crates/format-keys/src/ordered_index_key/family.rs", "function": "reads_back", "category": "`bit_vector` assertion not satisfied"}]
+    },
+    "w19_c14_tag_alone_identifies_family": {
+      "defect": "The tag alone identifies a family even for decimals.",
+      "mutate": [{"file": "rust/crates/format-keys/src/ordered_index_key_step.rs", "find": "ensures written(left) == written(right) <==> left == right,", "replace": "ensures written(left) == written(right) <==> left == right, written(left).0 == written(right).0 ==> left == right,"}],
+      "expect": [{"file": "rust/crates/format-keys/src/ordered_index_key_step.rs", "function": "family_code", "category": "postcondition not satisfied"}]
+    },
+    "w19_c14_reserve_decimal_tag": {
+      "defect": "The claim reader treats tag eight as reserved.",
+      "mutate": [{"file": "rust/crates/format-keys/src/ordered_index_key_step.rs", "find": "bytes.0 == 8 || (bytes.0 < 8", "replace": "bytes.0 == 9 || (bytes.0 < 8"}],
+      "expect": [{"file": "rust/crates/format-keys/src/ordered_index_key_step.rs", "function": "read_family", "category": "postcondition not satisfied"}]
+    },
+    "w19_c14_unsigned_scale_order": {
+      "defect": "Biased scales are compared against unsigned input order.",
+      "mutate": [{"file": "rust/crates/format-keys/src/ordered_index_key_step.rs", "find": "(biased(a) < biased(b)) == (a < b),", "replace": "(biased(a) < biased(b)) == (a < b), (biased(a) < biased(b)) == ((a as u8) < (b as u8)),"}],
+      "expect": [{"file": "rust/crates/format-keys/src/ordered_index_key_step.rs", "function": "scale_in_order", "category": "postcondition not satisfied"}]
+    },
+    "w19_c14_erase_claim_scale": {
+      "defect": "The claim round trip clears the third byte before reading.",
+      "mutate": [{"file": "verification/verus/w19_c14_steps/laws.rs", "find": "family::reading(family::written(claim)) == Some(claim),", "replace": "family::reading(family::written(claim)) == Some(claim), family::reading((family::written(claim).0, family::written(claim).1, 0)) == Some(claim),"}],
+      "expect": [{"file": "verification/verus/w19_c14_steps/laws.rs", "function": "family_claim_round_trip", "category": "postcondition not satisfied"}]
+    },
+    "w19_c14_reverse_claim_bytes": {
+      "defect": "The reader takes the family tag from the last byte.",
+      "mutate": [{"file": "verification/verus/w19_c14_steps/laws.rs", "find": "family::Family::of_code(bytes)", "replace": "family::Family::of_code([bytes[2], bytes[1], bytes[0]])"}],
+      "expect": [{"file": "verification/verus/w19_c14_steps/laws.rs", "function": "family_claim_bytes", "category": "assertion failed"}]
+    },
+    "w19_c14_skip_scale_bias": {
+      "defect": "The scale reader receives an unbiased byte.",
+      "mutate": [{"file": "verification/verus/w19_c14_steps/laws.rs", "find": "keys::encode_scale(scale)", "replace": "scale as u8"}],
+      "expect": [{"file": "verification/verus/w19_c14_steps/laws.rs", "function": "ordered_scale_round_trip", "category": "assertion failed"}]
+    },
+    "w19_c14_discard_extension": {
+      "defect": "The storage check drops the extension flag.",
+      "mutate": [{"file": "verification/verus/w19_c14_steps/laws.rs", "find": "scalar::plain(true, valid)", "replace": "scalar::plain(false, valid)"}],
+      "expect": [{"file": "verification/verus/w19_c14_steps/laws.rs", "function": "extensions_cannot_bind_plain_storage", "category": "postcondition not satisfied"}]
+    },
+    "w19_c14_reuse_boolean_operand": {
+      "defect": "The statistics comparison hashes the left value twice.",
+      "mutate": [{"file": "verification/verus/w19_c14_steps/laws.rs", "find": "scalar::boolean(b)", "replace": "scalar::boolean(a)"}],
+      "expect": [{"file": "verification/verus/w19_c14_steps/laws.rs", "function": "boolean_statistics_distinguish_values", "category": "postcondition not satisfied"}]
+    },
+    "w19_c14_count_null_as_value": {
+      "defect": "The value count includes the null leg.",
+      "mutate": [{"file": "verification/verus/w19_c14_steps/laws.rs", "find": "schema::count(total, schema::has_null(total, present))", "replace": "schema::count(total, false)"}],
+      "expect": [{"file": "verification/verus/w19_c14_steps/laws.rs", "function": "nullable_union_keeps_its_value_legs", "category": "postcondition not satisfied"}]
+    },
+    "w19_c14_check_without_retyping": {
+      "defect": "A generation alone implies that some column was retyped.",
+      "mutate": [{"file": "verification/verus/w19_c14_steps/laws.rs", "find": "requires visibility::checks(expired, changes),", "replace": "requires visibility::generation(expired),"}],
+      "expect": [{"file": "verification/verus/w19_c14_steps/laws.rs", "function": "type_checks_require_a_generation", "category": "postcondition not satisfied"}]
+    },
+    "w19_c14_truncate_guard": {
+      "defect": "An admitted guard is narrowed to sixteen bits before restoration.",
+      "mutate": [{"file": "verification/verus/w19_c14_steps/laws.rs", "find": "reservation::restored(guard as u32, size, limit)", "replace": "reservation::restored((guard as u16) as u32, size, limit)"}],
+      "expect": [{"file": "verification/verus/w19_c14_steps/laws.rs", "function": "admitted_guard_round_trip", "category": "postcondition not satisfied"}]
+    },
+    "w19_c14_read_past_end": {
+      "defect": "The readable extent includes a byte after the completed run.",
+      "mutate": [{"file": "verification/verus/w19_c14_steps/laws.rs", "find": "!names::readable(at, len)", "replace": "!names::readable(at, (len + 1) as usize)"}],
+      "expect": [{"file": "verification/verus/w19_c14_steps/laws.rs", "function": "a_finished_run_has_no_next_byte", "category": "postcondition not satisfied"}]
+    },
+    "w19_c14_zone_seventh_byte": {
+      "defect": "A minimum length zone is assumed to have a seventh byte.",
+      "mutate": [{"file": "verification/verus/w19_c14_steps/laws.rs", "find": "names::readable(5, len)", "replace": "names::readable(6, len)"}],
+      "expect": [{"file": "verification/verus/w19_c14_steps/laws.rs", "function": "a_possible_zone_has_room_for_both_numbers", "category": "postcondition not satisfied"}]
+    },
     "w19_c14_steps_posting_read": {
       "defect": "A posting expiring at the guard instant is counted as live.",
       "mutate": [
