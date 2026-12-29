@@ -86,9 +86,11 @@ pub(crate) async fn published_held_tail(
     selected: Option<&rtdb_cell_registers::records::DropRecord>, ended: LogEnded, log: &rtdb_log::DatabaseLog,
     head: &Versioned<Head>, batch: &logkeeper_contract::BatchSeal,
 ) -> Result<Option<LogEnded>> {
-    if let Some(selected) = selected
-        && records.dropped(pool, Db(ended.db())).await?.as_ref() != Some(selected)
-    {
+    let publication_matches = match selected {
+        Some(record) => Some(records.dropped(pool, Db(ended.db())).await?.as_ref() == Some(record)),
+        None => None,
+    };
+    if !disposal_step::publication_allows_walk(publication_matches) {
         return Ok(None);
     }
     ended.certify_held_tail(log, head, batch).await.map(Some)

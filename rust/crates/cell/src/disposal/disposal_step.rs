@@ -206,6 +206,18 @@ pub(crate) fn open_held_tail(retired: bool, admitted: bool) -> bool {
     !retired && !admitted
 }
 
+/// None means no record was selected.
+/// A missing publication for a selected record is a mismatch.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (publication_matches != Some(false)),
+))]
+pub(super) fn publication_allows_walk(publication_matches: Option<bool>) -> bool {
+    match publication_matches {
+        Some(published) => published,
+        None => true,
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (dropped && dropped_head),
 ))]

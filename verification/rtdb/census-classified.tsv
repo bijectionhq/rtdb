@@ -5446,6 +5446,7 @@ rust/crates/cell/src/disposal.rs	dispose_until	shell	Advances the selected end a
 rust/crates/cell/src/disposal.rs	drop_proven	shell	reads head evidence and delegates to registers_next
 rust/crates/cell/src/disposal.rs	drop_selection	shell	Reads the selected record, incident digest and held batch from the drop envelope.
 rust/crates/cell/src/disposal.rs	end_proven	shell	joins the terminal predecessor and LogEnded observation with the recorded database end or the result of forgotten
+rust/crates/cell/src/disposal.rs	ended_disposal	shell	Wraps DisposalRunner::new in an Arc for the EndedDisposal port.
 rust/crates/cell/src/disposal.rs	finish_disposal	shell	Keeps late births, clears late writes and arms register cleanup according to arm_registers.
 rust/crates/cell/src/disposal.rs	fire_register_disposal	shell	obtains the claimed database, checks drop retention and dispatches register or evidence cleanup according to drop_proven
 rust/crates/cell/src/disposal.rs	forget_disposed_dues	shell	clears only the database markers that end with disposal
@@ -5462,7 +5463,7 @@ rust/crates/cell/src/disposal.rs	new	shell	assembles the disposal service from i
 rust/crates/cell/src/disposal.rs	open_disposal_tail	shell	Consults retirement and admission before opening a published tail and propagates a pending publication.
 rust/crates/cell/src/disposal.rs	page_unfinished_drop	shell	pages collection with the recorded deadline or an unknown deadline
 rust/crates/cell/src/disposal.rs	publish	shell	rereads the selected end before forwarding erasure publication
-rust/crates/cell/src/disposal.rs	published_held_tail	shell	checks drop publication before certifying the held tail
+rust/crates/cell/src/disposal.rs	published_held_tail	shell	Reads the selected drop when required and certifies the held tail only if publication_allows_walk permits it.
 rust/crates/cell/src/disposal.rs	record_disposed_end	shell	Records an unborn reservation or the selected end and admitted audience before birth removal.
 rust/crates/cell/src/disposal.rs	release_disposed_route	shell	Forgets only this pool’s stamped route and import reservation.
 rust/crates/cell/src/disposal.rs	remove_disposed_binding	shell	Removes the binding and its dues before deleting its name index entry.
