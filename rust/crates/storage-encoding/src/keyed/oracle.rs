@@ -8532,3 +8532,136 @@ pub(super) fn pop_reassembly(
         _ => false,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 == old(map).held(src),
+        out.1 == (if src == dst || out.0 is None { None } else { old(map).held(dst) }),
+        forall|k: u32| #[trigger] final(map).held(k) == (if k == dst && out.0 is Some { out.0 }
+            else if k == src { None } else { old(map).held(k) }),
+))]
+pub(super) fn transfer_row<M: Rows<u32, u32>>(
+    map: &mut M, src: u32, dst: u32,
+) -> (Option<u32>, Option<u32>) {
+    let moved = map.take(&src);
+    let displaced = match moved {
+        Some(value) => {
+            let prior = read_value(map, dst);
+            map.set(dst, value);
+            prior
+        }
+        None => None,
+    };
+    (moved, displaced)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 == old(set).has(src),
+        out.1 == (out.0 && (src == dst || !old(set).has(dst))),
+        out.2 == (forall|k: u32| k != src ==> !#[trigger] old(set).has(k)),
+        forall|k: u32| #[trigger] final(set).has(k)
+            == ((k != src && old(set).has(k)) || (k == dst && out.0)),
+))]
+pub(super) fn transfer_member<S: Members<u32> + EmptyGroup<u32>>(
+    set: &mut S, src: u32, dst: u32,
+) -> (bool, bool, bool) {
+    let (removed, vacant) = leave_and_check_empty(set, &src);
+    let added = removed && set.enter(dst);
+    (removed, added, vacant)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if moved is None { prior } else if probe == dst { moved }
+        else if probe == src { None } else { prior }),
+))]
+fn transfer_cell(src: u32, dst: u32, probe: u32, prior: Option<u32>, moved: Option<u32>) -> Option<u32> {
+    if moved.is_some() && probe == dst { moved }
+    else if moved.is_some() && probe == src { None }
+    else { prior }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 == (if moved is None { rows.0 } else if dst == 0 { moved }
+            else if src == 0 { None } else { rows.0 }),
+        out.1 == (if moved is None { rows.1 } else if dst == 1 { moved }
+            else if src == 1 { None } else { rows.1 }),
+        out.2 == (if moved is None { rows.2 } else if dst == u32::MAX { moved }
+            else if src == u32::MAX { None } else { rows.2 }),
+))]
+pub(super) fn transfer_slots(rows: Slots, src: u32, dst: u32, moved: Option<u32>) -> Slots {
+    (
+        transfer_cell(src, dst, 0, rows.0, moved),
+        transfer_cell(src, dst, 1, rows.1, moved),
+        transfer_cell(src, dst, u32::MAX, rows.2, moved),
+    )
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (result.0 == source && result.1 == (if same || source is None { None } else { target })),
+))]
+pub(super) fn transfer_result(
+    same: bool, source: Option<u32>, target: Option<u32>, result: (Option<u32>, Option<u32>),
+) -> bool {
+    result.0 == source && result.1 == if source.is_some() && !same { target } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (left == right && left.0 == (result.0 is Some)
+        && left.1 == (result.0 is Some && result.1 is None)),
+))]
+pub(super) fn transfer_flags(
+    result: (Option<u32>, Option<u32>), left: (bool, bool, bool), right: (bool, bool, bool),
+) -> bool {
+    left == right && left.0 == result.0.is_some() && left.1 == (left.0 && result.1.is_none())
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (vacant == (before == (if removed { 1int } else { 0int }))),
+))]
+pub(super) fn transfer_gap(before: usize, removed: bool, vacant: bool) -> bool {
+    vacant == if removed { before == 1 } else { before == 0 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (before == after + (if displaced is Some { 1int } else { 0int })),
+))]
+pub(super) fn transfer_size(before: usize, after: usize, displaced: Option<u32>) -> bool {
+    if displaced.is_some() { before > 0 && after == before - 1 } else { after == before }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (map.held(key) == expected && set.has(key) == (expected is Some)
+        && shared == (expected is Some)),
+))]
+pub(super) fn transfer_index<M: Tables<u32, u32>, S: super::Asked<u32>>(
+    map: &M, set: &S, key: u32, expected: Option<u32>, shared: bool,
+) -> bool {
+    let present = set.holds(&key);
+    read_value(map, key) == expected && present == expected.is_some() && shared == present
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match expected {
+        Some(value) => hit == Some((key, value)),
+        None => hit is None,
+    }),
+))]
+pub(super) fn transfer_singleton(key: u32, expected: Option<u32>, hit: SlotHit) -> bool {
+    hit == replacement(key, expected)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match row {
+        Some((k, _)) => member == Some(k) && shared == Some(k),
+        None => member is None && shared is None,
+    }),
+))]
+pub(super) fn transfer_rank(row: SlotHit, member: Option<u32>, shared: Option<u32>) -> bool {
+    row_key(row) == member && member == shared
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (same_map == same_set && same_set == (alias || moved is None)),
+))]
+pub(super) fn transfer_snapshot(alias: bool, moved: Option<u32>, same_map: bool, same_set: bool) -> bool {
+    same_map == same_set && same_map == (alias || moved.is_none())
+}

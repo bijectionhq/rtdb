@@ -154647,6 +154647,18 @@
         "rtdb_storage_encoding::keyed::keyed_step::was_present": "rust/crates/storage-encoding/src/keyed_step.rs",
         "rtdb_storage_encoding::keyed::map_probe": "rust/crates/storage-encoding/src/keyed.rs",
         "rtdb_storage_encoding::keyed::map_replace": "rust/crates/storage-encoding/src/keyed.rs",
+        "rtdb_storage_encoding::keyed::oracle::transfer_row": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::transfer_member": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::transfer_cell": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::transfer_slots": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::transfer_result": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::transfer_flags": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::transfer_gap": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::transfer_size": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::transfer_index": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::transfer_singleton": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::transfer_rank": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::transfer_snapshot": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::restore_value": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::temporary_write": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::temporary_take": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -162341,6 +162353,90 @@
           "find": "pub(super) fn repeated_take(taken: Option<u32>, size: usize, other: Option<u32>) -> bool {\n    other == Some(3) && taken.is_none() && size == 1\n}",
           "replace": "pub(super) fn repeated_take(taken: Option<u32>, size: usize, other: Option<u32>) -> bool {\n    other == Some(3) && taken.is_some() && size == 1\n}",
           "defect": "Allows a borrowed key to be removed twice."
+        },
+        "keyed_oracle_transfer_row": {
+          "function": "rtdb_storage_encoding::keyed::oracle::transfer_row",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn transfer_row<M: Rows<u32, u32>>(\n    map: &mut M, src: u32, dst: u32,\n) -> (Option<u32>, Option<u32>) {\n    let moved = map.take(&src);\n    let displaced = match moved {\n        Some(value) => {\n            let prior = read_value(map, dst);\n            map.set(dst, value);\n            prior\n        }\n        None => None,\n    };\n    (moved, displaced)\n}",
+          "replace": "pub(super) fn transfer_row<M: Rows<u32, u32>>(\n    map: &mut M, src: u32, dst: u32,\n) -> (Option<u32>, Option<u32>) {\n    let moved = map.take(&src);\n    let displaced = match moved {\n        Some(value) => {\n            let prior = read_value(map, dst);\n            map.set(src, value);\n            prior\n        }\n        None => None,\n    };\n    (moved, displaced)\n}",
+          "defect": "Writes the payload back to its source."
+        },
+        "keyed_oracle_transfer_member": {
+          "function": "rtdb_storage_encoding::keyed::oracle::transfer_member",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn transfer_member<S: Members<u32> + EmptyGroup<u32>>(\n    set: &mut S, src: u32, dst: u32,\n) -> (bool, bool, bool) {\n    let (removed, vacant) = leave_and_check_empty(set, &src);\n    let added = removed && set.enter(dst);\n    (removed, added, vacant)\n}",
+          "replace": "pub(super) fn transfer_member<S: Members<u32> + EmptyGroup<u32>>(\n    set: &mut S, src: u32, dst: u32,\n) -> (bool, bool, bool) {\n    let (removed, vacant) = leave_and_check_empty(set, &src);\n    let added = removed && set.enter(src);\n    (removed, added, vacant)\n}",
+          "defect": "Restores the source membership instead of indexing the destination."
+        },
+        "keyed_oracle_transfer_cell": {
+          "function": "rtdb_storage_encoding::keyed::oracle::transfer_cell",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "fn transfer_cell(src: u32, dst: u32, probe: u32, prior: Option<u32>, moved: Option<u32>) -> Option<u32> {\n    if moved.is_some() && probe == dst { moved }\n    else if moved.is_some() && probe == src { None }\n    else { prior }\n}",
+          "replace": "fn transfer_cell(src: u32, dst: u32, probe: u32, prior: Option<u32>, moved: Option<u32>) -> Option<u32> {\n    if moved.is_some() && probe == src { moved }\n    else if moved.is_some() && probe == src { None }\n    else { prior }\n}",
+          "defect": "Routes the moved value to the source slot."
+        },
+        "keyed_oracle_transfer_slots": {
+          "function": "rtdb_storage_encoding::keyed::oracle::transfer_slots",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn transfer_slots(rows: Slots, src: u32, dst: u32, moved: Option<u32>) -> Slots {\n    (\n        transfer_cell(src, dst, 0, rows.0, moved),\n        transfer_cell(src, dst, 1, rows.1, moved),\n        transfer_cell(src, dst, u32::MAX, rows.2, moved),\n    )\n}",
+          "replace": "pub(super) fn transfer_slots(rows: Slots, src: u32, dst: u32, moved: Option<u32>) -> Slots {\n    (\n        transfer_cell(src, dst, 0, rows.0, moved),\n        transfer_cell(src, dst, 1, rows.0, moved),\n        transfer_cell(src, dst, u32::MAX, rows.2, moved),\n    )\n}",
+          "defect": "Copies the lowest payload into the untouched middle slot."
+        },
+        "keyed_oracle_transfer_result": {
+          "function": "rtdb_storage_encoding::keyed::oracle::transfer_result",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn transfer_result(\n    same: bool, source: Option<u32>, target: Option<u32>, result: (Option<u32>, Option<u32>),\n) -> bool {\n    result.0 == source && result.1 == if source.is_some() && !same { target } else { None }\n}",
+          "replace": "pub(super) fn transfer_result(\n    same: bool, source: Option<u32>, target: Option<u32>, result: (Option<u32>, Option<u32>),\n) -> bool {\n    result.0 == source && result.1 == if source.is_some() && same { target } else { None }\n}",
+          "defect": "Reports a displacement for a move onto the same key."
+        },
+        "keyed_oracle_transfer_flags": {
+          "function": "rtdb_storage_encoding::keyed::oracle::transfer_flags",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn transfer_flags(\n    result: (Option<u32>, Option<u32>), left: (bool, bool, bool), right: (bool, bool, bool),\n) -> bool {\n    left == right && left.0 == result.0.is_some() && left.1 == (left.0 && result.1.is_none())\n}",
+          "replace": "pub(super) fn transfer_flags(\n    result: (Option<u32>, Option<u32>), left: (bool, bool, bool), right: (bool, bool, bool),\n) -> bool {\n    left == right && left.0 == result.0.is_some() && left.1 == (left.0 && result.1.is_some())\n}",
+          "defect": "Counts a collision as a new membership."
+        },
+        "keyed_oracle_transfer_gap": {
+          "function": "rtdb_storage_encoding::keyed::oracle::transfer_gap",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn transfer_gap(before: usize, removed: bool, vacant: bool) -> bool {\n    vacant == if removed { before == 1 } else { before == 0 }\n}",
+          "replace": "pub(super) fn transfer_gap(before: usize, removed: bool, vacant: bool) -> bool {\n    vacant == if removed { before == 2 } else { before == 0 }\n}",
+          "defect": "Claims removing one of two members empties the group."
+        },
+        "keyed_oracle_transfer_size": {
+          "function": "rtdb_storage_encoding::keyed::oracle::transfer_size",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn transfer_size(before: usize, after: usize, displaced: Option<u32>) -> bool {\n    if displaced.is_some() { before > 0 && after == before - 1 } else { after == before }\n}",
+          "replace": "pub(super) fn transfer_size(before: usize, after: usize, displaced: Option<u32>) -> bool {\n    if displaced.is_some() { before > 0 && after == before } else { after == before }\n}",
+          "defect": "Keeps the old size after displacing a row."
+        },
+        "keyed_oracle_transfer_index": {
+          "function": "rtdb_storage_encoding::keyed::oracle::transfer_index",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn transfer_index<M: Tables<u32, u32>, S: super::Asked<u32>>(\n    map: &M, set: &S, key: u32, expected: Option<u32>, shared: bool,\n) -> bool {\n    let present = set.holds(&key);\n    read_value(map, key) == expected && present == expected.is_some() && shared == present\n}",
+          "replace": "pub(super) fn transfer_index<M: Tables<u32, u32>, S: super::Asked<u32>>(\n    map: &M, set: &S, key: u32, expected: Option<u32>, shared: bool,\n) -> bool {\n    let present = set.holds(&key);\n    read_value(map, key) == expected && present == expected.is_some() && shared != present\n}",
+          "defect": "Accepts a stale persistent membership bit."
+        },
+        "keyed_oracle_transfer_singleton": {
+          "function": "rtdb_storage_encoding::keyed::oracle::transfer_singleton",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn transfer_singleton(key: u32, expected: Option<u32>, hit: SlotHit) -> bool {\n    hit == replacement(key, expected)\n}",
+          "replace": "pub(super) fn transfer_singleton(key: u32, expected: Option<u32>, hit: SlotHit) -> bool {\n    hit == replacement(0, expected)\n}",
+          "defect": "Accepts the lowest key for every singleton scan."
+        },
+        "keyed_oracle_transfer_rank": {
+          "function": "rtdb_storage_encoding::keyed::oracle::transfer_rank",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn transfer_rank(row: SlotHit, member: Option<u32>, shared: Option<u32>) -> bool {\n    row_key(row) == member && member == shared\n}",
+          "replace": "pub(super) fn transfer_rank(row: SlotHit, member: Option<u32>, shared: Option<u32>) -> bool {\n    row_key(row) == member && member != shared\n}",
+          "defect": "Requires the two indexes to disagree at the same rank."
+        },
+        "keyed_oracle_transfer_snapshot": {
+          "function": "rtdb_storage_encoding::keyed::oracle::transfer_snapshot",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn transfer_snapshot(alias: bool, moved: Option<u32>, same_map: bool, same_set: bool) -> bool {\n    same_map == same_set && same_map == (alias || moved.is_none())\n}",
+          "replace": "pub(super) fn transfer_snapshot(alias: bool, moved: Option<u32>, same_map: bool, same_set: bool) -> bool {\n    same_map == same_set && same_map == (alias && moved.is_none())\n}",
+          "defect": "Rejects an unchanged snapshot when only the source is missing."
         },
         "keyed_oracle_restore_value": {
           "function": "rtdb_storage_encoding::keyed::oracle::restore_value",

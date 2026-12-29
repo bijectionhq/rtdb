@@ -1372,6 +1372,75 @@ mod tests {
     }
 
     #[test]
+    fn moving_a_row_keeps_both_membership_indexes_in_step() {
+        assert!(!oracle::transfer_result(true, Some(7), Some(7), (Some(7), Some(7))));
+        assert!(!oracle::transfer_flags((Some(7), Some(8)), (true, true, false), (true, true, false)));
+        assert!(!oracle::transfer_gap(2, true, true));
+        assert!(!oracle::transfer_size(0, usize::MAX, Some(8)));
+        assert!(!oracle::transfer_singleton(1, Some(7), Some((0, 7))));
+        assert!(!oracle::transfer_rank(Some((1, 7)), Some(1), None));
+        assert!(!oracle::transfer_snapshot(false, None, false, false));
+        for rows in oracle::slot_cases() {
+            let mut original = BTreeMap::<u32, u32>::new();
+            let mut saved = imbl::OrdMap::<u32, u32>::new();
+            let mut local = BTreeSet::<u32>::new();
+            let (mut index, empty) = oracle::new_group::<u32, imbl::OrdSet<u32>>();
+            assert!(empty);
+            for key in oracle::slot_keys() {
+                if let Some(value) = oracle::slot_value(rows, key) {
+                    original.insert(key, value);
+                    saved.insert(key, value);
+                    local.insert(key);
+                    index.insert(key);
+                }
+            }
+            assert!(!oracle::transfer_index(&saved, &local, 2, None, true));
+            for src in oracle::slot_keys() {
+                for dst in oracle::slot_keys() {
+                    let source = oracle::slot_value(rows, src);
+                    let expected = oracle::transfer_slots(rows, src, dst, source);
+                    let mut tree = original.clone();
+                    if let Some(value) = tree.remove(&src) {
+                        tree.insert(dst, value);
+                    }
+                    let mut map = saved.clone();
+                    let mut standard = local.clone();
+                    let mut shared = index.clone();
+                    let result = oracle::transfer_row(&mut map, src, dst);
+                    let left = oracle::transfer_member(&mut standard, src, dst);
+                    let right = oracle::transfer_member(&mut shared, src, dst);
+                    assert!(oracle::transfer_result(src == dst, source, oracle::slot_value(rows, dst), result));
+                    assert!(oracle::transfer_flags(result, left, right));
+                    assert!(oracle::transfer_gap(index.len(), right.0, right.2));
+                    assert!(oracle::transfer_size(saved.len(), map.len(), result.1));
+                    assert!(oracle::transfer_snapshot(src == dst, source, map == saved, shared == index));
+                    assert!(oracle::slot_map_state(&tree, expected, tree.len()));
+                    assert!(oracle::slot_map_state(&map, expected, map.len()));
+                    assert!(oracle::standard_members(&standard, expected, standard.len()));
+                    assert!(oracle::slot_group(expected, shared.len(), (
+                        shared.contains(&0), shared.contains(&1), shared.contains(&u32::MAX),
+                    ), EmptyGroup::<u32>::is_none(&shared)));
+                    for (rank, key) in oracle::slot_keys().into_iter().enumerate() {
+                        let value = oracle::slot_value(expected, key);
+                        assert!(oracle::transfer_index(&map, &standard, key, value, shared.contains(&key)));
+                        let after = oracle::singleton_start(key);
+                        let hit = tree.first_where(after.as_ref(), Some(&key), |_, _| true);
+                        assert!(oracle::transfer_singleton(key, value, oracle::copy_hit(hit)));
+                        assert!(oracle::transfer_rank(
+                            oracle::copy_hit(map.iter().nth(rank)), standard.iter().nth(rank).copied(),
+                            shared.iter().nth(rank).copied(),
+                        ));
+                    }
+                    assert!(oracle::slot_map_state(&saved, rows, saved.len()));
+                    assert!(oracle::slot_group(rows, index.len(), (
+                        index.contains(&0), index.contains(&1), index.contains(&u32::MAX),
+                    ), EmptyGroup::<u32>::is_none(&index)));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn persistent_map_edits_preserve_every_other_endpoint_and_the_saved_map() {
         assert!(!oracle::fork_reunion(true, true, None, Some(0)));
         assert!(!oracle::map_rollback(true, Some(1), Some(2), (1, 1)));
