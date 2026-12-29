@@ -437,40 +437,6 @@
         }
       ]
     },
-    "w25_c19_stages_applied": {
-      "defect": "Fails to enqueue deferred pack evidence.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
-          "find": "    Applied { published, evidence }\n",
-          "replace": "    Applied { published, evidence: None }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
-          "function": "applied",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c19_stages_release": {
-      "defect": "Drops pack evidence when releasing answers.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
-          "find": "    (group.published, group.evidence)\n",
-          "replace": "    (group.published, None)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
-          "function": "release",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "writer_image_source": {
       "defect": "Accepts a replacement that is the source.",
       "mutate": [

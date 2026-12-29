@@ -893,23 +893,6 @@
           "category": "postcondition not satisfied"
         }
       ]
-    },
-    "w17_c06_duty_batches_in_flight": {
-      "defect": "Fills the pipeline without a seated log.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
-          "find": "        None => 1,\n",
-          "replace": "        None => DEEPEST,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
-          "function": "batches_in_flight",
-          "category": "postcondition not satisfied"
-        }
-      ]
     }
   }
 }

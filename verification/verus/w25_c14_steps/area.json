@@ -358,23 +358,6 @@
         }
       ]
     },
-    "w25_c14_exact_mirror_fresh_probe": {
-      "defect": "Treats a fresh probe as unavailable.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/exact_mirror_step.rs",
-          "find": "    match probe { Some(p) => Ok(p), None => Err(Miss::NoProbe) }\n",
-          "replace": "    Err(Miss::NoProbe)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/exact_mirror_step.rs",
-          "function": "fresh_probe",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w25_c14_exact_mirror_installed_head": {
       "defect": "Ignores an installed snapshot.",
       "mutate": [

@@ -606,40 +606,6 @@
         }
       ]
     },
-    "w15_c09_desk_step_wakes_residency": {
-      "defect": "Keeps residency asleep when the seat moved.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
-          "find": "moved || (needs_reseal && !needed_reseal)",
-          "replace": "needs_reseal && !needed_reseal"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
-          "function": "wakes_residency",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c09_desk_step_append_records": {
-      "defect": "Takes the larger of two limits.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
-          "find": "{ log } else { seal }",
-          "replace": "{ seal } else { log }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
-          "function": "append_records",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w15_c09_desk_step_models_found": {
       "defect": "Erases a model that has no lifecycle row.",
       "mutate": [

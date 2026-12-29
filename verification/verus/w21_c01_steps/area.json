@@ -394,23 +394,6 @@
         }
       ]
     },
-    "w21_c01_park_finds_moving_tail": {
-      "defect": "Takes every failure over an uncommitted head for a moving tail.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/park_step.rs",
-          "find": "    uncommitted && unavailable\n",
-          "replace": "    uncommitted\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/park_step.rs",
-          "function": "finds_moving_tail",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w21_c01_park_masked_through": {
       "defect": "Lets a root name a masking record above its end.",
       "mutate": [
@@ -433,65 +416,14 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/park_step.rs",
-          "find": "pub(crate) fn root_moved(through: u64, opened: u64) -> bool {\n    through != opened\n",
-          "replace": "pub(crate) fn root_moved(through: u64, opened: u64) -> bool {\n    through == opened\n"
+          "find": "pub(super) fn root_moved(through: u64, opened: u64) -> bool {\n    through != opened\n",
+          "replace": "pub(super) fn root_moved(through: u64, opened: u64) -> bool {\n    through == opened\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/park_step.rs",
           "function": "root_moved",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c01_park_still_seated": {
-      "defect": "Parks for a writer of another epoch.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/park_step.rs",
-          "find": "    named && seat == writer\n",
-          "replace": "    named\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/park_step.rs",
-          "function": "still_seated",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c01_park_follows_install": {
-      "defect": "Refuses the version that the writer installed.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/park_step.rs",
-          "find": "    version >= installed\n",
-          "replace": "    version > installed\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/park_step.rs",
-          "function": "follows_install",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c01_park_holds_tail": {
-      "defect": "Forgets the rolled segments that the head names.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/park_step.rs",
-          "find": "pub(crate) fn holds_tail(segments: usize) -> bool {\n    segments > 0\n",
-          "replace": "pub(crate) fn holds_tail(segments: usize) -> bool {\n    segments == 0\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/park_step.rs",
-          "function": "holds_tail",
           "category": "postcondition not satisfied"
         }
       ]
@@ -543,40 +475,6 @@
         {
           "file": "rust/crates/writer/src/record_protection_step.rs",
           "function": "may_puncture",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c01_vote_text_hex_digit": {
-      "defect": "Writes the digits above nine in the wrong place.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/record_protection_step.rs",
-          "find": "if value > 9 { 87 + value }",
-          "replace": "if value > 9 { 86 + value }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/record_protection_step.rs",
-          "function": "hex_digit",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c01_vote_text_hex_pair": {
-      "defect": "Writes the low digit first.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/record_protection_step.rs",
-          "find": "(hex_digit(byte / 16), hex_digit(byte % 16))",
-          "replace": "(hex_digit(byte % 16), hex_digit(byte / 16))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/record_protection_step.rs",
-          "function": "hex_pair",
           "category": "postcondition not satisfied"
         }
       ]

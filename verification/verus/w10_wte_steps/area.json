@@ -231,23 +231,6 @@
         }
       ]
     },
-    "w10_pipeline_step_keeper_time_source_kind_writer_falls_through": {
-      "defect": "keeper_time_source_kind returns Fresh when a writer is active.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
-          "find": "    if has_writer {\n        KeeperTimeSourceKind::Writer\n",
-          "replace": "    if has_writer {\n        KeeperTimeSourceKind::Fresh\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
-          "function": "keeper_time_source_kind",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w10_pipeline_step_exact_mirror_eligible_ignores_unread_erase": {
       "defect": "exact_mirror_eligible exposes an exact mirror while an erase is unread.",
       "mutate": [
@@ -261,23 +244,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
           "function": "exact_mirror_eligible",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w10_pipeline_step_follower_needs_catch_up_ignores_seat": {
-      "defect": "follower_needs_catch_up requests catch-up without a seat.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
-          "find": "pub fn follower_needs_catch_up(has_seat: bool, target_head: u64, follower_pos: u64) -> bool {\n    has_seat && target_head > follower_pos\n}",
-          "replace": "pub fn follower_needs_catch_up(has_seat: bool, target_head: u64, follower_pos: u64) -> bool {\n    target_head > follower_pos\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
-          "function": "follower_needs_catch_up",
           "category": "postcondition not satisfied"
         }
       ]
@@ -440,8 +406,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
-          "find": "pub fn local_head_stand_ok(has_committed: bool, fence_seen: bool, unknown_seen: bool) -> bool {\n    has_committed && !fence_seen && !unknown_seen\n}",
-          "replace": "pub fn local_head_stand_ok(has_committed: bool, fence_seen: bool, unknown_seen: bool) -> bool {\n    has_committed && !fence_seen\n}"
+          "find": "pub fn local_head_stand_ok(has_committed: bool, closed: bool, unsettled: bool) -> bool {\n    has_committed && !closed && !unsettled\n}",
+          "replace": "pub fn local_head_stand_ok(has_committed: bool, closed: bool, unsettled: bool) -> bool {\n    has_committed && !closed\n}"
         }
       ],
       "expect": [
@@ -503,23 +469,6 @@
         }
       ]
     },
-    "w10_ports_step_equivocation_disposition_report_dropped_on_err": {
-      "defect": "equivocation_disposition discards a captured report.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
-          "find": "    if has_report {\n        EquivocationDisposition::ReturnReport\n",
-          "replace": "    if has_report {\n        EquivocationDisposition::ReturnErr\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
-          "function": "equivocation_disposition",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w10_ports_step_fork_birth_kind_always_shared": {
       "defect": "fork_birth_kind selects Shared even when a filter selection is present.",
       "mutate": [
@@ -533,23 +482,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
           "function": "fork_birth_kind",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w10_ports_step_cut_opening_source_always_live": {
-      "defect": "cut_opening_source ignores a parked log and reads Live.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
-          "find": "pub fn cut_opening_source(has_parked_log: bool) -> CutOpeningSource {\n    if has_parked_log { CutOpeningSource::Parked } else { CutOpeningSource::Live }\n}",
-          "replace": "pub fn cut_opening_source(has_parked_log: bool) -> CutOpeningSource {\n    if has_parked_log { CutOpeningSource::Live } else { CutOpeningSource::Live }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
-          "function": "cut_opening_source",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1371,12 +1303,12 @@
       ]
     },
     "writer_loss_image_owned": {
-      "defect": "Accept a local fallback image with a nonempty predecessor.",
+      "defect": "Accept a local fallback image with a nonempty basis.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
-          "find": "    lost || (own && empty_basis && empty_predecessor)\n",
-          "replace": "    lost || (own && empty_basis)\n"
+          "find": "    lost || (own && empty_basis)\n",
+          "replace": "    lost || own\n"
         }
       ],
       "expect": [

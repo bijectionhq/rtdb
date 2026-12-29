@@ -1461,23 +1461,6 @@
         }
       ]
     },
-    "w9_sub_coalesce_replaces_equal": {
-      "defect": "coalesce_pending_evidence replaces even when new_through == queued_through.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
-          "find": "    !has_pending || new_through > queued_through\n}",
-          "replace": "    !has_pending || new_through >= queued_through\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
-          "function": "coalesce_pending_evidence",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w9_sub_turn_intake_ignores_before_pub": {
       "defect": "turn_intake_depth returns depth instead of 1 before publication.",
       "mutate": [

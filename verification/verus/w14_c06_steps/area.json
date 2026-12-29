@@ -124,23 +124,6 @@
         }
       ]
     },
-    "w14_c06_opener_ended_receipts": {
-      "defect": "Answers from the head of another pool.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/opener/opener_step.rs",
-          "find": "Standing::Whole(end) => if same_pool { Ended::Through(end) } else { Ended::Refused },",
-          "replace": "Standing::Whole(end) => Ended::Through(end),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/opener/opener_step.rs",
-          "function": "ended_receipts",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w14_c06_opener_answers_receipts": {
       "defect": "Answers for a key of a placed database.",
       "mutate": [

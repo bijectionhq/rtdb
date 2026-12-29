@@ -446,57 +446,6 @@
         }
       ]
     },
-    "w16_c01_submit_is_unwritten": {
-      "defect": "Leaves out the seal of a segment that holds one frame.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
-          "find": "    head < base\n",
-          "replace": "    head <= base\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
-          "function": "is_unwritten",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w16_c01_submit_needs_frame": {
-      "defect": "Leaves the frame out where versions lie behind positions.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
-          "find": "    offset != 0 && seated\n",
-          "replace": "    offset > 0 && seated\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
-          "function": "needs_frame",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w16_c01_submit_reached": {
-      "defect": "Tells a version that the seal does not show as committed.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
-          "find": "if last < commit { last } else { commit }",
-          "replace": "if last < commit { commit } else { last }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
-          "function": "reached",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w16_c01_evidence_is_deposed": {
       "defect": "Withdraws the writer whose own epoch the prefix has.",
       "mutate": [

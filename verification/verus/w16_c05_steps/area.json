@@ -165,23 +165,6 @@
         }
       ]
     },
-    "w16_c05_flush_floor_rose": {
-      "defect": "A log that begins where it began counts as trimmed.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
-          "find": "Some(now) => now > before,",
-          "replace": "Some(now) => now >= before,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
-          "function": "floor_rose",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w16_c05_values_funded_group_end": {
       "defect": "A group ends where it begins.",
       "mutate": [

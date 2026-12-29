@@ -149,7 +149,7 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/replay/replay_w34_step.rs",
-          "find": "    regressed || equivocated\n}",
+          "find": "    regressed || corrupted\n}",
           "replace": "    regressed\n}"
         }
       ],

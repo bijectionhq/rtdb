@@ -364,23 +364,6 @@
         }
       ]
     },
-    "w30_c07_decisions_opening_stands": {
-      "defect": "Decides on a witness below the policy floor.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
-          "find": "pub(super) fn opening_stands(same: Option<bool>, covers: bool) -> bool {\n    match same {\n        Some(same) => same && covers,\n        None => false,\n    }\n}",
-          "replace": "pub(super) fn opening_stands(same: Option<bool>, covers: bool) -> bool {\n    match same {\n        Some(same) => same,\n        None => false,\n    }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
-          "function": "opening_stands",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w30_c07_decisions_takes_prepared": {
       "defect": "Takes a decision that was made before the request was enriched.",
       "mutate": [

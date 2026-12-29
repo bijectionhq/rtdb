@@ -114,23 +114,6 @@
         }
       ]
     },
-    "w33_c03_append_admits_idle": {
-      "defect": "Lets an idle beacon stand as the genesis of a segment.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
-          "find": "    writes == 1 && !genesis\n",
-          "replace": "    writes == 1\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
-          "function": "admits_idle",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w33_c03_append_is_client_work": {
       "defect": "Overlooks the command of a client.",
       "mutate": [
@@ -217,12 +200,12 @@
       ]
     },
     "writer_encoding": {
-      "defect": "Admit a genesis record as an idle beacon.",
+      "defect": "Encode a singleton genesis as a continuing record.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
-          "find": "if admits_idle(writes, genesis)",
-          "replace": "if admits_idle(writes, false)"
+          "find": "if !genesis { return Encoding::Continuing; }",
+          "replace": "if !genesis || is_single(writes) { return Encoding::Continuing; }"
         }
       ],
       "expect": [

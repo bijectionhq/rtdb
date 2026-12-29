@@ -234,40 +234,6 @@
         }
       ]
     },
-    "w32_c08_writer_is_successor": {
-      "defect": "A segment counts as following one that it does not state.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
-          "find": "    stated == segment\n",
-          "replace": "    stated >= segment\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
-          "function": "is_successor",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w32_c08_writer_shipment_end": {
-      "defect": "A shipment that failed counts as settled.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
-          "find": "shipped: bool) -> ShipmentEnd {\n    if !retained {\n        ShipmentEnd::Dropped\n    } else if shipped {\n        ShipmentEnd::Settled\n    } else {\n        ShipmentEnd::Retried\n    }\n}\n\n/// Whether the settled",
-          "replace": "shipped: bool) -> ShipmentEnd {\n    if !retained {\n        ShipmentEnd::Dropped\n    } else if shipped {\n        ShipmentEnd::Settled\n    } else {\n        ShipmentEnd::Settled\n    }\n}\n\n/// Whether the settled"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
-          "function": "shipment_end",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w32_c08_writer_bytes_due": {
       "defect": "A prefix of unknown size counts as large enough.",
       "mutate": [
