@@ -1717,7 +1717,7 @@ impl ShowPort<'_, '_> {
         use show_step::ArchiveWork;
 
         let Self { segment, at, end, sealed_restore, log, .. } = *self;
-        let range = archive_range(segment, at);
+        let range = archive_range(segment.genesis.base, at);
         match work {
             ArchiveWork::Archived => return Ok(Told::Named(archive.contains(range).await?)),
             ArchiveWork::Keep => {

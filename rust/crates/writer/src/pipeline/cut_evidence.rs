@@ -1,7 +1,9 @@
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 use rtdb_value::error::public;
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_log::physical::{BatchSeal, Checkpoint, Lsn, HeldVotes, Cause, SegmentGenesis, SegmentRef};
-use rtdb_reclaim_ledger::{collection::{CollectionRecords, LogRetirement, TrimBasis, TrimEvidence, TrimRefusal}, seal_archive::{AccountedHistory, Archive, SegmentRange}};
+use rtdb_log::physical::{BatchSeal, Checkpoint, HeldVotes, Cause, SegmentGenesis, SegmentRef};
+use rtdb_reclaim_ledger::{collection::{CollectionRecords, LogRetirement, TrimBasis, TrimEvidence, TrimRefusal}, seal_archive::{AccountedHistory, Archive, PackRange, SegmentRange}};
 use rtdb_log::seal_pack::{self, malformed as invalid_evidence};
 use rtdb_log::{DatabaseLog, RtdbLog, log_error, segment_log::commitment::StoredFrame};
 use rtdb_log::{sealed_frame::{SealedBirth, SealedFrame}, writer_seal::WriterSeal};
@@ -20,7 +22,7 @@ use uuid::Uuid;
 use super::errors::records_kept;
 use super::writer::WriteView;
 use rtdb_unit_store::{publication::UploadTag, unit_store::LineageStore};
-use rtdb_storage_encoding::coord::{Cut, DatabaseId, Version, WriterEpoch};
+use rtdb_storage_encoding::coord::{Cut, DatabaseId, Lsn, Version, WriterEpoch};
 use std::sync::Arc;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -1225,7 +1227,7 @@ impl PacksPort<'_> {
                 }
                 Err(PacksOwed { .. }) => Told::Owes(true),
             },
-            Ask::Find { .. } => Told::Missing(archive.first_unarchived(archive_range(segment, span.through)).await?.map(|at| at.0)),
+            Ask::Find { .. } => Told::Missing(archive.first_unarchived(archive_range(segment.genesis.base, span.through)).await?.map(|at| at.0)),
             Ask::Store { first } => Told::Stored(self.store_pack(Lsn(first), &archive).await?.0),
             Ask::Keys { .. } => {
                 let (publication, _) = self.stored.as_ref().ok_or_else(invalid_evidence)?;
@@ -1296,8 +1298,14 @@ async fn pack_seals(
     Ok(seals)
 }
 
-pub(super) fn archive_range(segment: &SegmentRef, through: Lsn) -> SegmentRange {
-    SegmentRange { first: segment.genesis.base, last: through, segment: segment.id.0 }
+/// The inclusive prefix to look up, from the segment base through the requested record.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.first == base,
+        out.last == through,
+))]
+pub(super) fn archive_range(base: Lsn, through: Lsn) -> PackRange {
+    PackRange { first: base, last: through }
 }
 
 impl super::WriterCore {
@@ -1346,7 +1354,7 @@ impl PrefixPort<'_> {
             None => {
                 let options = &self.core.options;
                 let archive = Archive::new(self.core.store.as_ref(), &options.domain, options.database, seat.log.verifier.now().replication());
-                archive.first_unarchived(archive_range(segment, through)).await?
+                archive.first_unarchived(archive_range(segment.genesis.base, through)).await?
             }
             // Authenticate the entire signed packet even when the opening
             // falls inside it. A release raced with the archive observation
