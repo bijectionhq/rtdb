@@ -53,6 +53,21 @@
     "proof::laws::the_order_of_numbers_reverses": "verification/verus/w25_c10_steps/laws.rs"
   },
   "controls": {
+    "w25_c10_negative_live_count": {
+      "defect": "Let a negative live count hide overflow in the flushed subtotal.",
+      "mutate": [{"file": "verification/verus/w25_c10_steps/laws.rs", "find": "0 <= stored(flushed), 0 <= live,", "replace": "0 <= stored(flushed),"}],
+      "expect": [{"file": "verification/verus/w25_c10_steps/laws.rs", "function": "a_partial_count_overflows_only_with_the_whole", "category": "postcondition not satisfied"}]
+    },
+    "w25_c10_reverse_integer_order": {
+      "defect": "Compare the integer keys in reverse order.",
+      "mutate": [{"file": "verification/verus/w25_c10_steps/laws.rs", "find": "int_order(left as int, right as int)", "replace": "int_order(right as int, left as int)"}],
+      "expect": [{"file": "verification/verus/w25_c10_steps/laws.rs", "function": "integers_stand_by_value", "category": "postcondition not satisfied"}]
+    },
+    "w25_c10_omit_reversal": {
+      "defect": "Keep the original ordering after exchanging the two numbers.",
+      "mutate": [{"file": "verification/verus/w25_c10_steps/laws.rs", "find": "reverse_order(heights(height(left), height(right)))", "replace": "heights(height(left), height(right))"}],
+      "expect": [{"file": "verification/verus/w25_c10_steps/laws.rs", "function": "the_order_of_numbers_reverses", "category": "postcondition not satisfied"}]
+    },
     "w25_c10_lane_folds_punctuation": {
       "defect": "The byte following Z is treated as an uppercase letter.",
       "mutate": [{"file":"rust/crates/budget/src/traffic_lane/lanes.rs","find":"byte <= b'Z' { byte + 32 }","replace":"byte <= b'[' { byte + 32 }"}],

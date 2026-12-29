@@ -104,6 +104,51 @@
     "proof::literals_step::cell_payload_step": "rust/crates/query-operators/src/literals/literals_step.rs"
   },
   "controls": {
+    "w21_c18_ignore_frame": {
+      "defect": "Check an unsealed frame as though no frame were present.",
+      "mutate": [{"file": "verification/verus/w21_c18_steps/laws.rs", "find": "cut_step::tip_shape(sealed, true)", "replace": "cut_step::tip_shape(sealed, false)"}],
+      "expect": [{"file": "verification/verus/w21_c18_steps/laws.rs", "function": "a_frame_needs_a_seal", "category": "postcondition not satisfied"}]
+    },
+    "w21_c18_short_seal": {
+      "defect": "Drop the last field of the written seal before checking its arity.",
+      "mutate": [{"file": "verification/verus/w21_c18_steps/laws.rs", "find": "seal_step::seal_shape(seal_step::seal_width())", "replace": "seal_step::seal_shape((seal_step::seal_width() - 1) as u64)"}],
+      "expect": [{"file": "verification/verus/w21_c18_steps/laws.rs", "function": "the_writer_and_reader_agree_on_seal_arity", "category": "postcondition not satisfied"}]
+    },
+    "w21_c18_reverse_offset_bound": {
+      "defect": "Use a smaller payload to certify offsets for a larger one.",
+      "mutate": [{"file": "verification/verus/w21_c18_steps/laws.rs", "find": "literals_step::offsets(large) ==> literals_step::offsets(small)", "replace": "literals_step::offsets(small) ==> literals_step::offsets(large)"}],
+      "expect": [{"file": "verification/verus/w21_c18_steps/laws.rs", "function": "an_extra_payload_only_increases_inventory", "category": "postcondition not satisfied"}]
+    },
+    "w21_c18_self_overlap": {
+      "defect": "Intersect the second window with itself on the reverse pass.",
+      "mutate": [{"file": "verification/verus/w21_c18_steps/laws.rs", "find": "== open_step::overlap(b, a)", "replace": "== open_step::overlap(b, b)"}],
+      "expect": [{"file": "verification/verus/w21_c18_steps/laws.rs", "function": "confinement_is_symmetric", "category": "postcondition not satisfied"}]
+    },
+    "w21_c18_discard_boundary": {
+      "defect": "Discard the single shared instant of touching windows.",
+      "mutate": [{"file": "verification/verus/w21_c18_steps/laws.rs", "find": "== Some((mid, mid))", "replace": "== None"}],
+      "expect": [{"file": "verification/verus/w21_c18_steps/laws.rs", "function": "touching_windows_keep_their_boundary", "category": "postcondition not satisfied"}]
+    },
+    "w21_c18_pending_as_end": {
+      "defect": "Use pending work as the end signal when deciding whether to prefetch.",
+      "mutate": [{"file": "verification/verus/w21_c18_steps/laws.rs", "find": "open_step::needs_lookahead(ended, buffered)", "replace": "open_step::needs_lookahead(pending, buffered)"}],
+      "expect": [{"file": "verification/verus/w21_c18_steps/laws.rs", "function": "a_drained_head_never_prefetches", "category": "postcondition not satisfied"}]
+    },
+    "w21_c18_duplicate_denial": {
+      "defect": "Apply the same denial to foreign deletion and removal.",
+      "mutate": [{"file": "verification/verus/w21_c18_steps/laws.rs", "find": "plan.foreign_deletes != plan.removal", "replace": "plan.foreign_deletes == plan.removal"}],
+      "expect": [{"file": "verification/verus/w21_c18_steps/laws.rs", "function": "every_deletion_has_exactly_one_denial", "category": "postcondition not satisfied"}]
+    },
+    "w21_c18_include_restore_cap": {
+      "defect": "Treat the inherited cap as a local version.",
+      "mutate": [{"file": "verification/verus/w21_c18_steps/laws.rs", "find": "requires cap < version < marker", "replace": "requires cap <= version < marker"}],
+      "expect": [{"file": "verification/verus/w21_c18_steps/laws.rs", "function": "a_local_restore_defers_to_history", "category": "postcondition not satisfied"}]
+    },
+    "w21_c18_marker_reads_cap": {
+      "defect": "Look up the cap in place of the restore marker at the upper endpoint.",
+      "mutate": [{"file": "verification/verus/w21_c18_steps/laws.rs", "find": "hidden(cap, marker, marker), marker)", "replace": "hidden(cap, marker, marker), cap)"}],
+      "expect": [{"file": "verification/verus/w21_c18_steps/laws.rs", "function": "both_restore_endpoints_still_consult_the_ancestor", "category": "postcondition not satisfied"}]
+    },
     "values_gather_swallows_size_error": {
       "defect": "An overflow is treated as a recoverable gather decline.",
       "mutate": [

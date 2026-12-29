@@ -56,6 +56,36 @@
     "proof::laws::a_second_of_the_day_has_one_clock": "verification/verus/w22_c03_steps/laws.rs"
   },
   "controls": {
+    "w22_c03_skip_initial_state": {
+      "defect": "Exclude transitions landing on the first state.",
+      "mutate": [{"file": "verification/verus/w22_c03_steps/laws.rs", "find": "ensures 0 <= state + delta - first", "replace": "ensures 0 < state + delta - first"}],
+      "expect": [{"file": "verification/verus/w22_c03_steps/laws.rs", "function": "an_enabled_step_stays_in_its_table", "category": "postcondition not satisfied"}]
+    },
+    "w22_c03_omit_cell_charge": {
+      "defect": "Omit the extra cell from the wider plan’s byte charge.",
+      "mutate": [{"file": "verification/verus/w22_c03_steps/laws.rs", "find": "procedure_step::plan_bytes(longer, cells + 1)", "replace": "procedure_step::plan_bytes(longer, cells)"}],
+      "expect": [{"file": "verification/verus/w22_c03_steps/laws.rs", "function": "a_wider_plan_costs_more", "category": "postcondition not satisfied"}]
+    },
+    "w22_c03_shift_text_range": {
+      "defect": "Check text support one second after the basis instant.",
+      "mutate": [{"file": "verification/verus/w22_c03_steps/laws.rs", "find": "iso_step::supported(seconds)", "replace": "iso_step::supported(seconds + 1)"}],
+      "expect": [{"file": "verification/verus/w22_c03_steps/laws.rs", "function": "a_basis_holds_what_has_a_text", "category": "postcondition not satisfied"}]
+    },
+    "w22_c03_include_next_cycle": {
+      "defect": "Include the first second of the next cycle in the current cycle.",
+      "mutate": [{"file": "verification/verus/w22_c03_steps/laws.rs", "find": "<= one < (3_652_425 - 719_528)", "replace": "<= one <= (3_652_425 - 719_528)"}],
+      "expect": [{"file": "verification/verus/w22_c03_steps/laws.rs", "function": "a_second_has_one_cycle", "category": "postcondition not satisfied"}]
+    },
+    "w22_c03_exclude_midnight": {
+      "defect": "Exclude the valid midnight endpoint at 24 hours.",
+      "mutate": [{"file": "verification/verus/w22_c03_steps/laws.rs", "find": "since_midnight(hour, minute, second) <= 86_400", "replace": "since_midnight(hour, minute, second) < 86_400"}],
+      "expect": [{"file": "verification/verus/w22_c03_steps/laws.rs", "function": "a_clock_ends_with_its_day", "category": "postcondition not satisfied"}]
+    },
+    "w22_c03_allow_sixty_seconds": {
+      "defect": "Allow second sixty to alias the first second of the next minute.",
+      "mutate": [{"file": "verification/verus/w22_c03_steps/laws.rs", "find": "0 <= one.2 < 60", "replace": "0 <= one.2 <= 60"}],
+      "expect": [{"file": "verification/verus/w22_c03_steps/laws.rs", "function": "a_second_of_the_day_has_one_clock", "category": "postcondition not satisfied"}]
+    },
     "w22_c03_objects_page_bytes": {
       "defect": "Reads no byte of a page.",
       "mutate": [

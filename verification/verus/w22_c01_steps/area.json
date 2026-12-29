@@ -57,6 +57,36 @@
     "proof::laws::a_written_envelope_is_read": "verification/verus/w22_c01_steps/laws.rs"
   },
   "controls": {
+    "w22_c01_retry_empty": {
+      "defect": "Retry a read with no omitted cells.",
+      "mutate": [{"file": "verification/verus/w22_c01_steps/laws.rs", "find": "assert(result == Result::<(T, Vec<C>), E>::Err(refusal));", "replace": "assert(result is Ok);"}],
+      "expect": [{"file": "verification/verus/w22_c01_steps/laws.rs", "function": "a_read_without_a_cell_left_out_is_refused", "category": "assertion failed"}]
+    },
+    "w22_c01_empty_projection": {
+      "defect": "Treat an unrestricted projection as an explicit exclusion.",
+      "mutate": [{"file": "verification/verus/w22_c01_steps/laws.rs", "find": "let all = aside_step::is_shown(None);", "replace": "let all = aside_step::is_shown(Some(false));"}],
+      "expect": [{"file": "verification/verus/w22_c01_steps/laws.rs", "function": "a_read_of_all_columns_shows_each", "category": "assertion failed"}]
+    },
+    "w22_c01_transpose_version": {
+      "defect": "Swap the transaction and ordinal of the refused put.",
+      "mutate": [{"file": "verification/verus/w22_c01_steps/laws.rs", "find": "aside_step::version_name(at, tx, ordinal)", "replace": "aside_step::version_name(at, ordinal, tx)"}],
+      "expect": [{"file": "verification/verus/w22_c01_steps/laws.rs", "function": "a_mark_refuses_only_its_surviving_put", "category": "assertion failed"}]
+    },
+    "w22_c01_tie_break": {
+      "defect": "Require a strict winner even when the two put times coincide.",
+      "mutate": [{"file": "verification/verus/w22_c01_steps/laws.rs", "find": "requires one != other,", "replace": "requires one <= other,"}],
+      "expect": [{"file": "verification/verus/w22_c01_steps/laws.rs", "function": "the_first_put_ignores_the_order_of_rows", "category": "postcondition not satisfied"}]
+    },
+    "w22_c01_singleton_empty": {
+      "defect": "Reject ordinal zero in a single-operation arm.",
+      "mutate": [{"file": "verification/verus/w22_c01_steps/laws.rs", "find": "count == 0 ==> recorded_step::place_in", "replace": "count <= 1 ==> recorded_step::place_in"}],
+      "expect": [{"file": "verification/verus/w22_c01_steps/laws.rs", "function": "a_named_place_is_in_the_arm", "category": "postcondition not satisfied"}]
+    },
+    "w22_c01_empty_ciphertext": {
+      "defect": "Allow a format prefix alone to stand for a written key envelope.",
+      "mutate": [{"file": "verification/verus/w22_c01_steps/laws.rs", "find": "requires ciphertext.len() > 0,", "replace": "requires ciphertext.len() >= 0,"}],
+      "expect": [{"file": "verification/verus/w22_c01_steps/laws.rs", "function": "a_written_envelope_is_read", "category": "postcondition not satisfied"}]
+    },
     "w22_c01_aside_version_name": {
       "defect": "Two versions of one transaction share the same ordinal.",
       "mutate": [

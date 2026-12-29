@@ -53,6 +53,21 @@
     "proof::laws::secondary_registration_order": "verification/verus/w26_c19_steps/laws.rs"
   },
   "controls": {
+    "w26_c19_omit_point": {
+      "defect": "Leave the admitted point out of the reported batch size.",
+      "mutate": [{"file": "verification/verus/w26_c19_steps/laws.rs", "find": "cloud::bounded(used + point)", "replace": "cloud::bounded(used as int)"}],
+      "expect": [{"file": "verification/verus/w26_c19_steps/laws.rs", "function": "an_admitted_batch_has_a_representable_size", "category": "postcondition not satisfied"}]
+    },
+    "w26_c19_late_failure_first": {
+      "defect": "Give the third failure priority over the second when the first batch succeeds.",
+      "mutate": [{"file": "verification/verus/w26_c19_steps/laws.rs", "find": "cloud::first(a, cloud::first(b, c))", "replace": "cloud::first(a, cloud::first(c, b))"}],
+      "expect": [{"file": "verification/verus/w26_c19_steps/laws.rs", "function": "batch_grouping_preserves_the_first_failure", "category": "postcondition not satisfied"}]
+    },
+    "w26_c19_swap_secondary_metrics": {
+      "defect": "Register silence before the failure count.",
+      "mutate": [{"file": "verification/verus/w26_c19_steps/laws.rs", "find": "seq![failures, silence]", "replace": "seq![silence, failures]"}],
+      "expect": [{"file": "verification/verus/w26_c19_steps/laws.rs", "function": "secondary_registration_order", "category": "postcondition not satisfied"}]
+    },
     "a_variable_null_advances": {
       "defect": "A null variable row takes a child.",
       "mutate": [{"file":"verification/verus/w26_c19_steps/laws.rs","find":"let padding = floats::list_slots(None, None);","replace":"let padding = floats::list_slots(None, Some(1));"}],
