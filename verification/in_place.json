@@ -154176,6 +154176,18 @@
         "rtdb_storage_encoding::keyed::oracle::set_snapshot_rank": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::union_snapshot": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::pop_order": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::copy_row": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::row_key": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::page_member": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::page_at": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::page_prefix": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::page_tail": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::parity_counts": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::reject_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::exact_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::threshold_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::fork_counts": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::singleton_merge": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::overshoot": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::maximum_split": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::compare_displaced": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -162915,6 +162927,90 @@
           "find": "pub(super) fn pop_order(low: Option<u32>, high: Option<u32>, last: Option<u32>, remaining: usize) -> bool {\n    match (low, high, last) {\n        (Some(a), Some(b), Some(c)) => remaining == 0 && a < c && c < b,\n        _ => false,\n    }\n}",
           "replace": "pub(super) fn pop_order(low: Option<u32>, high: Option<u32>, last: Option<u32>, remaining: usize) -> bool {\n    match (low, high, last) {\n        (Some(a), Some(b), Some(c)) => remaining == 0 && a < c && c <= b,\n        _ => false,\n    }\n}",
           "defect": "Permits the maximum to be popped twice."
+        },
+        "keyed_oracle_copy_row": {
+          "function": "rtdb_storage_encoding::keyed::oracle::copy_row",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn copy_row(row: (&u32, &u32)) -> (u32, u32) {\n    let (key, value) = row;\n    (*key, *value)\n}",
+          "replace": "pub(super) fn copy_row(row: (&u32, &u32)) -> (u32, u32) {\n    let (key, value) = row;\n    (*value, *key)\n}",
+          "defect": "Swaps the key and payload during iteration."
+        },
+        "keyed_oracle_row_key": {
+          "function": "rtdb_storage_encoding::keyed::oracle::row_key",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn row_key(row: Option<(u32, u32)>) -> Option<u32> {\n    match row { Some((key, _)) => Some(key), None => None }\n}",
+          "replace": "pub(super) fn row_key(row: Option<(u32, u32)>) -> Option<u32> {\n    match row { Some((_, value)) => Some(value), None => None }\n}",
+          "defect": "Uses the payload as the resume key."
+        },
+        "keyed_oracle_page_member": {
+          "function": "rtdb_storage_encoding::keyed::oracle::page_member",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn page_member(row: (u32, u32), after: Option<u32>, through: Option<u32>, odd: bool) -> bool {\n    in_range(row.0, after, through) && passes_filter(row.1, odd)\n}",
+          "replace": "pub(super) fn page_member(row: (u32, u32), after: Option<u32>, through: Option<u32>, odd: bool) -> bool {\n    in_range(row.0, after, through) && passes_filter(row.0, odd)\n}",
+          "defect": "Filters on key parity instead of payload parity."
+        },
+        "keyed_oracle_page_at": {
+          "function": "rtdb_storage_encoding::keyed::oracle::page_at",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn page_at(rows: &[(u32, u32)], rank: usize, hit: Option<(u32, u32)>) -> bool {\n    if rank >= rows.len() { return hit.is_none(); }\n    hit == Some(rows[rank])\n}",
+          "replace": "pub(super) fn page_at(rows: &[(u32, u32)], rank: usize, hit: Option<(u32, u32)>) -> bool {\n    if rank >= rows.len() { return hit.is_some(); }\n    hit == Some(rows[rank])\n}",
+          "defect": "Requires a hit beyond the end of the filtered rows."
+        },
+        "keyed_oracle_page_prefix": {
+          "function": "rtdb_storage_encoding::keyed::oracle::page_prefix",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn page_prefix(rows: &[(u32, u32)], hits: [Option<(u32, u32)>; 4]) -> bool {\n    page_at(rows, 0, hits[0]) && page_at(rows, 1, hits[1])\n        && page_at(rows, 2, hits[2]) && page_at(rows, 3, hits[3])\n}",
+          "replace": "pub(super) fn page_prefix(rows: &[(u32, u32)], hits: [Option<(u32, u32)>; 4]) -> bool {\n    page_at(rows, 0, hits[0]) && page_at(rows, 1, hits[1])\n        && page_at(rows, 2, hits[2]) && page_at(rows, 3, hits[2])\n}",
+          "defect": "Checks the third hit twice and ignores the fourth."
+        },
+        "keyed_oracle_page_tail": {
+          "function": "rtdb_storage_encoding::keyed::oracle::page_tail",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn page_tail(rows: &[(u32, u32)], last: Option<(u32, u32)>) -> bool {\n    if rows.is_empty() { last.is_none() } else { page_at(rows, rows.len() - 1, last) }\n}",
+          "replace": "pub(super) fn page_tail(rows: &[(u32, u32)], last: Option<(u32, u32)>) -> bool {\n    if rows.is_empty() { last.is_none() } else { page_at(rows, 0, last) }\n}",
+          "defect": "Compares the reverse hit with the first row."
+        },
+        "keyed_oracle_parity_counts": {
+          "function": "rtdb_storage_encoding::keyed::oracle::parity_counts",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn parity_counts(total: usize, odds: usize, evens: usize, odd: bool, selected: usize) -> bool {\n    odds <= total && total - odds == evens && selected == if odd { odds } else { total }\n}",
+          "replace": "pub(super) fn parity_counts(total: usize, odds: usize, evens: usize, odd: bool, selected: usize) -> bool {\n    odds <= total && total - odds == evens && selected == if odd { evens } else { total }\n}",
+          "defect": "Expects the even count for an odd-only page."
+        },
+        "keyed_oracle_reject_step": {
+          "function": "rtdb_storage_encoding::keyed::oracle::reject_step",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn reject_step(lo: i32, hi: i32, visited: usize, key: i32, value: i32) -> Option<(usize, bool)> {\n    match checked_visit(lo, hi, visited, key, value) {\n        Some(next) => Some((next, false)),\n        None => None,\n    }\n}",
+          "replace": "pub(super) fn reject_step(lo: i32, hi: i32, visited: usize, key: i32, value: i32) -> Option<(usize, bool)> {\n    match checked_visit(lo, hi, visited, key, value) {\n        Some(next) => Some((next, true)),\n        None => None,\n    }\n}",
+          "defect": "Stops a rejecting scan after a valid probe."
+        },
+        "keyed_oracle_exact_step": {
+          "function": "rtdb_storage_encoding::keyed::oracle::exact_step",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn exact_step(\n    lo: i32, hi: i32, visited: usize, key: i32, value: i32, target: i32,\n) -> Option<(usize, bool)> {\n    match checked_visit(lo, hi, visited, key, value) {\n        Some(next) => Some((next, scan_target(key, target))),\n        None => None,\n    }\n}",
+          "replace": "pub(super) fn exact_step(\n    lo: i32, hi: i32, visited: usize, key: i32, value: i32, target: i32,\n) -> Option<(usize, bool)> {\n    match checked_visit(lo, hi, visited, key, value) {\n        Some(next) => Some((next, at_threshold(key, target))),\n        None => None,\n    }\n}",
+          "defect": "Accepts a key above the exact target."
+        },
+        "keyed_oracle_threshold_step": {
+          "function": "rtdb_storage_encoding::keyed::oracle::threshold_step",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn threshold_step(visited: usize, key: i32, target: i32) -> Option<(usize, bool)> {\n    match next_trace_count(visited) {\n        Some(next) => Some((next, at_threshold(key, target))),\n        None => None,\n    }\n}",
+          "replace": "pub(super) fn threshold_step(visited: usize, key: i32, target: i32) -> Option<(usize, bool)> {\n    match next_trace_count(visited) {\n        Some(next) => Some((next, key > target)),\n        None => None,\n    }\n}",
+          "defect": "Skips the inclusive threshold."
+        },
+        "keyed_oracle_fork_counts": {
+          "function": "rtdb_storage_encoding::keyed::oracle::fork_counts",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn fork_counts(\n    live: usize, saved: usize, live_only: usize, saved_only: usize, common: usize, union: usize,\n) -> bool {\n    fork_overlap(live, saved, live_only, saved_only, common)\n        && union_extent(live, saved, common, union) && union_parts(live_only, saved_only, common, union)\n}",
+          "replace": "pub(super) fn fork_counts(\n    live: usize, saved: usize, live_only: usize, saved_only: usize, common: usize, union: usize,\n) -> bool {\n    fork_overlap(live, saved, saved_only, live_only, common)\n        && union_extent(live, saved, common, union) && union_parts(live_only, saved_only, common, union)\n}",
+          "defect": "Exchanges the exclusive counts of the live and saved sets."
+        },
+        "keyed_oracle_singleton_merge": {
+          "function": "rtdb_storage_encoding::keyed::oracle::singleton_merge",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn singleton_merge(\n    left: usize, right: usize, size: usize, equal: bool, members: (bool, bool), edges: (Option<u32>, Option<u32>),\n) -> bool {\n    union_snapshot(left, right, size, equal) && singleton_union(equal, size, members.0, members.1)\n        && union_edges(equal, edges.0, edges.1)\n}",
+          "replace": "pub(super) fn singleton_merge(\n    left: usize, right: usize, size: usize, equal: bool, members: (bool, bool), edges: (Option<u32>, Option<u32>),\n) -> bool {\n    union_snapshot(left, right, size, equal) && singleton_union(equal, size, members.0, members.1)\n        && union_edges(equal, edges.1, edges.0)\n}",
+          "defect": "Accepts reversed extrema for distinct singletons."
         },
         "keyed_oracle_overshoot": {
           "function": "rtdb_storage_encoding::keyed::oracle::overshoot",

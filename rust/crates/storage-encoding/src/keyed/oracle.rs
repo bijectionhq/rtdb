@@ -6507,3 +6507,119 @@ pub(super) fn pop_order(low: Option<u32>, high: Option<u32>, last: Option<u32>, 
         _ => false,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (*row.0, *row.1),
+))]
+pub(super) fn copy_row(row: (&u32, &u32)) -> (u32, u32) {
+    let (key, value) = row;
+    (*key, *value)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match row { Some(pair) => Some(pair.0), None => None }),
+))]
+pub(super) fn row_key(row: Option<(u32, u32)>) -> Option<u32> {
+    match row { Some((key, _)) => Some(key), None => None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((after is Some ==> after->Some_0 < row.0)
+        && (through is Some ==> row.0 <= through->Some_0) && (!odd || row.1 % 2 == 1)),
+))]
+pub(super) fn page_member(row: (u32, u32), after: Option<u32>, through: Option<u32>, odd: bool) -> bool {
+    in_range(row.0, after, through) && passes_filter(row.1, odd)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if rank < rows@.len() { hit == Some(rows@[rank as int]) } else { hit is None }),
+))]
+pub(super) fn page_at(rows: &[(u32, u32)], rank: usize, hit: Option<(u32, u32)>) -> bool {
+    if rank >= rows.len() { return hit.is_none(); }
+    hit == Some(rows[rank])
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (hits[0] == (if rows@.len() > 0 { Some(rows@[0]) } else { None })
+        && hits[1] == (if rows@.len() > 1 { Some(rows@[1]) } else { None })
+        && hits[2] == (if rows@.len() > 2 { Some(rows@[2]) } else { None })
+        && hits[3] == (if rows@.len() > 3 { Some(rows@[3]) } else { None })),
+))]
+pub(super) fn page_prefix(rows: &[(u32, u32)], hits: [Option<(u32, u32)>; 4]) -> bool {
+    page_at(rows, 0, hits[0]) && page_at(rows, 1, hits[1])
+        && page_at(rows, 2, hits[2]) && page_at(rows, 3, hits[3])
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if rows@.len() == 0 { last is None } else { last == Some(rows@[rows@.len() - 1]) }),
+))]
+pub(super) fn page_tail(rows: &[(u32, u32)], last: Option<(u32, u32)>) -> bool {
+    if rows.is_empty() { last.is_none() } else { page_at(rows, rows.len() - 1, last) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (total == odds + evens && selected == (if odd { odds } else { total })),
+))]
+pub(super) fn parity_counts(total: usize, odds: usize, evens: usize, odd: bool, selected: usize) -> bool {
+    odds <= total && total - odds == evens && selected == if odd { odds } else { total }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures (out is Some) == (visited < 4 && lo < key <= hi && key as int == lo as int + visited + 1
+        && 1 <= key <= 4 && value == 10 * key),
+        out is Some ==> (out->Some_0).0 == visited + 1 && !(out->Some_0).1,
+))]
+pub(super) fn reject_step(lo: i32, hi: i32, visited: usize, key: i32, value: i32) -> Option<(usize, bool)> {
+    match checked_visit(lo, hi, visited, key, value) {
+        Some(next) => Some((next, false)),
+        None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures (out is Some) == (visited < 4 && lo < key <= hi && key as int == lo as int + visited + 1
+        && 1 <= key <= 4 && value == 10 * key),
+        out is Some ==> (out->Some_0).0 == visited + 1 && (out->Some_0).1 == (key == target),
+))]
+pub(super) fn exact_step(
+    lo: i32, hi: i32, visited: usize, key: i32, value: i32, target: i32,
+) -> Option<(usize, bool)> {
+    match checked_visit(lo, hi, visited, key, value) {
+        Some(next) => Some((next, scan_target(key, target))),
+        None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures (out is Some) == (visited < 4),
+        out is Some ==> (out->Some_0).0 == visited + 1 && (out->Some_0).1 == (key >= target),
+))]
+pub(super) fn threshold_step(visited: usize, key: i32, target: i32) -> Option<(usize, bool)> {
+    match next_trace_count(visited) {
+        Some(next) => Some((next, at_threshold(key, target))),
+        None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (live == common + live_only && saved == common + saved_only
+        && union == live_only + saved_only + common),
+))]
+pub(super) fn fork_counts(
+    live: usize, saved: usize, live_only: usize, saved_only: usize, common: usize, union: usize,
+) -> bool {
+    fork_overlap(live, saved, live_only, saved_only, common)
+        && union_extent(live, saved, common, union) && union_parts(live_only, saved_only, common, union)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (left == 1 && right == 1 && size == (if equal { 1int } else { 2int })
+        && members.0 && members.1 == !equal && edges.0 == Some(0u32)
+        && edges.1 == (if equal { Some(0u32) } else { Some(1u32) })),
+))]
+pub(super) fn singleton_merge(
+    left: usize, right: usize, size: usize, equal: bool, members: (bool, bool), edges: (Option<u32>, Option<u32>),
+) -> bool {
+    union_snapshot(left, right, size, equal) && singleton_union(equal, size, members.0, members.1)
+        && union_edges(equal, edges.0, edges.1)
+}
