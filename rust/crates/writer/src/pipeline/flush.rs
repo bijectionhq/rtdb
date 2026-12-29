@@ -541,7 +541,7 @@ impl TrimPlan {
             return Ok(None);
         }
         let Some(packet) = self.source.holding(self.log.as_ref(), through).await? else { return Ok(None) };
-        if packet.last() != through {
+        if !drop_scope::ends_packet(packet.last().0, through.0) {
             return Err(Anomaly::from_code(crate::errors::FLUSH, "A root ends inside a batch of the log"));
         }
         packet.verify(self.log.as_ref()).map(Some).map_err(StorageRefusal::anomaly)
@@ -2070,7 +2070,7 @@ impl FlushWriter<'_> {
         let Some(ArchivedCut { root, cursor }) = cut else { return Ok(()) };
         if self.database.require_prefix()?.newest_root().map(|root| (root.at, root.root)) != published { return Ok(()); }
         self.database.seat_lifecycle().release_read_records(cursor.through()).await?;
-        if cursor.through() > self.database.drop_limit()? { return Ok(()); }
+        if !drop_scope::within_limit(cursor.through().0, self.database.drop_limit()?.0) { return Ok(()); }
         let log = Arc::clone(self.database.log());
         let installed = log.admin().trim(&cursor, root.cut().digest).await.map_err(MutationError::anomaly)?;
         let evidence = root.trim_evidence(installed.clone()).ok_or_else(|| super::errors::records_kept(TrimRefusal::Unnamed))?;
@@ -2083,10 +2083,10 @@ impl FlushWriter<'_> {
     pub(super) async fn give_up_parked(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         self.database.flush_read().register_roots(writer_epoch, None).await?;
         let Some(root) = self.database.seat.installed_root.clone() else { return Ok(()) };
-        let through = root.cursor().through();
-        if through.0 == 0 || through > self.database.drop_limit()? { return Ok(()); }
+        let Some(through) = drop_scope::parked_end(root.cursor().through().0) else { return Ok(()) };
+        if !drop_scope::within_limit(through, self.database.drop_limit()?.0) { return Ok(()); }
         let row = CollectionRecords::new(self.database.store.as_ref()).log_retirement(self.database.options.database).await?;
-        if !row.is_owed() && row.through() >= through { return Ok(()); }
+        if !owes_retirement(row.is_owed(), Some(through), row.through().0) { return Ok(()); }
         self.retire_below(TrimEvidence::Parked(root)).await
     }
 

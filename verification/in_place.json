@@ -158479,7 +158479,10 @@
         "rtdb_writer::pipeline::cut_evidence::home_archive::home_archive_step::page_header": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
         "rtdb_writer::pipeline::writer::submission::burst_step::has_room": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
         "rtdb_writer::home_log::home_log_step::leased": "rust/crates/writer/src/home_log_step.rs",
-        "rtdb_writer::home_log::home_log_step::received": "rust/crates/writer/src/home_log_step.rs"
+        "rtdb_writer::home_log::home_log_step::received": "rust/crates/writer/src/home_log_step.rs",
+        "rtdb_writer::pipeline::flush::drop_scope::ends_packet": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+        "rtdb_writer::pipeline::flush::drop_scope::within_limit": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+        "rtdb_writer::pipeline::flush::drop_scope::parked_end": "rust/crates/writer/src/pipeline/flush/drop_scope.rs"
       },
       "controls": {
         "submit_step_departed_epoch": {
@@ -163098,6 +163101,27 @@
           "find": "Ok(landing) => landing,",
           "replace": "Ok(_) => unknown,",
           "defect": "Discards a definite append reply as unknown."
+        },
+        "drop_scope_ends_packet": {
+          "function": "rtdb_writer::pipeline::flush::drop_scope::ends_packet",
+          "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+          "find": "{ last == through }",
+          "replace": "{ last >= through }",
+          "defect": "Allows a root ending inside a packet."
+        },
+        "drop_scope_within_limit": {
+          "function": "rtdb_writer::pipeline::flush::drop_scope::within_limit",
+          "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+          "find": "{ through <= limit }",
+          "replace": "{ through < limit }",
+          "defect": "Rejects the released position itself."
+        },
+        "drop_scope_parked_end": {
+          "function": "rtdb_writer::pipeline::flush::drop_scope::parked_end",
+          "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+          "find": "if through == 0 { None } else { Some(through) }",
+          "replace": "if through > 0 { None } else { Some(through) }",
+          "defect": "Retires an empty parked prefix."
         }
       }
     },

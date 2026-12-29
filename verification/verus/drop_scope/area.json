@@ -8,7 +8,10 @@
   ],
   "required_functions": {
     "proof::laws::the_tail_drop_ends_at_a_protected_root": "verification/verus/drop_scope/laws.rs",
-    "proof::drop_scope::owes_retirement": "rust/crates/writer/src/pipeline/flush/drop_scope.rs"
+    "proof::drop_scope::owes_retirement": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+    "proof::drop_scope::ends_packet": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+    "proof::drop_scope::within_limit": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+    "proof::drop_scope::parked_end": "rust/crates/writer/src/pipeline/flush/drop_scope.rs"
   },
   "controls": {
     "forget_previous_retirement_debt": {
@@ -41,6 +44,57 @@
         {
           "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
           "function": "owes_retirement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_scope_ends_packet": {
+      "defect": "Allows a root ending inside a packet.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+          "find": "{ last == through }",
+          "replace": "{ last >= through }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+          "function": "ends_packet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_scope_within_limit": {
+      "defect": "Rejects the released position itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+          "find": "{ through <= limit }",
+          "replace": "{ through < limit }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+          "function": "within_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_scope_parked_end": {
+      "defect": "Retires an empty parked prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+          "find": "if through == 0 { None } else { Some(through) }",
+          "replace": "if through > 0 { None } else { Some(through) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+          "function": "parked_end",
           "category": "postcondition not satisfied"
         }
       ]

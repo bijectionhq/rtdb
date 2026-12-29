@@ -888,7 +888,7 @@ impl WriterCore {
     /// record moved on from `standing`.
     pub(crate) async fn put_floor(&self, standing: &DatabaseStanding, floor: RestorableFloor) -> Result<Option<RestorableFloor>> {
         let in_force = floor_of(standing);
-        if floor.position <= in_force.position {
+        if !pipeline_step::restorable_floor_advances(floor.position, in_force.position) {
             if let Some(raised) = &standing.floor { self.raised_restorable_floor(raised); }
             return Ok(Some(in_force));
         }

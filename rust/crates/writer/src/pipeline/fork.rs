@@ -547,7 +547,7 @@ impl From<CutRequest> for BasisRequest {
 /// The cut that the root object `image` was made at in its own database's log.
 fn own_cut(image: &ColdImage) -> Result<RootCut> {
     let cut = image.basis.own().ok_or_else(unrooted)?;
-    if cut.digest != image.digest() {
+    if !step::same_digest(&cut.digest, &image.digest()) {
         return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "A root object's cut names other root bytes"));
     }
     Ok(*cut)
