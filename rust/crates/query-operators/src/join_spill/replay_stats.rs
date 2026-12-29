@@ -7,7 +7,6 @@ use rtdb_storage_encoding::counter::saturated;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Default))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ReplayStats {
     pub(super) build_frames: u64,
@@ -26,6 +25,19 @@ impl ReplayStats {
     }
 }
 
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for ReplayStats {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.counts() == (0u64, 0u64, 0u64, 0u64)))]
+    fn default() -> Self {
+        Self {
+            build_frames: 0,
+            probe_frames: 0,
+            build_partition_rows: 0,
+            peak_build_partition_rows: 0,
+        }
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -57,6 +69,7 @@ impl ReplayStats {
 #[test]
 fn the_largest_build_partition_stays_over_the_next_one() {
     let mut stats = ReplayStats::default();
+    assert_eq!((stats.build_frames, stats.probe_frames, stats.build_partition_rows, stats.peak_build_partition_rows), (0, 0, 0, 0));
     for frames in [&[3, 4][..], &[5]] {
         stats.start_build_partition();
         for rows in frames { stats.build_frame(*rows); }

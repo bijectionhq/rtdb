@@ -10,6 +10,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::replay_stats::ReplayStats::default": "rust/crates/query-operators/src/join_spill/replay_stats.rs",
+    "proof::scan_counts::JoinFilterHeaders::default": "rust/crates/query-scan/src/scan_counts.rs",
+    "proof::scan_counts::ScanCounts::default": "rust/crates/query-scan/src/scan_counts.rs",
     "proof::scan_counts::parts_add_in_any_order": "rust/crates/query-scan/src/scan_counts.rs",
     "proof::scan_counts::ScanCounts::add": "rust/crates/query-scan/src/scan_counts.rs",
     "proof::scan_counts::JoinFilterBuild::add": "rust/crates/query-scan/src/scan_counts.rs",
@@ -19,6 +22,76 @@
     "proof::replay_stats::ReplayStats::probe_frame": "rust/crates/query-operators/src/join_spill/replay_stats.rs"
   },
   "controls": {
+    "nonzero_initial_build_frames": {
+      "defect": "The ReplayStats counter build_frames starts at one.",
+      "mutate": [{"file": "rust/crates/query-operators/src/join_spill/replay_stats.rs", "find": "            build_frames: 0,", "replace": "            build_frames: 1,"}],
+      "expect": [{"file": "rust/crates/query-operators/src/join_spill/replay_stats.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
+    "nonzero_initial_probe_frames": {
+      "defect": "The ReplayStats counter probe_frames starts at one.",
+      "mutate": [{"file": "rust/crates/query-operators/src/join_spill/replay_stats.rs", "find": "            probe_frames: 0,", "replace": "            probe_frames: 1,"}],
+      "expect": [{"file": "rust/crates/query-operators/src/join_spill/replay_stats.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
+    "nonzero_initial_build_partition_rows": {
+      "defect": "The ReplayStats counter build_partition_rows starts at one.",
+      "mutate": [{"file": "rust/crates/query-operators/src/join_spill/replay_stats.rs", "find": "            build_partition_rows: 0,", "replace": "            build_partition_rows: 1,"}],
+      "expect": [{"file": "rust/crates/query-operators/src/join_spill/replay_stats.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
+    "nonzero_initial_peak_build_partition_rows": {
+      "defect": "The ReplayStats counter peak_build_partition_rows starts at one.",
+      "mutate": [{"file": "rust/crates/query-operators/src/join_spill/replay_stats.rs", "find": "            peak_build_partition_rows: 0,", "replace": "            peak_build_partition_rows: 1,"}],
+      "expect": [{"file": "rust/crates/query-operators/src/join_spill/replay_stats.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
+    "nonzero_initial_checked": {
+      "defect": "The JoinFilterHeaders counter checked starts at one.",
+      "mutate": [{"file": "rust/crates/query-scan/src/scan_counts.rs", "find": "Self { checked: 0, rejected: 0 }", "replace": "Self { checked: 1, rejected: 0 }"}],
+      "expect": [{"file": "rust/crates/query-scan/src/scan_counts.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
+    "nonzero_initial_rejected": {
+      "defect": "The JoinFilterHeaders counter rejected starts at one.",
+      "mutate": [{"file": "rust/crates/query-scan/src/scan_counts.rs", "find": "Self { checked: 0, rejected: 0 }", "replace": "Self { checked: 0, rejected: 1 }"}],
+      "expect": [{"file": "rust/crates/query-scan/src/scan_counts.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
+    "nonzero_initial_files_pruned": {
+      "defect": "The ScanCounts counter files_pruned starts at one.",
+      "mutate": [{"file": "rust/crates/query-scan/src/scan_counts.rs", "find": "            files_pruned: 0,", "replace": "            files_pruned: 1,"}],
+      "expect": [{"file": "rust/crates/query-scan/src/scan_counts.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
+    "nonzero_initial_files_used": {
+      "defect": "The ScanCounts counter files_used starts at one.",
+      "mutate": [{"file": "rust/crates/query-scan/src/scan_counts.rs", "find": "            files_used: 0,", "replace": "            files_used: 1,"}],
+      "expect": [{"file": "rust/crates/query-scan/src/scan_counts.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
+    "nonzero_initial_pages_pruned": {
+      "defect": "The ScanCounts counter pages_pruned starts at one.",
+      "mutate": [{"file": "rust/crates/query-scan/src/scan_counts.rs", "find": "            pages_pruned: 0,", "replace": "            pages_pruned: 1,"}],
+      "expect": [{"file": "rust/crates/query-scan/src/scan_counts.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
+    "nonzero_initial_pages_used": {
+      "defect": "The ScanCounts counter pages_used starts at one.",
+      "mutate": [{"file": "rust/crates/query-scan/src/scan_counts.rs", "find": "            pages_used: 0,", "replace": "            pages_used: 1,"}],
+      "expect": [{"file": "rust/crates/query-scan/src/scan_counts.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
+    "nonzero_initial_rows_read": {
+      "defect": "The ScanCounts counter rows_read starts at one.",
+      "mutate": [{"file": "rust/crates/query-scan/src/scan_counts.rs", "find": "            rows_read: 0,", "replace": "            rows_read: 1,"}],
+      "expect": [{"file": "rust/crates/query-scan/src/scan_counts.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
+    "nonzero_initial_decoded_bytes": {
+      "defect": "The ScanCounts counter decoded_bytes starts at one.",
+      "mutate": [{"file": "rust/crates/query-scan/src/scan_counts.rs", "find": "            decoded_bytes: 0,", "replace": "            decoded_bytes: 1,"}],
+      "expect": [{"file": "rust/crates/query-scan/src/scan_counts.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
+    "nonzero_initial_gathered_bytes": {
+      "defect": "The ScanCounts counter gathered_bytes starts at one.",
+      "mutate": [{"file": "rust/crates/query-scan/src/scan_counts.rs", "find": "            gathered_bytes: 0,", "replace": "            gathered_bytes: 1,"}],
+      "expect": [{"file": "rust/crates/query-scan/src/scan_counts.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
+    "nonzero_initial_selected_rows": {
+      "defect": "The ScanCounts counter selected_rows starts at one.",
+      "mutate": [{"file": "rust/crates/query-scan/src/scan_counts.rs", "find": "            selected_rows: 0,", "replace": "            selected_rows: 1,"}],
+      "expect": [{"file": "rust/crates/query-scan/src/scan_counts.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
     "one_complete_part_is_enough": {
       "defect": "The evidence of a join filter is complete once one part of it is.",
       "mutate": [

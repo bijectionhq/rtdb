@@ -112325,6 +112325,7 @@
         "rtdb_query_operators::join_spill::join_spill_step::spilled_total": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
         "rtdb_query_operators::join_spill::join_spill_step::writes_first": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
         "rtdb_query_operators::join_spill::replay_stats::ReplayStats::build_frame": "rust/crates/query-operators/src/join_spill/replay_stats.rs",
+        "rtdb_query_operators::join_spill::replay_stats::ReplayStats::default": "rust/crates/query-operators/src/join_spill/replay_stats.rs",
         "rtdb_query_operators::join_spill::replay_stats::ReplayStats::probe_frame": "rust/crates/query-operators/src/join_spill/replay_stats.rs",
         "rtdb_query_operators::join_spill::replay_stats::ReplayStats::start_build_partition": "rust/crates/query-operators/src/join_spill/replay_stats.rs",
         "rtdb_query_operators::key_kind::of_column": "rust/crates/query-operators/src/key_kind.rs",
@@ -114960,6 +114961,30 @@
           "file": "rust/crates/query-operators/src/run_starts.rs",
           "find": "{ starts[started] } else { total };",
           "replace": "{ starts[started] } else { lower };"
+        },
+        "nonzero_initial_build_frames": {
+          "function": "rtdb_query_operators::join_spill::replay_stats::ReplayStats::default",
+          "file": "rust/crates/query-operators/src/join_spill/replay_stats.rs",
+          "find": "            build_frames: 0,",
+          "replace": "            build_frames: 1,"
+        },
+        "nonzero_initial_probe_frames": {
+          "function": "rtdb_query_operators::join_spill::replay_stats::ReplayStats::default",
+          "file": "rust/crates/query-operators/src/join_spill/replay_stats.rs",
+          "find": "            probe_frames: 0,",
+          "replace": "            probe_frames: 1,"
+        },
+        "nonzero_initial_build_partition_rows": {
+          "function": "rtdb_query_operators::join_spill::replay_stats::ReplayStats::default",
+          "file": "rust/crates/query-operators/src/join_spill/replay_stats.rs",
+          "find": "            build_partition_rows: 0,",
+          "replace": "            build_partition_rows: 1,"
+        },
+        "nonzero_initial_peak_build_partition_rows": {
+          "function": "rtdb_query_operators::join_spill::replay_stats::ReplayStats::default",
+          "file": "rust/crates/query-operators/src/join_spill/replay_stats.rs",
+          "find": "            peak_build_partition_rows: 0,",
+          "replace": "            peak_build_partition_rows: 1,"
         },
         "the_last_partition_is_the_peak": {
           "function": "rtdb_query_operators::join_spill::replay_stats::ReplayStats::build_frame",
@@ -118831,7 +118856,9 @@
         "rtdb_query_scan::row_stop::counts": "rust/crates/query-scan/src/row_stop.rs",
         "rtdb_query_scan::scan_counts::JoinFilterBuild::add": "rust/crates/query-scan/src/scan_counts.rs",
         "rtdb_query_scan::scan_counts::JoinFilterHeaders::add": "rust/crates/query-scan/src/scan_counts.rs",
+        "rtdb_query_scan::scan_counts::JoinFilterHeaders::default": "rust/crates/query-scan/src/scan_counts.rs",
         "rtdb_query_scan::scan_counts::ScanCounts::add": "rust/crates/query-scan/src/scan_counts.rs",
+        "rtdb_query_scan::scan_counts::ScanCounts::default": "rust/crates/query-scan/src/scan_counts.rs",
         "rtdb_query_scan::scan_counts::parts_add_in_any_order": "rust/crates/query-scan/src/scan_counts.rs",
         "rtdb_query_scan::scan_parts::scan_parts_step::advance": "rust/crates/query-scan/src/scan_parts_step.rs",
         "rtdb_query_scan::scan_parts::scan_parts_step::definite": "rust/crates/query-scan/src/scan_parts_step.rs",
@@ -118976,6 +119003,66 @@
           "file": "rust/crates/query-scan/src/scan_counts.rs",
           "find": "self.rejected = self.rejected.saturating_add(other.rejected);",
           "replace": "self.rejected = other.rejected;"
+        },
+        "nonzero_initial_checked": {
+          "function": "rtdb_query_scan::scan_counts::JoinFilterHeaders::default",
+          "file": "rust/crates/query-scan/src/scan_counts.rs",
+          "find": "Self { checked: 0, rejected: 0 }",
+          "replace": "Self { checked: 1, rejected: 0 }"
+        },
+        "nonzero_initial_rejected": {
+          "function": "rtdb_query_scan::scan_counts::JoinFilterHeaders::default",
+          "file": "rust/crates/query-scan/src/scan_counts.rs",
+          "find": "Self { checked: 0, rejected: 0 }",
+          "replace": "Self { checked: 0, rejected: 1 }"
+        },
+        "nonzero_initial_files_pruned": {
+          "function": "rtdb_query_scan::scan_counts::ScanCounts::default",
+          "file": "rust/crates/query-scan/src/scan_counts.rs",
+          "find": "            files_pruned: 0,",
+          "replace": "            files_pruned: 1,"
+        },
+        "nonzero_initial_files_used": {
+          "function": "rtdb_query_scan::scan_counts::ScanCounts::default",
+          "file": "rust/crates/query-scan/src/scan_counts.rs",
+          "find": "            files_used: 0,",
+          "replace": "            files_used: 1,"
+        },
+        "nonzero_initial_pages_pruned": {
+          "function": "rtdb_query_scan::scan_counts::ScanCounts::default",
+          "file": "rust/crates/query-scan/src/scan_counts.rs",
+          "find": "            pages_pruned: 0,",
+          "replace": "            pages_pruned: 1,"
+        },
+        "nonzero_initial_pages_used": {
+          "function": "rtdb_query_scan::scan_counts::ScanCounts::default",
+          "file": "rust/crates/query-scan/src/scan_counts.rs",
+          "find": "            pages_used: 0,",
+          "replace": "            pages_used: 1,"
+        },
+        "nonzero_initial_rows_read": {
+          "function": "rtdb_query_scan::scan_counts::ScanCounts::default",
+          "file": "rust/crates/query-scan/src/scan_counts.rs",
+          "find": "            rows_read: 0,",
+          "replace": "            rows_read: 1,"
+        },
+        "nonzero_initial_decoded_bytes": {
+          "function": "rtdb_query_scan::scan_counts::ScanCounts::default",
+          "file": "rust/crates/query-scan/src/scan_counts.rs",
+          "find": "            decoded_bytes: 0,",
+          "replace": "            decoded_bytes: 1,"
+        },
+        "nonzero_initial_gathered_bytes": {
+          "function": "rtdb_query_scan::scan_counts::ScanCounts::default",
+          "file": "rust/crates/query-scan/src/scan_counts.rs",
+          "find": "            gathered_bytes: 0,",
+          "replace": "            gathered_bytes: 1,"
+        },
+        "nonzero_initial_selected_rows": {
+          "function": "rtdb_query_scan::scan_counts::ScanCounts::default",
+          "file": "rust/crates/query-scan/src/scan_counts.rs",
+          "find": "            selected_rows: 0,",
+          "replace": "            selected_rows: 1,"
         },
         "one_refuted_part_refutes_a_disjunction": {
           "function": "rtdb_query_scan::page_skip::may_match",

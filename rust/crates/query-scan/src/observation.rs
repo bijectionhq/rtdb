@@ -104,12 +104,27 @@ mod tests {
             gathered_bytes: 40,
             selected_rows: 6,
         };
+        let mut initial = ScanCounts::default();
+        initial.add(a);
+        assert_eq!(initial, a);
+        a.add(ScanCounts::default());
+        assert_eq!(a, initial);
         let mut ba = b;
         ba.add(a);
         a.add(b);
         assert_eq!(a, ba);
         assert_eq!(a.rows_read, u64::MAX);
         assert_eq!((a.decoded_bytes, a.gathered_bytes, a.selected_rows), (40, 60, 11));
+    }
+
+    #[test]
+    fn empty_header_counts_preserve_the_other_part() {
+        let part = JoinFilterHeaders { checked: 13, rejected: 4 };
+        let mut total = JoinFilterHeaders::default();
+        total.add(part);
+        assert_eq!(total, part);
+        total.add(JoinFilterHeaders::default());
+        assert_eq!(total, part);
     }
 
     #[test]

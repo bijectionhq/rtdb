@@ -23,7 +23,7 @@ pub proof fn parts_add_in_any_order(first: u64, second: u64, third: u64)
 
 /// Delta counters reported by a scan to its plan node's [`crate::ScanObservation`].
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ScanCounts {
     pub files_pruned: u64,
@@ -34,6 +34,28 @@ pub struct ScanCounts {
     pub decoded_bytes: u64,
     pub gathered_bytes: u64,
     pub selected_rows: u64,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for ScanCounts {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.files_pruned == 0, out.files_used == 0,
+        out.pages_pruned == 0, out.pages_used == 0,
+        out.rows_read == 0, out.decoded_bytes == 0,
+        out.gathered_bytes == 0, out.selected_rows == 0,
+    ))]
+    fn default() -> Self {
+        Self {
+            files_pruned: 0,
+            files_used: 0,
+            pages_pruned: 0,
+            pages_used: 0,
+            rows_read: 0,
+            decoded_bytes: 0,
+            gathered_bytes: 0,
+            selected_rows: 0,
+        }
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -87,11 +109,17 @@ impl JoinFilterBuild {
 
 /// Header probe counters reported through [`crate::JoinFilterObservation`] when a join filter admitted IIDs.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct JoinFilterHeaders {
     pub checked: u64,
     pub rejected: u64,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for JoinFilterHeaders {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.checked == 0, out.rejected == 0))]
+    fn default() -> Self { Self { checked: 0, rejected: 0 } }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
