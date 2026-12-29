@@ -406,6 +406,8 @@ entity Transaction {
 -- A SQL delete or erase of a column-placed row names the row's locality value, also when a later statement of the transaction puts the row at the same place.
 -- The C ABI uses the shared session statement and write ports.
 -- Before borrowing an input byte span, Arrow input header or output slot, the C ABI refuses a range whose end address would wrap.
+-- Schema charging refuses a format or name whose first byte would wrap before reading either string at that node.
+-- After admission, schema conversion refuses a missing format or invalid UTF-8 in a format or name, including in children and dictionaries.
 -- A wrapping diagnostic slot receives no handle and leaves the operation status unchanged.
 -- Directory open refuses a wrapping keystore table before reading its size or taking its context.
 -- The caller may leave output storage uninitialized except for the release pointer of an Arrow output.

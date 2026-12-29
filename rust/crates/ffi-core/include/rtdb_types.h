@@ -50,6 +50,10 @@ typedef struct { const uint8_t *data; size_t length; } RtdbSlice;
  * Each nonempty input span must be readable in one allocation and immutable
  * until the call returns.
  * Arrow input headers must be fully initialized.
+ * The library rejects a wrapping first byte of a schema format or name.
+ * For each addressable non-null string, supply immutable storage through
+ * the first NUL in one allocation within PTRDIFF_MAX bytes.
+ * Conversion requires a UTF-8 format and permits an absent or UTF-8 name.
  * A live array and schema pair must describe the same Arrow C Data export.
  * Keep borrowed trees and buffers live and immutable until the call returns.
  * A transferred header may move before release.

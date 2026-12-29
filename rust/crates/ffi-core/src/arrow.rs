@@ -648,7 +648,8 @@ mod foreign {
     ///
     /// # Invariant
     /// The producer keeps the C Data tree immutable for `'a`.
-    /// Each non-null format or name is readable through its first NUL in one allocation within isize::MAX bytes.
+    /// Each non-null format or name with an addressable first byte is readable
+    /// through its first NUL in one immutable allocation within isize::MAX bytes.
     /// For non-null metadata the producer lends each addressable prefix and
     /// payload in one allocation, stopping at a negative count or length
     /// or before the first impossible extent.
@@ -739,16 +740,35 @@ mod foreign {
 
         pub(super) fn as_ffi(&self) -> &'a FFI_ArrowSchema { self.0 }
 
-        pub(super) fn string_lengths(self) -> [usize; 2] {
+        fn strings(self) -> Result<[Option<&'a CStr>; 2]> {
             let header = schema_header(self.0);
-            [header.format, header.name].map(|pointer| {
-                if pointer.is_null() { return 0; }
-                // SAFETY: the producer lends each non-null string through its
-                // terminator in one immutable allocation for the tree borrow.
+            let pointers = [header.format, header.name];
+            for pointer in pointers {
+                check_extent(pointer, 1, "Arrow schema string exceeds addressable memory")?;
+            }
+            Ok(pointers.map(|pointer| {
+                if pointer.is_null() { return None; }
+                // SAFETY: after the first byte passes the extent check, the producer
+                // lends the string through its NUL in one immutable allocation of
+                // at most isize::MAX bytes for the tree borrow.
                 #[allow(unsafe_code)]
                 let text: &'a CStr = unsafe { CStr::from_ptr(pointer) };
-                text.to_bytes().len()
-            })
+                Some(text)
+            }))
+        }
+
+        #[forbid(unsafe_code)]
+        pub(super) fn string_lengths(self) -> Result<[usize; 2]> {
+            Ok(self.strings()?.map(|text| text.map_or(0, |s| s.to_bytes().len())))
+        }
+
+        #[forbid(unsafe_code)]
+        pub(super) fn format_and_name(self) -> Result<(&'a str, Option<&'a str>)> {
+            let [format, name] = self.strings()?;
+            let format = format.ok_or_else(|| invalid("Arrow schema format is null"))?;
+            let format = format.to_str().map_err(|_| invalid("Arrow schema format is not UTF-8"))?;
+            let name = name.map(CStr::to_str).transpose().map_err(|_| invalid("Arrow schema name is not UTF-8"))?;
+            Ok((format, name))
         }
 
         pub(super) fn dictionary(self) -> Result<Option<Self>> {
@@ -850,7 +870,7 @@ fn foreign_schema_bound(schema: ForeignSchema<'_>, depth: usize) -> Result<usize
     let header = schema_header(schema.as_ffi());
     if depth > 64 || header.n_children < 0 { return Err(super::invalid("Arrow schema nesting or child count is invalid")); }
     let mut bytes = 4096;
-    for length in schema.string_lengths() {
+    for length in schema.string_lengths()? {
         bytes = super::add(bytes, super::mul(length, 8)?)?;
     }
     schema.visit_metadata(|text, _| {
@@ -875,8 +895,7 @@ fn foreign_schema_needs_carrier(schema: ForeignSchema<'_>, dictionary_order: &mu
         }
         Ok(())
     })?;
-    let _ = schema.as_ffi().name();
-    let format = schema.as_ffi().format();
+    let (format, _) = schema.format_and_name()?;
     let mut needs_carrier = decimal_format(format)?.is_some_and(|decimal| {
         u8::try_from(decimal.precision).is_err()
             || i8::try_from(decimal.scale).is_err()
@@ -1149,8 +1168,8 @@ fn foreign_carrier<'a>(
         Ok(carrier)
     }).collect::<Result<Vec<_>>>()?;
     let dictionary = schema.dictionary()?.map(|dictionary| foreign_carrier(dictionary, decimals, fields)).transpose()?;
-    let schema = schema.as_ffi();
-    let format = match decimal_format(schema.format())? {
+    let (format, name) = schema.format_and_name()?;
+    let format = match decimal_format(format)? {
         Some(parameters) => {
             decimals.push(parameters);
             let precision = rtdb_storage_encoding::decimal_arrow::decimal_storage_precision(parameters.precision);
@@ -1158,11 +1177,11 @@ fn foreign_carrier<'a>(
             if parameters.bit_width == 128 { format!("d:{precision},{scale}") }
             else { format!("d:{precision},{scale},{}", parameters.bit_width) }
         }
-        None => schema.format().to_owned(),
+        None => format.to_owned(),
     };
     let mut carrier = FFI_ArrowSchema::try_new(&format, children, dictionary).map_err(arrow_error)?;
-    if let Some(name) = schema.name() { carrier = carrier.with_name(name).map_err(arrow_error)?; }
-    if let Some(flags) = schema.flags() { carrier = carrier.with_flags(flags).map_err(arrow_error)?; }
+    if let Some(name) = name { carrier = carrier.with_name(name).map_err(arrow_error)?; }
+    if let Some(flags) = schema.as_ffi().flags() { carrier = carrier.with_flags(flags).map_err(arrow_error)?; }
     Ok(carrier)
 }
 fn reserved_decimal_key(key: &str) -> bool { matches!(key, rtdb_storage_encoding::decimal_arrow::INTERNAL_DECIMAL_PRECISION_KEY | rtdb_storage_encoding::decimal_arrow::INTERNAL_DECIMAL_SCALE_KEY) }
@@ -1327,6 +1346,48 @@ fn c_schema_metadata_visits_binary_and_empty_fields_in_wire_order() {
         Ok(())
     }).unwrap();
     assert!(expected.next().is_none());
+}
+
+#[cfg(test)]
+#[test]
+#[allow(unsafe_code)]
+fn c_schema_rejects_wrapping_strings_before_charging_or_conversion() {
+    let wrapping = std::ptr::without_provenance::<c_char>(usize::MAX);
+    for (format, name) in [(wrapping, std::ptr::null()), (c"+s".as_ptr(), wrapping)] {
+        let mut schema = FFI_ArrowSchema::empty();
+        // SAFETY: the empty header owns nothing. Each string is absent, static
+        // or has no addressable first byte.
+        let root = unsafe {
+            let header = &mut *std::ptr::from_mut(&mut schema).cast::<SchemaHeader>();
+            header.format = format;
+            header.name = name;
+            ForeignSchema::borrow(&schema)
+        };
+        assert_eq!(foreign_schema_bound(root, 0).unwrap_err().code, crate::errors::INVALID_ARGUMENT);
+        assert_eq!(import_foreign_schema(root).unwrap_err().code, crate::errors::INVALID_ARGUMENT);
+    }
+}
+
+#[cfg(test)]
+#[test]
+#[allow(unsafe_code)]
+fn c_schema_charges_raw_strings_then_refuses_missing_format_or_invalid_utf8() {
+    let bad = c"\xff".as_ptr();
+    let absent = std::ptr::null();
+    for (format, name) in [(absent, absent), (bad, absent), (c"+s".as_ptr(), bad)] {
+        let mut schema = FFI_ArrowSchema::empty();
+        // SAFETY: both pointers are null or static NUL-terminated strings.
+        // The empty header has no release callback or descendants.
+        let root = unsafe {
+            let header = &mut *std::ptr::from_mut(&mut schema).cast::<SchemaHeader>();
+            header.format = format;
+            header.name = name;
+            ForeignSchema::borrow(&schema)
+        };
+        assert!(foreign_schema_bound(root, 0).is_ok());
+        assert_eq!(import_foreign_schema(root).unwrap_err().code, crate::errors::INVALID_ARGUMENT);
+        assert_eq!(foreign_carrier(root, &mut Vec::new(), &mut Vec::new()).unwrap_err().code, crate::errors::INVALID_ARGUMENT);
+    }
 }
 
 #[cfg(test)]
