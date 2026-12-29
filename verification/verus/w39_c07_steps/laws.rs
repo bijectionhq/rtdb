@@ -1,4 +1,4 @@
-//! Composition laws for the answers of a server, the groups of a series fold, the series budget and the end of a log.
+//! Composition laws for order replies, page versions, series groups and storage charges.
 
 use crate::{
     answers_w40_step::{Versions, met}, budget_step, messages_w40_step::accounted, series_axis::Method,

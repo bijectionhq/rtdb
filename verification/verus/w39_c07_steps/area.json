@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for the answers to an order, the epochs of a page, the groups of a series fold, the series budget and the successors of an ended log.",
+  "summary": "Order replies, page completeness, read cuts, version checks, series reductions and series storage charges.",
   "caller_sources": [
     "rust/crates/client/src/admin/messages.rs",
     "rust/crates/client/src/answers.rs",
@@ -47,6 +47,91 @@
     "proof::laws::no_instant_is_told_of_twice": "verification/verus/w39_c07_steps/laws.rs"
   },
   "controls": {
+    "accept_different_bytes": {
+      "defect": "Treat equal-length identifiers as equal at the first differing byte.",
+      "mutate": [{"file": "rust/crates/client/src/admin/messages/messages_w40_step.rs", "find": "if told[at] != asked[at] {\n            return false;", "replace": "if told[at] != asked[at] {\n            return true;"}],
+      "expect": [{"file": "rust/crates/client/src/admin/messages/messages_w40_step.rs", "function": "is_same", "category": "postcondition not satisfied"}]
+    },
+    "accept_second_match_alone": {
+      "defect": "Accept the second identifier even when the first differs.",
+      "mutate": [{"file": "rust/crates/client/src/admin/messages/messages_w40_step.rs", "find": "is_same(told, asked) && is_same(also_told, also_asked)", "replace": "is_same(also_told, also_asked)"}],
+      "expect": [{"file": "rust/crates/client/src/admin/messages/messages_w40_step.rs", "function": "is_pair", "category": "postcondition not satisfied"}]
+    },
+    "accept_unrelated_proof": {
+      "defect": "Accept a nonempty erasure proof for another database.",
+      "mutate": [{"file": "rust/crates/client/src/admin/messages/messages_w40_step.rs", "find": "proof_bytes > 0 && is_same(told, asked)", "replace": "proof_bytes > 0"}],
+      "expect": [{"file": "rust/crates/client/src/admin/messages/messages_w40_step.rs", "function": "is_proof", "category": "postcondition not satisfied"}]
+    },
+    "accept_unrelated_loss": {
+      "defect": "Accept the right number of ended databases for a different loss.",
+      "mutate": [{"file": "rust/crates/client/src/admin/messages/messages_w40_step.rs", "find": "same_loss && ended == named", "replace": "ended == named"}],
+      "expect": [{"file": "rust/crates/client/src/admin/messages/messages_w40_step.rs", "function": "ends_each", "category": "postcondition not satisfied"}]
+    },
+    "discard_named_head": {
+      "defect": "Allow a rewind to discard a named head.",
+      "mutate": [{"file": "rust/crates/client/src/admin/messages/messages_w40_step.rs", "find": "!rewound || kept == named", "replace": "!rewound || !kept || named"}],
+      "expect": [{"file": "rust/crates/client/src/admin/messages/messages_w40_step.rs", "function": "accounts_for", "category": "postcondition not satisfied"}]
+    },
+    "ignore_unsolicited_versions": {
+      "defect": "Ignore versions returned without a version expectation.",
+      "mutate": [{"file": "rust/crates/client/src/answers/answers_w40_step.rs", "find": "Some(_) => Versions::Broken,", "replace": "Some(_) => Versions::Unasked,"}],
+      "expect": [{"file": "rust/crates/client/src/answers/answers_w40_step.rs", "function": "versions", "category": "postcondition not satisfied"}]
+    },
+    "ignore_erasure_change": {
+      "defect": "Treat a changed erasure epoch as unchanged.",
+      "mutate": [{"file": "rust/crates/client/src/answers/answers_w40_step.rs", "find": "    !catalog && !erasure && tables == 0\n", "replace": "    !catalog && tables == 0\n"}],
+      "expect": [{"file": "rust/crates/client/src/answers/answers_w40_step.rs", "function": "is_unchanged", "category": "postcondition not satisfied"}]
+    },
+    "accept_incomplete_page": {
+      "defect": "Accept an incomplete page when the answer count matches.",
+      "mutate": [{"file": "rust/crates/client/src/answers/answers_step.rs", "find": "    complete && answers == asks\n", "replace": "    answers == asks\n"}],
+      "expect": [{"file": "rust/crates/client/src/answers/answers_step.rs", "function": "is_whole", "category": "postcondition not satisfied"}]
+    },
+    "exclude_minimum_cut": {
+      "defect": "Reject a page exactly at the minimum requested version.",
+      "mutate": [{"file": "rust/crates/client/src/answers/answers_step.rs", "find": "Asked::AtLeast(version) => at >= version,", "replace": "Asked::AtLeast(version) => at > version,"}],
+      "expect": [{"file": "rust/crates/client/src/answers/answers_step.rs", "function": "fits", "category": "postcondition not satisfied"}]
+    },
+    "allow_span_without_frames": {
+      "defect": "Allow a nonnegative frame span on input without frames.",
+      "mutate": [{"file": "rust/crates/series/src/series_query/series_query_w40_step.rs", "find": "Some(span) => frames && span >= 0,", "replace": "Some(span) => span >= 0,"}],
+      "expect": [{"file": "rust/crates/series/src/series_query/series_query_w40_step.rs", "function": "takes_span", "category": "postcondition not satisfied"}]
+    },
+    "exclude_measure_limit": {
+      "defect": "Reject exactly the maximum allowed measure count.",
+      "mutate": [{"file": "rust/crates/series/src/series_query/series_query_w40_step.rs", "find": "count > 0 && count <= most", "replace": "count > 0 && count < most"}],
+      "expect": [{"file": "rust/crates/series/src/series_query/series_query_w40_step.rs", "function": "is_measured", "category": "postcondition not satisfied"}]
+    },
+    "repeat_group_instant": {
+      "defect": "Allow adjacent groups at the same instant.",
+      "mutate": [{"file": "rust/crates/series/src/series_query/series_query_w40_step.rs", "find": "Some(last) => last < at,", "replace": "Some(last) => last <= at,"}],
+      "expect": [{"file": "rust/crates/series/src/series_query/series_query_w40_step.rs", "function": "follows", "category": "postcondition not satisfied"}]
+    },
+    "ignore_window_start": {
+      "defect": "Check the span against the entire edge count even for a later start.",
+      "mutate": [{"file": "rust/crates/series/src/series_query/series_query_w40_step.rs", "find": "span < edges && start < edges - span", "replace": "span < edges && start < edges"}],
+      "expect": [{"file": "rust/crates/series/src/series_query/series_query_w40_step.rs", "function": "ends_inside", "category": "postcondition not satisfied"}]
+    },
+    "exclude_decimal_reading": {
+      "defect": "Reject decimal cells as nonnumeric.",
+      "mutate": [{"file": "rust/crates/series/src/series_query/series_query_w40_step.rs", "find": "Cell::Null | Cell::Int(_) | Cell::Float | Cell::Decimal => true,", "replace": "Cell::Null | Cell::Int(_) | Cell::Float => true,\n        Cell::Decimal => false,"}],
+      "expect": [{"file": "rust/crates/series/src/series_query/series_query_w40_step.rs", "function": "is_numeric", "category": "postcondition not satisfied"}]
+    },
+    "reject_zero_count": {
+      "defect": "Reject a natural count of zero in an empty pane.",
+      "mutate": [{"file": "rust/crates/series/src/series_query/series_query_w40_step.rs", "find": "Wants::Natural => match cell { Cell::Int(count) => count >= 0, _ => false },\n        Wants::Exact => match cell", "replace": "Wants::Natural => match cell { Cell::Int(count) => count > 0, _ => false },\n        Wants::Exact => match cell"}],
+      "expect": [{"file": "rust/crates/series/src/series_query/series_query_w40_step.rs", "function": "fits", "category": "postcondition not satisfied"}]
+    },
+    "truncate_time_distance": {
+      "defect": "Truncate elapsed microseconds to 32 bits before widening.",
+      "mutate": [{"file": "rust/crates/series/src/series_query/series_query_w40_step.rs", "find": "(to as i128 - from as i128) as u64", "replace": "(to as i128 - from as i128) as u32 as u64"}],
+      "expect": [{"file": "rust/crates/series/src/series_query/series_query_w40_step.rs", "function": "distance", "category": "postcondition not satisfied"}]
+    },
+    "extend_next_hold": {
+      "defect": "Keep the next sample at the exclusive gap boundary.",
+      "mutate": [{"file": "rust/crates/series/src/series_query/series_query_w40_step.rs", "find": "at < other && distance(at, other) < gap,", "replace": "at < other && distance(at, other) <= gap,"}],
+      "expect": [{"file": "rust/crates/series/src/series_query/series_query_w40_step.rs", "function": "is_reading", "category": "postcondition not satisfied"}]
+    },
     "ignore_second_rewind": {
       "defect": "Check the other order as if the head had never been rewound.",
       "mutate": [{"file": "verification/verus/w39_c07_steps/laws.rs", "find": "requires accounted(true, kept, named), accounted(true, kept, other),", "replace": "requires accounted(true, kept, named), accounted(false, kept, other),"}],
