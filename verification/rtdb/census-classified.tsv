@@ -7314,11 +7314,12 @@ rust/crates/cell/src/seat/maintenance.rs	set_history_window	shell	passes the cal
 rust/crates/cell/src/standings.rs	edit	shell	Dispatches revision checks, stale replay, write outcomes and readback to standings_step around the register calls.
 rust/crates/cell/src/standings.rs	give_up_restore	shell	Forwards the retry key to edit as GiveUpRestore.
 rust/crates/cell/src/standings.rs	observed	shell	Reads the tagged record once and passes its presence to standings_step::observed.
-rust/crates/cell/src/standings.rs	phase	shell	Projects terminal and service variants and requires standings_step::loss to pair a successor with its proof.
+rust/crates/cell/src/standings.rs	phase	shell	Projects register variants for standings_step::suspended_at and pairs a lost successor with its proof through standings_step::loss.
 rust/crates/cell/src/standings.rs	raise_floor	shell	Wraps the coordinates from standings_step::raise_floor and submits the raise with its image boundary.
 rust/crates/cell/src/standings.rs	read	shell	Projects the record only when standings_step::read returns a present value.
 rust/crates/cell/src/standings.rs	record_collection	shell	Forwards the collection candidate, time and lease end to edit.
 rust/crates/cell/src/standings.rs	record_restore	shell	Unwraps the source and frame positions and forwards the retry and target to edit.
+rust/crates/cell/src/standings.rs	service_state	shell	Projects each service variant and the completed fence for standings_step::suspended_at.
 rust/crates/cell/src/standings.rs	view	shell	Copies the revision, collection boundary and restore fields alongside the phase and projected floor.
 rust/crates/cell/src/store_admission.rs	admitted	shell	subscribes once to the channel; open callees: subscribe (cell/src/followers.rs or cell/src/head_access/route_view.rs)
 rust/crates/cell/src/store_admission.rs	check	shell	asks the enrollment, then whether the cell is its own, then the newest observation

@@ -17695,6 +17695,9 @@
         "rtdb_cell::standings::standings_step::cause": "rust/crates/cell/src/standings_step.rs",
         "rtdb_cell::standings::standings_step::refusal": "rust/crates/cell/src/standings_step.rs",
         "rtdb_cell::standings::standings_step::unwritten": "rust/crates/cell/src/standings_step.rs",
+        "rtdb_cell::standings::standings_step::read_refusal": "rust/crates/cell/src/standings_step.rs",
+        "rtdb_cell::standings::standings_step::edit_error": "rust/crates/cell/src/standings_step.rs",
+        "rtdb_cell::standings::standings_step::suspended_at": "rust/crates/cell/src/standings_step.rs",
         "rtdb_cell::standings::standings_step::observed": "rust/crates/cell/src/standings_step.rs",
         "rtdb_cell::standings::standings_step::read": "rust/crates/cell/src/standings_step.rs",
         "rtdb_cell::standings::standings_step::replay": "rust/crates/cell/src/standings_step.rs",
@@ -24714,6 +24717,27 @@
           "find": "Cause::Unknown => MutationError::Unknown,",
           "replace": "Cause::Unknown => MutationError::Refused(StorageRefusal::Transient),",
           "defect": "Claims an uncertain mutation was refused."
+        },
+        "standing_ignore_read_doubt": {
+          "function": "rtdb_cell::standings::standings_step::read_refusal",
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "find": "refusal(cause(refused.prior_use_unknown(), refused.category()))",
+          "replace": "refusal(cause(false, refused.category()))",
+          "defect": "Reports a definitive read refusal despite uncertainty about prior use."
+        },
+        "standing_ignore_edit_doubt": {
+          "function": "rtdb_cell::standings::standings_step::edit_error",
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "find": "unwritten(cause(refused.prior_use_unknown(), refused.category()))",
+          "replace": "unwritten(cause(false, refused.category()))",
+          "defect": "Reports an uncertain edit as refused."
+        },
+        "standing_hide_suspension": {
+          "function": "rtdb_cell::standings::standings_step::suspended_at",
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "find": "ServiceState::Suspended(fence) => Some(fence),",
+          "replace": "ServiceState::Suspended(_fence) => None,",
+          "defect": "Hides the fence of a completed suspension."
         },
         "standing_missing_standing_gone": {
           "function": "rtdb_cell::standings::standings_step::observed",

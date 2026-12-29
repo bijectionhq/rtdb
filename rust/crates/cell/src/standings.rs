@@ -4,7 +4,7 @@ use rtdb_cell_registers::records::{
 };
 use rtdb_cell_registers::standing::{Service, Standing, TerminalDecision};
 use rtdb_log::{MutationError, StorageRefusal};
-use rtdb_storage_encoding::coord::{Lsn, Version};
+use rtdb_storage_encoding::coord::{Lsn, SuspensionFence, Version};
 use rtdb_store::register::{CasOutcome, Cell, Db, Tagged};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_writer_retention::standing::{
@@ -15,11 +15,20 @@ use uuid::Uuid;
 #[path = "standings_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod standings_step;
-use standings_step::{self as step, Source, Write};
+use standings_step::{self as step, ServiceState, Source, Write};
 
 pub struct CellStandings {
     cell: Cell,
     records: ControlRecords,
+}
+
+fn service_state(service: Service) -> ServiceState<SuspensionFence> {
+    match service {
+        Service::Serving { .. } => ServiceState::Serving,
+        Service::Suspending { .. } => ServiceState::Suspending,
+        Service::Suspended { fence, .. } => ServiceState::Suspended(fence.fence()),
+        Service::Resuming { .. } => ServiceState::Resuming,
+    }
 }
 
 fn phase(record: &StandingRecord) -> Result<Phase> {
@@ -34,10 +43,7 @@ fn phase(record: &StandingRecord) -> Result<Phase> {
             Phase::Ended(End::Lost { successor, proof })
         }
         Standing::Live { service, .. } => Phase::Live {
-            suspended_at: match service {
-                Service::Suspended { fence, .. } => Some(fence.fence()),
-                Service::Serving { .. } | Service::Suspending { .. } | Service::Resuming { .. } => None,
-            },
+            suspended_at: step::suspended_at(service_state(service)),
             moving: record.moving().map(|held| held.id()),
         },
     })
@@ -64,19 +70,11 @@ fn view(record: &StandingRecord) -> Result<DatabaseStanding> {
     })
 }
 
-fn refusal(refused: Anomaly) -> StorageRefusal {
-    step::refusal(step::cause(refused.prior_use_unknown(), refused.category()))
-}
-
-fn unwritten(refused: Anomaly) -> MutationError {
-    step::unwritten(step::cause(refused.prior_use_unknown(), refused.category()))
-}
-
 impl CellStandings {
     pub fn new(cell: Cell, records: ControlRecords) -> Self { Self { cell, records } }
 
     async fn observed(&self, database: Uuid) -> std::result::Result<Tagged<StandingRecord>, StorageRefusal> {
-        step::observed(self.records.read_standing(&self.cell, Db(database)).await.map_err(refusal)?)
+        step::observed(self.records.read_standing(&self.cell, Db(database)).await.map_err(step::read_refusal)?)
     }
 
     async fn edit(
@@ -85,15 +83,15 @@ impl CellStandings {
         let held = self.observed(database).await.map_err(MutationError::Refused)?;
         if step::moved_on(held.value.revision(), prior.0) {
             step::replay(held.value.states(edit))?;
-            return view(&held.value).map_err(unwritten);
+            return view(&held.value).map_err(step::edit_error);
         }
-        let write = match self.records.retain(&self.cell, &held, edit).await.map_err(unwritten)? {
+        let write = match self.records.retain(&self.cell, &held, edit).await.map_err(step::edit_error)? {
             Recorded::Stands => Write::Stands,
             Recorded::Written(CasOutcome::Conflict) => Write::Conflict,
             Recorded::Written(CasOutcome::Applied(_)) => Write::Applied,
         };
         match step::source(write)? {
-            Source::Held => view(&held.value).map_err(unwritten),
+            Source::Held => view(&held.value).map_err(step::edit_error),
             Source::ReadBack => {
                 let now = step::readback(self.observed(database).await)?;
                 step::readback(view(&now.value))
@@ -105,7 +103,7 @@ impl CellStandings {
 #[async_trait::async_trait]
 impl Standings for CellStandings {
     async fn read(&self, database: Uuid) -> std::result::Result<Option<DatabaseStanding>, StorageRefusal> {
-        step::read(self.observed(database).await)?.map(|held| view(&held.value)).transpose().map_err(refusal)
+        step::read(self.observed(database).await)?.map(|held| view(&held.value)).transpose().map_err(step::read_refusal)
     }
 
     async fn raise_floor(
@@ -146,6 +144,22 @@ mod tests {
     use super::*;
 
     const ID: Uuid = Uuid::from_u128(1);
+
+    #[test]
+    fn only_a_completed_suspension_exposes_a_fence() {
+        assert_eq!(step::suspended_at(ServiceState::Suspended(7)), Some(7));
+        assert_eq!(step::suspended_at(ServiceState::<u64>::Serving), None);
+        assert_eq!(step::suspended_at(ServiceState::<u64>::Suspending), None);
+        assert_eq!(step::suspended_at(ServiceState::<u64>::Resuming), None);
+    }
+
+    #[test]
+    fn doubt_changes_a_read_refusal_and_leaves_an_edit_unsettled() {
+        assert_eq!(step::read_refusal(Anomaly::gone("retired")), StorageRefusal::Gone);
+        assert_eq!(step::edit_error(Anomaly::gone("retired")), MutationError::Refused(StorageRefusal::Gone));
+        assert_eq!(step::read_refusal(Anomaly::gone("retired").with_prior_use_unknown()), StorageRefusal::Transient);
+        assert_eq!(step::edit_error(Anomaly::gone("retired").with_prior_use_unknown()), MutationError::Unknown);
+    }
 
     async fn standings() -> CellStandings {
         let records = Registers::in_memory().control_records();

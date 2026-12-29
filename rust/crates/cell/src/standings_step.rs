@@ -7,7 +7,7 @@
 use vstd::prelude::*;
 
 use rtdb_log::{MutationError, StorageRefusal};
-use rtdb_value::error::AnomalyCategory;
+use rtdb_value::error::{Anomaly, AnomalyCategory};
 
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -89,6 +89,43 @@ pub(super) fn unwritten(reason: Cause) -> MutationError {
     match reason {
         Cause::Unknown => MutationError::Unknown,
         known => MutationError::Refused(refusal(known)),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        refused.is_doubted() ==> out == StorageRefusal::Transient,
+        !(out is NotFound),
+))]
+pub(super) fn read_refusal(refused: Anomaly) -> StorageRefusal {
+    refusal(cause(refused.prior_use_unknown(), refused.category()))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Unknown <==> refused.is_doubted(),
+        !refused.is_doubted() ==> out is Refused,
+))]
+pub(super) fn edit_error(refused: Anomaly) -> MutationError {
+    unwritten(cause(refused.prior_use_unknown(), refused.category()))
+}
+
+pub(super) enum ServiceState<F> {
+    Serving,
+    Suspending,
+    Suspended(F),
+    Resuming,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> service is Suspended,
+        match service { ServiceState::Suspended(fence) => out == Some(fence), _ => out == None },
+))]
+pub(super) fn suspended_at<F>(service: ServiceState<F>) -> Option<F> {
+    match service {
+        ServiceState::Suspended(fence) => Some(fence),
+        ServiceState::Serving | ServiceState::Suspending | ServiceState::Resuming => None,
     }
 }
 
