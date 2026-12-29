@@ -11,7 +11,7 @@ use tokio::sync::OnceCell;
 use uuid::Uuid;
 
 use super::{LineageId, LineageKey, custody, leases::{self, KeyReads, LeaseUse, Leases, UNLEASED}, page};
-use crate::bucket::{self, Unfit, alone_drift, of_recovery, pair_drift};
+use crate::media::{BucketPosture, KeyBucket, alone_drift, bucket_step::{Unfit, opening_evidence}, of_recovery, pair_drift};
 use crate::{family_key_run::{self, Ask, Told}, key_state::KeyState, lease_run, names::directory::LINEAGES};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -31,7 +31,7 @@ pub enum HomeMedium {
     LocalFiles,
     /// Both buckets are said to lie in an object store. The home reads these postures of the same two buckets before it
     /// states so, and does not open where they show otherwise.
-    ObjectStore { primary: Arc<dyn bucket::KeyBucket>, replica: Arc<dyn bucket::KeyBucket> },
+    ObjectStore { primary: Arc<dyn KeyBucket>, replica: Arc<dyn KeyBucket> },
 }
 
 /// The names of a key home's two buckets.
@@ -54,7 +54,7 @@ impl HomeMedium {
     async fn opening_assurance(
         &self, named: &Named, clock: &dyn bijection_effects::Monotonic,
     ) -> Result<OnceCell<Option<ErasureAssurance>>> {
-        bucket::opening_evidence(self.assurance(named, clock).await)
+        opening_evidence(self.assurance(named, clock).await)
             .map(OnceCell::new_with)
             .map_err(|error| Error::Invalid(error.to_string()))
     }
@@ -70,7 +70,7 @@ impl HomeMedium {
             Self::ObjectStore { primary, replica } => (primary, replica),
         };
         let first = primary.posture().await.map_err(Unfit::Refused)?;
-        let own = |posture: &bucket::BucketPosture, name: &str| posture.object_store.as_deref() == Some(name);
+        let own = |posture: &BucketPosture, name: &str| posture.object_store.as_deref() == Some(name);
         judged(alone_drift(&first).into_iter().collect(), own(&first, &named.primary))?;
         let second = of_recovery(clock, replica.posture()).await?;
         judged(pair_drift(&first, &second), step::own_buckets(own(&first, &named.primary), own(&second, &named.replica)))?;
@@ -586,7 +586,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_key_home_is_attested_only_by_the_clean_settings_of_its_own_two_buckets() {
-        use crate::bucket::{BucketPosture, MemoryBucket};
+        use crate::bucket::MemoryBucket;
         let posture = |name: &str, region: &str| BucketPosture {
             region: region.into(), versioning_never_enabled: true, replication: false, object_lock: false, object_store: Some(name.into()),
         };
@@ -621,7 +621,7 @@ mod tests {
 
     #[tokio::test]
     async fn family_keys_are_made_in_an_outage_of_the_recovery_region_and_retired_only_after_it() {
-        use crate::{bucket::{BucketPosture, MemoryBucket}, memory::SeveredKeyBucket};
+        use crate::{bucket::MemoryBucket, memory::SeveredKeyBucket};
 
         let settings = |name: &str, region: &str| {
             let bucket = MemoryBucket::new(region);
@@ -663,7 +663,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_recovery_bucket_with_drifted_settings_is_never_attested_after_an_outage() {
-        use crate::bucket::{BucketPosture, MemoryBucket};
+        use crate::bucket::MemoryBucket;
 
         let settings = |name: &str, region: &str, replication: bool| {
             let bucket = MemoryBucket::new(region);

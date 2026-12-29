@@ -9,6 +9,7 @@ use rtdb_value::error::{Anomaly, Result};
 use rustls::ServerConfig;
 use tokio_util::sync::CancellationToken;
 
+pub use crate::alpn::{GRPC_ALPN, PGWIRE_ALPN};
 use super::opening_step::{Served, select_ingress};
 
 #[path = "front_step.rs"]
@@ -16,11 +17,6 @@ use super::opening_step::{Served, select_ingress};
 mod front_step;
 
 use front_step::{Refusal, admitted, required};
-
-/// ALPN of pgwire over direct TLS (PostgreSQL 17 `sslnegotiation=direct`).
-pub const PGWIRE_ALPN: &[u8] = b"postgresql";
-/// ALPN of the gRPC listener's HTTP/2, which serves Flight SQL and RTDB's gRPC services.
-pub const GRPC_ALPN: &[u8] = b"h2";
 
 /// How long a client may take to send its ClientHello.
 const HELLO_WITHIN: Duration = Duration::from_secs(10);

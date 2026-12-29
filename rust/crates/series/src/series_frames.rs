@@ -130,7 +130,7 @@ impl FrameWalk {
     pub fn push<A: Admission, E: From<Anomaly>>(
         &mut self, frame: Frame, memory: &mut A, emit: impl FnMut(&Sample<'_>, &mut A) -> std::result::Result<(), E>,
     ) -> std::result::Result<(), E> {
-        if !crate::series_buckets::follows(self.held.as_ref().map(|held| held.at), frame.at) {
+        if !crate::bucket_step::follows(self.held.as_ref().map(|held| held.at), frame.at) {
             return Err(incorrect("A series takes each frame once, ascending").into());
         }
         let new_bytes = frame.checked_held_bytes()?;

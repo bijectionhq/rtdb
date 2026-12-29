@@ -18,7 +18,7 @@ pub mod hash { pub type Digest = [u8; 32]; }
 
 #[path = "../../../rust/crates/ipc/src/record_spans/record_spans_w35_step.rs"]
 mod record_spans_w35_step;
-#[path = "../../../rust/crates/maintenance/src/key_tables/key_tables_w35_step.rs"]
+#[path = "../../../rust/crates/maintenance/src/merge/publication/key_tables_w35_step.rs"]
 mod key_tables_w35_step;
 #[path = "../../../rust/crates/tx/src/transact/answer_replay/ranked/ranked_w35_step.rs"]
 mod ranked_w35_step;

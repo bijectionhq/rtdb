@@ -76,7 +76,7 @@ pub use issuance::T_CERT;
 #[cfg(feature = "issuance")]
 pub use key::NodeKey;
 #[cfg(feature = "issuance")]
-pub use node::{MemberCertificate, NodeIdentity, PeerPolicy};
+pub use node::{MemberCertificate, NodeIdentity};
 #[cfg(feature = "sim")]
 pub use node::simulation_time_provider;
 #[cfg(feature = "issuance")]
@@ -86,4 +86,4 @@ pub use renewal::{InstallHook, Policy, Renewal, Standing};
 #[cfg(feature = "records")]
 pub use urn::UrnSubjectCodec;
 #[cfg(feature = "issuance")]
-pub use trust::{Trust, Usage, stated_issuer};
+pub use trust::{PeerPolicy, Trust, Usage, stated_issuer};

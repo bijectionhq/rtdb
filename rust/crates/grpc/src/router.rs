@@ -5,7 +5,7 @@
 mod router_step;
 
 use std::{
-    convert::Infallible, future::Future, pin::Pin, sync::Arc,
+    convert::Infallible, future::Future, pin::Pin, sync::{Arc, Mutex, PoisonError},
     task::{Context, Poll},
 };
 
@@ -18,7 +18,20 @@ use rtdb_wire::grpc::anomaly;
 use tonic::{body::Body, server::NamedService};
 use tower::{Service, service_fn, util::BoxCloneSyncService};
 
-use crate::{admission::AdmittedService, deadline, egress::AnswerConnection, origin::{CellIngressConnection, routed_origin_refused, take_routed_client}, request_body::RequestMemory, server::{ConnectionExtensions, RelayedCall}, status::{map_status, stopped}};
+use crate::{admission::AdmittedService, deadline, egress::AnswerConnection, origin::{CellIngressConnection, routed_origin_refused, take_routed_client}, relayed_call::Opening, request_body::RequestMemory, status::{map_status, stopped}};
+
+#[derive(Clone)]
+pub(crate) struct ConnectionExtensions(pub http::Extensions);
+
+/// The one call of a relayed session, which every request on its connection carries.
+#[derive(Clone)]
+pub(crate) struct RelayedCall(Arc<Mutex<Opening>>);
+
+impl RelayedCall {
+    pub(crate) fn new() -> Self { Self(Arc::new(Mutex::new(Opening::Unused))) }
+
+    pub(crate) fn takes(&self) -> bool { self.0.lock().unwrap_or_else(PoisonError::into_inner).takes() }
+}
 
 type Response = Result<http::Response<Body>, Infallible>;
 type Answer = Pin<Box<dyn Future<Output = Response> + Send>>;

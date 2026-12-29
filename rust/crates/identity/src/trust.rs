@@ -11,11 +11,30 @@ use rustls::{
     pki_types::{CertificateDer, UnixTime},
 };
 
-use crate::{PeerPolicy, certificate::{leaf, parse_certificate, parse_leaf, chain_end, valid_from}, peer_step};
-use rtdb_identity_records::{Certified, SubjectCodec, subject::invalid};
+use crate::{certificate::{leaf, parse_certificate, parse_leaf, chain_end, valid_from}, peer_step};
+use rtdb_identity_records::{Certified, PoolAddress, SubjectCodec, names_step::{self, Admits}, subject::invalid};
 
 use crate::{anchors, trust_step};
 pub use trust_step::Usage;
+
+/// The peer names a TLS configuration admits after path validation.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum PeerPolicy {
+    Any,
+    Cell(rtdb_domain::names::CellName),
+    Pool(PoolAddress),
+}
+
+impl PeerPolicy {
+    pub fn admits(&self, peer: &Certified) -> bool {
+        let policy = match self {
+            Self::Any => Admits::Any,
+            Self::Cell(cell) => Admits::Cell(cell.as_str().as_bytes()),
+            Self::Pool(pool) => pool.only(),
+        };
+        names_step::admits(policy, peer.scope.cell.as_str().as_bytes(), peer.scope.pool().as_bytes())
+    }
+}
 
 #[derive(Clone)]
 pub struct Trust {

@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for the codes of a status and the sorts of an operation.",
   "caller_sources": [
-    "rust/crates/wire/src/status/plain.rs",
+    "rust/crates/wire/src/plain.rs",
     "rust/crates/wire/src/grpc.rs",
     "rust/crates/submit/src/submit.rs"
   ],
@@ -14,8 +14,8 @@
   ],
   "required_functions": {
     "proof::sorts::writer_sort": "rust/crates/submit/src/submit/sorts.rs",
-    "proof::plain_step::code_of": "rust/crates/wire/src/status/plain/plain_step.rs",
-    "proof::plain_step::Code::number_step": "rust/crates/wire/src/status/plain/plain_step.rs",
+    "proof::plain_step::code_of": "rust/crates/wire/src/plain/plain_step.rs",
+    "proof::plain_step::Code::number_step": "rust/crates/wire/src/plain/plain_step.rs",
     "proof::sorts::answers": "rust/crates/submit/src/submit/sorts.rs",
     "proof::sorts::sorts_agree": "rust/crates/submit/src/submit/sorts.rs",
     "proof::laws::a_code_is_told_again": "verification/verus/w38_c04_steps/laws.rs",
@@ -53,14 +53,14 @@
       "defect": "The transport reports an unknown status as success.",
       "mutate": [
         {
-          "file": "rust/crates/wire/src/status/plain/plain_step.rs",
+          "file": "rust/crates/wire/src/plain/plain_step.rs",
           "find": "Self::Unknown => 2,",
           "replace": "Self::Unknown => 0,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/wire/src/status/plain/plain_step.rs",
+          "file": "rust/crates/wire/src/plain/plain_step.rs",
           "function": "number_step",
           "category": "postcondition not satisfied"
         }
@@ -87,14 +87,14 @@
       "defect": "Takes a number that no code has for success.",
       "mutate": [
         {
-          "file": "rust/crates/wire/src/status/plain/plain_step.rs",
+          "file": "rust/crates/wire/src/plain/plain_step.rs",
           "find": "        _ => Code::Unknown,\n",
           "replace": "        _ => Code::Ok,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/wire/src/status/plain/plain_step.rs",
+          "file": "rust/crates/wire/src/plain/plain_step.rs",
           "function": "code_of",
           "category": "postcondition not satisfied"
         }

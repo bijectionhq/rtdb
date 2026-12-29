@@ -6,6 +6,9 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 pub mod derived;
+mod derived_key;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod derived_step;
 pub mod table_keys;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod table_keys_step;

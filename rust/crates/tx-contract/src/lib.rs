@@ -32,6 +32,8 @@ pub mod unexplained;
 pub mod valid_time;
 pub mod values;
 pub mod write_intent;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod write_intent_step;
 pub mod writer_admission;
 pub mod writer_ports;
 

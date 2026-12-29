@@ -15,7 +15,7 @@
   },
   {
     "name": "a_duplicate_advances_the_fold",
-    "file": "rust/crates/series/src/series_buckets/bucket_step.rs",
+    "file": "rust/crates/series/src/bucket_step.rs",
     "find": "latest matches Some(before) ==> before < at",
     "replace": "latest matches Some(before) ==> before <= at",
     "theorem": "link_follows"

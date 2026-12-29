@@ -60,7 +60,7 @@
     "proof::name_step::is_plain": "rust/crates/domain/src/storage_domain/name_step.rs",
     "proof::name_step::name_fits": "rust/crates/domain/src/storage_domain/name_step.rs",
     "proof::name_step::names_domain": "rust/crates/domain/src/storage_domain/name_step.rs",
-    "proof::bucket_step::is_in_step": "rust/crates/keys/src/bucket/bucket_step.rs",
+    "proof::bucket_step::is_in_step": "rust/crates/keys/src/media/bucket_step.rs",
     "proof::laws::the_order_of_columns_changes_no_charge": "verification/verus/w17_c09_steps/laws.rs",
     "proof::laws::another_column_never_lowers_a_charge": "verification/verus/w17_c09_steps/laws.rs",
     "proof::laws::a_wider_window_keeps_every_rank": "verification/verus/w17_c09_steps/laws.rs",
@@ -72,7 +72,7 @@
     "proof::laws::a_side_changes_one_coordinate": "verification/verus/w17_c09_steps/laws.rs",
     "proof::laws::a_domain_name_is_one_part_of_a_path": "verification/verus/w17_c09_steps/laws.rs",
     "proof::laws::a_shorter_name_stands_too": "verification/verus/w17_c09_steps/laws.rs",
-    "proof::bucket_step::opening_evidence": "rust/crates/keys/src/bucket/bucket_step.rs"
+    "proof::bucket_step::opening_evidence": "rust/crates/keys/src/media/bucket_step.rs"
   },
   "controls": {
     "w17_c09_origin_word_round_trip": {
@@ -793,14 +793,14 @@
       "defect": "Says that a drifted replica is in step.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/bucket/bucket_step.rs",
+          "file": "rust/crates/keys/src/media/bucket_step.rs",
           "find": "    ceiling && !drifted\n",
           "replace": "    ceiling\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/bucket/bucket_step.rs",
+          "file": "rust/crates/keys/src/media/bucket_step.rs",
           "function": "is_in_step",
           "category": "postcondition not satisfied"
         }
@@ -844,14 +844,14 @@
       "defect": "Opens without evidence after a definite refusal.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/bucket/bucket_step.rs",
+          "file": "rust/crates/keys/src/media/bucket_step.rs",
           "find": "Err(Unfit::Refused(error)) => Err(error),",
           "replace": "Err(Unfit::Refused(_)) => Ok(None),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/bucket/bucket_step.rs",
+          "file": "rust/crates/keys/src/media/bucket_step.rs",
           "function": "opening_evidence",
           "category": "postcondition not satisfied"
         }

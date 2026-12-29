@@ -1,8 +1,6 @@
 //! A buffered client write as submitted, and its fingerprint.
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(crate) mod write_intent_step;
-use write_intent_step::{self as step, IntentVerb};
+use crate::write_intent_step::{self as step, IntentVerb};
 
 use std::sync::Arc;
 

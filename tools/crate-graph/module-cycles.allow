@@ -1,17 +1,5 @@
-rtdb-blob: error, key
 rtdb-catalog: cold_manifest, derived, publication, publish, publish_record, taint, trie_catalog, unit_filter, unit_set
-rtdb-cell-ingress: front, ingress
 rtdb-erase-ledger: carried, closed_units, erase_ledger, looked_up, masking_mark, purge_archive, retirement, settled
-rtdb-eval: program, selection
-rtdb-format-keys: derived, table_keys
-rtdb-grpc: router, server
-rtdb-identity: node, trust
 rtdb-index: derive, encoding, generation, kept_total, projection, router
 rtdb-ipc: admission, file, funded, read, write
-rtdb-keys: bucket, keyrings
-rtdb-maintenance: key_tables, merge
 rtdb-query-scan: partition, point_settling, source
-rtdb-recovery-proof: cell, verified
-rtdb-series: series_buckets, series_frames
-rtdb-tx-contract: values, write_intent
-rtdb-wire: grpc, status

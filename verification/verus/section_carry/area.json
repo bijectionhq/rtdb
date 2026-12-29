@@ -1,7 +1,8 @@
 {
   "summary": "Which index sections a merge carries to its output and which of their entries. A mask that closes a unit lets no key with content through, and no carried entry names an erased version. A key is carried only where no input lacks its section. What a merge or a backfill holds of its sections is stored run by run until it fits in a limit.",
   "caller_sources": [
-    "rust/crates/maintenance/src/key_tables.rs"
+    "rust/crates/maintenance/src/key_tables.rs",
+    "rust/crates/maintenance/src/merge/publication.rs"
   ],
   "flags": [
     "--no-external-by-default"

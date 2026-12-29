@@ -36,11 +36,10 @@ mod walk_step;
 pub use fold::fold_unconditional_immutable;
 pub use parameters::{ParameterValues, Parameters};
 pub use program::{
-    DrawSlot, LikePattern, LoweredNode, Program, ProgramNode, RowOnlyNode, RunConstSlot, is_compute_expr,
+    DrawSlot, LikePattern, LoweredNode, Program, ProgramNode, RowOnlyNode, RunConstSlot, SelectionNode, is_compute_expr,
 };
 pub use run::{ExpressionRow, ProgramRun, RowInput};
 pub use row_mask::RowMask;
-pub use selection::SelectionNode;
 
 /// Evaluates one expression against a single row using the shared built-in catalog.
 pub fn evaluate(

@@ -9,12 +9,13 @@
   ],
   "caller_sources": [
     "rust/crates/keys/src/bucket.rs",
+    "rust/crates/keys/src/media.rs",
     "rust/crates/keys/src/keyrings/lineage_secrets.rs"
   ],
   "required_functions": {
-    "proof::media_step::drift": "rust/crates/keys/src/bucket/media_step.rs",
-    "proof::media_step::keeps": "rust/crates/keys/src/bucket/media_step.rs",
-    "proof::media_step::wraps": "rust/crates/keys/src/bucket/media_step.rs",
+    "proof::media_step::drift": "rust/crates/keys/src/media/media_step.rs",
+    "proof::media_step::keeps": "rust/crates/keys/src/media/media_step.rs",
+    "proof::media_step::wraps": "rust/crates/keys/src/media/media_step.rs",
     "proof::laws::a_pair_without_a_fault_forgets": "verification/verus/media_step/laws.rs"
   },
   "controls": {
@@ -22,14 +23,14 @@
       "defect": "Only the primary bucket is judged.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/bucket/media_step.rs",
+          "file": "rust/crates/keys/src/media/media_step.rs",
           "find": "replica: keeps(replica)",
           "replace": "replica: { let _ = replica; keeps(primary) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/bucket/media_step.rs",
+          "file": "rust/crates/keys/src/media/media_step.rs",
           "function": "drift",
           "category": "postcondition not satisfied"
         }
@@ -39,14 +40,14 @@
       "defect": "A bucket that keeps old versions forgets.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/bucket/media_step.rs",
+          "file": "rust/crates/keys/src/media/media_step.rs",
           "find": "{ !bucket.never_versioned || bucket.replicated || bucket.locked }",
           "replace": "{ bucket.replicated || bucket.locked }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/bucket/media_step.rs",
+          "file": "rust/crates/keys/src/media/media_step.rs",
           "function": "keeps",
           "category": "postcondition not satisfied"
         }
@@ -56,14 +57,14 @@
       "defect": "A key that is switched off counts as one that wraps.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/bucket/media_step.rs",
+          "file": "rust/crates/keys/src/media/media_step.rs",
           "find": "-> bool { key.multi_region && key.enabled && key.symmetric }",
           "replace": "-> bool { key.multi_region && key.symmetric }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/bucket/media_step.rs",
+          "file": "rust/crates/keys/src/media/media_step.rs",
           "function": "wraps",
           "category": "postcondition not satisfied"
         }

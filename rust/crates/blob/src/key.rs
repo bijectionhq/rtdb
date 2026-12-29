@@ -19,6 +19,12 @@ mod prefix_step;
 pub use space::FamilySpace;
 pub use path::ObjectKey;
 
+impl Error {
+    pub fn invalid_object_size(key: &ObjectKey) -> Self {
+        Self::Remote { key: key.to_string(), message: "Storage response lacks an exact nonnegative object size".into() }
+    }
+}
+
 impl ObjectKey {
     pub fn new(key: impl rtdb_value::error::Wording) -> Result<Self> {
         Self::validated(key.worded()).map_err(Error::InvalidKey)

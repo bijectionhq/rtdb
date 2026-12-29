@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/tx-contract/src/write_intent/write_intent_step.rs"]
+#[path = "../../../rust/crates/tx-contract/src/write_intent_step.rs"]
 mod write_intent_step;
 #[path = "../../../rust/crates/cell-registers/src/records/routes/appender_step.rs"]
 mod appender_step;

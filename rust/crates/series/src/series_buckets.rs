@@ -40,10 +40,8 @@ use rtdb_storage_encoding::order::{DecimalCoeff, Direction, OrderKey, TotalF64};
 #[cfg(feature = "execution")]
 use std::{cmp::Ordering, collections::BTreeMap, mem::{size_of, size_of_val}};
 
-#[cfg_attr(not(feature = "execution"), allow(dead_code, reason = "Only a fold charges and merges panes."))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod bucket_step;
-pub(crate) use bucket_step::follows;
+use crate::bucket_step;
+
 const _: () = assert!(bucket_step::DECIMAL_DIGITS == MAX_DECIMAL_PRECISION);
 
 /// The most panes one range spans. The fold holds one measure vector per non-empty pane, so this also bounds its

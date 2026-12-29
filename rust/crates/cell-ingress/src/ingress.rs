@@ -14,7 +14,7 @@ use tokio_util::sync::CancellationToken;
 use rtdb_cell_records::routing::{Candidate, CellRouter};
 pub use rtdb_cell_records::routing::{IngressOptions, IngressTopology};
 
-use super::front::{GRPC_ALPN, PGWIRE_ALPN};
+use crate::alpn::{GRPC_ALPN, PGWIRE_ALPN};
 use super::opening_step::{admissible_limits, reserve_connection};
 
 #[allow(clippy::indexing_slicing, reason = "The label scan proves its index is in bounds.")]

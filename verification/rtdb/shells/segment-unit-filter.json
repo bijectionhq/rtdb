@@ -30,7 +30,7 @@
     },
     {
       "paths": [
-        "rust/crates/maintenance/src/key_tables.rs"
+        "rust/crates/maintenance/src/merge/publication.rs"
       ],
       "require": {
         "a compaction descriptor carries its own output's filter": "let Normalized \\{[^}]*unit_filter,\\s*unit_set,\\s*\\}\\s*=\\s*output\\.normalize_with_target\\([\\s\\S]*?unit_filter: Some\\(unit_filter\\),"

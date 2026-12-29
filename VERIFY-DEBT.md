@@ -14073,3 +14073,12 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Replay the affected in-place and mounted Verus proofs and mutation controls across these nine crates.
     Check the Lean links, proof census and verification shell controls after the moves.
   - [ ] Reconcile the two Cell timer source paths in `contracts/telemetry.json` with `rust/crates/cell/src/dues/due_queue.rs` and `rust/crates/cell/src/dues/due_runner.rs` and check the telemetry contract.
+
+- [ ] Pure-DAG Phase 4A module cuts in twelve crates (unverified).
+  - [ ] Compile all twelve crates and their downstream imports with default, test and applicable feature configurations.
+  - [ ] Test object-size errors in `rtdb-blob`, TLS protocol selection in `rtdb-cell-ingress`, short-circuit evaluation in `rtdb-eval` and derived record keys in `rtdb-format-keys`.
+  - [ ] Test relayed call admission in `rtdb-grpc`, peer policies in `rtdb-identity`, bucket posture and recovery timeouts in `rtdb-keys` and section carry and publication in `rtdb-maintenance`.
+  - [ ] Test loss fences and replacement births in `rtdb-recovery-proof`, sample ordering in `rtdb-series`, row and Arrow fingerprints in `rtdb-tx-contract` and status mappings with and without gRPC in `rtdb-wire`.
+  - [ ] Replay in-place and mounted Verus proofs and mutation controls for all twelve crates, check their Lean links including series_axis, then refresh the proof census.
+  - [ ] Recheck the telemetry contract after reconciling its remaining writer, restore and transaction metric references.
+    Both Cell timer paths now point into `cell/src/dues`.

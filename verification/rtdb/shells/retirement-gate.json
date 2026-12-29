@@ -96,7 +96,7 @@
         "rust/crates/adapter-feeds/src/feeds/adapter_read.rs",
         "rust/crates/fold-persisted/src/persisted/section_read.rs",
         "rust/crates/fold-persisted/src/persisted/read_set/reader.rs",
-        "rust/crates/maintenance/src/key_tables.rs",
+        "rust/crates/maintenance/src/merge/publication.rs",
         "rust/crates/query-scan/src/partition.rs",
         "rust/crates/tx/src/replay.rs",
         "rust/crates/writer/src/pipeline/fork.rs",

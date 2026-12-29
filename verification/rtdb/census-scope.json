@@ -1160,7 +1160,7 @@
       "model": "KeysConcurrency",
       "test": "rust/crates/keys/src/bucket.rs::a_contended_destroy_is_refused_and_a_repeat_finishes_it_in_both_regions"
     },
-    "rust/crates/keys/src/bucket.rs::of_recovery": {
+    "rust/crates/keys/src/media.rs::of_recovery": {
       "test": "rust/crates/keys/src/bucket.rs::a_silent_recovery_region_does_not_stop_the_open_and_no_key_changes_until_it_answers"
     },
     "rust/crates/keys/src/bucket.rs::unwrap_master": {

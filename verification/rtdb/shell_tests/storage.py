@@ -1060,7 +1060,7 @@ class StorageShellTests(ShellCase):
             ('a replacement binding names the certified position and version of its source',
              "database.is_taken_over_at(self.covered_position, self.covered_version)",
              "database.is_taken_over_at(self.covered_position, database.covered_version)"),
-            ('a replacement binding names the certified position and version of its source',
+            ('a takeover compares both coordinates of the source cut',
              "SourceCut { position: self.covered_position, version: self.covered_version }",
              "SourceCut { position: self.covered_position, version: self.covered_position }"),
             ('an import installs only over the certified position and version of its source',

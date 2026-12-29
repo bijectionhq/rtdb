@@ -4,8 +4,7 @@ use rtdb_value::error::public;
 use std::{collections::{BTreeMap, BTreeSet, btree_map::Entry}, num::NonZeroU64};
 
 use async_trait::async_trait;
-use rtdb_crypto::{PublicKey, Signer, signed::Signed};
-use rtdb_storage_encoding::{coord::Version, counter::follows, object::path::below};
+use rtdb_storage_encoding::{coord::Version, object::path::below};
 use rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -15,7 +14,6 @@ use crate::{
     Bucket, ClosureLink, HeldRows, IssuerMark, Window, canonical, check_live_bucket, checked_name, fault,
     fence_step::{CellWriters, FenceStep, fence_step},
     succession_step::{SourceCut, takes_over},
-    verified::VerifiedCellCut,
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -414,37 +412,6 @@ pub struct ReaderGrant {
     pub expires_at: Timestamp,
 }
 
-impl RegionLoss {
-    pub fn check(&self, cut: &VerifiedCellCut<'_>) -> Result<()> {
-        let loss = step::Declared {
-            unnamed: self.operation.is_nil(),
-            of_source: self.source_cell == cut.manifest().cell,
-            unplaced: self.replacement_cell.is_empty(),
-            in_place: self.replacement_cell == self.source_cell,
-            to_partner: self.partner_region == cut.manifest().partner_region,
-            of_cut: self.manifest_digest == cut.digest(),
-        };
-        if step::loss_declared(loss) { Ok(()) } else { Err(fault("The declared regional loss disagrees with its certified Cell cut")) }
-    }
-}
-
-impl WriterFence {
-    /// The grant that this fence has in `view`, if it is the settled fence of the lost Cell and names the certified cut.
-    pub fn verify<'v>(&self, cut: &VerifiedCellCut<'_>, view: &'v CellRecoveryView) -> Result<&'v ReaderGrant> {
-        self.loss.check(cut)?;
-        view.grant()
-            .filter(|grant| step::settled_grant(
-                view.cell == self.loss.source_cell,
-                grant.fence == *self,
-                follows(self.generation.get(), self.loss.expected_writer_generation.get()),
-            ))
-            .ok_or_else(|| Anomaly::from_code(
-                Kind::Conflict(ConflictKind::Fenced).code(),
-                "The declared loss has no matching settled writer fence",
-            ))
-    }
-}
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AdmittedLoss {
     pub loss: RegionLoss,
@@ -525,66 +492,4 @@ pub struct DeclaredLossBirth {
     pub binding: BirthBinding,
     /// Canonical detached COSE_Sign1 over the birth binding.
     pub signature: Vec<u8>,
-}
-
-impl BirthBinding {
-    pub fn check(&self, cut: &VerifiedCellCut<'_>) -> Result<()> {
-        self.fence.loss.check(cut)?;
-        let database = cut.database(self.source_database)?;
-        let birth = step::Birth {
-            unnamed: self.replacement_database.is_nil(),
-            known: cut.manifest().names(self.replacement_database),
-            blank: step::digest_blank(&self.replacement_birth_digest),
-        };
-        if !step::birth_bound(
-            database.is_taken_over_at(self.covered_position, self.covered_version),
-            self.database_certificate_digest == database.certificate_digest, birth,
-        ) {
-            return Err(fault("Replacement birth disagrees with the certified source database"));
-        }
-        Ok(())
-    }
-
-    pub fn sign(self, cut: &VerifiedCellCut<'_>, signer: &dyn Signer) -> Result<DeclaredLossBirth> {
-        self.check(cut)?;
-        let signature = Signed::sign(&self, signer)?.into_detached()?;
-        Ok(DeclaredLossBirth { binding: self, signature })
-    }
-}
-
-impl DeclaredLossBirth {
-    pub fn verify(
-        &self,
-        cut: &VerifiedCellCut<'_>,
-        view: &CellRecoveryView,
-        replacement_cell: &str,
-        replacement_database: Uuid,
-        replacement_birth_digest: [u8; 32],
-        key: &PublicKey,
-    ) -> Result<()> {
-        self.binding.check(cut)?;
-        self.binding.fence.verify(cut, view)?;
-        self.verify_installation(replacement_cell, replacement_database, replacement_birth_digest, key)
-    }
-
-    pub fn verify_installation(
-        &self,
-        replacement_cell: &str,
-        replacement_database: Uuid,
-        replacement_birth_digest: [u8; 32],
-        key: &PublicKey,
-    ) -> Result<()> {
-        let bound = step::installation_bound(
-            self.binding.fence.loss.replacement_cell == replacement_cell,
-            self.binding.replacement_database == replacement_database,
-            self.binding.replacement_birth_digest == replacement_birth_digest,
-        );
-        if !bound {
-            return Err(fault("Replacement birth installation coordinates do not check"));
-        }
-        Signed::<BirthBinding>::attach(&self.binding, &self.signature)
-            .and_then(|signed| signed.verify(key))
-            .map_err(|_| fault("Replacement birth signature does not check"))?;
-        Ok(())
-    }
 }

@@ -17,6 +17,9 @@ pub mod pending;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 #[cfg_attr(not(feature = "execution"), allow(dead_code, reason = "Only a walk places the samples of a frame."))]
 mod series_axis;
+#[cfg_attr(not(feature = "execution"), allow(dead_code, reason = "Only a fold charges and merges panes."))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod bucket_step;
 pub mod series_buckets;
 pub mod series_frames;
 pub mod series_query;

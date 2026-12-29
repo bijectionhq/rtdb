@@ -33,11 +33,11 @@ use {
 };
 
 use crate::parameters::{ArrowBinding, OverlayValue, ParameterValues};
-use crate::program::{BoundKernel, BoundOperator, LikePattern, LoweredNode, Program, ProgramNode, RowOnlyNode, RunConstSlot, dangling_escape};
+use crate::program::{BoundKernel, BoundOperator, LikePattern, LoweredNode, Program, ProgramNode, RowOnlyNode, RunConstSlot, SelectionNode, dangling_escape};
 use crate::run_step::{
     self, ConjunctErrorResolution, ConjunctOutcome, ConjunctStep, OutputTypeChoice, UnaryPredKind,
 };
-use crate::{row_mask::RowMask, selection::SelectionNode};
+use crate::row_mask::RowMask;
 
 mod arrays;
 mod column;

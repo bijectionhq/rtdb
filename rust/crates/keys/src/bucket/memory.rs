@@ -14,7 +14,7 @@ use rtdb_value::error::{Anomaly, Kind, Result, UnavailableKind};
 use rtdb_seal::{KeyMaterial, NonceMode, Record, Sealed};
 use super::{DomainMaterial, bind};
 
-use crate::bucket::{BucketKeyService, BucketPosture, KeyBucket, KeyPosture, Keystore, Medium, WrapContext};
+use crate::{bucket::{BucketKeyService, Medium}, keystore::{KeyPosture, Keystore, WrapContext}, media::{BucketPosture, KeyBucket}};
 use rtdb_domain::storage_domain::StorageDomain;
 use crate::{DataKey, KeyFailure, data_key, random_key};
 

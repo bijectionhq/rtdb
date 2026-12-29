@@ -6,7 +6,7 @@
 mod server_step;
 
 use std::{
-    future::Future, io, net::SocketAddr, pin::Pin, sync::{Arc, Mutex, PoisonError},
+    future::Future, io, net::SocketAddr, pin::Pin, sync::Arc,
     task::{Context, Poll},
     time::Duration,
 };
@@ -24,20 +24,7 @@ use tokio_util::sync::CancellationToken;
 use tonic::{body::Body, service::Routes, transport::server::Connected};
 use tower::util::MapRequestLayer;
 
-use crate::{deadline::arrived, egress::AnswerConnection, origin::{CellIngressConnection, RequestOrigin}, relayed_call::Opening, router::ListenerRouter};
-
-#[derive(Clone)]
-pub(crate) struct ConnectionExtensions(pub http::Extensions);
-
-/// The one call of a relayed session, which every request on its connection carries.
-#[derive(Clone)]
-pub(crate) struct RelayedCall(Arc<Mutex<Opening>>);
-
-impl RelayedCall {
-    pub(crate) fn new() -> Self { Self(Arc::new(Mutex::new(Opening::Unused))) }
-
-    pub(crate) fn takes(&self) -> bool { self.0.lock().unwrap_or_else(PoisonError::into_inner).takes() }
-}
+use crate::{deadline::arrived, egress::AnswerConnection, origin::{CellIngressConnection, RequestOrigin}, router::{ConnectionExtensions, ListenerRouter, RelayedCall}};
 
 /// How long an accepted connection may take to send the HTTP/2 preface. Keepalive watches it from there.
 const OPENING: Duration = Duration::from_secs(10);

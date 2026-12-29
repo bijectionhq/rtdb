@@ -4,7 +4,7 @@
     "rust/crates/identity/src/certificate.rs",
     "rust/crates/identity/src/urn.rs",
     "rust/crates/identity-records/src/subject.rs",
-    "rust/crates/identity/src/node.rs",
+    "rust/crates/identity/src/trust.rs",
     "rust/crates/identity/src/ingress.rs",
     "rust/crates/identity/src/operator.rs",
     "rust/crates/identity/src/issuance.rs"

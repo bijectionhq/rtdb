@@ -1,5 +1,5 @@
 use rtdb_storage_encoding::ordered::StructFields;
-pub use crate::write_intent::write_intent_step::ArrowDocumentWrite;
+pub use crate::write_intent_step::ArrowDocumentWrite;
 use std::{borrow::Cow, ops::Deref, sync::Arc};
 
 use arrow_array::{Array, ArrayRef, StructArray};

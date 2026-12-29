@@ -13,7 +13,7 @@ use {rtdb_storage_encoding::{
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{derived::{BuildId, DerivedOrigin, FormatGeneration}, table_keys_step, table_name::{self, Owner, Place}, trie_place};
+use crate::{derived_key::{BuildId, DerivedOrigin, FormatGeneration}, table_keys_step, table_name::{self, Owner, Place}, trie_place};
 use rtdb_schema_vocab::index_declaration::KindId;
 
 fn nonnegative(value: i64, name: &str) -> Result<u64> {

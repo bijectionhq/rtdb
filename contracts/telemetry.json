@@ -839,8 +839,8 @@
         ]
       },
       "sources": [
-        "rust/crates/cell/src/maintenance/due_queue.rs",
-        "rust/crates/cell/src/maintenance/due_runner.rs",
+        "rust/crates/cell/src/dues/due_queue.rs",
+        "rust/crates/cell/src/dues/due_runner.rs",
         "rust/crates/host/src/meters/due_failures/due_failures_step.rs"
       ]
     },

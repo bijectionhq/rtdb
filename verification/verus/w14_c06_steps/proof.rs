@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/writer/src/opener/opener_step.rs"]
 mod opener_step;
-#[path = "../../../rust/crates/series/src/series_buckets/bucket_step.rs"]
+#[path = "../../../rust/crates/series/src/bucket_step.rs"]
 mod bucket_step;
 #[path = "../../../rust/crates/served/src/served/served_step.rs"]
 mod served_step;

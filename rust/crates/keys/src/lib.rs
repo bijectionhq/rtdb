@@ -29,6 +29,7 @@ mod lease_run;
 pub mod keyrings;
 pub mod keystore;
 pub mod lineage;
+mod media;
 pub mod memory;
 pub mod names;
 #[cfg(feature = "key-home")]
@@ -43,9 +44,8 @@ pub mod session_state;
 pub mod tokens;
 pub mod unit;
 
-pub use bucket::{
-    BucketKeyService, BucketPosture, KeyBucket, Medium, RegionalGenerations,
-};
+pub use bucket::{BucketKeyService, Medium, RegionalGenerations};
+pub use media::{BucketPosture, KeyBucket};
 #[cfg(any(test, feature = "test-support"))]
 pub use faulty::FaultyKeyService;
 pub use service::{

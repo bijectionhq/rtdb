@@ -8,8 +8,5 @@ pub use crate::grpc::{anomaly, anomaly_with_details, decode_status_anomaly};
 #[cfg(feature = "grpc")]
 pub use tonic::{Code, Status};
 
-mod plain;
-#[cfg(feature = "grpc")]
-pub(crate) use plain::Code as PlainCode;
 #[cfg(not(feature = "grpc"))]
-pub use plain::{Code, Status, anomaly, anomaly_with_details, decode_status_anomaly};
+pub use crate::plain::{Code, Status, anomaly, anomaly_with_details, decode_status_anomaly};

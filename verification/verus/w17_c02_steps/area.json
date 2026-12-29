@@ -5,6 +5,7 @@
     "rust/crates/geometry/src/packed_edges.rs",
     "rust/crates/geometry/src/spatial_tree.rs",
     "rust/crates/maintenance/src/key_tables.rs",
+    "rust/crates/maintenance/src/merge/publication.rs",
     "rust/crates/cell/src/lifecycle/region_recovery/shipping.rs",
     "rust/crates/database/src/read.rs",
     "rust/crates/session/src/txn.rs"

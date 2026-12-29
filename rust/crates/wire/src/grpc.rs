@@ -5,7 +5,7 @@ use prost::Message;
 use rtdb_value::error::{Anomaly, Kind};
 use tonic::{Code, Status, metadata::MetadataValue};
 
-use crate::{error::v1::Error, error_codec, status::PlainCode};
+use crate::{error::v1::Error, error_codec, plain::Code as PlainCode};
 
 pub mod database;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

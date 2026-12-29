@@ -132,7 +132,7 @@ impl<'a> Resampler<'a> {
     pub fn push<E: From<Anomaly>>(
         &mut self, at: i64, value: Option<&Value>, mut emit: impl FnMut(Reading) -> std::result::Result<(), E>,
     ) -> std::result::Result<(), E> {
-        if !step::accepts(at, crate::series_buckets::follows(self.latest.map(|latest| latest.at), at)) {
+        if !step::accepts(at, crate::bucket_step::follows(self.latest.map(|latest| latest.at), at)) {
             return Err(incorrect("A resampling takes each instant once, ascending, below the end of the axis").into());
         }
         let sample = Sample { at, number: Number::of(value)? };

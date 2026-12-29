@@ -91,7 +91,7 @@
     },
     {
       "paths": [
-        "rust/crates/maintenance/src/key_tables.rs"
+        "rust/crates/maintenance/src/merge/publication.rs"
       ],
       "require": {
         "a merge carries no unmaintained section past a closed unit (K11)": "\\.filter\\(\\|key\\| carry_step::carries\\(\\s*maintained\\.contains\\(key\\), routers\\.contains\\(&key\\.identity\\), closes, rtdb_index::occupancy::is_occupancy\\(key\\),",

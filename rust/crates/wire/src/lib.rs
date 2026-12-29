@@ -91,6 +91,7 @@ pub mod told;
 
 #[cfg(feature = "grpc")]
 pub mod grpc;
+mod plain;
 pub mod status;
 
 #[cfg(feature = "grpc")]

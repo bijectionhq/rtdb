@@ -28,7 +28,7 @@ pub open spec fn last_of(best: ((i64, u64, u64), usize), next: ((i64, u64, u64),
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures !out <==> (!horizon && !retry_floor && !dropped),
 ))]
-pub(super) fn drops_empty(horizon: bool, retry_floor: bool, dropped: bool) -> bool {
+pub(crate) fn drops_empty(horizon: bool, retry_floor: bool, dropped: bool) -> bool {
     horizon || retry_floor || dropped
 }
 
@@ -36,7 +36,7 @@ pub(super) fn drops_empty(horizon: bool, retry_floor: bool, dropped: bool) -> bo
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures !out <==> (horizon && projects),
 ))]
-pub(super) fn carries_on(horizon: bool, projects: bool) -> bool {
+pub(crate) fn carries_on(horizon: bool, projects: bool) -> bool {
     !horizon || !projects
 }
 
@@ -46,7 +46,7 @@ pub(super) fn carries_on(horizon: bool, projects: bool) -> bool {
         units == 0 ==> out is None,
         units > 0 ==> out == Some(units as u64),
 ))]
-pub(super) fn recorded_units(units: usize) -> Option<u64> {
+pub(crate) fn recorded_units(units: usize) -> Option<u64> {
     if units == 0 { None } else { Some(units as u64) }
 }
 

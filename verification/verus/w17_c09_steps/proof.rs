@@ -13,7 +13,7 @@ mod adapter_step;
 mod instant_step;
 #[path = "../../../rust/crates/geometry/src/cells/cells_step.rs"]
 mod cells_step;
-#[path = "../../../rust/crates/keys/src/bucket/bucket_step.rs"]
+#[path = "../../../rust/crates/keys/src/media/bucket_step.rs"]
 mod bucket_step;
 #[path = "../../../rust/crates/domain/src/storage_domain/name_step.rs"]
 mod name_step;
