@@ -155565,6 +155565,18 @@
         "rtdb_storage_encoding::keyed::keyed_step::was_present": "rust/crates/storage-encoding/src/keyed_step.rs",
         "rtdb_storage_encoding::keyed::map_probe": "rust/crates/storage-encoding/src/keyed.rs",
         "rtdb_storage_encoding::keyed::map_replace": "rust/crates/storage-encoding/src/keyed.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_peer": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_read_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_write_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_take_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_enter_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_leave_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_fork_lookup": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_fork_member": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_saved_extent": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_saved_empty": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_suffix_match": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_suffix_first": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::prefix_keys": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::prefix_edits": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::prefix_expected": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -163464,6 +163476,90 @@
           "find": "pub(super) fn repeated_take(taken: Option<u32>, size: usize, other: Option<u32>) -> bool {\n    other == Some(3) && taken.is_none() && size == 1\n}",
           "replace": "pub(super) fn repeated_take(taken: Option<u32>, size: usize, other: Option<u32>) -> bool {\n    other == Some(3) && taken.is_some() && size == 1\n}",
           "defect": "Allows a borrowed key to be removed twice."
+        },
+        "keyed_oracle_prefix_peer": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_peer",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn prefix_peer(key: PairKey) -> PairKey {\n    (if key.0 == 0 { 1 } else { 0 }, key.1)\n}",
+          "replace": "pub(super) fn prefix_peer(key: PairKey) -> PairKey {\n    (if key.0 == 0 { 1 } else { 0 }, key.0)\n}",
+          "defect": "Uses the prefix as the sibling suffix."
+        },
+        "keyed_oracle_prefix_read_pair": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_read_pair",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn prefix_read_pair<T, M: Tables<T, u32>>(map: &M, key: T, peer: T) -> (Option<u32>, Option<u32>) {\n    let first = match map.get(&key) { Some(v) => Some(*v), None => None };\n    let second = match map.get(&peer) { Some(v) => Some(*v), None => None };\n    (first, second)\n}",
+          "replace": "pub(super) fn prefix_read_pair<T, M: Tables<T, u32>>(map: &M, key: T, peer: T) -> (Option<u32>, Option<u32>) {\n    let first = match map.get(&key) { Some(v) => Some(*v), None => None };\n    let second = match map.get(&peer) { Some(v) => Some(*v), None => None };\n    (second, first)\n}",
+          "defect": "Reverses the two lookup results."
+        },
+        "keyed_oracle_prefix_write_pair": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_write_pair",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn prefix_write_pair<T: Copy, M: Edited<T, u32>>(\n    map: &mut M, key: T, peer: T, value: u32,\n) -> (Option<u32>, Option<u32>) {\n    map.set(key, value);\n    prefix_read_pair(map, key, peer)\n}",
+          "replace": "pub(super) fn prefix_write_pair<T: Copy, M: Edited<T, u32>>(\n    map: &mut M, key: T, peer: T, value: u32,\n) -> (Option<u32>, Option<u32>) {\n    map.set(peer, value);\n    prefix_read_pair(map, key, peer)\n}",
+          "defect": "Overwrites the sibling instead of the selected key."
+        },
+        "keyed_oracle_prefix_take_pair": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_take_pair",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn prefix_take_pair<T, M: Rows<T, u32>>(map: &mut M, key: T, peer: T) -> (Option<u32>, Option<u32>) {\n    let taken = map.take(&key);\n    let retained = match map.get(&peer) { Some(v) => Some(*v), None => None };\n    (taken, retained)\n}",
+          "replace": "pub(super) fn prefix_take_pair<T, M: Rows<T, u32>>(map: &mut M, key: T, peer: T) -> (Option<u32>, Option<u32>) {\n    let taken = map.take(&peer);\n    let retained = match map.get(&peer) { Some(v) => Some(*v), None => None };\n    (taken, retained)\n}",
+          "defect": "Removes the sibling instead of the selected row."
+        },
+        "keyed_oracle_prefix_enter_pair": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_enter_pair",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn prefix_enter_pair<T, S: Members<T> + super::Asked<T>>(set: &mut S, key: T, peer: T) -> (bool, bool) {\n    let added = set.enter(key);\n    (added, set.holds(&peer))\n}",
+          "replace": "pub(super) fn prefix_enter_pair<T, S: Members<T> + super::Asked<T>>(set: &mut S, key: T, peer: T) -> (bool, bool) {\n    let added = set.enter(key);\n    (!added, set.holds(&peer))\n}",
+          "defect": "Reports an insertion as a replacement."
+        },
+        "keyed_oracle_prefix_leave_pair": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_leave_pair",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn prefix_leave_pair<T, S: Members<T> + super::Asked<T>>(set: &mut S, key: T, peer: T) -> (bool, bool) {\n    let removed = set.leave(&key);\n    (removed, set.holds(&peer))\n}",
+          "replace": "pub(super) fn prefix_leave_pair<T, S: Members<T> + super::Asked<T>>(set: &mut S, key: T, peer: T) -> (bool, bool) {\n    let removed = set.leave(&key);\n    (removed, set.holds(&key))\n}",
+          "defect": "Checks the deleted item instead of its sibling."
+        },
+        "keyed_oracle_prefix_fork_lookup": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_fork_lookup",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn prefix_fork_lookup<T, M: Tables<T, u32>>(\n    saved: &M, live: &M, key: T, previous: Option<u32>, expected: Option<u32>,\n) -> bool {\n    let prior = match saved.get(&key) { Some(v) => Some(*v), None => None };\n    let current = match live.get(&key) { Some(v) => Some(*v), None => None };\n    prior == previous && current == expected\n}",
+          "replace": "pub(super) fn prefix_fork_lookup<T, M: Tables<T, u32>>(\n    saved: &M, live: &M, key: T, previous: Option<u32>, expected: Option<u32>,\n) -> bool {\n    let prior = match saved.get(&key) { Some(v) => Some(*v), None => None };\n    let current = match saved.get(&key) { Some(v) => Some(*v), None => None };\n    prior == previous && current == expected\n}",
+          "defect": "Reads the snapshot twice and ignores the live edit."
+        },
+        "keyed_oracle_prefix_fork_member": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_fork_member",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn prefix_fork_member(previous: Option<u32>, expected: Option<u32>, saved: bool, live: bool) -> bool {\n    saved == previous.is_some() && live == expected.is_some()\n}",
+          "replace": "pub(super) fn prefix_fork_member(previous: Option<u32>, expected: Option<u32>, saved: bool, live: bool) -> bool {\n    saved == previous.is_some() && live == previous.is_some()\n}",
+          "defect": "Requires the live membership to stay frozen."
+        },
+        "keyed_oracle_prefix_saved_extent": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_saved_extent",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn prefix_saved_extent(before: PrefixRows, map_size: usize, group_size: usize) -> bool {\n    map_size == prefix_count(before) && group_size == map_size\n}",
+          "replace": "pub(super) fn prefix_saved_extent(before: PrefixRows, map_size: usize, group_size: usize) -> bool {\n    map_size == prefix_count(before) && group_size != map_size\n}",
+          "defect": "Rejects matching snapshot sizes."
+        },
+        "keyed_oracle_prefix_saved_empty": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_saved_empty",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn prefix_saved_empty<S: EmptyGroup<PairKey>>(before: PrefixRows, saved: &S) -> bool {\n    saved.is_none() == (prefix_count(before) == 0)\n}",
+          "replace": "pub(super) fn prefix_saved_empty<S: EmptyGroup<PairKey>>(before: PrefixRows, saved: &S) -> bool {\n    saved.is_none() == (prefix_count(before) == 1)\n}",
+          "defect": "Treats a singleton snapshot as empty."
+        },
+        "keyed_oracle_prefix_suffix_match": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_suffix_match",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn prefix_suffix_match(key: PairKey, value: u32, suffix: u32, odd: bool) -> bool {\n    key.1 == suffix && passes_filter(value, odd)\n}",
+          "replace": "pub(super) fn prefix_suffix_match(key: PairKey, value: u32, suffix: u32, odd: bool) -> bool {\n    key.0 == suffix && passes_filter(value, odd)\n}",
+          "defect": "Filters on the prefix instead of the suffix."
+        },
+        "keyed_oracle_prefix_suffix_first": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_suffix_first",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn prefix_suffix_first(suffix: u32, left: Option<u32>, right: Option<u32>, odd: bool) -> PrefixHit {\n    if let Some(v) = left {\n        if passes_filter(v, odd) { return Some(((0, suffix), v)); }\n    }\n    match right {\n        Some(v) => if passes_filter(v, odd) { Some(((1, suffix), v)) } else { None },\n        None => None,\n    }\n}",
+          "replace": "pub(super) fn prefix_suffix_first(suffix: u32, left: Option<u32>, right: Option<u32>, odd: bool) -> PrefixHit {\n    if let Some(v) = left {\n        if passes_filter(v, odd) { return Some(((1, suffix), v)); }\n    }\n    match right {\n        Some(v) => if passes_filter(v, odd) { Some(((1, suffix), v)) } else { None },\n        None => None,\n    }\n}",
+          "defect": "Reports a first-prefix match under the second prefix."
         },
         "keyed_oracle_prefix_keys": {
           "function": "rtdb_storage_encoding::keyed::oracle::prefix_keys",

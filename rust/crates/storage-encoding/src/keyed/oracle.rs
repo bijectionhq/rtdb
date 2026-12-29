@@ -10829,3 +10829,116 @@ pub(super) fn prefix_isolated(
 pub(super) fn prefix_complete(size: usize, rank: usize, hit: PrefixHit, remaining: usize) -> bool {
     rank == size && prefix_exhausted(hit, remaining)
 }
+
+// Observe the same suffix under both prefixes across a borrowed edit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 != key.0, out.1 == key.1, out.0 == (if key.0 == 0 { 1u32 } else { 0u32 }),
+))]
+pub(super) fn prefix_peer(key: PairKey) -> PairKey {
+    (if key.0 == 0 { 1 } else { 0 }, key.1)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (map.held(key), map.held(peer)),
+))]
+pub(super) fn prefix_read_pair<T, M: Tables<T, u32>>(map: &M, key: T, peer: T) -> (Option<u32>, Option<u32>) {
+    let first = match map.get(&key) { Some(v) => Some(*v), None => None };
+    let second = match map.get(&peer) { Some(v) => Some(*v), None => None };
+    (first, second)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures only(*old(map), *final(map), key, Some(value)),
+        out == (Some(value), if peer == key { Some(value) } else { old(map).held(peer) }),
+))]
+pub(super) fn prefix_write_pair<T: Copy, M: Edited<T, u32>>(
+    map: &mut M, key: T, peer: T, value: u32,
+) -> (Option<u32>, Option<u32>) {
+    map.set(key, value);
+    prefix_read_pair(map, key, peer)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures only(*old(map), *final(map), key, None::<u32>),
+        out == (old(map).held(key), if peer == key { None } else { old(map).held(peer) }),
+))]
+pub(super) fn prefix_take_pair<T, M: Rows<T, u32>>(map: &mut M, key: T, peer: T) -> (Option<u32>, Option<u32>) {
+    let taken = map.take(&key);
+    let retained = match map.get(&peer) { Some(v) => Some(*v), None => None };
+    (taken, retained)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!old(set).has(key), old(set).has(peer) || key == peer),
+        forall|item: T| #[trigger] final(set).has(item) == (old(set).has(item) || item == key),
+))]
+pub(super) fn prefix_enter_pair<T, S: Members<T> + super::Asked<T>>(set: &mut S, key: T, peer: T) -> (bool, bool) {
+    let added = set.enter(key);
+    (added, set.holds(&peer))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (old(set).has(key), old(set).has(peer) && key != peer),
+        forall|item: T| #[trigger] final(set).has(item) == (old(set).has(item) && item != key),
+))]
+pub(super) fn prefix_leave_pair<T, S: Members<T> + super::Asked<T>>(set: &mut S, key: T, peer: T) -> (bool, bool) {
+    let removed = set.leave(&key);
+    (removed, set.holds(&peer))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (saved.held(key) == previous && live.held(key) == expected),
+))]
+pub(super) fn prefix_fork_lookup<T, M: Tables<T, u32>>(
+    saved: &M, live: &M, key: T, previous: Option<u32>, expected: Option<u32>,
+) -> bool {
+    let prior = match saved.get(&key) { Some(v) => Some(*v), None => None };
+    let current = match live.get(&key) { Some(v) => Some(*v), None => None };
+    prior == previous && current == expected
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (saved == (previous is Some) && live == (expected is Some)),
+))]
+pub(super) fn prefix_fork_member(previous: Option<u32>, expected: Option<u32>, saved: bool, live: bool) -> bool {
+    saved == previous.is_some() && live == expected.is_some()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (map_size == prefix_size(before.0) + prefix_size(before.1) && group_size == map_size),
+))]
+pub(super) fn prefix_saved_extent(before: PrefixRows, map_size: usize, group_size: usize) -> bool {
+    map_size == prefix_count(before) && group_size == map_size
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((prefix_size(before.0) + prefix_size(before.1) == 0)
+        == (forall|key: PairKey| !#[trigger] saved.has(key))),
+))]
+pub(super) fn prefix_saved_empty<S: EmptyGroup<PairKey>>(before: PrefixRows, saved: &S) -> bool {
+    saved.is_none() == (prefix_count(before) == 0)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (key.1 == suffix && (!odd || value % 2 == 1)),
+))]
+pub(super) fn prefix_suffix_match(key: PairKey, value: u32, suffix: u32, odd: bool) -> bool {
+    key.1 == suffix && passes_filter(value, odd)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if left is Some && (!odd || left->Some_0 % 2 == 1) {
+        Some(((0u32, suffix), left->Some_0))
+    } else if right is Some && (!odd || right->Some_0 % 2 == 1) {
+        Some(((1u32, suffix), right->Some_0))
+    } else { None }),
+))]
+pub(super) fn prefix_suffix_first(suffix: u32, left: Option<u32>, right: Option<u32>, odd: bool) -> PrefixHit {
+    if let Some(v) = left {
+        if passes_filter(v, odd) { return Some(((0, suffix), v)); }
+    }
+    match right {
+        Some(v) => if passes_filter(v, odd) { Some(((1, suffix), v)) } else { None },
+        None => None,
+    }
+}

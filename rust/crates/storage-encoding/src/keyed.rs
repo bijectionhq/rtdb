@@ -738,13 +738,16 @@ mod tests {
         assert!(!oracle::prefix_prior(1, (0, u32::MAX), hit, Some(((0, 1), 7))));
         assert!(!oracle::prefix_clipped(hit, (1, 1), hit));
         assert!(!oracle::prefix_isolated((0, 0), None, (1, 0), Some(7), None));
+        assert!(!oracle::prefix_fork_member(Some(7), None, false, false));
+        assert_eq!(oracle::prefix_suffix_first(0, Some(8), Some(7), true), hit);
         for left in oracle::slot_cases() {
             for right in oracle::slot_cases() {
                 let mut rows = (left, right);
                 let mut tree = BTreeMap::<Key, u32>::new();
                 let mut shared = SharedMap::<Key, u32>::new();
                 let mut members = <BTreeSet<Key> as EmptyGroup<Key>>::none();
-                let mut group = <imbl::OrdSet<Key> as EmptyGroup<Key>>::none();
+                let (mut group, empty) = oracle::new_group::<Key, imbl::OrdSet<Key>>();
+                assert!(empty);
                 for key in keys {
                     if let Some(value) = oracle::prefix_value(rows, key) {
                         tree.insert(key, value);
@@ -755,25 +758,47 @@ mod tests {
                 }
                 for key in keys {
                     let borrowed = (key.0, &key.1);
+                    let peer = oracle::prefix_peer(key);
+                    let sibling = (peer.0, &peer.1);
                     let original = oracle::prefix_value(rows, key);
                     for made in oracle::prefix_edits(original) {
                         let before = rows;
+                        let saved = shared.clone();
+                        let saved_group = group.clone();
+                        let retained = oracle::prefix_value(before, peer);
                         let prior = oracle::prefix_value(rows, key);
                         match made {
                             Some(value) => {
-                                Edited::set(&mut shared, borrowed, value);
+                                assert_eq!(oracle::prefix_write_pair(&mut shared, borrowed, sibling, value), (made, retained));
+                                let (added, held) = oracle::prefix_enter_pair(&mut members, borrowed, sibling);
+                                assert_eq!(held, retained.is_some());
                                 assert!(oracle::prefix_insert(
-                                    prior, tree.insert(key, value), members.enter(borrowed), group.enter(borrowed),
+                                    prior, tree.insert(key, value), added, group.enter(borrowed),
                                 ));
                             }
                             None => {
+                                let (taken, kept) = oracle::prefix_take_pair(&mut shared, key, peer);
+                                assert_eq!(kept, retained);
+                                let (removed, held) = oracle::prefix_leave_pair(&mut members, borrowed, sibling);
+                                assert_eq!(held, retained.is_some());
                                 assert!(oracle::prefix_remove(
-                                    prior, (tree.remove(&key), Rows::take(&mut shared, &key)),
-                                    members.leave(&borrowed), group.leave(&borrowed),
+                                    prior, (tree.remove(&key), taken), removed, group.leave(&borrowed),
                                 ));
                             }
                         }
                         rows = oracle::prefix_edit(rows, key, made);
+                        assert!(oracle::prefix_saved_extent(before, saved.len(), saved_group.len()));
+                        assert!(oracle::prefix_saved_empty(before, &saved_group));
+                        assert_eq!(oracle::prefix_read_pair(&tree, key, peer), (made, retained));
+                        for odd in [false, true] {
+                            let suffix = key.1;
+                            let found = tree.first_where(None, Some(&(1, suffix)), |k, v| {
+                                oracle::prefix_suffix_match(*k, *v, suffix, odd)
+                            });
+                            assert_eq!(oracle::copy_prefix_hit(found), oracle::prefix_suffix_first(
+                                suffix, oracle::slot_value(rows.0, suffix), oracle::slot_value(rows.1, suffix), odd,
+                            ));
+                        }
                         assert!(oracle::prefix_extent(rows, (tree.len(), shared.len(), members.len(), group.len())));
                         assert!(oracle::prefix_empty(rows, (
                             EmptyGroup::<Key>::is_none(&members), EmptyGroup::<Key>::is_none(&group),
@@ -782,6 +807,10 @@ mod tests {
                             let alias = (probe.0, &probe.1);
                             let previous = oracle::prefix_value(before, probe);
                             let expected = oracle::prefix_value(rows, probe);
+                            assert!(oracle::prefix_fork_lookup(&saved, &shared, alias, previous, expected));
+                            assert!(oracle::prefix_fork_member(
+                                previous, expected, saved_group.contains(&probe), group.contains(&probe),
+                            ));
                             assert!(oracle::prefix_isolated(key, made, probe, previous, expected));
                             assert!(oracle::prefix_lookup(
                                 expected, Tables::get(&tree, &probe).copied(),
