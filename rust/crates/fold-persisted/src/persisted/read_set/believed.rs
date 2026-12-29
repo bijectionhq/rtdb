@@ -321,11 +321,17 @@ impl Reader<'_> {
     }
 
     fn masked_visit(
-        &self, table: &TableRef, history: &BelievedHistory, header: EventHeader, event: Option<StoredEvent>, unread: Vec<String>,
+        &self, table: &TableRef, history: &BelievedHistory, page: bool, header: EventHeader, event: Option<StoredEvent>, unread: Vec<String>,
     ) -> Visit<StoredEvent, Vec<String>> {
         let erased = self.snapshot.lineage_erasures();
         let Some(event) = event else { return Visit::Pass };
-        let event = if history.is_raw() { Some(event) } else { masked_stored_event(erased, table, event) };
+        let event = if history.is_raw() {
+            Some(event)
+        } else if page {
+            masked_feed_event(erased, table, event)
+        } else {
+            masked_stored_event(erased, table, event)
+        };
         let passes = event.is_none() && history.passes_erased(header);
         let tagged = event.map(|event| {
             let put = matches!(event.operation, StoredOperation::Put(_));
@@ -345,7 +351,7 @@ impl Reader<'_> {
         let mut events = Vec::with_capacity(wanted);
         for (header, row) in located.into_iter().take(wanted) {
             let (event, unread, _lease) = read(row)?;
-            match self.masked_visit(table, history, header, event, unread) {
+            match self.masked_visit(table, history, opening.page, header, event, unread) {
                 Visit::Pass => continue,
                 Visit::Stop => {
                     history.erase(header);

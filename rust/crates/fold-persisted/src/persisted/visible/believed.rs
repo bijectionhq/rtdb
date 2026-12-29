@@ -148,10 +148,14 @@ impl BelievedHistory {
     /// may name the row. An erase of the row took them all.
     pub(in crate::persisted) fn leave_older(&mut self) { self.left_older = step::left_older(self.left_older, self.erased.is_some()); }
 
-    /// Whether no put is held while the row has, or may have, one that this read left out.
+    /// Whether nothing held names the row while the row has, or may have, one that this read left out.
     pub(in crate::persisted) fn lacks_name(&self) -> bool {
-        let has_put = self.events.iter().any(|event| matches!(event.operation, StoredOperation::Put(_)));
-        step::nameless(self.left_older, self.newer_put, has_put)
+        let named = self.events.iter().any(|event| match event.operation {
+            StoredOperation::Put(_) => true,
+            StoredOperation::Redacted => event.entity_key.is_some(),
+            StoredOperation::Delete(_) | StoredOperation::Erase => false,
+        });
+        step::nameless(self.left_older, self.newer_put, named)
     }
 
     /// Whether an erase of the row is among the versions held.

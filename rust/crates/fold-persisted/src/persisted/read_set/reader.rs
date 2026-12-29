@@ -392,7 +392,7 @@ impl<'a> Reader<'a> {
             Some(source) => source.clip_event(event),
             None => Some(event),
         };
-        Ok((clipped.and_then(|event| masked_stored_event(masks, table, event)), lease))
+        Ok((clipped.and_then(|event| masked_feed_event(masks, table, event)), lease))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -411,7 +411,7 @@ impl<'a> Reader<'a> {
         let version = header.version();
         let has_slot = masks.slot(table, header.iid, header.system_from, version.transaction_version().0, version.ordinal()).is_some();
         if !reader_step::feed_probe_required(identity.len(), has_slot) { return Ok(false); }
-        let (probe, _lease) = self.open_feed_event(masks, table, batch, row, trie, nominating, identity.get(1..))?;
+        let (probe, _lease) = self.open_feed_event(masks, table, batch, row, trie, nominating, Some(identity))?;
         let Some(event) = probe else { return Ok(true) };
         if matches!(event.operation, StoredOperation::Put(_)) { return Ok(false); }
         visit(event)?;

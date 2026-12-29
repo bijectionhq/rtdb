@@ -4,7 +4,7 @@ use rtdb_catalog::CatalogTrie;
 use crate::live::LiveTable;
 use crate::snapshot::Snapshot;
 use super::{StoredEvent, StoredOperation};
-use crate::erasure::{hides_stored_event, masked_stored_event, unit_mask_columns};
+use crate::erasure::{hides_stored_event, masked_feed_event, masked_stored_event, unit_mask_columns};
 use crate::snapshot::ReadBasis;
 use super::visible::{self, HistoryEvent, VisibleHistory};
 pub use super::visible::ReceiptVersion;

@@ -1,10 +1,12 @@
+use std::sync::Arc;
+
 use crate::header_range::HeaderRange;
 use rtdb_format::event::{EncodedEvent, PageEvent, StoredEvent, StoredOperation};
 use rtdb_fold_core::{erasure::{EventMask, LineageErasures, Slot}, temporal::time_map::is_receipts_table};
 use rtdb_index::projection::VersionId;
 use rtdb_domain::typed_tables::unit_columns;
 use {
-    rtdb_storage_encoding::{id::Iid, time::{EventHeader, EventOp}, key_id::KeyId},
+    rtdb_storage_encoding::{id::Iid, time::{EventHeader, EventOp}, key_id::KeyId, value::Value},
     rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp},
     rtdb_storage_encoding::id::TableRef,
     rtdb_domain::scope::RowAccess,
@@ -140,7 +142,26 @@ pub(crate) fn hides_put_header(masks: &LineageErasures, table: &TableRef, header
 /// A decoded event under the lineage mask.
 /// A masked assertion covers its original valid-time slice, and a masked delete keeps its removal.
 pub fn masked_stored_event(masks: &LineageErasures, table: &TableRef, event: StoredEvent) -> Option<StoredEvent> {
-    match stored_event_mask(masks, table, &event) {
+    masked_as(stored_event_mask(masks, table, &event), event)
+}
+
+/// [`masked_stored_event`] for a page of a change feed. A redacted put still names its row there, for as long as its file
+/// holds the image, because a delete names none and the erase tells the same reader of the row.
+pub(crate) fn masked_feed_event(masks: &LineageErasures, table: &TableRef, event: StoredEvent) -> Option<StoredEvent> {
+    let mask = stored_event_mask(masks, table, &event);
+    let named = match (&event.operation, mask) {
+        (StoredOperation::Put(cells), EventMask::Redact) => match cells.get("_id") {
+            Some(Value::Binary(key) | Value::FixedSizeBinary(key)) => Some(Arc::from(key.as_slice())),
+            _ => None,
+        },
+        _ => None,
+    };
+    let masked = masked_as(mask, event)?;
+    Some(StoredEvent { entity_key: named.or(masked.entity_key), ..masked })
+}
+
+fn masked_as(mask: EventMask, event: StoredEvent) -> Option<StoredEvent> {
+    match mask {
         EventMask::Retain => Some(event),
         EventMask::Erase => None,
         EventMask::Delete => Some(StoredEvent { operation: StoredOperation::DELETE, ..event }),
@@ -169,6 +190,25 @@ mod tests {
     use rtdb_schema::model::UNITS;
     use rtdb_storage_encoding::{id::Iid, key_id::KeyId};
     use {rtdb_storage_encoding::{ordered::StructFields, value::Value}, rtdb_value::{time::Interval, timestamp::Timestamp}};
+
+    #[test]
+    fn a_feed_page_keeps_the_name_of_a_put_that_the_mask_redacts() {
+        let mut masks = LineageErasures::default();
+        masks.close_units([KeyId::of(b"closed").0], Timestamp(40));
+        let table = TableRef::new("app", "rows");
+        let make = |unit: &[u8]| StoredEvent {
+            position: None, origin: None, entity_key: None, iid: Iid::MIN, system_from: Timestamp(10),
+            commit_position: 3, valid_time: Interval::ALL, recency: None,
+            operation: StoredOperation::Put(StructFields::from([
+                ("_id".into(), Value::Binary(b"row".to_vec())),
+                (UNITS.into(), Value::List(vec![Value::Binary(unit.to_vec())].into())),
+            ])),
+        };
+        let redacted = masked_feed_event(&masks, &table, make(b"closed")).unwrap();
+        assert_eq!((redacted.entity_key.as_deref(), &redacted.operation), (Some(&b"row"[..]), &StoredOperation::Redacted));
+        assert_eq!(masked_stored_event(&masks, &table, make(b"closed")).unwrap().entity_key, None);
+        assert_eq!(masked_feed_event(&masks, &table, make(b"kept")), Some(make(b"kept")));
+    }
 
     #[test]
     fn a_captured_closed_unit_masks_a_typed_put_without_a_members_exact_resolution() {

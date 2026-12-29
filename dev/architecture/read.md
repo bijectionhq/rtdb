@@ -1780,7 +1780,9 @@ These estimates overlap. They exclude later writer queries, retries, rebaselines
 An ordinary hosted delete carries the last predecessor image of each replaced valid-time slice admitted by the reader and selection (R113).
 The hosted range and keyed paths use the retained history already loaded for the receipt, so before-images require no additional row or file lookup.
 A delete with a masked predecessor is an erased event that names its row, under marker admission and on both kinds of page.
-The name comes from the row's history, so it is there before and after the purge of the images.
+The name comes from the row's history: from a put that the reader still holds, or from the masked put itself for as long as its file holds the image.
+The feed readers therefore keep the key on a put that the mask redacts, and no other reader gets it.
+Once the image is purged and no other put is left, only the signed address remains.
 A put that leaves the selection over a masked image is told in the same way, unless the filter excludes the row by its identifier.
 Two cases still give `RowEvent.erased_address`: an erased put on a positioned page, and any event of which only the signed address is left.
 An `erased` event ends the row over all valid time, so it is right only where the marker of the erase is still to come and puts the other slices again.

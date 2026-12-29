@@ -67,6 +67,23 @@ struct Needs<'a> {
 
 fn is_put(event: &StoredEvent) -> bool { matches!(event.operation, StoredOperation::Put(_)) }
 
+/// The key that a version names its row by: a put by its `_id`, and a redacted one by the key that the mask left it.
+fn named_key(event: &StoredEvent) -> Result<Option<&[u8]>> {
+    match &event.operation {
+        StoredOperation::Put(cells) => match cells.get("_id") {
+            Some(Value::Binary(key) | Value::FixedSizeBinary(key)) => Ok(Some(key)),
+            _ => Err(inconsistent_key()),
+        },
+        StoredOperation::Redacted => Ok(event.entity_key.as_deref()),
+        StoredOperation::Delete(_) | StoredOperation::Erase => Ok(None),
+    }
+}
+
+/// Whether a version names its row.
+fn names(event: &StoredEvent) -> bool {
+    is_put(event) || matches!(event.operation, StoredOperation::Redacted) && event.entity_key.is_some()
+}
+
 /// The position of the commit that wrote a version, where the version records one.
 fn recorded_at(event: &StoredEvent) -> Option<u64> {
     step::position_of(
@@ -77,10 +94,10 @@ fn recorded_at(event: &StoredEvent) -> Option<u64> {
 
 impl RowHistory {
     fn take(&mut self, needs: Needs<'_>, event: StoredEvent, charge: &mut Charge<'_>, pool: &BufferPool) -> Result<()> {
-        if is_put(&event) { self.puts = step::one_more(self.puts).ok_or_else(inconsistent_key)?; }
+        if names(&event) { self.puts = step::one_more(self.puts).ok_or_else(inconsistent_key)?; }
         let at = recorded_at(&event);
         let part = needs.window.map_or(Part::Told, |window| window.part(at, matches!(event.operation, StoredOperation::Erase)));
-        if step::passes_over(part == Part::Newer, self.named.is_some(), is_put(&event)) { return Ok(()); }
+        if step::passes_over(part == Part::Newer, self.named.is_some(), names(&event)) { return Ok(()); }
         charge.hold(feed_event_bytes(&event)?)?;
         match part {
             Part::Told => push_charged(&mut self.told, event, charge),
@@ -102,7 +119,7 @@ impl RowHistory {
         while self.older.len() > self.standing {
             let Some(event) = self.older.pop() else { break };
             let reads = self.read.is_none() && needs.reads.is_some_and(|reads| reads(&event));
-            match fallen(self.read.is_some(), reads, self.named.is_some(), is_put(&event)) {
+            match fallen(self.read.is_some(), reads, self.named.is_some(), names(&event)) {
                 Fallen::Read => self.read = Some(event),
                 Fallen::Named => self.named = Some(event),
                 Fallen::Gone => let_go(event, charge, pool)?,
@@ -116,7 +133,7 @@ impl RowHistory {
         self.settle(needs, charge, pool)?;
         for event in std::mem::take(&mut self.older).into_iter().chain(self.read.take()) { push_charged(&mut self.told, event, charge)?; }
         if let Some(event) = self.named.take() {
-            match fallen(true, false, self.told.iter().any(is_put), true) {
+            match fallen(true, false, self.told.iter().any(names), true) {
                 Fallen::Read | Fallen::Named => push_charged(&mut self.told, event, charge)?,
                 Fallen::Gone => let_go(event, charge, pool)?,
             }
@@ -581,14 +598,8 @@ fn merge_routes(routes: &mut Vec<(Iid, Iid)>) {
 pub fn feed_put_key(events: &[StoredEvent]) -> Result<Option<&[u8]>> {
     let mut key = None;
     for event in events {
-        if let StoredOperation::Put(cells) = &event.operation {
-            let Some(Value::Binary(bytes) | Value::FixedSizeBinary(bytes)) = cells.get("_id") else {
-                return Err(inconsistent_key());
-            };
-            if key.replace(bytes.as_slice()).is_some_and(|held| held != bytes.as_slice()) {
-                return Err(inconsistent_key());
-            }
-        }
+        let Some(named) = named_key(event)? else { continue };
+        if key.replace(named).is_some_and(|held| held != named) { return Err(inconsistent_key()); }
     }
     Ok(key)
 }
@@ -636,12 +647,18 @@ struct Nominations {
 }
 
 impl Nominations {
-    /// Counts a put whose key lies in `intervals` for its row.
+    /// Counts a put whose key lies in `intervals` for its row, a redacted one that still names it too.
     fn nominate(
         &mut self, event: &StoredEvent, table: &TableRef, intervals: &[(&[u8], &[u8])], charge: &mut Charge<'_>,
     ) -> Result<()> {
-        let StoredOperation::Put(cells) = &event.operation else { return Ok(()) };
-        let key = ordered_key(cells.get("_id").ok_or_else(inconsistent_key)?, &event.iid, table, intervals)?;
+        let key = match &event.operation {
+            StoredOperation::Put(cells) => ordered_key(cells.get("_id").ok_or_else(inconsistent_key)?, &event.iid, table, intervals)?,
+            StoredOperation::Redacted => match &event.entity_key {
+                Some(key) => key,
+                None => return Ok(()),
+            },
+            StoredOperation::Delete(_) | StoredOperation::Erase => return Ok(()),
+        };
         if !contains(intervals, key) { return Ok(()); }
         self.count(event.iid, key, charge)
     }
@@ -684,6 +701,8 @@ impl Nomination {
             if let StoredOperation::Put(cells) = &event.operation {
                 let id = cells.get("_id").ok_or_else(inconsistent_key)?;
                 if index_key(id).unwrap_or(&iid.0) != self.key.as_slice() { return Err(inconsistent_key()); }
+            } else if named_key(event)?.is_some_and(|key| key != self.key.as_slice()) {
+                return Err(inconsistent_key());
             }
         }
         if puts != self.puts { return Err(inconsistent_key()); }
