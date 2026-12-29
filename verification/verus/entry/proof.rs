@@ -35,7 +35,7 @@ verus! {
 fn the_default_entry_has_no_family(key: &str) {
     let entry = Entry::default();
     let answer = entry.section(key);
-    assert(answer is None);
+    assert(answer is None) by { reveal(lookup); }
 }
 
 // Arbitrary input, including absent keys and repeated names in the selector.

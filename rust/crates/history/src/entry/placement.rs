@@ -35,6 +35,7 @@ verus! {
         exists|i: int| 0 <= i < names.len() && #[trigger] names[i]@ == key
     }
 
+    #[verifier::opaque]
     pub open spec fn lookup(xs: Seq<Framed>, key: Seq<char>) -> Option<Framed>
         decreases xs.len(),
     {
@@ -58,6 +59,7 @@ verus! {
         ensures lookup(xs + ys, key) == if lookup(xs, key) is Some { lookup(xs, key) } else { lookup(ys, key) },
         decreases ys.len(),
     {
+        reveal(lookup);
         if ys.len() > 0 {
             concatenated(xs, ys.drop_last(), key);
             assert((xs + ys).drop_last() =~= xs + ys.drop_last());
@@ -68,6 +70,7 @@ verus! {
     }
     // A caller can impose any per-family admission rule. Splitting
     // and joining must preserve that rule and uniqueness together.
+    #[verifier::opaque]
     pub open spec fn admitted(xs: Seq<Framed>, accepts: spec_fn(Seq<char>) -> bool) -> bool
         decreases xs.len(),
     {
@@ -84,6 +87,7 @@ verus! {
                 if member(key, names) == side { lookup(xs, key) } else { None },
         decreases xs.len(),
     {
+        reveal(lookup);
         reveal(Seq::filter);
         if xs.len() == 0 { return; }
         let prev = xs.drop_last();
@@ -107,6 +111,7 @@ verus! {
         ensures admitted(page(xs, names, side), accepts),
         decreases xs.len(),
     {
+        reveal(admitted);
         reveal(Seq::filter);
         if xs.len() == 0 { return; }
         let prev = xs.drop_last();
@@ -126,6 +131,7 @@ verus! {
         ensures lookup(xs, key) == None,
         decreases xs.len(),
     {
+        reveal(lookup);
         if xs.len() == 0 { return; }
         let prev = xs.drop_last();
         assert forall|i: int| 0 <= i < prev.len() implies
@@ -141,6 +147,7 @@ verus! {
         ensures admitted(xs + ys, accepts),
         decreases ys.len(),
     {
+        reveal(admitted);
         if ys.len() == 0 { assert(xs + ys =~= xs); return; }
         let prev = ys.drop_last();
         let key = ys.last().fields().0;
@@ -187,6 +194,8 @@ impl Entry {
     pub fn section(&self, family: &str) -> Option<&Framed> {
         let sections = self.sections();
         let mut i = 0;
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(lookup(sections@.take(0), family@) == None) by { reveal(lookup); } }
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
                 sections@ == self.frames(), i <= sections.len(),
@@ -200,6 +209,8 @@ impl Entry {
                 let more = sections@.take(i + 1);
                 assert(more.drop_last() =~= sections@.take(i as int));
                 assert(more.last() == *f);
+                assert(lookup(more, family@) == (if f.fields().0 == family@ { Some(*f) } else { None }))
+                    by { reveal(lookup); }
             }
             if f.family() == family {
                 #[cfg(verus_keep_ghost)]

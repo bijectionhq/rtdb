@@ -39,6 +39,7 @@ proof fn same_answer(a: Seq<Framed>, b: Seq<Framed>, key: Seq<char>)
     ensures answer(a, key) == answer(b, key),
     decreases a.len(),
 {
+    reveal(lookup);
     if a.len() > 0 {
         prefix(a, b);
         same_answer(a.drop_last(), b.drop_last(), key);
@@ -50,6 +51,7 @@ proof fn same_admission(a: Seq<Framed>, b: Seq<Framed>)
     ensures admitted(a, accepts()) == admitted(b, accepts()),
     decreases a.len(),
 {
+    reveal(admitted);
     if a.len() > 0 {
         prefix(a, b);
         same_admission(a.drop_last(), b.drop_last());
@@ -236,6 +238,8 @@ proof fn inserted(xs: Seq<Framed>, i: int, frame: Framed)
             if key == frame.fields().0 { Some(frame) } else { lookup(xs, key) },
     decreases xs.len(),
 {
+    reveal(admitted);
+    reveal(lookup);
     let next = xs.insert(i, frame);
     xs.insert_ensures(i, frame);
     if i == xs.len() {
@@ -290,7 +294,7 @@ pub(super) fn catalog<F: Fn(&[u8]) -> Option<String> + Copy>(
     proof {
         assert(lookup(all.frames(), family@) == Some(section));
         placement::on_side(all.frames(), names@, false, family@);
-        assert(placement::page(all.frames(), names@, false).len() > 0);
+        assert(placement::page(all.frames(), names@, false).len() > 0) by { reveal(lookup); }
     }
     let restored = installed(all, names, text);
     proof { assert(answer(restored.frames(), family@) == Some(section.fields())); }

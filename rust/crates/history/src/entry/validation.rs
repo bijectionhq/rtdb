@@ -50,6 +50,7 @@ verus! {
         ensures !admitted(xs, accepts()),
         decreases xs.len(),
     {
+        reveal(admitted);
         if i + 1 == xs.len() {
             assert(xs.take(i) =~= xs.drop_last());
         } else {
@@ -84,6 +85,10 @@ impl Entry {
         proof! {
             names_compare();
             assert(families.deep_view() =~= Set::<Seq<char>>::empty());
+            assert(admitted(sections@.take(0), accepts())) by { reveal(admitted); }
+            assert forall|k: Seq<char>| #[trigger] lookup(sections@.take(0), k) == None by {
+                reveal(lookup);
+            }
         }
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
@@ -117,8 +122,10 @@ impl Entry {
                 let more = sections@.take(i + 1);
                 assert(more.last() == sections@[i as int]);
                 assert(more.drop_last() =~= sections@.take(i as int));
+                assert(admitted(more, accepts())) by { reveal(admitted); }
                 assert forall|k: Seq<char>| #[trigger] families.deep_view().contains(k) ==
                     (lookup(more, k) is Some) by {
+                    reveal(lookup);
                     assert(before.deep_view().contains(k) ==
                         (lookup(sections@.take(i as int), k) is Some));
                 }
