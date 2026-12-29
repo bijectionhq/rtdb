@@ -7,7 +7,7 @@ rust/crates/adapter-api	kernel	2002	438	46	43	0	0	0	986	363	126	34.83	484	31.99	
 rust/crates/adapter-feeds	kernel	1117	229	29	90	0	0	1	589	132	47	37.10	258	27.51	0
 rust/crates/adapter-server	kernel	18	0	0	3	0	0	1	13	1	0	17.65	0	0.00	0
 rust/crates/adapter-services	kernel	3185	604	30	115	0	0	26	1286	966	158	36.34	633	30.71	0
-rust/crates/arrow-ipc	trusted	1237	0	0	0	990	0	0	0	200	47	0.00	0	0.00	0
+rust/crates/arrow-ipc	trusted	1231	0	0	0	984	0	0	0	200	47	0.00	0	0.00	0
 rust/crates/auth	kernel	460	105	0	24	0	0	6	169	133	23	42.43	105	34.54	0
 rust/crates/aws-dr	kernel	40	14	0	2	0	0	0	16	8	0	50.00	14	43.75	0
 rust/crates/blob	kernel	975	211	1	89	0	0	4	425	186	59	41.23	212	29.04	0
@@ -15,7 +15,7 @@ rust/crates/bounds	kernel	275	144	9	7	0	0	0	61	36	18	72.40	153	69.23	0
 rust/crates/budget	kernel	623	170	11	110	0	0	1	199	109	23	59.27	181	36.86	0
 rust/crates/buggify	kernel	13	0	0	1	0	0	0	9	3	0	10.00	0	0.00	0
 rust/crates/catalog	kernel	1045	217	14	125	0	0	1	449	197	42	44.17	231	28.66	0
-rust/crates/cell	kernel+out-of-scope	5930	1139	96	278	1	27	62	2228	1604	495	39.49	1211	31.61	0
+rust/crates/cell	kernel+out-of-scope	5935	1141	96	278	1	23	62	2232	1604	498	39.53	1213	31.65	0
 rust/crates/cell-bridge	kernel	8	1	0	1	0	0	0	5	1	0	28.57	1	14.29	0
 rust/crates/cell-custody	kernel	159	42	0	8	0	0	4	56	40	9	45.45	40	36.36	0
 rust/crates/cell-ingress	kernel	57	15	0	4	0	0	2	20	11	5	46.34	15	36.59	0
@@ -135,10 +135,10 @@ rust/crates/unit-store	kernel	1993	390	23	118	0	0	5	900	411	146	36.98	409	28.48	
 rust/crates/value	kernel	484	215	25	39	0	5	0	94	63	43	73.81	240	63.49	0
 rust/crates/wire	kernel	225	67	8	8	0	0	4	77	36	25	50.61	75	45.73	0
 rust/crates/wire-build	kernel	3	0	0	0	0	0	0	0	3	0	-	0	-	0
-rust/crates/writer	kernel	5711	838	123	263	0	0	28	1785	2454	220	40.30	951	31.31	0
+rust/crates/writer	kernel	5712	839	123	263	0	0	28	1785	2454	220	40.32	952	31.34	0
 rust/crates/writer-index	kernel	133	44	0	6	0	0	0	58	20	5	46.30	44	40.74	0
 rust/crates/writer-retention	kernel	106	17	16	22	0	0	0	29	16	6	65.48	33	39.29	0
 rust/crates/xtql	kernel	700	83	0	5	0	0	0	310	273	29	22.11	83	20.85	0
-TOTAL	-	104509	22162	2164	6062	991	77	376	40445	26656	5576	42.04	24222	33.51	12
-# RTDB: covered 30388/72277 in scope = 42.04% [contract with a planted error 24222/72277 = 33.51%; decisions covered 30388/31832 = 95.46%; shells reviewed 40445/72277 = 55.96%] (verified 22162, linked 2164, glue 6062; trusted 991, open 77, schedule 376, reviewed shell 40445; out of scope 26656; types 5576); kernel tier 30388/71287 = 42.63%; Verus-only twins 0; unused links 0; order and time 376 (modelled 334, only tested 42, none 0; steps proved 0); assumed of our own code 12; contracts for types that no law names 0; contracts on arguments that not every caller gives 0; in-place contracts that no run names 35, named by a run of older source 10222; contracts only assumed 3; beside the total, in packages that a rule keeps out of every production build (rust/crates/conformance, rust/crates/sim): 261 functions, covered 117, open 0
+TOTAL	-	104509	22165	2164	6062	985	73	376	40449	26656	5579	42.05	24225	33.52	12
+# RTDB: covered 30391/72274 in scope = 42.05% [contract with a planted error 24225/72274 = 33.52%; decisions covered 30391/31825 = 95.49%; shells reviewed 40449/72274 = 55.97%] (verified 22165, linked 2164, glue 6062; trusted 985, open 73, schedule 376, reviewed shell 40449; out of scope 26656; types 5579); kernel tier 30391/71290 = 42.63%; Verus-only twins 0; unused links 0; order and time 376 (modelled 334, only tested 42, none 0; steps proved 0); assumed of our own code 12; contracts for types that no law names 0; contracts on arguments that not every caller gives 0; in-place contracts that no run names 35, named by a run of older source 10222; contracts only assumed 3; beside the total, in packages that a rule keeps out of every production build (rust/crates/conformance, rust/crates/sim): 261 functions, covered 117, open 0
 # trust that is in no row: axioms 2 (in shipped files 2, in files of the proofs 0); external bodies in stand-ins 0, in 0 files; assumed contracts of library functions 2
