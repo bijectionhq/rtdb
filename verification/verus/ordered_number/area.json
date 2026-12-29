@@ -9,6 +9,22 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::fixed::ascii_push": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+    "proof::fixed::digit_of": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+    "proof::fixed::room": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+    "proof::fixed::spelling": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+    "proof::fixed::width": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+    "proof::object_step::object_root": "rust/crates/storage-encoding/src/object_step.rs",
+    "proof::object_step::slash_from": "rust/crates/storage-encoding/src/object_step.rs",
+    "proof::lex::before_extends": "rust/crates/scalar/src/lex.rs",
+    "proof::lex::compare_at": "rust/crates/scalar/src/lex.rs",
+    "proof::lex::first_difference": "rust/crates/scalar/src/lex.rs",
+    "proof::lex::order": "rust/crates/scalar/src/lex.rs",
+    "proof::lex::shifted": "rust/crates/scalar/src/lex.rs",
+    "proof::shortest::sizes": "rust/crates/scalar/src/ordered_hex/shortest.rs",
+    "proof::shortest::a_number_is_short": "rust/crates/scalar/src/ordered_hex/shortest.rs",
+    "proof::shortest::a_longer_number_is_greater": "rust/crates/scalar/src/ordered_hex/shortest.rs",
+    "proof::shortest::digits_are_sorted": "rust/crates/scalar/src/ordered_hex/shortest.rs",
     "proof::fixed::push_digit": "rust/crates/scalar/src/ordered_hex/fixed.rs",
     "proof::fixed::write_digit": "rust/crates/scalar/src/ordered_hex/fixed.rs",
     "proof::fixed::decode_digits": "rust/crates/scalar/src/ordered_hex/fixed.rs",
@@ -38,6 +54,166 @@
     "proof::laws::bounded_object_read": "verification/verus/ordered_number/laws.rs"
   },
   "controls": {
+    "ascii_must_be_printable": {
+      "defect": "Exclude ASCII control bytes from the single-byte encoding law.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "find": "ensures encode_utf8(text.push(code as char)) == encode_utf8(text).push(code),", "replace": "ensures encode_utf8(text.push(code as char)) == encode_utf8(text).push(code), code >= 32,"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "function": "ascii_push", "category": "postcondition not satisfied"}]
+    },
+    "last_hex_digit_rejected": {
+      "defect": "Reject the highest lowercase digit.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "find": "byte <= b'f'", "replace": "byte < b'f'"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "function": "digit_of", "category": "postcondition not satisfied"}]
+    },
+    "full_width_extent_fits_in_a_word": {
+      "defect": "Treat the number of sixteen-digit spellings as representable in a u64.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "find": "ensures extent(size) <= 18446744073709551616int,", "replace": "ensures extent(size) < 18446744073709551616int,"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "function": "room", "category": "postcondition not satisfied"}]
+    },
+    "fixed_width_forbids_padding": {
+      "defect": "Assume fixed-width spelling never pads a single-digit number.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "find": "digits(value, size).len() == size,", "replace": "digits(value, size).len() == size, size > 1 ==> value >= 16,"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "function": "spelling", "category": "postcondition not satisfied"}]
+    },
+    "hex_always_fits_a_database_id": {
+      "defect": "Cap arbitrary byte strings at the width of one database identifier.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "find": "hex(bytes).len() == 2 * bytes.len(),", "replace": "hex(bytes).len() == 2 * bytes.len(), hex(bytes).len() <= 32,"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "function": "width", "category": "postcondition not satisfied"}]
+    },
+    "append_low_three_bits": {
+      "defect": "Drop the high bit of an appended digit.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "find": "let code = write_digit(digit);", "replace": "let code = write_digit(digit % 8);"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "function": "push_digit", "category": "postcondition not satisfied"}]
+    },
+    "ten_is_decimal": {
+      "defect": "Write a colon for ten.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "find": "if digit < 10 { b'0' + digit }", "replace": "if digit <= 10 { b'0' + digit }"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "function": "write_digit", "category": "postcondition not satisfied"}]
+    },
+    "zero_has_no_value": {
+      "defect": "Reject a valid sequence of zero digits.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "find": "    Some(value)\n}", "replace": "    if value == 0 { None } else { Some(value) }\n}"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "function": "decode_digits", "category": "postcondition not satisfied"}]
+    },
+    "fixed_width_cannot_exceed_a_word": {
+      "defect": "Rule out equal spellings padded beyond sixteen digits.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "find": "ensures a == b,\n        decreases size,", "replace": "ensures a == b, size <= 16,\n        decreases size,"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "function": "unique", "category": "postcondition not satisfied"}]
+    },
+    "empty_identifier_is_invalid": {
+      "defect": "Reject the empty encoding of a zero-length byte array.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "find": "    Some(out)\n}", "replace": "    if N == 0 { None } else { Some(out) }\n}"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "function": "decode_bytes", "category": "postcondition not satisfied"}]
+    },
+    "identifiers_always_have_sixteen_bytes": {
+      "defect": "Impose the database identifier width on arbitrary equal byte encodings.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "find": "ensures left == right,", "replace": "ensures left == right, left.len() == 0 || left.len() == 16,"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "function": "equal_bytes", "category": "postcondition not satisfied"}]
+    },
+    "root_ends_with_a_dot": {
+      "defect": "Write a dot in place of the root delimiter.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/object_step.rs", "find": "[126, 111, 98, 106, 101, 99, 116, 115, 47]", "replace": "[126, 111, 98, 106, 101, 99, 116, 115, 46]"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/object_step.rs", "function": "object_root", "category": "postcondition not satisfied"}]
+    },
+    "slash_is_missing": {
+      "defect": "Report no separator on encountering the first slash.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/object_step.rs", "find": "if key[at] == 47 { return Some(at); }", "replace": "if key[at] == 47 { return None; }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/object_step.rs", "function": "slash_from", "category": "postcondition not satisfied"}]
+    },
+    "sequence_includes_separator": {
+      "defect": "Start the sequence at the database delimiter.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/object_step.rs", "find": "Some(end) => Some((9, end, end + 1)),", "replace": "Some(end) => Some((9, end, end)),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/object_step.rs", "function": "split_key", "category": "postcondition not satisfied"}]
+    },
+    "root_requires_a_suffix": {
+      "defect": "Reject the exact root as an unrooted key.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/object_step.rs", "find": "if key.len() < 9 { return false; }", "replace": "if key.len() <= 9 { return false; }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/object_step.rs", "function": "is_rooted", "category": "postcondition not satisfied"}]
+    },
+    "a_mismatched_byte_is_accepted": {
+      "defect": "Accept two equal-length keys on their first difference.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/object_step.rs", "find": "if written[at] != key[at] { return false; }", "replace": "if written[at] != key[at] { return true; }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/object_step.rs", "function": "same_spelling", "category": "postcondition not satisfied"}]
+    },
+    "sequence_starts_on_slash": {
+      "defect": "Include the slash in the sequence spelling.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/object/physical.rs", "find": "key.skip(42) == shortest::text(sequence),", "replace": "key.skip(42) == shortest::text(sequence), key.skip(41) == shortest::text(sequence),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/object/physical.rs", "function": "components", "category": "postcondition not satisfied"}]
+    },
+    "suffixes_decide_before_databases": {
+      "defect": "Let a sequence suffix outrank a distinct database prefix.",
+      "mutate": [{"file": "verification/verus/ordered_number/laws.rs", "find": "ensures before(left + a, right + b),", "replace": "ensures before(left + a, right + b), before(a + left, b + right),"}],
+      "expect": [{"file": "verification/verus/ordered_number/laws.rs", "function": "distinct_prefixes", "category": "postcondition not satisfied"}]
+    },
+    "equal_sequences_precede_themselves": {
+      "defect": "Place an object strictly before itself in its own directory.",
+      "mutate": [{"file": "verification/verus/ordered_number/laws.rs", "find": "== (before(directory(id), directory(owner)) || (id == owner && n < bound)),", "replace": "== (before(directory(id), directory(owner)) || (id == owner && n < bound)),\n        id == owner && n <= bound ==> precedes(written(id, n), written(owner, bound)),"}],
+      "expect": [{"file": "verification/verus/ordered_number/laws.rs", "function": "object_order", "category": "postcondition not satisfied"}]
+    },
+    "last_byte_decides": {
+      "defect": "Require the final bytes to agree with the order already decided by a prefix.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "ensures before(a, b),\n{\n    let (x, y) = (a.drop_last(), b.drop_last());", "replace": "ensures before(a, b), a.last() < b.last(),\n{\n    let (x, y) = (a.drop_last(), b.drop_last());"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "before_extends", "category": "postcondition not satisfied"}]
+    },
+    "shared_prefix_decides_equality": {
+      "defect": "Treat a nonempty common prefix as proof of equality.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "before(b, a) == (a != b && !before(a, b)),\n    decreases a.len() - i,", "replace": "before(b, a) == (a != b && !before(a, b)),\n        i > 0 ==> a == b,\n    decreases a.len() - i,"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "compare_at", "category": "postcondition not satisfied"}]
+    },
+    "end_of_key_cannot_decide": {
+      "defect": "Exclude strict prefixes from the first difference rule.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "ensures before(a, b) == smaller(a, b, i),", "replace": "ensures before(a, b) == smaller(a, b, i), before(a, b) ==> i < a.len(),"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "first_difference", "category": "postcondition not satisfied"}]
+    },
+    "ties_have_a_winner": {
+      "defect": "Require a strict winner even when the keys tie.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "pub proof fn order(a: Seq<u8>, b: Seq<u8>)\n    ensures", "replace": "pub proof fn order(a: Seq<u8>, b: Seq<u8>)\n    ensures before(a, b) || before(b, a),"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "order", "category": "postcondition not satisfied"}]
+    },
+    "common_suffix_preserves_order": {
+      "defect": "Apply the common prefix rule to a common suffix.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "ensures before(prefix + a, prefix + b) == before(a, b),", "replace": "ensures before(prefix + a, prefix + b) == before(a, b), before(a + prefix, b + prefix) == before(a, b),"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "shifted", "category": "postcondition not satisfied"}]
+    },
+    "byte_order_excludes_prefixes": {
+      "defect": "Exclude shorter keys from the recursive byte order.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "ensures before(a, b) == precedes(a, b),", "replace": "ensures before(a, b) == precedes(a, b), precedes(a, b) ==> a.len() >= b.len(),"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "before_is_precedes", "category": "postcondition not satisfied"}]
+    },
+    "width_bound_is_exclusive": {
+      "defect": "Exclude numbers that use every available digit.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/shortest.rs", "find": "ensures 1 <= size(value) <= most,", "replace": "ensures 1 <= size(value) < most,"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/shortest.rs", "function": "sizes", "category": "postcondition not satisfied"}]
+    },
+    "a_word_needs_at_most_fifteen_digits": {
+      "defect": "Lose the highest nibble of a full-width word.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/shortest.rs", "find": "ensures 1 <= size(value) <= 16,", "replace": "ensures 1 <= size(value) <= 15,"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/shortest.rs", "function": "a_number_is_short", "category": "postcondition not satisfied"}]
+    },
+    "distinct_numbers_have_distinct_widths": {
+      "defect": "Assume every increase in value needs another digit.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/shortest.rs", "find": "ensures size(a) <= size(b),", "replace": "ensures size(a) <= size(b), a < b ==> size(a) < size(b),"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/shortest.rs", "function": "a_longer_number_is_greater", "category": "postcondition not satisfied"}]
+    },
+    "last_digit_increases": {
+      "defect": "Ignore carries across the last nibble when comparing numbers.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/shortest.rs", "find": "ensures before(digits(a, n), digits(b, n)),", "replace": "ensures before(digits(a, n), digits(b, n)), a % 16 < b % 16,"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/shortest.rs", "function": "digits_are_sorted", "category": "postcondition not satisfied"}]
+    },
+    "single_digit_text_is_too_short": {
+      "defect": "Exclude two-byte spellings of single-digit values.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/shortest.rs", "find": "ensures 2 <= text(value).len() <= 17,", "replace": "ensures 3 <= text(value).len() <= 17,"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/shortest.rs", "function": "text_size", "category": "postcondition not satisfied"}]
+    },
+    "header_is_redundant": {
+      "defect": "Assume shortest digits alone sort across width changes.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/shortest.rs", "find": "ensures before(text(a), text(b)),", "replace": "ensures before(text(a), text(b)), before(digits(a, size(a)), digits(b, size(b))),"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/shortest.rs", "function": "sorted", "category": "postcondition not satisfied"}]
+    },
+    "suffixes_are_ordered": {
+      "defect": "Require suffix order to follow the numeric component.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/shortest.rs", "find": "ensures before(text(a) + x, text(b) + y),", "replace": "ensures before(text(a) + x, text(b) + y), !before(y, x),"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/shortest.rs", "function": "sorted_with_tails", "category": "postcondition not satisfied"}]
+    },
     "a_valid_id_is_refused": {
       "defect": "A complete lowercase database identifier is unconditionally refused.",
       "mutate": [
