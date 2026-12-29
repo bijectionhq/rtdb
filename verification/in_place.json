@@ -72835,6 +72835,7 @@
         "rtdb_frame_evidence::audit::bound_step::proof_starts_at": "rust/crates/frame-evidence/src/audit/bound_step.rs",
         "rtdb_frame_evidence::audit::bound_step::proves_every_row": "rust/crates/frame-evidence/src/audit/bound_step.rs",
         "rtdb_frame_evidence::audit::bound_step::row_matches_slot": "rust/crates/frame-evidence/src/audit/bound_step.rs",
+        "rtdb_frame_evidence::audit::row::CanonicalRowEncoder::default": "rust/crates/frame-evidence/src/audit/row.rs",
         "rtdb_frame_evidence::audit::row::CanonicalRowEncoder::new": "rust/crates/frame-evidence/src/audit/row.rs",
         "rtdb_frame_evidence::audit::row::CanonicalRowEncoder::write_null": "rust/crates/frame-evidence/src/audit/row.rs",
         "rtdb_frame_evidence::audit::row::CanonicalRowEncoder::write_bool": "rust/crates/frame-evidence/src/audit/row.rs",
@@ -73404,6 +73405,13 @@
           "find": "Self::Decision(DecisionKind::Witness) => 6,",
           "replace": "Self::Decision(DecisionKind::Witness) => 7,",
           "defect": "Labels a local witness as a publication."
+        },
+        "default_row_omits_version": {
+          "function": "rtdb_frame_evidence::audit::row::CanonicalRowEncoder::default",
+          "file": "rust/crates/frame-evidence/src/audit/row.rs",
+          "find": "fn default() -> Self { Self::new() }",
+          "replace": "fn default() -> Self { Self { bytes: Vec::new() } }",
+          "defect": "The default encoder starts the row without its version byte."
         },
         "row_starts_at_wrong_version": {
           "function": "rtdb_frame_evidence::audit::row::CanonicalRowEncoder::new",

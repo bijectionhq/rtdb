@@ -591,6 +591,14 @@ mod tests {
     }
 
     #[test]
+    fn the_default_row_starts_with_exactly_one_version_byte() {
+        assert_eq!(CanonicalRowEncoder::default().finish(), [CANONICAL_ROW_VERSION]);
+        let mut row = CanonicalRowEncoder::default();
+        row.write_null();
+        assert_eq!(row.finish(), [CANONICAL_ROW_VERSION, 0]);
+    }
+
+    #[test]
     fn null_and_boolean_cells_have_distinct_canonical_bytes() {
         let mut row = CanonicalRowEncoder::new();
         row.write_null();
