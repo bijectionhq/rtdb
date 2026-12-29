@@ -28861,7 +28861,7 @@ rust/crates/sql/src/expression.rs	allocate_symbol	shell	thin SQL planner/AST she
 rust/crates/sql/src/expression.rs	argument_usage	shell	Projects interval syntax and renders scalar_inputs refusals before binding arguments
 rust/crates/sql/src/expression.rs	arithmetic_operands	shell	Projects REAL and integer membership and applies RealAsDouble to the sides selected by widening_step
 rust/crates/sql/src/expression.rs	bare_scalar_name	shell	Folds the spelling for bare_step and checks the permitted qualification with bare_name_ok
-rust/crates/sql/src/expression.rs	between	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/expression.rs	between	shell	Supplies the lower and upper byte-kind checks to between_order_step and builds the selected range predicate
 rust/crates/sql/src/expression.rs	binary_operator	shell	Converts the absence of a direct plan_operator into the binder's grammar diagnostic.
 rust/crates/sql/src/expression.rs	binary_string	shell	Decodes byte pairs after hex_literal_len_valid and maps invalid digits to the SQL diagnostic
 rust/crates/sql/src/expression.rs	binary_value	shell	Prepares both operands in order before applying the infix operator and regex_flags_step
@@ -28878,7 +28878,7 @@ rust/crates/sql/src/expression.rs	catalog_constant	shell	Dispatches the catalog_
 rust/crates/sql/src/expression.rs	check_arity	shell	Renders the selected diagnostic only when accepts_arity refuses the argument count
 rust/crates/sql/src/expression.rs	children	shell	Projects fixed operand positions and delegates variadic syntax and leaves to variable_children
 rust/crates/sql/src/expression.rs	collection_value	shell	Uses element_demand for arrays and binds record fields and selectors in source order
-rust/crates/sql/src/expression.rs	compared	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/expression.rs	compared	shell	Uses comparison_order_step to select SQL byte ordering or the direct plan operator
 rust/crates/sql/src/expression.rs	comparison	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	comparison_operands	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	concat_value	shell	Converts each part to SQL text and coalesces nulls before concat_step selects a singleton or calls the catalog

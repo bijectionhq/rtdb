@@ -26,6 +26,44 @@ pub(crate) enum Lowering {
     Direct(Plan),
 }
 
+/// Equality keeps its direct operator even when the operands mix byte kinds.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires (op is Lt || op is LtEq || op is Gt || op is GtEq) ==> call_requires(mixed, ()),
+    ensures match op {
+        Plan::Lt | Plan::LtEq | Plan::Gt | Plan::GtEq => call_ensures(mixed, (), out),
+        _ => !out,
+    },
+))]
+pub(crate) fn comparison_order_step<F: FnOnce() -> bool>(op: Plan, mixed: F) -> bool {
+    matches!(op, Plan::Lt | Plan::LtEq | Plan::Gt | Plan::GtEq) && mixed()
+}
+
+/// Both bounds use the same order if either can mix byte kinds with the subject.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !low_mixed ==> call_requires(high_mixed, ()),
+    ensures
+        low_mixed ==> out,
+        !low_mixed ==> call_ensures(high_mixed, (), out),
+))]
+pub(crate) fn between_order_step<F: FnOnce() -> bool>(low_mixed: bool, high_mixed: F) -> bool {
+    low_mixed || high_mixed()
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn mixed_byte_order_only_applies_to_ordering_and_either_bound_suffices() {
+    for op in [Plan::Eq, Plan::NotEq, Plan::IsDistinctFrom, Plan::IsNotDistinctFrom] {
+        assert!(!comparison_order_step(op, || panic!()));
+    }
+    for op in [Plan::Lt, Plan::LtEq, Plan::Gt, Plan::GtEq] {
+        assert!(comparison_order_step(op, || true));
+        assert!(!comparison_order_step(op, || false));
+    }
+    assert!(between_order_step(true, || panic!()));
+    assert!(between_order_step(false, || true));
+    assert!(!between_order_step(false, || false));
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is IsNotDistinctFrom <==> negated,
     out is IsDistinctFrom <==> !negated,

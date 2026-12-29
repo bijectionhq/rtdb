@@ -129769,6 +129769,8 @@
         "rtdb_sql::expression::sum_step::include_scalar": "rust/crates/sql/src/expression/sum_step.rs",
         "rtdb_sql::infix_step::JsonAccess::returns_text": "rust/crates/sql/src/infix_step.rs",
         "rtdb_sql::infix_step::JsonAccess::takes_path": "rust/crates/sql/src/infix_step.rs",
+        "rtdb_sql::infix_step::between_order_step": "rust/crates/sql/src/infix_step.rs",
+        "rtdb_sql::infix_step::comparison_order_step": "rust/crates/sql/src/infix_step.rs",
         "rtdb_sql::infix_step::distinct_operator": "rust/crates/sql/src/infix_step.rs",
         "rtdb_sql::infix_step::operator": "rust/crates/sql/src/infix_step.rs",
         "rtdb_sql::infix_step::plan_operator": "rust/crates/sql/src/infix_step.rs",
@@ -130276,6 +130278,18 @@
           "file": "rust/crates/sql/src/expression/call_step.rs",
           "find": "name_allowed(visibility(id), quoted, parts)",
           "replace": "name_allowed(visibility(id), false, parts)"
+        },
+        "sql_between_ignores_mixed_lower_bound": {
+          "function": "rtdb_sql::infix_step::between_order_step",
+          "file": "rust/crates/sql/src/infix_step.rs",
+          "find": "low_mixed || high_mixed()",
+          "replace": "!low_mixed && high_mixed()"
+        },
+        "sql_comparison_skips_inclusive_upper_order": {
+          "function": "rtdb_sql::infix_step::comparison_order_step",
+          "file": "rust/crates/sql/src/infix_step.rs",
+          "find": "Plan::Lt | Plan::LtEq | Plan::Gt | Plan::GtEq) && mixed()",
+          "replace": "Plan::Lt | Plan::LtEq | Plan::Gt) && mixed()"
         },
         "sql_ignores_distinct_negation": {
           "function": "rtdb_sql::infix_step::distinct_operator",

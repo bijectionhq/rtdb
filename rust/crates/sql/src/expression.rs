@@ -1527,9 +1527,7 @@ fn mixes_byte_kinds(left: &LogicalType, right: &LogicalType) -> bool {
 /// `left op right` for a comparison operator, in SQL's own order. Operands that share one kind keep the plain operator,
 /// which scans and indexes read.
 pub(crate) fn compared(op: BinaryOp, left: Expr, right: Expr) -> Result<Expr> {
-    if matches!(op, BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq)
-        && mixes_byte_kinds(&left.data_type(), &right.data_type())
-    {
+    if crate::infix_step::comparison_order_step(op, || mixes_byte_kinds(&left.data_type(), &right.data_type())) {
         return Ok(Expr::binary(op, call(B::SqlCompare, vec![left, right])?, Expr::Literal(Value::I32(0))));
     }
     Ok(Expr::binary(op, left, right))
@@ -1537,7 +1535,9 @@ pub(crate) fn compared(op: BinaryOp, left: Expr, right: Expr) -> Result<Expr> {
 
 fn between(operand: Expr, low: Expr, high: Expr, symmetric: bool) -> Expr {
     let subject = operand.data_type();
-    if [&low, &high].into_iter().any(|bound| mixes_byte_kinds(&subject, &bound.data_type())) {
+    if crate::infix_step::between_order_step(
+        mixes_byte_kinds(&subject, &low.data_type()), || mixes_byte_kinds(&subject, &high.data_type()),
+    ) {
         return Expr::Between {
             operand: Box::new(operand), low: Box::new(low), high: Box::new(high), symmetric, order: PredicateOrder::Sql,
         };
