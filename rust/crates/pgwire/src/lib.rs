@@ -1,4 +1,4 @@
-#![deny(unsafe_code)]
+#![forbid(unsafe_code)]
 #![recursion_limit = "256"]
 
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]

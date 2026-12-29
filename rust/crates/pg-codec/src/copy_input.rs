@@ -44,20 +44,23 @@ type Result<T> = std::result::Result<T, CopyInputError>;
 /// A sum of the decoder's entitlement that some `usize` holds.
 fn summed<T>(sum: Option<T>) -> Result<T> { sum.ok_or(CopyInputError::Framing("COPY allocation overflow")) }
 
-/// Opens a completed file and reserves the full COPY decoder entitlement before reporting
-/// footer/message agreement errors. The preflight and the reader use the same parsed blocks.
-///
-/// # Safety
-/// Every retained range must expose the same immutable bytes as the completed file.
-#[allow(unsafe_code)]
-pub unsafe fn open_file<R, F>(
-    mut file: R, length: u64, memory: &Arc<MemoryBudget>,
-    retained_ranges: impl FnOnce(&R, &Arc<MemoryReservation>) -> Option<F>,
-) -> Result<(FileReader, Arc<MemoryReservation>)>
-where
-    R: Read + Seek + Send + 'static,
-    F: FnMut(Range<u64>) -> Option<Bytes> + Send + 'static,
-{
+/// Reads a completed file without lending its backing to decoded batches.
+pub fn open_file(
+    file: impl Read + Seek + Send + 'static, length: u64, memory: &Arc<MemoryBudget>,
+) -> Result<(FileReader, Arc<MemoryReservation>)> {
+    open_file_with_ranges(file, length, memory, None)
+}
+
+/// Preflights and lends record blocks from the same immutable COPY input.
+pub fn open_retained_file(bytes: Bytes, memory: &Arc<MemoryBudget>) -> Result<(FileReader, Arc<MemoryReservation>)> {
+    open_file_with_ranges(io::Cursor::new(bytes.clone()), bytes.len() as u64, memory, Some(bytes))
+}
+
+/// Reserves the full COPY decoder entitlement before reporting footer/message agreement errors.
+/// The preflight and the reader use the same parsed blocks.
+fn open_file_with_ranges(
+    mut file: impl Read + Seek + Send + 'static, length: u64, memory: &Arc<MemoryBudget>, retained: Option<Bytes>,
+) -> Result<(FileReader, Arc<MemoryReservation>)> {
     let mut bound = CopyCost::of(BASE);
     let at = tail_start(length, TAIL_BYTES as u64).ok_or(CopyInputError::Framing("Arrow file has no footer"))?;
     file.seek(SeekFrom::Start(at)).map_err(read_error)?;
@@ -91,7 +94,11 @@ where
     }
     sole_grant(&mut decoder)?.cover(summed(bound.total())?)?;
     layout?;
-    let ranges = retained_ranges(&file, &decoder);
+    let ranges = retained.map(|input| move |range: Range<u64>| {
+        let start = usize::try_from(range.start).ok()?;
+        let end = usize::try_from(range.end).ok()?;
+        (start <= end && end <= input.len()).then(|| input.slice(start..end))
+    });
     let reader = FileReader::from_footer(file, footer, start, ranges)?;
     Ok((reader, decoder))
 }

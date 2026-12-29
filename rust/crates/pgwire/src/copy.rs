@@ -4,7 +4,7 @@ use arrow_array::RecordBatch;
 use bytes::Bytes;
 use rtdb_columnar::{DeclaredSchema, FundedBatch};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_pg_codec::copy_input::{CopyInputError, open_file, stream_decoder_bound};
+use rtdb_pg_codec::copy_input::{CopyInputError, open_file, open_retained_file, stream_decoder_bound};
 use rtdb_pg_codec::copy_stream::{COPY_STREAM_END, CopyStreamEncoder, CopyStreamMessage};
 use rtdb_session::session::Session;
 use rtdb_session::host::SessionHost;
@@ -301,31 +301,17 @@ impl CopyInput {
         }
     }
 
-    #[allow(unsafe_code)]
     fn arrow_reader(self, memory: &Arc<MemoryBudget>, autocommit: bool) -> Result<ArrowCopy> {
         let Self { storage, format, table, length, _reservation: input, .. } = self;
         if format == CopyFormat::ArrowFile {
-            let file = match storage {
-                CopyStorage::Retained(retained) => {
-                    let bytes = Bytes::from_owner(retained);
-                    let reader = Cursor::new(bytes.clone());
-                    let ranges = move |_: &Cursor<Bytes>, _: &Arc<MemoryReservation>| {
-                        autocommit.then_some(move |range: std::ops::Range<u64>| {
-                            let range = range.start as usize..range.end as usize;
-                            (range.end <= bytes.len()).then(|| bytes.slice(range))
-                        })
-                    };
-                    // SAFETY: the cursor and callback share this immutable input allocation.
-                    let (batches, decoder) = unsafe { open_file(reader, length, memory, ranges) }
-                        .map_err(copy_preflight_error)?;
-                    return Ok(ArrowCopy { table, batches: Box::new(batches), _decoder: decoder, _input: input });
+            let (batches, decoder) = match storage {
+                CopyStorage::Retained(retained) if autocommit => open_retained_file(Bytes::from_owner(retained), memory),
+                CopyStorage::Retained(retained) => open_file(Cursor::new(Bytes::from_owner(retained)), length, memory),
+                CopyStorage::Spool(spool) => open_file(reader(spool)?, length, memory),
+                CopyStorage::Empty => {
+                    let spool = spill(self.entropy.as_ref(), &self.scratch_parent, &[], &[])?;
+                    open_file(reader(spool)?, length, memory)
                 }
-                CopyStorage::Spool(spool) => reader(spool)?,
-                CopyStorage::Empty => reader(spill(self.entropy.as_ref(), &self.scratch_parent, &[], &[])?)?,
-            };
-            // SAFETY: the callback supplies no view.
-            let (batches, decoder) = unsafe {
-                open_file(file, length, memory, |_, _| None::<fn(std::ops::Range<u64>) -> Option<Bytes>>)
             }.map_err(copy_preflight_error)?;
             return Ok(ArrowCopy { table, batches: Box::new(batches), _decoder: decoder, _input: input });
         }
@@ -658,6 +644,31 @@ mod tests {
                 assert_eq!(memory.used_bytes(), 0);
             }
         }
+    }
+
+    #[test]
+    fn retained_file_blocks_keep_their_own_values_after_reader_drop() {
+        use arrow_array::{ArrayRef, Int64Array};
+        use rtdb_arrow_ipc::writer::FileWriter;
+
+        let expected = [17i64, 93].map(|value| {
+            RecordBatch::try_from_iter([("value", Arc::new(Int64Array::from(vec![value])) as ArrayRef)]).unwrap()
+        });
+        let mut writer = FileWriter::try_new(Vec::new(), expected[0].schema_ref()).unwrap();
+        for batch in &expected { writer.write(batch).unwrap(); }
+        let bytes = writer.into_inner().unwrap().into_boxed_slice().into_vec();
+        let memory = MemoryBudget::new(1 << 22);
+        let table = rtdb_storage_encoding::id::TableRef::new("public", "docs");
+        let mut copy = CopyInput::new(rtdb_effects::system::entropy(), &std::env::temp_dir(), table, CopyFormat::ArrowFile, &memory, bytes.len() as u64, true).unwrap();
+        copy.append(copy_data(&memory, bytes)).unwrap();
+        assert!(matches!(&copy.storage, CopyStorage::Retained(_)));
+
+        let mut reader = copy.arrow_reader(&memory, true).unwrap();
+        let batches = reader.batches.by_ref().collect::<rtdb_value::error::Result<Vec<_>>>().unwrap();
+        drop(reader);
+        assert_eq!(batches, expected);
+        drop(batches);
+        assert_eq!(memory.used_bytes(), 0);
     }
 
     #[test]

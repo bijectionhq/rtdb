@@ -22661,7 +22661,9 @@ rust/crates/pg-codec/src/copy_input.rs	buffer_bound	shell	Reads each compression
 rust/crates/pg-codec/src/copy_input.rs	framing_error	shell	Maps each framing overflow to its corresponding COPY refusal.
 rust/crates/pg-codec/src/copy_input.rs	message_allocation	shell	Stops at the declared end or terminator, funds metadata and checks the body extent before inspection.
 rust/crates/pg-codec/src/copy_input.rs	message_bound	shell	Charges the frame and either column or node descriptors before the decoded buffers.
-rust/crates/pg-codec/src/copy_input.rs	open_file	shell	tail_start, footer_place, copy_metadata and CopyCost decide; reads the footer, charges each message and covers the bound before it opens the reader
+rust/crates/pg-codec/src/copy_input.rs	open_file	shell	Passes the completed reader to COPY preflight without a retained backing.
+rust/crates/pg-codec/src/copy_input.rs	open_file_with_ranges	shell	Reads and charges the file through CopyCost before opening the reader and slicing any retained backing at the requested block offsets.
+rust/crates/pg-codec/src/copy_input.rs	open_retained_file	shell	Derives the cursor, length and retained backing from one immutable byte buffer.
 rust/crates/pg-codec/src/copy_input.rs	read_error	shell	Renders an I/O or metadata error in the COPY read variant.
 rust/crates/pg-codec/src/copy_input.rs	stream_decoder_bound	shell	Seeks to the start, forwards each header to the cache and passes each message charge and record flag to CopyCost until message_allocation signals completion.
 rust/crates/pg-codec/src/copy_input.rs	summed	shell	Maps a missing checked bound to the COPY allocation refusal.
