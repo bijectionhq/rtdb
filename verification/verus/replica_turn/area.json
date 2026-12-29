@@ -15,7 +15,9 @@
     "proof::follow_step::next_pause": "rust/crates/database/src/replica/follow_step.rs",
     "proof::laws::a_replica_without_a_writer_claims_nothing_new": "verification/verus/replica_turn/laws.rs",
     "proof::laws::a_notice_of_a_missing_batch_is_followed": "verification/verus/replica_turn/laws.rs",
-    "proof::laws::the_next_pause_is_no_shorter": "verification/verus/replica_turn/laws.rs"
+    "proof::laws::the_next_pause_is_no_shorter": "verification/verus/replica_turn/laws.rs",
+    "proof::follow_step::quiet_pause": "rust/crates/database/src/replica/follow_step.rs",
+    "proof::follow_step::writer_may_remain": "rust/crates/database/src/replica/follow_step.rs"
   },
   "controls": {
     "a_notice_of_another_database_is_followed": {
@@ -82,6 +84,40 @@
         {
           "file": "rust/crates/database/src/replica/follow_step.rs",
           "function": "next_pause",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pause_while_growing": {
+      "defect": "The replica pauses at its previous tail even as the prefix grows.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/replica/follow_step.rs",
+          "find": "if grew { None } else { tail }\n}",
+          "replace": "tail\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/replica/follow_step.rs",
+          "function": "quiet_pause",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_stopped_writer": {
+      "defect": "A writer observed to have stopped can still remain.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/replica/follow_step.rs",
+          "find": "Some(writing) => writing,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/replica/follow_step.rs",
+          "function": "writer_may_remain",
           "category": "postcondition not satisfied"
         }
       ]

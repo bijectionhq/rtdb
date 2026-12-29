@@ -20,7 +20,8 @@
     "proof::laws::nothing_is_left_out": "verification/verus/history_page/laws.rs",
     "proof::laws::the_end_is_always_asked": "verification/verus/history_page/laws.rs",
     "proof::laws::a_marker_below_the_floor_is_taken": "verification/verus/history_page/laws.rs",
-    "proof::page_step::retired_at": "rust/crates/cell/src/seal_history/page_step.rs"
+    "proof::page_step::retired_at": "rust/crates/cell/src/seal_history/page_step.rs",
+    "proof::page_step::marker_can_undo": "rust/crates/cell/src/seal_history/page_step.rs"
   },
   "controls": {
     "an_ended_database_serves_its_own_restore": {
@@ -172,6 +173,23 @@
         {
           "file": "rust/crates/cell/src/seal_history/page_step.rs",
           "function": "expects_packets",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "undo_with_older_marker": {
+      "defect": "A marker before the version can undo it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "find": "marker > version",
+          "replace": "marker < version"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "function": "marker_can_undo",
           "category": "postcondition not satisfied"
         }
       ]

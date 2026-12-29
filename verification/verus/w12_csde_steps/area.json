@@ -145,7 +145,11 @@
     "proof::laws::birth_step_invariants_hold": "verification/verus/w12_csde_steps/laws.rs",
     "proof::laws::swap_step_invariants_hold": "verification/verus/w12_csde_steps/laws.rs",
     "proof::feed_standing_step::ends_at": "rust/crates/cell-registers/src/feed_standing/step.rs",
-    "proof::feed_standing_step::reaches_hint": "rust/crates/cell-registers/src/feed_standing/step.rs"
+    "proof::feed_standing_step::reaches_hint": "rust/crates/cell-registers/src/feed_standing/step.rs",
+    "proof::replica_step::burst_lag": "rust/crates/database/src/replica/replica_step.rs",
+    "proof::replica_step::refresh_masks_due": "rust/crates/database/src/replica/replica_step.rs",
+    "proof::replica_step::prefix_answers": "rust/crates/database/src/replica/replica_step.rs",
+    "proof::replica_step::pushed_step": "rust/crates/database/src/replica/replica_step.rs"
   },
   "controls": {
     "cell_floor_accepts_foreign_head": {
@@ -2121,6 +2125,74 @@
         {
           "file": "rust/crates/cell/src/head_access/head_access_step.rs",
           "function": "signed_binding_terms_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "collapse_burst_lag": {
+      "defect": "Every nonempty burst reports one skipped item.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/replica/replica_step.rs",
+          "find": "if skipped == 0 { None } else { Some(skipped) }",
+          "replace": "if skipped == 0 { None } else { Some(1) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/replica/replica_step.rs",
+          "function": "burst_lag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "refresh_after_end": {
+      "defect": "A due refresh proceeds after the replica has ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/replica/replica_step.rs",
+          "find": "due && !ended\n}",
+          "replace": "due\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/replica/replica_step.rs",
+          "function": "refresh_masks_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "serve_unfinished_prefix": {
+      "defect": "A committed prefix answers before its end.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/replica/replica_step.rs",
+          "find": "ended && !has_regressed && has_committed\n}",
+          "replace": "!has_regressed && has_committed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/replica/replica_step.rs",
+          "function": "prefix_answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_successful_push": {
+      "defect": "A successful push is reported as making no progress.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/replica/replica_step.rs",
+          "find": "Ok(()) => Ok(true),",
+          "replace": "Ok(()) => Ok(false),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/replica/replica_step.rs",
+          "function": "pushed_step",
           "category": "postcondition not satisfied"
         }
       ]

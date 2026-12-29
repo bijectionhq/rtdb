@@ -20,7 +20,8 @@
     "proof::laws::a_certified_read_misses_no_acknowledged_commit": "verification/verus/serving_cut/laws.rs",
     "proof::laws::a_page_has_changes_of_one_side": "verification/verus/serving_cut/laws.rs",
     "proof::laws::an_acknowledged_erase_is_not_denied": "verification/verus/serving_cut/laws.rs",
-    "proof::laws::a_held_tip_signs_what_it_answers_for": "verification/verus/serving_cut/laws.rs"
+    "proof::laws::a_held_tip_signs_what_it_answers_for": "verification/verus/serving_cut/laws.rs",
+    "proof::cut_step::opens_version": "rust/crates/database/src/serving/cut_step.rs"
   },
   "controls": {
     "database_request_discards_named_cut": {
@@ -155,6 +156,23 @@
         {
           "file": "rust/crates/database/src/serving/cut_step.rs",
           "function": "tip_answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "open_older_version": {
+      "defect": "A version older than the request opens the serving cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/cut_step.rs",
+          "find": "version == requested\n}",
+          "replace": "version <= requested\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/cut_step.rs",
+          "function": "opens_version",
           "category": "postcondition not satisfied"
         }
       ]

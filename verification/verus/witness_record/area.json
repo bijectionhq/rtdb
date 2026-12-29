@@ -51,7 +51,8 @@
     "proof::laws::a_key_names_one_list": "verification/verus/witness_record/laws.rs",
     "proof::laws::reaches": "verification/verus/witness_record/laws.rs",
     "proof::record_step::after_advance": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
-    "proof::laws::an_acknowledgement_cannot_close_a_pending_preparation": "verification/verus/witness_record/laws.rs"
+    "proof::laws::an_acknowledgement_cannot_close_a_pending_preparation": "verification/verus/witness_record/laws.rs",
+    "proof::record_step::tenure_result_step": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs"
   },
   "controls": {
     "tenure_wrong_epoch": {
@@ -816,6 +817,23 @@
         {
           "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "function": "after_advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lose_tenure_refusal": {
+      "defect": "A missing tenure proof loses the supplied refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+          "find": "None => Err(refused),",
+          "replace": "None => Err(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+          "function": "tenure_result_step",
           "category": "postcondition not satisfied"
         }
       ]
