@@ -39416,7 +39416,7 @@ rust/crates/cell-registers/src/records/database_standing.rs	retaining	shell	rout
 rust/crates/cell-registers/src/records/database_standing.rs	retire_unborn	shell	creates the terminal Unborn standing through create_standing
 rust/crates/cell-registers/src/records/database_standing.rs	seat_resumed	shell	records the completed resume and writer in a single register write
 rust/crates/cell-registers/src/records/database_standing.rs	seat_writer	shell	records the result of seated over the observed tag
-rust/crates/cell-registers/src/records/database_standing.rs	seated	shell	skips an identical seat and forwards ordinary openings through the resume and move guards to with_writer
+rust/crates/cell-registers/src/records/database_standing.rs	seated	shell	Returns an unchanged seat on exact equality and passes the observed Resume status to require_writer before with_writer.
 rust/crates/cell-registers/src/records/database_standing.rs	states	shell	reports whether retaining produced no record
 rust/crates/cell-registers/src/records/database_standing.rs	stepped	shell	applies the pending move guard and encodes the result of Standing::step at the following revision
 rust/crates/cell-registers/src/records/database_standing.rs	vacate_standing	shell	maps an absent vacated edit to conflict and writes the replacement under the single vacated revision
@@ -39432,9 +39432,9 @@ rust/crates/cell-registers/src/records/pending_move.rs	begins	shell	translates b
 rust/crates/cell-registers/src/records/pending_move.rs	id	shell	projects the destination identity from the route authority
 rust/crates/cell-registers/src/records/pending_move.rs	moving	shell	constructs the MOVING anomaly for the database
 rust/crates/cell-registers/src/records/pending_move.rs	require_event	shell	translates takes_event to success or MOVING
-rust/crates/cell-registers/src/records/pending_move.rs	require_writer	shell	translates takes_writer to success or MOVING
+rust/crates/cell-registers/src/records/pending_move.rs	require_writer	shell	Passes the writer request and presence of a move to writer_admission and translates each refusal.
 rust/crates/cell-registers/src/records/retained_history.rs	collected	shell	supplies the lease verdict to release and stamps its returned candidate with the lease end
-rust/crates/cell-registers/src/records/retained_history.rs	raised	shell	reads the committed frame and translates raise into a floor replacement, no change or a typed refusal
+rust/crates/cell-registers/src/records/retained_history.rs	raised	shell	Projects both positions, the end status, image extent and optional frame for raise, then translates the verdict or copies the new floor.
 rust/crates/cell-registers/src/records/retained_history.rs	stamped	shell	translates stamp into a no-op, a capacity refusal or insertion of the supplied namespace
 rust/crates/cell-registers/src/standing/mod.rs	deserialize	shell	reads the seal bytes with byte_text and translates KeptSeal::decode errors for Serde
 rust/crates/cell-registers/src/standing/mod.rs	needs	shell	maps terminal variants to the evidence kind consumed by is_evidenced

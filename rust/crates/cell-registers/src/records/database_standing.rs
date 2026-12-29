@@ -12,7 +12,7 @@ use rtdb_domain::time::TimeWindow;
 use rtdb_storage_encoding::coord::{Lsn, Version, WriterEpoch};
 use rtdb_value::timestamp::Timestamp;
 
-use super::{ControlRecords, ending_order::EndingOrder, last_restore::{CommittedRestore, LastRestore}, pending_move::{self, PendingMove}, retained_history::{RecordedFloor, RetainedHistory}};
+use super::{ControlRecords, ending_order::EndingOrder, last_restore::{CommittedRestore, LastRestore}, pending_move::{self, PendingMove, WriterRequest}, retained_history::{RecordedFloor, RetainedHistory}};
 use crate::standing::{Standing, StandingEvent, StandingRefusal, TerminalDecision};
 
 #[path = "database_standing_step.rs"]
@@ -203,17 +203,15 @@ impl StandingRecord {
     /// replaces a newer one.
     fn seated(&self, opening: &Opening) -> Result<Option<Self>> {
         if self.seat.as_ref() == Some(&opening.seat) { return Ok(None); }
-        if self.standing()?.is_resuming() {
-            return Err(StandingRefusal::InvalidState { expected: "a completed Resume" }.into_anomaly());
-        }
-        PendingMove::require_writer(self.database, self.moving.as_ref(), false)?;
+        let request = WriterRequest::Open { resuming: self.standing()?.is_resuming() };
+        PendingMove::require_writer(self.database, self.moving.as_ref(), request)?;
         self.with_writer(opening).map(Some)
     }
 
     /// The record with the writer that a pending Resume waited for. One write seats it and completes the Resume, so the
     /// database never has a writer under an unfinished one.
     fn resumed(&self, opening: &Opening) -> Result<Self> {
-        PendingMove::require_writer(self.database, self.moving.as_ref(), false)?;
+        PendingMove::require_writer(self.database, self.moving.as_ref(), WriterRequest::CompleteResume)?;
         let next = self.with_writer(opening)?;
         let completed = StandingEvent::CompleteResume { successor_epoch: opening.seat.epoch(), completion_version: next.revision };
         let standing = self.standing()?.step(completed).map_err(StandingRefusal::into_anomaly)?;
@@ -284,11 +282,11 @@ impl StandingRecord {
         match step::finish(matches_id, adopted) {
             Finish::Other => Err(pending_move::moving(self.database)),
             Finish::Adopt(opening) => {
-                PendingMove::require_writer(self.database, self.moving.as_ref(), true)?;
+                PendingMove::require_writer(self.database, self.moving.as_ref(), WriterRequest::FinishMove)?;
                 Self { moving: None, ..self.clone() }.with_writer(opening).map(Some)
             }
             Finish::Release => {
-                PendingMove::require_writer(self.database, self.moving.as_ref(), true)?;
+                PendingMove::require_writer(self.database, self.moving.as_ref(), WriterRequest::FinishMove)?;
                 Self { moving: None, ..self.clone() }.with_seat(self.seat.clone()).map(Some)
             }
             Finish::Seat(opening) => self.seated(opening),

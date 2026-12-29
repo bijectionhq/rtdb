@@ -51,8 +51,8 @@ impl RetainedHistory {
     /// The history after a raise to `floor`, or `None` where it is already in force. `image_through` is the end of the image
     /// that a parked database stands on.
     pub(super) fn raised(&self, floor: RecordedFloor, ended: bool, image_through: Option<Lsn>) -> Result<Option<Self>> {
-        let frame = floor.frame.ok_or_else(|| Anomaly::from_code(HEAD_DAMAGED, "A raised floor names no committed frame"))?;
-        match step::raise(self.floor.position, floor.position, ended, image_through.map(|at| at.0), frame) {
+        match step::raise(self.floor.position, floor.position, ended, image_through.map(|at| at.0), floor.frame) {
+            Raise::MissingFrame => Err(Anomaly::from_code(HEAD_DAMAGED, "A raised floor names no committed frame")),
             Raise::Reached => Ok(None),
             Raise::Ended => Err(Anomaly::gone("The database ended before its floor rose")),
             Raise::Uncovered => Err(Anomaly::from_code(ROOT_BEYOND_TAIL, "The parked image ends below the frame of the floor")),
@@ -105,6 +105,8 @@ mod tests {
         assert!(born.raised(floor(4, 9), true, None).is_err());
         assert!(born.raised(RecordedFloor { frame: None, ..floor(4, 9) }, false, None).is_err());
         let raised = born.raised(floor(4, 9), false, Some(Lsn(9))).unwrap().unwrap();
+        let absent = RecordedFloor { position: 4, ..RecordedFloor::default() };
+        assert_eq!(raised.raised(absent, true, None).unwrap_err().code, HEAD_DAMAGED);
         assert_eq!(raised.floor, floor(4, 9));
         for reached in [3, 4] {
             assert_eq!(raised.raised(floor(reached, 12), true, None).unwrap(), None);

@@ -1461,7 +1461,7 @@ The table says what is registered. A run record says what passed.
 | [`record_bounds`](../verus/record_bounds/area.json) | 20 | 15 | `rust/crates/cell-registers/src/records/bounds_step.rs` |
 | [`record_field`](../verus/record_field/area.json) | 3 | 2 | `rust/crates/value/src/record_field.rs` |
 | [`record_frame`](../verus/record_frame/area.json) | 4 | 5 | `rust/crates/unit-store/src/passthrough/record_frame.rs` |
-| [`record_life`](../verus/record_life/area.json) | 31 | 33 | `rust/crates/cell-registers/src/records/database_standing_step.rs`, `rust/crates/cell-registers/src/records/last_restore_step.rs`, `rust/crates/cell-registers/src/records/life_step.rs`, `rust/crates/cell-registers/src/records/pending_move_step.rs`, `rust/crates/cell-registers/src/records/retained_history_step.rs` |
+| [`record_life`](../verus/record_life/area.json) | 31 | 35 | `rust/crates/cell-registers/src/records/database_standing_step.rs`, `rust/crates/cell-registers/src/records/last_restore_step.rs`, `rust/crates/cell-registers/src/records/life_step.rs`, `rust/crates/cell-registers/src/records/pending_move_step.rs`, `rust/crates/cell-registers/src/records/retained_history_step.rs` |
 | [`record_nesting`](../verus/record_nesting/area.json) | 2 | 3 | `rust/crates/tx/src/family/nesting.rs` |
 | [`record_operation`](../verus/record_operation/area.json) | 5 | 3 | `rust/crates/format-keys/src/log_record/operation.rs` |
 | [`record_replace`](../verus/record_replace/area.json) | 14 | 13 | `rust/crates/cell-registers/src/records/replace_step.rs` |

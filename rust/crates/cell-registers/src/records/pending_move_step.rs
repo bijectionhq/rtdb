@@ -42,10 +42,28 @@ pub(super) fn takes_event(moving: bool, ends: bool) -> bool {
     !(moving && ends)
 }
 
-/// Whether a writer may be recorded. During a move the record takes one only with the move that it finishes.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum WriterRequest { Open { resuming: bool }, CompleteResume, FinishMove }
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Admission { Resuming, Moving, Admit }
+
+/// A pending Resume rules out an ordinary opening before the move guard is consulted.
+/// Only the finish of a move may seat a writer during that move.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (!moving || finishes),
+    ensures out == match request {
+        WriterRequest::Open { resuming: true } => Admission::Resuming,
+        WriterRequest::FinishMove => Admission::Admit,
+        WriterRequest::Open { resuming: false } | WriterRequest::CompleteResume =>
+            if moving { Admission::Moving } else { Admission::Admit },
+    },
 ))]
-pub(super) fn takes_writer(moving: bool, finishes: bool) -> bool {
-    !moving || finishes
+pub(super) fn writer_admission(moving: bool, request: WriterRequest) -> Admission {
+    if matches!(request, WriterRequest::Open { resuming: true }) { return Admission::Resuming; }
+    if moving && !matches!(request, WriterRequest::FinishMove) { return Admission::Moving; }
+    Admission::Admit
 }

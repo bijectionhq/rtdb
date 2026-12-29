@@ -26518,11 +26518,11 @@
         "rtdb_cell_registers::records::last_restore::last_restore_step::may_give_up": "rust/crates/cell-registers/src/records/last_restore_step.rs",
         "rtdb_cell_registers::records::pending_move::pending_move_step::begin": "rust/crates/cell-registers/src/records/pending_move_step.rs",
         "rtdb_cell_registers::records::pending_move::pending_move_step::takes_event": "rust/crates/cell-registers/src/records/pending_move_step.rs",
-        "rtdb_cell_registers::records::pending_move::pending_move_step::takes_writer": "rust/crates/cell-registers/src/records/pending_move_step.rs",
         "rtdb_cell_registers::records::retained_history::retained_history_step::raise": "rust/crates/cell-registers/src/records/retained_history_step.rs",
         "rtdb_cell_registers::records::retained_history::retained_history_step::release": "rust/crates/cell-registers/src/records/retained_history_step.rs",
         "rtdb_cell_registers::records::database_standing::database_standing_step::writer_birth": "rust/crates/cell-registers/src/records/database_standing_step.rs",
-        "rtdb_cell_registers::records::database_standing::database_standing_step::replace_live": "rust/crates/cell-registers/src/records/database_standing_step.rs"
+        "rtdb_cell_registers::records::database_standing::database_standing_step::replace_live": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+        "rtdb_cell_registers::records::pending_move::pending_move_step::writer_admission": "rust/crates/cell-registers/src/records/pending_move_step.rs"
       },
       "controls": {
         "retire_foreign_move": {
@@ -29323,13 +29323,6 @@
           "replace": "    !(moving && !ends)",
           "defect": "Admits the end event while the destination can still adopt the log."
         },
-        "seat_an_unrelated_writer_during_a_move": {
-          "function": "rtdb_cell_registers::records::pending_move::pending_move_step::takes_writer",
-          "file": "rust/crates/cell-registers/src/records/pending_move_step.rs",
-          "find": "    !moving || finishes",
-          "replace": "    !moving || !finishes",
-          "defect": "Admits a writer that does not finish the pending move."
-        },
         "raise_past_an_uncovered_frame": {
           "function": "rtdb_cell_registers::records::retained_history::retained_history_step::raise",
           "file": "rust/crates/cell-registers/src/records/retained_history_step.rs",
@@ -29357,6 +29350,27 @@
           "find": "None if ends => Replacement::NeedsEvidence,",
           "replace": "None if ends => Replacement::Live,",
           "defect": "A live standing is replaced by an end without an order or proof of loss."
+        },
+        "seat_an_unrelated_writer_during_a_move": {
+          "function": "rtdb_cell_registers::records::pending_move::pending_move_step::writer_admission",
+          "file": "rust/crates/cell-registers/src/records/pending_move_step.rs",
+          "find": "if moving && !matches!(request, WriterRequest::FinishMove)",
+          "replace": "if moving && matches!(request, WriterRequest::FinishMove)",
+          "defect": "Admits an ordinary opening while the destination can adopt the log."
+        },
+        "skip_resume_guard": {
+          "function": "rtdb_cell_registers::records::pending_move::pending_move_step::writer_admission",
+          "file": "rust/crates/cell-registers/src/records/pending_move_step.rs",
+          "find": "if matches!(request, WriterRequest::Open { resuming: true })",
+          "replace": "if matches!(request, WriterRequest::Open { resuming: false })",
+          "defect": "An ordinary opening bypasses the selected Resume."
+        },
+        "floor_retry_omits_frame": {
+          "function": "rtdb_cell_registers::records::retained_history::retained_history_step::raise",
+          "file": "rust/crates/cell-registers/src/records/retained_history_step.rs",
+          "find": "None => return Raise::MissingFrame",
+          "replace": "None => return Raise::Reached",
+          "defect": "A raise with no committed frame is accepted as a retry."
         }
       },
       "areas_only": [

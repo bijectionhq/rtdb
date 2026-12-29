@@ -12,7 +12,8 @@ use super::MoveAuthority;
 #[path = "pending_move_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pending_move_step;
-use pending_move_step::{self as step, Begin};
+use pending_move_step::{self as step, Admission, Begin};
+pub(super) use pending_move_step::WriterRequest;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -48,8 +49,12 @@ impl PendingMove {
         if step::takes_event(held.is_some(), ends) { Ok(()) } else { Err(moving(db)) }
     }
 
-    pub(super) fn require_writer(db: Db, held: Option<&Self>, finishes: bool) -> Result<()> {
-        if step::takes_writer(held.is_some(), finishes) { Ok(()) } else { Err(moving(db)) }
+    pub(super) fn require_writer(db: Db, held: Option<&Self>, request: WriterRequest) -> Result<()> {
+        match step::writer_admission(held.is_some(), request) {
+            Admission::Resuming => Err(crate::standing::StandingRefusal::InvalidState { expected: "a completed Resume" }.into_anomaly()),
+            Admission::Moving => Err(moving(db)),
+            Admission::Admit => Ok(()),
+        }
     }
 }
 
@@ -59,7 +64,7 @@ pub(super) fn moving(db: Db) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use super::step::{Begin, begin, takes_event, takes_writer};
+    use super::step::{Admission, Begin, WriterRequest, begin, takes_event, writer_admission};
 
     #[test]
     fn one_move_holds_a_parked_database_until_it_is_over() {
@@ -70,6 +75,16 @@ mod tests {
             assert_eq!(begin(false, false, ended, same_pool), Begin::Refused);
         }
         assert!(!takes_event(true, true) && takes_event(true, false) && takes_event(false, true));
-        assert!(!takes_writer(true, false) && takes_writer(true, true) && takes_writer(false, false));
+        assert_eq!(writer_admission(true, WriterRequest::Open { resuming: false }), Admission::Moving);
+        assert_eq!(writer_admission(true, WriterRequest::FinishMove), Admission::Admit);
+        assert_eq!(writer_admission(false, WriterRequest::Open { resuming: false }), Admission::Admit);
+    }
+
+    #[test]
+    fn a_resume_blocks_an_ordinary_opening_and_cannot_finish_a_move() {
+        assert_eq!(writer_admission(false, WriterRequest::Open { resuming: true }), Admission::Resuming);
+        assert_eq!(writer_admission(true, WriterRequest::Open { resuming: true }), Admission::Resuming);
+        assert_eq!(writer_admission(false, WriterRequest::CompleteResume), Admission::Admit);
+        assert_eq!(writer_admission(true, WriterRequest::CompleteResume), Admission::Moving);
     }
 }

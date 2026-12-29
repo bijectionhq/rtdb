@@ -10,19 +10,24 @@ use vstd::prelude::*;
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Raise { Reached, Ended, Uncovered, Open }
+pub(super) enum Raise { MissingFrame, Reached, Ended, Uncovered, Open }
 
-/// Judges a raise of the floor `stored` to `target`, whose frame is at the log position `at`. A parked image has to reach
-/// that frame, because collection drops what lies below it.
+/// Even a repeated raise must name a committed frame.
+/// A parked image has to reach that frame before the floor advances.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures match out {
-        Raise::Reached => target <= stored,
-        Raise::Ended => stored < target && ended,
-        Raise::Uncovered => stored < target && !ended && image_through is Some && image_through->Some_0 < at,
-        Raise::Open => stored < target && !ended && match image_through { Some(through) => at <= through, None => true },
+    ensures match frame {
+        None => out is MissingFrame,
+        Some(at) => match out {
+            Raise::MissingFrame => false,
+            Raise::Reached => target <= stored,
+            Raise::Ended => stored < target && ended,
+            Raise::Uncovered => stored < target && !ended && image_through is Some && image_through->Some_0 < at,
+            Raise::Open => stored < target && !ended && match image_through { Some(through) => at <= through, None => true },
+        },
     },
 ))]
-pub(super) fn raise(stored: u64, target: u64, ended: bool, image_through: Option<u64>, at: u64) -> Raise {
+pub(super) fn raise(stored: u64, target: u64, ended: bool, image_through: Option<u64>, frame: Option<u64>) -> Raise {
+    let at = match frame { Some(at) => at, None => return Raise::MissingFrame };
     if stored >= target { return Raise::Reached; }
     if ended { return Raise::Ended; }
     match image_through {
