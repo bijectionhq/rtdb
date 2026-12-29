@@ -218,6 +218,7 @@ pub fn window_message(not_before: Option<i64>, before: Option<i64>) -> HistoryWi
     }
 }
 
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl HistoryWindow {
     /// The window from `not_before` on and until `before`. An end without a limit is said to have none.
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
