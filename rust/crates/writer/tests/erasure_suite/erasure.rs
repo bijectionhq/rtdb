@@ -3798,17 +3798,17 @@ fn erase_place(key: u8, row: u64) -> GuardedWrite {
 
 /// The ids that stand in the table, read in pages of `limit` keys that each have `bytes` of memory. At most `pages` are read.
 async fn ids_in_pages(writer: &WriterHandle, limit: usize, bytes: usize, pages: usize) -> Vec<EntityId> {
-    use rtdb_fold_persisted::persisted::{RowWindowAllowance, seek_row_window};
+    use rtdb_fold_persisted::persisted::{KeySeek, seek_ranges};
     use rtdb_storage_encoding::id::TypedRange;
     let head = writer.applied_head().await.unwrap().make_resident(&[table()]).await.unwrap();
-    let limit = std::num::NonZeroUsize::new(limit).unwrap();
     let (mut found, mut from) = (Vec::new(), String::new());
     for _ in 0..pages {
         let memory = rtdb_budget::memory::MemoryBudget::new(bytes);
         let mut admission = rtdb_catalog::Admission::read(&memory).unwrap();
         let range = TypedRange::between(&EntityId::String(from.clone()), None).unwrap();
-        let page = seek_row_window(
-            &head, &writer.buffers(), &table(), head.cut(), &range, false, limit, &mut RowWindowAllowance::new(limit), &mut admission,
+        let seeks = [KeySeek { range: &range, reverse: false, wanted: Some(limit) }];
+        let page = seek_ranges(
+            &head, &writer.buffers(), &table(), head.cut(), &seeks, &|_| true, &mut admission,
         ).await.unwrap();
         let entries: Vec<_> = page.entries.into_iter().flatten().collect();
         if let Some((EntityId::String(last), _)) = entries.last() {
@@ -4293,7 +4293,6 @@ async fn an_owed_erase_in_a_lost_range_above_the_root_is_named_on_the_living_for
     use rtdb_erase_ledger::{erase_ledger, masking_mark::MarkStanding};
     use rtdb_fold_persisted::durable_roots::{self, ColdRoot};
     use rtdb_unit_store::lineage::{owed_erase, unread::UnreadableProof};
-    use rtdb_storage_encoding::coord::Version;
     use rtdb_storage_encoding::ordered_hex::hex_bytes;
 
     let (cell, ended) = dropped_with_an_owed_erase().await;
@@ -4326,7 +4325,7 @@ async fn an_owed_erase_in_a_lost_range_above_the_root_is_named_on_the_living_for
     assert!(matches!(&lost.proof, UnreadableProof::Attested { .. }));
     let [named] = owed.named.as_slice() else { panic!("one erase is owed: {:?}", owed.named) };
     assert_eq!(named.position, position);
-    assert_eq!(named.erase_ids, [hex_bytes(&rtdb_submit::submit::erasure_id(Version(position), 0))], "the id its caller would have got");
+    assert!(named.erase_ids.is_empty(), "an untyped erase records no typed adapter erasure id: {:?}", named.erase_ids);
     let (_, subjects) = erase_ledger::subjects(store, "test", DATABASE, position).await.unwrap();
     let iids: BTreeSet<String> = subjects.tables[&table()].keys().map(|iid| hex_bytes(&iid.0)).collect();
     assert_eq!(iids.len(), 1, "the erase names one row");

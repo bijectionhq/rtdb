@@ -687,8 +687,12 @@ impl WriterCore {
     ) -> Result<()> {
         self.writes().install_writer(writer_epoch, serving, restore_time_fence)?;
         let started = async {
-            // Nothing precedes the genesis in the log.
-            if let Some(genesis) = first { self.writes().append_genesis(writer_epoch, genesis).await?; }
+            // Nothing precedes the genesis in the log. Archive the birth packet immediately so a
+            // successor writer can trim past it even if this writer stops before its first flush.
+            if let Some(genesis) = first {
+                self.writes().append_genesis(writer_epoch, genesis).await?;
+                self.archive_feed(writer_epoch).archive(cut_evidence::BIRTH).await?;
+            }
             // No root of this writer may cover, and so let go, a restore the head does not name yet.
             self.settle_last_restore(writer_epoch).await?;
             self.flush_read().register_roots(writer_epoch, None).await?;

@@ -111,11 +111,6 @@ impl WriterState {
         self.log_pressure = Default::default();
         self.phase.unseat();
     }
-
-    /// Whether this database is a read-only follower that has never served a writer epoch.
-    pub(super) fn is_pure_reader(&self) -> bool {
-        self.phase.pure_reader(&self.epochs)
-    }
 }
 
 /// The prefix a phase without a writer holds of its log ([`phase::Health`]).
@@ -1164,6 +1159,8 @@ async fn prewarmed_reader_promotes_to_writer_replaying_only_cutover_delta() {
     );
     assert!(matches!(target_b.role(), super::Role::Writer(epoch) if epoch.0 > epoch_a.0));
 
+    target_b.options.flush_max_age = std::time::Duration::from_secs(60);
+    target_b.flush_cut.policy.max_age = std::time::Duration::from_secs(60);
     let mut cold = cell.reader(DATABASE).await;
     let writer_b = crate::WriterHandle::new(target_b);
     for (id, original) in originals {

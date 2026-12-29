@@ -5311,7 +5311,7 @@ async fn a_release_waits_for_a_fork_under_way_and_admits_no_other() {
     assert_eq!(lineage::record_child(store, DATABASE, pending, birth, None, rtdb_lineage::BornOn::default()).await.unwrap_err().code, LINEAGE_UNLINKED);
     let owed = lineage::owed_erase::flagged(store, CHILD).await.unwrap();
     assert!(matches!(owed.as_slice(), [owed] if owed.database == DATABASE
-        && matches!(owed.unreadable.as_slice(), [range] if range.from == at + 1
+        && matches!(owed.unreadable.as_slice(), [range] if range.from == witness.end().0 + 1
             && range.proof == lineage::unread::UnreadableProof::DeclaredLost { successor: CHILD })), "{owed:?}");
 
     Collector::over(&cell.passes, cell.observer_log()).dispose(&cell.key_retirement, cell.end(CHILD).await).await.unwrap();

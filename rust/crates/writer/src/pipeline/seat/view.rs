@@ -172,17 +172,6 @@ impl<P, E, O, W, M> Phase<P, E, O, W, M> {
         }
     }
 
-    /// Unseating a former writer never makes it a pure reader.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out <==> (*self is Unseated) && (epochs.served is None),
-    ))]
-    pub(super) fn pure_reader(&self, epochs: &SeatEpochs) -> bool {
-        match self {
-            Phase::Unseated { .. } => epochs.served.is_none(),
-            _ => false,
-        }
-    }
-
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == (*self is HandedOff),
     ))]

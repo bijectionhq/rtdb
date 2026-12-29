@@ -649,6 +649,8 @@ async fn the_receipt_of_an_erase_by_row_id_waits_for_a_model_that_a_fork_trained
     end_idle_hold(&child).await;
 
     let position = world.cell.erase(&mut root, &super::super::erase(3, 1)).await.unwrap().basis.position();
+    world.cell.pass_writes_of(&child);
+    world.cell.at(child.head().cut().system_time.0 + 1);
     assert!(child.apply_lineage_masks().await.unwrap());
     world.park(child).await;
     world.park(root).await;

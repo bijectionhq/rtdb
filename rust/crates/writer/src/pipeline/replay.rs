@@ -60,7 +60,7 @@ impl WriterCore {
 
     async fn refresh_settled(&mut self) -> Result<ReceiptsNow> {
         if self.seat.phase.recovering() { return Err(rtdb_log::errors::no_writer()); }
-        if self.seat.phase.writer().is_none() && !self.seat.is_pure_reader() { return self.current_receipts().await; }
+        if self.seat.phase.writer().is_none() { return self.current_receipts().await; }
         self.refresh_log().await
     }
 

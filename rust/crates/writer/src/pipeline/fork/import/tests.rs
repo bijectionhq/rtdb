@@ -507,12 +507,12 @@ async fn imported_boundary_orders_five_files_and_keeps_the_covered_cut() {
     drop(first);
 
     let mut second = cell.writer(REPLACEMENT, 2).await;
-    assert_eq!(second.state().head, Lsn(4));
+    assert_eq!(second.state().head, Lsn(3));
     assert_eq!(second.flush_writer().flush().await.unwrap(), Some(Lsn(11)));
     let state = second.state();
     let entries: Vec<_> = state.retained_entries(Lsn(4), Lsn(11)).unwrap().map(|(_, sections)| sections).collect();
     let frontier = receipts[1].basis.version();
-    assert_eq!(entries[0].decode_section::<FlushCut>().unwrap(), Some(FlushCut::Boundary {
+    assert_eq!(entries[0].decode_section::<FlushCut>().unwrap(), Some(FlushCut::Own {
         end: Lsn(3), through_tx: Some(frontier),
     }));
     let names = [
@@ -581,7 +581,7 @@ async fn imported_boundary_orders_five_files_and_keeps_the_covered_cut() {
         drop(first);
 
         let mut next = other.writer(REPLACEMENT, 2).await;
-        assert_eq!(next.state().head, Lsn(3));
+        assert_eq!(next.state().head, Lsn(2));
         let epoch = next.authority().unwrap();
         let upload = next.flush_writer().begin_cut(epoch, Trigger::Park).await.unwrap().unwrap();
         other.reach(receipts[1].system_time.0);
@@ -603,12 +603,12 @@ async fn imported_boundary_orders_five_files_and_keeps_the_covered_cut() {
         drop(next);
 
         let mut third = other.writer(REPLACEMENT, 3).await;
-        assert_eq!(third.state().head, Lsn(12));
+        assert_eq!(third.state().head, Lsn(11));
         assert_eq!(third.flush_writer().flush().await.unwrap(), Some(Lsn(15)));
         {
             let state = third.state();
             let entries: Vec<_> = state.retained_entries(Lsn(12), Lsn(15)).unwrap().map(|(_, sections)| sections).collect();
-            assert_eq!(entries[0].decode_section::<FlushCut>().unwrap(), Some(FlushCut::Boundary {
+            assert_eq!(entries[0].decode_section::<FlushCut>().unwrap(), Some(FlushCut::Own {
                 end: Lsn(11), through_tx: Some(sibling.basis.version()),
             }));
             for (entry, name) in entries[1..3].iter().zip(&names[..2]) {
